@@ -7,13 +7,27 @@ import * as LayerModule from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { IndexedDbTileStore, extractRgbaTiles, type TileDocumentResourceSave } from '@/lib/tileStore';
-import { MAX_DOCUMENT_VERSIONS, loadTileMaintenanceRecords, saveProject } from './libraryDb';
+import {
+  MAX_DOCUMENT_VERSIONS,
+  claimTileDeletion,
+  deleteProjectWithTileIntegrity,
+  loadProject,
+  loadTileMaintenanceRecords,
+  removeProjectDocument,
+  saveProject,
+} from './libraryDb';
+import {
+  TILE_DELETE_LEASE_MS,
+  TILE_EXPLICIT_DELETE_GRACE_MS,
+  TILE_RETRY_BASE_MS,
+} from './tileIntegrity';
 
 import {
   MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES,
   MAX_PROJECT_SNAPSHOT_RECORD_BYTES,
   MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID,
+  PROJECT_SNAPSHOT_TILE_DATABASE,
   assembleSnapshotPixelBuffer,
   assessProjectSnapshotCapacity,
   deleteProjectDocumentSnapshot,
@@ -29,6 +43,7 @@ import {
   saveProjectDocumentSnapshot,
   saveProjectDocumentSnapshotDetailed,
   snapshotBytesForRefs,
+  withProjectSnapshotDeletionQueue,
 } from './projectDocuments';
 import type { LibraryDocumentRef } from './types';
 
@@ -412,6 +427,455 @@ describe('project document snapshots', () => {
     });
     db.close();
     expect(remainingTileKeys.filter((key) => typeof key === 'string' && key.startsWith(`${tileDocumentId}:`))).toHaveLength(0);
+  });
+
+  it('reclaims a deleted project snapshot from aggregate residency in the same session', async () => {
+    const fixture = twoLayerDocument();
+    const savedHead = await saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    });
+    const savedVersion = await saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    });
+    const ref: LibraryDocumentRef = {
+      id: 'ref-delete-residency',
+      title: 'Snapshot',
+      width: fixture.document.width,
+      height: fixture.document.height,
+      layerCount: fixture.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: savedHead.tileDocumentId },
+      storageBytes: savedHead.estimatedBytes,
+      versions: [{
+        id: 'version-delete-residency',
+        tileDocumentId: savedVersion.tileDocumentId,
+        savedAt: 9,
+        estimatedBytes: savedVersion.estimatedBytes,
+        revisionAtSave: 1,
+      }],
+      addedAt: 10,
+    };
+    await saveProject({
+      id: 'project-delete-residency',
+      name: 'Delete residency',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [ref],
+    });
+
+    expect((await assessProjectSnapshotCapacity(fixture.document, 'flattened')).aggregateBytes)
+      .toBe(savedHead.estimatedBytes + savedVersion.estimatedBytes);
+
+    await deleteProjectWithTileIntegrity('project-delete-residency');
+
+    expect(await snapshotBytesForRefs([ref])).toBe(0);
+    expect((await assessProjectSnapshotCapacity(fixture.document, 'flattened')).aggregateBytes)
+      .toBe(0);
+    expect(await loadProjectDocumentSnapshot(savedHead.tileDocumentId)).toBeNull();
+    expect(await loadProjectDocumentSnapshot(savedVersion.tileDocumentId)).toBeNull();
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('keeps a shared snapshot until the final project reference is deleted', async () => {
+    const fixture = twoLayerDocument();
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    });
+    const sharedRef = (id: string): LibraryDocumentRef => ({
+      id,
+      title: 'Shared snapshot',
+      width: fixture.document.width,
+      height: fixture.document.height,
+      layerCount: fixture.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId },
+      storageBytes: saved.estimatedBytes,
+      addedAt: 10,
+    });
+    await saveProject({
+      id: 'project-shared-a',
+      name: 'Shared A',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [sharedRef('shared-a')],
+    });
+    await saveProject({
+      id: 'project-shared-b',
+      name: 'Shared B',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [sharedRef('shared-b')],
+    });
+
+    await deleteProjectWithTileIntegrity('project-shared-a', 100);
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).not.toBeNull();
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+
+    await deleteProjectWithTileIntegrity('project-shared-b', 101);
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).toBeNull();
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('owns eager deletion before a competing maintenance worker can lease it', async () => {
+    const fixture = twoLayerDocument();
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    });
+    const ref: LibraryDocumentRef = {
+      id: 'ref-delete-lease-race',
+      title: 'Snapshot',
+      width: fixture.document.width,
+      height: fixture.document.height,
+      layerCount: fixture.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId },
+      storageBytes: saved.estimatedBytes,
+      addedAt: 10,
+    };
+    await saveProject({
+      id: 'project-delete-lease-race',
+      name: 'Delete lease race',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [ref],
+    });
+
+    let competingClaim: Awaited<ReturnType<typeof claimTileDeletion>> | undefined;
+    let intercepted = false;
+    const navigatorMock: {
+      locks?: { request<T>(name: string, callback: () => Promise<T>): Promise<T> };
+    } = {};
+    const locks = {
+      request: async <T,>(_name: string, callback: () => Promise<T>): Promise<T> => {
+        const result = await callback();
+        if (!intercepted) {
+          intercepted = true;
+          navigatorMock.locks = undefined;
+          competingClaim = await claimTileDeletion('competing-worker', 100);
+          navigatorMock.locks = locks;
+        }
+        return result;
+      },
+    };
+    navigatorMock.locks = locks;
+    vi.stubGlobal('navigator', navigatorMock);
+    try {
+      await deleteProjectWithTileIntegrity('project-delete-lease-race', 100);
+    } finally {
+      vi.stubGlobal('navigator', undefined);
+    }
+
+    expect(competingClaim).toBeNull();
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).toBeNull();
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('mints eager deletion leases only after the snapshot mutation queue reaches the delete', async () => {
+    const fixture = twoLayerDocument();
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    });
+    const ref: LibraryDocumentRef = {
+      id: 'ref-delete-queue-lease',
+      title: 'Snapshot',
+      width: fixture.document.width,
+      height: fixture.document.height,
+      layerCount: fixture.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId },
+      storageBytes: saved.estimatedBytes,
+      addedAt: 10,
+    };
+    await saveProject({
+      id: 'project-delete-queue-lease',
+      name: 'Delete queue lease',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [ref],
+    });
+
+    let releaseQueue: (() => void) | undefined;
+    let markQueueEntered: (() => void) | undefined;
+    const queueEntered = new Promise<void>((resolve) => {
+      markQueueEntered = resolve;
+    });
+    const queueGate = new Promise<void>((resolve) => {
+      releaseQueue = resolve;
+    });
+    const blocker = withProjectSnapshotDeletionQueue(async () => {
+      markQueueEntered?.();
+      await queueGate;
+    });
+    await queueEntered;
+
+    let clock = 100;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const deletion = deleteProjectWithTileIntegrity('project-delete-queue-lease', clock);
+      await Promise.resolve();
+      clock += TILE_DELETE_LEASE_MS + 1;
+
+      expect(await loadProject('project-delete-queue-lease')).not.toBeNull();
+      expect(await loadTileMaintenanceRecords()).toEqual([]);
+
+      releaseQueue?.();
+      await blocker;
+      await expect(deletion).resolves.toMatchObject({ id: 'project-delete-queue-lease' });
+    } finally {
+      releaseQueue?.();
+      nowSpy.mockRestore();
+    }
+
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).toBeNull();
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('renews every remaining eager claim between successive physical deletes', async () => {
+    const fixture = twoLayerDocument();
+    const saved = await Promise.all(Array.from({ length: 3 }, () => saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    })));
+    const [head, firstVersion, secondVersion] = saved;
+    if (!head || !firstVersion || !secondVersion) throw new Error('Expected three saved snapshots.');
+    const ref: LibraryDocumentRef = {
+      id: 'ref-delete-renew-claims',
+      title: 'Snapshot',
+      width: fixture.document.width,
+      height: fixture.document.height,
+      layerCount: fixture.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: head.tileDocumentId },
+      storageBytes: head.estimatedBytes,
+      versions: [
+        {
+          id: 'renew-version-1',
+          tileDocumentId: firstVersion.tileDocumentId,
+          savedAt: 8,
+          estimatedBytes: firstVersion.estimatedBytes,
+          revisionAtSave: 1,
+        },
+        {
+          id: 'renew-version-2',
+          tileDocumentId: secondVersion.tileDocumentId,
+          savedAt: 9,
+          estimatedBytes: secondVersion.estimatedBytes,
+          revisionAtSave: 1,
+        },
+      ],
+      addedAt: 10,
+    };
+    await saveProject({
+      id: 'project-delete-renew-claims',
+      name: 'Delete renew claims',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [ref],
+    });
+
+    let clock = 100;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const originalDelete = IndexedDbTileStore.prototype.deleteDocument;
+    const competingClaims: Awaited<ReturnType<typeof claimTileDeletion>>[] = [];
+    const deleteSpy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument')
+      .mockImplementation(async function (this: IndexedDbTileStore, tileDocumentId: string): Promise<void> {
+        await originalDelete.call(this, tileDocumentId);
+        clock += Math.floor(TILE_DELETE_LEASE_MS * 0.6);
+        competingClaims.push(await claimTileDeletion('competing-renewal-worker', clock));
+      });
+    try {
+      await deleteProjectWithTileIntegrity('project-delete-renew-claims', clock);
+    } finally {
+      deleteSpy.mockRestore();
+      nowSpy.mockRestore();
+    }
+
+    expect(competingClaims).toEqual([null, null, null]);
+    await expect(Promise.all(saved.map(({ tileDocumentId }) => (
+      loadProjectDocumentSnapshot(tileDocumentId)
+    )))).resolves.toEqual([null, null, null]);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('does not drain unrelated due maintenance during a project delete', async () => {
+    const fixture = twoLayerDocument();
+    const unrelated = await saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    });
+    const target = await saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    });
+    const refFor = (id: string, tileDocumentId: string, estimatedBytes: number): LibraryDocumentRef => ({
+      id,
+      title: 'Snapshot',
+      width: fixture.document.width,
+      height: fixture.document.height,
+      layerCount: fixture.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId },
+      storageBytes: estimatedBytes,
+      addedAt: 10,
+    });
+    await saveProject({
+      id: 'project-unrelated-maintenance',
+      name: 'Unrelated maintenance',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [refFor('unrelated-ref', unrelated.tileDocumentId, unrelated.estimatedBytes)],
+    });
+    await removeProjectDocument('project-unrelated-maintenance', 'unrelated-ref', 20, 100);
+    await saveProject({
+      id: 'project-target-delete',
+      name: 'Target delete',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [refFor('target-ref', target.tileDocumentId, target.estimatedBytes)],
+    });
+
+    await deleteProjectWithTileIntegrity('project-target-delete', 100 + TILE_EXPLICIT_DELETE_GRACE_MS);
+
+    expect(await loadProjectDocumentSnapshot(target.tileDocumentId)).toBeNull();
+    expect(await loadProjectDocumentSnapshot(unrelated.tileDocumentId)).not.toBeNull();
+    expect(await loadTileMaintenanceRecords()).toMatchObject([{
+      tileDocumentId: unrelated.tileDocumentId,
+      phase: 'candidate',
+      reason: 'document-remove',
+    }]);
+  });
+
+  it('keeps a failed eager project deletion retryable for integrity reconciliation', async () => {
+    const fixture = twoLayerDocument();
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    });
+    const ref: LibraryDocumentRef = {
+      id: 'ref-delete-retry',
+      title: 'Snapshot',
+      width: fixture.document.width,
+      height: fixture.document.height,
+      layerCount: fixture.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId },
+      storageBytes: saved.estimatedBytes,
+      addedAt: 10,
+    };
+    await saveProject({
+      id: 'project-delete-retry',
+      name: 'Delete retry',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [ref],
+    });
+
+    let clock = 100;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const deleteSpy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument')
+        .mockRejectedValueOnce(new Error('forced tile delete failure'));
+      try {
+        await expect(deleteProjectWithTileIntegrity('project-delete-retry', clock)).resolves
+          .toMatchObject({ id: 'project-delete-retry' });
+        expect(await snapshotBytesForRefs([ref])).toBe(saved.estimatedBytes);
+        expect(await loadTileMaintenanceRecords()).toMatchObject([{
+          tileDocumentId: saved.tileDocumentId,
+          phase: 'candidate',
+          reason: 'project-delete',
+          attemptCount: 1,
+        }]);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+
+      clock += TILE_RETRY_BASE_MS;
+      const repaired = await reconcileProjectDocumentTileIntegrity();
+      expect(repaired.deletedTileIds).toEqual([saved.tileDocumentId]);
+      expect(await snapshotBytesForRefs([ref])).toBe(0);
+      expect(await loadTileMaintenanceRecords()).toEqual([]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('does not reject a committed project delete when the eager tile-store open fails', async () => {
+    const fixture = twoLayerDocument();
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: fixture.document,
+      composite: fixture.composite,
+      readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+    });
+    const ref: LibraryDocumentRef = {
+      id: 'ref-delete-claim-failure',
+      title: 'Snapshot',
+      width: fixture.document.width,
+      height: fixture.document.height,
+      layerCount: fixture.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId },
+      storageBytes: saved.estimatedBytes,
+      addedAt: 10,
+    };
+    await saveProject({
+      id: 'project-delete-claim-failure',
+      name: 'Delete claim failure',
+      createdAt: 10,
+      updatedAt: 10,
+      documents: [ref],
+    });
+
+    let clock = 100;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const factory = indexedDB;
+      const originalOpen = factory.open.bind(factory);
+      let failedTileOpen = false;
+      const openSpy = vi.spyOn(factory, 'open').mockImplementation((name, version) => {
+        if (name === PROJECT_SNAPSHOT_TILE_DATABASE && !failedTileOpen) {
+          failedTileOpen = true;
+          throw new Error('forced eager tile-store open failure');
+        }
+        return version === undefined ? originalOpen(name) : originalOpen(name, version);
+      });
+      try {
+        await expect(deleteProjectWithTileIntegrity('project-delete-claim-failure', clock)).resolves
+          .toMatchObject({ id: 'project-delete-claim-failure' });
+      } finally {
+        openSpy.mockRestore();
+      }
+
+      expect(await loadProject('project-delete-claim-failure')).toBeNull();
+      expect(await snapshotBytesForRefs([ref])).toBe(saved.estimatedBytes);
+      expect(await loadTileMaintenanceRecords()).toMatchObject([{
+        tileDocumentId: saved.tileDocumentId,
+        phase: 'candidate',
+        reason: 'project-delete',
+        attemptCount: 1,
+      }]);
+
+      clock += TILE_RETRY_BASE_MS;
+      const repaired = await reconcileProjectDocumentTileIntegrity();
+      expect(repaired.deletedTileIds).toEqual([saved.tileDocumentId]);
+      expect(await snapshotBytesForRefs([ref])).toBe(0);
+      expect(await loadTileMaintenanceRecords()).toEqual([]);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('keeps distinct snapshots independent under concurrent saves', async () => {

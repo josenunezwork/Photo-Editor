@@ -68,6 +68,23 @@ function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
+/**
+ * Runs one explicit project-deletion drain in the snapshot mutation queue and
+ * supplies an unqueued physical delete for that queue slot.
+ * Metadata claims are minted by the caller only after this slot is reached, so
+ * their finite leases never age behind earlier snapshot work.
+ */
+export async function withProjectSnapshotDeletionQueue<T>(
+  work: (deleteNow: (tileDocumentId: string) => Promise<void>) => Promise<T>,
+): Promise<T> {
+  if (!idbAvailable()) {
+    throw new Error('IndexedDB is unavailable; cannot delete project document snapshots.');
+  }
+  return enqueueSnapshotMutation(() => work(
+    (tileDocumentId) => snapshotStore.deleteDocument(tileDocumentId),
+  ));
+}
+
 export function projectSnapshotLayerSourceResourceId(layerId: string): string {
   return `layer:${layerId}:source`;
 }
