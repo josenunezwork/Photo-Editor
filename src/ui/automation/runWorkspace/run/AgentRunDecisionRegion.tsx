@@ -5,13 +5,13 @@ import {
   type SetStateAction,
 } from 'react';
 
-import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
+import type { AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
 import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { AgentOutcomeEvaluationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   MAX_AGENT_REPAIR_ATTEMPTS_PER_TARGET,
   type AgentRepairFailureContextEntryV1,
-} from '@/lib/automation/agent/agentRepairLoop';
+} from '@/lib/automation/agent/review/agentRepairLoop';
 import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import {
   AGENT_RUN_ROLLBACK_REFUSAL_COPY,

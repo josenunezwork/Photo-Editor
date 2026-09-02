@@ -2,7 +2,7 @@ import {
   agentRegionBriefSlotPhraseV1,
   appendAgentRegionBriefPhraseV1,
   inspectAgentRegionBriefBindingV1,
-} from '@/lib/automation/agent/agentRegionBriefBinding';
+} from '@/lib/automation/agent/selection/agentRegionBriefBinding';
 import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from '@/lib/automation/agent/agentGoalPreflight';
 import {
   savedSelectionSummary,

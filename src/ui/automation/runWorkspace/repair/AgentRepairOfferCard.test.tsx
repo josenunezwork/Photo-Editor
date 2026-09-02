@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/agentRepairLoop';
+import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
 import { AgentRepairOfferCard } from './AgentRepairOfferCard';
 import {
   AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY,

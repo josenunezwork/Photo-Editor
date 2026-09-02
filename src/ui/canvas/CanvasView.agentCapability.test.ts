@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { estimateAgentCanvasCapability } from '@/lib/automation/agent/agentCanvasCapability';
+import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 

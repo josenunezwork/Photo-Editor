@@ -8,7 +8,7 @@ import {
   type DragEvent,
 } from 'react';
 
-import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
+import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 

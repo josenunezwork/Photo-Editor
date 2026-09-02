@@ -64,7 +64,7 @@ import {
   AGENT_OPERATION_CLASS_IDS_V1,
   type AgentOperationClassV1,
 } from '../operation/agentOperationAllowlist';
-import { parseAgentOutcomeRecordV1 } from '../agentOutcomeRecord';
+import { parseAgentOutcomeRecordV1 } from '../review/agentOutcomeRecord';
 import {
   MAX_AGENT_RUN_HISTORY_ENTRIES,
   type AgentRunHistoryEntryV1,

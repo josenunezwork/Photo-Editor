@@ -1,4 +1,4 @@
-import { freezeDto, readExactDataRecord } from './agentAuthorityProfile';
+import { freezeDto, readExactDataRecord } from './trust/agentAuthorityProfile';
 import { MAX_PROJECT_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '../../dimensions';
 export const MAX_AGENT_OBSERVATION_PROJECT_PIXELS = MAX_RGBA8_BUFFER_BYTES / 4;
 export const MAX_AGENT_OBSERVATION_SAMPLER_VERSION_LENGTH = 96;

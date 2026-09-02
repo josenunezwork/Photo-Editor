@@ -1,4 +1,4 @@
-import type { AgentRepairTerminalOutcomeV1 } from '@/lib/automation/agent/agentRepairLoop';
+import type { AgentRepairTerminalOutcomeV1 } from '@/lib/automation/agent/review/agentRepairLoop';
 import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 
 /**

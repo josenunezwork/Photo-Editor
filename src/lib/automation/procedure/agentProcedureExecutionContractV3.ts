@@ -2,7 +2,7 @@ import {
   freezeDto,
   readDenseDataArray,
   readExactDataRecord,
-} from '../agent/agentAuthorityProfile';
+} from '../agent/trust/agentAuthorityProfile';
 import { canonicalStableJson } from '../agent/agentProtocolJson';
 
 export const AGENT_PROCEDURE_EXECUTION_CONTRACT_V3 =

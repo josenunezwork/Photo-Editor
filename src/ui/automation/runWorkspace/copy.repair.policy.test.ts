@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_REPAIR_TERMINAL_COPY,
   AGENT_REPAIR_TERMINAL_OUTCOMES,
-} from '@/lib/automation/agent/agentRepairLoop';
+} from '@/lib/automation/agent/review/agentRepairLoop';
 import { STATUS_COPY, statusMessage } from './copy';
 
 /**

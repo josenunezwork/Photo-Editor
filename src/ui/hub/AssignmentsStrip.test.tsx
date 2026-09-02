@@ -8,7 +8,7 @@ import {
   createAgentAssignmentRecordV1,
   setAgentAssignmentLifecycleV1,
   type AgentAssignmentRecordV1,
-} from '@/lib/automation/agent/agentAssignmentRecord';
+} from '@/lib/automation/agent/delegation/agentAssignmentRecord';
 
 import { AssignmentsStrip, assignmentsStripCards } from './AssignmentsStrip';
 

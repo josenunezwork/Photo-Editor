@@ -6,11 +6,11 @@ import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } f
 import { AGENT_SELECTION_OPERATIONS_V1 } from '../selection/agentSelection';
 import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '../layer/agentLayerMask';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId } from '../../recipe/recipeTypes';
-import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from '../agentAuthorityProfile';
+import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from '../trust/agentAuthorityProfile';
 import {
   AGENT_RESIZE_CANVAS_CHECKED_LOCAL_STATUS_V1,
   type AgentCheckedLocalInvariantKindV1,
-} from '../agentCheckedLocalInvariantProof';
+} from '../local/agentCheckedLocalInvariantProof';
 
 /** A small, display-safe vocabulary: it describes consent, never an internal handle. */
 export type AgentCapabilityAvailability = 'agent-run' | 'reviewed-local' | 'manual-only';

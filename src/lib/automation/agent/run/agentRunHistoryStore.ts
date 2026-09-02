@@ -82,7 +82,7 @@ import {
 import {
   parseAgentOutcomeRecordV1,
   type AgentOutcomeRecordV1,
-} from '../agentOutcomeRecord';
+} from '../review/agentOutcomeRecord';
 import {
   parseAgentPlanBoardRecordV1,
   type AgentPlanBoardRecordV1,

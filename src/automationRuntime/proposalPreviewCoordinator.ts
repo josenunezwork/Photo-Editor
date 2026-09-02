@@ -25,13 +25,13 @@ import {
   executeAgentAddAdjustmentV1,
   type AgentAdjustmentExecutionCode,
   type AgentAdjustmentExecutionResultV1,
-} from '@/lib/automation/agent/agentAdjustmentExecution';
+} from '@/lib/automation/agent/layer/agentAdjustmentExecution';
 import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import {
   executeAgentManageEffectV1,
   type AgentEffectExecutionCodeV1,
   type AgentEffectExecutionResultV1,
-} from '@/lib/automation/agent/agentEffectExecution';
+} from '@/lib/automation/agent/layer/agentEffectExecution';
 import { parseAgentManageEffectV1, type AgentEffectParamV1, type AgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 import {
   executeAgentSetLayerPropertiesV1,

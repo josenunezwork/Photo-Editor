@@ -8,7 +8,7 @@ const source = readFileSync(
 );
 const channelSource = readFileSync(
   new URL(
-    '../../lib/automation/agent/agentReviewInboxChannel.ts',
+    '../../lib/automation/agent/review/agentReviewInboxChannel.ts',
     import.meta.url,
   ),
   'utf8',

@@ -24,7 +24,7 @@ import {
   MAX_AGENT_ASSIGNMENT_BRIEF_CHARS,
   parseAgentAssignmentRecordV1,
   type AgentAssignmentRecordV1,
-} from '../agentAssignmentRecord';
+} from '../delegation/agentAssignmentRecord';
 import { AGENT_RUN_ID_PATTERN } from '../agentRunProtocol';
 
 export const AGENT_PROJECT_FANOUT_VERSION = 'agent-project-fanout-v1' as const;

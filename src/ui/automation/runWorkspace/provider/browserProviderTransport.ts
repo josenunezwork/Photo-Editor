@@ -41,7 +41,7 @@ import {
 import {
   agentBrowserProviderGrantRemainingV1,
   consumeAgentBrowserProviderGrantV1,
-} from '@/lib/automation/agent/agentBrowserProviderConsent';
+} from '@/lib/automation/agent/trust/agentBrowserProviderConsent';
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentTurnResponseV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { getProviderKey } from '@/lib/library/providerKeyStore';

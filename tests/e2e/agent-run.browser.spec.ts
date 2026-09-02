@@ -2543,7 +2543,7 @@ test('flips the layered sample active raster through the checked resource bridge
     const graphModule =
       await import('/src/lib/automation/agent/agentDocumentGraph.ts');
     const observationModule =
-      await import('/src/lib/automation/agent/agentObservation.ts');
+      await import('/src/lib/automation/agent/review/agentObservation.ts');
     const policyModule =
       await import('/src/lib/automation/agent/agentExecutionPolicy.ts');
     const protocolModule =
@@ -3783,7 +3783,7 @@ test('runs a reversible edit through fresh consent and verifies it with a new ex
     const graphModule =
       await import('/src/lib/automation/agent/agentDocumentGraph.ts');
     const observationModule =
-      await import('/src/lib/automation/agent/agentObservation.ts');
+      await import('/src/lib/automation/agent/review/agentObservation.ts');
     const policyModule =
       await import('/src/lib/automation/agent/agentExecutionPolicy.ts');
     const protocolModule =

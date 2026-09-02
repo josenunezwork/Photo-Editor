@@ -7,7 +7,7 @@ import { installPrototypePoison } from '@/test/prototypePoison';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { buildAgentDocumentGraphV1 } from './agentDocumentGraph';
 import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, fingerprintAgentProposalV1 } from './agentRunProtocol';
-import { buildAgentObservationV1 } from './agentObservation';
+import { buildAgentObservationV1 } from './review/agentObservation';
 import type { AutomationEditorStatus } from '../recipe/status';
 import {
   AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
@@ -25,7 +25,7 @@ import {
 } from './agentProviderTurn';
 import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './run/agentRunPlan';
 import { AGENT_OUTCOME_METRIC_IDS, parseAgentOutcomeExpectationV1 } from './agentOutcomeAssertion';
-import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './agentPolicyFeedbackCopy';
+import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './run/agentPolicyFeedbackCopy';
 import { parseAgentManageEffectV1 } from './agentEffect';
 import type { OpenAiResponsesRequest } from '../provider/responsesProtocol';
 

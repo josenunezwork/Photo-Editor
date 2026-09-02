@@ -1,4 +1,4 @@
-import { freezeDto, readExactDataRecord } from '../agent/agentAuthorityProfile';
+import { freezeDto, readExactDataRecord } from '../agent/trust/agentAuthorityProfile';
 import { AUTOMATION_CORE_BUDGETS, canonicalStableJson, sha256Bytes } from '../core/index';
 import { SPATIAL_MASK_MAX_DIMENSION, SPATIAL_MASK_MAX_PIXELS } from './spatialMaskStore';
 import type { AcceptedLocalSegmentationMask } from './localSegmentation';

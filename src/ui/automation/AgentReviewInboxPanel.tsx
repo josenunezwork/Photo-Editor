@@ -7,13 +7,13 @@ import {
   agentReviewInboxWaitingOnLabel,
   type AgentReviewInboxDestinationV1,
   type AgentReviewInboxRowV1,
-} from '@/lib/automation/agent/agentReviewInbox';
+} from '@/lib/automation/agent/review/agentReviewInbox';
 import {
   publishAgentReviewInboxRows,
   readAgentReviewInboxRows,
   subscribeAgentReviewInboxRows,
-} from '@/lib/automation/agent/agentReviewInboxChannel';
-import { listAgentAssignmentsV1 } from '@/lib/automation/agent/agentAssignmentStore';
+} from '@/lib/automation/agent/review/agentReviewInboxChannel';
+import { listAgentAssignmentsV1 } from '@/lib/automation/agent/delegation/agentAssignmentStore';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';

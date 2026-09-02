@@ -12,7 +12,7 @@ import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agen
 import { createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
+import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/run/agentSegmentTrain';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 
 import {

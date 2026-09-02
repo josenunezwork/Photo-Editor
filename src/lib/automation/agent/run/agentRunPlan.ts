@@ -56,7 +56,7 @@ import {
   evaluateAgentOperationPolicyV1,
   type AgentOperationPolicyResolutionV1,
 } from '../operation/agentOperationPolicy';
-import { AGENT_STEP_TOOL_CLASS_V1, AGENT_STEP_TOOL_COPY_V1 } from '../agentStepExplanation';
+import { AGENT_STEP_TOOL_CLASS_V1, AGENT_STEP_TOOL_COPY_V1 } from '../capability/agentStepExplanation';
 import { AGENT_ADJUSTMENT_OPS_V1 } from '../agentAdjustment';
 import { AGENT_EFFECT_OPS_V1 } from '../agentEffect';
 import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '../layer/agentLayerMask';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { digestCanonicalJson } from '@/lib/automation/core/index';
-import { createAgentAssignmentRecordV1 } from '../agentAssignmentRecord';
+import { createAgentAssignmentRecordV1 } from '../delegation/agentAssignmentRecord';
 import { createAgentProjectFanOutPlanV1, MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES } from './agentProjectFanOutPlan';
 import {
   AGENT_PROJECT_FANOUT_ID_PATTERN,

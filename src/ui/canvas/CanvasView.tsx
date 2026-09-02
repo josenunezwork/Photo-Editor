@@ -121,7 +121,7 @@ import {
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
 import { stampVisibleSummary } from '@/lib/stampVisible';
 import { isAutomationWorkspaceTarget, SHORTCUTS } from '@/lib/shell/keymap';
-import { estimateAgentCanvasCapability } from '@/lib/automation/agent/agentCanvasCapability';
+import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import {
   appendNotificationHistory,
   notificationAutoDismissDelay,
@@ -194,7 +194,7 @@ import {
   isOpenRasterFile,
 } from '@/lib/project/openRaster';
 import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agent/agentImageInspection';
-import { computeAgentColorRangeSelectionV1, type AgentColorRangeSelectionV1 } from '@/lib/automation/agent/agentColorRangeSelection';
+import { computeAgentColorRangeSelectionV1, type AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 // Checkpoint-diff math and heatmap encoding are agent-run traffic only, so
 // both modules are type-only here and resolved through the memoized dynamic
@@ -203,7 +203,7 @@ import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObser
 import type { AgentCheckpointDeltaESamplerV1, AgentCheckpointDiffBaselineStoreV1, AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agent/agentCheckpointDiff';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
-import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
+import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';
 // `./agentImageInspectionSample` is deliberately NOT statically imported: its
 // bounded-readback and selection-masking loops are agent-run traffic only, so
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
-import { parseAgentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
+import { parseAgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 
 import {
   AgentRunHistoryPanel,

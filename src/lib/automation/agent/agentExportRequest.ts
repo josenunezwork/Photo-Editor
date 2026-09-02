@@ -1,4 +1,4 @@
-import type { AgentExportBackgroundV1, AgentExportFormatV1, AgentExportScopeV1 } from './agentExportAuthority';
+import type { AgentExportBackgroundV1, AgentExportFormatV1, AgentExportScopeV1 } from './trust/agentExportAuthority';
 
 /** Strict, non-authorizing DTO for `gimpshop.request_export`. */
 export interface AgentExportRequestV1 {

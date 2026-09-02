@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
-import { executeAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustmentExecution';
+import { executeAgentAddAdjustmentV1 } from '@/lib/automation/agent/layer/agentAdjustmentExecution';
 import { buildAgentDocumentGraphV1 } from '@/lib/automation/agent/agentDocumentGraph';
-import { executeAgentManageEffectV1 } from '@/lib/automation/agent/agentEffectExecution';
+import { executeAgentManageEffectV1 } from '@/lib/automation/agent/layer/agentEffectExecution';
 import { classifyAgentExecutionCall } from '@/lib/automation/agent/agentExecutionPolicy';
 import { executeAgentManageLayerMaskV1 } from '@/lib/automation/agent/layer/agentLayerMaskExecution';
 import { executeAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/layer/agentLayerExecution';

@@ -20,8 +20,8 @@ import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import {
   appendPendingAgentAssignmentSegmentV1,
   closePendingAgentAssignmentSegmentV1,
-} from '@/lib/automation/agent/agentAssignmentRecord';
-import { listAgentAssignmentsV1, updateAgentAssignmentV1 } from '@/lib/automation/agent/agentAssignmentStore';
+} from '@/lib/automation/agent/delegation/agentAssignmentRecord';
+import { listAgentAssignmentsV1, updateAgentAssignmentV1 } from '@/lib/automation/agent/delegation/agentAssignmentStore';
 
 export interface AgentAssignmentSegmentBindingV1 {
   readonly assignmentId: string;

@@ -1,4 +1,4 @@
-import type { AgentAssignmentRecordV1, AgentAssignmentLifecycleV1 } from '@/lib/automation/agent/agentAssignmentRecord';
+import type { AgentAssignmentRecordV1, AgentAssignmentLifecycleV1 } from '@/lib/automation/agent/delegation/agentAssignmentRecord';
 
 export interface AssignmentsStripCard {
   readonly id: string;

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
-import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/agentExactStoreCommand';
+import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import type { AutomationExecutionAuthority } from '@/lib/automation/agent/canvasPort';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';

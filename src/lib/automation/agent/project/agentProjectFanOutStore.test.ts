@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { createAgentAssignmentRecordV1 } from '../agentAssignmentRecord';
+import { createAgentAssignmentRecordV1 } from '../delegation/agentAssignmentRecord';
 import {
   acceptAgentProjectFanOutCanaryV1,
   confirmAgentProjectFanOutTargetOpenedV1,

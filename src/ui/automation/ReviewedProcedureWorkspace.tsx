@@ -35,7 +35,7 @@ import {
   executeAgentLocalToolV1,
   type AgentLocalToolExecutionResultV1,
 } from '@/lib/automation/agent/local/agentLocalToolExecution';
-import { buildAgentObservationV1 } from '@/lib/automation/agent/agentObservation';
+import { buildAgentObservationV1 } from '@/lib/automation/agent/review/agentObservation';
 import {
   AGENT_PROCEDURE_REGISTRY,
   runAgentProcedureV1,

@@ -27,9 +27,9 @@ const {
   mintAgentBrowserProviderGrantV1,
   mintAgentBrowserProviderReviewTokenV1,
   revokeAgentBrowserProviderGrantV1,
-} = await import('@/lib/automation/agent/agentBrowserProviderConsent');
+} = await import('@/lib/automation/agent/trust/agentBrowserProviderConsent');
 type AgentBrowserProviderGrantDescriptorV1 = import(
-  '@/lib/automation/agent/agentBrowserProviderConsent'
+  '@/lib/automation/agent/trust/agentBrowserProviderConsent'
 ).AgentBrowserProviderGrantDescriptorV1;
 const {
   browserProviderKeyStoredV1,

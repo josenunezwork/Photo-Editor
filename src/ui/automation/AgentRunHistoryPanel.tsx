@@ -40,7 +40,7 @@ import { repairAccountingPresentationV1 } from './runWorkspace/repair/repairLedg
 import {
   agentOutcomeMetCountV1,
   type AgentOutcomeRecordV1,
-} from '@/lib/automation/agent/agentOutcomeRecord';
+} from '@/lib/automation/agent/review/agentOutcomeRecord';
 // AX21 — the stored pre-run version offer. The header probe and the reopen
 // call both live behind the existing Library APIs; nothing here writes.
 import type { AgentRunRestorePointV1 } from '@/lib/automation/agent/run/agentRunRestorePoint';

@@ -27,11 +27,11 @@ import type { StudioDigest } from '@/lib/automation/studio/contracts';
 import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudioCanvasPublication';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
-import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
+import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
-import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/agentColorRangeSelection';
+import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 import type {
   AgentCheckpointDiffImageRequest,
   AgentCheckpointDiffRequest,

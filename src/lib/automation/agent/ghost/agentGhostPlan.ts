@@ -8,7 +8,7 @@
  * round-tripped through the ordinary proposal parser before they can become a
  * later ghost-stage input.
  */
-import { buildAgentObservationV1 } from '../agentObservation';
+import { buildAgentObservationV1 } from '../review/agentObservation';
 import {
   AGENT_LOCAL_PLANNER_VERSION,
   planLocalTurn,

@@ -9,7 +9,7 @@ import {
   type AgentLayerTransformV1,
 } from './agentLayerTransform';
 import type { AgentLayerBindingV1 } from '../agentDocumentGraph';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../agentExactStoreCommand';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
 
 export const AGENT_LAYER_TRANSFORM_EXECUTION_CODES = [
   'committed', 'lock-unavailable', 'document-missing', 'document-changed', 'revision-changed',

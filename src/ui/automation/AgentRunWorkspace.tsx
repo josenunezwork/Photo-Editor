@@ -46,7 +46,7 @@ import {
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeExpectationParseV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
-import { agentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
+import { agentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 import {
   evaluateAgentProposalReviewV1,
   type AgentTrustModeV1,
@@ -67,12 +67,12 @@ import {
   MAX_AGENT_REFUNDED_ATTEMPTS,
   type AgentRepairDecisionV1,
   type AgentRepairFailureContextEntryV1,
-} from '@/lib/automation/agent/agentRepairLoop';
+} from '@/lib/automation/agent/review/agentRepairLoop';
 import {
   agentRepairTargetKeyV1,
   createAgentRepairLedgerV1,
   type AgentRepairLedgerV1,
-} from '@/lib/automation/agent/agentRepairLedger';
+} from '@/lib/automation/agent/review/agentRepairLedger';
 // ADR 0062 (AX25 handoff H1-H3) — the pre-authorized-repair grant, minted
 // from the opt-in checkbox at approve time and consumed at outcome time to
 // decide whether the default posture's revert is auto-performed or falls
@@ -84,8 +84,8 @@ import {
   mintAgentPreauthorizedRepairGrantV1,
   type AgentPreauthorizedRepairGrantV1,
   type AgentRepairRetryOriginV1,
-} from '@/lib/automation/agent/agentPreauthorizedRepair';
-import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
+} from '@/lib/automation/agent/review/agentPreauthorizedRepair';
+import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/capability/agentStepExplanation';
 import {
   admitAgentRunPlanV1,
   approvedAgentRunPlanPendingStepV1,
@@ -126,12 +126,12 @@ import {
   revertAgentMutationCheckpoint,
   verifyAgentMutationCheckpointTransition,
   type AgentMutationCheckpoint,
-} from '@/lib/automation/agent/agentMutationCheckpoint';
+} from '@/lib/automation/agent/run/agentMutationCheckpoint';
 import {
   agentObservationFenceStaleness,
   buildAgentObservationV1,
   type AgentObservationSnapshotInput,
-} from '@/lib/automation/agent/agentObservation';
+} from '@/lib/automation/agent/review/agentObservation';
 import {
   AGENT_RUN_PROTOCOL_VERSION,
   AGENT_RUN_PROFILE,
@@ -161,14 +161,14 @@ import {
   buildAgentSegmentHandoffV1,
   type AgentSegmentAssignmentLinkV1,
   type AgentSegmentHandoffV1,
-} from '@/lib/automation/agent/agentSegmentTrain';
+} from '@/lib/automation/agent/run/agentSegmentTrain';
 import {
   AGENT_RUN_OPERATIONAL_BUDGET,
   agentRunBudgetForProposalV1,
   waitForAgentRunDispatchSlot,
 } from '@/lib/automation/agent/agentRunBudget';
 import { denseList, sha256Blob } from '@/lib/automation/core/index';
-import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
+import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import {
   AGENT_RUN_RECEIPT_FILENAME,
   agentRunReceiptJsonV1,
@@ -218,7 +218,7 @@ import {
 import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
-} from '@/lib/automation/agent/agentConversation';
+} from '@/lib/automation/agent/run/agentConversation';
 import type { AgentCapabilityStarterSelectionV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import {
@@ -269,8 +269,8 @@ import {
 import {
   createAgentAssignmentV1,
   listAgentAssignmentsV1,
-} from '@/lib/automation/agent/agentAssignmentStore';
-import { MAX_AGENT_ASSIGNMENT_TITLE_CHARS } from '@/lib/automation/agent/agentAssignmentRecord';
+} from '@/lib/automation/agent/delegation/agentAssignmentStore';
+import { MAX_AGENT_ASSIGNMENT_TITLE_CHARS } from '@/lib/automation/agent/delegation/agentAssignmentRecord';
 import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   agentRunDocumentGeneration,
@@ -359,7 +359,7 @@ import {
   mintAgentBrowserProviderReviewTokenV1,
   revokeAgentBrowserProviderGrantV1,
   type AgentBrowserProviderGrantDescriptorV1,
-} from '@/lib/automation/agent/agentBrowserProviderConsent';
+} from '@/lib/automation/agent/trust/agentBrowserProviderConsent';
 // IMP15 lane A — whole-run rollback (human gesture only).
 import {
   deriveAgentRunRollbackLedgerV1,

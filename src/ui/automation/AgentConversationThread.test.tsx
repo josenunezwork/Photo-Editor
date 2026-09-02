@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { AGENT_CONVERSATION_VERSION, type AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
+import { AGENT_CONVERSATION_VERSION, type AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
 
 import { AgentConversationThread } from './AgentConversationThread';
 

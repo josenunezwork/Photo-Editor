@@ -11,7 +11,7 @@ import {
   DISPATCH_PARITY_GOLDEN_V1,
   DISPATCH_PARITY_SCENARIO_DIGEST_V1,
 } from './agentExecutionPolicy.dispatchParity.golden';
-import { AGENT_TOOL_NAMES } from './agentToolNames';
+import { AGENT_TOOL_NAMES } from './capability/agentToolNames';
 import { AGENT_TOOL_SURFACE_V1 } from './agentToolSurface';
 import type { AutomationEditorStatus } from '../recipe/status';
 import { useEditorStore } from '@/state/editorStore';

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_REPAIR_TERMINAL_OUTCOMES,
   type AgentRepairTerminalOutcomeV1,
-} from '@/lib/automation/agent/agentRepairLoop';
+} from '@/lib/automation/agent/review/agentRepairLoop';
 import {
   REPAIR_ACCOUNTING_NEUTRAL_HEADING_COPY,
   REPAIR_TERMINAL_PRESENTATION_COPY,

@@ -1,4 +1,4 @@
-import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
+import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 
 import { AGENT_PROJECT_L_MUTATION_AUTHORITY_COPY, statusMessage } from './copy';
 

@@ -1,7 +1,7 @@
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../agentExactStoreCommand';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
 import { parseAgentManageLayerMaskV1, type AgentLayerMaskOperationV1 } from './agentLayerMask';
 
 export const AGENT_LAYER_MASK_EXECUTION_CODES_V1 = Object.freeze(['committed', 'invalid-mask-operation', 'document-missing', 'document-changed', 'revision-changed', 'active-layer-missing', 'target-locked', 'mask-already-exists', 'selection-missing', 'mask-missing', 'no-op', 'cancelled', 'lock-unavailable', 'commit-failed', 'commit-state-uncertain'] as const);

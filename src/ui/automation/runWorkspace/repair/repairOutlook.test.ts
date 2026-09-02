@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/agentRepairLoop';
+import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
 import { repairOutlookV1 } from './repairOutlook';
 
 const UNDERSHOOT: AgentRepairFailureContextEntryV1 = Object.freeze({
