@@ -146,6 +146,19 @@ import {
   type InspectorDisclosureProps,
 } from './properties/inspectorPrimitives';
 import { stackMoveTarget } from './stackReorder';
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Shared inspector primitives           — Constants and disclosure/popover helpers centralize panel chrome without owning editor state.
+//   2. Panel orchestration                   — Store selectors, lazy LUT loading, look audition, solo preview, and assembly share one reversible lifecycle.
+//   3. Source provenance and preset dialogs  — Source truth and reusable-preset forms stay presentation-only and reject blank names.
+//   4. Geometry and layout frames            — Alignment, transforms, handoff, and guide controls use store actions; frames never alter artwork.
+//   5. Text editing and shared controls      — Drafts, formatting, presets, handoff, and rasterization preserve cancellation and lock refusals.
+//   6. Layer-style registry and stack        — The exhaustive style-spec record drives add, reorder, edit, and preset controls for the active layer.
+//   7. Effect rows and node editor           — Rows manage stack order while registered parameters use begin/preview/commit/cancel transactions.
+// Search for "── N." to jump. Readers that parse this file as text: properties/lutImportBoundary.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Shared inspector primitives ───────────────────────────────────────────
 
 const EMPTY_EFFECT_QUICK_STARTS = emptyEffectQuickStartOptions();
 const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
@@ -268,6 +281,8 @@ function AddPopover({
     </Popover.Root>
   );
 }
+
+// ── 2. Panel orchestration ───────────────────────────────────────────────────
 
 export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const actions = useCanvasActions();
@@ -1328,6 +1343,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   );
 }
 
+// ── 3. Source provenance and preset dialogs ──────────────────────────────────
+
 function RasterSourceDetails({ layer }: { layer: Layer }) {
   const provenance = layer.sourceProvenance;
 
@@ -1568,6 +1585,8 @@ function SaveTextStylePresetDialog({
     </Dialog>
   );
 }
+
+// ── 4. Geometry and layout frames ────────────────────────────────────────────
 
 function LayerPositionSection({
   handoffOpen,
@@ -2051,6 +2070,8 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
     </div>
   );
 }
+
+// ── 5. Text editing and shared controls ──────────────────────────────────────
 
 function TextEditorSection({
   layer,
@@ -2814,6 +2835,8 @@ function textAlignIcon(align: NonNullable<Layer['text']>['align']): ReactNode {
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;
 }
 
+// ── 6. Layer-style registry and stack ────────────────────────────────────────
+
 interface StyleParamSpec {
   name: string;
   label: string;
@@ -3493,6 +3516,8 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
     </>
   );
 }
+
+// ── 7. Effect rows and node editor ───────────────────────────────────────────
 
 function effectRowDropPosition(event: React.DragEvent<HTMLElement>): EffectDropPosition {
   const rect = event.currentTarget.getBoundingClientRect();

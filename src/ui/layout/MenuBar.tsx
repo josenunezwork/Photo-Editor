@@ -112,6 +112,16 @@ import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type L
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Deferred UI boundaries         — Agent Run, export, and palette code stay lazy while preload failures remain recoverable.
+//   2. Dialog and recipe loaders      — Dialogs share a prefetched lazy barrel; recipe data loads only from invoked callbacks.
+//   3. Catalog metadata and helpers   — Static tables and pure transforms keep menu-tree inputs deterministic.
+//   4. Command and rendering closure  — Store and canvas bindings, keymap, menus, registry, submitters, and JSX remain together.
+// Search for "── N." to jump. Readers that parse this file as text: toolStatus.test.ts, MenuBar.dialogMargins.test.ts, MenuBar.memoDeps.test.ts, MenuBar.commandPaletteBoundary.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Deferred UI boundaries ────────────────────────────────────────────────
 
 // The shipped keyless Agent Run shortcut is independently gated from the
 // dev-only companion; its workspace boundary remains lazy in AutomationPanel.
@@ -166,6 +176,8 @@ export function CommandPaletteLoadFailureNotice({ onReload }: { onReload: () => 
   );
 }
 
+// ── 2. Dialog and recipe loaders ─────────────────────────────────────────────
+
 // IMP19 Lane F — the MenuBar-owned dialogs resolve from one lazy barrel
 // (`menuBarDialogs.ts`), so Rollup emits a single chunk for the group instead
 // of pinning ~55 kB of dialog source into the entry chunk of every cold boot.
@@ -211,6 +223,8 @@ const AboutDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).
 // from cache well inside the browser's transient-activation window for
 // clipboard writes.
 const importAutomationRecipes = () => import('@/lib/automation/recipe/recipes');
+
+// ── 3. Catalog metadata and helpers ──────────────────────────────────────────
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
@@ -404,6 +418,8 @@ function layerNameDraft(existingNames: string[], base: string): string {
 
   return name;
 }
+
+// ── 4. Command and rendering closure ─────────────────────────────────────────
 
 export function MenuBar() {
   const actions = useCanvasActions();

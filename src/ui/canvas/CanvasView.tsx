@@ -302,6 +302,19 @@ import {
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
 } from './overlay/overlayPainters';
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. First-use surface boundaries             — Local selection loading and retry guards defer optional model work until requested.
+//   2. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
+//   3. Action and reviewed-output contracts     — Bounded results preserve revision identity, source digests, and byte limits.
+//   4. File routing and project utilities       — Classification, remapping, clipboard reads, and cleanup route inputs without leaking ownership.
+//   5. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
+//   6. Mutation and agent-transform fences      — Cancellation, live-runtime, and snapshot checks fail closed before raster work begins.
+//   7. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX.
+// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, inlineTextEditorBoundary.test.ts, notificationCenterMount.test.ts, optionalSurfaceLoader.test.ts, pixelProvenanceBoundary.test.ts, recoverySessionDismissal.test.ts, segmentationLazyBoundary.test.ts, spatialContentAwareFill.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. First-use surface boundaries ──────────────────────────────────────────
 
 // The immersive cull lightbox is a full-bleed sibling of ProjectHub (gated on
 // `hubOpen && cullRequest`), NOT a child of ProjectDetail. It pulls in the
@@ -366,6 +379,9 @@ function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): React
     </LocalSegmentationFirstUseBoundary>
   );
 }
+
+// ── 2. Lazy surfaces and inline projection ───────────────────────────────────
+
 type PixelProvenanceInspectorComponent = ComponentType<{
   readonly onOpenChange: (open: boolean) => void;
   readonly result: PixelProvenanceResult;
@@ -438,6 +454,8 @@ export function documentForInlineTextEdit(
 
   return projection;
 }
+
+// ── 3. Action and reviewed-output contracts ──────────────────────────────────
 
 interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
@@ -634,6 +652,8 @@ async function createBoundedReviewedExportPreview(
   return reviewedPreviewSnapshot(previewBlob, sourcePixels.width, sourcePixels.height, width, height);
 }
 
+// ── 4. File routing and project utilities ────────────────────────────────────
+
 /** True for any file this editor can open into a document tab (image or project). */
 function isOpenableFile(file: File): boolean {
   return (
@@ -755,6 +775,8 @@ function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
   }
 }
 
+// ── 5. Active targets and chrome helpers ─────────────────────────────────────
+
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
   const layer = activeLayerOf(document);
   return layer?.type === 'raster' && !layer.locked ? layer : null;
@@ -825,6 +847,8 @@ function isLocalBlobDownloadActivation(event: Event): boolean {
     && event.target.href.startsWith('blob:');
 }
 
+// ── 6. Mutation and agent-transform fences ───────────────────────────────────
+
 /**
  * Canvas photo operations can yield before their GPU readback. Keep the
  * Agent-Run cancellation proof alongside the existing transient-document
@@ -892,6 +916,8 @@ export function assessAgentRasterTransformTarget(
     ? 'ok'
     : 'incompatible';
 }
+
+// ── 7. Canvas coordinator ────────────────────────────────────────────────────
 
 export function CanvasView() {
   const containerRef = useRef<HTMLElement | null>(null);

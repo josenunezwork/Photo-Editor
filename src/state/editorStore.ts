@@ -210,6 +210,20 @@ import type {
   PaintCoverageEffect,
   ToolOptionsState,
 } from '@/model/EditorValueTypes';
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Shared API and resource bridge       — Public exports and compositor hooks keep model changes paired with GPU ownership.
+//   2. Drafts and recipe-mint helpers       — Preview drafts bind exact before/after documents to trusted history evidence.
+//   3. Document-session snapshots           — Capture shape and identity equality define exact open-tab restoration.
+//   4. Mutation authority and failure data  — Opaque tokens, quarantine records, and warnings keep transitions fail-closed.
+//   5. Editor state contract                — One interface composes extracted slice state with every public store action.
+//   6. Publication identity registries      — WeakMaps bind exact documents to command witnesses and published lineage.
+//   7. Atomic store implementation          — One Zustand closure publishes document, history, resource, and slice state atomically.
+//   8. Publication lineage queries          — Read-only helpers expose evidence only for the exact current document.
+// Search for "── N." to jump. Readers that parse this file as text: creativeStudioCanvasPublication.test.ts, selectionMemoryBilling.contract.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Shared API and resource bridge ────────────────────────────────────────
 
 export type { LayerAlignKind, LayerAlignTarget, LayerAnchor, LayerFitTarget } from '@/lib/layer/layerAlign';
 export { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from './editorStateHelpers';
@@ -347,6 +361,8 @@ export interface ScopeSourceData {
   data: Uint8Array;
 }
 
+// ── 2. Drafts and recipe-mint helpers ────────────────────────────────────────
+
 interface OpacityDraft {
   requestedLayerId: string;
   layerIds: string[];
@@ -425,6 +441,8 @@ function attachOperatorHistoryRecipeMintWitnessV1(
   command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(witness, before, after, command) ?? undefined;
 }
 
+// ── 3. Document-session snapshots ────────────────────────────────────────────
+
 /** Exact in-memory state owned by one open document tab. GPU resources remain
  * in the shared compositor and history commands keep their live closures. */
 export interface EditorDocumentSession {
@@ -483,6 +501,8 @@ export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: 
     && left.effectSoloTarget === right.effectSoloTarget
     && left.documentStartContext === right.documentStartContext;
 }
+
+// ── 4. Mutation authority and failure data ───────────────────────────────────
 
 type DocumentStartContext = 'blank-canvas' | null;
 
@@ -627,6 +647,8 @@ class CleanupAggregateError extends Error {
     this.errors = errors;
   }
 }
+
+// ── 5. Editor state contract ─────────────────────────────────────────────────
 
 interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
@@ -984,6 +1006,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   ungroupLayer: (layerId: string) => void;
 }
 
+// ── 6. Publication identity registries ───────────────────────────────────────
+
 // Only completed-document commands have an exact immutable document witness.
 // This lets undo/redo recover the narrow Zustand subscriber-throw case without
 // broadly swallowing command/resource failures.
@@ -1036,6 +1060,8 @@ interface CommandDocumentPublicationAttempt {
   publishedDocument: Document | null;
   phase: 'executing' | 'recovering-from-notification' | 'history-published';
 }
+
+// ── 7. Atomic store implementation ───────────────────────────────────────────
 
 export const useEditorStore = create<EditorState>((set, get) => {
   // A command whose do/undo closure is currently publishing its document
@@ -5448,6 +5474,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       applyTextStylePreset: (preset, options) => applyTextStylePresetDefinition(preset, options as DocumentMutationOptions),
     })) as EditorState;
 });
+
+// ── 8. Publication lineage queries ───────────────────────────────────────────
 
 /**
  * Resolves the command that atomically published the exact current document.
