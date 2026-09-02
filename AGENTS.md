@@ -109,10 +109,11 @@ src/
     projects/        # project detail, culling, sync, and archive UI
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
-      agent/          # bounded agent observations, checked local commands, canvas port
+      agent/          # bounded agent contracts, path-held wire modules, and canvas port
         brief/        # agent brief records, drafting, compilation, inbox, and handoff
         capability/   # capability catalog, registry, and starter prompts
         delegation/   # delegation profiles, persistence, and track records
+        execution/    # canvas admission, exact command gates, publication witnesses, and cross-document execution
         ghost/        # provider-free planning previews and reversible staging
         layer/        # typed layer proposals, transforms, masks, and execution
         local/        # checked local planning, handoff, and tool execution
@@ -121,6 +122,7 @@ src/
         plan/         # plan records, edits, presets, and scorecards
         project/      # project fan-out plans, ledgers, and persistence
         recipe/       # agent recipe actions and document builders
+        review/       # run observations, outcome verification, repair decisions, and review-inbox projections
         run/          # run state, history, receipts, replay, and rollback
         selection/    # typed selection proposals and execution
         trust/        # trust policy, graduation offers, and local persistence

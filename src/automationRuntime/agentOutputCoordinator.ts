@@ -25,7 +25,7 @@ import {
   issueHumanReviewedPlaceLinkedDocumentCapability,
   type PlaceLinkedDocumentResult,
   type PlaceLinkedDocumentWitness,
-} from '@/lib/automation/agent/placeLinkedDocument';
+} from '@/lib/automation/agent/execution/placeLinkedDocument';
 import { createAutomationReviewFenceV1, verifyAutomationReviewFenceV1, type AutomationReviewFenceV1 } from '@/lib/automation/core/reviewFence';
 import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '@/lib/automation/core';
 import type { Document } from '@/model/Document';

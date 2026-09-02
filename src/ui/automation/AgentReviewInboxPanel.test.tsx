@@ -12,11 +12,11 @@ import {
   createAgentAssignmentV1,
   updateAgentAssignmentV1,
 } from '@/lib/automation/agent/agentAssignmentStore';
-import type { AgentReviewInboxRowV1 } from '@/lib/automation/agent/agentReviewInbox';
+import type { AgentReviewInboxRowV1 } from '@/lib/automation/agent/review/agentReviewInbox';
 import {
   publishAgentReviewInboxRows,
   readAgentReviewInboxRows,
-} from '@/lib/automation/agent/agentReviewInboxChannel';
+} from '@/lib/automation/agent/review/agentReviewInboxChannel';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';

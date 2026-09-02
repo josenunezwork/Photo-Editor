@@ -10,8 +10,8 @@ import { automationExecutionGate, AutomationExecutionGate, AutomationExecutionUn
 import { digestLookPresetSnapshotV1, materializeLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '../../project/lookPresetSnapshots';
 import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildDocumentGeometryDocumentV1, buildPortableLookDocumentV1, buildResizedCanvasDocumentV1, isRepresentableAgentRecipeDocumentV1 } from './agentRecipeDocumentBuilders';
 import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1, type AgentApplyPortableLookV1 } from './agentRecipeActions';
-import { isExactAgentCommitWitnessV1 } from '../agentCommitWitness';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../agentExactStoreCommand';
+import { isExactAgentCommitWitnessV1 } from '../execution/agentCommitWitness';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '../../recipe/historyRecipeMintWitness';
 
 export interface AgentRecipeDocumentBindingV1 { readonly documentId: string; readonly revision: number; }

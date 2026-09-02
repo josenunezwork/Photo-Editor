@@ -4,7 +4,7 @@ import { bindHistoryRecipeMintWitnessPlanV1, type HistoryRecipeMintWitnessV1 } f
 import { normalizeLayerClipping, normalizeLayerParentage } from '@/model/LayerClipping';
 
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
-import { AutomationExecutionUnavailableError, automationExecutionGate, type AutomationExecutionAlreadyExclusive, type AutomationExecutionGate } from '../recipe/executionGate';
+import { AutomationExecutionUnavailableError, automationExecutionGate, type AutomationExecutionAlreadyExclusive, type AutomationExecutionGate } from '../../recipe/executionGate';
 
 export const EXACT_AGENT_DOCUMENT_COMMAND_CODES = [
   'committed', 'document-missing', 'document-changed', 'cancelled', 'plan-rejected',

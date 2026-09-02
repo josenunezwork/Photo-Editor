@@ -7,7 +7,7 @@ import { installPrototypePoison } from '@/test/prototypePoison';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { buildAgentDocumentGraphV1 } from './agentDocumentGraph';
 import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, fingerprintAgentProposalV1 } from './agentRunProtocol';
-import { buildAgentObservationV1 } from './agentObservation';
+import { buildAgentObservationV1 } from './review/agentObservation';
 import type { AutomationEditorStatus } from '../recipe/status';
 import {
   AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,

@@ -1,5 +1,5 @@
 import type { AgentBriefAttachmentRefV1 } from '@/lib/automation/agent/brief/agentBrief';
-import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
+import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 
 import {
   admitAgentBriefAttachmentBudgetV1,

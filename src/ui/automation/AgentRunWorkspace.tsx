@@ -46,7 +46,7 @@ import {
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeExpectationParseV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
-import { agentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
+import { agentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 import {
   evaluateAgentProposalReviewV1,
   type AgentTrustModeV1,
@@ -67,12 +67,12 @@ import {
   MAX_AGENT_REFUNDED_ATTEMPTS,
   type AgentRepairDecisionV1,
   type AgentRepairFailureContextEntryV1,
-} from '@/lib/automation/agent/agentRepairLoop';
+} from '@/lib/automation/agent/review/agentRepairLoop';
 import {
   agentRepairTargetKeyV1,
   createAgentRepairLedgerV1,
   type AgentRepairLedgerV1,
-} from '@/lib/automation/agent/agentRepairLedger';
+} from '@/lib/automation/agent/review/agentRepairLedger';
 // ADR 0062 (AX25 handoff H1-H3) — the pre-authorized-repair grant, minted
 // from the opt-in checkbox at approve time and consumed at outcome time to
 // decide whether the default posture's revert is auto-performed or falls
@@ -84,7 +84,7 @@ import {
   mintAgentPreauthorizedRepairGrantV1,
   type AgentPreauthorizedRepairGrantV1,
   type AgentRepairRetryOriginV1,
-} from '@/lib/automation/agent/agentPreauthorizedRepair';
+} from '@/lib/automation/agent/review/agentPreauthorizedRepair';
 import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
 import {
   admitAgentRunPlanV1,
@@ -131,7 +131,7 @@ import {
   agentObservationFenceStaleness,
   buildAgentObservationV1,
   type AgentObservationSnapshotInput,
-} from '@/lib/automation/agent/agentObservation';
+} from '@/lib/automation/agent/review/agentObservation';
 import {
   AGENT_RUN_PROTOCOL_VERSION,
   AGENT_RUN_PROFILE,

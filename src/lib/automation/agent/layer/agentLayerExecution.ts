@@ -9,7 +9,7 @@ import {
   type AgentSetLayerPropertiesMutationPlanV1,
 } from '../agentDocumentGraph';
 import { type AutomationExecutionGate } from '../../recipe/executionGate';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../agentExactStoreCommand';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
 import { createExactHistoryRecipeMintWitnessV1 } from '../../recipe/historyRecipeMintWitness';
 
 /** The deliberately small, closed result surface for a local layer-property edit. */

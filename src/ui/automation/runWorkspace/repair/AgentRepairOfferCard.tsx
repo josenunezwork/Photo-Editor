@@ -1,6 +1,6 @@
 import { Undo2 } from 'lucide-react';
 
-import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/agentRepairLoop';
+import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
 import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,

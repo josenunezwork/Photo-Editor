@@ -13,13 +13,13 @@ import {
   evaluateAgentOutcomeExpectationV1,
   parseAgentOutcomeExpectationV1,
   type AgentOutcomeExpectationV1,
-} from './agentOutcomeAssertion';
+} from '../agentOutcomeAssertion';
 import { buildAgentNumericVerificationV1 } from './agentNumericVerification';
-import { AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1 } from './operation/agentOperationAllowlist';
-import { AGENT_TOOL_NAMES, AGENT_TOOL_SURFACE_V1 } from './agentToolSurface';
-import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
-import type { AgentProposalV1 } from './agentRunProtocol';
-import type { AgentToolNameV1 } from './agentToolNames';
+import { AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1 } from '../operation/agentOperationAllowlist';
+import { AGENT_TOOL_NAMES, AGENT_TOOL_SURFACE_V1 } from '../agentToolSurface';
+import type { AgentCheckpointDiffResultV1 } from '../agentObservationContractV2';
+import type { AgentProposalV1 } from '../agentRunProtocol';
+import type { AgentToolNameV1 } from '../agentToolNames';
 
 const toolCall = (tool: AgentToolNameV1): AgentProposalV1 => ({ kind: 'tool-call', tool, args: {} });
 

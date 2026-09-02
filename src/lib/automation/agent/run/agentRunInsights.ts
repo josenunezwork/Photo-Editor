@@ -37,7 +37,7 @@
  * no authority of any kind.
  */
 import { readDenseDataArray, readExactDataRecord } from '../../core/index';
-import { AGENT_OUTCOME_VERDICTS } from '../agentOutcomeRecord';
+import { AGENT_OUTCOME_VERDICTS } from '../review/agentOutcomeRecord';
 import type { AgentOutcomeVerdictV1 } from '../agentOutcomeAssertion';
 import {
   AGENT_RUN_ID_PATTERN,

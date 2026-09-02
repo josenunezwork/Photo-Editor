@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
+import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 
 import {
   addAgentBriefAttachmentV1,

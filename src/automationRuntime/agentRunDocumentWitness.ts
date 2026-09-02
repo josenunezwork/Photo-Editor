@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { HistoryState, Command } from '@/state/history';
-import type { PlaceLinkedDocumentHistoryWitness } from '@/lib/automation/agent/placeLinkedDocument';
+import type { PlaceLinkedDocumentHistoryWitness } from '@/lib/automation/agent/execution/placeLinkedDocument';
 
 /**
  * Local session identity is deliberately independent of `revision`: undo can

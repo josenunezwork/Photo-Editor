@@ -11,7 +11,7 @@ import type { AgentOutcomeEvaluationV1 } from '@/lib/automation/agent/agentOutco
 import {
   MAX_AGENT_REPAIR_ATTEMPTS_PER_TARGET,
   type AgentRepairFailureContextEntryV1,
-} from '@/lib/automation/agent/agentRepairLoop';
+} from '@/lib/automation/agent/review/agentRepairLoop';
 import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import {
   AGENT_RUN_ROLLBACK_REFUSAL_COPY,

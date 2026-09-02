@@ -16,7 +16,7 @@ import {
   type AgentOutcomeComparatorV1,
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeMetricV1,
-} from './agentOutcomeAssertion';
+} from '../agentOutcomeAssertion';
 
 function result(overrides: {
   metric?: AgentOutcomeMetricV1;

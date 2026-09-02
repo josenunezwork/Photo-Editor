@@ -5,7 +5,7 @@
  * survives its reverted branch. A selected value is still applied through one
  * fresh exact command against the original document witness.
  */
-import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/agentExactStoreCommand';
+import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import type { AutomationCanvasActions } from '@/lib/automation/agent/canvasPort';
 import {
   parseParameterCandidateRequestV1,

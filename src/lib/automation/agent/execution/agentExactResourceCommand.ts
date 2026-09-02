@@ -2,7 +2,7 @@ import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
-import { AutomationExecutionUnavailableError, automationExecutionGate, type AutomationExecutionGate } from '../recipe/executionGate';
+import { AutomationExecutionUnavailableError, automationExecutionGate, type AutomationExecutionGate } from '../../recipe/executionGate';
 
 /**
  * The only resource-changing operations intended for the first Canvas adapter.

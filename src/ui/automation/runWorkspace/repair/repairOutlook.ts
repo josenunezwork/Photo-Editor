@@ -1,6 +1,6 @@
 import type {
   AgentRepairFailureContextEntryV1,
-} from '@/lib/automation/agent/agentRepairLoop';
+} from '@/lib/automation/agent/review/agentRepairLoop';
 import type { AgentOutcomeMetricV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 
 /**

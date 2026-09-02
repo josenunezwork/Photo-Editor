@@ -11,7 +11,7 @@ import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { DocumentIsolationToken } from '@/state/editorStore';
 import type { AutomationExecutionAlreadyExclusive } from '../recipe/executionGate';
 
-import type { ExactAgentResourceCommandResult } from './agentExactResourceCommand';
+import type { ExactAgentResourceCommandResult } from './execution/agentExactResourceCommand';
 import type {
   AgentImageInspectionMetric,
   AgentImageInspectionRect,

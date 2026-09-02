@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_OUTCOME_EXPECTATION_V1,
   type AgentOutcomeExpectationV1,
-} from './agentOutcomeAssertion';
+} from '../agentOutcomeAssertion';
 import {
   MAX_AGENT_REPAIR_LEDGER_TARGETS,
   agentRepairTargetKeyV1,

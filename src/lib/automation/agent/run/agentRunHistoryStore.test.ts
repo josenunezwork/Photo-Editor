@@ -22,7 +22,7 @@ import {
   evaluateAgentOutcomeExpectationV1,
   parseAgentOutcomeExpectationV1,
 } from '../agentOutcomeAssertion';
-import { agentOutcomeRecordV1, type AgentOutcomeRecordV1 } from '../agentOutcomeRecord';
+import { agentOutcomeRecordV1, type AgentOutcomeRecordV1 } from '../review/agentOutcomeRecord';
 import {
   AGENT_PLAN_BOARD_RECORD_V1,
   type AgentPlanBoardRecordV1,

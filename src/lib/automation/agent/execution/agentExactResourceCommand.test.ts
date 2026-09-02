@@ -6,7 +6,7 @@ import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
 import { executeExactAgentResourceCommand, type AgentExactResourceAdapter, type AgentExactResourcePlan } from './agentExactResourceCommand';
-import { AutomationExecutionGate } from '../recipe/executionGate';
+import { AutomationExecutionGate } from '../../recipe/executionGate';
 
 function fixture() {
   const layer = createRasterLayer({ id: 'private-layer', name: 'Private', width: 8, height: 8 });

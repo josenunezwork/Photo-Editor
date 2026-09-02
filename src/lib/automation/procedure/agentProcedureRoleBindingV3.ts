@@ -133,7 +133,7 @@ export interface ExecuteAgentProcedureRoleMutationOptionsV3 {
   /** Local lifecycle fence; it is evaluated by the V2 executor before commit. */
   readonly assertActive?: () => boolean;
   /** Synchronous local witness after exact publication, before digest settlement. */
-  readonly onExactPublication?: (publication: import('../agent/agentExactStoreCommand').ExactAgentPublication) => void;
+  readonly onExactPublication?: (publication: import('../agent/execution/agentExactStoreCommand').ExactAgentPublication) => void;
 }
 export interface AgentProcedureRoleMutationResultV3 {
   readonly committed: true;

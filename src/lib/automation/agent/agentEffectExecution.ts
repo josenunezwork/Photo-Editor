@@ -6,7 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocumentGraph';
 import { agentEffectParamsForNodeV1, parseAgentManageEffectV1, type AgentEffectDocumentBindingV1, type AgentManageEffectV1 } from './agentEffect';
 import { type AutomationExecutionGate } from '../recipe/executionGate';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './execution/agentExactStoreCommand';
 import { createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
 import type { AutomationMintedStepParams } from '../recipe/recipeTypes';
 

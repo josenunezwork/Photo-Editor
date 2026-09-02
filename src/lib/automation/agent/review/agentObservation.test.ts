@@ -4,9 +4,9 @@ import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { installPrototypePoison } from '@/test/prototypePoison';
 
-import { buildAgentDocumentGraphV1 } from './agentDocumentGraph';
-import { fingerprintAgentObservationV1, parseAgentObservationV1 } from './agentRunProtocol';
-import type { AutomationEditorStatus } from '../recipe/status';
+import { buildAgentDocumentGraphV1 } from '../agentDocumentGraph';
+import { fingerprintAgentObservationV1, parseAgentObservationV1 } from '../agentRunProtocol';
+import type { AutomationEditorStatus } from '../../recipe/status';
 import { agentObservationFenceStaleness, buildAgentObservationV1 } from './agentObservation';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL0NwAAAABJRU5ErkJggg==';

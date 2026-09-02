@@ -1,7 +1,7 @@
 import type { Document } from '@/model/Document';
 import { commandPublishedForDocument, type DocumentCommitWitness } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
-import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
+import { isExactAgentCommitWitnessV1 } from './execution/agentCommitWitness';
 
 export type AgentCheckedLocalInvariantKindV1 = 'set-layer-opacity' | 'set-layer-visibility' | 'set-effect-enabled';
 export type AgentCheckedLocalInvariantFailureV1 = 'invalid-witness' | 'native-command-unproven' | 'document-successor-mismatch' | 'undo-unavailable' | 'semantic-noop-or-mismatch' | 'target-drift' | 'effect-drift' | 'already-consumed';

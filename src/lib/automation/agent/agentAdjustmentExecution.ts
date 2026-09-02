@@ -11,7 +11,7 @@ import {
 } from './agentAdjustment';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocumentGraph';
 import { AutomationExecutionGate } from '../recipe/executionGate';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './execution/agentExactStoreCommand';
 import { createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
 import type { AutomationMintedStepParams } from '../recipe/recipeTypes';
 

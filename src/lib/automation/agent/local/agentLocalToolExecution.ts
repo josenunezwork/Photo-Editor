@@ -1,6 +1,6 @@
 import { executeAgentAddAdjustmentV1 } from '../agentAdjustmentExecution';
 import { validateAgentExecutionReceipt } from '../agentExecutionPolicy';
-import { executeExactAgentDocumentCommand } from '../agentExactStoreCommand';
+import { executeExactAgentDocumentCommand } from '../execution/agentExactStoreCommand';
 import { AGENT_LAYER_STACK_FAILURE_REASONS_V1 } from '../layer/agentLayerStack';
 import { executeAgentManageEffectV1 } from '../agentEffectExecution';
 import { executeAgentSetLayerPropertiesV1 } from '../layer/agentLayerExecution';

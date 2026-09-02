@@ -2,8 +2,8 @@ import {
   AGENT_OUTCOME_ASSERTION_COPY,
   type AgentOutcomeExpectationParseV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
-import { agentPreauthorizedRepairOfferableV1 } from '@/lib/automation/agent/agentPreauthorizedRepair';
-import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/agentRepairLoop';
+import { agentPreauthorizedRepairOfferableV1 } from '@/lib/automation/agent/review/agentPreauthorizedRepair';
+import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
 import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import type { LibraryProject } from '@/lib/library/types';
 

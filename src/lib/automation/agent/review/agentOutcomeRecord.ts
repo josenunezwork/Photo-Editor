@@ -40,7 +40,7 @@
  * not a corrupt one.
  */
 
-import { freezeDto, readDenseDataArray, readExactDataRecord } from './agentAuthorityProfile';
+import { freezeDto, readDenseDataArray, readExactDataRecord } from '../agentAuthorityProfile';
 import {
   AGENT_OUTCOME_BP_MAX,
   AGENT_OUTCOME_COMPARATORS,
@@ -50,7 +50,7 @@ import {
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeMetricV1,
   type AgentOutcomeVerdictV1,
-} from './agentOutcomeAssertion';
+} from '../agentOutcomeAssertion';
 
 export const AGENT_OUTCOME_RECORD_V1 = 'agent-outcome-record-v1' as const;
 

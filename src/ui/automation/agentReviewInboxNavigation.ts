@@ -1,4 +1,4 @@
-import type { AgentReviewInboxDestinationV1 } from '@/lib/automation/agent/agentReviewInbox';
+import type { AgentReviewInboxDestinationV1 } from '@/lib/automation/agent/review/agentReviewInbox';
 
 /**
  * Opens the existing decision-owning surface before asking the guarded Project

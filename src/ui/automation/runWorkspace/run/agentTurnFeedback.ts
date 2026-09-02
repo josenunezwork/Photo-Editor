@@ -17,7 +17,7 @@ import { agentPolicyFeedbackHintForCodeV1 } from '@/lib/automation/agent/agentPo
 import {
   agentOutcomeDistanceBpV1,
   type AgentRepairFailureContextEntryV1,
-} from '@/lib/automation/agent/agentRepairLoop';
+} from '@/lib/automation/agent/review/agentRepairLoop';
 import {
   MAX_AGENT_OUTCOME_FEEDBACK_ROWS_V1,
   parseAgentOutcomeFeedbackV1,

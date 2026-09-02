@@ -23,13 +23,13 @@
  *    failures all look alike cannot be tuned.
  */
 
-import { freezeDto } from './agentAuthorityProfile';
+import { freezeDto } from '../agentAuthorityProfile';
 import {
   type AgentOutcomeAssertionResultV1,
   type AgentOutcomeComparatorV1,
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeMetricV1,
-} from './agentOutcomeAssertion';
+} from '../agentOutcomeAssertion';
 
 /**
  * Per-run ceiling on refunded attempts (ADR 0026). This is the bound that keeps
