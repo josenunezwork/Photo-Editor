@@ -537,7 +537,7 @@ Wave 4 was drafted as "opportunistic, attach to feature lanes." These three were
 scheduled wave because they are the same species as the rest of the round: **the app displaying
 numbers that are not true.**
 
-**Scopes no longer plot transparent pixels as opaque black.** `src/lib/scopes.ts` read only offsets
+**Scopes no longer plot transparent pixels as opaque black.** `src/lib/shell/scopes.ts` (then `src/lib/scopes.ts`) read only offsets
 0/1/2 in every accumulator, so a fully transparent composite pixel was counted as pure black — erase
 a hole, open a transparent PNG, or nudge a layer off-frame and the waveform grew a **false black
 floor at 0 IRE**, exactly the reading a colorist uses to set black point. Alpha is now coverage:
@@ -690,3 +690,53 @@ skipped** on the second run — the first run had one elapsed-time assertion fai
 by one import line only. **Not claimed:** no Playwright project was run (docs and a mechanical move);
 the vendored `supabase/…/hosted_agent_turn_core.mjs` still carries ~105 old `src/lib` path comments
 and was left as build output.
+
+## Navigation round 2 — the tree finished clustering, and the docs got a front door (2026-09-02)  ✅
+
+Owner asked for the eight follow-ups from the morning's navigation assessment, run as Codex lanes
+(`gpt-5.6-sol`, effort ultra, `service_tier="fast"`), four concurrent worktrees with file-disjoint
+ownership, merged in the order B → D → C → A with zero conflicts.
+
+- **Lane A — source tree (`nav2-A-moves`, 7 commits).** 88 loose `src/lib` production modules
+  moved into `pixelOps/` (27), `shell/` (43), `platform/` (14) and existing automation domains; the
+  24 exact `whole-layer-pixel-ops` pins collapsed to one `src/lib/pixelOps/` prefix pin.
+  `src/lib/automation/agent/` split into 13 feature directories (run, layer, brief, local, plan,
+  trust, selection, recipe, project, operation, delegation, capability, mcp — each ≥ 3 production
+  modules, basenames unchanged, singletons left at the root). `src/ui/automation/runWorkspace/`
+  split into seven (run, proposal, repair, reviewed, plan, hooks, provider). `src/app` renamed to
+  `src/automationRuntime` (35 files, 55 importers, coverage thresholds, lint boundary, two chunk
+  pins). Deliberately **not** moved: 13 eagerly-imported algorithms (`poisson`, `patchMatch`,
+  `seamCarving`, `homography`, `matchColor`, `medianCut`, `autoEnhance`, `flattenImage`, …) — putting
+  them under the lazy prefix would have dragged boot code across the chunk boundary; and
+  `agentRunProtocol.ts` / `agentRunBudget.ts`, whose bytes are SHA-pinned by evaluator files that
+  `docs:check` owns. 461 renames, zero stale path literals in living docs/configs/scripts/e2e.
+- **Lane B — indexes (`nav2-B-indexes`).** `docs/README.md` routes all 10 top-level docs and 9
+  directories, with "which of the four automation docs / four hosting docs do I read" routes.
+  `docs/GLOSSARY.md` defines 29 automation terms with owning source directory, manual chapter, and
+  contract; three terms (cassette, evidence ladder, ghost plan) have no manual chapter and say so.
+  `scripts/check-docs-indexes.ts` now gates both (directory-aware index; glossary paths must exist).
+  Mutation-audited by the orchestrator: dropped row → red, misspelt path → red, restored sha-identical.
+- **Lane C — capability matrix (`nav2-C-matrix`).** 60 table rows (21 cells over 800 chars, one over
+  4,000) became 106 status-led `###` sections; no tables remain; fact-parity script shows zero lost
+  literals (inline code 110 → 123, ADR ids 16 → 17, paths 18 → 24); Agent Run reconciled with ADRs
+  0024/0025/0029/0031/0032/0033/0046 — the old rows were stale (18 protocol names not 15, 53
+  scalar-safe effects not 48); four dated entries in a new *Corrections log*.
+- **Lane D — README (`nav2-D-readme`).** A 12-line *Contributing? Start here* block at line 24 (four
+  commands, ten doc links), the two new docs in the Documentation index, badge 872 → 989 files.
+- **Orchestrator reconciliation:** the first full Vitest run on the merged tree failed two
+  source-reading guards, both path fallout from lane A. `creativeStudioAgentRunHandoff.test.ts`
+  forbids any static import from `automation/agent/`, and the lane had moved
+  `agentWorkspaceGoalDraft` and `agentWorkspaceLayout` there; they are editor-shell state, so they
+  now live in `src/lib/shell/` (the guard, not the brief, decided). `MenuBar.commandPaletteBoundary`
+  expected the pre-move relative path; the expectation follows the file. `docs/manual/README.md` no longer says the matrix lags ADR 0024
+  and links the glossary and router; `CLAUDE.md` "Read first" lists both; this file's
+  `src/lib/scopes.ts` mention repointed.
+- **Not done, and why:** the six root Playwright configs and three duplicate npm aliases stay
+  (additive-only rule, `AGENTS.md § Session hygiene`); the vendored
+  `supabase/…/hosted_agent_turn_core.mjs` keeps its ~105 old `src/lib` path comments (build output).
+
+**Gates (orchestrator, serial, on the merged tree):** typecheck · lint 0/0 · build (bundle gates
+green, 77 pins live) · `docs:check` (118 files, 76 directories, 333 entries across 4 indexes, 13
+glossary paths) · Vitest **989 files / 12,580 tests passed, 1 skipped** (second run; the first run failed the two guards above). **Not claimed:** no Playwright project was run — the e2e
+specs changed only in path literals; the first real-input run after this lands should be the
+default `chromium-desktop` project.

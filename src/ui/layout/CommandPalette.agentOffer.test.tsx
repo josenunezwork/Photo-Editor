@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   consumeAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+} from '@/lib/shell/agentWorkspaceGoalDraft';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { CommandPalette } from '@/ui/layout/CommandPalette';

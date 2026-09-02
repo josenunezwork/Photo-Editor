@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useAgentWorkspaceGoalDraftStore } from '@/lib/automation/agent/agentWorkspaceGoalDraft';
-import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { useAgentWorkspaceGoalDraftStore } from '@/lib/shell/agentWorkspaceGoalDraft';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import type { LibraryProjectBriefV1 } from '@/lib/library/types';
 
 import { compileLibraryProjectBriefGoalBlockV1 } from './agentBriefProjectCompiler';

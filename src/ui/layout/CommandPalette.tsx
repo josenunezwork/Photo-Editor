@@ -4,7 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { clsx } from 'clsx';
 import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
 
-import { publishAgentWorkspaceGoalDraft } from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+import { publishAgentWorkspaceGoalDraft } from '@/lib/shell/agentWorkspaceGoalDraft';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
   COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID,

@@ -89,8 +89,8 @@ describe('agent project fan-out authority boundary', () => {
     expect(source).toContain('publishAgentWorkspaceGoalDraft');
     expect(source).toContain('openAgentWorkspace');
     expect(importSpecifiers(source).filter((specifier) => specifier.includes('agentWorkspace'))).toEqual([
-      '@/lib/automation/agent/agentWorkspaceGoalDraft',
-      '@/lib/automation/agent/agentWorkspaceLayout',
+      '@/lib/shell/agentWorkspaceGoalDraft',
+      '@/lib/shell/agentWorkspaceLayout',
     ]);
     expect(source).not.toMatch(/\b(?:startAgentRun|prepareAgentRun|executeAgent|grantConsent|approveProposal)\b/);
   });

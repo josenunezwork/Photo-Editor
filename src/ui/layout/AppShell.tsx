@@ -49,7 +49,7 @@ import {
   clampAgentWorkspaceWidth,
   isNarrowAgentWorkspace,
   useAgentWorkspaceStore,
-} from '@/lib/automation/agent/agentWorkspaceLayout';
+} from '@/lib/shell/agentWorkspaceLayout';
 import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
@@ -129,7 +129,7 @@ const PanelDock = lazy(async () => ({
 // whole agent graph in the on-demand `agent-lazy/` segment, and a static import
 // from this file — which is on the eager boot path — would pull ~200 kB gzip
 // into every cold boot. The layout *state* it reads lives in
-// `@/lib/automation/agent/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
+// `@/lib/shell/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
 // AppShell can know whether the workspace is open without reaching the graph.
 const AgentWorkspaceShell = __AGENT_RUNS__
   ? lazy(async () => ({

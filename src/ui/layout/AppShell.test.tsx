@@ -97,7 +97,7 @@ import {
   PANEL_DOCK_MIN_WIDTH,
   dispatchAutomationPanelCommand,
 } from '@/lib/shell/panelDock';
-import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import {
   requireCreativeStudioPublicationRecovery,
   useCreativeStudioLayoutStore,

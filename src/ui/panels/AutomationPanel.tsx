@@ -95,7 +95,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCo
 import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
 import { TooltipIconButton } from '@/ui/primitives';
-import { openAgentWorkspace } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 
 /*
  * IMP30 Lane A — Agent Run no longer renders inside this panel.
@@ -107,7 +107,7 @@ import { openAgentWorkspace } from '@/lib/automation/agent/agentWorkspaceLayout'
  * panel keeps the entry point so the surface stays findable from the dock.
  *
  * The opener imports no agent code: it flips one boolean in
- * `@/lib/automation/agent/agentWorkspaceLayout`, and AppShell's lazy boundary fetches the agent
+ * `@/lib/shell/agentWorkspaceLayout`, and AppShell's lazy boundary fetches the agent
  * segment. Rendering the workspace in two places at once would also mean two
  * live controllers and two `#agent-run-goal` elements, which is why this is a
  * move rather than an addition.

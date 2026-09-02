@@ -86,7 +86,7 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }
 import { MenuBar } from './MenuBar';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
-import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';

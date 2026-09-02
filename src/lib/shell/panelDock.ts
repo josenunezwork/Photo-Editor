@@ -1,4 +1,4 @@
-import { openAgentWorkspace } from '../automation/agent/agentWorkspaceLayout';
+import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import type { ExperienceMode } from './experienceMode';
 
 export function panelDockRestoreLabel(): string {

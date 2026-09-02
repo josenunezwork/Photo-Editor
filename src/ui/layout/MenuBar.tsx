@@ -60,7 +60,7 @@ import { activeLayerOf, findLayerById, type LayerColorLabel, type TextContent } 
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
-import { openAgentWorkspace } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,

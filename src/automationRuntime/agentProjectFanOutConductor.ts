@@ -10,8 +10,8 @@
 import {
   publishAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
-import { openAgentWorkspace, useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
+} from '@/lib/shell/agentWorkspaceGoalDraft';
+import { openAgentWorkspace, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { listAgentAssignmentsV1, type AgentAssignmentListResultV1 } from '@/lib/automation/agent/agentAssignmentStore';
 import {
   completedAgentProjectFanOutTargetsV1,

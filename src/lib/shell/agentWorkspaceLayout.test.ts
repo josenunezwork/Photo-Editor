@@ -17,7 +17,7 @@ import {
   persistAgentWorkspaceLedgerOpen,
   persistAgentWorkspaceWidth,
   useAgentWorkspaceStore,
-} from '@/lib/automation/agent/agentWorkspaceLayout';
+} from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 
 beforeEach(() => {

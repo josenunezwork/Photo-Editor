@@ -11,9 +11,10 @@ This set replaced the older monolithic `docs/USER_GUIDE.md`. The split is finish
 of that guide was compared against the chapters, anything it alone said was folded into the
 owning chapter, and the old file is now a redirect stub whose only job is to map its former
 sections to chapters so old links keep working. These chapters are the sole source of truth for
-user-facing behaviour. Where a chapter and `docs/CAPABILITY_MATRIX.md` disagree about
-what is *shipped versus gated*, read [Known gaps and caveats](#known-gaps-and-caveats) first —
-the matrix has not yet been updated for ADR 0024.
+user-facing behaviour. `docs/CAPABILITY_MATRIX.md` was rebuilt on 2026-09-02 as status-led
+sections reconciled with ADR 0024; where a chapter and the matrix still disagree about what is
+*shipped versus gated*, read [Known gaps and caveats](#known-gaps-and-caveats) first, then treat
+the disagreement as a bug in whichever is older and fix it.
 
 ---
 
@@ -180,8 +181,11 @@ These are intentional, and their numbers agree.
 
 - `docs/USER_GUIDE.md` — the retired monolith, now a redirect stub mapping its old sections to
   these chapters.
-- `docs/CAPABILITY_MATRIX.md` — the project-wide shipped / gated / not-promised boundary. Still
-  authoritative on *authority*; see caveat 1 above on *availability*.
+- `docs/CAPABILITY_MATRIX.md` — the project-wide shipped / gated / not-promised boundary, one
+  status-led section per capability, reconciled with ADR 0024 on 2026-09-02.
+- [`docs/GLOSSARY.md`](../GLOSSARY.md) — side-by-side definitions and owners for the automation
+  vocabulary (recipe, procedure, brief, proposal, treatment, look…).
+- [`docs/README.md`](../README.md) — the routing table for everything under `docs/`.
 - `docs/AUTOMATION.md` — the automation and LLM tooling reference.
 - `docs/ARCHITECTURE.md` — the contributor map of model, state, rendering, UI, and file IO.
 - `docs/adr/` — the decision records the chapters cite by number.

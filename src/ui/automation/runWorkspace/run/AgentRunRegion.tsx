@@ -28,7 +28,7 @@ import {
   agentWorkspaceRegionLabel,
   useAgentWorkspaceStore,
   type AgentWorkspaceRegionId,
-} from '@/lib/automation/agent/agentWorkspaceLayout';
+} from '@/lib/shell/agentWorkspaceLayout';
 
 /**
  * Region padding is 16 and stacked cards gap 12 (foundation contract,

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   consumeAgentWorkspaceGoalDraft,
   setAgentWorkspaceComposerOccupied,
-} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+} from '@/lib/shell/agentWorkspaceGoalDraft';
 import {
   createAgentAssignmentRecordV1,
   setAgentAssignmentLifecycleV1,

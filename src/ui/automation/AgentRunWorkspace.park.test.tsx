@@ -41,7 +41,7 @@ import {
   clearInteractiveAgentRunRecoveryBridgeForTests,
   enqueueInteractiveAgentRunRecovery,
 } from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
-import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {

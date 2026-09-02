@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setAgentWorkspaceComposerOccupied } from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+import { setAgentWorkspaceComposerOccupied } from '@/lib/shell/agentWorkspaceGoalDraft';
 import { setAgentAssignmentLifecycleV1 } from '@/lib/automation/agent/agentAssignmentRecord';
 import {
   AGENT_ASSIGNMENT_STORAGE_KEY,

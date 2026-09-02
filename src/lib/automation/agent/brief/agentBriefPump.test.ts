@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   consumeAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
-import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
+} from '@/lib/shell/agentWorkspaceGoalDraft';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import {
   enqueueAgentBriefV1,
   readAgentBriefInboxV1,

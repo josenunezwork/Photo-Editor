@@ -6,7 +6,7 @@ import {
   publishAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
 } from './agentWorkspaceGoalDraft';
-import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from './agentGoalPreflight';
+import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from '@/lib/automation/agent/agentGoalPreflight';
 
 describe('agentWorkspaceGoalDraft', () => {
   beforeEach(() => {

@@ -15,6 +15,9 @@ Tailwind + Radix, Zustand, WebGL2). Read the binding docs below before doing any
 - **`docs/ARCHITECTURE.md`** — contributor map of the model, state, rendering, UI, and file IO.
 - **`docs/manual/README.md`** — the user manual index: 26 task-shaped chapters, a five-chapter
   "Start here" path, and the routing table. `docs/USER_GUIDE.md` is only a redirect stub now.
+- **`docs/README.md`** — the routing table for everything under `docs/` (which of the four automation
+  docs and four hosting docs to read for what). **`docs/GLOSSARY.md`** defines the automation vocabulary
+  side by side with owning source directory and manual chapter; both are gated by `npm run docs:check`.
 - **`docs/adr/README.md`** and **`scripts/README.md`** — the decision-record index (with why the
   numbering has gaps) and the script-to-alias index. `npm run docs:check` keeps all three indexes complete.
 

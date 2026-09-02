@@ -15,8 +15,8 @@
  * outcome back through `recordAgentAssignmentSegmentOutcome`, which is
  * best-effort by contract — a store failure can never affect a run.
  */
-import { publishAgentWorkspaceGoalDraft, useAgentWorkspaceGoalDraftStore } from '@/lib/automation/agent/agentWorkspaceGoalDraft';
-import { openAgentWorkspace } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { publishAgentWorkspaceGoalDraft, useAgentWorkspaceGoalDraftStore } from '@/lib/shell/agentWorkspaceGoalDraft';
+import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import {
   appendPendingAgentAssignmentSegmentV1,
   closePendingAgentAssignmentSegmentV1,

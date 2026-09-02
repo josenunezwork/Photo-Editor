@@ -36,7 +36,7 @@ import {
 } from 'react';
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import {
   isActiveRadixFocusGuard,
   isInsideOpenGimpshopFocusLayer,

@@ -38,7 +38,7 @@ describe('AutomationPanel execution availability', () => {
   it('opens Agent Run from the operator-facing panel surface before saved reports', () => {
     expect(source).not.toContain("await import('@/ui/automation/AgentRunWorkspace')");
     expect(source).not.toContain('<AgentRunWorkspace');
-    expect(source).toContain("import { openAgentWorkspace } from '@/lib/automation/agent/agentWorkspaceLayout';");
+    expect(source).toContain("import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';");
     expect(source).toContain('const agentRunAvailable = __AGENT_RUNS__;');
     const agentRun = source.indexOf('data-agent-run-panel-opener="true"');
     const recipe = source.indexOf('id="automation-recipe-select"');

@@ -7,7 +7,7 @@
  * ## Draft only — nothing here starts anything
  * Queued items are drafts that survive a reload. Publishing a draft starts
  * nothing: no run begins, no plan is prepared, no consent is granted, and no
- * authority of any kind is transferred (`src/lib/automation/agent/agentWorkspaceGoalDraft.ts`,
+ * authority of any kind is transferred (`src/lib/shell/agentWorkspaceGoalDraft.ts`,
  * module contract). The inbox is upstream of even the mailbox — a queued
  * brief's only reachable effect, ever, is text arriving in the goal composer
  * through the pump, where every existing preview/consent/review step still

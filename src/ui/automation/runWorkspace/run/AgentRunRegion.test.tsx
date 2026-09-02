@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   AGENT_WORKSPACE_DEFAULT_WIDTH,
   useAgentWorkspaceStore,
-} from '@/lib/automation/agent/agentWorkspaceLayout';
+} from '@/lib/shell/agentWorkspaceLayout';
 import {
   AgentRunLedgerRegion,
   AgentRunRegion,
