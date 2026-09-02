@@ -11,6 +11,7 @@ import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
   persistInspectorDisclosurePrefs,
 } from '@/lib/panelDock';
+import { ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY } from '@/lib/autoEnhanceCopy';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -210,5 +211,27 @@ describe('PropertiesPanel effect stack', () => {
     expect(button('Move Brightness-Contrast down').disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Disable Vibrance effect' })).toBeNull();
     expect(lastHistoryLabel()).toBe('Delete effect');
+  });
+});
+
+describe('PropertiesPanel histogram availability', () => {
+  it('explains an adjustment layer histogram instead of leaving a blank surface', () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+    useEditorStore.getState().addAdjustmentLayer('curves');
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^Histogram / }));
+
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe(ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY.message);
+    expect(screen.getByRole('button', {
+      name: 'Histogram ' + ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY.summary,
+    })).toBeTruthy();
   });
 });
