@@ -53,7 +53,7 @@ the canvas in Essentials and at the bottom-left in Pro.
 
 The **Select** menu also offers **Subject**, **Background**, and **Sky**. Each opens a local review dialog: the bundled model runs on the current device, the source image never leaves the browser, and no selection changes until you inspect the blue overlay and choose **Use Selection**. Transparent pixels are previewed over a checkerboard so the boundary remains understandable even where the source has alpha.
 
-The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is marked experimental because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary candidate without changing the selection.
+The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is labelled **Sky (Experimental)** in the review dialog because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary candidate without changing the selection.
 
 After reviewing a **Subject** candidate, **Remove Background…** is available as a separate confirmation. It creates the existing reversible **Add Mask from Selection** layer-mask History step on the current unlocked pixel layer; it does not delete source pixels. The second confirmation is intentionally invalidated if the document, selection, active layer, canvas backing store, or revision changes. Use **Undo** to remove the mask, or edit the mask normally in the Layers panel.
 
@@ -120,8 +120,8 @@ Tool options:
 The dotted live segment is a preview only: nothing enters the selection or History until the
 boundary closes. The path solver works in a window around the current anchor and pointer. If that
 window would exceed 1,500,000 pixels — which happens when you move very far from the last anchor —
-the tool falls back to a straight segment for that span. Drop an anchor closer in and edge snapping
-resumes. History records `Magnetic lasso select`.
+the preview turns into a dashed grey straight line for that span. Drop an anchor closer in and edge
+snapping resumes. History records `Magnetic lasso select`.
 
 ### Magic Wand — select by colour similarity (W)
 
@@ -470,8 +470,8 @@ beside four buttons:
 - **Invert selection** (tooltip shows **Shift+Cmd/Ctrl+I**)
 - **Copy selection status**
 
-**Copy selection status** — also **Edit ▸ Copy Selection Status** — puts a plain-text block on the
-clipboard:
+**Copy selection status** — also **Edit ▸ Copy Selection Status**, or the palette search
+`selection bounds handoff` — puts a plain-text block on the clipboard:
 
 ```
 Selection: active

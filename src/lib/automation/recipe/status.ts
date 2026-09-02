@@ -1,10 +1,10 @@
-import { documentSaveStatusText, documentStructureStatusText, estimateDocumentMemoryBytes, formatBytes } from '@/lib/documentStats';
+import { documentSaveStatusText, documentStructureStatusText, estimateDocumentMemoryBytes, formatBytes } from '@/lib/document/documentStats';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 import type { ExperienceMode } from '@/lib/experienceMode';
-import { normalizeEffectComparisonSplit } from '@/lib/effectComparison';
+import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import { automationExecutionGate, type AutomationExecutionCapability } from './executionGate';
 
 export const AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE = 'Automation is unavailable because this browser session cannot coordinate edits across tabs. Use a current browser over HTTPS or localhost, or continue editing manually.';

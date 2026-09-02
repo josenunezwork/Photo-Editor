@@ -6,7 +6,7 @@ import {
   recentAssetThumbnail,
 } from '@/lib/library/recentAssetView';
 import type { RecentAsset } from '@/lib/library/types';
-import type { RecentFileEntry } from '@/lib/recent';
+import type { RecentFileEntry } from '@/lib/recent/recent';
 import { Tooltip } from '@/ui/primitives';
 
 function recentKindLabel(kind: RecentFileEntry['kind']): string {

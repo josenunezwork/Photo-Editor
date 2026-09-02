@@ -7,7 +7,7 @@
  * and renders; it owns no branching logic that isn't reflected in this module.
  */
 
-import type { DocumentTabSummary } from '@/lib/documentTabs';
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 
 /** The four hub nav-rail sections, in fixed display order. */
 export type HubSection = 'projects' | 'recents' | 'start' | 'review';

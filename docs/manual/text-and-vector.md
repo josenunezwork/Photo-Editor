@@ -1,7 +1,7 @@
 # Text and vector layers
 
 This chapter covers editable type, the font browser, Type Styles, and the Shape and Pen
-tools. It supersedes the text and vector coverage in `docs/USER_GUIDE.md`.
+tools. It is the manual's only home for that material.
 
 Everything described here runs entirely in the browser. Nothing in this chapter is
 Pro-workspace only, hosted-build only, or gated behind a flag: the Text, Pen, and Shape
@@ -43,7 +43,9 @@ Consequences worth knowing before you start:
 The Shape and Pen tools produce **vector layers**, built on exactly the same idea: a
 `raster` layer carrying live geometry that is re-rasterized on every committed edit. The
 compositor never learns about vectors, so a vector layer behaves like any other layer in the
-stack.
+stack: it composites, masks, clips, takes adjustments and layer styles, and warps through the
+perspective transform exactly like a plain raster layer, and what you see and what the document
+stores can never disagree.
 
 The geometry is a list of shapes. Each shape has a path (one or more subpaths of bezier
 anchors, each subpath open or closed), a fill (`#rrggbb`, alpha, on/off, and optionally a
@@ -176,9 +178,16 @@ Controls, in order:
 - **Size** (6–400) and **Line** (0.5–3, step 0.05).
 - **Track** (−20–80, step 0.5) and **Weight** (1–1000).
 - **Width %** (50–200), with the note *Variable fonts map Weight to wght and Width to wdth.*
-- **Align** — Left / Center / Right / Justify toggle group (Justify warns without a fixed box width).
+- **Align** — Left / Center / Right / Justify toggle group. Justify spreads each line to both edges
+  of the box by widening its word spaces, so it needs a fixed text box to have a measure to fill
+  (it warns without one), and the last line of a paragraph stays ragged.
+- **Space before**, **Space after**, **Indent**, and **Baseline** — paragraph distances in pixels.
+  A negative Indent hangs the first line, and paragraph spacing opens real vertical space between
+  the `\n`-separated paragraphs instead of requiring typed blank lines.
 - **Color** — a color swatch showing the current hex value.
-- **Bold** and **Italic** toggles.
+- **Bold** and **Italic** toggles, plus **Underline** and **Strikethrough**.
+- **Caps** — As typed, All caps, or Small caps. Caps changes only what is painted; the stored text
+  keeps its own case, so it can be turned back off without retyping.
 - **Type styles** — a collapsible disclosure; see below.
 - **Developer handoff** — a collapsible disclosure; see below.
 
@@ -782,8 +791,8 @@ The layer is locked. The tooltip says *Unlock the active text layer first* or *U
 active vector layer first*.
 
 **The Pen shows anchors but they will not move.**
-Committed anchors are drawn read-only for orientation. Editing them is not available in this
-version. Adjust fill, stroke, and width in the Inspector, or rasterize and paint.
+With the Pen selected, committed anchors are drawn for orientation only. To move them, switch to
+**Direct Selection (A)** — see *Editing committed anchors* above — and drag the anchor or handle.
 
 **An unfinished pen path vanished.**
 Switching tools or documents abandons it deliberately, so stale anchors never float over

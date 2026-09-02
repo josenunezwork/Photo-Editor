@@ -3,7 +3,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
 import type { PointShape, RectShape, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
-import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vectorPathEdit';
+import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import type { BrushSample, BrushStroke } from '@/tools/paint/brush';
 import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';

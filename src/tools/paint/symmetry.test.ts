@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { RasterLayerGeometry } from '@/lib/layerTransform';
+import type { RasterLayerGeometry } from '@/lib/layer/layerTransform';
 
 import type { BrushSample } from './brush';
 import {

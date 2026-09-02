@@ -17,8 +17,8 @@ import {
   consumeAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
 } from '@/lib/agentWorkspaceGoalDraft';
-import type { PaletteCommand } from '@/lib/commandPalette';
-import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recentCommands';
+import type { PaletteCommand } from '@/lib/command/commandPalette';
+import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { CommandPalette } from '@/ui/layout/CommandPalette';
 import { TooltipProvider } from '@/ui/primitives';
 

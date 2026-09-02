@@ -45,7 +45,7 @@ import {
   effectComparisonSplitFromPointer,
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
-} from '@/lib/effectComparison';
+} from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { navigatorFitRectViewport } from '@/lib/navigator';
@@ -55,17 +55,17 @@ import {
   estimateDocumentSessionBytes,
   toDocumentTabSummary,
   type DocumentTabSession,
-} from '@/lib/documentTabs';
-import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
+} from '@/lib/document/documentTabs';
+import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
   sourceToDocumentPoint,
-} from '@/lib/layerTransform';
-import { textToSelection } from '@/lib/textSelection';
+} from '@/lib/layer/layerTransform';
+import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penDraftToVectorPath } from '@/lib/penDraft';
-import { flattenVectorPath } from '@/lib/vector';
+import { flattenVectorPath } from '@/lib/vector/vector';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/open';
@@ -79,18 +79,18 @@ import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/librar
 import {
   saveProjectDocumentSnapshotDetailed,
 } from '@/lib/library/projectDocuments';
-import type { RecentFileKind } from '@/lib/recent';
+import type { RecentFileKind } from '@/lib/recent/recent';
 import {
   isCurrentRecentCapture,
   retireRecentCapture,
 } from './recentCaptureTokens';
 import { assertDocumentFitsTextureLimit } from '@/lib/gpuTextureLimits';
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import {
   checkedClipboardImageTargetDimensions,
   clipboardImageSuccessMessage,
   type ClipboardImageScale,
-} from '@/lib/clipboardImage';
+} from '@/lib/clipboard/clipboardImage';
 import {
   emptyCanvasActionMeta,
   emptyCanvasDropOverlayMeta,
@@ -105,7 +105,7 @@ import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
-import { historyThumbnailKey } from '@/lib/historyVisuals';
+import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectHub } from '@/lib/projectHub';
@@ -118,7 +118,7 @@ import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
 } from '@/lib/guides';
-import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selectionHud';
+import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
 import { stampVisibleSummary } from '@/lib/stampVisible';
 import { isAutomationWorkspaceTarget, SHORTCUTS } from '@/lib/keymap';
 import { estimateAgentCanvasCapability } from '@/lib/automation/agent/agentCanvasCapability';
@@ -166,7 +166,7 @@ import {
   layerBlendPreviewMatches,
   nextTransientRenderRevision,
   type LayerBlendPreview,
-} from '@/lib/layerBlendPreview';
+} from '@/lib/layer/layerBlendPreview';
 import {
   createLookPresetPreview,
   documentForLookPresetPreview,
@@ -184,7 +184,7 @@ import {
   type EffectSoloPreview,
   type EffectSoloPreviewSummary,
   type EffectSoloTarget,
-} from '@/lib/effectSoloPreview';
+} from '@/lib/effect/effectSoloPreview';
 import type { BlendMode } from '@/model/types';
 import {
   isGimpshopProjectFile,

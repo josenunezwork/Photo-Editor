@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-import type { ColorRangeSettings } from '@/lib/colorRange';
+import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { PixelBuffer } from '@/lib/export/encode';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';

@@ -1,5 +1,5 @@
 import { selectionValueAt, type Selection } from '@/model/Selection';
-import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layerTransform';
+import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import { followDirectionAngle, sampleTip, type BrushTip } from './brushTip';
 
 export type PaintToolKind = 'brush' | 'pencil' | 'eraser';

@@ -8,8 +8,8 @@ import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorComm
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { errorMessage } from '@/lib/errors';
 import { isModulePreloadError } from '@/lib/errorLog';
-import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
-import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboardImage';
+import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
+import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
@@ -17,9 +17,9 @@ import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/e
 import type { ExportMetadata } from '@/lib/export/metadata';
 import { type ExportDownloadTarget } from '@/lib/export/workspace';
 import { flattenImageSummary } from '@/lib/flattenImage';
-import { effectComparisonControlMeta } from '@/lib/effectComparison';
+import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/groupCollapse';
-import { historySummaryPayload } from '@/lib/historySummary';
+import { historySummaryPayload } from '@/lib/history/historySummary';
 import { guidePositionInBounds } from '@/lib/guides';
 import {
   SHORTCUTS,
@@ -27,8 +27,8 @@ import {
   TOOL_SHORTCUTS,
   useGlobalKeymap,
 } from '@/lib/keymap';
-import { commandAliasKeywords, mergeCommandKeywords } from '@/lib/commandAliases';
-import { commandPaletteLauncherMeta, type PaletteCommand } from '@/lib/commandPaletteCore';
+import { commandAliasKeywords, mergeCommandKeywords } from '@/lib/command/commandAliases';
+import { commandPaletteLauncherMeta, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { contextualActionBarVisibilityMeta, runContextualActionBarSuggestion } from '@/lib/contextualActionBar';
 import { resolveContextualCommands } from '@/lib/contextualCommands';
 import {
@@ -37,19 +37,19 @@ import {
   colorContrastSummary,
   readableBackgroundSuggestionMeta,
   readableForegroundSuggestionMeta,
-} from '@/lib/colorContrast';
+} from '@/lib/color/colorContrast';
 import { colorCssTokenText, type ToolbarColorTarget } from '@/lib/toolbarColors';
-import { documentStatusCopyText, documentTopbarStatusMeta } from '@/lib/documentStats';
+import { documentStatusCopyText, documentTopbarStatusMeta } from '@/lib/document/documentStats';
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/emptyCanvas';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layerDelete';
-import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layerCss';
+import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
+import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
-import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layerMerge';
-import { layerStackSummaryPayload } from '@/lib/layerStackSummary';
-import { duplicateLayerNameDraft } from '@/lib/layerNames';
-import { activeLayerStatusCopyText } from '@/lib/layerMeta';
+import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
+import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
+import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
+import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/propertiesPanelState';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -80,23 +80,23 @@ import {
 } from '@/lib/experienceMode';
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/menuCommands';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/presetPaletteCommands';
-import { recentFilesClearSummary } from '@/lib/recent';
+import { recentFilesClearSummary } from '@/lib/recent/recent';
 import { savedPaletteCssTokensText } from '@/lib/savedColors';
-import { type SelectionAdjustKind } from '@/lib/selectionAdjust';
-import type { ColorRangeSettings } from '@/lib/colorRange';
+import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
+import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
-import { selectionStatusCopyText } from '@/lib/selectionHud';
+import { selectionStatusCopyText } from '@/lib/selection/selectionHud';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
-import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
-import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/textOptions';
-import { TEXT_STYLE_PRESETS } from '@/lib/textStylePresets';
+import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
+import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
+import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import { pickerLastPickMeta } from '@/lib/pickerLastPickMeta';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/navigator';
 import { nextZoomPercent } from '@/lib/viewportZoom';
-import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/workspaceReset';
-import { workspaceSummaryPayload } from '@/lib/workspaceSummary';
+import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/workspace/workspaceReset';
+import { workspaceSummaryPayload } from '@/lib/workspace/workspaceSummary';
 import { useCanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import {

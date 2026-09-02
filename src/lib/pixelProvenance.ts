@@ -1,8 +1,8 @@
 import type { Document } from '@/model/Document';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { layerSourceSize, type Layer, type LayerStyle } from '@/model/Layer';
-import { documentToSourcePoint } from '@/lib/layerTransform';
-import type { RgbaColor } from '@/lib/color';
+import { documentToSourcePoint } from '@/lib/layer/layerTransform';
+import type { RgbaColor } from '@/lib/color/color';
 import { OP_DEFINITIONS } from '@/engine/ops/registry';
 import { opSpatialPadPx } from '@/engine/ops/opSpatialClass';
 

@@ -1,5 +1,5 @@
 import { tileRectsForDirtyRect, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
-import { sourceSelectionToDocument } from '@/lib/layerTransform';
+import { sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import { findLayerById, layerSourceSize } from '@/model/Layer';
 import {

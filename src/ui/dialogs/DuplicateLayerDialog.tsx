@@ -1,5 +1,5 @@
 import { DialogButtons, Dialog } from '@/ui/primitives';
-import { duplicateLayerSetupSummary } from '@/lib/layerMeta';
+import { duplicateLayerSetupSummary } from '@/lib/layer/layerMeta';
 import type { Layer } from '@/model/Layer';
 
 export function DuplicateLayerDialog({

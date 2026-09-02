@@ -24,7 +24,7 @@ import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
 import { createAnnotationSlice, type AnnotationSlice } from './slices/annotationSlice';
 import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
-import type { DocumentSaveDestination } from '@/lib/documentTabs';
+import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
 import { billRetainedSelectionMask } from './selectionMemoryBilling';
 import {
   colorSamplerContext,
@@ -98,9 +98,9 @@ import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeD
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
-import type { EffectSoloTarget } from '@/lib/effectSoloPreview';
+import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { flipGuides, rotateGuides90 } from '@/lib/guides';
-import { LAYER_STYLE_LABELS } from '@/lib/layerStyleMeta';
+import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/panelDock';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, type LayoutFrame } from '@/model/LayoutFrame';
@@ -118,10 +118,10 @@ import {
 import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
 import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
-import { renderTextToPixels } from '@/lib/text';
-import { srgbToLinearChannel } from '@/lib/color';
-import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector';
-import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vectorPathEdit';
+import { renderTextToPixels } from '@/lib/text/text';
+import { srgbToLinearChannel } from '@/lib/color/color';
+import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
+import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import {
   shapePathFromRect,
   validateVectorContent,
@@ -131,9 +131,9 @@ import {
   type VectorShapeKind,
   type VectorStroke,
 } from '@/model/VectorContent';
-import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/textSelection';
-import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layerTransform';
-import { layerMovedToOffset } from '@/lib/layerQuad';
+import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
+import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
+import { layerMovedToOffset } from '@/lib/layer/layerQuad';
 import {
   alignedLayerOffset,
   anchoredLayerOffset,
@@ -153,9 +153,9 @@ import {
   type LayerAlignTarget,
   type LayerAnchor,
   type LayerFitTarget,
-} from '@/lib/layerAlign';
-import type { TextStylePreset } from '@/lib/textStylePresets';
-import { normalizeHexColor } from '@/lib/color';
+} from '@/lib/layer/layerAlign';
+import type { TextStylePreset } from '@/lib/text/textStylePresets';
+import { normalizeHexColor } from '@/lib/color/color';
 import type { AppearanceState, ThemeMode } from '@/lib/appearance';
 import type { ExperienceMode } from '@/lib/experienceMode';
 import type { HistogramData } from '@/model/Histogram';
@@ -176,8 +176,8 @@ import {
   type SelectionCombineMode,
 } from '@/model/Selection';
 import type { DrawableKind } from '@/engine/Compositor';
-import type { ColorSamplerDocumentContext } from '@/lib/colorSamplers';
-import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
+import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
+import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 
 import {
   clearHistory as clearHistoryState,
@@ -191,7 +191,7 @@ import {
   type HistoryPushPlan,
   type HistoryState,
 } from './history';
-import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/historyVisuals';
+import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 
 import type {
   ToolId,
@@ -211,7 +211,7 @@ import type {
   ToolOptionsState,
 } from '@/model/EditorValueTypes';
 
-export type { LayerAlignKind, LayerAlignTarget, LayerAnchor, LayerFitTarget } from '@/lib/layerAlign';
+export type { LayerAlignKind, LayerAlignTarget, LayerAnchor, LayerFitTarget } from '@/lib/layer/layerAlign';
 export { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from './editorStateHelpers';
 export { normalizeLayerOperationIds, normalizeSelectedLayerIds } from './layerStateHelpers';
 export type { LayerFlipAxis, LayerSelectionOperationKind } from './layerStateHelpers';
@@ -608,7 +608,7 @@ export const HISTORY_MEMORY_WARNING_MESSAGE =
 
 /**
  * Transient signal that a geometry/creation gesture was refused by the byte-admission seam
- * (`src/lib/documentByteAdmission.ts`): applying it would have grown the document's retained GPU
+ * (`src/lib/document/documentByteAdmission.ts`): applying it would have grown the document's retained GPU
  * bytes past the in-session ceiling. The gesture performed no work — no texture, no history entry,
  * no document change. The UI consumes this exactly like {@link HistoryMemoryWarning}: a one-time
  * toast keyed by a monotonic id, cleared via {@link EditorState.dismissDocumentByteAdmissionWarning}.

@@ -15,10 +15,10 @@ function makeArtifact(kind: 'hosted' | 'standalone'): string {
   writeFileSync(resolve(dist, 'assets/CommandPalette-test.js'), 'export {};');
   writeFileSync(resolve(dist, 'assets/CommandPalette-test.js.map'), JSON.stringify({ sources: [
     '../../src/ui/layout/CommandPalette.tsx',
-    '../../src/lib/commandPalette.ts',
+    '../../src/lib/command/commandPalette.ts',
     '../../src/lib/favoriteCommands.ts',
   ] }));
-  writeFileSync(resolve(dist, 'assets/index-test.js.map'), JSON.stringify({ sources: ['../../src/lib/commandPaletteCore.ts'] }));
+  writeFileSync(resolve(dist, 'assets/index-test.js.map'), JSON.stringify({ sources: ['../../src/lib/command/commandPaletteCore.ts'] }));
   if (kind === 'standalone') {
     writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
     writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./assets/CommandPalette-test.js']));

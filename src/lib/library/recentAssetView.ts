@@ -5,7 +5,7 @@
  * vitest env. Mirrors the `notificationAgeLabel` style from `notifications.ts`.
  */
 
-import type { RecentFileEntry } from '@/lib/recent';
+import type { RecentFileEntry } from '@/lib/recent/recent';
 
 import type { RecentAsset } from './types';
 

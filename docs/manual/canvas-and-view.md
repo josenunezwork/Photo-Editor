@@ -137,11 +137,15 @@ When a command cannot run it stays visible and explains itself:
 - *Make a selection before fitting the view to it*
 - *Select a non-group layer before fitting the view to it*
 
-Two more routes to the same framing:
+Three more routes to the same framing:
 
 - The **selection HUD**, visible whenever a selection exists, has a **Fit selection in view** button.
   It sits at the lower-left of the canvas in the Pro workspace and at the upper-left in Essentials.
 - The Navigator panel has **Selection** and **Layer** buttons that fit the same two targets.
+- **Fit layer in view** in a Layers-panel row's context menu frames that layer.
+
+In the command palette, searches such as `zoom to selection`, `fit layer bounds`, or `viewport
+coverage` reach the same commands.
 
 Opening or creating a document fits it to the window automatically. If the canvas has not been
 measured yet — for example the window is still laying out — the fit is deferred until it has been,
@@ -165,6 +169,11 @@ right dock under **Inspector & precision** and is **collapsed by default**.
 - **Essentials:** the same menu entries read **Open Navigator Panel in Pro Workspace** and **Focus
   Navigator Panel in Pro Workspace**. Choosing either switches the workspace to Pro first, then
   reveals the panel. There is no Navigator in the Essentials Focus Dock.
+- Command palette: search `minimap panel` or `focus navigator panel`.
+
+The dock header badge shows the current visible-coverage percentage whenever a document is open,
+and — like Scopes — the panel reads back from the GPU only while it is expanded, so a collapsed
+Navigator costs nothing per frame.
 
 The panel contains, top to bottom:
 
@@ -335,7 +344,11 @@ The status bar mirrors the state as **Before 50% · After**, or as **Before effe
 ### Boundaries
 
 - The comparison is **view-only**. It does not change the document revision, dirty state, history,
-  recovery data, or project format, and it never appears in exports.
+  recovery data, or project format, and it never appears in exports. Scopes, the Navigator,
+  composite snapshots, and copied handoff data all keep inspecting the canonical **After**
+  composite while the comparison is on.
+- With an effect **Solo** active, Before still bypasses every effect and After shows the soloed
+  node; the first Escape exits Solo and the second exits the comparison.
 - Moving the divider re-presents cached Before pixels rather than recompositing, so scrubbing is
   cheap; the cached capture is keyed to the document revision, viewport, and canvas size, so an edit
   invalidates it correctly.
@@ -449,7 +462,10 @@ and offers **Reload**. The render loop halts rather than looping on a broken con
 
 **Window ▸ Copy Workspace Summary** copies a text block that includes `Rulers:`, `Guides:`,
 `Guide snapping:`, `Effects comparison:`, `Pixel grid:`, and `Performance HUD:` lines alongside the
-dock state — useful when handing a setup to someone else.
+dock state — the current experience (Essentials or Pro), dock visibility and width, the selected
+Focus Dock panel in Essentials or the expanded/collapsed/focused accordion state in Pro, and any
+drift from the reset defaults — useful when handing a setup to someone else. Palette searches such
+as `focused panel handoff` or `reset drift handoff` reach it.
 
 **Window ▸ Reset Workspace** asks first, and the confirmation names exactly what it will do, e.g.
 *Reset workspace layout? This will show rulers, enable guide snapping, hide the pixel grid, and turn
@@ -518,8 +534,9 @@ error. The message is shown verbatim in a centred alert with a **Reload** button
 halted until you reload rather than retrying into a broken context.
 
 **"Nothing on the canvas responds during a long operation."** Long CPU filters and document
-operations show a centred busy indicator; pointer sessions in progress are abandoned safely rather
-than half-applied.
+operations — Content-Aware Scale's seam carving, Content-Aware Fill, Dehaze, Equalize, and similar —
+show a centred busy indicator; pointer sessions in progress are abandoned safely rather than
+half-applied.
 
 ---
 

@@ -81,7 +81,13 @@ Pro adds two more tiles:
 - **Try Sample** — "Layered demo document".
 
 Essentials puts those two in a compact quick row instead, labelled **Paste from clipboard** and
-**Open the sample document**, alongside **Quick canvas**.
+**Open the sample document**, alongside **Quick canvas**. The sample action's visible label,
+accessible name, and behaviour all agree, and the label wraps to two lines rather than truncating.
+
+The three primary tiles sit in one balanced row: they stack to a single column only on the
+narrowest widths and spread to three across from small screens up, so **Import Folder** is never
+left orphaned on its own line. In Essentials, **More starting options** reveals both the canvas
+presets and the complete Sample tour strip; Pro shows the full start surface immediately.
 
 ### Sample documents
 
@@ -89,7 +95,8 @@ Essentials puts those two in a compact quick row instead, labelled **Paste from 
 guided variants — **Editable type**, **Live stack**, **Handoff ready** — open the same sample and
 focus the relevant panel (Inspector, Layers, Inspector respectively). They also appear in the File
 menu and command palette, where they are titled **Try Sample: Editable Type**, **Try Sample: Live
-Stack**, and **Try Sample: Handoff**.
+Stack**, and **Try Sample: Handoff**. The palette also understands intent phrases such as
+`editable type demo`, `live stack mask`, and `handoff css sample`.
 
 ### Refusals when creating
 
@@ -152,6 +159,32 @@ message:
 - `Project files cannot be placed as layers.`
 - `OpenRaster documents cannot be placed as a single layer. Open the document instead.`
 - `Photoshop documents cannot be placed as a single layer. Open the document instead.`
+
+To combine work from two open tabs without a file on disk, the Agent Run **Output Review** surface
+offers **Place Embedded Document Copy**: choose the source tab, review the local source preview and
+the target, then place it. That embeds a reversible copy in the target document and retains no
+path, handle, or live link to the source tab (see
+[Agent Run](agent-run.md#local-review-tools-for-agent-work)).
+
+### Replace Contents
+
+**File ▸ Replace Contents…** swaps the pixels behind the selected raster layer while keeping
+everything that makes it *that* layer: its displayed size and position, rotation, perspective
+corners, mask, layer styles, adjustment nodes, blend mode, opacity, clipping, and place in the
+stack. Use it to drop a new photo into a mockup you have already positioned and masked.
+
+The replacement is dropped into the existing box, so a new image of a different shape is displayed
+at the size the layer already had. If the layer has a mask and the new image is a different size,
+the mask is resampled to match rather than being discarded.
+
+It is one undo step, and it refuses a locked layer, a text layer, or a shape layer — those two
+redraw themselves from their own text or geometry, so replaced pixels would be overwritten by the
+next edit.
+
+You do **not** need this to transform without losing quality. Every raster layer already scales,
+rotates, and warps non-destructively — the pixels are stored at their original size and the
+transform is applied when the canvas is drawn — and adjustments and filters are likewise
+non-destructive on every layer (see [Layers](layers.md#smart-objects)).
 
 Placing also refuses while an edit is in flight (`Finish or cancel the active edit before placing an
 image.`) and if the document changed during the decode (`The document changed while the image was
@@ -263,7 +296,13 @@ ends with `but the tab changed during save and remains unsaved.`
 
 ### What is inside
 
-A `.gimpshop` is a ZIP archive with `format: "gimpshop-web"`, `version: 2`. Version 2 makes exact Gradient Map ramp semantics explicit; the loader still migrates version 1 archives locally:
+A `.gimpshop` is a ZIP archive with `format: "gimpshop-web"` and a numeric `version`. The writer
+claims the lowest version that can carry the document honestly, so a plain document is written as
+version 2 and a reader of any age can open it; a document that carries rich text runs is written as
+version 3, paragraph typography or run decoration as version 4, and a layer with a non-default
+**Blend If** as version 5. Version 2 makes exact Gradient Map ramp semantics explicit; the loader
+still migrates version 1 archives locally, and an archive claiming a version above what this build
+understands fails with a clear message rather than opening with silently dropped fields:
 
 | Entry | Contents |
 | --- | --- |
@@ -375,8 +414,10 @@ Open a `.psd` like any other document. Decoding uses the `ag-psd` library.
 | Clipping | full | full | Same-parent clipping runs preserved; invalid runs normalized |
 | Bitmap masks | partial | partial | Mask pixels and enabled state survive; feather, density, vector editability, independent mask transforms do not |
 | Text | partial | none | One editable style plus the PSD raster preview import; export is raster-only |
-| Adjustment, vector, smart layers | partial | none | Raster previews import as ordinary raster layers; source semantics are not reconstructed |
-| Layer effects | none | none | Photoshop effects are reported, not silently approximated |
+| Adjustment and vector layers | partial | none | Raster previews import as ordinary raster layers; source semantics are not reconstructed |
+| Smart objects | partial | none | Import with the Smart Object marker set and Photoshop's rendered preview as their pixels; the embedded PSB source is not read (see [Smart Objects](layers.md#smart-objects)) |
+| Layer effects | partial | partial | Eight effects round-trip as editable Layer Styles (details below); everything else is reported, not silently approximated |
+| Blend If | partial | partial | One channel selector round-trips; a file carrying a gray band *and* per-channel bands reports the extra bands as lossy |
 | Colour profiles and precision | partial | partial | Bitmap/Grayscale/RGB import into sRGB; 16/32-bit converts to 8-bit sRGB; embedded ICC bytes are not exposed by ag-psd |
 | PSB and unsupported colour modes | none | none | Large Document Format, Indexed, CMYK, Multichannel, Duotone, and Lab are rejected with a clear error |
 
@@ -385,6 +426,27 @@ embedded smart-object file references (no PSD path is ever dereferenced), flatte
 metadata, colour-mode conversion, precision conversion, the assumed sRGB profile, omitted group
 masks, secondary masks, non-editable vector masks, and — when no editable raster layers were
 available — a single flattened composite layer.
+
+**Layer effects** are rebuilt as ordinary, editable **Layer Styles** rather than discarded. Drop
+shadow, inner shadow, outer glow, inner glow, bevel & emboss, stroke, colour overlay, and gradient
+overlay all come across, several instances of one effect come across as several styles, and they
+arrive in Photoshop's own paint order — a layer with a stroke over a colour overlay still stacks
+that way here. Angles are converted, not copied: this editor and Photoshop measure shadow and bevel
+angles differently, so a shadow that falls to the lower right in Photoshop falls to the lower right
+here even though the number in the Angle field differs. Sizes and distances given in inches or
+millimetres are resolved through the document's resolution. What does not come across is reported
+in the import summary rather than approximated:
+
+- **Effects on a group** are refused — layer styles render on raster layers only, so attaching them
+  to a folder would look right in the Inspector and draw nothing on the canvas.
+- **Satin** and **Pattern Overlay** have no counterpart here.
+- **Per-effect blend modes.** Photoshop lets each effect carry its own; layer styles composite with a
+  fixed operator, so an effect whose blend mode was changed can look different.
+- **Contours, spread/choke, noise, jitter, technique, and bevel soften/altitude.**
+- **Gradients** keep their first and last stop only, and only the linear style.
+- **Strokes** filled with a gradient or pattern import as their solid colour.
+- **Colours stored as CMYK, HSB, Lab, or Grayscale** keep the style's default colour: those carry
+  ambiguous ranges in a PSD, and a wrong colour is worse than a stated one.
 
 Limits and refusals:
 
@@ -400,6 +462,16 @@ clipping, masks, and a rendered composite preview. Text is written as raster onl
 because ag-psd's text writing is incomplete. The source ICC profile is not written, and the active
 selection is not represented. If the document has editable layers but no composite preview could be
 produced, the export warns that some file browsers may show no thumbnail.
+
+Layer Styles travel with the file: the same eight effects are written as real Photoshop Layer Style
+entries, so a colleague opens the file and finds an editable drop shadow rather than a flattened
+one, and a round trip out and back returns every parameter unchanged. Two things to know about that
+direction. Export reproduces **what you saw here**, not what Photoshop would customarily author —
+layer styles composite normally in this editor, so they are written with a Normal blend mode where
+Photoshop's own default for a shadow is Multiply, and the difference is called out in the export
+summary. And Photoshop keeps a single slot each for Outer Glow, Inner Glow, and Bevel & Emboss, so
+if you stacked two of any of those only the first is written. A perspective warp is not preserved
+either; the exported picture still looks right, the warp just stops being editable.
 
 Output is bounded by a 512 MB file limit and a 1 GiB working-set limit.
 
@@ -543,7 +615,8 @@ While you have unsaved changes, the editor writes a private crash checkpoint to 
 couple of seconds after you pause editing. On the next load with no document open, it offers
 **Restore previous tabs?**, showing how many dirty tabs were found and stating plainly: *Recovery
 checkpoints preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
-precision.* The buttons are **Discard** and **Restore Tab** / **Restore All Tabs**.
+precision.* (The checkpoint also restores each tab's viewport and document metadata.) The buttons
+are **Discard** and **Restore Tab** / **Restore All Tabs**.
 
 After a restore you get `Recovered N dirty tabs from 8-bit crash checkpoints. Undo history is
 unavailable and float precision may have been reduced.`
@@ -559,7 +632,7 @@ Press **Cmd/Ctrl+K** for the command palette and search for the action rather th
 
 - `new` → the New Document setup dialog
 - `open` → Open…, `open folder` → Open Folder…, `open recent` → Open Recent…
-- `place` → Place as Layer…
+- `place` → Place as Layer…, `replace contents` → Replace Contents…
 - `save project` → Save Project and Save Project As…
 - `export for web` or `export as` → the Export for Web dialog
 - `quick export` → Quick Export PNG
@@ -633,7 +706,7 @@ in your download folder before treating an export as delivered.
 
 - `docs/manual/overview.md` — the Project Hub, workspaces, and where files live.
 - `docs/CAPABILITY_MATRIX.md` — the authoritative boundary, including "Unsupported Or Not Promised".
-- `docs/USER_GUIDE.md` — Projects, versions, Library snapshots, and Cloud backup.
+- `docs/manual/project-hub.md` — Projects, versions, Library snapshots, and Cloud backup.
 - `docs/adr/0011-raw-ingest-wasm.md` — the RAW decision and why RAW does not ship.
 - `docs/adr/0017-color-managed-output.md` — the colour-managed output policy behind sRGB tagging and
   16-bit TIFF.

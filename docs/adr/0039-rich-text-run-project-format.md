@@ -92,8 +92,8 @@ precisely the silent loss this bump exists to prevent.
 * No migration pass is written, and none should be. Absent `runs` is today's
   document; there is nothing to convert. Writing a migration would be the thing
   that breaks the guarantee it was meant to protect.
-* The migration guarantee is proved, not asserted. The pre-CS3a `src/lib/text.ts`
-  is frozen verbatim as `src/lib/text.legacy.fixture.ts`, and the current
+* The migration guarantee is proved, not asserted. The pre-CS3a `src/lib/text/text.ts`
+  is frozen verbatim as `src/lib/text/text.legacy.fixture.ts`, and the current
   implementation is compared against it over one corpus —
   `text.legacyParity.test.ts` for layout, line breaking, and caret stops in node;
   `text.browser.test.ts` for real Chromium pixels. A same-build A/B (run-free

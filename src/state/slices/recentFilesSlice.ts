@@ -1,4 +1,4 @@
-import { clearRecentFiles as clearStoredRecentFiles, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent';
+import { clearRecentFiles as clearStoredRecentFiles, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent/recent';
 import { clearRecentAssets } from '@/lib/library/libraryDb';
 
 type SetState = (partial: Partial<RecentFilesSliceState>) => void;

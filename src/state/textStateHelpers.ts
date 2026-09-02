@@ -1,5 +1,5 @@
-import { normalizeHexColor } from '@/lib/color';
-import type { TextCenterAxis } from '@/lib/textSelection';
+import { normalizeHexColor } from '@/lib/color/color';
+import type { TextCenterAxis } from '@/lib/text/textSelection';
 import type { TextLayerOptions } from '@/model/EditorValueTypes';
 import {
   normalizeTextParagraphs,

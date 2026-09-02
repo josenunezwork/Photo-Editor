@@ -398,7 +398,7 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
   await expect(page.locator('[data-inline-text-layout-preview="true"]')).toHaveCount(0);
   const committed = await page.evaluate(async () => {
     const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
-    const textModule = await (0, eval)('import("/src/lib/text.ts")') as typeof import('../../src/lib/text');
+    const textModule = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('../../src/lib/text/text');
     const layer = module.useEditorStore.getState().document?.layers.find((candidate) => candidate.text);
     if (!layer?.text) return null;
     const pixels = textModule.renderTextToPixels(layer.text, layer.sourceSize.w, layer.sourceSize.h);

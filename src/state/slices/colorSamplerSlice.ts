@@ -1,4 +1,4 @@
-import { normalizeHexColor } from '@/lib/color';
+import { normalizeHexColor } from '@/lib/color/color';
 import {
   appendPinnedColorSampler,
   createPinnedColorSampler,
@@ -9,7 +9,7 @@ import {
   renamePinnedColorSampler as renamePinnedColorSamplerRecord,
   type ColorSamplerDocumentContext,
   type PinnedColorSampler,
-} from '@/lib/colorSamplers';
+} from '@/lib/color/colorSamplers';
 import type { Document } from '@/model/Document';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 

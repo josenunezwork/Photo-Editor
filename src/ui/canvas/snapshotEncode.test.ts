@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/documentTabs';
+import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { createBlankDocument } from '@/model/Document';
 import type { EditorDocumentSession } from '@/state/editorStore';
 import { createHistoryState, type Command } from '@/state/history';

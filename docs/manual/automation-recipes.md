@@ -41,7 +41,8 @@ Two neighbouring surfaces are deliberately *not* covered here:
 
 The panel header carries a **badge** with the number of recipes currently available (built-ins plus
 your saved custom recipes). Its tooltip reads, for example, *5 automation recipes for repeat design
-loops*.
+loops*. The panel starts collapsed, and its collapsed/expanded state persists with the rest of the
+Pro panel layout.
 
 ### Essentials versus Pro
 
@@ -353,7 +354,46 @@ checkpoint.* or *Pausing after the current target reaches a safe checkpoint.*
 
 A queued job with a future start floor displays **Starts no earlier than <time>.** **Start Now**
 removes only that scheduling floor; the normal local coordination, lease, and runner checks still
-decide when work begins.
+decide when work begins. Keep a GIMPshop Web tab open for local Jobs execution: closing the tab
+stops it, and a background-throttled tab or a sleeping device can resume its checks later than the
+displayed floor. Scheduling never supplies consent — work that needs permission or review stays
+parked for you.
+
+A status such as **0 ready · 5 need permission** means the browser needs local read access to those
+five on-device File sources when the explicit test or batch starts. It is not provider consent and
+grants no provider access to the originals; missing or revoked sources are skipped with a reason.
+After a successful **Resume**, Jobs announces the durable returned state and moves focus to that
+same job in its new section. **Cancel** does not revoke downloads already requested or completed.
+
+### Health badges
+
+If local Jobs health needs attention, one shared precedence decides what you see: fatal history,
+then an unconfirmed mutation, then runner unavailable, then runner retrying, then a stale snapshot.
+The launcher shows exactly one matching badge and accessible state; inside **Jobs**, grouped fixed
+guidance appears before the privacy boundary without echoing raw infrastructure errors, and the
+footer never claims the runner is ready while health is degraded. Your controls and job authority do
+not change.
+
+### Model Activity and Batch Treatment Scope
+
+When a job carries safe **Model Activity**, **Copy Model Activity** inside that section copies four
+deterministic lines: the planner, the bounded observed activity (or an unavailable notice), the
+frozen recipe, and replay/safety. Receipt-backed planner and route text comes only from a validated
+local planning receipt; imported, legacy, rejected, and no-receipt records use fixed
+unverified/unavailable text instead of echoing unverified provider or model labels. The copy leaves
+out goals, prompts, tool arguments, raw output, response ids, project/target/job ids, fingerprints,
+pixels, and credentials, and it cannot change job authority, status, or controls.
+
+A job queued from an AI Treatment **Batch Treatment Scope** may also carry that scope as
+provenance. Each time you open Jobs it reads one fresh local Library snapshot solely to revalidate
+the scope for display — **Batch Treatment Scope · Checking…** while pending, then a redacted summary
+(selected count, rule types, representative position) with title-rule text redacted and document
+ids, names, paths, and the criteria fingerprint hidden. A failed read, missing project, version
+drift, or criteria drift shows **Batch Treatment Scope · Unavailable** with no stale details; older
+jobs that never stored a scope show nothing. For a scope-bearing job, **Technical Details** also
+hides the dedupe key, plan fingerprint, and unverified planner fingerprint, and the visible name is
+a plain recipe name. This display-only check never changes the frozen attachments, reviewed recipe,
+or any execution authority; see [AI & Automation](ai-and-automation.md#batch-treatment-the-guided-path).
 
 ### Cross-tab coordination is required
 
@@ -629,8 +669,18 @@ accepts a key.
 Three buttons run a deterministic local responder through the ordinary bridge:
 
 - **Mock Run** — maps your typed instruction to a supported editor action.
-- **Mock Smoke** — a fixed denoise instruction on a small generated canvas.
-- **Mock Image** — the same smoke test after opening a small built-in source image.
+- **Mock Smoke** — a fixed denoise instruction on a small generated canvas, to verify the local
+  browser bridge.
+- **Mock Image** — the same smoke test after opening a small built-in source image, to verify the
+  local source-image import path.
+
+None of the three makes a provider request, accepts a provider credential, or sends your canvas,
+source image, or project files anywhere. The separate `agentic` artifact's stored BYO key and the
+hosted Agent Run service's server-side credential belong to **Agent Run**; neither changes these
+mock controls. Browser agents reach the same proof through
+`window.gimpshopAutomation.runOpenAiMockEdit(...)`, by pasting
+`automation-agent-kit/examples/openai-mock-edit-agent-command.json` into Agent Command, or with a
+visible `run-openai-mock-edit` command.
 
 You may attach a source image with **Choose** (the row otherwise reads *Source: Current document*)
 and clear it with the trash button. After a run you get a result summary, plus **Copy Report** and
@@ -643,8 +693,18 @@ integration. The card's **External LLM Handoff** note states the boundary:
 > mode; live use requires `--live --allow-remote-content` and defaults to Gemini from your local
 > Keychain helper.
 
-Live planning is a separate Node CLI concern (`npm run automation:ai-edit` and friends), outside the
-browser. A valid CLI plan is not proof that the browser applied it.
+Live planning is a separate Node CLI concern, outside the browser: `npm run automation:ai-edit`,
+`automation:ai-smoke`, and `automation:ai-treatment-run`, described in
+[Automation and LLM Tooling](../AUTOMATION.md#llm-use). The CLI defaults to Gemini and requires
+`GEMINI_API_KEY` (or the `GOOGLE_API_KEY` alias); missing Gemini credentials fail closed.
+`--provider openai` chooses OpenAI explicitly and then requires `OPENAI_API_KEY`. Every live run also
+requires `--live` and `--allow-remote-content`; that explicit command sends the instruction and any
+optional image context to the selected provider, then writes validated Agent Command JSON for you
+to review before running it in the editor. Each live planning attempt has one 60-second
+whole-attempt deadline that aborts stalled transport or body reads (mock mode is unchanged), and
+rerunning a reusable `automation:ai-edit` queue job id removes its old `agent-command.json` before
+the new attempt, so a failed rerun never leaves an executable handoff from the prior one. A valid
+CLI plan is not proof that the browser applied it.
 
 ---
 
@@ -750,7 +810,8 @@ requests, not of saved files.
 ## Related chapters and references
 
 - `docs/AUTOMATION.md` — the full automation and LLM tooling reference, including the recipe
-  contract, structured command parameters, and the project-batch/durable-jobs contract.
+  contract, structured command parameters, the project-batch/durable-jobs contract, and the
+  [LLM Use](../AUTOMATION.md#llm-use) section for the external Node CLI.
 - `docs/CAPABILITY_MATRIX.md` — the authoritative boundary of what is shipped, gated, and not
   promised.
 - `src/lib/automation/recipe/recipes.ts` — the TypeScript source of truth for the recipe schema,

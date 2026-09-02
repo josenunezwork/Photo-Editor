@@ -24,8 +24,9 @@ already clicked a section yourself.
 If the previous session left unsaved tabs, a **Restore previous tabs?** dialog appears over
 the hub. It reports how many dirty tabs were recovered and warns that recovery checkpoints
 "preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
-precision." **Restore Tab** / **Restore All Tabs** brings them back; **Discard** throws the
-checkpoints away and leaves you on the hub.
+precision." **Restore Tab** / **Restore All Tabs** brings them back **and** takes you straight
+into the editor; **Discard** throws the checkpoints away and leaves you on the hub. (On a
+first-run profile the layered sample stays one click away on **Start**.)
 
 Four ways to return to the hub from the editor, all of which keep every open tab:
 
@@ -43,9 +44,11 @@ layered over the hub consumes Esc first and closes itself.
 
 **The menu bar while the hub is open.** Only **File** and **Help** are shown, and File is
 trimmed to its four library-relevant items — **New…**, **Open…**, **Open Recent…**, and
-**Open Folder…**. Every other command stays registered, so `Cmd/Ctrl+K` and the keyboard
-shortcuts still find them, but an editor command that would target a hidden document is
-disabled with the reason *"Continue editing before using this command."*
+**Open Folder…**. Every other command stays registered, so `Cmd/Ctrl+K` still finds them, but
+the document/editor shortcuts are suspended while the hub is open so hub typing and navigation
+stay predictable — only the always-safe global keys still fire: **Cmd/Ctrl+K**, **Cmd/Ctrl+N**,
+**Shift+Cmd/Ctrl+P**, and **?** / **F1**. An editor command that would target a hidden document
+is disabled with the reason *"Continue editing before using this command."*
 
 ## The hub layout
 
@@ -147,8 +150,14 @@ Closing the last one returns the hub.
 The **Projects** section is a full-content view of every project and every document inside
 it. It is available in both the Essentials and Pro workspaces — creating, renaming,
 deleting, notes, colour tags, ratings, analytics, culling, archives, and opening documents
-need no workspace switch. The dockable **Project** panel described at the end of this
-chapter is the Pro-only surface.
+need no workspace switch. The Pro-only extras are the dockable **Project** panel described at
+the end of this chapter, its **Export all documents** batch, and the Automation panel's
+project-batch tooling (see [Automation recipes](automation-recipes.md#project-batch-automation-queue-to-jobs)).
+
+When you have no projects yet, **Start** also shows a one-line footer card — *"Projects keep
+your work organized on this device"* — with a **Create a project** button that brings you here,
+where the empty-state card carries the full pitch and the create flow; there is no second way to
+make a project and no duplicated copy.
 
 Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel's **Open in
 the Projects browser** button, which opens the hub directly on that project.
@@ -164,8 +173,10 @@ the project's stored metadata size, not on its on-device snapshot bytes.
 
 **Colour filter chips** render only the colours actually in use across your projects, with
 an **All** chip appearing once at least one tag is in use. Picking colours narrows the grid
-to projects carrying those tags; **All** clears the filter. When a filter matches nothing
-you get *"No projects match the red color tag."* (or the multi-tag / generic variant).
+to projects carrying those tags, ANDed with whatever the header search matches; **All** clears
+the colour filter. When a filter matches nothing you get *"No projects match the red color
+tag."* (or the multi-tag / generic variant). On a narrow window the toolbar wraps gracefully:
+the count stays on one line, the colour chips wrap first, and **New Project** never truncates.
 
 **Each card** shows a cover thumbnail — the most-recently-added document that has one, or a
 folder glyph when none do — the colour dot, the project name, an "N documents" count, and
@@ -175,7 +186,7 @@ its cloud state badge here.
 **Card menu.** The "…" button in the card's top corner opens a menu with **Duplicate
 project**. The copy is named *"&lt;name&gt; copy"*, shares its documents' stored pixels
 rather than re-storing them, and carries no cloud-backup state — a duplicate is always
-local.
+local, so it can never double-count against a hosted project cap.
 
 **Creating a project.** **New project** (or **Create your first project** in the empty
 state) opens the **New Project** dialog with one **Name** field, placeholder *"Untitled
@@ -206,14 +217,19 @@ are the subject.
 itself as **Brief set**, **Decisions only**, or **Not set**. Open it to maintain an **Objective** and
 one-item-per-line lists for **Keep**, positively phrased **Constraints**, and **Success Checks**.
 Valid content autosaves to the device-local Library project. Content that exceeds its bounds or
-fails the closed safety/normalization checks stays visible with an error but is not saved or handed
-off.
+fails the closed safety/normalization checks — unsafe, over-cap, path-like, credential-like, or
+negatively phrased text — stays visible with an error but is not saved or handed off.
 
 **Brief the Agent** compiles the screened brief and recent kept decisions into visible, editable
-Agent Run goal text. It starts no run, prepares no preview, and grants no authority. When Agent Run
-is busy the handoff waits in a local FIFO brief inbox; Project Detail reveals the goal directly only
-when the currently linked document belongs to this exact project. **Settled Decisions** retains up
-to 24 local **Kept** or **Undone** records. They do not teach, re-rank, or silently change a proposal.
+Agent Run goal text. It starts no run, prepares no preview, and grants no edit, file, network,
+project-batch, or provider authority; that text leaves the device only after you approve a run's
+exact preview under the ordinary Agent Run consent. When Agent Run is busy, or an older brief is
+already waiting, the draft joins a local FIFO brief inbox instead of replacing or overtaking it.
+Project Detail reveals the goal directly only when the currently linked document belongs to this
+exact project; otherwise the hub stays visible and asks you to open a document from the project
+rather than guessing ownership by title — there is no automatic inheritance. **Settled Decisions**
+retains up to 24 local **Kept** or **Undone** records, newest first. They do not teach, re-rank, or
+silently change a proposal.
 
 **Header.** The **All projects** back button, the project **title** as an editable field
 (type and press Enter or click away to rename; Esc reverts), a row of eight colour swatches
@@ -221,7 +237,7 @@ plus a **Set project color none** swatch, and a trash button (**Delete project**
 
 **Deleting a project.** The **Delete Project** dialog spells out what goes: *"Delete the
 project "*name*"? Its N document references will be removed. The original files stay on
-your device."* In a hosted, signed-in build, for a project that is or has been backed up, a
+your device."* The project's local snapshots are deleted with it. In a hosted, signed-in build, for a project that is or has been backed up, a
 checkbox appears — *"Also delete the cloud backup. Leave unchecked to keep an 'In cloud'
 copy in your account"* — checked by default. If the cloud delete fails, the error is shown
 and the local delete is not performed, so you are never left with an orphaned cloud copy.
@@ -405,8 +421,9 @@ the document's current state as a point-in-time version. The button appears only
 snapshot-backed document you opened from that project — a File-backed open records no such
 link, so Save version stays scoped to durable snapshot heads.
 
-The capture is *editable* by default. If it will not fit the budget but a rendered capture
-will, the same **Save Flattened Snapshot?** confirmation appears; confirming saves one
+The capture is *editable* by default. If it will not fit the transient or durable Library
+budget but a rendered capture will, the same **Save Flattened Snapshot?** confirmation appears
+(it never downgrades automatically); confirming saves one
 rendered layer, and its layers, masks, and effects are no longer separately editable in
 that version. After a successful save a toast reports how many versions survived pruning:
 *"Version saved · 3 kept."*
@@ -493,8 +510,8 @@ can move between devices or browsers with no account and no cloud. It contains:
 - the original bytes for each readable File-backed document.
 
 Deliberately excluded: per-document **version history** (history-class data that stays
-local), device-local analytics such as stored bytes and open counts, and documents whose
-bytes are not on this device.
+local), device-local analytics such as stored bytes and open counts, the Standing Project
+Brief and Settled Decisions, and documents whose bytes are not on this device.
 
 This is a portable transfer, not an unconditional complete-backup guarantee. If any
 document has to be skipped — a denied or missing file, a document that lives on another
@@ -554,11 +571,13 @@ account and restore it on any device."* Turning it on runs a backup immediately.
 | **Backed up · *relative time*** | The last backup succeeded |
 | **Backup error** | The last attempt failed. Hover the badge for the recorded reason; the button beside it becomes **Retry** |
 | **Cloud copy replaced** | Informational: your newer local copy overwrote a cloud copy that had advanced elsewhere. **Dismiss** clears it |
+| **Cloud backup removed** | The cloud copy disappeared (deleted from another device or from a remote card); the local project keeps everything |
 
 **When backups happen.** When you press **Back up now**, when you first enable backup, and
 automatically about three seconds after you change a backup-enabled project. The sync
-engine pulls the remote list once when it connects (that is, when you sign in), and the
-header **Refresh cloud projects** button pulls it again on demand. While the engine is
+engine pulls the remote list once when it connects (that is, when you sign in), again when
+you open the hub's **Projects** section, and the
+header **Refresh cloud projects** button pulls it on demand. While the engine is
 still connecting, the cloud controls stay visible but non-operable with the tooltip *"Cloud
 backup unavailable."*
 
@@ -573,8 +592,10 @@ it.
 files and stay on the device that holds them. When a project has any, the section says so:
 *"N documents are files on this device and aren't uploaded — snapshot them to include them
 in the backup."* Analytics counters, sync bookkeeping, version history, recents, undo
-history, crash-recovery data, and file handles never leave the device under any
-circumstances.
+history, crash-recovery data, file handles, the Standing Project Brief, and Settled Decisions
+never leave the device under any circumstances; a brief can leave only as approved Agent Run
+goal text under the separate consent described above. Each uploaded snapshot archive is a
+lossless `.gimpshop` (layers, masks, ICC, and selection intact, plus a flattened composite).
 
 **Remote-only projects** — backed up elsewhere and not yet on this device — appear in the
 **In cloud** group with **Download** and a delete button.
@@ -590,7 +611,10 @@ circumstances.
   states it "removes the stored copy and its files from your account. Copies already on
   other devices are untouched."
 
-A cloud deletion never destroys local data.
+A cloud deletion never destroys local data: if the cloud copy disappears, the local project
+simply flips to **Cloud backup removed** and keeps everything. Deleting your hosted account
+removes all of your backed-up projects and their stored files (see
+[Hosted access](hosted-access.md)).
 
 ## The Project panel (Pro dock)
 
@@ -607,13 +631,13 @@ rows below. **New Project** sits in the panel header.
 
 Local projects have no fixed document-count quota, but they are bounded by the library's
 per-project metadata budget (4 MiB), per-snapshot and aggregate storage checks, the
-browser's own quota, the 24-live-document limit, and the 512-document ceiling on
-portable archives.
+browser's own quota, the 24-live-document limit (the panel tells you when it is reached so
+you can close a tab first), and the 512-document ceiling on portable archives.
 
 ## What can go wrong
 
-**"Document tab limit reached — close a tab before opening another."** Eight documents can
-be live at once. Close a tab and try again. A bulk open reports the remainder separately:
+**"Document tab limit reached — close a tab before opening another."** Twenty-four documents
+can be live at once. Close a tab and try again. A bulk open reports the remainder separately:
 *"N files skipped — document tab limit."*
 
 **"Permission to read the file was denied."** A File-backed document needs a fresh

@@ -149,7 +149,8 @@ is what the colour pipeline is built for. **Print delivery is not, and is not pl
 
 ## Where To Start
 
-- [User Guide — Projects and versions](USER_GUIDE.md#projects)
-- [User Guide — Project batch automation](USER_GUIDE.md#project-batch-automation-pro)
+- [Manual — The Project Hub: projects, versions, and Cloud backup](manual/project-hub.md)
+- [Manual — Project batch automation (queue to Jobs)](manual/automation-recipes.md#project-batch-automation-queue-to-jobs)
+- [Manual — The AI & Automation workspace](manual/ai-and-automation.md)
 - [Automation and LLM Tooling](AUTOMATION.md)
 - [Hosted project-backup decision](adr/0002-hosted-project-backup.md)

@@ -11,7 +11,7 @@ import {
   estimateDocumentRetainedBytes,
   estimateDocumentSessionBytes,
   type DocumentTabSession,
-} from '@/lib/documentTabs';
+} from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import {

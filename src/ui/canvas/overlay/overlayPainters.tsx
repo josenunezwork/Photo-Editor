@@ -13,10 +13,10 @@
  * guide ids against it while painting the draft guide.
  */
 
-import { flattenVectorPath } from '@/lib/vector';
+import { flattenVectorPath } from '@/lib/vector/vector';
 import { penAnchorsClose } from '@/lib/penDraft';
-import { sourceToDocumentPoint } from '@/lib/layerTransform';
-import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vectorPathEdit';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import type { RulerTick } from '@/lib/rulers';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import type { Guide } from '@/model/Guide';

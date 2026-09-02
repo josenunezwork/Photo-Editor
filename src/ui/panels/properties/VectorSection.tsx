@@ -17,8 +17,8 @@ import {
   vectorStrokeDashFor,
   vectorStrokeDashLength,
   vectorStrokeJoinOptions,
-} from '@/lib/vectorLayer';
-import { anchorAt, convertVectorAnchor, deleteVectorAnchor, vectorSelectionSummary } from '@/lib/vectorPathEdit';
+} from '@/lib/vector/vectorLayer';
+import { anchorAt, convertVectorAnchor, deleteVectorAnchor, vectorSelectionSummary } from '@/lib/vector/vectorPathEdit';
 import type { Layer } from '@/model/Layer';
 import {
   cloneVectorContent,

@@ -1,5 +1,5 @@
 import { selectionValueAt, type Selection } from '@/model/Selection';
-import type { RasterLayerGeometry } from '@/lib/layerTransform';
+import type { RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import type { BrushSample } from '@/tools/paint/brush';
 
 export interface SmudgeOptions {

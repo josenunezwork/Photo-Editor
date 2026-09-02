@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Copy } from 'lucide-react';
 
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { useEditorStore } from '@/state/editorStore';
 import {
   buildLumaWaveform,

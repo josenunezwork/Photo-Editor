@@ -21,7 +21,7 @@
  * binding here cannot mutate the editor document. It can still *shadow* a
  * shortcut a user expects, so every key below was checked against `SHORTCUTS`
  * and `TOOL_SHORTCUTS` in `src/lib/keymap.ts` and the palette catalog in
- * `src/lib/commandPalette.ts`:
+ * `src/lib/command/commandPalette.ts`:
  *
  * - `Alt`/`Option` chords are unclaimed everywhere — the global keymap returns
  *   early on `event.altKey`, and no tool or palette entry uses Alt.

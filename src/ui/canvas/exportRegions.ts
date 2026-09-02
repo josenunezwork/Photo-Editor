@@ -10,7 +10,7 @@
 
 import type { Compositor, ReadbackPixels, ReadbackPixels16 } from '@/engine/Compositor';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import { documentToSourcePoint, layerDocumentBounds } from '@/lib/layerTransform';
+import { documentToSourcePoint, layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { getLayerAndDescendantIds, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';

@@ -14,7 +14,7 @@ import type { Annotation } from './Annotation';
 import type { Selection } from './Selection';
 import { normalizeLayoutFrames, type LayoutFrame } from './LayoutFrame';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
-import { normalizeLayerQuads } from '@/lib/layerQuad';
+import { normalizeLayerQuads } from '@/lib/layer/layerQuad';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest, type DocumentLutAssets } from './LutAsset';
 
 export interface Document {

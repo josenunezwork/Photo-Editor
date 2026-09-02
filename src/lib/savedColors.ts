@@ -1,4 +1,4 @@
-import { hexToRgba, normalizeHexColor, rgbToHsv } from './color';
+import { hexToRgba, normalizeHexColor, rgbToHsv } from './color/color';
 
 export const MAX_SAVED_COLORS = 24;
 const SAVED_COLORS_KEY = 'gimpshop.savedColors.v1';

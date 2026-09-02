@@ -29,16 +29,16 @@ import {
 } from 'lucide-react';
 
 import { blendModeOptionGroupsForLayerType } from '@/lib/blendModeOptions';
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/open';
 import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
 import { isOpenRasterFile } from '@/lib/project/openRaster';
 import { groupCollapseActionMeta } from '@/lib/groupCollapse';
-import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layerCss';
-import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layerDelete';
-import { layerMaskCreateOptions } from '@/lib/layerMaskActions';
-import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layerMerge';
-import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layerStackSummary';
+import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
+import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
+import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
+import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
 import { navigatorFitRectViewport } from '@/lib/navigator';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import {
@@ -56,7 +56,7 @@ import {
   layerRowMetaTooltip,
   layerTargetActionMeta,
   layerVisibilityActionMeta,
-} from '@/lib/layerMeta';
+} from '@/lib/layer/layerMeta';
 import {
   rasterizeVectorLayerDisabledReason,
   vectorPathToSelectionDisabledReason,
@@ -69,7 +69,7 @@ import {
 } from '@/model/Document';
 import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
-import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
+import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import type { BlendMode } from '@/model/types';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAnchor } from '@/state/editorStore';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';

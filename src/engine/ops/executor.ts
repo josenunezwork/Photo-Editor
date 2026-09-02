@@ -1,7 +1,7 @@
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { DocumentLutAssets, LutAsset } from '@/model/LutAsset';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
-import { linearToSrgbChannel } from '@/lib/color';
+import { linearToSrgbChannel } from '@/lib/color/color';
 import { sampleGradientStops } from '@/tools/paint/gradient';
 
 import type { GLTextureFormats } from '../gl/context';

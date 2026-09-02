@@ -147,7 +147,7 @@ The offline tradeoff, stated honestly: a client that installs the PWA, goes offl
 local segmentation for the first time will not have the runtime or model cached, and that first
 segmentation fails until the client is online once. Every other offline path is unaffected — the shell,
 every JavaScript/CSS chunk, and every other asset are still precached — and the shipped documentation
-already described this payload as downloaded on first use (`docs/USER_GUIDE.md`, `docs/AUTOMATION.md`),
+already described this payload as downloaded on first use (`docs/manual/ai-and-automation.md`, `docs/AUTOMATION.md`),
 so behaviour now matches what users were told. After that first successful load the worker's
 stale-while-revalidate fetch handler retains both, and offline segmentation works as before.
 

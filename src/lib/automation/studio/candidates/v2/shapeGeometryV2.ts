@@ -17,7 +17,7 @@ import {
   type VectorContent,
   type VectorPath,
 } from '@/model/VectorContent';
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { DesignShapeGeometryV2 } from '../../grammar/designSpecV2';
 
 /**

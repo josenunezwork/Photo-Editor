@@ -1,6 +1,6 @@
 import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { getPreset, isSupportedOpPresetNode, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
-import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/textStylePresets';
+import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 

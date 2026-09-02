@@ -112,10 +112,12 @@ names every change it is about to make, for example:
 > unchanged.
 
 The confirm button is labelled **Reset Workspace**. What the reset restores: the panel dock shown,
-panel width back to 288 px, the default collapsed/expanded panel set (Pro) or **Layers** as the
-focused panel (Essentials), rulers and guides on, guide snapping on, annotations shown, the pixel
-grid off, the performance HUD hidden, Zen mode off, and the Before/After effects comparison off with
-its split centred. It does not touch the document, and it does not delete presets or saved colours.
+panel width back to 288 px, the default collapsed/expanded panel set in Pro (including collapsed
+Scopes and Navigator) or **Layers** as the focused panel in Essentials — each without rewriting
+the other workspace's preserved panel state — rulers and guides on, guide snapping on, annotations
+shown, the pixel grid off, the performance HUD hidden, Zen mode off, and the Before/After effects
+comparison off with its split centred. It does not change the Essentials/Pro choice, it does not
+touch the document, and it does not delete presets or saved colours.
 
 ### Colors
 
@@ -145,7 +147,8 @@ project file, and nothing here is uploaded. See
 
 ## The Essentials contextual action bar
 
-A small floating strip over the canvas offering up to **three** suggested next commands. It exists
+A small floating strip over the canvas, just above the status bar, offering up to **three**
+suggested next commands (its accessible name is **Suggested canvas actions**). It exists
 **only in the Essentials workspace** — in Pro it is not hidden but absent, and none of it applies.
 
 ### What is in the strip
@@ -210,6 +213,14 @@ Two rules layer on top of that. On a fresh blank canvas, saving and photo correc
 deliberately kept out of the list — they are dead ends as a first step. And once a document has
 unsaved changes, **Save Project** takes the third slot, so protecting the work stays one click away.
 
+The list is recomputed as the active layer, selection, lock state, or save state changes, and
+nothing is run speculatively to decide it. The blank-canvas "launchpad" has its own advance rules:
+tool selection, workspace changes, zoom, guides, selections, layer organization, and saving all keep
+it in place; submitting text, completing an image placement, adding a filled layer, or painting
+pixels advances it to normal guidance (selecting the Brush leaves it visible until the first
+effective stroke). Undoing that first authored content restores the launchpad, and redo advances it
+again.
+
 If none of the situational commands are available, the bar falls back to **Add Text Layer**,
 **Export for Web**, **Quick Export PNG**, and **Fit on Screen**.
 
@@ -224,7 +235,8 @@ not mark the document dirty.
 
 ### Three ways to get it
 
-- **Edit ▸ Copy Editor Handoff Pack**
+- **Edit ▸ Copy Editor Handoff Pack** (palette searches such as `editor handoff pack` or
+  `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
 - The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
   *Copy workspace, document, Navigator, layer, selection, and history context*, or, with no document
@@ -276,6 +288,18 @@ underneath as e.g. *214 lines · 8932 characters*. Three buttons: **Close**, **S
 Poster.gimpshop` becomes `campaign-poster-handoff.txt` — falling back to
 `gimpshop-editor-handoff.txt` when no document is open. It reports **Saved editor handoff text
 file**.
+
+### Smaller status copies
+
+When the whole pack is more than you need, three Edit-menu commands copy one section each:
+
+- **Edit ▸ Copy Document Status** (search `doc stats handoff`) — the active document's name, save
+  state, size, zoom, layer structure, and memory estimate, for bug reports or handoff notes.
+- **Edit ▸ Copy Active Layer Status** (search `active layer status`) — the selected layer's type,
+  state, geometry, opacity and blend mode, and stack details.
+- **Edit ▸ Copy Selection Status** (search `selection bounds handoff`) — the active selection's
+  canvas size, bounds, feather radius, and weighted coverage (see
+  [Selections](selections.md)).
 
 ---
 

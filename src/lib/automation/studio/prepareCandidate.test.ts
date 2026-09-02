@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/text', () => ({ renderTextToPixels: (_content: unknown, width: number, height: number) => { const pixels = new Uint8Array(width * height * 4); pixels.fill(255); return pixels; } }));
-vi.mock('@/lib/vector', () => ({ renderVectorToPixels: (_content: unknown, width: number, height: number) => { const pixels = new Uint8ClampedArray(width * height * 4); pixels.fill(255); return pixels; } }));
+vi.mock('@/lib/text/text', () => ({ renderTextToPixels: (_content: unknown, width: number, height: number) => { const pixels = new Uint8Array(width * height * 4); pixels.fill(255); return pixels; } }));
+vi.mock('@/lib/vector/vector', () => ({ renderVectorToPixels: (_content: unknown, width: number, height: number) => { const pixels = new Uint8ClampedArray(width * height * 4); pixels.fill(255); return pixels; } }));
 
 import { CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1, compileExactCreativeStudioCandidateV1, createSystemPresetCandidateSpecV1, type CreativeStudioSystemPresetIdV1 } from './candidates/compiler';
 import { digestCreativeStudioArtifactV1, type StudioDigest } from './contracts';

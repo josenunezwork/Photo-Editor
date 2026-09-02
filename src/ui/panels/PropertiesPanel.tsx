@@ -70,11 +70,11 @@ import {
   effectStackToggleMeta,
   emptyEffectQuickStartOptions,
   filterEffectPresets,
-} from '@/lib/effectMeta';
+} from '@/lib/effect/effectMeta';
 import { blendIfSummary } from '@/lib/blendIfMeta';
 import { histogramUnavailableCopy } from '@/lib/autoEnhanceCopy';
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
-import { effectSoloControlMeta } from '@/lib/effectSoloPreview';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
+import { effectSoloControlMeta } from '@/lib/effect/effectSoloPreview';
 import {
   LAYER_STYLE_LABELS,
   adjacentLayerStyleOption,
@@ -88,8 +88,8 @@ import {
   layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
   layerStyleStackToggleMeta,
-} from '@/lib/layerStyleMeta';
-import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layerCss';
+} from '@/lib/layer/layerStyleMeta';
+import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
 import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/opSearch';
 import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
@@ -110,15 +110,15 @@ import {
   propertiesPanelEmptyState,
   type PropertiesPanelEmptyAction,
 } from '@/lib/propertiesPanelState';
-import { vectorLayerKindLabel } from '@/lib/vectorLayer';
-import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/textCss';
+import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
+import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import {
   TEXT_STYLE_PRESETS,
   countTextStylePresets,
   filterTextStylePresets,
   textStylePresetButtonMeta,
   textStylePresetSearchEmptyState,
-} from '@/lib/textStylePresets';
+} from '@/lib/text/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
 import { createId, findLayerById, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';

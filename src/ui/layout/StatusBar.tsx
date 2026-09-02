@@ -1,7 +1,7 @@
 import {
   useEditorStore,
 } from '@/state/editorStore';
-import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/documentStats';
+import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
 import { getLayerChildren } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { navigatorViewSummary } from '@/lib/navigator';

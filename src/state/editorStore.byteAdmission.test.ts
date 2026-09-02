@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/documentByteAdmission';
+import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
 import { autoEnhanceHistogramRefusalMessage } from '@/lib/autoEnhanceCopy';
-import { estimateDocumentRetainedBytes } from '@/lib/documentTabs';
+import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { createDocument, type Document } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';

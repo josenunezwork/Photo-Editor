@@ -1,6 +1,6 @@
 import { instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
-import { renderTextToPixels } from '@/lib/text';
-import { renderVectorToPixels } from '@/lib/vector';
+import { renderTextToPixels } from '@/lib/text/text';
+import { renderVectorToPixels } from '@/lib/vector/vector';
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';

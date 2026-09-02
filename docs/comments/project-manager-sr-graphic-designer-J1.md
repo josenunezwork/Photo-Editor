@@ -100,12 +100,12 @@ that can't hold a paragraph.
 
 > **Verification: upheld, and it is genuinely a quarter's work, not a sprint's.** The model is sound
 > (optional `runs`/`paragraphs` on `TextContent`, size as a multiplier so every fit and preset command
-> keeps working, additive with no `PROJECT_VERSION` bump) and `renderTextToPixels` (`src/lib/text.ts:7`)
+> keeps working, additive with no `PROJECT_VERSION` bump) and `renderTextToPixels` (`src/lib/text/text.ts:7`)
 > is the single chokepoint, so making it run-aware makes hit-testing and text-to-selection run-aware
 > for free. It stays **XL** for two reasons that do not shrink. First, the flagship no-regression
 > proof **cannot run in this repo**: `vitest.config.ts` sets `environment: 'node'`, there is no
 > `canvas` package, and `renderTextToPixels` calls `document.createElement('canvas')` — which is why
-> `src/lib/text.ts` has no test today while four of its siblings do. It needs a Playwright pixel
+> `src/lib/text/text.ts` has no test today while four of its siblings do. It needs a Playwright pixel
 > harness that does not exist. Second, the run branch changes `textBaseline` from `'top'` to
 > `'alphabetic'` with per-segment drawing, so **adding one run shifts the entire layer** — silently
 > invalidating prior `centerTextLayer`/`fitTextLayerToWidth` results and contradicting the manual's

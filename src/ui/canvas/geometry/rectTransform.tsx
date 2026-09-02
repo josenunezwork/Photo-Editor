@@ -1,7 +1,7 @@
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
-import { layerDocumentCorners, type LayerGeometry } from '@/lib/layerTransform';
+import { layerDocumentCorners, type LayerGeometry } from '@/lib/layer/layerTransform';
 import { constrainedRectFromPoints, type RectResizeHandle } from '@/lib/rect';
 
 export interface LocalPoint {

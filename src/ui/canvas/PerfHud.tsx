@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 
 import { Copy, X } from 'lucide-react';
 
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
-import { estimateDocumentMemoryBytes, formatBytes } from '@/lib/documentStats';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
+import { estimateDocumentMemoryBytes, formatBytes } from '@/lib/document/documentStats';
 import {
   formatBenchmark,
   formatBenchmarkDetail,

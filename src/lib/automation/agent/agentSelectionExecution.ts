@@ -1,8 +1,8 @@
 import type { Document } from '@/model/Document';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { borderSelection, boundsFromMask, combineSelections, createFullSelection, featherSelection, growSelection, invertSelection, rasterizePolygon, shrinkSelection, type Selection } from '@/model/Selection';
-import { layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layerTransform';
-import { textToSelection } from '@/lib/textSelection';
+import { layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
+import { textToSelection } from '@/lib/text/textSelection';
 import { savedSelectionToSelection, type SavedSelection } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 

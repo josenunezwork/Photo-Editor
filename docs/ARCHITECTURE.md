@@ -20,7 +20,7 @@ GIMPshop Web is a single-page, offline-capable image editor. The app is designed
 The Pro workspace makes the major runtime boundaries visible in one frame: the WebGL canvas owns presentation in
 the center, the model-backed layer stack and history occupy the upper dock, and selected-layer controls feed
 non-destructive state into the Inspector. Essentials uses the same model, commands, and renderer with a focused
-single-panel dock, as shown in the [User Guide](./USER_GUIDE.md#workspace-tour).
+single-panel dock, as shown in the manual's [Essentials and Pro workspaces](./manual/overview.md#essentials-and-pro-workspaces) section.
 
 [![Export for Web dialog showing a compositor-backed active-layer preview](./screenshots/export-for-web.jpg)](./screenshots/export-for-web.jpg)
 
@@ -141,7 +141,7 @@ source UVs onto `size` during document composition; scaled or rotated sources us
 document-aligned style source goes through that same mapping, so layer styles follow the displayed transform
 without changing source pixels.
 
-`src/lib/layerTransform.ts` preserves the existing display-coordinate APIs (`layerToDocumentPoint` and
+`src/lib/layer/layerTransform.ts` preserves the existing display-coordinate APIs (`layerToDocumentPoint` and
 `documentToLayerPoint`) and adds explicit source mappings (`sourceToLayerPoint`, `layerToSourcePoint`,
 `sourceToDocumentPoint`, `documentToSourcePoint`, and selection-grid conversions). Callers must choose the
 coordinate space rather than treating displayed points as pixel indices. The explicit destructive layer-crop
@@ -343,7 +343,7 @@ build one over the 50 MiB per-object cap. Analytics, sync bookkeeping, recents, 
 [adr/0002-hosted-project-backup.md](./adr/0002-hosted-project-backup.md); the server schema and RLS live in
 [DATABASE_ARCHITECTURE.md](./DATABASE_ARCHITECTURE.md).
 
-`src/lib/documentTabs.ts` enforces the product bounds: at most eight tabs, a conservative 512 MiB retained-memory
+`src/lib/document/documentTabs.ts` enforces the product bounds: at most eight tabs, a conservative 512 MiB retained-memory
 estimate per tab, and 1 GiB across live tabs. Estimates include float16 raster sources, masks, selection storage, and
 history's tracked GPU snapshots. Opening, switching, closing, and asynchronous save paths preserve tab-local dirty
 state; closing dirty work requires confirmation, and a save marks a tab clean only if its document id and revision
@@ -354,10 +354,10 @@ Crash recovery is a deliberately different, lossy safety net. Each dirty tab rec
 8-bit raster data, masks, selection, and model metadata, but they do not restore undo history and may reduce float
 precision. This must not be described as the transport behind live tab switching.
 
-`src/lib/historyBookmarks.ts` adds named, per-document bookmarks over retained command identity. They follow
+`src/lib/history/historyBookmarks.ts` adds named, per-document bookmarks over retained command identity. They follow
 undo/redo and front trimming, but are deliberately not independent raster snapshots; divergent/coalesced/cleared
 history prunes anchors that can no longer be reached. Pinned picker readouts follow the same honesty boundary:
-`src/lib/colorSamplers.ts` persists the sampled HEX/position/source/document revision as a static reference and
+`src/lib/color/colorSamplers.ts` persists the sampled HEX/position/source/document revision as a static reference and
 never claims to re-sample changed pixels.
 
 `src/model/LayerClipping.ts` owns the clipping-stack invariant. A clipped layer resolves only through
@@ -367,7 +367,7 @@ this metadata, so project migration, reorder, reparent, ungroup, and delete oper
 dangling clip. Adjustment scope is canonical with that structure: `clipping-base` implies membership in a
 valid run, `group` requires a real parent group, and every other adjustment defaults to `backdrop`.
 
-Blend-mode exploration is deliberately outside that mutation path. `src/lib/layerBlendPreview.ts` validates a
+Blend-mode exploration is deliberately outside that mutation path. `src/lib/layer/layerBlendPreview.ts` validates a
 document/layer/mode candidate and derives a shallow render-only `Document`; `CanvasView` keeps that metadata in a ref
 and passes the derived document only to the on-screen compositor frame. Every distinct candidate receives a unique
 safe negative revision (`-2`, `-3`, ...) so both the composite cache and isolated-group effect cache recompute, while
@@ -379,7 +379,7 @@ path mixes the effected backdrop at opacity and does not apply raster/group blen
 
 Two sibling modules reuse that same render-only mechanism through the shared `isTransientRenderRevision` predicate.
 `src/lib/lookPresetPreview.ts` (Live Look Audition, PT68) auditions an op-preset "look" — the adjustment nodes it would
-add — on the active raster layer while the preset menu is open, and `src/lib/effectSoloPreview.ts` (Live Effect Solo
+add — on the active raster layer while the preset menu is open, and `src/lib/effect/effectSoloPreview.ts` (Live Effect Solo
 Audition, PT69) previews a single effect in isolation by temporarily enabling it and bypassing the layer's other active
 effects. Both derive a shallow render-only document keyed to a safe transient render revision (`-2`, `-3`, ...), so the
 compositor recomputes without the canonical Zustand document changing; neither can enter history, dirty state, recovery,
@@ -1125,9 +1125,9 @@ bottom-left location, preventing the two overlays from competing. Stable positio
 command changes the suggestion in its slot; the disclosure controls transfer focus to their replacement, and closing
 the command center returns focus to the visible top-bar launcher (or the canvas in Zen mode).
 
-`src/lib/commandPalette.ts` also owns mode-specific launcher copy and counted starter queries. Essentials uses outcome
+`src/lib/command/commandPalette.ts` also owns mode-specific launcher copy and counted starter queries. Essentials uses outcome
 language (Enhance, Remove object, Crop, Add text, Export, Handoff), while Pro retains the existing editor-taxonomy
-chips. `src/lib/commandAliases.ts` maps matching natural phrases such as `brighten photo`, `remove selected object`,
+chips. `src/lib/command/commandAliases.ts` maps matching natural phrases such as `brighten photo`, `remove selected object`,
 `add headline`, and `export for web` onto the same canonical commands. Suggestions and starter chips are views over
 the registry, not new commands, so command count, semantic ids, automation exposure, and Pro behavior do not drift.
 

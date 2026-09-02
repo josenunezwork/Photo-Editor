@@ -65,7 +65,7 @@ import {
 } from '@/lib/automation/recipe/bridge';
 import { automationReportDetail, type AiTreatmentPlanReplayProvenance, type AutomationReportSource } from '@/lib/automation/recipe/reports';
 import { materializeProjectDocuments, type AutomationBatchRunResult, type AutomationRunResult, type AutomationRuntime, type AutomationVariantRunResult, type AutomationRuntimeSession, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
-import { loadRecentFiles, type RecentFileKind } from '@/lib/recent';
+import { loadRecentFiles, type RecentFileKind } from '@/lib/recent/recent';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
   automationCreateProject,

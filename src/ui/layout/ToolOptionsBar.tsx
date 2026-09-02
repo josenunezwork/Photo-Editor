@@ -9,12 +9,12 @@ import type { SelectionCombineMode } from '@/model/Selection';
 import { activeLayerOf, type TextContent } from '@/model/Layer';
 import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
-import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboardText';
+import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
 import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/brushTipLibrary';
 import { errorMessage } from '@/lib/errors';
 import { ariaKeyShortcut } from '@/lib/keymap';
-import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
-import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/textStylePresets';
+import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
+import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { toolTooltipMeta } from '@/lib/toolHints';
 import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/viewportZoom';
 import {

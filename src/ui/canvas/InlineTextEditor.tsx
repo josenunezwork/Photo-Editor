@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
-import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/textEditing';
+import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/textEditing';
 
 interface Props {
   readonly ariaLabel: string;

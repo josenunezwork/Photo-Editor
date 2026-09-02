@@ -33,7 +33,7 @@ import {
   type DocumentColorSettings,
 } from '@/lib/image/colorProfile';
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { normalizeLayerQuad } from '@/lib/layerQuad';
+import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 
 const PROJECT_FORMAT = 'gimpshop-web';

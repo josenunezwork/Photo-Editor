@@ -1,5 +1,5 @@
-import { hexToRgba, srgbToLinearChannel } from '@/lib/color';
-import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layerTransform';
+import { hexToRgba, srgbToLinearChannel } from '@/lib/color/color';
+import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import { selectionValueAt, type Selection } from '@/model/Selection';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop } from '@/model/ToolValueTypes';
 

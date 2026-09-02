@@ -3,11 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/panelDock';
 import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
 import { createAdjustmentNode } from '@/engine/ops/registry';
-import { getTextStylePreset } from '@/lib/textStylePresets';
+import { getTextStylePreset } from '@/lib/text/textStylePresets';
 import { createBlankDocument, createDocument, replaceLayers } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
-import { isTransientRenderRevision } from '@/lib/layerBlendPreview';
+import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 
 import {
   commandPublishedForDocument,

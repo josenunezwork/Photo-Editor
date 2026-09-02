@@ -4,7 +4,7 @@ import {
   COLOR_RANGE_MODE_OPTIONS,
   colorRangeSummary,
   type ColorRangeSettings,
-} from '@/lib/colorRange';
+} from '@/lib/color/colorRange';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
 import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 

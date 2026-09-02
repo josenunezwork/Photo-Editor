@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGradientPixels, instantiateGradientPreset, normalizeGradientStops, sampleGradientStops, GRADIENT_PRESETS, type GradientLine, type GradientOptions } from './gradient';
-import { srgbToLinearChannel } from '@/lib/color';
+import { srgbToLinearChannel } from '@/lib/color/color';
 import { createSelectionFromMask } from '@/model/Selection';
 
 const NO_OFFSET = { x: 0, y: 0 };

@@ -1,4 +1,4 @@
-import type { DocumentTabSummary } from '@/lib/documentTabs';
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 
 import { continueStripCards } from './hubModel';
 

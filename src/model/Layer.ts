@@ -438,7 +438,7 @@ export function textCarriesRunDecoration(text: TextContent): boolean {
  *
  * One segmentation policy with two callers that have to agree: this decides
  * where `normalizeTextRuns` may place a run boundary, and it decides where
- * `src/lib/text.ts` may chop an unbreakable token. Two copies of the rule would
+ * `src/lib/text/text.ts` may chop an unbreakable token. Two copies of the rule would
  * drift, and the symptom would be a run boundary the layout engine does not
  * consider a boundary.
  *

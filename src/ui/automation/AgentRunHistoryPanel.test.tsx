@@ -19,8 +19,8 @@ const download = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/export/encode', () => ({ downloadBlob: download }));
 
 const copyText = vi.hoisted(() => vi.fn(async (_text: string) => undefined));
-vi.mock('@/lib/clipboardText', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/clipboardText')>();
+vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/clipboard/clipboardText')>();
   return { ...actual, copyTextToClipboard: copyText };
 });
 

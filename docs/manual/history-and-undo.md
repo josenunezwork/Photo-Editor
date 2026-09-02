@@ -172,7 +172,7 @@ Practical consequences:
 - Thumbnail identity follows the **command**, not the row index, so a thumbnail survives undo and
   redo of that command rather than being mismatched after the timeline shifts.
 
-Capture parameters from `src/lib/historyVisuals.ts` and the canvas capture path cap the longest edge
+Capture parameters from `src/lib/history/historyVisuals.ts` and the canvas capture path cap the longest edge
 at 112 px. Completed data-URL thumbnails share a 32 MiB UTF-16 LRU cache; the source does not impose
 a separate 48 KB per-thumbnail encode budget or a 64 px minimum edge.
 
@@ -495,6 +495,6 @@ storage can be cleared outside the app; its survival is not guaranteed.
   a state to survive the session; use history snapshots for in-session navigation.
 - Portable `.gimpshoproj` projects and `.gimpshop` documents do not carry undo history.
 
-Related reading: [User Guide](../USER_GUIDE.md) · [Capability Matrix](../CAPABILITY_MATRIX.md) ·
+Related reading: [Manual index](README.md) · [Capability Matrix](../CAPABILITY_MATRIX.md) ·
 [Architecture](../ARCHITECTURE.md) · [ADR 0026 — repair attempts refund on proven
 revert](../adr/0026-repair-attempts-refund-on-proven-revert.md)

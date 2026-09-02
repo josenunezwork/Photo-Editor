@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-import type { DocumentSaveDestination, DocumentTabSession } from '@/lib/documentTabs';
+import type { DocumentSaveDestination, DocumentTabSession } from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
 
 /**

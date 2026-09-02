@@ -2,14 +2,17 @@
 
 For the planning agent writing an implementation spec, and for the implementing agent deciding how
 much to trust one. Specs live as committed files in `.codex/<id>-<slug>.md` (milestones
-`m0-scaffold.md`…, improvement lanes `imp13-a-….md`…). Handoffs are **serial** — verify lane N
-before handing off N+1; never run two agents against one checkout (AGENTS.md session hygiene).
+`m0-scaffold.md`…, improvement lanes `imp13-a-….md`…). Every spec is listed by series in
+`.codex/README.md`; `npm run docs:check` fails when one is missing. Handoffs are **serial** —
+verify lane N before handing off N+1; never run two agents against one checkout (AGENTS.md session
+hygiene).
 
 ## 1. Anatomy of a spec that works
 
-1. **READ FIRST header** — always `AGENTS.md` then `PLAN.md`, plus any sibling spec the lane
-   depends on, with merge-order stated explicitly ("Lane A merges before this lane starts —
-   rebase onto post-A `main`").
+1. **READ FIRST header** — always `AGENTS.md` then `PLAN.md`. `PLAN.md` is short by design; if the
+   lane needs a closed milestone's acceptance criteria, name the specific `docs/plan/NN-*.md`
+   archive file. Add any sibling spec the lane depends on, with merge-order stated explicitly
+   ("Lane A merges before this lane starts — rebase onto post-A `main`").
 2. **Why this lane exists** — the *measured* evidence (numbers, file:line), not vibes. If the
    motivation can't cite a measurement, it isn't ready to hand off.
 3. **Goal** — with an honest escape hatch: "or as close as the graph honestly allows; report the
@@ -46,8 +49,10 @@ When a claim falsifies:
 ## 3. Closing a lane
 
 - The **orchestrator** (not the lane) writes the PLAN.md status entry
-  (⬜ / 🔵 / ✅ / ⚠️) after verifying — lanes editing PLAN.md is the one reliable source of merge
-  conflicts.
+  (⬜ / 🔵 / ✅ / ⚠️ / ⚪) after verifying — lanes editing PLAN.md is the one reliable source
+  of merge conflicts. It appends a new entry at the bottom of PLAN.md "Recent rounds"; when
+  closing an earlier entry, it changes that entry's marker and adds a dated *Status note*
+  instead of leaving it 🔵.
 - If the lane surfaced work it deliberately did not do (an owner-level call, a follow-up
   boundary), the report must say so; a spec's "treat X as follow-up only if needed — and say so
   rather than half-landing it" clause is binding.

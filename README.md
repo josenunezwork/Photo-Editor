@@ -514,7 +514,7 @@ separate evidence.
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |
 | `npm run test:e2e` | Run the Chromium canaries across desktop, narrow, and hosted profiles |
-| `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`) |
+| `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`; all six Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
 | `npm run automation:agent-companion` | Start the separately enabled loopback Agent Run companion; run through the Keychain wrapper above |
@@ -522,6 +522,11 @@ separate evidence.
 | `npx vite-node scripts/run-agent-ladder-mounted-evidence.ts` | Validate the separate provider-free transient unique-temp source/spec-bound artifact for its exact local browser scenario; output is only `{ "status", "digest" }`, never an artifact path |
 | `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity` | Run the one-dispatch, proposal-only layer-opacity transport canary |
 | `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=effect-disable` | Run the one-dispatch, proposal-only effect-disable transport canary |
+
+Every script file is indexed with its alias in [scripts/README.md](./scripts/README.md). Three
+aliases are exact duplicates kept on purpose (`AGENTS.md` makes npm scripts additive-only):
+`automation:ai-edit` = `automation:openai-edit`, `automation:ai-smoke` = `automation:openai-smoke`,
+and `automation:agent-gemini-browser-eval` = `test:e2e:agent-run:live`.
 
 A few scripts set environment variables with POSIX `VAR=1 cmd` syntax, which `cmd.exe` does not
 understand. Each has an additive `:win` sibling using the Windows `set VAR=1&&` form —
@@ -599,43 +604,35 @@ Layer-style presets            11
 
 ## Project structure
 
-```text
-src/
-  engine/      WebGL2 resources, compositor, shader programs, blend modes
-    ops/       adjustment/filter definitions (registry), executors, presets
-    shaders/   GLSL strings: blend + filter shader code
-  model/       Document, Layer, Mask, Selection, AdjustmentNode, types
-  state/       Zustand store + undo/redo command history
-  tools/       brush dab engine, fuzzy selection, clone, gradient, liquify warp
-  lib/         color, document stats, file IO, project format, keymap,
-               command palette, geometry, seam carving, PatchMatch inpainting,
-               and other pure-function modules
-  ui/          app shell, canvas, panels, layout, themed Radix primitives
-    hub/        the Project Hub landing surface (Projects/Recents/Start)
-    hosted/     sign-in, admission, capacity paywall, account and billing UX
-public/        PWA manifest, service worker, icons
-scripts/       stats, automation validation, hosted-readiness checks,
-               agent-kit/manifest generation, docs-link checker
-automation-agent-kit/  agent playbook, prompts, schemas, examples, manifest
-docs/          architecture + user guide
-supabase/      migrations, pgTAP tests, Edge Functions, local function config
-```
+The directory tree is maintained in one place, [AGENTS.md § Directory layout](./AGENTS.md#directory-layout),
+and `npm run docs:check` fails when it drifts from the real `src/` tree, so it is the copy to trust.
+In one breath: `src/engine` is WebGL2 and the op registry, `src/model` the document types, `src/state`
+the Zustand store and history, `src/tools` the brush and selection algorithms, `src/lib` pure
+modules grouped by subject (`color/`, `layer/`, `text/`, `automation/`, `export/`, `project/`, …),
+`src/ui` the React surfaces, `scripts/` the gates and CLIs ([index](./scripts/README.md)),
+`tests/e2e` the Playwright specs, `supabase/` the optional hosted control plane, and
+`automation-agent-kit/` a generated artifact. The narrative map is [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
 
 ## Documentation
 
 - [AGENTS.md](./AGENTS.md) — implementation contract: architecture rules, design tokens, guardrails.
-- [PLAN.md](./PLAN.md) — milestone history, status, acceptance criteria, deferred work.
+- [PLAN.md](./PLAN.md) — the live plan: open work and the rounds since 2026-08-31. Older history is archived
+  verbatim under [docs/plan/](./docs/plan/01-foundation-m0-m7.md), indexed at the top of PLAN.md.
+- [.codex/README.md](./.codex/README.md) — index of every milestone spec by series, and how the `m`/`I`/`IMP`/`AX`/`DT` numbering schemes relate.
 - [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
-- [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — editor walkthrough, workflows, and shortcuts.
+- [docs/manual/README.md](./docs/manual/README.md) — **start here for the editor**: the manual index, its
+  five-chapter "Start here" path, the chapter catalog, caveats, and cross-links.
 - [docs/manual/common-workflows.md](./docs/manual/common-workflows.md) — outcome-first routes through common editing, review, and export tasks.
-- [docs/manual/README.md](./docs/manual/README.md) — current manual index, chapter catalog, caveats, and cross-links.
+- [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — a redirect stub: the old single-file walkthrough, now fully
+  split into the manual; it maps each old section to the chapter that owns it.
 - [docs/agents/](./docs/agents/verify-baseline.md) — shared agent playbooks: [failure triage](./docs/agents/verify-baseline.md), [bundle audit](./docs/agents/bundle-audit.md), [e2e discipline](./docs/agents/e2e-discipline.md), [spec authoring](./docs/agents/spec-authoring.md), [GPU-op recipe](./docs/agents/gpu-op-recipe.md), [automation contracts](./docs/agents/automation-contracts.md).
 - [docs/CAPABILITY_MATRIX.md](./docs/CAPABILITY_MATRIX.md) — current shipped, gated, unsupported, and proposed workflow boundaries.
 - [docs/DATABASE_ARCHITECTURE.md](./docs/DATABASE_ARCHITECTURE.md) — hosted schema, admission invariants, RLS, and billing flow.
 - [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — deployment entry point: the free static-only track and a hand-off to the hosted runbook.
 - [docs/HOSTED_DEPLOYMENT.md](./docs/HOSTED_DEPLOYMENT.md) — production deployment, security, operations, rollback, and acceptance tests.
 - [docs/HOSTED_COSTS.md](./docs/HOSTED_COSTS.md) — dated vendor pricing, break-even assumptions, and scaling costs.
+- [docs/adr/README.md](./docs/adr/README.md) — index of all architecture decision records, and why the numbering has gaps.
 - [docs/adr/0001-hosted-control-plane-database.md](./docs/adr/0001-hosted-control-plane-database.md) — decision record: why Supabase Postgres for the hosted control plane (vs Firebase/Turso/PlanetScale/self-hosted).
 - [docs/adr/0002-hosted-project-backup.md](./docs/adr/0002-hosted-project-backup.md) — decision record: opt-in per-project Cloud backup to Supabase (the amended upload guardrail, storage model, RLS, last-write-wins, and cascades).
 

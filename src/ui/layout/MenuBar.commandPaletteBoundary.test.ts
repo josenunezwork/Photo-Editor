@@ -9,7 +9,7 @@ const contextualActionBarSource = readFileSync(resolve(process.cwd(), 'src/lib/c
 
 describe('MenuBar command palette boundary', () => {
   it('keeps palette ranking and presentation out of the boot graph while retaining the launcher core', () => {
-    expect(menuBarSource).toContain("from '@/lib/commandPaletteCore'");
+    expect(menuBarSource).toContain("from '@/lib/command/commandPaletteCore'");
     expect(menuBarSource).not.toContain("from '@/ui/layout/CommandPalette';");
     expect(menuBarSource).toContain("import('@/ui/layout/CommandPalette')");
     expect(menuBarSource).toContain('<Suspense fallback=');
@@ -22,6 +22,6 @@ describe('MenuBar command palette boundary', () => {
 
   it('keeps the shared recent-command ledger eager for contextual actions rather than claiming it as palette-only', () => {
     expect(menuBarSource).toContain('recentCommands.ts` intentionally remains eager');
-    expect(contextualActionBarSource).toContain("from './recentCommands'");
+    expect(contextualActionBarSource).toContain("from './recent/recentCommands'");
   });
 });

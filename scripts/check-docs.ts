@@ -5,10 +5,16 @@ import { fileURLToPath } from 'node:url';
 
 import { BLEND_MODES, type BlendModeDefinition } from '../src/engine/blendModes';
 import { LAYER_STYLE_PRESETS } from '../src/engine/layerStylePresets';
+import type { AdjustmentOpType } from '../src/model/AdjustmentNode';
 import { OP_DEFINITIONS, opDefinitionsByCategory } from '../src/engine/ops/registry';
 import { OP_PRESETS } from '../src/engine/ops/presets';
 import { isRecord } from '../src/lib/guards';
-import { LAYER_STYLE_LABELS } from '../src/lib/layerStyleMeta';
+import { LAYER_STYLE_LABELS } from '../src/lib/layer/layerStyleMeta';
+import {
+  DOCUMENTATION_INDEXES,
+  assertIndexComplete,
+  indexedDirectoryEntries,
+} from './check-docs-indexes';
 import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -786,6 +792,129 @@ if (staleClaims.length > 0) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// The user manual quotes operation counts in running prose rather than in the
+// fixed phrasings the README uses, so the presence check above cannot see them
+// — it only ever reads README.md, index.html, and the social card.
+//
+// The manual makes a real distinction that a naive "every count must equal
+// OP_DEFINITIONS.length" check destroys. `3d-lut` is a registered operation
+// (registry.ts) that MenuBar deliberately filters out of the menus, because it
+// is reached through its own **Import 3D LUT…** control instead:
+//
+//     .filter((op) => op.type !== '3d-lut')     // MenuBar.tsx
+//
+// So the guides correctly state several different totals: the catalog is 61,
+// the menus and the Inspector's searchable list hold "the other 60", and the
+// Image menu's Tone/Color block is 24 rather than the categories' own 25. Each
+// is derived below, so adding an operation moves all of them together and the
+// guides are what fail.
+//
+// The one thing a reader cannot recover from context is which noun means which
+// set, so the word the manual uses for the complete set — "catalog" — is
+// checked exactly. filters.md already says "The 61-operation catalog"; two rows
+// of the manual index still said 60.
+//
+// Single-digit counts are skipped: prose like "a 3 effect stack" describes one
+// document, not the catalog.
+// ---------------------------------------------------------------------------
+const FILTER_MENU_CATEGORIES = ['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort'];
+const IMAGE_MENU_OPERATION_CATEGORIES = ['Tone', 'Color'];
+/** Registered operations MenuBar filters out of the menus; reached by their own control. */
+const NON_MENU_OPERATIONS: readonly AdjustmentOpType[] = ['3d-lut'];
+
+export interface OperationCountClaim {
+  claimed: number;
+  file: string;
+  line: number;
+  text: string;
+}
+
+/**
+ * Every operation total a guide may legitimately state, mapped to the grouping
+ * that justifies it. Two operations can produce the same number; the first
+ * grouping wins the label, which only affects the error message.
+ */
+export function registryOperationGroupings(
+  categories: ReadonlyArray<{ category: string; ops: ReadonlyArray<{ type: AdjustmentOpType }> }>,
+): Map<number, string> {
+  const hidden = new Set<AdjustmentOpType>(NON_MENU_OPERATIONS);
+  const sizeOf = (names: readonly string[], menuOnly: boolean): number =>
+    categories
+      .filter(({ category }) => names.includes(category))
+      .reduce(
+        (total, { ops }) => total + ops.filter((op) => !menuOnly || !hidden.has(op.type)).length,
+        0,
+      );
+
+  const all = categories.map(({ category }) => category);
+  const groupings = new Map<number, string>();
+  const remember = (count: number, grouping: string): void => {
+    if (!groupings.has(count)) groupings.set(count, grouping);
+  };
+
+  remember(sizeOf(all, false), 'the whole catalog');
+  remember(sizeOf(all, true), 'the menu-reachable set (catalog minus its own-control operations)');
+  remember(sizeOf(FILTER_MENU_CATEGORIES, true), 'the Filter menu');
+  remember(sizeOf(IMAGE_MENU_OPERATION_CATEGORIES, true), "the Image menu's Tone/Color block");
+  remember(sizeOf(IMAGE_MENU_OPERATION_CATEGORIES, false), 'the Tone and Color categories');
+  for (const { category, ops } of categories) remember(ops.length, `the ${category} category`);
+  return groupings;
+}
+
+/** `60-operation`, `the other 60 effects`, `**61** operations` — one claim shape. */
+export const GUIDE_OPERATION_COUNT = /\b(\d{2,3})\*{0,2}[\s-](?:non-destructive\s+)?(?:operation|effect)s?\b/gi;
+/** "catalog" is the manual's word for the complete set, so it pins one exact number. */
+export const GUIDE_CATALOG_COUNT = /\b(\d{2,3})\*{0,2}[\s-](?:operation|effect)s?\b[^.\n]{0,40}?\bcatalog\b/gi;
+
+export function guideOperationCountClaims(
+  file: string,
+  source: string,
+  pattern: RegExp,
+): OperationCountClaim[] {
+  const claims: OperationCountClaim[] = [];
+  for (const [index, line] of source.split('\n').entries()) {
+    for (const match of line.matchAll(pattern)) {
+      claims.push({ claimed: Number(match[1]), file, line: index + 1, text: match[0].trim() });
+    }
+  }
+  return claims;
+}
+
+const operationGroupings = registryOperationGroupings(opDefinitionsByCategory());
+const guideFiles = markdownFiles.filter(
+  (file) => file === 'docs/USER_GUIDE.md' || file.startsWith('docs/manual/'),
+);
+const readGuide = (file: string): string => markdownByFile.get(file) ?? '';
+
+const staleGuideCounts = [
+  ...guideFiles
+    .flatMap((file) => guideOperationCountClaims(file, readGuide(file), GUIDE_OPERATION_COUNT))
+    .filter(({ claimed }) => !operationGroupings.has(claimed))
+    .map((claim) => ({ ...claim, wanted: 'a registry-derived grouping' })),
+  ...guideFiles
+    .flatMap((file) => guideOperationCountClaims(file, readGuide(file), GUIDE_CATALOG_COUNT))
+    .filter(({ claimed }) => claimed !== featureCounts.operations)
+    .map((claim) => ({ ...claim, wanted: `${n(featureCounts.operations)} — "catalog" is the whole set` })),
+];
+
+if (staleGuideCounts.length > 0) {
+  const legend = [...operationGroupings.entries()]
+    .sort(([a], [b]) => b - a)
+    .map(([count, grouping]) => `  ${count.toString()} — ${grouping}`);
+  throw new Error(
+    [
+      'User-guide operation counts are out of sync with the runtime registries.',
+      ...staleGuideCounts.map(
+        ({ claimed, file, line, text, wanted }) =>
+          `  - ${file}:${line.toString()} says ${JSON.stringify(text)} (${claimed.toString()}); expected ${wanted}`,
+      ),
+      'Registry-derived totals a guide may state:',
+      ...legend,
+    ].join('\n'),
+  );
+}
+
 /**
  * AGENTS.md mirrors the design tokens for readers. It claimed to be kept
  * byte-equal with `src/theme/tokens.css` and had silently drifted by twelve
@@ -825,6 +954,13 @@ const actualSourceDirectories = await sourceDirectories(root);
 assertSourceDirectoryLayout(agentsSource, actualSourceDirectories);
 const documentedDirectoryCount = documentedSourceDirectories(agentsSource).length;
 
+let indexedEntryCount = 0;
+for (const spec of DOCUMENTATION_INDEXES) {
+  const entries = await indexedDirectoryEntries(root, spec);
+  assertIndexComplete(spec, await readFile(resolve(root, spec.index), 'utf8'), entries);
+  indexedEntryCount += entries.length;
+}
+
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} indexed specs/ADRs/scripts, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );

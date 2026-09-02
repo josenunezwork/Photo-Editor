@@ -5,7 +5,7 @@ import {
   clampColorRangeThreshold,
   colorRangeReference,
   type ColorRangeSettings,
-} from '@/lib/colorRange';
+} from '@/lib/color/colorRange';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { applyFeatherRadius, type Selection, type SelectionBounds } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';

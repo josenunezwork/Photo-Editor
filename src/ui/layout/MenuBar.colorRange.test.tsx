@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ColorRangeSettings } from '@/lib/colorRange';
+import type { ColorRangeSettings } from '@/lib/color/colorRange';
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {

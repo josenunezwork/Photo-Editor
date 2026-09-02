@@ -27,6 +27,18 @@ that layer's mask when a mask edit target is active. The rules are:
 - If a selection is active, brush coverage, bucket coverage, and gradient alpha are all multiplied by
   the selection value, so feathered selection edges produce feathered paint edges.
 - Painting outside the document bounds does nothing; the gesture is ignored before any work starts.
+- A layer converted with **Layer ▸ Smart Object ▸ Convert to Smart Object** refuses every one of
+  these tools — Brush, Pencil, Eraser, Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn,
+  Sponge, Blur / Sharpen, Smudge, and Liquify — and the hint says why. Its **mask** stays paintable;
+  **Rasterize Smart Object** lifts the protection (see [Layers](layers.md#smart-objects)).
+
+### Painting into one channel
+
+In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel
+the paint target: Brush, Pencil, Eraser, and fill strokes then write only that channel and leave the
+others exactly as they were, whether or not the canvas is showing the single-channel greyscale view.
+Strokes on a layer mask or in Quick Mask are never restricted, because those already have a single
+channel. See [The Channels panel](color-management.md#the-channels-panel-pro).
 
 A refused paint gesture is silent — there is no error toast. The reason is always visible in two
 places instead: the tool button's tooltip and the Status Bar hint. For Brush, Pencil, and Eraser the
@@ -462,6 +474,9 @@ canvas, and updates the buffer.
 - Size, Hardness, and Spacing apply. **Opacity and Flow do not** — hence the **Iterative pickup** pill.
   Smudge is deliberately iterative: overlapping passes keep pulling color further.
 - Smudge works on layer pixels only (not masks), and does not use image brush tips or symmetry.
+- There is no paint-colour flow and no GIMP-style *no-erasing* option in this version.
+- Each stroke retains a full-layer snapshot for Undo, which is why long smudge strokes on a large
+  layer are one of the usual causes of history-budget trimming.
 
 A stroke commits as **Smudge stroke**.
 
@@ -512,9 +527,10 @@ Commits as **Dodge stroke** or **Burn stroke**.
 Commits as **Sponge stroke**.
 
 Both tools honor Size, Hardness, Opacity, Flow, Spacing, and Smoothing, both respect the current
-selection, and both force symmetry off for their strokes even if the Symmetry control was left on for
-the Brush. Because they run through the same one-stroke coverage ceiling as the Brush, overlapping
-dabs inside one drag do not compound.
+selection, both preserve alpha (they change tone or saturation, never transparency), and both force
+symmetry off for their strokes even if the Symmetry control was left on for the Brush. Because they
+run through the same one-stroke coverage ceiling as the Brush, overlapping dabs inside one drag do
+not compound.
 
 ---
 

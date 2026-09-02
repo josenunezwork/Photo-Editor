@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DocumentTabSummary } from '@/lib/documentTabs';
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 
 import {
   HUB_SECTION_METAS,

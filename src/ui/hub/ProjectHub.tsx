@@ -15,8 +15,8 @@ import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Spar
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
-import type { DocumentTabSummary } from '@/lib/documentTabs';
-import type { MatchRange } from '@/lib/commandPaletteCore';
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { searchLibrary, type HubSearchResult } from '@/lib/library/hubSearch';
 
 import { ContinueStrip } from './ContinueStrip';

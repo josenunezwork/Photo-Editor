@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import { createHistoryState } from './history';
-import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/documentTabs';
+import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { activeTabSavepointMatches, useDocumentTabsStore } from './documentTabsStore';
 import { useEditorStore } from './editorStore';
 

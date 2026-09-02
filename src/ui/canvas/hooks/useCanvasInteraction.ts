@@ -20,8 +20,8 @@ import {
   tileRectsForDirtyRect,
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { errorMessage } from '@/lib/errors';
-import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
-import { effectSoloOwnsEscape } from '@/lib/effectSoloPreview';
+import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
+import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
 import {
   cropGuides,
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
@@ -31,7 +31,7 @@ import {
 import { cropLayoutFrames } from '@/model/LayoutFrame';
 import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/keymap';
 import { isRenderableQuad } from '@/lib/homography';
-import { translateLayerQuad } from '@/lib/layerQuad';
+import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
@@ -39,9 +39,9 @@ import {
   nearestLayerGroup,
   sourceSelectionToDocument,
   sourceToDocumentPoint,
-} from '@/lib/layerTransform';
-import { textToSelection } from '@/lib/textSelection';
-import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
+} from '@/lib/layer/layerTransform';
+import { textToSelection } from '@/lib/text/textSelection';
+import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
 import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/penDraft';
 import {
   anchorAt,
@@ -50,7 +50,7 @@ import {
   moveVectorAnchor,
   moveVectorHandle,
   reconcileAnchorRef,
-} from '@/lib/vectorPathEdit';
+} from '@/lib/vector/vectorPathEdit';
 import { viewportForPinch } from '@/lib/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -69,7 +69,7 @@ import {
 } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
-import { normalizeVectorHexColor } from '@/lib/vectorLayer';
+import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
 import { useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
 import {
   beginBrushStroke,

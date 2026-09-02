@@ -14,7 +14,7 @@ import {
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
-} from '@/lib/clipboardText';
+} from '@/lib/clipboard/clipboardText';
 import { downloadBlob } from '@/lib/export/encode';
 import {
   parseProcedureSkillIdV1,

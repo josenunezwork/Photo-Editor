@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { RecentFileEntry } from '@/lib/recent';
+import type { RecentFileEntry } from '@/lib/recent/recent';
 
 import {
   formatRecentRelativeTime,

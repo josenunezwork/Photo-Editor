@@ -10,8 +10,8 @@ import {
   type LayerAlignKind,
   type LayerAlignTarget,
   type LayerAnchor,
-} from '@/lib/layerAlign';
-import { layerMovedToOffset } from '@/lib/layerQuad';
+} from '@/lib/layer/layerAlign';
+import { layerMovedToOffset } from '@/lib/layer/layerQuad';
 
 import {
   AGENT_DOCUMENT_GRAPH_MAX_EDGE,

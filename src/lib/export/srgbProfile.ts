@@ -1,4 +1,4 @@
-import { srgbToLinearChannel } from '@/lib/color';
+import { srgbToLinearChannel } from '@/lib/color/color';
 
 /**
  * Build the sRGB ICC profile that tags flat exports (TIFF tag 34675, PDF

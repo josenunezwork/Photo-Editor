@@ -7,7 +7,7 @@
  * stubbed `navigator`.
  */
 
-import { formatBytes } from '@/lib/documentStats';
+import { formatBytes } from '@/lib/document/documentStats';
 
 /** A feature-detected browser storage snapshot, or `null` when unsupported. */
 export interface BrowserStorageEstimate {

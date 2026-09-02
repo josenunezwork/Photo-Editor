@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ColorRangeSettings } from '@/lib/colorRange';
+import type { ColorRangeSettings } from '@/lib/color/colorRange';
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {

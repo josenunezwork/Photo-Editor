@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
-import { renderTextToPixels } from '@/lib/text';
+import { renderTextToPixels } from '@/lib/text/text';
 import { findLayerById, layerSourceSize } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';

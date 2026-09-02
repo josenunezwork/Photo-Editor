@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAdjustmentNode, defaultGradientRamp, getOpDefinition, isGradientRamp } from './registry';
 import { sampleGradientStops } from '@/tools/paint/gradient';
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 describe('Gradient Map ramp parameters', () => {
   it('creates a serializable multi-stop ramp by default', () => {

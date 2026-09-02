@@ -95,7 +95,15 @@ Each command is matched against three things, in this order of preference:
    `resize` reaches Image Size, `grayscale` reaches Black & White and Desaturate, `mirror` reaches
    Flip Horizontal, `negative` reaches Invert, `demo` reaches the Try Sample commands. When a match
    came from an alias rather than the visible label, the row shows a badge reading **Alias: <word>**
-   so you can see why it surfaced.
+   so you can see why it surfaced. Alias matching is token-aware: a precise multi-word query such
+   as `css handoff` or `isolated group mode` matches the curated phrase rather than scattering its
+   letters across unrelated commands, so the fuzzy subsequence rule above is what drives short
+   abbreviations, not phrases.
+
+Outcome phrasing works too. Searches such as `brighten photo`, `remove selected object`,
+`add headline`, `crop photo`, and `export for web` find the corresponding live commands and keep
+their current enabled or unavailable state; a remove-object search also surfaces **Lasso** when a
+selection has to be made first.
 
 Results are sorted **runnable commands first**, then by score. Recently used commands get a small
 ranking bonus that decays with age. At most **60** results are shown. While a query is typed the
@@ -222,7 +230,7 @@ These are exactly the sections the cheat sheet publishes.
 | Action | Shortcut |
 | --- | --- |
 | Command palette | Cmd/Ctrl+K |
-| Keyboard shortcuts | ? |
+| Keyboard shortcuts | ? or F1 |
 | Project Hub | Shift+Cmd/Ctrl+P |
 | Constrain move to axis | Shift+drag |
 
@@ -590,5 +598,5 @@ split is on screen, that is **Y**; press **Y** again or **Esc**.
 
 Related reading: [Overview and first run](overview.md) · [Project Hub](project-hub.md) ·
 [History, undo, and the visual scrubber](history-and-undo.md) ·
-[Pixel provenance inspector](provenance-inspector.md) · [User Guide](../USER_GUIDE.md) ·
+[Pixel provenance inspector](provenance-inspector.md) · [Manual index](README.md) ·
 [Capability Matrix](../CAPABILITY_MATRIX.md)

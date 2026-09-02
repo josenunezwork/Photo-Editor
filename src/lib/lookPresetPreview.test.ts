@@ -9,7 +9,7 @@ import {
   validOpPresetNodeCount,
   type OpPreset,
 } from '@/engine/ops/presets';
-import { nextTransientRenderRevision } from '@/lib/layerBlendPreview';
+import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 

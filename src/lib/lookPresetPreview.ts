@@ -3,7 +3,7 @@ import {
   opPresetInstanceKey,
   type OpPreset,
 } from '@/engine/ops/presets';
-import { isTransientRenderRevision } from '@/lib/layerBlendPreview';
+import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';

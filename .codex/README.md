@@ -1,0 +1,282 @@
+# `.codex/` — milestone specs
+
+Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index lists
+all 200 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
+when you add a spec. Deviations from a spec are recorded inside the spec file itself
+(`docs/agents/spec-authoring.md`). Status lives in `PLAN.md` and its archive under `docs/plan/`,
+not here.
+
+## How the prefixes relate
+
+| Prefix | Series | Where the outcome is recorded |
+|---|---|---|
+| `m<N>` | Foundation milestones M0–M7 | `docs/plan/01-…` |
+| *(none)* | Improvement items `I1`–`I489`, PT, UXP — **no specs were written**; the PLAN entry is the spec | `docs/plan/02-…06-…` |
+| `imp<N>` | IMP rounds (IMP13 onward have specs) | `docs/plan/07-…`, `09-…`, and `PLAN.md` for IMP62 |
+| `ax<N>` | Agent-experience lanes | `docs/plan/10-…` |
+| `dt<N>`, `cs<N>` | Designer Team, Creative Studio | `docs/plan/08-…` |
+| `fa<N>` | Frontier agency | `docs/plan/09-…` |
+| `qr<N>`, one-offs | Quality rounds and single repairs | `PLAN.md` |
+
+## North-star program plans (9)
+
+`north-star-<program>.md` — the standing description of a multi-milestone program (agent experience, agent perception, Creative Studio, Designer Team, frontier agency, outcome editor, UX/agent sweep). Read one before any lane in its program.
+
+| Spec | Title |
+|---|---|
+| [`north-star-agent-experience.md`](north-star-agent-experience.md) | North star — the Agent Experience program (AX) |
+| [`north-star-agent-perception.md`](north-star-agent-perception.md) | North star: the Sighted Agent (IMP43–47) |
+| [`north-star-creative-studio.md`](north-star-creative-studio.md) | North star: Creative Studio (written retroactively 2026-08-17) |
+| [`north-star-cycle2-daily-driver.md`](north-star-cycle2-daily-driver.md) | North star, cycle 2: the Daily Driver (IMP48–53) |
+| [`north-star-designer-team.md`](north-star-designer-team.md) | North star: the Designer Team (DT0–DT8) — DRAFT for owner review, 2026-08-17 |
+| [`north-star-frontier-agency-plan.md`](north-star-frontier-agency-plan.md) | Frontier agency — implementation plan, milestones 1–7 |
+| [`north-star-frontier-agency.md`](north-star-frontier-agency.md) | North star — Frontier agency |
+| [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
+| [`north-star-ux-agent-improvements.md`](north-star-ux-agent-improvements.md) | North star — the UX and agent improvement sweep (2026-08-24) |
+
+## M — foundation milestones (10)
+
+`m<N>-<slug>.md` — the original build, M0 scaffold through M7 robustness. Archived plan: `docs/plan/01-foundation-m0-m7.md`.
+
+| Spec | Title |
+|---|---|
+| [`m0-scaffold.md`](m0-scaffold.md) | (no H1) |
+| [`m1-engine.md`](m1-engine.md) | (no H1) |
+| [`m2-layers.md`](m2-layers.md) | (no H1) |
+| [`m3-adjustments.md`](m3-adjustments.md) | (no H1) |
+| [`m4-paint-select.md`](m4-paint-select.md) | (no H1) |
+| [`m5-io-history.md`](m5-io-history.md) | (no H1) |
+| [`m6-polish.md`](m6-polish.md) | (no H1) |
+| [`m6a-fixes.md`](m6a-fixes.md) | (no H1) |
+| [`m6b-polish.md`](m6b-polish.md) | (no H1) |
+| [`m7-robustness.md`](m7-robustness.md) | (no H1) |
+
+## IMP — improvement rounds (123)
+
+`imp<N>[letter]-<slug>.md` — the numbered improvement rounds from IMP13 onward, one file per round or per lane (`imp61a`…`imp61f`). **Not the same series as the `I1`–`I489` improvement items** in `docs/plan/02`–`05`, which never had specs. `imp31r`/`imp31rc` are the re-land of IMP31.
+
+| Spec | Title |
+|---|---|
+| [`imp13-a-automation-unpin.md`](imp13-a-automation-unpin.md) | (no H1) |
+| [`imp13-b-editor-behind-hub.md`](imp13-b-editor-behind-hub.md) | (no H1) |
+| [`imp13-c-retinex-surround.md`](imp13-c-retinex-surround.md) | (no H1) |
+| [`imp13-d-budget-reconciliation.md`](imp13-d-budget-reconciliation.md) | (no H1) |
+| [`imp14-a-export-formats.md`](imp14-a-export-formats.md) | (no H1) |
+| [`imp14-b-tools.md`](imp14-b-tools.md) | (no H1) |
+| [`imp14-c-color-erase.md`](imp14-c-color-erase.md) | (no H1) |
+| [`imp14-d-layer-multiselect.md`](imp14-d-layer-multiselect.md) | (no H1) |
+| [`imp14-e-raw-ingest.md`](imp14-e-raw-ingest.md) | (no H1) |
+| [`imp15-a-run-rollback.md`](imp15-a-run-rollback.md) | IMP15 Lane A — Run Rollback: "Undo this entire run" |
+| [`imp15-b-run-replay.md`](imp15-b-run-replay.md) | IMP15 Lane B — Run Replay: step-through scrubber |
+| [`imp15-c-run-compare.md`](imp15-c-run-compare.md) | IMP15 Lane C — Run Compare: A/B two runs |
+| [`imp15-common.md`](imp15-common.md) | IMP15 — Agent Harness Round: shared contract (read before any lane) |
+| [`imp15-d-budget-hud.md`](imp15-d-budget-hud.md) | IMP15 Lane D — Live Budget HUD (burndown) |
+| [`imp15-e-local-planner.md`](imp15-e-local-planner.md) | IMP15 Lane E — Local Planner: provider-free Agent Run |
+| [`imp15-f-procedure-recorder.md`](imp15-f-procedure-recorder.md) | IMP15 Lane F — Run → Procedure recorder |
+| [`imp15-g-goal-composer.md`](imp15-g-goal-composer.md) | IMP15 Lane G — Goal Composer & Preflight |
+| [`imp15-h-keyboard-a11y.md`](imp15-h-keyboard-a11y.md) | IMP15 Lane H — Keyboard map & screen-reader narration |
+| [`imp15-i-step-explanation.md`](imp15-i-step-explanation.md) | IMP15 Lane I — "Why this step?" explanation card |
+| [`imp15-j-agent-insights.md`](imp15-j-agent-insights.md) | IMP15 Lane J — Agent Insights: the history ledger as a picture |
+| [`imp16-a-tonal-brushes.md`](imp16-a-tonal-brushes.md) | (no H1) |
+| [`imp16-b-brush-engine.md`](imp16-b-brush-engine.md) | (no H1) |
+| [`imp16-c-smart-selection.md`](imp16-c-smart-selection.md) | (no H1) |
+| [`imp16-d-perspective-transform.md`](imp16-d-perspective-transform.md) | (no H1) |
+| [`imp16-e-vector-paths.md`](imp16-e-vector-paths.md) | (no H1) |
+| [`imp16-f-photo-merge-lens.md`](imp16-f-photo-merge-lens.md) | backward remap, dest → source (per output pixel): |
+| [`imp17-a-green-loop.md`](imp17-a-green-loop.md) | IMP17 Lane A — verify-loop trust & gates (sweep DO-NOW 1, 2, 8a–f) |
+| [`imp17-b-hot-path.md`](imp17-b-hot-path.md) | IMP17 Lane B — interaction hot-path waste (sweep DO-NOW 5, 6, 7, 9 + B2) |
+| [`imp17-c-undo-bytes.md`](imp17-c-undo-bytes.md) | IMP17 Lane C — byte-bounded undo & GPU caches (sweep B1 + checkpoint riders; flagship) |
+| [`imp17-common.md`](imp17-common.md) | IMP17 — common contract for every lane agent (read this + AGENTS.md before your lane spec) |
+| [`imp17-d-filter-bounds.md`](imp17-d-filter-bounds.md) | IMP17 Lane D — bound the CPU filters (sweep B3) |
+| [`imp17-e-print-metadata.md`](imp17-e-print-metadata.md) | IMP17 Lane E — print/metadata exit (sweep B4) |
+| [`imp17-f-saved-selections.md`](imp17-f-saved-selections.md) | IMP17 Lane F — saved selections (sweep B5) |
+| [`imp17-g-protection.md`](imp17-g-protection.md) | IMP17 Lane G — protection & feedback surfacing (sweep DO-NOW 3, 4 + B7 core) |
+| [`imp17-h-test-truth.md`](imp17-h-test-truth.md) | IMP17 Lane H — test truth (sweep B6; floors deferred to owner's measured run) |
+| [`imp17-i-exif.md`](imp17-i-exif.md) | IMP17 Lane I — EXIF capture metadata (sweep second tier; owner-approved for this round) |
+| [`imp17-sweep-brief.md`](imp17-sweep-brief.md) | IMP17 sweep brief (source artifact) |
+| [`imp18-a-parity-gate.md`](imp18-a-parity-gate.md) | IMP18 Lane A — Agent-parity gate (track T1, size S, **merges first**) |
+| [`imp18-b-cassette-corpus.md`](imp18-b-cassette-corpus.md) | IMP18 Lane B — recorded-response cassette corpus, CI evidence ladder, model-literal consolidation |
+| [`imp18-c-plan-mode.md`](imp18-c-plan-mode.md) | IMP18 Lane C — Agent Run Plan Mode (track T3, round flagship) |
+| [`imp18-common.md`](imp18-common.md) | IMP18 — common contract for every lane agent (read this + AGENTS.md before your lane spec) |
+| [`imp18-d-checkpoint-rewind.md`](imp18-d-checkpoint-rewind.md) | IMP18 Lane D — checkpoint rewind (track T4, size M) |
+| [`imp18-e-structured-params.md`](imp18-e-structured-params.md) | IMP18 Lane E — structured parameters for dialog commands + selection agent ops (track T5, size M) |
+| [`imp18-f-agent-policy.md`](imp18-f-agent-policy.md) | IMP18 Lane F — tighten-only persistent agent policy |
+| [`imp18-g-mcp-companion.md`](imp18-g-mcp-companion.md) | IMP18 Lane G — MCP server on the local dev companion (Track T6, size L, merges LAST) |
+| [`imp19-a-incremental-compositing.md`](imp19-a-incremental-compositing.md) | IMP19 Lane A — Incremental compositing (round flagship, engine core) |
+| [`imp19-b-color-managed-tiff.md`](imp19-b-color-managed-tiff.md) | IMP19 Lane B — color-managed output policy (ADR 0017) + 16-bit TIFF export |
+| [`imp19-c-human-byte-admission.md`](imp19-c-human-byte-admission.md) | IMP19 Lane C — human-path GPU byte admission (size M) |
+| [`imp19-common.md`](imp19-common.md) | IMP19 — common contract for every lane agent (read this + AGENTS.md before your lane spec) |
+| [`imp19-d-quick-mask.md`](imp19-d-quick-mask.md) | IMP19 Lane D — GIMP-style Quick Mask (size M) |
+| [`imp19-e-structure-hygiene.md`](imp19-e-structure-hygiene.md) | IMP19 Lane E — structure/hygiene: parallel-safe moves & deletions (E1) + serial editorStore leaf-slice tail (E2) (size M) |
+| [`imp19-f-boot-set-tuning.md`](imp19-f-boot-set-tuning.md) | IMP19 Lane F — boot-set tuning (size S, **merges before the additive lanes are measured**) |
+| [`imp19-g-cassette-tier.md`](imp19-g-cassette-tier.md) | IMP19 Lane G — cassette evidence tier in the eval ladder |
+| [`imp20-a-layer-mask-authoring.md`](imp20-a-layer-mask-authoring.md) | IMP20 Lane A — Agent layer-mask authoring (`gimpshop.manage_layer_mask`) |
+| [`imp20-b-export-request.md`](imp20-b-export-request.md) | IMP20 Lane B — Agent-proposed export (`gimpshop.request_export`) |
+| [`imp20-c-color-range-selection.md`](imp20-c-color-range-selection.md) | IMP20 Lane C — Browser-local `color-range` selection for agents |
+| [`imp20-common.md`](imp20-common.md) | IMP20 — common brief (read before your lane spec) |
+| [`imp20-cp-closed-set-assertions.md`](imp20-cp-closed-set-assertions.md) | IMP20 checkpoint — update the pinned closed-set assertions |
+| [`imp20-d-run-continuation.md`](imp20-d-run-continuation.md) | IMP20 Lane D — Run continuation after a terminal outcome |
+| [`imp20-e-run-workspace-split.md`](imp20-e-run-workspace-split.md) | IMP20 Lane E — Split `AgentRunWorkspace.tsx` (serial tail) |
+| [`imp20-f-carried-debt.md`](imp20-f-carried-debt.md) | IMP20 Lane F — Carried-debt closeout from IMP18/IMP19 |
+| [`imp21-a-layer-authoring.md`](imp21-a-layer-authoring.md) | IMP21 Lane A — Agent layer authoring (`add-layer`, adjustment layers) |
+| [`imp21-b-core-photo-ops.md`](imp21-b-core-photo-ops.md) | IMP21 Lane B — The four core photo ops (array-valued and map-valued params) |
+| [`imp21-c-look-preset-breadth.md`](imp21-c-look-preset-breadth.md) | IMP21 Lane C — Look-preset breadth |
+| [`imp21-common.md`](imp21-common.md) | IMP21 — common brief (read before your lane spec) |
+| [`imp21-cp-closed-set-assertions.md`](imp21-cp-closed-set-assertions.md) | IMP21 checkpoint — closed-set assertions + restore a lost safety proof |
+| [`imp21-d-mutation-economics.md`](imp21-d-mutation-economics.md) | IMP21 Lane D — Mutation-budget economics (ADR 0020) |
+| [`imp21-e-tool-surface-integrity.md`](imp21-e-tool-surface-integrity.md) | IMP21 Lane E — Tool-surface integrity (one table, compile-locked) |
+| [`imp21-f-keyless-agent-coverage.md`](imp21-f-keyless-agent-coverage.md) | IMP21 Lane F — Keyless agent coverage via the local planner |
+| [`imp22-a-anchor-vocabulary.md`](imp22-a-anchor-vocabulary.md) | IMP22 Lane A — Anchor-snap vocabulary for transform_layer |
+| [`imp22-b-document-geometry.md`](imp22-b-document-geometry.md) | IMP22 Lane B — Document geometry (flips, quarter rotations, image size) |
+| [`imp22-c-selection-from-geometry.md`](imp22-c-selection-from-geometry.md) | IMP22 Lane C — Selection from layer and text geometry |
+| [`imp22-common.md`](imp22-common.md) | IMP22 — common brief (read this before your lane spec) |
+| [`imp22-d-continuation-carry.md`](imp22-d-continuation-carry.md) | IMP22 Lane D — Continuation context carry (ADR 0020's admitted path) |
+| [`imp22-e-schema-binding.md`](imp22-e-schema-binding.md) | IMP22 Lane E — Provider-schema binding, compile-locked (finish IMP21-E) |
+| [`imp22-f-browser-truth.md`](imp22-f-browser-truth.md) | IMP22 Lane F — Browser truth: make the agent-run e2e suite runnable, current, and run |
+| [`imp23-a-plan-step-vocabulary.md`](imp23-a-plan-step-vocabulary.md) | IMP23 Lane A — plan step vocabulary v2 |
+| [`imp23-b-plan-scoped-proof.md`](imp23-b-plan-scoped-proof.md) | IMP23 Lane B — deferrable widening + plan-scoped proof |
+| [`imp23-c-plan-budgets.md`](imp23-c-plan-budgets.md) | IMP23 Lane C — plan-scoped budgets |
+| [`imp23-common.md`](imp23-common.md) | IMP23 — common brief (read this before your lane spec) |
+| [`imp23-d-standing-consent.md`](imp23-d-standing-consent.md) | IMP23 Lane D — standing preview consent (plan-scoped) |
+| [`imp23-e-local-planner-plans.md`](imp23-e-local-planner-plans.md) | IMP23 Lane E — local planner emits plans |
+| [`imp23-f-browser-truth.md`](imp23-f-browser-truth.md) | IMP23 Lane F — browser truth: one rich goal |
+| [`imp24-a-flag-split.md`](imp24-a-flag-split.md) | IMP24 Lane A — the flag split |
+| [`imp24-b-on-demand-segment.md`](imp24-b-on-demand-segment.md) | IMP24 Lane B — on-demand segment, precache exclusion, budget split |
+| [`imp24-c-workspace-shrink.md`](imp24-c-workspace-shrink.md) | IMP24 Lane C — shrink the workspace |
+| [`imp24-common.md`](imp24-common.md) | IMP24 — common brief (read this before your lane spec) |
+| [`imp24-d-keyless-first-ux.md`](imp24-d-keyless-first-ux.md) | IMP24 Lane D — keyless-first UX |
+| [`imp24-e-lexicon-breadth.md`](imp24-e-lexicon-breadth.md) | IMP24 Lane E — the keyless lexicon is now the product |
+| [`imp24-f-shipped-artifact-truth.md`](imp24-f-shipped-artifact-truth.md) | IMP24 Lane F — shipped-artifact truth |
+| [`imp25-agent-cost-budget.md`](imp25-agent-cost-budget.md) | IMP25 — Cost budgets are not authority budgets |
+| [`imp26-visual-history-scrubber.md`](imp26-visual-history-scrubber.md) | IMP26 — Visual history scrubber |
+| [`imp27-canvas-annotations.md`](imp27-canvas-annotations.md) | IMP27 — Canvas-anchored annotations |
+| [`imp28-pixel-provenance-inspector.md`](imp28-pixel-provenance-inspector.md) | IMP28 — Pixel provenance inspector |
+| [`imp29-outcome-repair-loop.md`](imp29-outcome-repair-loop.md) | IMP29 — Outcome-driven repair loop |
+| [`imp30-agent-ux-foundation.md`](imp30-agent-ux-foundation.md) | IMP30 — Agent UX overhaul: the shared foundation |
+| [`imp31-detail-refinement.md`](imp31-detail-refinement.md) | IMP31 — The detail pass |
+| [`imp31r-merge-plan.md`](imp31r-merge-plan.md) | IMP31R merge plan — how `imp31r-reland` lands on main without losing anything |
+| [`imp31r-reland-manual-and-evidence.md`](imp31r-reland-manual-and-evidence.md) | IMP31R — re-land the lost IMP31 lane: manual truth pass, screenshot atlas, live-Gemini hardening |
+| [`imp31rc-live-path-admission-wiring.md`](imp31rc-live-path-admission-wiring.md) | IMP31RC — wire the admission descriptor into the billed live-eval path |
+| [`imp32-photo-action-parameters.md`](imp32-photo-action-parameters.md) | IMP32 — Parameterised, previewable photo actions |
+| [`imp33-editable-pen-anchors.md`](imp33-editable-pen-anchors.md) | IMP33 — Editable Pen anchors |
+| [`imp36-repair-picked-value.md`](imp36-repair-picked-value.md) | IMP36 — Operator-picked values for repair re-attempts (needs ADR 0028) |
+| [`imp48-blend-if.md`](imp48-blend-if.md) | IMP48 — Blend If |
+| [`imp49-psd-layer-effects-import.md`](imp49-psd-layer-effects-import.md) | IMP49 — PSD layer-effects import |
+| [`imp51-channels-panel.md`](imp51-channels-panel.md) | IMP51 — Channels panel |
+| [`imp53-tool-registry.md`](imp53-tool-registry.md) | IMP53 — Single-source tool registry |
+| [`imp54-god-component-decomposition.md`](imp54-god-component-decomposition.md) | IMP54 — God-component decomposition, and what the render-cost claim actually is |
+| [`imp55-audit-remainder.md`](imp55-audit-remainder.md) | IMP55 — The audit remainder: budget truth, GPU truth, lossless project pixels, and two structure claims |
+| [`imp56-convention-becomes-enforcement.md`](imp56-convention-becomes-enforcement.md) | IMP56 — Convention becomes enforcement |
+| [`imp57-on-device-cognition-and-autonomy.md`](imp57-on-device-cognition-and-autonomy.md) | IMP57 — On-device cognition, and an autonomy budget that matches it |
+| [`imp58-report-card-remediation.md`](imp58-report-card-remediation.md) | IMP58 — The five findings the module report card ranked worth doing |
+| [`imp59-the-remainder.md`](imp59-the-remainder.md) | IMP59 — The remainder: ui/canvas, the copy violations, and the god files that are left |
+| [`imp60b-budget.md`](imp60b-budget.md) | IMP60B — Turn-budget exhaustion, said out loud |
+| [`imp60c-cassette.md`](imp60c-cassette.md) | IMP60C — The vacuous cassette green, made legible |
+| [`imp60d-blur.md`](imp60d-blur.md) | IMP60D — Regional Blur admits the photograph people actually have |
+| [`imp61a-fa7-benchmark-landing.md`](imp61a-fa7-benchmark-landing.md) | IMP61A — Land the stranded FA7 task-success benchmark, and make `PLAN.md` true again |
+| [`imp61b-plan-observation-budget.md`](imp61b-plan-observation-budget.md) | IMP61B — Plan Mode cannot afford the repair loop it is supposed to enable |
+| [`imp61c-undo-net-scale.md`](imp61c-undo-net-scale.md) | IMP61C — Scale the undo net (Frontier M3) |
+| [`imp61d-workspace-decomposition-scanner-first.md`](imp61d-workspace-decomposition-scanner-first.md) | IMP61D — AgentRunWorkspace decomposition, scanners first |
+| [`imp61e-provider-cliffs.md`](imp61e-provider-cliffs.md) | IMP61E — Three silent cliffs in the provider path |
+| [`imp61f-proposal-identity-and-grammar.md`](imp61f-proposal-identity-and-grammar.md) | IMP61F — Proposal identity, and a policy grammar that refuses ordinary English |
+| [`imp62-improvement-round.md`](imp62-improvement-round.md) | IMP62 — the improvement round, drawn from the re-screened sweep |
+
+## AX — agent-experience program (33)
+
+`ax<N>-<slug>.md` — the 33 lanes of the 2026-08-27..30 program. Plan archive: `docs/plan/10-agent-experience-ax.md`.
+
+| Spec | Title |
+|---|---|
+| [`ax1-policy-dispatch-seam.md`](ax1-policy-dispatch-seam.md) | AX1 — The execution-policy dispatch seam |
+| [`ax2-region-seam.md`](ax2-region-seam.md) | AX2 — The region seam: one run core, three regions, five membership files |
+| [`ax3-bundle-runway.md`](ax3-bundle-runway.md) | AX3 — Bundle runway: reserve the roots before the program emits a byte |
+| [`ax4-authority-round.md`](ax4-authority-round.md) | AX4 — The authority round: eight ADRs, written once, coherently |
+| [`ax5-brief-object-and-queue.md`](ax5-brief-object-and-queue.md) | AX5 — The brief object, and an inbox that queues instead of bouncing |
+| [`ax6-assignment-record.md`](ax6-assignment-record.md) | AX6 — The Assignment: a durable unit above the run |
+| [`ax7-trust-track-record.md`](ax7-trust-track-record.md) | AX7 — Delegation profiles, and a track record that has to be earned |
+| [`ax8-cost-disclosure.md`](ax8-cost-disclosure.md) | AX8 — Run cost disclosure, and the authority to say a number at all |
+| [`ax9-park-and-resume.md`](ax9-park-and-resume.md) | AX9 — Park and resume: making it safe to look away |
+| [`ax10-goal-composition.md`](ax10-goal-composition.md) | AX10 — Goal composition: the brief interview, and legibility that already exists |
+| [`ax11-decision-surfaces.md`](ax11-decision-surfaces.md) | AX11 — Decision surfaces: partial acceptance, batch triage, and post-run refine |
+| [`ax12-narrative-and-waiting.md`](ax12-narrative-and-waiting.md) | AX12 — Narrative: the away digest, the waiting affordance, and failure storytelling |
+| [`ax13-reference-attachments.md`](ax13-reference-attachments.md) | AX13 — Reference attachments: brief by example |
+| [`ax14-region-briefs.md`](ax14-region-briefs.md) | AX14 — Region briefs: spatial delegation without coordinates |
+| [`ax15-standing-project-brief.md`](ax15-standing-project-brief.md) | AX15 — The standing project brief, and a decision memory that outlives the run |
+| [`ax16-scope-pill.md`](ax16-scope-pill.md) | AX16 — The scope pill: pilot-then-fleet as the stated shape of a run |
+| [`ax17-project-fanout.md`](ax17-project-fanout.md) | AX17 — Project fan-out: one goal walks the project |
+| [`ax18-review-inbox.md`](ax18-review-inbox.md) | AX18 — The Review Inbox: one place for everything waiting on a human |
+| [`ax19-segment-train.md`](ax19-segment-train.md) | AX19 — The segment train: budget cliffs become a relay |
+| [`ax20-overnight-shift.md`](ax20-overnight-shift.md) | AX20 — The overnight shift: sequential unattended execution, honestly scoped |
+| [`ax21-library-restore-point.md`](ax21-library-restore-point.md) | AX21 — The Library restore point: a durable road back |
+| [`ax22-numeric-verification.md`](ax22-numeric-verification.md) | AX22 — Numeric verification: discharge the verify fence with a measurement, and grade every step |
+| [`ax23-segment-consent.md`](ax23-segment-consent.md) | AX23 — Segment-scoped preview consent: one grant, counted, revocable |
+| [`ax24-earned-autonomy.md`](ax24-earned-autonomy.md) | AX24 — Earned autonomy: a trust dial that actually graduates |
+| [`ax25-informed-repair.md`](ax25-informed-repair.md) | AX25 — Informed repair: show the fix before asking, and pre-authorize the retry |
+| [`ax26-plan-board.md`](ax26-plan-board.md) | AX26 — The plan board: a tighten-only editable plan and a prediction scorecard |
+| [`ax27-taste-ledger.md`](ax27-taste-ledger.md) | AX27 — The taste ledger: the verdicts you already give, kept as numbers |
+| [`ax28-demonstration-compiler.md`](ax28-demonstration-compiler.md) | AX28 — The demonstration compiler: teach by doing |
+| [`ax29-ghost-run.md`](ax29-ghost-run.md) | AX29 — Ghost run: speculate the whole task before the first click |
+| [`ax30-critic-bench.md`](ax30-critic-bench.md) | AX30 — The critic bench: judge every edit, and finally feed the benchmark |
+| [`ax31-centaur-turn.md`](ax31-centaur-turn.md) | AX31 — The centaur turn: the human as one tool call |
+| [`ax32-procedure-provenance.md`](ax32-procedure-provenance.md) | AX32 — Procedure provenance: portable, signed, reviewable |
+| [`ax33-touch-review.md`](ax33-touch-review.md) | AX33 — Touch review: the triage half of the lifecycle, on a phone |
+
+## DT — Designer Team (10)
+
+`dt<N>-<slug>.md` — DT0 foundation through DT8 quality lab. Plan archive: `docs/plan/08-creative-studio-and-designer-team.md`.
+
+| Spec | Title |
+|---|---|
+| [`dt0-foundation.md`](dt0-foundation.md) | DT0 — Designer Team foundation |
+| [`dt1-design-grammar.md`](dt1-design-grammar.md) | DT1 — Design Spec Grammar v2 compiler and renderer |
+| [`dt2-real-council.md`](dt2-real-council.md) | DT2 — The real council |
+| [`dt3-design-evaluators.md`](dt3-design-evaluators.md) | DT3 — Design evaluators (measure design, don't perceive it) |
+| [`dt4-brand-memory.md`](dt4-brand-memory.md) | DT4 — Brand kit, reference board and taste memory |
+| [`dt5-providers.md`](dt5-providers.md) | DT5 — Provider layer for a council, including Anthropic |
+| [`dt6a-typography.md`](dt6a-typography.md) | DT6a — Typography substrate |
+| [`dt6b-vector.md`](dt6b-vector.md) | DT6b — Vector substrate (branch `dt6b-vector`) |
+| [`dt7-delivery-matrix.md`](dt7-delivery-matrix.md) | DT7 — Delivery matrix: from a pick to a client package |
+| [`dt8-quality-lab.md`](dt8-quality-lab.md) | DT8 — The quality lab: earning the right to claim designer quality |
+
+## CS — Creative Studio (3)
+
+`cs<N>-<slug>.md` — Creative Studio milestones; `creative-studio-finish-plan.md` is the plan for the unbuilt remainder.
+
+| Spec | Title |
+|---|---|
+| [`cs3a-rich-text-runs.md`](cs3a-rich-text-runs.md) | CS3a — Rich text runs |
+| [`cs4-real-council.md`](cs4-real-council.md) | CS4 — Real council (spec, 2026-08-17) |
+| [`creative-studio-finish-plan.md`](creative-studio-finish-plan.md) | Creative Studio — finishing plan (DRAFT, 2026-08-17) |
+
+## FA — frontier agency (4)
+
+`fa<N>-<slug>.md` — the frontier-agency milestones (BYO-key transport, task-success benchmark).
+
+| Spec | Title |
+|---|---|
+| [`fa1-browser-provider-transport.md`](fa1-browser-provider-transport.md) | FA1 — Browser provider transport (OpenAI + Gemini), BYO key, `agentic` build |
+| [`fa1a-deadline.md`](fa1a-deadline.md) | FA1A — A dispatch deadline for the BYO-key browser provider turn |
+| [`fa7-task-success-benchmark.md`](fa7-task-success-benchmark.md) | FA7 — Task-success benchmark (measurement without gating) |
+| [`fa7a-benchmark.md`](fa7a-benchmark.md) | FA7A — Task-success benchmark, stage A (the pure suite) |
+
+## QR — quality rounds (2)
+
+`qr<N>-<slug>.md` — lint, greppability and decomposition rounds.
+
+| Spec | Title |
+|---|---|
+| [`qr1-quality-round.md`](qr1-quality-round.md) | QR1 — the bounded quality round |
+| [`qr2-properties-panel-sections.md`](qr2-properties-panel-sections.md) | QR2 — PropertiesPanel sibling sections, VectorSection first |
+
+## One-off specs (6)
+
+Single investigations and repairs that did not belong to a numbered series.
+
+| Spec | Title |
+|---|---|
+| [`flake1-prototype-poison-ipc.md`](flake1-prototype-poison-ipc.md) | FLAKE1 — defuse the prototype-poison / vitest-IPC collision across 19 test files |
+| [`j1-response-plan.md`](j1-response-plan.md) | GIMPshop Web — J1 response plan |
+| [`live1-blur-scenario-repair.md`](live1-blur-scenario-repair.md) | LIVE1 — repair the Gaussian Blur live scenario (it asserts a removed capability) |
+| [`agent-ux-slate.md`](agent-ux-slate.md) | Agent Run improvement slate — four expert lenses, collided |
+| [`branch-capability-ledger.md`](branch-capability-ledger.md) | Branch capability ledger — every unmerged ref, where its capability lives, how to retire cleanly |
+| [`wsp-proxy-receipt.md`](wsp-proxy-receipt.md) | WSP — Hosted provider proxy wiring + receipt carriage of the partition remainder |

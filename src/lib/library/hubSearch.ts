@@ -1,4 +1,4 @@
-import { fuzzyMatch, type MatchRange } from '@/lib/commandPaletteCore';
+import { fuzzyMatch, type MatchRange } from '@/lib/command/commandPaletteCore';
 import type { LibraryProject } from './types';
 
 /**

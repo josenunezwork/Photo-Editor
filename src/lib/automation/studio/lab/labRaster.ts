@@ -49,7 +49,7 @@
  */
 import type { BlendMode } from '@/model/types';
 import { normalizeTextRuns, type ResolvedRunStyle, type TextContent, type TextRun } from '@/model/Layer';
-import { resolveTextEditingLayout, type TextEditingLine } from '@/lib/text';
+import { resolveTextEditingLayout, type TextEditingLine } from '@/lib/text/text';
 import type { StudioRgba8PixelsV1 } from '../coverCrop';
 import type { DesignRenderSampleV1 } from '../evaluators/evaluatorPort';
 import {

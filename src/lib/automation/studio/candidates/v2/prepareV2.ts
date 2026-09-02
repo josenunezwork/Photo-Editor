@@ -21,8 +21,8 @@
  * every overflow destroys the very signal they are meant to report.
  */
 import { instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
-import { fragmentFontShorthand, renderTextToPixels, resolveTextEditingLayout, type TextStyleApplier } from '@/lib/text';
-import { renderVectorToPixels } from '@/lib/vector';
+import { fragmentFontShorthand, renderTextToPixels, resolveTextEditingLayout, type TextStyleApplier } from '@/lib/text/text';
+import { renderVectorToPixels } from '@/lib/vector/vector';
 import { createDocument, type Document } from '@/model/Document';
 import type { LayoutFrame } from '@/model/LayoutFrame';
 import { createAdjustmentLayer, createId, createRasterLayer, normalizeTextRuns, type Layer, type TextContent, type TextRun } from '@/model/Layer';

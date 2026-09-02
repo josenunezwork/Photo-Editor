@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEven
 
 import { Copy, Layers3, Maximize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import {
   navigatorCenterPan,
   navigatorFitRectViewport,

@@ -277,7 +277,10 @@ pressing `Esc`, or by clicking outside it.
 
 ## Related reading
 
-- [User guide](../USER_GUIDE.md) — the wider workflow, including annotations and the History panel.
+- [Canvas and view](canvas-and-view.md) — the wider workflow, including canvas annotations and
+  the Before/After comparison.
+- [History, undo, and the visual scrubber](history-and-undo.md) — the History panel this inspector
+  sits beside.
 - [Architecture](../ARCHITECTURE.md) — where the one-pixel readback paths sit inside the compositor.
 - [Capability matrix](../CAPABILITY_MATRIX.md) — the project-wide statement of what is shipped,
   what is gated, and what is not promised.

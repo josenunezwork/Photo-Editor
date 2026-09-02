@@ -7,8 +7,8 @@ const historyBookmarkMocks = vi.hoisted(() => ({
   loadHistoryBookmarks: vi.fn(() => []),
 }));
 
-vi.mock('@/lib/historyBookmarks', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/lib/historyBookmarks')>();
+vi.mock('@/lib/history/historyBookmarks', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/history/historyBookmarks')>();
 
   return {
     ...original,

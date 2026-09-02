@@ -11,7 +11,7 @@ import { humanizeAgentCode } from './agentProposalHumanization';
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
-} from '@/lib/clipboardText';
+} from '@/lib/clipboard/clipboardText';
 import { downloadBlob } from '@/lib/export/encode';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';

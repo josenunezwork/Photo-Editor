@@ -1,4 +1,4 @@
-import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/colorRange';
+import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 import { isRecord } from '@/lib/guards';
 // Derived, not hand-copied: see the comment on `photoActionCommandParameters`. The module it comes
 // from holds descriptors only — no filter algorithms — so this does not pull the pixel-op graph in.
@@ -286,7 +286,7 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   ...photoActionCommandParameters(),
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
-  // `src/lib/colorRange.ts`; here they refuse instead of clamping.
+  // `src/lib/color/colorRange.ts`; here they refuse instead of clamping.
   'editor.select.color-range': Object.freeze([
     Object.freeze({ kind: 'boolean', name: 'antialias' }),
     Object.freeze({ kind: 'color', name: 'color' }),

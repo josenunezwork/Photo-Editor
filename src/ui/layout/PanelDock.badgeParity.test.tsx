@@ -13,7 +13,7 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({ ProjectPanel: () => <div /> }));
 
 import { PanelDock } from './PanelDock';
 import { channelBadgeLabel } from '@/lib/channelsMeta';
-import { historyMemoryUsageMeta } from '@/lib/historySummary';
+import { historyMemoryUsageMeta } from '@/lib/history/historySummary';
 import { navigatorViewSummary } from '@/lib/navigator';
 import { panelDockBadgeMeta, type PanelDockBadgeInput, type PanelDockPanelId } from '@/lib/panelDock';
 import { createAdjustmentNode } from '@/engine/ops/registry';

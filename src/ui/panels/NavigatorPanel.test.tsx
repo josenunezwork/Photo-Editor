@@ -56,8 +56,8 @@ vi.mock('@/ui/primitives', () => ({
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => mocks.actions.current,
 }));
-vi.mock('@/lib/clipboardText', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/clipboardText')>()),
+vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/clipboard/clipboardText')>()),
   copyTextToClipboard: mocks.copyText,
 }));
 

@@ -1,4 +1,4 @@
-import type { ColorSamplerDocumentContext } from '@/lib/colorSamplers';
+import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
 import { activeLayerOf } from '@/model/Layer';
 import { setDocumentActiveLayer, type Document } from '@/model/Document';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';

@@ -1,0 +1,77 @@
+# Architecture decision records
+
+One file per accepted decision, numbered in the order the number was **assigned**, not the order
+the file was written. `npm run docs:check` fails if an ADR is missing from this index, so add a row
+when you add a record. `AGENTS.md` (Session hygiene) says how a number is chosen: it is taken from
+the program's ADR schedule and restated in the record's Status section, never picked by scanning
+this directory.
+
+## Why there are gaps in the numbering
+
+Missing numbers (0019, 0047–0055, 0059, 0063–0064) were **reserved on a program's ADR schedule and then deliberately not
+minted**, because the lane found the decision was already covered or not needed. The lane's
+verdict is recorded where it was made; for example ADR 0047 was declined in favour of ADR 0026
+(IMP61, `docs/plan/09-…`), ADR 0059 was declined by AX8 (cost disclosure counts, never currency),
+ADR 0063 was found unnecessary by AX14, and ADR 0064 (goal composition) was left unminted by AX10.
+ADR 0019 was only ever a placeholder offered in an IMP21 spec. A gap is therefore a closed question,
+not a lost file — do not reuse the number.
+
+## Records (55)
+
+| # | Decision |
+|---|---|
+| 0001 | [Supabase Postgres for the hosted control plane](0001-hosted-control-plane-database.md) |
+| 0002 | [Opt-in Cloud backup of Library projects to Supabase](0002-hosted-project-backup.md) |
+| 0003 | [Bounded local model orchestration for AI Treatment and Project Intent planning](0003-ai-treatment-model-orchestration.md) |
+| 0004 | [Bounded local Agent Runs](0004-agent-runs.md) |
+| 0005 | [Reviewed Agent Procedures](0005-reviewed-agent-procedures.md) |
+| 0006 | [Reviewed Procedure V2 Symbolic Authority](0006-reviewed-procedure-v2-symbolic-authority.md) |
+| 0007 | [Adaptive Project Analysis and Procedure V3 Foundation](0007-adaptive-project-analysis-and-procedure-v3-foundation.md) |
+| 0008 | [Graduated Agent Authority](0008-graduated-agent-authority.md) |
+| 0009 | [Legible Agent Runs](0009-legible-agent-runs.md) |
+| 0010 | [Session Operation Allowlists](0010-session-operation-allowlists.md) |
+| 0011 | [RAW Ingest Through Decoder-Only Prebuilt WASM](0011-raw-ingest-wasm.md) |
+| 0012 | [Optional Non-Destructive Layer Quad (Perspective / Skew Transform)](0012-layer-quad-transform.md) |
+| 0013 | [Agent Run Plan Mode](0013-agent-plan-mode.md) |
+| 0014 | [Tighten-Only Agent Operation Policy](0014-tighten-only-agent-policy.md) |
+| 0015 | [MCP Endpoint On The Local Dev Companion](0015-mcp-companion-endpoint.md) |
+| 0016 | [Incremental Compositing (Dirty-Region Replay for the Human Paint Path)](0016-incremental-compositing.md) |
+| 0017 | [Color-Managed Output](0017-color-managed-output.md) |
+| 0018 | [Agent Layer-Mask Authoring](0018-agent-layer-mask-authoring.md) |
+| 0020 | [Agent Mutation-Budget Economics](0020-agent-mutation-economics.md) |
+| 0021 | [Plan-Scoped Step Authority ("one rich goal")](0021-plan-scoped-step-authority.md) |
+| 0022 | [Plan-Scoped Budgets](0022-plan-scoped-budgets.md) |
+| 0023 | [Standing Preview Consent (plan-scoped)](0023-standing-preview-consent.md) |
+| 0024 | [Keyless Agent Run Ships](0024-keyless-agent-run-ships.md) |
+| 0025 | [Cost Budgets Are Not Authority Budgets](0025-cost-budgets-are-not-authority-budgets.md) |
+| 0026 | [Repair Attempts Refund Mutation Authority On Proven Revert](0026-repair-attempts-refund-on-proven-revert.md) |
+| 0027 | [Local Planner Clause Synthesis](0027-local-planner-clause-synthesis.md) |
+| 0028 | [The Settled-Run → Jobs Bridge](0028-settled-run-to-jobs-bridge.md) |
+| 0029 | [Hosted Agent Provider Proxy](0029-hosted-agent-provider-proxy.md) |
+| 0030 | [Mint-Only Recipe Steps](0030-mint-only-recipe-steps.md) |
+| 0031 | [Model-Facing Outcome/Policy Feedback And Baseline Persistence](0031-model-facing-outcome-and-policy-feedback.md) |
+| 0032 | [Stable, Goal-Independent Tool Declarations](0032-stable-goal-independent-tool-declarations.md) |
+| 0033 | [Multi-Image Verify Turns, Preview Manifest, And 1:1 Crops](0033-multi-image-verify-turns.md) |
+| 0034 | [Shipped-Preset Plan Steps For Qualitative Goals](0034-shipped-preset-plan-steps.md) |
+| 0035 | [Zero-Authority Creative Studio Data Grammar](0035-creative-studio-zero-authority-candidates.md) |
+| 0036 | [User-Initiated File System Access Write-Back](0036-user-initiated-file-system-access-write-back.md) |
+| 0037 | [Creative Studio Local Publication](0037-creative-studio-local-publication.md) |
+| 0038 | [Local 3D LUT assets](0038-local-3d-lut-assets.md) |
+| 0039 | [Rich text runs and the `.gimpshop` format version](0039-rich-text-run-project-format.md) |
+| 0040 | [Design Spec Grammar v2](0040-design-spec-grammar-v2.md) |
+| 0041 | [Council Provider Authority Is Propose-Only](0041-council-provider-propose-only-authority.md) |
+| 0042 | [Brand Kit and Reference Board Are First-Class Local Assets](0042-brand-kit-and-reference-board-assets.md) |
+| 0043 | [The Delivery Matrix, Declared Reflow, and the Production Manifest](0043-delivery-matrix-and-production-manifest.md) |
+| 0044 | [Paragraph typography in the project format](0044-paragraph-typography-project-format.md) |
+| 0045 | [Smart Objects — an embedded source, not a second transform model](0045-smart-objects.md) |
+| 0046 | [BYO-Key Browser Provider Transport And The `agentic` Artifact](0046-byo-key-browser-provider-transport.md) |
+| 0056 | [Bounded Transport Retry on Rate Limit](0056-bounded-transport-retry-on-rate-limit.md) |
+| 0057 | [Layer-Mask Goal Grammar](0057-layer-mask-goal-grammar.md) |
+| 0058 | [The Agent Assignment Record](0058-agent-assignment-record.md) |
+| 0060 | [Per-Document Interactive Review](0060-per-document-interactive-review.md) |
+| 0061 | [Segment-Scoped Preview Consent](0061-segment-scoped-preview-consent.md) |
+| 0062 | [Pre-Authorized Repair in the Default Posture](0062-preauthorized-repair-default-posture.md) |
+| 0065 | [Durable Trust Graduation](0065-durable-trust-graduation.md) |
+| 0066 | [The Centaur Turn — a Scoped Human Edit Window Inside a Live Run](0066-centaur-turn-human-step.md) |
+| 0067 | [Numeric Verification Evidence](0067-numeric-verification-evidence.md) |
+| 0068 | [Deliberate largeness: the seven biggest files earn their size](0068-deliberate-largeness.md) |

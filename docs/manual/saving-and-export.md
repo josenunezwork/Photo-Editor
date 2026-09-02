@@ -426,6 +426,8 @@ above 512 MB is likewise refused rather than handed over.
   submenus.
 - **Edit ▸ Cut Pixels** (`Cmd+X`) copies the selected pixels of the active raster layer as a PNG and
   erases them at full original resolution, in one undoable command. It has the same scale submenu.
+- The keyboard shortcuts `Cmd+C` and `Cmd+X` always use native size; a scaled copy is only ever a
+  menu choice.
 - Confirmation reads *"Copied image to clipboard."* or *"Copied image to clipboard at 50%."*; the cut
   paths report *"Cut pixels to clipboard."* / *"Cut pixels to clipboard at 50%."* instead.
 

@@ -12,7 +12,7 @@ import {
  * **Why this is not a `Selection`.** A live {@link Selection} is a
  * full-document `Float32Array`: 4 B/px, which is 33.7 MB for one selection at
  * the Print preset and would blow the 512 MB per-tab / 1 GB per-session byte
- * budgets in `src/lib/documentTabs.ts` after a handful of saves. A stored
+ * budgets in `src/lib/document/documentTabs.ts` after a handful of saves. A stored
  * selection is therefore
  *
  *   1. **bounds-cropped** — only the covered rectangle is retained, so the

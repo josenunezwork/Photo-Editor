@@ -1,5 +1,5 @@
 import { DialogButtons, Dialog, Select } from '@/ui/primitives';
-import { newLayerSetupSummary } from '@/lib/layerMeta';
+import { newLayerSetupSummary } from '@/lib/layer/layerMeta';
 import type { LayerFill } from '@/model/EditorValueTypes';
 
 export function NewLayerDialog({

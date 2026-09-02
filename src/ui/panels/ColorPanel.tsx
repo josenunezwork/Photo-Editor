@@ -6,7 +6,7 @@ import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, P
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
-import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
+import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/eyeDropper';
 import {
   colorContrastCopyMeta,
@@ -18,8 +18,8 @@ import {
   colorContrastSummary,
   readableForegroundSuggestionMeta,
   type ColorContrastRating,
-} from '@/lib/colorContrast';
-import { colorHarmonySwatches, type ColorHarmonySwatch } from '@/lib/colorHarmony';
+} from '@/lib/color/colorContrast';
+import { colorHarmonySwatches, type ColorHarmonySwatch } from '@/lib/color/colorHarmony';
 import {
   hueControlMeta,
   hueFromUnit,
@@ -28,11 +28,11 @@ import {
   saturationValueFromUnit,
   saturationValueToUnit,
   unitFromOffset,
-} from '@/lib/colorPickerControls';
-import { colorToneSwatches, type ColorToneSwatch } from '@/lib/colorTones';
-import type { PinnedColorSampler } from '@/lib/colorSamplers';
+} from '@/lib/color/colorPickerControls';
+import { colorToneSwatches, type ColorToneSwatch } from '@/lib/color/colorTones';
+import type { PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
-import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recentColors';
+import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recent/recentColors';
 import {
   generatedPaletteCopyMeta,
   generatedPaletteCssTokensMeta,
@@ -62,7 +62,7 @@ import {
   toolbarSwapColorsTooltip,
 } from '@/lib/toolbarColors';
 import { ConfirmDialog, IconButton, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { clamp01, hexToRgba, hsvToRgb, normalizeHexColor, rgbToHsv, rgbaToHex, type HsvColor } from '@/lib/color';
+import { clamp01, hexToRgba, hsvToRgb, normalizeHexColor, rgbToHsv, rgbaToHex, type HsvColor } from '@/lib/color/color';
 
 type RgbChannel = 'r' | 'g' | 'b';
 type HsvChannel = 'h' | 's' | 'v';

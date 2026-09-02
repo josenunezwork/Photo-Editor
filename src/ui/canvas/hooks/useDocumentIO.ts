@@ -3,7 +3,7 @@ import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { rgbaToLinearTuple, hexToRgba } from '@/lib/color';
+import { rgbaToLinearTuple, hexToRgba } from '@/lib/color/color';
 import {
   clearRecoverySession,
 } from '@/lib/sessionRecovery';
@@ -20,7 +20,7 @@ import {
   writeFileHandle,
 } from '@/lib/fsAccess';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile, openImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
-import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
+import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { createSampleDocument } from '@/lib/image/sample';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
@@ -48,7 +48,7 @@ import {
   nextDocumentTabIdAfterClose,
   type DocumentTabSession,
   type SmartObjectContentsEdit,
-} from '@/lib/documentTabs';
+} from '@/lib/document/documentTabs';
 import {
   createGimpshopArchive,
   isGimpshopProjectFile,
@@ -66,7 +66,7 @@ import {
   openRasterWarningSummary,
   parseOpenRasterFile,
 } from '@/lib/project/openRaster';
-import type { RecentFileEntry, RecentFileKind } from '@/lib/recent';
+import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recent';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
   admitRecentCapture,

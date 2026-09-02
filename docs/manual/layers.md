@@ -129,10 +129,44 @@ The header strip above the list reads either the active layer's name, or
 rename themselves when they will act on a batch — for example **Duplicate 3 Selected Layers** and
 **Hide 3 Selected Layers**.
 
-Which commands are set-aware and which are single-target is documented in the multi-selection table
-in `docs/USER_GUIDE.md`; the short version is that visibility, lock, opacity, blend mode, delete,
-duplicate, group, and drag-reorder act on the whole selection, while rename, merge down, ungroup,
-move up/down/top/bottom, clipping, masks, styles, transform, and label act on one layer.
+The short version of what acts on the whole selection: visibility, lock, opacity, blend mode,
+delete, duplicate, group, and drag-reorder are **set-aware**; rename, merge down, ungroup, move
+up/down/top/bottom, clipping, masks, styles, transform, and label act on **one layer**. The full
+table:
+
+| Layer command | Multi-selection behaviour |
+| --- | --- |
+| Delete Selected Layers (panel or the explicit plural command) | Set-aware; deletes the normalized roots and their group descendants in one confirmed history step |
+| Duplicate Selected Layers (panel, **Cmd/Ctrl+J**, or the plural command) | Set-aware; duplicates each normalized root once at its own source anchor and maps the selection to the copies |
+| Show/Hide Selected Layers | Set-aware; assigns the visibility the *initiating row* asked for to the whole normalized property set |
+| Lock/Unlock Selected Layers | Set-aware; assigns the initiating row's requested lock state to the normalized property set |
+| Group Selected Layers (panel, **Cmd/Ctrl+G**, or the plural command) | Set-aware; moves the normalized roots under one new group at the active root's parent and selects that group — noncontiguous or mixed-parent roots therefore move together deliberately |
+| Layer-row drag/reorder | Set-aware; moves the normalized roots as one ordered block and keeps the exact selection |
+| Opacity | Set-aware for direct edits and scrub/slider gestures; a mixed set reads **Mixed** until editing normalizes it, every preview covers the fixed target set, and the commit is one history step |
+| Blend mode | Set-aware and all-or-nothing; an adjustment layer in the set makes it ineligible, and Pass-through requires only groups |
+| Rename, Merge Down, Ungroup | Single-target; Rename keeps the exact set, Merge Down maps selected participants to the merged result, Ungroup drops the removed group — both preserve unrelated selected layers and include the replacement active layer |
+| Move Up/Down/Top/Bottom | Single-target; moves only the active layer |
+| Clipping, adjustment scope, masks, effects/styles, text, rasterize, transform/crop/align/snap/flip/rotate, colour label, collapse/expand, layer handoff | Single-target; operates only on the active layer or the explicitly named row |
+| Show Only This Layer | Single-target visibility isolation; Show All Layers stays document-wide |
+
+How a batch is normalized before it acts:
+
+- Invalid or duplicate ids are removed in document order.
+- Structural actions (delete, duplicate, group, reorder) treat a selected ancestor group as the
+  owner of its selected descendants, so a subtree is never moved, duplicated, grouped, or deleted
+  twice. They preserve only the explicitly selected members of a clipping run, as one ordered block,
+  and never pull an unselected dependent into the action.
+- Absolute property changes (visibility, lock, opacity, blend mode) apply once to every explicitly
+  selected layer, including selected children and clipping dependents, so the active layer is always
+  inside the write set.
+- Each duplicated root is inserted after its own source subtree and complete clipping run; roots
+  from separate runs are not collapsed behind one global anchor.
+- Every structural result passes through the normal parent/clipping repair.
+
+The stable singular command ids — *Delete Layer*, *Duplicate Layer…*, *Show/Hide Layer*,
+*Lock/Unlock Layer*, and *Group Layer* — remain active-layer-only so that saved recipes keep their
+original meaning. The additive plural commands in the table are the automation-visible batch
+surface; the panel's own controls simply use the current selection.
 
 ## Creating layers
 
@@ -202,7 +236,8 @@ active root's parent, so a noncontiguous or mixed-parent selection deliberately 
 **Ungroup Layer** removes the group and re-parents its children to the group's own parent. It is
 disabled for anything that is not a group ("Select a group layer first").
 
-**Layer ▸ Groups ▸ Collapse All Groups** and **Expand All Groups** fold or reveal every group
+**Layer ▸ Groups ▸ Collapse All Groups** and **Expand All Groups** (also under **Groups** in any
+layer row's context menu) fold or reveal every group
 without touching visibility or compositing. They are disabled with an explicit reason when there
 are no groups ("Add a group first") or when nothing would change ("All groups are already
 collapsed").
@@ -223,8 +258,8 @@ stack, which is then composited into the document as a unit. Quick switches:
 - Command palette: search `passthrough group` or `isolated group mode`.
 
 A pass-through group is **automatically isolated** when it carries an aggregate modifier that cannot
-be applied to pass-through output. The five modifiers are: opacity below 100%, an enabled mask, enabled
-effects, enabled layer styles, and a group transform (non-zero rotation or offset). When that
+be applied to pass-through output. The six modifiers are: opacity below 100%, an enabled mask, enabled
+effects, enabled layer styles, a group transform (non-zero rotation or offset), and Blend If. When that
 happens the row metadata reads `Isolated` and the tooltip names the exact modifier(s) and tells you
 to reset them to let child blend modes see the backdrop. A clipped group is also isolated.
 
@@ -287,7 +322,9 @@ Scope and clipping cannot disagree. Setting an adjustment layer to clip forces i
 
 The opacity control sits at the top right of the panel: a slider plus a scrubbable numeric field
 showing a percentage. Drag either; the canvas previews continuously and the change commits as one
-**Change layer opacity** history step when you release.
+**Change layer opacity** history step when you release. The numeric field behaves like every other
+scrubby readout in the app: drag left/right, hold **Shift** for ×10 steps or **Alt** for ×0.1 steps,
+double-click to reset to the default, or focus it and use the arrow keys.
 
 - **Digit keys 1–9 set 10%–90%, and 0 sets 100%** on the current layer selection. This matches the
   Photoshop and GIMP shortcut.
@@ -349,6 +386,10 @@ undoable command — but it is all-or-nothing: if any selected layer is an adjus
 control is disabled with the tooltip "Remove adjustment layers from the selection before changing
 blend mode", and **Pass-through** is offered only when every selected layer is a group. A selection
 whose layers disagree shows **Mixed** in the trigger until you choose a mode.
+
+The full Default and Legacy list stays bounded to the available viewport: scroll it, or move through
+it with the keyboard, to reach every mode without the menu pushing the editor wider or taller than
+the window.
 
 ## Layer masks
 
@@ -458,6 +499,82 @@ applies its whole style stack.
 custom preset on this device; the dialog notes how many effects it will save. Custom presets appear
 beside the built-ins with a `×` to delete them.
 
+## Blend If
+
+**Inspector ▸ Blend If** hides parts of a layer by *tone* instead of by mask — Photoshop's Blending
+Options control, in the panel rather than a modal. It is the fast way to drop a sky in, knock a
+black background out of scanned line art, or keep a texture out of the highlights.
+
+Two bands, each with four stops in 0–255 display values:
+
+- **This Layer** tests the layer's own pixels. Raising its black stops hides the layer's shadows.
+- **Underlying Layer** tests everything composited beneath. Raising its black stops keeps the layer
+  off dark backdrops.
+
+Each band has a **Black** row and a **White** row, and each row is a `from`/`to` pair. Leave the pair
+equal for a hard cut. Drag the halves apart and the cut becomes a linear ramp between them, which is
+what keeps an edge from looking stair-stepped — the same thing Alt-dragging a stop does in Photoshop,
+except that both halves are always visible and both are reachable from the keyboard. The accent
+bracket on the track marks the fully opaque span between the inner stops.
+
+The **channel** menu chooses what is tested: Gray, or a single Red, Green, or Blue channel. Gray uses
+Rec.709 luma on display values — exactly what the Histogram panel plots, so a stop tests the tone you
+can already see there. Photoshop's own Gray weights differ slightly, so a saturated colour can fall
+on the other side of a stop there.
+
+Blend If changes coverage, never colour, so it composes with layer opacity, masks, and clipping
+exactly as opacity does, and every blend mode honours it. Dragging a stop is one undo step for the
+whole drag. **Reset Blend If** returns both bands to fully open, which is identical to the layer
+never having carried the property.
+
+Boundaries worth knowing:
+
+- Layer styles are **not** attenuated by Blend If — a drop shadow stays put when the layer's own
+  pixels are cut.
+- On a clipping-mask base, the This Layer band tests the flattened clipping run rather than the
+  base's own pixels.
+- A pass-through group that carries Blend If is isolated (see *Pass-through versus isolated* above).
+- Blend If round-trips through PSD. Photoshop can store a gray band *and* a band per channel and
+  multiplies them all; this editor carries one selector, so a file using more than one reports the
+  extra bands as lossy on import rather than rendering only part of what the file asked for.
+- A project that uses Blend If is written as `.gimpshop` format version 5, so keep a copy if you need
+  to open it in an older build (see [Documents, tabs, and file formats](documents-and-files.md)).
+
+## Smart Objects
+
+**Layer ▸ Smart Object ▸ Convert to Smart Object** protects a raster layer's pixels. Once marked,
+Brush, Pencil, Eraser, Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn, Sponge,
+Blur / Sharpen, Smudge, and Liquify all refuse the layer and say why. **Rasterize Smart Object**
+removes the marker when you do want to paint. Both are single undo steps, and neither touches a
+pixel.
+
+Everything non-destructive stays available and unchanged: transform, warp, adjustments and filters,
+masks, layer styles, opacity, blend mode, and Blend If. The layer's **mask** is still paintable — only
+the layer's own pixels are protected.
+
+This is deliberately narrower than Photoshop's Smart Objects, and the reason is worth knowing: the
+things most people convert a layer *for* are already true of every layer here. Scaling, rotating, and
+warping never resample the stored pixels, and adjustments are already live, editable nodes. So a
+Smart Object in this editor is the **contract** — a promise that the placed pixels stay the placed
+pixels — rather than a wrapper you need in order to work non-destructively.
+
+**Edit Contents** opens the Smart Object's pixels as their own document tab, where you get the whole
+editor — layers, adjustments, every tool. **Commit Contents** flattens that tab back into the Smart
+Object and closes it, as a single undo step on the parent document. The contents must still be the
+same size when you commit; resize them back first if you changed the canvas.
+
+Two limits worth knowing. The contents are the layer's own pixels, so the layers you add while
+editing are flattened on commit rather than kept — reopening Edit Contents gives you the committed
+result, not the stack you built. And a PSD's smart objects import with the marker set and
+Photoshop's rendered preview as their pixels; their embedded source is stored as a PSB, which this
+editor does not read. See [ADR 0045](../adr/0045-smart-objects.md).
+
+To swap the pixels behind an already positioned and masked layer without losing its geometry, mask,
+styles, or stack position, use **File ▸ Replace Contents…**, described under
+[Documents, tabs, and file formats](documents-and-files.md#replace-contents). To view or paint a
+single colour channel, see the Channels panel in
+[Colour management](color-management.md#the-channels-panel-pro).
+
 ## Merging, stamping, and photographic merges
 
 **Merge Down** (**Cmd/Ctrl+E**, **Layer ▸ Merge Down**, or **Merge Down** in a row's context menu)
@@ -486,9 +603,10 @@ visible.
 
 Both read their inputs exactly as they render — offsets, rotations, masks, and live effects included
 — and write one new raster layer above the topmost input. Source layers are never changed or
-reordered, and one Undo removes the result. Both assume the inputs are already aligned: they do not
-register, scale-correct, or de-ghost a hand-held bracket. Outside the 2–8 bound the menu entry
-explains the requirement rather than failing silently.
+reordered, and one Undo removes the result and restores the selection. Both assume the inputs are
+already aligned: they do not register, scale-correct, or de-ghost a hand-held bracket. Outside the
+2–8 bound the menu entry explains the requirement rather than failing silently, and a very large
+document with many inputs is refused with a memory estimate rather than attempted.
 
 ## Visibility, locking, and colour labels
 
@@ -554,7 +672,8 @@ adjustment layers.
 
 The **Copy** button beside the search field copies a plain-text layer stack summary for handoff
 notes: document name, canvas size, total/visible/hidden/locked/group/collapsed-group/text/adjustment
-counts, the active layer, and one line per row. When a search or label filter is active it copies
+counts, the active layer, and one line per row (group rows note whether they are expanded or
+collapsed). When a search or label filter is active it copies
 the filtered rows and marks the scope in the text, for example
 `Stack scope: Filtered layers (6/17 rows)`.
 

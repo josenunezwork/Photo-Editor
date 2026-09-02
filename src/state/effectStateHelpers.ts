@@ -3,7 +3,7 @@ import {
   INITIAL_TRANSIENT_RENDER_REVISION,
   isTransientRenderRevision,
   nextTransientRenderRevision,
-} from '@/lib/layerBlendPreview';
+} from '@/lib/layer/layerBlendPreview';
 import {
   pruneUnreferencedLutAssets,
   updateLayer,

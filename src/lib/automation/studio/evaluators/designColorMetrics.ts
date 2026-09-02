@@ -21,7 +21,7 @@
  * Everything here is a pure number-in/number-out function. No DOM, no GL, no
  * allocation beyond small local records.
  */
-import { linearToSrgbChannel, srgbToLinearChannel } from '../../../color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '../../../color/color';
 
 /** A straight sRGB colour with 0…255 integer channels. */
 export interface DesignSrgb8V1 {

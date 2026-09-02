@@ -1,13 +1,13 @@
-import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effectComparison';
-import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effectSoloPreview';
+import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
+import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/appearance';
 import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExperienceMode as nextExperienceMode, type ExperienceMode } from '@/lib/experienceMode';
-import { MAX_RECENT_COLORS } from '@/lib/recentColors';
+import { MAX_RECENT_COLORS } from '@/lib/recent/recentColors';
 import { loadSavedColors, persistSavedColors, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/savedColors';
 import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type PanelDockPanelId } from '@/lib/panelDock';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
-import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/textOptions';
-import { normalizeHexColor } from '@/lib/color';
+import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
+import { normalizeHexColor } from '@/lib/color/color';
 import type { Document } from '@/model/Document';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 

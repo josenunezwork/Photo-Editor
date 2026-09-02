@@ -23,7 +23,7 @@ import {
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { historyMemoryUsageMeta } from '@/lib/historySummary';
+import { historyMemoryUsageMeta } from '@/lib/history/historySummary';
 import { navigatorViewSummary } from '@/lib/navigator';
 import {
   BUILT_IN_AUTOMATION_RECIPES,

@@ -1,8 +1,8 @@
 import type { DrawableKind } from '@/engine/Compositor';
-import { effectComparisonSummary } from '@/lib/effectComparison';
-import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effectSoloPreview';
-import { duplicateLayerNameDraft } from '@/lib/layerNames';
-import { hexToRgba, rgbaToLinearTuple } from '@/lib/color';
+import { effectComparisonSummary } from '@/lib/effect/effectComparison';
+import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
+import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
+import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import {
   getLayerAndDescendantIds,
   replaceLayers,

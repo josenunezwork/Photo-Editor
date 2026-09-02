@@ -1,0 +1,117 @@
+# Foundation milestones M0–M7
+
+> Archived from `PLAN.md` on 2026-09-02. Entries are verbatim, oldest first; status markers
+> are as of the archive date and a few carry a dated *Status note* where the old marker had
+> gone stale. The live plan is [`PLAN.md`](../../PLAN.md); the archive index is there too.
+
+The original build: scaffold, WebGL2 engine, layers and masks, the GEGL-style adjustment graph, paint and selection tools, import/export and history, then the correctness, polish and robustness passes that closed the project as first specified.
+
+---
+
+## M0 — Scaffold & design system  ✅
+(done — clean build, polished shell verified visually. GIMP_ALGORITHMS.md reference written.
+Known follow-up folded into M1: primitives need React.forwardRef for Radix asChild triggers.)
+Vite+React+TS+Tailwind+Radix+Zustand+lucide project. App shell: top menu bar, tool-options bar,
+left toolbar, central canvas area (placeholder), right panel dock (Layers/Properties/History tabs),
+status bar. Dark pro theme via `src/theme/tokens.css`. Themed Radix primitives in `ui/primitives`.
+**Accept:** `npm run build` clean; `npm run dev` boots; shell looks polished & matches tokens;
+panels/menus render with hover/active states; no real editing yet.
+
+## M1 — WebGL2 engine core & document model  ✅
+(done — engine/compositor/color-mgmt/viewport all verified in-browser: sample image renders with
+correct linear→sRGB color + alpha blending; pan/zoom work; console clean. Known fix folded into M2:
+initial fit-to-window runs before the canvas is measured → opens at 2% until "Fit" is clicked.)
+GL context + helpers (program/texture/FBO pool/fullscreen quad), RGBA16F intermediates with
+feature-detect fallback, sRGB↔linear helpers. `Document`/`Layer`/`Mask`/`Selection` model.
+Compositor (single layer first), final tonemap+blit with zoom/pan viewport. Load a sample image
+and an opened file into a layer; pan (space-drag / middle-drag) + zoom (wheel, fit, 100%).
+**Accept:** open an image, see it correctly color-managed; smooth pan/zoom; FPS solid; resize-safe.
+
+## M2 — Layers, masks & blend modes  ✅
+(done — 54 blend modes Default+Legacy incl. LCh; verified in-browser: Multiply darkens / Screen
+lightens correctly in linear space; multi-layer compositing; layers panel with live thumbnails,
+duplicate/opacity/lock/blend-select; command/history undo-redo (all layer ops undoable); masks wired;
+fit-on-load fixed. Deferred: pass-through groups→isolated fallback (since done — `src/engine/groupCompositing.ts`),
+merge-down (since done — `src/lib/layerMerge.ts`), structural modes (still open; see improvement-round backlog —
+Erase is the only user-facing one worth adding).)
+LayersPanel: add/delete/duplicate/reorder (drag), opacity, visibility, lock, rename, groups.
+Layer masks (add/edit/apply/disable). Compositor blends full layer stack. Implement **all GIMP
+blend modes** (Default linear-light + Legacy families) per `GIMP_ALGORITHMS.md`, selectable per layer.
+**Accept:** multi-layer compositing correct; every blend mode visually matches GIMP reference;
+opacity/mask/visibility correct; reorder via drag; undo/redo for layer ops.
+
+## M3 — Adjustments & filters (GEGL-style node graph)  ✅
+(done — 17 ops: Brightness-Contrast, Levels, Curves, Exposure, Threshold, Invert, Linear Invert,
+Desaturate, Posterize, Hue-Sat, Color Balance, Gaussian Blur, Unsharp, Sharpen, RGB/HSV Noise,
+Pixelize. Verified in-browser: non-destructive 3-node stack, Invert correct, Gaussian Blur, interactive
+Curves widget (TRC linear/perceptual + per-channel + histogram backdrop), live histogram, history logs
+each add. Deferred: adjustment-layer group scoping (since done — `adjustmentScope === 'group'` in Compositor
+pass-through eligibility), large-σ blur (since done — pyramid path in `gaussianPyramid.ts` removes the σ40 cap; see IMP1),
+exact GEGL noise RNG (won't-fix: the hash12/Box–Muller shader noise is visually indistinguishable; matching
+GeglRandom bit-for-bit has zero user value).)
+Non-destructive effect stack per layer + adjustment layers. Ops (match `GIMP_ALGORITHMS.md`):
+Curves, Levels, Brightness/Contrast, Hue-Saturation, Color Balance, Exposure, Threshold,
+Invert, Desaturate; Gaussian Blur, Unsharp Mask, Sharpen, (Gaussian) Noise, Pixelize.
+Properties panel edits params live (curves widget, level sliders w/ histogram, etc.).
+**Accept:** each op matches GIMP math; live preview; reorder/toggle nodes; non-destructive; undo/redo.
+
+## M4 — Paint & selection tools  ✅
+(done — selection mask model + replace/add/sub/intersect; rect/ellipse marquee, freehand lasso, fuzzy
+select/select-by-color (scanline flood, verified faithful), all/none/invert/feather/grow/shrink/border,
+marching ants; brush/pencil/eraser (GIMP dab engine w/ spacing+hardness falloff, verified), bucket,
+gradient, color picker, mask-edit target; move+arrow nudge, crop, scale transform; undo via GPU snapshots.
+Build clean, rendering verified. Gaps→M6: selection doesn't clip adjustments yet; transform=scale-only
+(no rotation, model lacks field); no lasso-polygon; paint blend modes exposed but normal applied.)
+Tools: Brush, Pencil, Eraser, Bucket Fill, Gradient; Rect/Ellipse Marquee, Free/Polygon Lasso,
+Magic Wand (fuzzy select), Crop, Move, Free Transform (scale/rotate/skew w/ handles), Color Picker,
+Zoom/Hand. Brush engine = GPU-stamped dabs along path, size/hardness/opacity/flow/spacing, pressure-ready.
+Selection mask w/ feather+antialias; marching-ants overlay; add/subtract/intersect modes.
+Tool-options bar reflects active tool.
+**Accept:** paint/erase respect selection+mask; wand flood matches GIMP threshold semantics;
+transform is interactive & committed via history; crop works; all undoable.
+
+## M5 — Import/export & history  ✅
+(done — fflate .gimpshop ZIP (manifest+PNG layer/mask/selection assets, layer manifest extends Layer so
+adjustments persist); WebGL-readback PNG/JPEG/WebP export + quality dialog + JPEG matte; expanded open
+(picker/drop/paste/place + project + max-texture downscale warn); New-doc presets/DPI/fill; full history
+w/ named undo-redo + jump-to-state + clear; dirty tracking + unsaved guards; status dpi/memory. Build clean;
+encode.ts + gimpshop.ts source-verified correct/symmetric. Live file round-trip source-verified, not click-tested.)
+Open PNG/JPEG/WebP (picker + drag-drop + paste). Export PNG/JPEG/WebP (quality dialog). Native
+project format (.gimpshop = JSON manifest + layer blobs, zipped). Global undo/redo command stack
+with coalescing for strokes; History panel (jump to state). Recent + new-doc dialog (size/preset).
+**Accept:** round-trip open→edit→export; project save/load preserves layers/masks/adjustments;
+undo/redo robust across every op; history panel navigates.
+
+## M6a — Correctness fixes & functional completeness  ✅
+(done — gradient dither→symmetric; gradient color-space confirmed correct (linear-byte paint contract,
+documented — audit "double-gamma" was a false positive); brush flow build-up fixed; feather kernel
+6.5σ; **selections now clip adjustment/filter nodes** (mix(original,adjusted,coverage); no-selection path
+preserved — source-verified); **layer rotation** added (model+compositor+transform handles+undo); pixelize
+ratioX/Y; polygon lasso. Build clean, console clean. Drag-based features source-verified (harness can't
+click-test drags). )
+
+## M6b — Polish & QA  ✅
+(done — branding cleaned (milestone subtitle removed); full keymap (tools+edit+select+layer+view+brush+
+color+file); all menus wired/disabled-as-appropriate; status bar shows tool+shortcut/cursor/selection/dpi/mem;
+toasts; cursors; perf caching + code-split; About dialog. Codex CDP QA: open→place layers→keymap→mask→
+Curves+Gaussian→paint/gradient→PNG export→JPEG export→.gimpshop save+reopen→About, all with ZERO console
+errors. Verified: clean branding, clean console, correct render. Limitations: tiling P2; group-merge disabled;
+marquee-drag selection not pixel-diff-proven via CDP (M6a clip path intact, source-verified).)
+
+## M7 — Robustness fixes (final bug-hunt)  ✅
+(done — 14 confirmed bugs fixed: GPU texture/mask/LUT leaks on layer/mask/effect delete now disposed
+undo-safely (backup→dispose→restore); FBO pool capped at 10/bucket; WebGL context-loss handled; transform
+scale + crop now commit on pointer release; export buffer-size + ImageData dimension validation; blob-URL
+revocation race; .gimpshop missing-asset graceful handling; stale activeEditTarget guard; FBO/texture dim
+validation. Build clean, console clean (CDP + manual), deleteActiveLayer undo-safe disposal source-verified.)
+
+---
+## ✅ PROJECT COMPLETE — all milestones + robustness pass done & verified.
+- 10 checkpoint commits (M0→M7).
+- 4 adversarial audits: blend §1, adjustments §2-4, selection/paint §5-6 (GIMP fidelity), + holistic
+  robustness bug-hunt (19 agents → 14 real bugs found & fixed).
+- Faithful (matches GIMP_ALGORITHMS.md) AND durable (no GPU leaks, graceful edge-case handling).
+Full keymap (Photoshop-ish), wired menus, performance pass (large images, tiling if needed),
+onboarding/sample, about dialog, micro-interactions, status-bar readouts (zoom %, dimensions,
+cursor pos, doc size), error toasts, final cross-feature QA.
+**Accept:** feels cohesive & fast; no console errors; shortcuts work; demo-ready.

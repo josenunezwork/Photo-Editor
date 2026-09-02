@@ -11,7 +11,7 @@ import {
 } from '@/model/Layer';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { createAdjustmentNode } from '@/engine/ops/registry';
-import { renderTextToPixels } from '@/lib/text';
+import { renderTextToPixels } from '@/lib/text/text';
 
 import type { ResourceManager } from '@/engine/ResourceManager';
 import type { LayerUploader } from './open';

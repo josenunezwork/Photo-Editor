@@ -11,7 +11,8 @@ it must never receive editor pixels or project files.
 
 > This file is the **contract** for all implementation work. Read it fully before editing.
 > A companion file `GIMP_ALGORITHMS.md` (when present) is the authoritative math reference —
-> match its formulas exactly. `PLAN.md` tracks milestones.
+> match its formulas exactly. `PLAN.md` is the live plan for open work and recent rounds; the
+> full milestone history is archived under `docs/plan/` (indexed at the top of `PLAN.md`).
 
 ## Product north star
 A pro-grade, *real-time* editor that feels like Photoshop/GIMP in the browser, with an
@@ -86,7 +87,7 @@ src/
   engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
     gl/              # low-level GL helpers (program, texture, framebuffer, quad)
     shaders/         # .glsl or .ts template strings: blendmodes, adjustments, filters
-    compositor.ts
+    Compositor.ts
     ops/             # adjustment/filter node definitions + their shader wiring
   model/             # Document, Layer, Mask, Selection, types
   state/             # zustand stores, history/command system
@@ -118,13 +119,25 @@ src/
       recipe/         # closed recipes, command catalog, runtime, execution gate
       spatial/        # review-gated local region drafts, receipts, and provenance
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
+    clipboard/       # clipboard image and text transport helpers
+    color/           # color math, contrast, harmony, ranges, samplers, tones, picker controls
+    command/         # command palette ranking/core and command aliases
+    document/        # document presets, stats, tabs, and byte admission
+    effect/          # effect metadata, comparison, and solo-preview helpers
     export/          # raster encoding and Export-for-Web helpers
     generatedReferences/ # generated-reference records and local database
+    history/         # history bookmarks, summaries, and visuals
     hosted/          # optional hosted control-plane and Cloud-backup clients
     image/           # browser image decoding and color-profile inspection
+    layer/           # layer align/merge/delete/transform, quads, masks, names, style metadata
     library/         # local Project Hub and Library persistence
     project/         # native and interchange project codecs
+    recent/          # recent files, colors, and commands
     security/        # browser security and credential-boundary policy
+    selection/       # selection adjust and HUD helpers
+    text/            # text layout/raster, CSS, editing, options, selection, style presets
+    vector/          # vector rendering, vector layers, and path editing
+    workspace/       # workspace reset and summary helpers
   test/              # shared test setup, factories, and wire fixtures
   theme/             # design tokens (CSS vars), tailwind config glue
   types/             # browser API declaration shims
@@ -305,7 +318,8 @@ npm run dev          # app boots at the printed localhost URL
 ```
 `npm run typecheck` (and the `tsc -b` inside `npm run build`) proves the code is well-typed;
 **`npm run lint` (IMP56) proves it is written the way the rest of the repo is written.** Both must be
-clean. Manual smoke test per milestone acceptance criteria in PLAN.md.
+clean. Manual smoke-test acceptance criteria for closed milestones live in `docs/plan/`; the
+current round's criteria live in `PLAN.md`'s "Recent rounds".
 
 The lint tier is deliberately small and deliberately **not** type-aware — see
 `eslint.config.js`, whose comments carry the reasoning. Three things about it are binding:
@@ -363,7 +377,9 @@ supabase test db      # from a running local Supabase stack
 - **npm scripts are additive-only.** Never wrap, rename, or re-plumb an existing script:
   fail-closed guard tests assert exact credential-absence behavior, and Playwright configs
   pass `--port`/`--strictPort` through `npm run` argument forwarding. Both break silently
-  when a script becomes an indirection. Add a new `:live`/`:x` sibling instead.
+  when a script becomes an indirection. Add a new `:live`/`:x` sibling instead. A new script
+  file also needs a row in `scripts/README.md` (`docs:check` gates it); the three duplicate
+  aliases documented there are deliberate.
 - **Never weaken a fail-closed test to make it pass.** Tests asserting
   `provider-unavailable`, consent, budget, witness, or quarantine behavior are the safety
   contract; if one blocks you, the fix is in your change, or you must stop and flag it.
@@ -371,7 +387,12 @@ supabase test db      # from a running local Supabase stack
   cross-document, or any consent-model change) — follow the ADR 0004–0008 pattern:
   closed grammar, invariant proof, receipt. An ADR number is taken from its
   program's ADR schedule, never chosen by scanning `docs/adr/`; restate the
-  assignment in the ADR's Status section and stop if a sibling claims the number.
+  assignment in the ADR's Status section and stop if a sibling claims the number. Every new
+  record also needs a row in `docs/adr/README.md` (`docs:check` gates it); numbering gaps listed
+  there are declined numbers and must never be reused.
+- **Index every `.codex/` spec.** Every new `.codex/<id>-<slug>.md` needs a row in
+  `.codex/README.md` under its series (`docs:check` gates it). `I<N>` improvement items and
+  `IMP<N>`/`imp<N>-*` rounds are different series.
 - **Regenerate, don't hand-edit** `docs/generated/*` and `automation-agent-kit/*`
   (`npm run automation:manifest && npm run automation:agent-kit`).
 - **One writer per checkout.** Parallel work uses separate git worktrees; never run two

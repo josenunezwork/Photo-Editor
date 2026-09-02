@@ -81,7 +81,7 @@ their behalf.
    numbers on purpose. `project-l`'s `maxTargets: 1000` / `maxMilestoneTargets: 25`
    are batch numbers and the wrong order of magnitude for a surface where a human
    reviews every target — and `MAX_DOCUMENT_TABS = 24`
-   (`src/lib/documentTabs.ts:22`) makes anything above 24 unreachable for
+   (`src/lib/document/documentTabs.ts:22`) makes anything above 24 unreachable for
    interactive fan-out anyway. `maxMutationsPerTarget: 4` matches the interactive
    default mutation grant (`AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations`,
    `src/lib/automation/agent/agentRunProtocol.ts:126-130`).

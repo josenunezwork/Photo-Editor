@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
  * offset and the overflow arithmetic — without pretending to test the shipped
  * wrapper, which has its own battery and its own browser canaries.
  */
-vi.mock('@/lib/text', () => {
+vi.mock('@/lib/text/text', () => {
   const fragmentFontShorthand = (style: { fontSize: number; fontFamily: string }) => `${style.fontSize}px ${style.fontFamily}`;
   const renderTextToPixels = (_content: unknown, width: number, height: number) => {
     const pixels = new Uint8Array(Math.max(1, width) * Math.max(1, height) * 4);
@@ -46,7 +46,7 @@ vi.mock('@/lib/text', () => {
   return { fragmentFontShorthand, renderTextToPixels, resolveTextEditingLayout };
 });
 
-vi.mock('@/lib/vector', () => ({
+vi.mock('@/lib/vector/vector', () => ({
   renderVectorToPixels: (_content: unknown, width: number, height: number) => {
     const pixels = new Uint8ClampedArray(Math.max(1, width) * Math.max(1, height) * 4);
     pixels.fill(255);

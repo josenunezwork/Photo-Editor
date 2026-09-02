@@ -1,6 +1,6 @@
 import { applyFeatherRadius, type Selection } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
-import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference } from '@/lib/colorRange';
+import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference } from '@/lib/color/colorRange';
 import { selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
 
 /** A provider may choose only which colour the person already established. */

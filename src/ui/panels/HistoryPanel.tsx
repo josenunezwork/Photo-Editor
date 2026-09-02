@@ -32,7 +32,7 @@ import {
 } from 'react';
 import { clsx } from 'clsx';
 
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import {
   MAX_HISTORY_BOOKMARKS,
   MAX_HISTORY_BOOKMARK_NAME_LENGTH,
@@ -47,18 +47,18 @@ import {
   resolveHistoryBookmark,
   type HistoryBookmark,
   type ResolvedHistoryBookmark,
-} from '@/lib/historyBookmarks';
+} from '@/lib/history/historyBookmarks';
 import {
   historyMemoryUsageMeta,
   historySummaryCopyMeta,
   historySummaryPayload,
   type HistoryMemoryUsageMeta,
-} from '@/lib/historySummary';
+} from '@/lib/history/historySummary';
 import {
   HISTORY_THUMBNAIL_CACHE_MAX_BYTES,
   historyThumbnailKey,
   type HistoryThumbnailStatus,
-} from '@/lib/historyVisuals';
+} from '@/lib/history/historyVisuals';
 import { useEditorStore } from '@/state/editorStore';
 import {
   currentHistoryIndex,

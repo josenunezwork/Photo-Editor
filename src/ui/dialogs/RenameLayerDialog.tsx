@@ -1,5 +1,5 @@
 import { DialogButtons, Dialog } from '@/ui/primitives';
-import { renameLayerSetupSummary } from '@/lib/layerMeta';
+import { renameLayerSetupSummary } from '@/lib/layer/layerMeta';
 import type { Layer } from '@/model/Layer';
 
 export function RenameLayerDialog({

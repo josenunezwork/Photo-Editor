@@ -194,10 +194,34 @@ summary shows `x, y · w×h`. Expanded, it offers:
   **Crop Selection**.
 - Centre buttons, a 3×3 canvas anchor pad and a 3×3 selection anchor pad, and alignment rows for
   canvas and selection.
+- A **Handoff** preview that shows the CSS, HTML, or HTML+CSS snippet for the layer's geometry
+  before you copy it — the same output as **Layer ▸ Handoff ▸ Copy Layer Position CSS / HTML /
+  HTML and CSS**.
 
 Disabled controls explain themselves on hover: *"Select a layer first"*, *"Select a raster or text
 layer first"*, *"Unlock the layer to move it"*, *"Make a selection first"*, *"Select a pixel layer
 first"*, *"Use the Text fit controls for editable text"*.
+
+---
+
+## Centre, align, and snap a layer
+
+**Menu:** Layer ▸ Transform (centre) and Layer ▸ Align & Snap. Also in the Inspector's
+**Position & transform** section and the Layers-panel row context menu under **Align & Snap**.
+
+- **Center Layer in Canvas** and **Center Layer in Selection** centre an unlocked raster or text
+  layer on both axes; the Text section's *Center text in canvas* does the same for editable type
+  without rasterizing it.
+- **Align Layer** commands snap the layer to a canvas edge or centre line (left, horizontal centre,
+  right, top, vertical centre, bottom); the matching **Align Layer to Selection** commands use the
+  active selection bounds instead.
+- **Snap Layer to Canvas** and **Snap Layer to Selection** place the layer on one of a 3×3 grid of
+  anchors — top left, top centre, top right, centre left, centre, centre right, bottom left, bottom
+  centre, bottom right — in one undoable step.
+
+All of these move the layer's offset only; nothing is resampled or cropped. They read the layer's
+raw offset/size box rather than its rotated outline, and the `…to Selection` variants require an
+active selection.
 
 ---
 
@@ -389,6 +413,10 @@ Undo re-applies the inverse operation, so both are exactly reversible.
 There is no arbitrary-angle *document* rotation and no straighten tool. Arbitrary rotation exists at
 the layer level, through Free Transform or the Inspector's **Deg** field.
 
+**Flatten Image** is the other whole-document operation on this menu family; it bakes every visible
+layer into one raster layer as a single undoable step and is described under
+[Saving, exporting, and delivery](saving-and-export.md#flattened-snapshots).
+
 ---
 
 ## What travels with a geometry change
@@ -464,8 +492,12 @@ These are stated so you do not go looking:
   Agent Run refuses `rotate`, `center`, `align`, `anchor`, `fit`, and `fill` on a layer that already
   has a perspective quad, rather than silently discarding it; `set-position` is allowed because translating
   the quad and translating the offset describe the same result. Whole-layer **Flip Horizontal** and
-  **Flip Vertical** are a separate, narrower checked-local action. Crop and destructive raster
-  rotation are outside Agent Run entirely, and lossy Image Size resampling stays a human decision.
+  **Flip Vertical** are a separate, narrower checked-local action: they apply to the whole active
+  unlocked raster layer, need no active selection, take exact source-and-mask snapshots under fixed
+  64 MiB per-snapshot / 128 MiB retained-memory caps, add one history command, restore Undo/Redo
+  byte-exactly on the current renderer, and each flip then requires a fresh visual review. Crop,
+  destructive raster rotation, merging, mask editing, and painting are outside Agent Run entirely
+  (reviewed-local or manual), and lossy Image Size resampling stays a human decision.
   Agent Run ships in every build (opt-*out*: `GIMPSHOP_AGENT_RUNS !== '0'`), so a static or hosted
   build has the workspace and its keyless on-device planner. The Gemini companion needs a local
   Vite `serve`; the separate `agentic` artifact may offer explicitly selected BYO-key sources.

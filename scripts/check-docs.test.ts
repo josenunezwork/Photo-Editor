@@ -4,7 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  GUIDE_CATALOG_COUNT,
+  GUIDE_OPERATION_COUNT,
   assertSourceDirectoryLayout,
+  guideOperationCountClaims,
+  registryOperationGroupings,
   sourceDirectories,
   sourceDirectoryLayoutDiff,
 } from './check-docs';
@@ -82,5 +86,63 @@ describe('AGENTS.md source-directory contract', () => {
     expect(() => assertSourceDirectoryLayout(withMalformedDirectory, actualDirectories)).toThrow(
       /malformed Directory layout entry:.*retired \/ # stale fixture entry/,
     );
+  });
+});
+
+describe('user-guide operation counts', () => {
+  // Shaped like the real registry: one Color operation (3d-lut) is reached by
+  // its own control instead of a menu, which is what makes the guides state
+  // several different, all-correct totals.
+  const categories = [
+    { category: 'Tone', ops: [{ type: 'levels' }, { type: 'curves' }] },
+    { category: 'Color', ops: [{ type: '3d-lut' }, { type: 'tritone' }] },
+    { category: 'Blur', ops: [{ type: 'gaussian-blur' }] },
+  ] as const;
+
+  it('derives the catalog, the menu-reachable set, and the menu blocks apart', () => {
+    const groupings = registryOperationGroupings(categories);
+
+    expect(groupings.get(5)).toBe('the whole catalog');
+    expect(groupings.get(4)).toBe('the menu-reachable set (catalog minus its own-control operations)');
+    expect(groupings.get(3)).toBe("the Image menu's Tone/Color block");
+    // A total no grouping produces is what a stale guide states.
+    expect(groupings.has(6)).toBe(false);
+  });
+
+  it('reads every count phrasing the manual actually uses', () => {
+    const source = [
+      'The full 61-operation catalog with parameters.',
+      'a searchable list of the other 60 effects',
+      'the Tone and Color menu entries (24 operations)',
+      '**61** operations across eight categories',
+    ].join('\n');
+
+    expect(
+      guideOperationCountClaims('docs/manual/filters.md', source, GUIDE_OPERATION_COUNT),
+    ).toEqual([
+      { claimed: 61, file: 'docs/manual/filters.md', line: 1, text: '61-operation' },
+      { claimed: 60, file: 'docs/manual/filters.md', line: 2, text: '60 effects' },
+      { claimed: 24, file: 'docs/manual/filters.md', line: 3, text: '24 operations' },
+      { claimed: 61, file: 'docs/manual/filters.md', line: 4, text: '61** operations' },
+    ]);
+  });
+
+  it('ignores single-digit prose, which describes one document and not the catalog', () => {
+    expect(
+      guideOperationCountClaims('docs/manual/adjustments.md', 'A 3 effect stack with 2 effects above it.', GUIDE_OPERATION_COUNT),
+    ).toEqual([]);
+  });
+});
+
+describe('the catalog pattern', () => {
+  it('pins only the word the manual uses for the complete set', () => {
+    const source = [
+      'the full 60-operation catalog with parameters',
+      'a searchable list of the other 60 effects',
+    ].join('\n');
+
+    expect(guideOperationCountClaims('docs/manual/README.md', source, GUIDE_CATALOG_COUNT)).toEqual([
+      { claimed: 60, file: 'docs/manual/README.md', line: 1, text: '60-operation catalog' },
+    ]);
   });
 });

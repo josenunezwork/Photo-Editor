@@ -1,0 +1,105 @@
+# `scripts/` — what each script is for
+
+Every script here is run through an `npm run` alias in `package.json` unless the table says
+otherwise; the alias is the supported entry point. `npm run docs:check` fails if a script file
+is missing from this index, so add a row when you add a script. Colocated `*.test.ts` files
+are that script's own tests and are not listed.
+
+**Two rules from `AGENTS.md` (Session hygiene) that shape this directory:**
+
+- **npm scripts are additive-only.** Never wrap, rename, or re-plumb an existing alias; add a
+  `:x` sibling instead. That is why a few aliases below are exact duplicates of each other —
+  they are kept on purpose and are listed together so nobody hunts for a difference.
+- **Regenerate, never hand-edit** `docs/generated/*` and `automation-agent-kit/*`.
+
+## Build, verify, and release gates
+
+| Script | Alias | Purpose |
+|---|---|---|
+| `check-docs.ts` | `docs:check` | The documentation gate: link and path targets, the `AGENTS.md` directory tree vs the real `src/` tree, design-token mirror, registry-derived feature counts in README/manual, screenshot manifest, and the `.codex/`, ADR, and scripts indexes. CI step. |
+| `check-docs-indexes.ts` | *(imported by `check-docs.ts`)* | Requires `.codex/README.md`, `docs/adr/README.md`, and this file to name every entry in their directories. |
+| `docs-screenshot-manifest.ts` | *(imported)* | The canonical screenshot list and which manual chapter each one belongs to. |
+| `check-bundle-budget.ts` | *(from `vite build`)* | Bundle budgets: entry, boot, install-precache, on-demand, plus the shape guard. Method: `docs/agents/bundle-audit.md`. |
+| `chunk-policy.ts` | *(imported by `vite.config.ts`)* | Reachability-aware `manualChunks` routing. |
+| `check-command-palette-boundary.ts` | *(from `vite build`)* | Keeps the Agent Run goal-preflight graph out of the install precache. |
+| `check-project-mission-boundary.ts` | *(from `vite build`)* | Keeps Project Mission code out of the eager graph. |
+| `check-segmentation-lazy-boundary.ts` | *(from `vite build`)* | Keeps the local-segmentation model lazy. |
+| `check-ui-contract.ts` | `ui:contract:check` | UI copy and design-token contract gate. |
+| `check-agent-parity.ts` | `agent:parity:check` | Agent-command parity between manifest, runtime, and transports. |
+| `stats.ts` | `stats` | Prints live feature counts from the registries (`-- --json` for JSON). |
+| `sw-build.ts` | *(imported by `vite.config.ts`)* | Service-worker build helpers. |
+| `render-og-image.ts` | `docs:og-image` | Renders the social card. |
+| `inspect-client-privacy-dist.ts` | `privacy:inspect:dist`, `agentic:inspect:dist` | Proves the built artifact carries no provider credential (ADR 0046). |
+| `agent-run-build-flags.ts` | *(imported)* | Compile-time Agent Run boundary flags. |
+
+## Hosted control plane
+
+| Script | Alias | Purpose |
+|---|---|---|
+| `check-hosted-readiness.ts` | `hosted:check`, `hosted:check:deploy` | Pre-deploy readiness and committed-credential scan. |
+| `inspect-hosted-dist.ts` | `hosted:inspect:dist` | Inspects the hosted build output. |
+| `configure-hosted-runtime.ts` | `hosted:configure:runtime` | Writes the hosted runtime configuration. |
+| `smoke-hosted-functions.ts` | `hosted:functions:smoke` | Smoke-tests the Edge Functions. |
+| `smoke-hosted-deployment.ts` | *(direct: `npx vite-node scripts/smoke-hosted-deployment.ts`)* | Post-publish smoke of the live deployment. |
+
+## Automation: manifest, kit, and handoff artifacts
+
+| Script | Alias | Purpose |
+|---|---|---|
+| `write-automation-manifest.ts` | `automation:manifest` | Regenerates `docs/generated/gimpshop-automation-tools.json` and the MCP tool catalog from the command manifest. |
+| `write-automation-agent-kit.ts` | `automation:agent-kit` | Regenerates `automation-agent-kit/`. |
+| `check-automation-artifacts.ts` | `automation:artifacts:check` | Fails if a generated artifact was hand-edited or drifted. |
+| `validate-automation.ts` | `automation:validate`, `automation:check` | Validates automation handoff JSON (and the manifest with `--manifest`). |
+| `automation-brief.ts` | `automation:brief` | Prepares a brief handoff. |
+| `automation-task-pack.ts` | `automation:task-pack` | Prepares a task pack. |
+| `automation-job-sheet.ts` | `automation:job-sheet` | Prepares a job sheet. |
+| `automation-tool-call.ts` | `automation:tool-call` | Converts an LLM function call into visible Agent Command JSON. |
+| `evaluate-planning-contracts.ts` | `automation:planning-contracts` (+`:win`) | Evaluates the planning-contract corpus. |
+| `local-planning-harness-contract.ts` | *(imported)* | Closed, provider-neutral planner policy shared by the loopback route and the tests. |
+
+## Automation: provider CLIs (mock by default; `--live` needs the Keychain wrapper)
+
+| Script | Alias | Purpose |
+|---|---|---|
+| `openai-automation-edit.ts` | `automation:ai-edit` = `automation:openai-edit`; `automation:gemini-edit` (`--provider gemini`) | Instruction (+ image) → validated Agent Command JSON. `ai-edit` is the documented name; `openai-edit` is its identical compatibility alias. |
+| `openai-automation-smoke.ts` | `automation:ai-smoke` = `automation:openai-smoke`; `automation:gemini-smoke` | Provider smoke: capability discovery only. The two aliases are identical. |
+| `openai-automation-image.ts` | *(imported)* | Image encoding shared by the CLIs. |
+| `ai-treatment-run.ts` | `automation:ai-treatment-run` | AI Treatment planning and the guarded local runner. |
+| `provider-deadline.ts` | *(imported)* | The 60-second whole-attempt deadline every live attempt shares. |
+| `provider-cassette-io.ts` | *(imported)* | Node-side I/O for recorded provider cassettes. |
+| `provider-cassette-corpus-claims.ts` | *(imported)* | Owns every sentence that claims the cassette corpus is empty. |
+
+## Automation: local companions (dev servers with extra loopback routes)
+
+| Script | Alias | Purpose |
+|---|---|---|
+| `local-ai-companion-plugin.ts` | `automation:ai-companion`, `automation:agent-companion`, `automation:mcp-companion` (+`:win`, +`:live`) | The Vite plugin that adds the loopback AI, Agent Run, and MCP routes. |
+| `mcp-companion.ts` | *(via `automation:mcp-companion`)* | Hand-rolled MCP subset over the loopback companion (ADR 0015). |
+| `agent-run-live-admission.ts` | *(imported)* | Title-bound, short-lived admission file for the billed live eval. |
+
+## Automation: canaries and evaluations
+
+| Script | Alias | Purpose |
+|---|---|---|
+| `agent-run-evidence-ladder.ts` | `automation:agent-eval-ladder` | Deterministic, provider-free R1–R5 evidence. |
+| `run-agent-ladder-mounted-evidence.ts` | `automation:agent-eval-ladder:mounted` | Provider-free mounted-editor evidence; emits `{status, digest}` only. |
+| `run-agent-ladder-cassette-evidence.ts` | `automation:agent-eval-ladder:cassettes` | Replays the recorded cassette corpus through the ladder. |
+| `run-cassette-replay-canaries.ts` | `automation:cassette-replay` | CI entry point for cassette replay. |
+| `agent-run-mounted-evidence.ts` | *(imported)* | Mounted-evidence helpers. |
+| `agent-run-gemini-canary.ts` | `automation:agent-gemini-canary` | One-turn, key-backed compatibility canary. |
+| `agent-run-gemini-replay-canary.ts` | `automation:agent-gemini-replay-canary` | Text-only continuation canary. |
+| `agent-invariant-gemini-canary.ts` | `automation:agent-invariant-gemini-canary` | Proposal-only invariant canaries (`--scenario=layer-opacity` / `effect-disable`). |
+| `agent-run-local-planner-canary.ts` | `automation:agent-local-planner-canary` | Keyless local-planner canary. |
+| `agent-run-gemini-eval.ts` | `automation:agent-gemini-eval` (+`:live`) | Small external Agent Run evaluator; no browser or editor. |
+| `agent-run-live-browser-eval.ts` | `automation:agent-gemini-browser-eval` = `test:e2e:agent-run:live` (+`:live`) | The billed, admission-gated live browser evaluation. The two aliases are identical. |
+| `gemini-workflow-canary.ts` | `automation:gemini-workflow-canary` | Companion workflow compatibility canary. |
+| `gemini-work-judge.ts`, `gemini-work-judge-cli.ts` | `automation:gemini-work-judge` | Opt-in reviewer for engineering evidence. |
+| `project-analysis-gemini-canary.ts`, `project-analysis-gemini-canary-cli.ts` | `automation:project-analysis-gemini-canary` | Adaptive Project Analysis transport canary. |
+| `project-target-criteria-gemini-canary.ts`, `project-target-criteria-gemini-canary-cli.ts` | `automation:project-target-criteria-gemini-canary` | Project Mission criteria canary. |
+| `design-eval.ts` | `design:eval` | Runs the offline design-eval corpus through the Designer Team compiler. |
+
+## Playwright configurations (at the repo root)
+
+The six `playwright*.config.ts` files stay at the root because Playwright discovers the default
+one there and the npm aliases forward `--port`/`--strictPort` to the others. Which config runs
+which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.

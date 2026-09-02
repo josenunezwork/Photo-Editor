@@ -1,11 +1,11 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
-import type { EffectSoloTarget } from '@/lib/effectSoloPreview';
+import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import type { ExportMetadata } from '@/lib/export/metadata';
-import type { ClipboardImageScale } from '@/lib/clipboardImage';
+import type { ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
-import type { DocumentTabSummary } from '@/lib/documentTabs';
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { Document } from '@/model/Document';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';

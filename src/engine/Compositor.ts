@@ -20,10 +20,10 @@ import {
   type PaintCoverageEffect,
   type Viewport,
 } from '@/model/EditorValueTypes';
-import type { RgbaColor } from '@/lib/color';
-import { effectComparisonCaptureKey } from '@/lib/effectComparison';
+import type { RgbaColor } from '@/lib/color/color';
+import { effectComparisonCaptureKey } from '@/lib/effect/effectComparison';
 import { homographyFromRect, homographyToColumnMajor } from '@/lib/homography';
-import { quadCorners, quadTransform } from '@/lib/layerQuad';
+import { quadCorners, quadTransform } from '@/lib/layer/layerQuad';
 import {
   createPerfAccumulator,
   pushPerfSample,

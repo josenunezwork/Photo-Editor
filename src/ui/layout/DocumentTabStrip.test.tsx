@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { DocumentTabSession, DocumentTabSummary } from '@/lib/documentTabs';
+import type { DocumentTabSession, DocumentTabSummary } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,

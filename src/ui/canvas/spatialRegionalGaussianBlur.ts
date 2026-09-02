@@ -1,5 +1,5 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { sourceToDocumentPoint } from '@/lib/layerTransform';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
 import type {
   SpatialContentAwareFillLease,

@@ -115,8 +115,11 @@ under you mid-run.
 Above the regions sit three things that belong to the whole surface:
 
 - **Explore Local Planner** (or, when a companion is enabled, **Explore *N* Capabilities**) — opens
-  the capability browser, a searchable catalog of what Agent Run can propose, what needs a step from
-  you, and what is manual only. Selecting an entry drafts a goal; it never runs anything.
+  the capability browser (the **Capability Gallery**), a searchable catalog sorted into
+  **Available Now**, **Needs Your Input**, and **Not Yet Automated** — what Agent Run can propose,
+  what needs a step from you, and what is manual only. Selecting an entry drafts a bounded goal or
+  opens a human-owned local handoff; it never runs anything. The gallery is descriptive: a card
+  cannot select a region, a file destination, or a source tab, or run an unavailable capability.
 - **Agent Operation Policy** — opens the policy editor. Its summary line reads "*N* of *M*
   tightened", or "No classes tightened" when none are, or "Unreadable · reviewing everything".
 - A status pill: **Hosted Gemini Ready** when the hosted source is eligible,
@@ -180,9 +183,23 @@ For an image, choose **Style reference**, **Before example**, or **After example
 caption, expand **Show Exact Goal Text**, and then explicitly choose **Add This Description to My
 Goal**. The image bytes remain local and are never attached to an Agent Run request. A prepared
 active-document preview keeps its separate preview-consent boundary. A finished outcome contributes
-bounded outcome metrics only: its earlier goal and receipt are excluded. Once description text is
-added, it is ordinary editable goal text; a provider source may send that text under the run's normal
-source, arming, and exact-preview consent.
+bounded outcome metrics only — closed assertion numbers, never its earlier goal, receipt, tool
+names, or pixels. Once description text is added, it is ordinary editable goal text; a provider
+source may send that text under the run's normal source, arming, and exact-preview consent.
+
+Some details worth knowing:
+
+- **Add This Description to My Goal** appends the visible text without replacing or truncating what
+  you wrote; you can edit or delete it in the goal field like any other text.
+- Adding a description invalidates an existing preview and consent, exactly as editing the goal
+  does, so prepare and review a fresh exact preview before running.
+- A refusal (over the four-reference, 8 MiB encoded, or 8 MiB decoded ceiling) keeps every earlier
+  reference.
+- Library **versions** are not available here; a Library document choice uses its stored local
+  thumbnail, which is at most 192 px on its longest edge.
+- At review, Agent Run says how many local references exist, how many locally generated
+  descriptions remain in the goal, that those descriptions travel like text you type when a
+  provider is selected, and that an active-document preview has its own separate image consent.
 
 ### The preflight badge
 
@@ -463,6 +480,13 @@ before you were ever asked to approve it. Nothing was changed and no budget was 
 A button that stores a safe-boundary checkpoint. It is disabled without a prepared preview, during a
 run, and while a proposal is under review. A restored checkpoint carries **no** execution authority.
 
+This manual save is optional: at every eligible safe boundary Agent Run already writes a
+compare-and-swap-protected local recovery checkpoint by itself. After a reload, Agent Run rechecks
+the current document and directs you to the required recovery phase — reopen the source, rebind
+roles when applicable, or prepare and review a fresh exact preview. If an effect may have settled
+unclearly, recovery is quarantined for review rather than replayed, and an interrupted or restored
+conversation always requires a fresh review segment.
+
 ### Park Run & Close
 
 The same save, offered where you actually leave. Closing the workspace over a live run raises the
@@ -483,7 +507,12 @@ anything, and continuing always starts with a fresh exact preview and your conse
 This disclosure exists for the local companion and hosted Gemini routes. It is the full, itemised
 statement of what that provider turn sends: the displayed goal, an exact bounded preview (never more than
 1024 px on an edge), a name-, text-, path- and local-ID-free observation, bounded numeric read
-results, and up to 24 sanitized progress receipts, with the ceilings for the run spelled out.
+results (only after an inspection, and at most four recent pixel-derived numbers), and up to 24
+sanitized progress receipts, with the ceilings for the run spelled out. It never includes a general
+editor-command list, raw reasoning, raw model output, file paths, local ids, or a credential. When
+Local Outcome Memory is enabled and a separate provider workflow and consent apply, a small,
+redacted, classification-only projection of past outcomes may be offered to the provider; it
+carries no image data and changes no authority.
 
 The `agentic` artifact puts its direct-provider boundary under **Provider keys** instead. The key
 field is write-only; storing a key authorizes nothing. After you select **OpenAI (your API key)** or
@@ -806,6 +835,10 @@ Beneath it, always: "This check is advisory. It never keeps or reverts an edit b
 **Saving a planning example.** An optional checkbox, **Save a local planning example**, off by
 default: "Stores only closed local capability/action classifications and fixed result counts for
 future local planning; never your goal, provider text, document IDs, pixels, previews, or receipts."
+This is **Local Outcome Memory**: opt-in, typed outcome classifications rather than your goal text,
+pixels, names, paths, or provider output. **Keep Result** records an example only for a closed,
+human-accepted, proven-settled result, and the store is an advisory local ranking aid — it grants no
+authority and changes no proposal.
 
 ### The repair offer
 
@@ -948,7 +981,12 @@ and your stored history.
 ### This run's receipt
 
 - A handoff summary — "Local, bounded handoff: *N* journal entries and *M* numeric inspections. It
-  is not saved to Jobs." — with **Copy Run Receipt** and **Download Run Receipt**.
+  is not saved to Jobs." — with **Copy Run Receipt** and **Download Run Receipt**. The receipt
+  contains only the bounded model/profile and budget labels, the run state (including an in-flight
+  `active`), safe journal fields, and numeric-inspection summaries, and it reports proven mutations
+  separately from mutation-authority units consumed. It omits the goal, preview and image bytes,
+  local ids, paths, provider output and ids, reasoning, and credentials. It is not a durable Job, a
+  billing or provider record, proof that a download saved, or permission to continue a run.
 - **Step journal** (open by default, with its own step count) — one row per step: `Turn n · kind ·
   tool`, then `outcome · sideEffect · revision A → B · summaryCode`. A reverted repair attempt is
   highlighted so you cannot skim past it. Where a provider was used, the provider latency line
@@ -1130,7 +1168,10 @@ Agent Run classifies its budgets structurally before it tunes any number (ADR 00
   review, and that always requires its own decision record.
 
 The live grant for an Interactive S run is **20 turns / 4 edits / 12 visual observations**. The
-protocol's outer ceilings are 32 turns, 8 mutations, and 24 visual observations. The budget HUD
+protocol's outer ceilings are 32 turns, 8 mutations, and 24 visual observations, and the retained
+journal is capped at 48 entries. A provider turn may make one initial request plus one same-turn
+correction, so the overall request ceiling is twice the active turn grant, and each request is
+capped at 4,096 output tokens. The budget HUD
 groups the meters by exactly this distinction — **Capacity** and **Authority** — and states what
 running out of each one costs you, because "Edits 3/4" is frightening until you know it is a ceiling
 on unreviewed editing rather than a countdown to a locked-out application.
@@ -1231,7 +1272,11 @@ looks wrong. Do not retry this run."
 **The canvas stopped rendering after a change committed.**
 "The change was made, but the canvas stopped rendering before the result could be checked. Prepare a
 recovery preview to see it, or undo the change." The primary action becomes **Prepare Recovery
-Preview**.
+Preview**, available once the renderer returns. If the run was not stopped, the recovered exact
+preview starts a new *unchecked* review — you must give fresh consent before any later provider
+turn. If you pressed **Stop**, or the run aborted, recovery is local-only and terminal: it lets you
+inspect the committed edit or decide to **Undo**, but it cannot resume the run or send another
+request.
 
 **A preview could not be rolled back cleanly.**
 "The preview was rolled back, but the editor could not prove the document is exactly as it was. Open
@@ -1294,7 +1339,74 @@ unchanged and the same remedy: prepare a new exact preview.
   RGB value, pixel sample, coordinate, or region crosses the boundary.
 - **Live-provider behaviour is unproven.** The evidence lanes for the companion path are narrow and
   explicitly scoped; see `docs/CAPABILITY_MATRIX.md`, which is authoritative about what is shipped,
-  what is gated, and what is not promised.
+  what is gated, and what is not promised. Do not treat the synthetic evaluator, provider/protocol
+  tests, or the narrow operator-only browser checks as a general model or editing-quality
+  guarantee.
+- **No project scope yet.** Project Hub selections do not transfer into Agent Run. The
+  project-scope pill and recipe-project default sit behind an internal optional handoff that no
+  current product surface supplies, so neither is visible. Choose batch targets in **AI &
+  Automation**; Agent Run does not carry, narrow, or queue a target list.
+- **The capability catalog is a discovery aid.** The generated
+  `automation-agent-kit/manifest/agent-run-capabilities.json` is the authoritative list of what
+  Agent Run can propose; it is not a browser bridge or a provider schema.
+
+### What the protocol admits, and the authority labels
+
+The validated local protocol has 18 canonical tool names: status; whole-image and rectangle
+inspection; recipe validation and application; active-layer properties; adjustments;
+non-destructive and whole-raster transforms; a same-run revert; canvas resize; audited portable
+looks; text; scalar-safe non-destructive effects; nonspatial selection algebra; compatible
+layer-stack and style actions; layer-mask management; and a bounded export request for human
+review. Those names are not provider declarations: each provider turn receives the same fixed,
+goal-independent 17-function catalog (plus the separate plan declaration on an eligible first turn),
+and local parsers and policy still decide what can proceed. A provider `gimpshop.apply_photo_action`
+call is converted locally to `gimpshop.apply_recipe`; `gimpshop.validate_recipe` and
+`gimpshop.apply_recipe` remain local protocol entries. Inspection is read-only and reports only
+selected numeric image measurements.
+
+What those tools can actually reach:
+
+- The **53 eligible effects** come from the editor registry and accept only scalar-safe parameters.
+- **Text** supports closed safe CSS font stacks and explicitly requested typography — size, weight,
+  stretch, tracking, line height, alignment, colour, and italic.
+- **Selection** tools can refine an existing whole-document selection but cannot locate an object,
+  colour, logo, or text.
+- **Layer-stack** tools organize compatible layers and apply built-in style presets without
+  changing pixel content.
+- `transform_layer` changes transform metadata, never raster pixels; whole-layer **Flip Horizontal**
+  and **Flip Vertical** are the only checked-local raster pixel transforms (see
+  [Transform and crop](transform-and-crop.md#not-available)).
+
+The capability catalog records *availability* and *authority* separately. **agent-run** rows with
+**agent-with-review** authority are ready in Agent Run whenever their document and source
+requirements hold — the Local planner ships by default, while companion, hosted, and direct-key
+sources appear only inside their separate build and readiness gates — and every source still needs
+local checks, an exact review, and fresh consent. **Checked-local** is the narrower whole-raster-flip
+row, which adds renderer and snapshot proof. **Reviewed-local** means you choose the target or
+source and approve the exact preview yourself; **manual-only** means you complete the action
+yourself. These labels describe authority, not a claim of Photoshop equivalence.
+
+## Local review tools for agent work
+
+A handful of surfaces exist to help you review local work around a run. None enables or selects a
+provider route on its own, and none sends pixels to a provider on its own.
+
+- **Compare Local Opacity Candidates** renders two to six disposable thumbnails for the active
+  layer's opacity only. Choose one, then choose **Apply Selected**. A suggested order, when shown,
+  is only advice. Applying runs one new reversible, revision-checked active-layer-opacity command;
+  closing or discarding the comparison changes nothing.
+- **Output Review** prepares an export for human review: declare the export settings and one to
+  eight files, choose **Prepare Local Export Review**, approve the local encoding, inspect every
+  prepared artifact, then choose **Request Browser Download** once for that bounded set. The one-use
+  approval is tied to the current document state; your browser chooses the destination, and the app
+  cannot confirm the files were persisted — an uncertain browser request is not retried
+  automatically (see [Saving and export](saving-and-export.md#automation-and-agent-exports)).
+- **Place Embedded Document Copy**, in the same Output Review surface, combines work from tabs:
+  choose the source tab, review the local source preview and the target, then place it. It embeds
+  a reversible copy in the target and retains no path, handle, or live link to the source tab.
+- **Local Segmentation Mask** candidates for region work, and the **Procedure Skill Library** for
+  reusing a reviewed V3 source, are described in [AI & Automation](ai-and-automation.md#local-segmentation-mask--and-the-download-it-triggers)
+  and [Reviewed procedures](reviewed-procedures.md) respectively.
 
 Related chapters and documents:
 
@@ -1302,6 +1414,8 @@ Related chapters and documents:
 - [History and undo](history-and-undo.md) — the native history every agent edit lands in, and the
   visual scrubber the rollback messages point you at.
 - `docs/AUTOMATION.md` — the automation reference, including the companion lifecycle and canaries.
+  Its [opt-in live Gemini browser evaluation](../AUTOMATION.md#opt-in-live-gemini-browser-evaluation)
+  is an operator-only real-browser check, separate from ordinary use of Agent Run.
 - `docs/CAPABILITY_MATRIX.md` — the authoritative shipped / gated / unsupported boundary.
 - ADR [0024](../adr/0024-keyless-agent-run-ships.md) — keyless Agent Run ships.
 - ADR [0025](../adr/0025-cost-budgets-are-not-authority-budgets.md) — cost budgets are not authority

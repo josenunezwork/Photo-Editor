@@ -1,5 +1,5 @@
 import { DialogButtons, Dialog, NumberInput } from '@/ui/primitives';
-import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selectionAdjust';
+import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 
 const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
   feather: 'Feather Selection',

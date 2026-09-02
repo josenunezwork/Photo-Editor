@@ -177,7 +177,7 @@ import {
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
-} from '@/lib/clipboardText';
+} from '@/lib/clipboard/clipboardText';
 import { downloadBlob } from '@/lib/export/encode';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';

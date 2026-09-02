@@ -12,7 +12,7 @@
  */
 
 import type { ReadbackPixels } from '@/engine/Compositor';
-import type { DocumentTabSession } from '@/lib/documentTabs';
+import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { encodeBoundedCompositeSnapshot } from './boundedCompositeSnapshot';
 
 export const CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES = 384 * 1024 * 1024;

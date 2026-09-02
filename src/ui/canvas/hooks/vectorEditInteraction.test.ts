@@ -3,7 +3,7 @@
  *
  * The gesture itself needs pointer capture and a canvas, which do not exist in
  * this node environment (the correctness of each edit op is proven in
- * `src/lib/vectorPathEdit.test.ts`). What CAN rot silently is the wiring, and
+ * `src/lib/vector/vectorPathEdit.test.ts`). What CAN rot silently is the wiring, and
  * each pin below guards one of the spec's load-bearing corrections:
  *
  *  - Correction 2/5: `previewContent` must derive from the pristine

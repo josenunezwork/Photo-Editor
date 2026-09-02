@@ -7,7 +7,7 @@
  * canvas, or WebGL dependency so they are fully node-testable.
  */
 
-import { formatBytes } from '@/lib/documentStats';
+import { formatBytes } from '@/lib/document/documentStats';
 
 import { projectMetadataBytes } from './libraryDb';
 import { formatRecentRelativeTime } from './recentAssetView';

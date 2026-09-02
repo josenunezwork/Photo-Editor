@@ -1,9 +1,9 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
-import type { RgbaColor } from '@/lib/color';
+import type { RgbaColor } from '@/lib/color/color';
 import { coverageToTextureBytes } from '@/tools/paint/brush';
-import { layerDocumentBounds, sourceToDocumentPoint } from '@/lib/layerTransform';
+import { layerDocumentBounds, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { resampleBilinear, type CarveImage } from '@/lib/seamCarving';
 import type { ToastTone } from '../CanvasActionsContext';
 import type { LocalPoint } from '../geometry/rectTransform';

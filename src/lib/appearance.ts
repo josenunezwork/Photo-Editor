@@ -1,4 +1,4 @@
-import { hexToRgba, normalizeHexColor, rgbaToHex, srgbToLinearChannel } from './color';
+import { hexToRgba, normalizeHexColor, rgbaToHex, srgbToLinearChannel } from './color/color';
 
 /**
  * Appearance = the two theme knobs a user can turn: light/dark surface palette

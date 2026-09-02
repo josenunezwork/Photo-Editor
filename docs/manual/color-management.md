@@ -110,7 +110,8 @@ Command-palette equivalents exist for every one of those settings, in the
 Sample Background**, **Color Picker: Source Merged**, **Color Picker: Source
 Layer**, **Color Picker: Point Sample**, **Color Picker: 3x3 Average**, **Color
 Picker: 5x5 Average**. Each one also selects the Color Picker tool. Search
-`eyedropper`, `picker merged`, or `sample background`. These settings are not on
+`eyedropper`, `picker merged`, `sample background`, `active layer sample`, or
+`5x5 average`. These settings are not on
 any menu — the options bar and the palette are the only ways to reach them.
 
 **After a sample**, a **Last pick** chip appears in the options bar with the
@@ -164,14 +165,16 @@ contrast ratio between the current foreground and background.
 - The ratio is computed from WCAG relative luminance. Ratings: **AAA** at 7:1 or
   better, **AA** at 4.5:1 or better, otherwise **Low**. Ratios of 10 or more are
   shown as whole numbers, below that to one decimal.
-- Four buttons: copy the contrast summary, copy CSS variables plus a sample class
-  for the pair, save both colours into the palette, and set a readable
+- Four buttons: copy the contrast summary (the foreground/background pair, the
+  ratio, and its rating, for handoff notes), copy CSS variables plus a sample
+  class for the pair, save both colours into the palette, and set a readable
   foreground. The readable-foreground action picks whichever of `#000000` or
   `#FFFFFF` has the higher ratio against the current background.
 - Menu equivalents: **Edit ▸ Copy Contrast Summary**, **Edit ▸ Copy Color CSS
   Tokens**, **Edit ▸ Save Contrast Pair**, **Edit ▸ Set Readable Foreground**,
   **Edit ▸ Set Readable Background**. Palette searches: `wcag contrast fix`,
-  `copy wcag contrast`, `readable text color`.
+  `copy wcag contrast`, `ratio handoff`, `save wcag pair`, `readable text color`,
+  `readable background color`.
 
 This is an accessibility measurement of the two swatches. It says nothing about
 the pixels in the document.
@@ -208,7 +211,8 @@ them as CSS tokens, or save them to the palette.
 black: **Tint 75**, **Tint 50**, **Tint 25**, **Shade 20**, **Shade 45**, **Shade
 70**. Same three header actions.
 
-**Recent** — the last **12** colours applied to either swatch, newest first.
+**Recent** — the last **12** colours applied to either swatch, newest first; the
+section header counts how many of the 12 slots are in use this session.
 Recent colours are **session-only**: they start empty every time the app loads
 and are not persisted. Header actions copy them as HEX, copy them as CSS tokens,
 save them all into the palette, or clear them.
@@ -395,6 +399,41 @@ parade, and vectorscope."*
 Scopes always inspect the canonical **After** composite. Turning on the
 Before/After effects comparison, a look audition, or an effect solo does not
 change what the scopes measure.
+
+The panel starts collapsed in the Pro accordion and reads back from the GPU
+only while it is open, so leaving it closed costs nothing per frame. The
+Navigator panel follows the same rule.
+
+## The Channels panel (Pro)
+
+**Window ▸ Panels ▸ Channels** does the two things a retoucher reaches a Channels
+panel for: looking at one channel, and painting into one channel.
+
+Click a channel row and the canvas shows that channel as greyscale — the raw
+component, so a pure red area reads as white under Red and black under Green.
+The same click makes it the **paint target**: Brush, Pencil, Eraser, and fill
+strokes then write only that channel and leave the others exactly as they were
+(see [Painting](painting.md#painting-into-one-channel)).
+
+The eyeball column is separate from the row selection, exactly as it is in
+Photoshop. Turn the RGB row's eye back on and the canvas returns to full colour
+while your stroke still writes only the channel you selected — which is how you
+paint a channel while watching the result.
+
+The **Alpha** row shows the document's composite transparency as greyscale. It
+is there to look at: selecting it does not re-aim the brush, because
+transparency is edited with the eraser and with masks rather than by painting a
+channel.
+
+Two boundaries worth knowing. The channel view is strictly a **view** — exports,
+copied pixels, layer thumbnails, the Histogram, Scopes, the Navigator, and
+anything a clone or heal stroke samples all keep the real composite, so you can
+work in a single channel without any of them lying to you. And a stroke on a
+**layer mask** or in **Quick Mask** is never restricted: those already have a
+single channel, so there is nothing to restrict.
+
+Spot channels, channel duplication, and saving a channel as a selection are not
+implemented — **Select ▸ Save Selection** already covers stored selections.
 
 ## The histogram
 

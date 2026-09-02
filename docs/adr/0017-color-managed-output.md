@@ -77,7 +77,7 @@ Every raster export carries sRGB-encoded values produced by the GLSL
 readback. No CPU code re-implements the transfer function for pixel data; CPU
 export code only **quantizes** (`u16 = round(clamp01(v) × 65535)`, applied to
 color and alpha channels alike — alpha is never gamma-encoded). The CPU helper
-`linearToSrgbChannel` (`src/lib/color.ts:17–20`, textbook `0.0031308`
+`linearToSrgbChannel` (`src/lib/color/color.ts:17–20`, textbook `0.0031308`
 threshold) stays out of every export pixel path; it feeds the ICC TRC table and
 existing byte-exact tests and is not "fixed" here (the ~5e-10 delta is out of
 scope).

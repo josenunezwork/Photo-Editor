@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
-import { deleteVectorAnchor, moveVectorAnchor } from '@/lib/vectorPathEdit';
+import { deleteVectorAnchor, moveVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import type { Layer } from '@/model/Layer';
 
 import { useEditorStore } from './editorStore';

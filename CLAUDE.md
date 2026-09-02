@@ -5,18 +5,23 @@ Tailwind + Radix, Zustand, WebGL2). Read the binding docs below before doing any
 
 ## Read first (binding contract)
 - **`AGENTS.md`** — the contract: stack, architecture, directory layout, design tokens, and guardrails.
-- **`PLAN.md`** — milestone history, improvement-phase status, acceptance criteria, and deferred work.
+- **`PLAN.md`** — the live plan: open work plus the rounds since 2026-08-31, newest at the bottom.
+  Everything older is archived verbatim under `docs/plan/` (index at the top of `PLAN.md`).
+- **`.codex/README.md`** — index of all milestone specs and the prefix glossary (`m`, `imp`, `ax`, `dt`…).
+  Note `I15` (a PLAN improvement item) and `IMP15` / `imp15-*` (an Agent Run round) are different things.
 - **`GIMP_ALGORITHMS.md`** — authoritative math reference for blend modes / tone / color / filters.
   Match its formulas exactly.
 - **`README.md`** — project onboarding, repository map, run commands, and doc index.
 - **`docs/ARCHITECTURE.md`** — contributor map of the model, state, rendering, UI, and file IO.
-- **`docs/USER_GUIDE.md`** — current user-facing workflow and shortcut guide.
+- **`docs/manual/README.md`** — the user manual index: 26 task-shaped chapters, a five-chapter
+  "Start here" path, and the routing table. `docs/USER_GUIDE.md` is only a redirect stub now.
+- **`docs/adr/README.md`** and **`scripts/README.md`** — the decision-record index (with why the
+  numbering has gaps) and the script-to-alias index. `npm run docs:check` keeps all three indexes complete.
 
 ## Working agreement: Claude plans and verifies, Codex implements (as of 2026-08-21)
-- **Claude owns the plan and the proof. Codex writes the code.** This reverses the 2026-08-11
-  agreement ("Claude does the implementation directly"), which itself reversed the one before it.
-  The owner changes implementer by preference; follow the most recent instruction in the session,
-  and if there is none, follow this file.
+- **Claude owns the plan and the proof. Codex writes the code.** The owner changes implementer by
+  preference; follow the most recent instruction in the session, and if there is none, follow this
+  file. The history of earlier agreements is tabulated in `PLAN.md § Working agreement`, not here.
 - **The model is whatever `~/.codex/config.toml` says — read it, never quote it from memory.**
   As of 2026-08-21 it is `gpt-5.6-sol` with `model_reasoning_effort = "ultra"`. It has been
   `gpt-5.6-terra`/`medium` and `gpt-5.5`/`high` before that, and the wrapper's own banner and
@@ -51,7 +56,8 @@ npm run typecheck
 `npm run lint` is the idiom gate added in IMP56; `typecheck` proves the code is well-typed, lint
 proves it is written the way the rest of the repo is. Never delete an `eslint-disable` comment to
 make a run clean — several carry hand-written justifications. See `AGENTS.md` for the binding rules.
-Then update the relevant milestone or improvement-phase entry in `PLAN.md` (⬜ todo · 🔵 in progress · ✅ done · ⚠️ needs rework).
+Then update the relevant entry in `PLAN.md` (⬜ todo · 🔵 in progress · ✅ done · ⚠️ needs rework · ⚪ closed here).
+Append new entries at the bottom of "Recent rounds"; to close an earlier entry, change its marker there and add a dated *Status note*.
 
 ## Guardrails
 No backend/server/Electron/native deps. No canvas2d compositing. Keep adjustments non-destructive

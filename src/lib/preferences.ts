@@ -1,4 +1,4 @@
-import { normalizeHexColor } from './color';
+import { normalizeHexColor } from './color/color';
 import { experienceModeOption, type ExperienceMode } from './experienceMode';
 
 export interface PreferencesSummaryInput {

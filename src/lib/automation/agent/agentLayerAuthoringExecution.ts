@@ -1,4 +1,4 @@
-import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
+import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';

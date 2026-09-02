@@ -1,10 +1,10 @@
-import { layerRowMetaText, layerRowMetaTooltip } from '@/lib/layerMeta';
-import { selectionBoundsFootprintPercent } from '@/lib/selectionHud';
+import { layerRowMetaText, layerRowMetaTooltip } from '@/lib/layer/layerMeta';
+import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { TOOL_SHORTCUTS } from '@/lib/keymap';
-import { vectorLayerKindLabel } from '@/lib/vectorLayer';
-import { normalizeEffectComparisonSplit } from '@/lib/effectComparison';
+import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
+import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolStatusLabel } from '@/model/toolRegistry';
 import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/colorProfile';

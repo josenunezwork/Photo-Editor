@@ -1,6 +1,6 @@
 import type { Point } from '@/model/types';
 import type { Size } from '@/model/types';
-import { documentToLayerPoint, layerToDocumentPoint } from '@/lib/layerTransform';
+import { documentToLayerPoint, layerToDocumentPoint } from '@/lib/layer/layerTransform';
 
 export interface CloneSampleOffsetResult {
   offset: Point;

@@ -1,5 +1,5 @@
 import { DialogButtons, Dialog } from '@/ui/primitives';
-import { newGroupSetupSummary } from '@/lib/layerMeta';
+import { newGroupSetupSummary } from '@/lib/layer/layerMeta';
 
 export function NewGroupDialog({
   documentHeight,

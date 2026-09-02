@@ -1,5 +1,5 @@
 import { DialogButtons, Dialog, NumberInput, Select } from '@/ui/primitives';
-import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/documentPresets';
+import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/document/documentPresets';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 
 import { SizeFields } from './SizeOnlyDialog';

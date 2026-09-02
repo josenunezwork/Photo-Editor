@@ -1,5 +1,5 @@
 import { applyHomography, homographyFromRect } from '@/lib/homography';
-import { quadCorners } from '@/lib/layerQuad';
+import { quadCorners } from '@/lib/layer/layerQuad';
 import type { Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { buildLayerSequence } from '@/model/LayerClipping';

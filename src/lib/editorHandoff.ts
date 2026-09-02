@@ -2,15 +2,15 @@ import { getLayerChildren, type Document } from '@/model/Document';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
-import type { DocumentSaveDestination } from '@/lib/documentTabs';
+import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
 
-import { documentStatusCopyText } from './documentStats';
-import { historySummaryPayload } from './historySummary';
-import { activeLayerStatusCopyText } from './layerMeta';
-import { layerStackSummaryPayload } from './layerStackSummary';
+import { documentStatusCopyText } from './document/documentStats';
+import { historySummaryPayload } from './history/historySummary';
+import { activeLayerStatusCopyText } from './layer/layerMeta';
+import { layerStackSummaryPayload } from './layer/layerStackSummary';
 import { navigatorViewCopyPayload } from './navigator';
-import { selectionStatusCopyText } from './selectionHud';
-import { workspaceSummaryPayload, type WorkspaceSummaryInput } from './workspaceSummary';
+import { selectionStatusCopyText } from './selection/selectionHud';
+import { workspaceSummaryPayload, type WorkspaceSummaryInput } from './workspace/workspaceSummary';
 
 export interface EditorHandoffPayloadInput {
   canvasSize: {

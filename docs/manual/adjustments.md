@@ -478,7 +478,12 @@ output.
   visibly off, so the stored stack state remains honest.
 - Solo is latched: keep it on while tuning parameters and the isolated result rebases live.
 - Tap **Solo** again or press **Escape** to restore the full stack. Selecting another node or layer,
-  replacing the document, or starting a look audition also restores it.
+  replacing the document, resetting the workspace, or starting a look or blend-mode audition also
+  restores it.
+- With Before/After open, Before still bypasses every effect and After shows the soloed node; the
+  first Escape exits Solo and the second exits the comparison.
+- Solo never adds history, changes save state, enters a project, or affects canonical export,
+  snapshot, recovery, Scopes, Navigator, handoff, or automation output.
 
 Solo refuses in three cases, each with its own message: *"Select an effect to preview it without the
 rest of this layer effect stack"*, *"{Operation} is already the only active effect on {Layer}"*, and,

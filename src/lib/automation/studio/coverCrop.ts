@@ -1,5 +1,5 @@
 /** Deterministic, allocation-bounded RGBA8 cover crop for Studio image layers. */
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 const SRGB_BYTE_TO_LINEAR = (() => {
   const values = new Float32Array(256);

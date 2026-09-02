@@ -31,7 +31,7 @@ import {
   recentFilesOverviewMeta,
   type RecentFileEntry,
   type RecentFilesEmptyState,
-} from '@/lib/recent';
+} from '@/lib/recent/recent';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';

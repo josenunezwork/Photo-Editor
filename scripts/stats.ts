@@ -15,7 +15,7 @@ import { BLEND_MODES, type BlendModeDefinition } from '../src/engine/blendModes'
 import { OP_DEFINITIONS, opDefinitionsByCategory } from '../src/engine/ops/registry';
 import { OP_PRESETS } from '../src/engine/ops/presets';
 import { LAYER_STYLE_PRESETS } from '../src/engine/layerStylePresets';
-import { LAYER_STYLE_LABELS } from '../src/lib/layerStyleMeta';
+import { LAYER_STYLE_LABELS } from '../src/lib/layer/layerStyleMeta';
 
 const categories = opDefinitionsByCategory().map((group) => ({
   category: group.category,

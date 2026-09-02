@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/colorRange';
+import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 
 import {
   EDITOR_COMMAND_PARAMETERS_V1,

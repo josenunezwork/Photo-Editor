@@ -1,8 +1,8 @@
 import type { LayerStylePreset } from '@/engine/layerStylePresets';
 import type { OpPreset } from '@/engine/ops/presets';
 import { getOpDefinition } from '@/engine/ops/registry';
-import { LAYER_STYLE_LABELS } from '@/lib/layerStyleMeta';
-import { textStylePresetButtonMeta, type TextStylePreset } from '@/lib/textStylePresets';
+import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
+import { textStylePresetButtonMeta, type TextStylePreset } from '@/lib/text/textStylePresets';
 
 export interface PresetPaletteCommandMeta {
   disabledReason?: string;

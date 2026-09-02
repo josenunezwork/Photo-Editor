@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flattenVectorPath } from '@/lib/vector';
+import { flattenVectorPath } from '@/lib/vector/vector';
 import {
   designColorBytesV2,
   designCornerRadiusPixelsV2,

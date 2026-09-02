@@ -162,6 +162,9 @@ focused row:
 | Commit a rename | Enter |
 | Cancel a rename | Esc |
 
+Each row's grid cells — visibility, target, rename, and mask controls — remain independently
+reachable and operable, so a multi-selection never hides a per-row control behind the row itself.
+
 Because `role="row"` is one of the roles the editor treats as a shortcut boundary, single-letter tool
 shortcuts do not fire while you are navigating the stack.
 

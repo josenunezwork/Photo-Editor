@@ -18,7 +18,7 @@
  * small dedicated zustand store.
  */
 
-import type { RecentFileKind } from '@/lib/recent';
+import type { RecentFileKind } from '@/lib/recent/recent';
 
 import type {
   LibraryCaptureMetadata,

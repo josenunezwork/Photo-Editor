@@ -37,7 +37,7 @@
  * sRGB bytes directly darkens gradients, and averaging straight colour across an
  * alpha edge drags the transparent side's colour into the opaque side.
  */
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { StudioRgba8PixelsV1 } from '../../coverCrop';
 
 const SRGB_BYTE_TO_LINEAR = (() => {

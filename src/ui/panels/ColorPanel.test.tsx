@@ -15,8 +15,8 @@ const external = vi.hoisted(() => ({
   readPalette: vi.fn<() => Promise<string[]>>(),
 }));
 
-vi.mock('@/lib/clipboardText', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/clipboardText')>()),
+vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/clipboard/clipboardText')>()),
   copyHexColorToClipboard: external.copyHex,
   copyPaletteToClipboard: external.copyPalette,
   copyTextToClipboard: external.copyText,
@@ -30,11 +30,11 @@ vi.mock('@/lib/eyeDropper', async (importOriginal) => ({
   pickScreenColor: external.pickScreenColor,
 }));
 
-import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color';
-import { colorHarmonySwatches } from '@/lib/colorHarmony';
-import { hueFromUnit, hueToUnit } from '@/lib/colorPickerControls';
+import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color/color';
+import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
+import { hueFromUnit, hueToUnit } from '@/lib/color/colorPickerControls';
 import { savedPaletteCssTokensText } from '@/lib/savedColors';
-import { colorToneSwatches } from '@/lib/colorTones';
+import { colorToneSwatches } from '@/lib/color/colorTones';
 import { createBlankDocument } from '@/model/Document';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import {

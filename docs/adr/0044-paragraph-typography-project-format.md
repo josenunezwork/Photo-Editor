@@ -62,8 +62,8 @@ would move every one of those archives off V2/V3 for nothing.
 
 The guarantee is **proved rather than asserted**:
 
-- `src/lib/text.legacyParity.test.ts` keeps running the frozen pre-CS3a renderer
-  (`src/lib/text.legacy.fixture.ts`) against the current implementation over the legacy corpus, and
+- `src/lib/text/text.legacyParity.test.ts` keeps running the frozen pre-CS3a renderer
+  (`src/lib/text/text.legacy.fixture.ts`) against the current implementation over the legacy corpus, and
   now also asserts that every one of those documents still routes to the legacy single-`fillText`
   paint path (`TextEditingLayout.legacy`). A parity check that matched the numbers while the pixels
   moved by an eighth of an em would not be a parity check.

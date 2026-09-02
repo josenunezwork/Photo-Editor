@@ -17,7 +17,7 @@ vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
   AutosaveProtectionIndicator: () => null,
 }));
 
-import { documentMemoryStatusMeta } from '@/lib/documentStats';
+import { documentMemoryStatusMeta } from '@/lib/document/documentStats';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';

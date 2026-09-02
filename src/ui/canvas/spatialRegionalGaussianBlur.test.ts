@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
-import { sourceToDocumentPoint } from '@/lib/layerTransform';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { Compositor } from '@/engine/Compositor';
 import { OpExecutor } from '@/engine/ops/executor';
 import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regionalGaussianBlur';

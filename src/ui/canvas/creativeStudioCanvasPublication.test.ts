@@ -9,7 +9,7 @@ import type { DocumentResourceResidencyWitnessV1, LayerResourceResidencyWitnessV
 import type { StudioDigest, StudioReceiptV1, CreativeStudioSessionV1 } from '@/lib/automation/studio/contracts';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { useCreativeStudioLayoutStore } from '@/lib/creativeStudioLayout';
-import { estimateDocumentRetainedBytes, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS_SESSION_BYTES } from '@/lib/documentTabs';
+import { estimateDocumentRetainedBytes, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS_SESSION_BYTES } from '@/lib/document/documentTabs';
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';

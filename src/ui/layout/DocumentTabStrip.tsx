@@ -1,7 +1,7 @@
 import { FilePlus2, Home, X } from 'lucide-react';
 import { useCallback, useRef } from 'react';
 
-import { documentTabStripKeyboardAction } from '@/lib/documentTabs';
+import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 

@@ -140,8 +140,12 @@ Color — where only the selected panel is shown and it gets the full dock heigh
 carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
 steps with a **More actions** button into the command center.
 
+The empty canvas in Essentials initially favours **New Canvas** and **Open File**.
+
 **Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Project dock
-panels, the full diagnostic status bar, and the top-bar editor-handoff control.
+panels, the full diagnostic status bar, and the top-bar editor-handoff control. Use it when you want
+Layers and History visible beside the full Inspector — typography, live effects, automation,
+scopes, and navigator controls all in view at once.
 
 This is a disclosure choice, not a capability level. Both workspaces use the same document, layers,
 history, renderer, `.gimpshop` format, exports, shortcuts, menus, command palette, command ids, and
@@ -171,7 +175,9 @@ With the hub closed and a document open, the window is laid out top to bottom:
 
 - **Menu bar** (top row; hidden only in Zen mode). From the left: the **GIMPshop Web** wordmark button,
   then File, Edit, Image, Layer, Select, Filter, View, Window, Help. At very narrow widths this
-  strip scrolls horizontally. On the right: the **Agent Run** button, the hosted account button
+  strip scrolls horizontally while the workspace and command-center controls stay fixed and
+  reachable, and the canvas/panel grid itself stays contained to the viewport. On the right: the
+  **Agent Run** button, the hosted account button
   (hosted builds), the Essentials/Pro control, the editor-handoff button (Pro only), the command
   center launcher, and a document status chip reading the active document title and zoom.
 - **Tool options bar** — the options for the current tool.
@@ -184,7 +190,17 @@ With the hub closed and a document open, the window is laid out top to bottom:
 - **Right dock** — the Focus Dock (Essentials) or the panel accordion (Pro). Drag the divider to
   resize (240–420 px, default 288 px), double-click it to reset, or use arrow keys on the divider
   (Home and End jump to the minimum and maximum). Hiding the dock leaves a **Show panels** button in
-  the top-right corner of the canvas area.
+  the top-right corner of the canvas area. Dock visibility and width are shared between the two
+  workspaces; the selected Essentials tab and Pro's collapsed/expanded accordion state persist
+  independently, so switching workspaces restores the exact panel context each one had. In
+  Essentials the selected panel gets its own scroll area for the full dock height, and panel
+  searches and drafts stay mounted while you switch tabs; **Window ▸ Open/Focus Layers, Inspector,
+  History, or Color** selects that tab and restores the dock if it was hidden. In Pro the accordion
+  lists Automation (collapsed by default), Scopes, and Navigator after the four core panels;
+  **Window ▸ Focus** commands expand one panel while collapsing the other visible ones, and
+  Option-clicking a panel header does the same. **Collapse All Panels** and **Expand All Panels**
+  fold or open the whole Pro accordion; in Essentials they stay registered for command
+  compatibility but explain that one focused panel always stays open.
 - **Status bar** — zoom, document name and dirty marker, save state, active tool, and the Hint line
   in Essentials; Pro adds the color pipeline, document size and DPI, stack composition, retained
   memory, layer and target readouts, cursor coordinates, and selection stats. It is a single row, so
@@ -354,7 +370,8 @@ disabled, that content is gone; survival is explicitly not promised. Use **Save 
 
 ## Where to go next
 
-- `docs/USER_GUIDE.md` — the full editor walkthrough this manual is being split out of.
+- `docs/manual/README.md` — the manual index: every chapter, the "Start here" path, and the routing
+  table for "where is that?".
 - `docs/CAPABILITY_MATRIX.md` — the authoritative boundary of what is shipped, what is gated, and
   what is not promised. Read this before relying on any automation or agent workflow.
 - `README.md` — repository map, run commands, and the hosted-build description.

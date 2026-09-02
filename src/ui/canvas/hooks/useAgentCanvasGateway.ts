@@ -5,7 +5,7 @@ import {
   formatDocumentTabsMemory,
   toDocumentTabSummary,
   type DocumentTabSession,
-} from '@/lib/documentTabs';
+} from '@/lib/document/documentTabs';
 
 import type { CanvasActions } from '../CanvasActionsContext';
 

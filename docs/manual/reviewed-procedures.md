@@ -78,8 +78,8 @@ lease you get: **"Another reviewed automation run is active."**
 | Persistence of a run | None. Procedure state is in-tab only and does not survive a reload. |
 | Persistence of a procedure *source* | Optional, via the **Procedure Skill Library** (local IndexedDB), and only for V3 sources. |
 
-Note that `docs/CAPABILITY_MATRIX.md` and the older `docs/USER_GUIDE.md` describe
-Reviewed Procedure as local-development only. That predates
+Note that earlier revisions of `docs/CAPABILITY_MATRIX.md` (and the retired monolithic user guide)
+described Reviewed Procedure as local-development only. That predates
 [ADR 0024](../adr/0024-keyless-agent-run-ships.md), which ships the Agent Run UI
 in production builds. Reviewed Procedures remain provider-free in every artifact; the companion,
 hosted, and `agentic` BYO-key sources belong only to Interactive Run. The authority boundaries those
@@ -565,10 +565,12 @@ uncertain, reverted, or unaccepted runs record nothing.
 
 ### Loading a skill from Full Project Request
 
-**Full Project Request** can rank your saved local skills against a typed goal.
+**Full Project Request** can rank up to three of your verified local skills against a typed goal.
 You choose exactly one yourself, then set its bounded scalar assignments by hand.
 (**Ask Local Companion for Parameter Suggestions** — the only thing that
-*suggests* values for you — is a development-build-only control. A hosted or
+*suggests* values for you — is a development-build-only control. The companion receives the goal
+and an anonymous structural summary of the bounded scalar slots — not the skill's source or name,
+its roles, an image, a preview, document identity, binding, consent, or authority. A hosted or
 static build says so in its place: "Offline/static build: local scalar editing
 and fresh review are available; Local Companion suggestions are not included.")
 Then the button **Load for Fresh Reviewed Procedure** issues a one-use, opaque, in-page

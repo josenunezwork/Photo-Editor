@@ -28,7 +28,7 @@ import {
   rankPaletteCommands,
   type MatchRange,
   type PaletteCommand,
-} from '@/lib/commandPalette';
+} from '@/lib/command/commandPalette';
 import { useCommandPaletteAgentOfferGoal } from '@/ui/layout/commandPaletteAgentOffer';
 import type { ContextualCommandSuggestion } from '@/lib/contextualCommands';
 import type { ExperienceMode } from '@/lib/experienceMode';
@@ -38,7 +38,7 @@ import {
   persistFavoriteCommands,
   toggleFavoriteCommand,
 } from '@/lib/favoriteCommands';
-import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recentCommands';
+import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { Tooltip } from '@/ui/primitives';
 
 interface CommandPaletteProps {

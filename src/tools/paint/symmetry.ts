@@ -3,7 +3,7 @@ import {
   rotatePointAround,
   sourceToDocumentPoint,
   type RasterLayerGeometry,
-} from '@/lib/layerTransform';
+} from '@/lib/layer/layerTransform';
 import type { SymmetryMode } from '@/model/EditorValueTypes';
 import type { Point } from '@/model/types';
 

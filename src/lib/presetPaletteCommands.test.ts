@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getLayerStylePreset } from '@/engine/layerStylePresets';
 import { getPreset } from '@/engine/ops/presets';
-import { getTextStylePreset } from './textStylePresets';
+import { getTextStylePreset } from './text/textStylePresets';
 import {
   layerStylePresetPaletteCommandMeta,
   lookPresetPaletteCommandMeta,

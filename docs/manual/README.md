@@ -7,8 +7,11 @@ hosted project's per-project **Cloud backup**, the separately built `agentic` ar
 operator-selected BYO-key provider source, and the documented development/hosted provider routes;
 each has its own review and consent boundary.
 
-This set is being split out of `docs/USER_GUIDE.md`. Where a chapter and the older guide
-disagree, the chapter is newer. Where a chapter and `docs/CAPABILITY_MATRIX.md` disagree about
+This set replaced the older monolithic `docs/USER_GUIDE.md`. The split is finished: every section
+of that guide was compared against the chapters, anything it alone said was folded into the
+owning chapter, and the old file is now a redirect stub whose only job is to map its former
+sections to chapters so old links keep working. These chapters are the sole source of truth for
+user-facing behaviour. Where a chapter and `docs/CAPABILITY_MATRIX.md` disagree about
 what is *shipped versus gated*, read [Known gaps and caveats](#known-gaps-and-caveats) first —
 the matrix has not yet been updated for ADR 0024.
 
@@ -66,7 +69,7 @@ matches what you are actually trying to do. Keep
 
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
-| [adjustments.md](adjustments.md) | The non-destructive per-layer effect stack, effects vs adjustment layers, the full 60-operation catalog with parameters, Curves and Levels, ordering/solo/bypass, and the auto corrections | Anyone doing tonal or colour work |
+| [adjustments.md](adjustments.md) | The non-destructive per-layer effect stack, effects vs adjustment layers, the full 61-operation catalog with parameters, Curves and Levels, ordering/solo/bypass, and the auto corrections | Anyone doing tonal or colour work |
 | [filters.md](filters.md) | The same 60 effects from the Filter-menu side, plus the 25 **photo actions**: 23 destructive whole-layer operations, selection-bounded Content-Aware Fill, and read-only Extract Palette; their working-resolution caps; and how to tell similar-sounding entries apart | Anyone reaching for a filter |
 | [presets-and-looks.md](presets-and-looks.md) | The 24 built-in look presets and how auditioning works, the four Auto corrections, the 11 FX presets, Type Style presets, and saving/managing your own | Anyone who wants a starting point rather than a slider |
 | [color-management.md](color-management.md) | Foreground/background colour, the Color Picker and pinned readouts, contrast checking, palettes, the document's colour settings, embedded ICC profiles, the Scopes panel, and the histogram | Colour-critical work; print and web delivery |
@@ -167,7 +170,7 @@ describes the dedicated full-height workspace correctly.
 
 `documents-and-files.md` and `saving-and-export.md` both cover export; the first is
 format-oriented ("what is inside a TIFF?"), the second delivery-oriented ("how do I ship this?").
-`adjustments.md` and `filters.md` both cover the 60-operation catalog from different menus.
+`adjustments.md` and `filters.md` both cover the 61-operation catalog from different menus.
 `agent-run.md` and `reviewed-procedures.md` both describe the same workspace, one tab each.
 These are intentional, and their numbers agree.
 
@@ -175,7 +178,8 @@ These are intentional, and their numbers agree.
 
 ## Related documents
 
-- `docs/USER_GUIDE.md` — the older full walkthrough this set is being split out of.
+- `docs/USER_GUIDE.md` — the retired monolith, now a redirect stub mapping its old sections to
+  these chapters.
 - `docs/CAPABILITY_MATRIX.md` — the project-wide shipped / gated / not-promised boundary. Still
   authoritative on *authority*; see caveat 1 above on *availability*.
 - `docs/AUTOMATION.md` — the automation and LLM tooling reference.

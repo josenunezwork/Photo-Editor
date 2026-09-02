@@ -6,7 +6,7 @@
  * can durably hold re-openable file handles alongside heavy thumbnail bytes.
  */
 
-import type { RecentFileKind } from '@/lib/recent';
+import type { RecentFileKind } from '@/lib/recent/recent';
 
 /** Whether a Library snapshot can restore its editor structure or only its rendered pixels. */
 export type SnapshotFidelity = 'editable' | 'flattened';

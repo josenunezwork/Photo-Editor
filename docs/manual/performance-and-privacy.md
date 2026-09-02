@@ -386,10 +386,11 @@ real use — so they work offline *afterwards*:
 | `litert-wasm/` and the `.tflite` model | The local segmentation runtime and its model — tens of megabytes, behind Local Region Treatment. |
 | `agent-lazy/` | Agent Run's workspace and local planner (ADR 0024). It ships, but only downloads when you open it. |
 | `raw-wasm/` | Reserved for a RAW decoder. RAW containers (CR2, NEF, ARW, DNG) are **not currently a shipped format** — see ADR 0011. |
+| The Batch Treatment local matcher | AI Treatment's **Start Batch Treatment** matcher downloads on its first successful use and is then available offline from the runtime cache. |
 
-Practical consequence: if you install the app, go offline, and *then* open Local Region Treatment
-or Agent Run for the first time, that surface will not load. Open each once while online if you
-plan to rely on it offline.
+Practical consequence: if you install the app, go offline, and *then* open Local Region Treatment,
+Agent Run, or Batch Treatment for the first time, that surface will not load. Open each once while
+online if you plan to rely on it offline.
 
 ### The "new version available" banner
 

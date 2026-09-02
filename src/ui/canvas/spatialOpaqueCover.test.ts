@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
-import { sourceToDocumentPoint } from '@/lib/layerTransform';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   commitSpatialOpaqueCoverResourceTransaction,
   opaqueCoverReadbackMatches,
