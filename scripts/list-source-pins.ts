@@ -66,8 +66,15 @@ interface VariableBinding {
 
 interface ParseContext {
   readonly bindings: readonly VariableBinding[];
+  readonly nameBindings: readonly NameBinding[];
   readonly sourceFile: ts.SourceFile;
   readonly testPath: string;
+}
+
+interface NameBinding {
+  readonly declaration: ts.Node;
+  readonly name: string;
+  readonly scope: ts.Node;
 }
 
 interface StaticString {
@@ -98,7 +105,7 @@ function parseSourceFile(source: string, fileName: string): ts.SourceFile {
   );
 }
 
-function lexicalScope(declaration: ts.VariableDeclaration): ts.Node {
+function lexicalScope(declaration: ts.Node): ts.Node {
   let current: ts.Node | undefined = declaration.parent;
   while (current) {
     if (
@@ -112,6 +119,62 @@ function lexicalScope(declaration: ts.VariableDeclaration): ts.Node {
     current = current.parent;
   }
   return declaration.getSourceFile();
+}
+
+function functionScope(declaration: ts.Node): ts.Node {
+  let current: ts.Node | undefined = declaration.parent;
+  while (current) {
+    if (ts.isFunctionLike(current) || ts.isSourceFile(current)) return current;
+    current = current.parent;
+  }
+  return declaration.getSourceFile();
+}
+
+function bindingIdentifiers(name: ts.BindingName): ts.Identifier[] {
+  if (ts.isIdentifier(name)) return [name];
+  return name.elements.flatMap((element) =>
+    ts.isOmittedExpression(element) ? [] : bindingIdentifiers(element.name));
+}
+
+function collectNameBindings(sourceFile: ts.SourceFile): NameBinding[] {
+  const bindings: NameBinding[] = [];
+  const add = (declaration: ts.Node, names: readonly ts.Identifier[], scope: ts.Node): void => {
+    for (const name of names) bindings.push({ declaration, name: name.text, scope });
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node)) {
+      const declarationList = ts.isVariableDeclarationList(node.parent) ? node.parent : null;
+      const scope = declarationList && (declarationList.flags & ts.NodeFlags.BlockScoped) !== 0
+        ? lexicalScope(node)
+        : functionScope(node);
+      add(node, bindingIdentifiers(node.name), scope);
+    } else if (ts.isParameter(node)) {
+      add(node, bindingIdentifiers(node.name), node.parent);
+    } else if (ts.isFunctionDeclaration(node) && node.name) {
+      add(node, [node.name], lexicalScope(node));
+    } else if (ts.isFunctionExpression(node) && node.name) {
+      add(node, [node.name], node);
+    } else if (ts.isClassDeclaration(node) && node.name) {
+      add(node, [node.name], lexicalScope(node));
+    } else if (ts.isClassExpression(node) && node.name) {
+      add(node, [node.name], node);
+    } else if (ts.isEnumDeclaration(node)) {
+      add(node, [node.name], lexicalScope(node));
+    } else if (ts.isImportClause(node) && node.name) {
+      add(node, [node.name], sourceFile);
+    } else if (ts.isImportSpecifier(node) || ts.isNamespaceImport(node)) {
+      add(node, [node.name], sourceFile);
+    } else if (ts.isCatchClause(node) && node.variableDeclaration) {
+      add(
+        node.variableDeclaration,
+        bindingIdentifiers(node.variableDeclaration.name),
+        node,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return bindings;
 }
 
 function collectConstBindings(sourceFile: ts.SourceFile): VariableBinding[] {
@@ -141,9 +204,29 @@ function parseContext(source: string, fileName: string): ParseContext {
   const sourceFile = parseSourceFile(source, fileName);
   return {
     bindings: collectConstBindings(sourceFile),
+    nameBindings: collectNameBindings(sourceFile),
     sourceFile,
     testPath: fileName,
   };
+}
+
+function bindingForNameUse(
+  identifier: ts.Identifier,
+  context: ParseContext,
+): NameBinding | null {
+  const usePosition = identifier.getStart(context.sourceFile);
+  const candidates = context.nameBindings.filter((binding) =>
+    binding.name === identifier.text
+    && binding.scope.getStart(context.sourceFile) <= usePosition
+    && binding.scope.getEnd() >= usePosition);
+  candidates.sort((left, right) => {
+    const leftSpan = left.scope.getEnd() - left.scope.getStart(context.sourceFile);
+    const rightSpan = right.scope.getEnd() - right.scope.getStart(context.sourceFile);
+    return leftSpan - rightSpan
+      || right.declaration.getStart(context.sourceFile)
+        - left.declaration.getStart(context.sourceFile);
+  });
+  return candidates[0] ?? null;
 }
 
 function bindingForIdentifier(
@@ -530,6 +613,7 @@ function normalizedExpression(expression: ts.Expression, sourceFile: ts.SourceFi
 }
 
 interface LocalReaderHelper {
+  readonly declaration: ts.Node;
   readonly name: string;
   readonly nameNode: ts.Identifier;
   readonly parameters: readonly ts.ParameterDeclaration[];
@@ -542,6 +626,7 @@ function localReaderHelper(node: ts.Node): LocalReaderHelper | null {
     if (ts.isFunctionDeclaration(current)) {
       if (!current.name) return null;
       return {
+        declaration: current,
         name: current.name.text,
         nameNode: current.name,
         parameters: current.parameters,
@@ -556,6 +641,7 @@ function localReaderHelper(node: ts.Node): LocalReaderHelper | null {
         return null;
       }
       return {
+        declaration: current.parent,
         name: current.parent.name.text,
         nameNode: current.parent.name,
         parameters: current.parameters,
@@ -572,11 +658,44 @@ interface LocalHelperUsages {
   readonly hasUnsupportedReference: boolean;
 }
 
-function localHelperUsages(helper: LocalReaderHelper): LocalHelperUsages {
+function lexicalIdentifierUse(identifier: ts.Identifier): boolean {
+  const parent = identifier.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === identifier) return false;
+  if (
+    (ts.isPropertyAssignment(parent)
+      || ts.isMethodDeclaration(parent)
+      || ts.isPropertyDeclaration(parent)
+      || ts.isGetAccessorDeclaration(parent)
+      || ts.isSetAccessorDeclaration(parent))
+    && parent.name === identifier
+  ) {
+    return false;
+  }
+  if (
+    (ts.isBreakStatement(parent)
+      || ts.isContinueStatement(parent)
+      || ts.isLabeledStatement(parent))
+    && parent.label === identifier
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function localHelperUsages(
+  helper: LocalReaderHelper,
+  context: ParseContext,
+): LocalHelperUsages {
   const calls = new Set<ts.CallExpression>();
   let hasUnsupportedReference = false;
   const visit = (node: ts.Node): void => {
-    if (ts.isIdentifier(node) && node.text === helper.name && node !== helper.nameNode) {
+    if (
+      ts.isIdentifier(node)
+      && node.text === helper.name
+      && node !== helper.nameNode
+      && lexicalIdentifierUse(node)
+      && bindingForNameUse(node, context)?.declaration === helper.declaration
+    ) {
       if (
         ts.isCallExpression(node.parent)
         && node.parent.expression === node
@@ -624,7 +743,7 @@ export function parseSourceReaderTest(
     readerArgument: ts.Expression,
     helper: LocalReaderHelper,
   ): boolean => {
-    const usages = localHelperUsages(helper);
+    const usages = localHelperUsages(helper, context);
     if (usages.calls.length === 0) return false;
 
     for (const call of usages.calls) {
