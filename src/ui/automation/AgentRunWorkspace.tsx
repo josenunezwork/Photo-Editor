@@ -85,7 +85,7 @@ import {
   type AgentPreauthorizedRepairGrantV1,
   type AgentRepairRetryOriginV1,
 } from '@/lib/automation/agent/review/agentPreauthorizedRepair';
-import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
+import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/capability/agentStepExplanation';
 import {
   admitAgentRunPlanV1,
   approvedAgentRunPlanPendingStepV1,
@@ -126,7 +126,7 @@ import {
   revertAgentMutationCheckpoint,
   verifyAgentMutationCheckpointTransition,
   type AgentMutationCheckpoint,
-} from '@/lib/automation/agent/agentMutationCheckpoint';
+} from '@/lib/automation/agent/run/agentMutationCheckpoint';
 import {
   agentObservationFenceStaleness,
   buildAgentObservationV1,
@@ -161,7 +161,7 @@ import {
   buildAgentSegmentHandoffV1,
   type AgentSegmentAssignmentLinkV1,
   type AgentSegmentHandoffV1,
-} from '@/lib/automation/agent/agentSegmentTrain';
+} from '@/lib/automation/agent/run/agentSegmentTrain';
 import {
   AGENT_RUN_OPERATIONAL_BUDGET,
   agentRunBudgetForProposalV1,
@@ -218,7 +218,7 @@ import {
 import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
-} from '@/lib/automation/agent/agentConversation';
+} from '@/lib/automation/agent/run/agentConversation';
 import type { AgentCapabilityStarterSelectionV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import {

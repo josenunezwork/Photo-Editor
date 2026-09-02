@@ -194,7 +194,7 @@ import {
   isOpenRasterFile,
 } from '@/lib/project/openRaster';
 import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agent/agentImageInspection';
-import { computeAgentColorRangeSelectionV1, type AgentColorRangeSelectionV1 } from '@/lib/automation/agent/agentColorRangeSelection';
+import { computeAgentColorRangeSelectionV1, type AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 // Checkpoint-diff math and heatmap encoding are agent-run traffic only, so
 // both modules are type-only here and resolved through the memoized dynamic

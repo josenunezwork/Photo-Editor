@@ -7,7 +7,7 @@
  * tuple itself is declared once in `./agentToolNames` and re-exported below —
  * adding a tool still means adding it there *and* giving it its facts here.
  */
-import type { AgentToolNameV1 } from './agentToolNames';
+import type { AgentToolNameV1 } from './capability/agentToolNames';
 import type { AgentOperationClassV1 } from './operation/agentOperationAllowlist';
 import type { AgentImageInspectionMetric } from './agentImageInspection';
 import { AGENT_LAYER_BLEND_MODE_IDS } from './agentDocumentGraph';
@@ -26,7 +26,7 @@ import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from './capability/agentCapab
 // so a consumer that needs only the names does not drag every per-tool parser
 // below across a chunk boundary. It is re-exported here because this module
 // stays the place the rest of the codebase reads the tool surface from.
-export { AGENT_TOOL_NAMES, type AgentToolNameV1 } from './agentToolNames';
+export { AGENT_TOOL_NAMES, type AgentToolNameV1 } from './capability/agentToolNames';
 
 export type AgentToolArgsParserV1 =
   | 'empty'

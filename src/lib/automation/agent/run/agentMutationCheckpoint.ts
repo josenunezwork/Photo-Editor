@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { Command, HistoryState } from '@/state/history';
-import { automationExecutionGate, type AutomationExecutionGate } from '../recipe/executionGate';
+import { automationExecutionGate, type AutomationExecutionGate } from '../../recipe/executionGate';
 
 /**
  * In-memory proof that the immediately preceding agent mutation can still be

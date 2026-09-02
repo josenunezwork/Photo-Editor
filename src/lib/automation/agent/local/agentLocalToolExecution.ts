@@ -10,8 +10,8 @@ import {
   captureAgentMutationCheckpoint,
   revertAgentMutationCheckpoint,
   type AgentMutationCheckpoint,
-} from '../agentMutationCheckpoint';
-import { extractAgentPhotoActionV1 } from '../agentPhotoAction';
+} from '../run/agentMutationCheckpoint';
+import { extractAgentPhotoActionV1 } from '../recipe/agentPhotoAction';
 import { parseAgentRasterTransformV1 } from '../agentRasterTransform';
 import {
   executeAgentAddTextLayerV1,

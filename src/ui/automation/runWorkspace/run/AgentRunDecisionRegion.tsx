@@ -5,7 +5,7 @@ import {
   type SetStateAction,
 } from 'react';
 
-import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
+import type { AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
 import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { AgentOutcomeEvaluationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import {

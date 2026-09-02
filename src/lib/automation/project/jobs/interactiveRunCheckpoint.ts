@@ -19,7 +19,7 @@ import {
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentRunMutationAccountingRowV1,
 } from '../../agent/run/agentRunLimits';
-import { AGENT_TOOL_NAMES } from '../../agent/agentToolNames';
+import { AGENT_TOOL_NAMES } from '../../agent/capability/agentToolNames';
 import { assertDurableAutomationMetadataSafe } from './types';
 
 export const INTERACTIVE_RUN_CHECKPOINT_VERSION = 'interactive-agent-run-checkpoint-v1' as const;

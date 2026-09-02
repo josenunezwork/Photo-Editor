@@ -8,7 +8,7 @@ import type { AgentBriefScopeDraftRefV1 } from '@/lib/automation/agent/brief/age
 import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
-import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
+import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/run/agentSegmentTrain';
 import {
   type AgentBrowserProviderSourceV1,
   type AgentRunSourceChoiceV1,

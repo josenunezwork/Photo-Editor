@@ -12,7 +12,7 @@ import {
 import {
   captureAgentMutationCheckpoint,
   revertAgentMutationCheckpoint,
-} from '../agentMutationCheckpoint';
+} from '../run/agentMutationCheckpoint';
 
 type ResourceSnapshot = Readonly<{
   source: Uint8Array;

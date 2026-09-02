@@ -18,7 +18,7 @@ import {
   type AgentOperationPolicyV1,
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import type { AgentOperationPolicyWriteResultV1 } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
-import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
+import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/capability/agentStepExplanation';
 
 import { TooltipProvider } from '@/ui/primitives';
 

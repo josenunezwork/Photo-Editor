@@ -6,7 +6,7 @@ import {
   AGENT_POLICY_FEEDBACK_HINTS_V1,
   agentPolicyFeedbackHintForCodeV1,
 } from './agentPolicyFeedback';
-import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './agentPolicyFeedbackCopy';
+import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './run/agentPolicyFeedbackCopy';
 
 describe('agent policy feedback vocabulary (ADR 0031)', () => {
   it('maps every hint id in the mapping to a fixed teaching string', () => {

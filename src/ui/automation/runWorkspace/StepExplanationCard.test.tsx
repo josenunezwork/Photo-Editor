@@ -13,7 +13,7 @@ import {
   parseAgentOutcomeExpectationV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
-import { AGENT_STEP_TOOL_COPY_V1 } from '@/lib/automation/agent/agentStepExplanation';
+import { AGENT_STEP_TOOL_COPY_V1 } from '@/lib/automation/agent/capability/agentStepExplanation';
 import type { AgentTrustModeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 
 import {

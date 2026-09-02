@@ -2,7 +2,7 @@ import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
   type AgentConversationStepV1,
-} from '@/lib/automation/agent/agentConversation';
+} from '@/lib/automation/agent/run/agentConversation';
 import {
   proposalConsumesMutationV1,
   type AgentProposalV1,

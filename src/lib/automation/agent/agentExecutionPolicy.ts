@@ -10,7 +10,7 @@ import {
 } from '../spatial/localSpatialGoalPreflight';
 import { automationCanonicalToolName } from '../recipe/llmToolManifest';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '../recipe/recipeTypes';
-import { extractAgentPhotoActionFromArgumentsV1, type AgentPhotoActionV1 } from './agentPhotoAction';
+import { extractAgentPhotoActionFromArgumentsV1, type AgentPhotoActionV1 } from './recipe/agentPhotoAction';
 import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from './agentAdjustment';
 import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspection';
 import { parseAgentLayerTransformV1, type AgentLayerTransformV1 } from './layer/agentLayerTransform';

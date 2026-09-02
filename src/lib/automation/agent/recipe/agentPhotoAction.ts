@@ -1,4 +1,4 @@
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationRecipe } from '../recipe/recipeTypes';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationRecipe } from '../../recipe/recipeTypes';
 
 export interface AgentPhotoActionV1 {
   readonly action: AutomationPhotoActionId;

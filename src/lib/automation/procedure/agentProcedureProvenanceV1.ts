@@ -19,7 +19,7 @@
 import {
   AGENT_TOOL_NAMES,
   type AgentToolNameV1,
-} from '../agent/agentToolNames';
+} from '../agent/capability/agentToolNames';
 import { agentToolSurfaceV1 } from '../agent/agentToolSurface';
 import {
   AGENT_OPERATION_CLASS_IDS_V1,

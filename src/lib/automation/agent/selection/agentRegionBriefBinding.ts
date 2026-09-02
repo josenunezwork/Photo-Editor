@@ -1,9 +1,9 @@
-import type { AutomationEditorStatus } from '../recipe/status';
+import type { AutomationEditorStatus } from '../../recipe/status';
 import {
   AGENT_SAVED_SELECTION_MAX_SLOT_V1,
   AGENT_SAVED_SELECTION_MIN_SLOT_V1,
-} from './selection/agentSelection';
-import { classifyAgentExecutionCall } from './agentExecutionPolicy';
+} from './agentSelection';
+import { classifyAgentExecutionCall } from '../agentExecutionPolicy';
 
 /**
  * AX14 — region briefs on ordinal slots: the composer-side helpers that let a

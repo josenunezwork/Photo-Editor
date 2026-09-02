@@ -19,7 +19,7 @@ import {
 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentOperationPolicyStateV1 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import { AGENT_TOOL_NAMES } from '@/lib/automation/agent/agentRunProtocol';
-import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
+import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/capability/agentStepExplanation';
 import { Dialog, SearchInput } from '@/ui/primitives';
 
 export interface AgentCapabilityBrowserContext {

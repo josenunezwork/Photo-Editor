@@ -10,7 +10,7 @@ import { parseAgentManageLayerStackV1 } from '../agent/layer/agentLayerStack';
 import { parseAgentManageLayerMaskV1 } from '../agent/layer/agentLayerMask';
 import { parseAgentRasterTransformV1 } from '../agent/agentRasterTransform';
 import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1 } from '../agent/recipe/agentRecipeActions';
-import { extractAgentPhotoActionV1 } from '../agent/agentPhotoAction';
+import { extractAgentPhotoActionV1 } from '../agent/recipe/agentPhotoAction';
 import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from '../agent/capability/agentCapabilityCatalog';
 
 export const AGENT_PROCEDURE_VERSION = 'agent-procedure-v1' as const;

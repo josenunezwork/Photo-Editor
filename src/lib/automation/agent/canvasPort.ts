@@ -22,7 +22,7 @@ import type { AgentCheckpointDiffImageResultV1 } from './agentCheckpointDiffImag
 import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import type { AgentLayerBindingV1 } from './agentDocumentGraph';
 import type { AgentRasterTransformV1 } from './agentRasterTransform';
-import type { AgentColorRangeSelectionV1 } from './agentColorRangeSelection';
+import type { AgentColorRangeSelectionV1 } from './selection/agentColorRangeSelection';
 import type { Selection } from '@/model/Selection';
 import type { AutomationPhotoActionMethod } from '../recipe/recipeTypes';
 

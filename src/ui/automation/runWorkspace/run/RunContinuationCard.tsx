@@ -2,7 +2,7 @@ import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agen
 import {
   MAX_AGENT_SEGMENT_TRAIN_UNSERVED_CLAUSES,
   type AgentSegmentUnservedClauseV1,
-} from '@/lib/automation/agent/agentSegmentTrain';
+} from '@/lib/automation/agent/run/agentSegmentTrain';
 
 const SUMMARY_COPY: Readonly<Record<string, string>> = Object.freeze({
   observed: 'observations',

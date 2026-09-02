@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AGENT_RETRY_CODES, AGENT_RETRY_REGISTRY, isTerminalAgentFailure, retryMetadataForAgentFailure } from './agentRetryRegistry';
-import { AGENT_PROVIDER_REJECTION_CODES_V1, AGENT_RETRY_CORRECTIONS_V1, classifyAgentProviderRejectionV1 } from './agentProviderTurn';
+import { AGENT_PROVIDER_REJECTION_CODES_V1, AGENT_RETRY_CORRECTIONS_V1, classifyAgentProviderRejectionV1 } from '../agentProviderTurn';
 
 describe('retry registry', () => {
   it('declares the closed retryable families with complete rules (D2)', () => {

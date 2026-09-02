@@ -4,7 +4,7 @@ import {
   explainAgentStepV1,
   type AgentStepExplainedV1,
   type AgentStepExplanationV1,
-} from '@/lib/automation/agent/agentStepExplanation';
+} from '@/lib/automation/agent/capability/agentStepExplanation';
 import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { AgentOutcomeExpectationParseV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';

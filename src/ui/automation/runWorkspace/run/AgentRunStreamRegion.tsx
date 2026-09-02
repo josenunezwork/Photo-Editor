@@ -2,10 +2,10 @@ import type { MutableRefObject } from 'react';
 
 import { Pause, Play, Square } from 'lucide-react';
 
-import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
+import type { AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
-import type { AgentSegmentHandoffV1 } from '@/lib/automation/agent/agentSegmentTrain';
+import type { AgentSegmentHandoffV1 } from '@/lib/automation/agent/run/agentSegmentTrain';
 import type { AgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import type {
   AgentRunBudgetV1,

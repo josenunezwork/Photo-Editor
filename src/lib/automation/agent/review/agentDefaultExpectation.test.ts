@@ -19,7 +19,7 @@ import { AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1 } from '../operation/agentOper
 import { AGENT_TOOL_NAMES, AGENT_TOOL_SURFACE_V1 } from '../agentToolSurface';
 import type { AgentCheckpointDiffResultV1 } from '../agentObservationContractV2';
 import type { AgentProposalV1 } from '../agentRunProtocol';
-import type { AgentToolNameV1 } from '../agentToolNames';
+import type { AgentToolNameV1 } from '../capability/agentToolNames';
 
 const toolCall = (tool: AgentToolNameV1): AgentProposalV1 => ({ kind: 'tool-call', tool, args: {} });
 

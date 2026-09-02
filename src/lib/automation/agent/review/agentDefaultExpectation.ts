@@ -42,7 +42,7 @@ import {
   type AgentOutcomeVerdictV1,
 } from '../agentOutcomeAssertion';
 import type { AgentProposalV1 } from '../agentRunProtocol';
-import type { AgentToolNameV1 } from '../agentToolNames';
+import type { AgentToolNameV1 } from '../capability/agentToolNames';
 
 /** The author tag every consumer must carry beside a default expectation. */
 export const AGENT_DEFAULT_EXPECTATION_AUTHOR_V1 = 'harness' as const;

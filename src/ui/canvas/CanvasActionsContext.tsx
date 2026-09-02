@@ -31,7 +31,7 @@ import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/exe
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
-import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/agentColorRangeSelection';
+import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 import type {
   AgentCheckpointDiffImageRequest,
   AgentCheckpointDiffRequest,

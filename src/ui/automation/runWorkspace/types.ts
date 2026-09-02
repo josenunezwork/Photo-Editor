@@ -1,4 +1,4 @@
-import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
+import type { AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentObservationSnapshotInput } from '@/lib/automation/agent/review/agentObservation';
 import type {

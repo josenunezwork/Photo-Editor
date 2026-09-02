@@ -6,7 +6,7 @@
  * on-demand agent chunk. The wire carries only the id — model-authored text
  * must never be merged into this table.
  */
-import type { AgentPolicyFeedbackHintIdV1 } from './agentPolicyFeedback';
+import type { AgentPolicyFeedbackHintIdV1 } from '../agentPolicyFeedback';
 
 export const AGENT_POLICY_FEEDBACK_HINT_TEXT_V1: Readonly<Record<AgentPolicyFeedbackHintIdV1, string>> = Object.freeze({
   'policy-hint-goal-unproven':

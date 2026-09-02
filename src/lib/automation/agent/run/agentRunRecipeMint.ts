@@ -55,7 +55,7 @@ import {
   type AgentAcceptedMutationLedgerV1,
   type AgentAcceptedMutationLedgerEntryV1,
 } from './agentRunProcedureRecorder';
-import { extractAgentPhotoActionV1 } from '../agentPhotoAction';
+import { extractAgentPhotoActionV1 } from '../recipe/agentPhotoAction';
 import { parseAgentAddAdjustmentV1 } from '../agentAdjustment';
 import { parseAgentSetLayerPropertiesV1 } from '../agentDocumentGraph';
 import { parseAgentManageEffectV1 } from '../agentEffect';

@@ -30,10 +30,10 @@ import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPl
 import {
   agentRegionBriefSlotPhraseV1,
   inspectAgentRegionBriefBindingV1,
-} from '@/lib/automation/agent/agentRegionBriefBinding';
+} from '@/lib/automation/agent/selection/agentRegionBriefBinding';
 import type { AgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
-import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
+import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/run/agentSegmentTrain';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import {
   savedSelectionSummary,

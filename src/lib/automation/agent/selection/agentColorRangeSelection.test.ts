@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { computeAgentColorRangeSelectionV1, parseAgentColorRangeSelectionV1 } from './agentColorRangeSelection';
-import { executeAgentManageSelectionV1 } from './selection/agentSelectionExecution';
+import { executeAgentManageSelectionV1 } from './agentSelectionExecution';
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
 

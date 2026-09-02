@@ -1,6 +1,6 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 
-import type { AgentRunSourceV1 } from './local/agentLocalPlanner';
+import type { AgentRunSourceV1 } from '../local/agentLocalPlanner';
 
 /**
  * AX19 — the segment handoff: what a budget-cliff continuation may carry.

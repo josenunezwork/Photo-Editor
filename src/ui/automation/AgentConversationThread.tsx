@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
-import { projectAgentConversationV1, type AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
+import { projectAgentConversationV1, type AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
 import { MAX_AGENT_OPERATOR_FEEDBACK_CHARS } from '@/lib/automation/agent/agentRunProtocol';
 
 import { AgentDiffViewer, type AgentDiffViewerParameterDelta } from './AgentDiffViewer';

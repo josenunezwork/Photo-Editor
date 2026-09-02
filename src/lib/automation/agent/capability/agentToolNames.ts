@@ -12,7 +12,7 @@
  * every existing importer keeps working and no second list exists.
  */
 
-import { AGENT_RASTER_TRANSFORM_TOOL_V1 } from './agentRasterTransform';
+import { AGENT_RASTER_TRANSFORM_TOOL_V1 } from '../agentRasterTransform';
 
 export const AGENT_TOOL_NAMES = [
   'gimpshop.get_status',
