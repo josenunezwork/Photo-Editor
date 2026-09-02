@@ -7,6 +7,7 @@ import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 import {
+  isCliInvocation,
   main,
   parentImportAlias,
   rewriteParentImportSpecifiers,
@@ -55,6 +56,18 @@ describe('parent-import codemod', () => {
       'src/lib/automation/provider/protocol.test.ts',
       '../../../../scripts/provider',
     )).toBe('@/../scripts/provider');
+  });
+
+  it('keeps ordinary imports inert while supporting direct write and read-only check invocations', () => {
+    const codemodUrl = new URL('./codemod-parent-imports.ts', import.meta.url).href;
+    const codemodPath = fileURLToPath(codemodUrl);
+    const viteNodePath = resolve(repositoryRoot, 'node_modules/.bin/vite-node');
+    expect(isCliInvocation(codemodUrl, ['node', codemodPath])).toBe(true);
+    expect(isCliInvocation(codemodUrl, ['node', viteNodePath, '--check'])).toBe(true);
+    expect(isCliInvocation(codemodUrl, ['node', viteNodePath])).toBe(false);
+    expect(isCliInvocation(codemodUrl, ['node', resolve(repositoryRoot, 'scripts/other.ts')]))
+      .toBe(false);
+    expect(isCliInvocation(codemodUrl, ['node'])).toBe(false);
   });
 
   it('composes the parent ban with the existing lower-layer import boundary', async () => {

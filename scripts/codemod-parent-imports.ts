@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { posix, relative, resolve } from 'node:path';
+import { basename, posix, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
@@ -199,4 +200,18 @@ export function main(
   return 0;
 }
 
-if (!process.env.VITEST) process.exitCode = main();
+export function isCliInvocation(
+  moduleUrl: string = import.meta.url,
+  argv: readonly string[] = process.argv,
+): boolean {
+  const entryPath = argv[1];
+  if (entryPath === undefined) return false;
+  if (resolve(entryPath) === fileURLToPath(moduleUrl)) return true;
+
+  // In its default mode vite-node retains its own binary in argv[1] and removes the entry file.
+  // Recognize the required read-only invocation; write mode uses vite-node --script, which puts
+  // this file in argv[1] and therefore follows the normal direct-entry branch above.
+  return /^vite-node(?:\.[a-z]+)?$/iu.test(basename(entryPath)) && argv.includes('--check');
+}
+
+if (isCliInvocation()) process.exitCode = main();
