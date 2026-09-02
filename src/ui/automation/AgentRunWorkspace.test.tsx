@@ -2610,12 +2610,33 @@ describe('Agent Run operational authority', () => {
       readonly receipt: { readonly version: string };
       readonly goalText: string;
       readonly telemetry: { readonly version: string };
+      readonly outcome?: {
+        readonly version: string;
+        readonly verdict: string;
+        readonly assertions: readonly unknown[];
+      };
     };
     expect(entry.id.length).toBeGreaterThan(0);
     expect(entry.endedAt).toBe(42_000);
     expect(entry.terminalStatus).toBe('result-kept');
     expect(entry.goalText).toBe('Set the active layer opacity to 50%.');
     expect(entry.telemetry.version).toBe('agent-run-telemetry-summary-v1');
+    expect(entry.outcome).toEqual({
+      version: 'agent-outcome-record-v1',
+      verdict: 'pass',
+      assertions: [
+        {
+          metric: 'luminance-p50',
+          comparator: 'increase',
+          rangeBp: [100, 500],
+          beforeBp: 1000,
+          afterBp: 1300,
+          deltaBp: 300,
+          ok: true,
+          unverifiable: false,
+        },
+      ],
+    });
     // The stored entry can never contain narration, expectation, or feedback
     // text: the receipt is the existing redacted artifact and goalText is the
     // user's own local text.

@@ -428,3 +428,59 @@ own appendix; nothing was dropped without a cited reason.
 > `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck` passed, and
 > `npm run docs:check` passed over 105 Markdown files. This is the deliberately isolated first
 > commit; no outcome writer or `AgentRunWorkspace.tsx` edit is included in it.
+
+> **DEVIATION (write-side implementation, real append path):** The terminal-history effect now
+> converts its existing locally evaluated `resultVerdict` with `agentOutcomeRecordV1` and includes
+> the resulting bounded record in the sole production `historyStore.append` entry. The optional
+> own key is omitted when no measurable verdict exists; it is never written as `undefined`. The
+> already-shipped `AgentRunHistoryPanel` badge path therefore becomes reachable without changing
+> B4's presentation work. A repository search still finds no production `planBoard` producer, so
+> B1 deliberately did not invent one.
+
+> **DEVIATION (write-side pins and mutation evidence):** The provider-backed terminal append pin
+> was red before the production edit because `entry.outcome` was `undefined`; it now proves the
+> exact persisted pass record derived from a luminance-p50 increase. A separate local-planner
+> integration pin drives observe, checked adjustment, review, and local completion, then proves the
+> exact persisted pass record; the neighboring property-only completion pin proves conditional
+> omission when there is no declared measurable expectation. Removing only the outcome spread from
+> the append entry made both integration paths red. Restoration returned the workspace and its two
+> pins byte-identically to SHA-256
+> `4be80d69689c807ecefe8059cda3badbf39a429f0ce4b8d2f950e4e74ae0f869`,
+> `c2b23807552f80c747586b907c88f184bc4433b9bd8a89874211f6f1f0c9d5f0`, and
+> `b91d54b9187984ef39bae18ebacde2268f9ed854b9ed8bce6fb865e367eb4eb4` respectively.
+
+> **DEVIATION (ADR 0068 empirical readers and hooks):** Before editing the deliberately large
+> workspace, the chmod-000 probe found eight fail-closed source readers, each independently
+> producing `EACCES`: `AgentRunWorkspace.regions.test.ts`,
+> `runWorkspace/providerRecipientCopy.test.ts`, `runWorkspace/copy.checkpoint.policy.test.ts`,
+> `agentRunRollback.test.ts`, `creativeStudioReviewFence.test.ts`,
+> `localSegmentationAcceptedStore.test.ts`, `scripts/check-ui-contract.test.ts`, and
+> `toolRegistry.contract.test.ts`. File mode was restored to 0644 immediately after every probe.
+> The workspace had 268 hook calls before the edit and still has the identical ordered sequence,
+> SHA-256 `3f272634f9144ff370cdf1dfa51552b8921ee24610fa325cf1146817e265b57a`,
+> afterward. No hook moved, no hook was added or removed, and no code was extracted.
+
+> **DEVIATION (absolute ownership follow-up):** Making the documented outcome badge reachable is
+> user-visible and normally receives an `[Unreleased]` changelog entry. `CHANGELOG.md` is outside
+> B1's absolute ownership, so the orchestrator must add the round-level entry during serial
+> integration. This lane did not edit `PLAN.md`, `exactData.ts`, the B4 presentation files, or any
+> other out-of-ownership path.
+
+> **DEVIATION (full-suite scanner follow-up):** The single permitted full Vitest invocation ran
+> 987 files / 12,515 tests: 985 files and 12,513 tests passed, one file and one test were skipped,
+> and the sole failure was the existing human-gesture isolation scanner classifying the new parity
+> test's direct rewind-ledger builder import as an unexpected rollback consumer. The production
+> boundary and every behavioral pin were green. B1 removed that unnecessary module dependency and
+> expressed the same valid ledger as exact fixture data; it did not widen the scanner allowlist.
+> The scanner plus parity pin then passed file-scoped, 2 files / 44 tests. The scanner-safe parity
+> test is SHA-256 `7978fd398f7abc3ef1705afb0b328840fb5ea72350cb225ccfe62f329320741e`
+> and was amended into the read-side commit so the two-commit semantic ordering remains intact.
+> Per the explicit one-full-suite cap, the full command was not run a second time.
+
+> **DEVIATION (final verification scope):** The focused read-side matrix passed 5 files / 170 tests;
+> the provider-backed and local-planner append paths passed with their exact stored-outcome pins;
+> the full invocation independently passed both edited workspace test files, every other workspace
+> suite, the parity suite, and all eight ADR 0068 empirical source readers before the lexical
+> interaction above was corrected. Final lint completed with 0 warnings and 0 errors, typecheck and
+> docs:check passed, and the production build completed successfully. No Playwright, dev server,
+> generated-artifact command, hosted/live check, or billed provider path was run.
