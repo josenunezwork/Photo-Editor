@@ -14,7 +14,7 @@ function fixture(): string {
   writeFileSync(resolve(dist, 'assets', 'index-a.js'), 'export {};');
   writeFileSync(resolve(dist, 'assets', 'index-a.js.map'), JSON.stringify({ sources: ['../../src/main.tsx'] }));
   writeFileSync(resolve(dist, 'project-mission-lazy', 'ProjectMissionWorkspace-a.js'), 'export {};');
-  writeFileSync(resolve(dist, 'project-mission-lazy', 'ProjectMissionWorkspace-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/ProjectMissionWorkspace.tsx'] }));
+  writeFileSync(resolve(dist, 'project-mission-lazy', 'ProjectMissionWorkspace-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/projectMission/ProjectMissionWorkspace.tsx'] }));
   return dist;
 }
 
@@ -28,7 +28,7 @@ describe('evaluateProjectMissionLazyArtifact', () => {
   it('rejects a normal asset sourcemap or precache leak', () => {
     const dist = fixture();
     try {
-      writeFileSync(resolve(dist, 'assets', 'index-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/ProjectMissionWorkspace.tsx'] }));
+      writeFileSync(resolve(dist, 'assets', 'index-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/projectMission/ProjectMissionWorkspace.tsx'] }));
       writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./project-mission-lazy/ProjectMissionWorkspace-a.js']));
       const errors = evaluateProjectMissionLazyArtifact(dist).join('\n');
       expect(errors).toContain('normal asset sourcemap reaches');

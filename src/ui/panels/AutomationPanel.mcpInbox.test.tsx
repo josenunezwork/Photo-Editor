@@ -15,7 +15,7 @@ import { AutomationJobCoordinatorProvider } from '@/automationRuntime/Automation
 import { MCP_INBOX_POLL_INTERVAL_MS } from '@/lib/automation/agent/mcp/mcpInboxProtocol';
 import { OPENAI_AUTOMATION_BROWSER_RUN_EVENT } from '@/lib/automation/provider/openaiBrowser';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { EditorCommandRegistryProvider } from '@/ui/automation/EditorCommandRegistry';
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { TooltipProvider } from '@/ui/primitives';
 
 const inboxMock = vi.hoisted(() => ({

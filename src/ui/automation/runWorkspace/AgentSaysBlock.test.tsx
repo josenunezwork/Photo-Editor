@@ -6,7 +6,7 @@ import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
 } from '@/lib/automation/agent/run/agentConversation';
-import { AgentConversationThread } from '../AgentConversationThread';
+import { AgentConversationThread } from '../agentRun/AgentConversationThread';
 
 import { AgentSaysLiveStream } from './AgentSaysLiveStream';
 

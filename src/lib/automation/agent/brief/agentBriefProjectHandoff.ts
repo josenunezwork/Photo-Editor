@@ -44,7 +44,7 @@ export type ProjectBriefHandoffResultV1 =
  * full dependency-name map merely to expose the standing-brief disclosure.
  */
 export function loadAgentProjectBriefEditorV1() {
-  return import('@/ui/automation/AgentProjectBriefEditor');
+  return import('@/ui/automation/agentRun/AgentProjectBriefEditor');
 }
 
 function defaultLocked(): boolean {

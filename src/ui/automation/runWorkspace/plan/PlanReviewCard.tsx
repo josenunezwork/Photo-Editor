@@ -5,7 +5,7 @@ import { ListChecks } from 'lucide-react';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentRunPlanViewV1 } from '@/lib/automation/agent/run/agentRunPlan';
 import { agentPlanEditSummaryV1, type AgentPlanEditV1 } from '@/lib/automation/agent/plan/agentPlanEdit';
-import { humanizeAgentOutcomeMetric } from '../../agentProposalHumanization';
+import { humanizeAgentOutcomeMetric } from '../../agentRun/agentProposalHumanization';
 import {
   AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
   AGENT_PLAN_MODE_FULL_EXPLANATION_COPY,

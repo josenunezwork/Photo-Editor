@@ -4,7 +4,7 @@ import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/re
 import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,
-} from '../../agentProposalHumanization';
+} from '../../agentRun/agentProposalHumanization';
 import { repairOutlookV1 } from './repairOutlook';
 import {
   AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY,

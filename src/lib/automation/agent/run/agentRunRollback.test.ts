@@ -678,19 +678,19 @@ describe('human-gesture isolation', () => {
       'src/ui/automation/runWorkspace/run/runRollback.test.ts',
       'src/ui/automation/runWorkspace/run/RunRollbackControl.tsx',
       'src/ui/automation/runWorkspace/run/RunRollbackControl.test.tsx',
-      'src/ui/automation/AgentRunWorkspace.tsx',
+      'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
       // The workspace's own rewind-wiring suite: it renders the workspace and
       // presses the same two human gestures a person would. It adds no port,
       // no export, and no second entry path — it only asserts the one that
       // exists behaves.
-      'src/ui/automation/AgentRunWorkspace.rewind.test.tsx',
+      'src/ui/automation/agentRun/AgentRunWorkspace.rewind.test.tsx',
       // IMP30 lane A — the workspace's region-layout suite. It reads
       // AgentRunWorkspace.tsx as *text* to assert which region each control is
       // rendered into; it never imports the module, never mounts it, and holds
       // no port. Naming the two rollback controls is the whole point: it is
       // what pins them to the DECISION region rather than somewhere a person
       // could hit one without meaning to.
-      'src/ui/automation/AgentRunWorkspace.regions.test.ts',
+      'src/ui/automation/agentRun/AgentRunWorkspace.regions.test.ts',
       // IMP18 lane D — step-level rewind rides the same isolated surface.
       'src/lib/automation/agent/run/agentRunRewindLedger.ts',
       'src/lib/automation/agent/run/agentRunRewindLedger.test.ts',
@@ -752,7 +752,7 @@ describe('human-gesture isolation', () => {
     // file contributes zero occurrences, so losing the port anywhere still
     // fails the sum.
     const PORT_UNIVERSE = [
-      'ui/automation/AgentRunWorkspace.tsx',
+      'ui/automation/agentRun/AgentRunWorkspace.tsx',
       'ui/automation/runWorkspace/hooks/useRunRewind.ts',
     ];
     const sources = PORT_UNIVERSE.map((path) => {

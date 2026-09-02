@@ -2,7 +2,7 @@ import type { Ref } from 'react';
 
 import type { ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
 
-import { AgentCandidateContactSheet } from '../AgentCandidateContactSheet';
+import { AgentCandidateContactSheet } from '../agentRun/AgentCandidateContactSheet';
 
 type AgentCandidateComparisonPanelProps = Readonly<{
   generating: boolean;

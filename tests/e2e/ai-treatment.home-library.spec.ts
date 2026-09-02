@@ -5337,7 +5337,9 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
   await expect(jobs).toBeVisible();
   const planMarker = JSON.parse(planJson).planFingerprint.slice(-8);
   const expectedJobName = await page.evaluate(async (serializedPlan) => {
-    const model = await import('/src/ui/automation/projectAutomationModel.ts');
+    const model = await import(
+      '/src/ui/automation/projectMission/projectAutomationModel.ts'
+    );
     const artifact = JSON.parse(serializedPlan) as {
       planFingerprint: string;
       recipeSnapshot: { steps: unknown[] };
@@ -5564,7 +5566,9 @@ test('imports a compound frozen-look plan, reviews ordered steps, and queues its
   const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
   const planMarker = JSON.parse(planJson).planFingerprint.slice(-8);
   const expectedJobName = await page.evaluate(async (serializedPlan) => {
-    const model = await import('/src/ui/automation/projectAutomationModel.ts');
+    const model = await import(
+      '/src/ui/automation/projectMission/projectAutomationModel.ts'
+    );
     const artifact = JSON.parse(serializedPlan) as {
       planFingerprint: string;
       recipeSnapshot: { steps: unknown[] };

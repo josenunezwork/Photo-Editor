@@ -12,19 +12,19 @@ import type {
   AgentCapabilityBrowserContext,
   AgentCapabilityBrowserProps,
   AgentCapabilityBrowserSelectionV1,
-} from '../../AgentCapabilityBrowser';
-import type { AgentRunFocusTarget } from '../../AgentRunWorkspace';
+} from '../../agentRun/AgentCapabilityBrowser';
+import type { AgentRunFocusTarget } from '../../agentRun/AgentRunWorkspace';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import { AGENT_LOCAL_REGION_STARTER_GOAL_COPY } from '../copy';
 import type { FocusHandoffs } from '../focusHandoff';
 import type { AgentWorkspaceMode, TimelineOutcome } from '../types';
 
 const AgentCapabilityBrowser = lazy(async () => ({
-  default: (await import('../../AgentCapabilityBrowser')).AgentCapabilityBrowser,
+  default: (await import('../../agentRun/AgentCapabilityBrowser')).AgentCapabilityBrowser,
 }));
 
 const AgentOperationPolicyEditor = lazy(async () => ({
-  default: (await import('../../AgentOperationPolicyEditor'))
+  default: (await import('../../agentRun/AgentOperationPolicyEditor'))
     .AgentOperationPolicyEditor,
 }));
 

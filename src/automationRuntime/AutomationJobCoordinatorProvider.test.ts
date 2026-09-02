@@ -6,7 +6,7 @@ import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import type { AutomationJobSubmission, AutomationJobSubmitResult } from '@/lib/automation/project/jobs/index';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { projectAutomationPlanFingerprint, type ProjectAutomationSubmission } from '@/ui/automation/projectAutomationModel';
+import { projectAutomationPlanFingerprint, type ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
 import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';

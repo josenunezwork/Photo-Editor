@@ -19,7 +19,7 @@ import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
 
-import type { AgentRunWorkspaceHistoryStore } from '../../AgentRunWorkspace';
+import type { AgentRunWorkspaceHistoryStore } from '../../agentRun/AgentRunWorkspace';
 import { AgentBriefAttachmentStrip } from '../../agentBrief/AgentBriefAttachmentStrip';
 import { AgentBriefScopePill } from '../AgentBriefScopePill';
 import { AgentBrowserProviderControl } from '../provider/AgentBrowserProviderControl';
@@ -51,7 +51,7 @@ import { PlanModeToggle } from '../plan/PlanReviewCard';
 import type { PreparedPreview } from '../types';
 
 const AgentOutputWorkspace = lazy(async () => ({
-  default: (await import('../../AgentOutputWorkspace')).AgentOutputWorkspace,
+  default: (await import('../../agentRun/AgentOutputWorkspace')).AgentOutputWorkspace,
 }));
 
 export interface AgentRunIntakeRegionProps {

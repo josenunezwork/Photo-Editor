@@ -26,8 +26,8 @@ import type {
   AgentRepairOfferV1,
   PendingPlanReview,
   ProposalOptionComparison,
-} from '../../AgentRunWorkspace';
-import type { AgentSelectRectAdvisoryBindingV2 } from '../../agentSelectRectAdvisoryBinding';
+} from '../../agentRun/AgentRunWorkspace';
+import type { AgentSelectRectAdvisoryBindingV2 } from '../../agentRun/agentSelectRectAdvisoryBinding';
 import { AgentRepairOfferCard } from '../repair/AgentRepairOfferCard';
 import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
@@ -63,7 +63,7 @@ import type {
 import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 
 const AgentConversationThread = lazy(async () => ({
-  default: (await import('../../AgentConversationThread')).AgentConversationThread,
+  default: (await import('../../agentRun/AgentConversationThread')).AgentConversationThread,
 }));
 const DeferredMilestoneReview = lazy(async () => ({
   default: (await import('../DeferredMilestoneReview')).DeferredMilestoneReview,

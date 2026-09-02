@@ -8,7 +8,7 @@ import type {
   AgentOperationPolicySummaryV1,
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import type { AgentTrustPolicyChangeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
-import { AgentTrustDial } from '../../AgentTrustDial';
+import { AgentTrustDial } from '../../agentRun/AgentTrustDial';
 
 import {
   AGENT_AUTHORITY_PROFILE_LOCKED_COPY,

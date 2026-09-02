@@ -69,7 +69,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       /import\s+AgentProjectBriefEditor\s+from/u,
     );
     expect(PROJECT_BRIEF_HANDOFF_SOURCE).toContain(
-      "return import('@/ui/automation/AgentProjectBriefEditor');",
+      "return import('@/ui/automation/agentRun/AgentProjectBriefEditor');",
     );
   });
 

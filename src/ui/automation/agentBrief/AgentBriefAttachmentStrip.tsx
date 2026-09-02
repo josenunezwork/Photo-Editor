@@ -12,7 +12,7 @@ import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOu
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
-import type { AgentRunWorkspaceHistoryStore } from '../AgentRunWorkspace';
+import type { AgentRunWorkspaceHistoryStore } from '../agentRun/AgentRunWorkspace';
 import type { PreparedPreview } from '../runWorkspace/types';
 import {
   AGENT_BRIEF_ATTACHMENT_CAPTION_CHAR_CAP_V1,

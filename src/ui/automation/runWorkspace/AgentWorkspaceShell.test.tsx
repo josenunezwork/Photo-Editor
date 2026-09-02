@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/ui/automation/AgentRunWorkspace', () => ({
+vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
   AgentRunWorkspace: () => (
     <>
       <textarea

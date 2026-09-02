@@ -96,7 +96,9 @@ describe('creativeStudioAgentRunHandoff', () => {
 
   it('has no static Agent Run workspace or provider dependency', () => {
     const sourceText = readFileSync(fileURLToPath(new URL('./creativeStudioAgentRunHandoff.ts', import.meta.url)), 'utf8');
-    expect(sourceText).not.toContain('ui/automation/AgentRunWorkspace');
+    expect(sourceText).not.toContain(
+      'ui/automation/agentRun/AgentRunWorkspace',
+    );
     // AX5 converted the blanket `automation/agent/` ban to what it always
     // meant: no STATIC link. The one allowed reference is the on-gesture
     // dynamic import of the brief pump — pinned to exactly one occurrence,

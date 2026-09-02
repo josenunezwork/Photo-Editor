@@ -5,7 +5,7 @@ import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPl
 import type {
   AgentRunFocusTarget,
   PendingPlanReview,
-} from '../../AgentRunWorkspace';
+} from '../../agentRun/AgentRunWorkspace';
 import type { FocusHandoffs } from '../focusHandoff';
 import type { AgentRunStage, PendingProposalReview } from '../types';
 

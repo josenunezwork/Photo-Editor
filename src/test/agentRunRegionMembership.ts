@@ -21,7 +21,11 @@ import { expect } from 'vitest';
  */
 
 const AUTOMATION_ROOT = join(import.meta.dirname, '..', 'ui', 'automation');
-const WORKSPACE_PATH = join(AUTOMATION_ROOT, 'AgentRunWorkspace.tsx');
+const WORKSPACE_PATH = join(
+  AUTOMATION_ROOT,
+  'agentRun',
+  'AgentRunWorkspace.tsx',
+);
 const REGION_ROOT = join(AUTOMATION_ROOT, 'runWorkspace');
 
 // IMP61D: extractions from the workspace land as `.ts` hooks and pure modules,
@@ -53,7 +57,7 @@ export const productionSources = new Map(
     readFileSync(path, 'utf8'),
   ]),
 );
-productionSources.set('AgentRunWorkspace.tsx', workspaceSource);
+productionSources.set('agentRun/AgentRunWorkspace.tsx', workspaceSource);
 
 /**
  * Blank comment prose before the ownership scan, preserving both line

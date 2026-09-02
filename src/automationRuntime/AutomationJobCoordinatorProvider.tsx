@@ -41,7 +41,7 @@ import {
   type SourceFileWitness,
 } from '@/lib/automation/core/sourceFileWitness';
 
-import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectAutomationModel';
+import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import {
   AutomationJobCoordinatorContext,

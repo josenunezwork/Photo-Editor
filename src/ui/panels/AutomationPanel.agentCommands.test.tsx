@@ -17,7 +17,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import {
   EditorCommandRegistryProvider,
   useEditorCommandRegistry,
-} from '@/ui/automation/EditorCommandRegistry';
+} from '@/ui/automation/shared/EditorCommandRegistry';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 

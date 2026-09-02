@@ -23,7 +23,7 @@ import {
  * fails on a re-hardcoded sentence and on a table key nothing renders.
  */
 const WORKSPACE_SOURCE = readFileSync(
-  new URL('../AgentRunWorkspace.tsx', import.meta.url),
+  new URL('../agentRun/AgentRunWorkspace.tsx', import.meta.url),
   'utf8',
 );
 
@@ -53,7 +53,7 @@ const productionSourceEntries = (
 // *and* the modules extracted from it, so a hardcoded sentence anywhere in
 // that union is the defect returning.
 const AGENT_RUN_PRESENTATION_SOURCES = [
-  { path: '../AgentRunWorkspace.tsx', source: WORKSPACE_SOURCE },
+  { path: '../agentRun/AgentRunWorkspace.tsx', source: WORKSPACE_SOURCE },
   ...productionSourceEntries(import.meta.dirname).filter(
     ({ path }) => path !== 'copy.ts',
   ),

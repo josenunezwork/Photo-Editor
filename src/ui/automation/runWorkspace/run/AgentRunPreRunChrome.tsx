@@ -5,8 +5,8 @@ import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agent
 
 import type {
   AgentRunFocusTarget,
-} from '../../AgentRunWorkspace';
-import type { ReviewedProcedureExecutionLease } from '../../ReviewedProcedureWorkspace';
+} from '../../agentRun/AgentRunWorkspace';
+import type { ReviewedProcedureExecutionLease } from '../../reviewedProcedure/ReviewedProcedureWorkspace';
 import { AgentAuthorityProfileNotice } from '../AgentAuthorityProfileNotice';
 import { AgentRunModeSwitcher } from './AgentRunModeSwitcher';
 import type { FocusHandoffs } from '../focusHandoff';

@@ -101,6 +101,17 @@ src/
     canvas/          # CanvasView (WebGL canvas + pointer handling + overlays/rulers)
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
     automation/      # review, consent, previews, recovery, and operator controls
+      agentBrief/     # Agent Brief attachments and handoff surfaces
+      agentRun/       # Agent Run orchestration, review, history, and trust surfaces
+      agentShift/     # scheduled browser-shift status and operator controls
+      aiTreatment/    # AI Treatment planning, preview, and canary review
+      jobs/           # durable automation-job and current-run surfaces
+      localRegion/    # local region cleanup, suggestions, and segmentation review
+      projectFanOut/  # reviewed project fan-out controls and status
+      projectMission/ # project mission, intent, and full-request workspaces
+      reviewedProcedure/ # reviewed procedure setup, provenance, and execution
+      runWorkspace/   # extracted Agent Run regions, hooks, and provider surfaces
+      shared/         # cross-lane registries, navigation, and presentation helpers
     creativeStudio/  # lazy zero-authority creative planning surface
     dialogs/         # shared editor dialogs
     hooks/           # shared React UI hooks

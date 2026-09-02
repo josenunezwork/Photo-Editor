@@ -36,7 +36,7 @@ describe('AutomationPanel execution availability', () => {
   // picker and the saved reports — so the surface is still findable from the
   // dock, and it opens the workspace without importing any agent code.
   it('opens Agent Run from the operator-facing panel surface before saved reports', () => {
-    expect(source).not.toContain("await import('@/ui/automation/AgentRunWorkspace')");
+    expect(source).not.toContain("await import('@/ui/automation/agentRun/AgentRunWorkspace')");
     expect(source).not.toContain('<AgentRunWorkspace');
     expect(source).toContain("import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';");
     expect(source).toContain('const agentRunAvailable = __AGENT_RUNS__;');

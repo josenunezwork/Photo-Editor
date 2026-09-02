@@ -18,7 +18,7 @@ function artifact(): string {
       '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
       '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
       '../../src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
-      '../../src/ui/automation/LocalSegmentationMaskPanel.tsx',
+      '../../src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx',
       '../../src/lib/automation/spatial/localSegmentation.ts',
     ],
     'litert-runtime-test.js': ['../../node_modules/@litertjs/core/index.js'],
@@ -61,7 +61,7 @@ describe('segmentation built artifact evaluator', () => {
       '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
       '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
       '../../src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
-      '../../src/ui/automation/LocalSegmentationMaskPanel.tsx',
+      '../../src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx',
       '../../src/lib/automation/spatial/localSegmentation.ts',
       '../../src/ui/panels/UnrelatedPanel.tsx',
     ] }));

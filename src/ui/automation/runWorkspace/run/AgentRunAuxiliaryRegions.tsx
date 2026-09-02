@@ -11,7 +11,7 @@ import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/age
 import type {
   AgentRepairOfferV1,
   PendingPlanReview,
-} from '../../AgentRunWorkspace';
+} from '../../agentRun/AgentRunWorkspace';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import { RunNarrationLiveRegion } from './RunNarrationLiveRegion';
 import type {

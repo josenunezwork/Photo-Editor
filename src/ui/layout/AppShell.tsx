@@ -16,7 +16,7 @@ import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { EditorCommandRegistryProvider } from '@/ui/automation/EditorCommandRegistry';
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { MenuBar } from '@/ui/layout/MenuBar';
 import {
   ConfirmDialog,
