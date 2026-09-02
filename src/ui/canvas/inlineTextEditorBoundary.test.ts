@@ -4,6 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
 
+function sourceRegion(start: string, end: string): string {
+  const startIndex = CANVAS_VIEW.indexOf(start);
+  const endIndex = CANVAS_VIEW.indexOf(end, startIndex + start.length);
+  expect(startIndex, 'start marker ' + start).toBeGreaterThanOrEqual(0);
+  expect(endIndex, 'end marker ' + end).toBeGreaterThan(startIndex);
+  return CANVAS_VIEW.slice(startIndex, endIndex);
+}
+
 describe('InlineTextEditor bundle boundary', () => {
   it('loads the React editing surface only when a text edit begins', () => {
     expect(CANVAS_VIEW).not.toContain("import { InlineTextEditor } from './InlineTextEditor';");
@@ -15,4 +23,45 @@ describe('InlineTextEditor bundle boundary', () => {
     expect(CANVAS_VIEW).not.toContain('agent-lazy/InlineTextEditor');
   });
 
+  it('hides the committed layer only in the compositor and restores it on every editor exit', () => {
+    const renderLoop = sourceRegion(
+      '    const render = () => {',
+      '    frame = window.requestAnimationFrame(render);',
+    );
+    const setter = sourceRegion(
+      '  const setInlineTextEdit = useCallback((next: SetStateAction<InlineTextEditState | null>) => {',
+      '  const sourceDocumentDraftIsActive = useCallback',
+    );
+    const invalidation = sourceRegion(
+      '  useEffect(() => {\n    if (!inlineTextEdit) {',
+      '  useEffect(() => {\n    if (compareEffectsPeek) {',
+    );
+    const begin = sourceRegion(
+      '  const beginInlineTextEdit = useCallback((layer: Layer) => {',
+      '  const cancelInlineTextEdit = useCallback',
+    );
+    const cancel = sourceRegion(
+      '  const cancelInlineTextEdit = useCallback(() => {',
+      '  const commitInlineTextEdit = useCallback',
+    );
+    const commit = sourceRegion(
+      '  const commitInlineTextEdit = useCallback(() => {',
+      '  const confirmDiscardIfNeeded = useCallback',
+    );
+
+    expect(renderLoop).toMatch(
+      /documentForInlineTextEdit\(\s*renderDocumentWithPreviews,\s*inlineTextVisibilityTargetRef\.current,?\s*\)/,
+    );
+    expect(setter).toContain('if (resolved === null) {');
+    expect(setter).toContain('inlineTextVisibilityTargetRef.current = null;');
+    expect(setter).toContain('dirtyRef.current = true;');
+    expect(invalidation).toContain('inlineTextVisibilityTargetRef.current?.documentId !== document?.id');
+    expect(invalidation).toContain('setInlineTextEdit(null);');
+    expect(begin).toContain('inlineTextVisibilityTargetRef.current = {');
+    expect(begin).toContain('documentId: currentDocument.id');
+    expect(begin).toContain('dirtyRef.current = true;');
+    expect(cancel).toContain('setInlineTextEdit(null);');
+    expect(commit).toContain('setInlineTextEdit(null);');
+    expect(CANVAS_VIEW).not.toContain('setLayerVisibility(layer.id, false');
+  });
 });

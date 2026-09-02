@@ -390,6 +390,55 @@ const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
 
 type FilePickerMode = 'open' | 'place';
 
+interface InlineTextVisibilityTarget {
+  readonly documentId: string;
+  readonly layerId: string;
+}
+
+const inlineTextDocumentProjectionCache = new WeakMap<
+  EditorDocument,
+  Map<string, EditorDocument>
+>();
+
+/**
+ * Hides the committed text raster only for the compositor frame underneath its
+ * live inline editor. The canonical document stays untouched, so abandoning the
+ * editor through an unmount or render failure cannot strand a layer as hidden.
+ */
+export function documentForInlineTextEdit(
+  document: EditorDocument,
+  target: InlineTextVisibilityTarget | null,
+): EditorDocument {
+  if (!target || target.documentId !== document.id) {
+    return document;
+  }
+
+  const cachedProjection = inlineTextDocumentProjectionCache.get(document)?.get(target.layerId);
+  if (cachedProjection) {
+    return cachedProjection;
+  }
+
+  const targetIndex = document.layers.findIndex((layer) => layer.id === target.layerId);
+  const layer = document.layers[targetIndex];
+
+  if (!layer?.text || !layer.visible) {
+    return document;
+  }
+
+  const layers = [...document.layers];
+  layers[targetIndex] = { ...layer, visible: false };
+  const projection = { ...document, layers };
+  const cachedTargets = inlineTextDocumentProjectionCache.get(document);
+
+  if (cachedTargets) {
+    cachedTargets.set(target.layerId, projection);
+  } else {
+    inlineTextDocumentProjectionCache.set(document, new Map([[target.layerId, projection]]));
+  }
+
+  return projection;
+}
+
 interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
 }
@@ -1274,10 +1323,15 @@ export function CanvasView() {
     return () => { active = false; };
   }, [cullMode, cullModeAttempt, cullModeUnavailable, cullRequest, hubOpen]);
   const inlineTextEditRef = useRef<InlineTextEditState | null>(null);
+  const inlineTextVisibilityTargetRef = useRef<InlineTextVisibilityTarget | null>(null);
   const setInlineTextEdit = useCallback((next: SetStateAction<InlineTextEditState | null>) => {
     const resolved = typeof next === 'function'
       ? next(inlineTextEditRef.current)
       : next;
+    if (resolved === null) {
+      inlineTextVisibilityTargetRef.current = null;
+      dirtyRef.current = true;
+    }
     // Keep an imperative witness in sync before React schedules the render.
     // A document transition may already be queued behind the automation Web
     // Lock, so its eventual post-lock check cannot rely on an older closure.
@@ -1398,7 +1452,11 @@ export function CanvasView() {
 
     const layer = findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
 
-    if (!layer?.text || layer.locked) {
+    if (
+      inlineTextVisibilityTargetRef.current?.documentId !== document?.id
+      || !layer?.text
+      || layer.locked
+    ) {
       setInlineTextEdit(null);
     }
   }, [document, inlineTextEdit, setInlineTextEdit]);
@@ -2036,11 +2094,15 @@ export function CanvasView() {
 
         try {
           if (latest.document) {
-            const renderDocument = effectSoloPreviewRef.current
+            const renderDocumentWithPreviews = effectSoloPreviewRef.current
               ? documentForEffectSoloPreview(latest.document, effectSoloPreviewRef.current)
               : lookPresetPreviewRef.current
                 ? documentForLookPresetPreview(latest.document, lookPresetPreviewRef.current)
                 : documentForLayerBlendPreview(latest.document, layerBlendPreviewRef.current);
+            const renderDocument = documentForInlineTextEdit(
+              renderDocumentWithPreviews,
+              inlineTextVisibilityTargetRef.current,
+            );
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
 
@@ -3331,10 +3393,11 @@ export function CanvasView() {
   }, [commandRegistry, showToast]);
 
   const beginInlineTextEdit = useCallback((layer: Layer) => {
+    const currentDocument = useEditorStore.getState().document;
     // The shared inline geometry is affine-only.  A quad has no honest
     // textarea/caret mapping, so refuse rather than committing a visually
     // displaced edit.  Properties editing remains available for that layer.
-    if (!layer.text || layer.locked || layer.quad) {
+    if (!currentDocument || !layer.text || layer.locked || layer.quad) {
       return false;
     }
 
@@ -3348,6 +3411,11 @@ export function CanvasView() {
     };
     useEditorStore.getState().setActiveLayer(layer.id);
     setLayerPicker(null);
+    inlineTextVisibilityTargetRef.current = {
+      documentId: currentDocument.id,
+      layerId: layer.id,
+    };
+    dirtyRef.current = true;
     setInlineTextEdit({
       bounds,
       draft: layer.text.content,
