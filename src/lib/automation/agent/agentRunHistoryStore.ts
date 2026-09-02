@@ -100,6 +100,7 @@ import {
   parseAgentRunTelemetrySummaryV1,
   type AgentRunTelemetrySummaryV1,
 } from './agentRunTelemetry';
+import { AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES } from './agentRunHistoryEntryNames';
 
 export const AGENT_RUN_HISTORY_DB_NAME = 'gimpshop-agent-run-history';
 export const AGENT_RUN_HISTORY_DB_VERSION = 1;
@@ -423,7 +424,7 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
       // IMP30 lane R0-P2 that carry no `outcome` and rows written before AX21
       // that carry no `restorePoint`, and rows written before AX26 that carry
       // no `planBoard`.
-      optional: ['rewind', 'outcome', 'restorePoint', 'planBoard'],
+      optional: AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES,
     });
     if (!record || record.schemaVersion !== 1) return null;
     if (

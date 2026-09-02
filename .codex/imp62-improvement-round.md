@@ -399,3 +399,32 @@ own appendix; nothing was dropped without a cited reason.
 > receives an `[Unreleased]` entry, but `CHANGELOG.md` is outside B2's absolute ownership while
 > sibling lanes are active; the orchestrator should add the round-level entry during serial
 > integration.
+
+## IMP62 B1 DEVIATION records — imp62-b1-stored-run-row (2026-09-01)
+
+> **DEVIATION (read-side implementation, shared exact-key grammar):** The store, Compare,
+> Insights, and the delegation track record now consume one exported
+> `AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES` constant. `exactData.ts` remains unchanged and therefore
+> fail-closed on both count and membership. The constant's private name set is compile-exhaustive
+> over the optional properties of `AgentRunHistoryEntryV1`; adding an optional
+> `futureParityProbe` property made `npm run typecheck` fail because the set did not name it.
+
+> **DEVIATION (read-side pin and mutation evidence):** The desired-behavior pin landed before
+> production edits. The history store already round-tripped a row carrying both `rewind` and
+> `restorePoint`, while Compare refused it as `not-comparable` and Insights plus the delegation
+> record each analyzed only 1 of 2 rows. The source-AST pin independently found the exact four
+> entry readers and reported their divergent optional initializers. After implementation, replacing
+> Compare's shared constant with an empty list made both the behavioral comparison and structural
+> reader-parity assertions fail. Restoration returned the six read-side files byte-identically to
+> SHA-256 `91d804d42bcfb5a44e9364ed73a7527a927348c00f346b34cf6a32f240bc4636`,
+> `d91282f67c44fd8e5886d78f586b36ceb1112d41078bed7f789a813ae9150280`,
+> `4430d820fc679b1e5ef58ffde3a1500a184c8ba98db7484d9ddf351fb06acf7c`,
+> `37432f7e28137937ea242ed7a55593d2abcaafe99853c50e61f82d8d37612637`,
+> `be423635768ec069aa82db09dba951ffed8fd58b57e71599a429bcf074c742cb`, and
+> `f3634032fa51b0ad48a8c9919225de5d53f82c3b1aea0e582172ab10b2802952` for the shared-name module,
+> parity pin, store, comparison, Insights, and delegation reader respectively.
+
+> **DEVIATION (read-side verification):** The focused read-side matrix passed 5 files / 170 tests.
+> `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck` passed, and
+> `npm run docs:check` passed over 105 Markdown files. This is the deliberately isolated first
+> commit; no outcome writer or `AgentRunWorkspace.tsx` edit is included in it.
