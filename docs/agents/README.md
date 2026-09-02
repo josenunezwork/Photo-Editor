@@ -1,8 +1,9 @@
 # Agent playbooks
 
 These shared, tool-neutral playbooks keep recurring implementation and verification work
-consistent across coding agents, contributors, and reviewers. The repository contract explains
-how they fit into lane work in [AGENTS.md § Agent playbooks](../../AGENTS.md#agent-playbooks).
+consistent across coding agents, contributors, and reviewers.
+
+See [AGENTS.md § Agent playbooks](../../AGENTS.md#agent-playbooks) for how they fit into lane work.
 
 | File | What it is | Who reads it | When to read it |
 | --- | --- | --- | --- |

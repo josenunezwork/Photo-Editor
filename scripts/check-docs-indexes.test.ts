@@ -68,6 +68,17 @@ describe('documentation indexes', () => {
     expect(entries).not.toContain('agent-task-success/scoreboard.v1.json');
   });
 
+  it('recursive indexes descend through more than one child directory', async () => {
+    const entries = await indexedDirectoryEntries(repoRoot, {
+      index: 'fixture.md',
+      directory: 'docs',
+      include: (name) => name.endsWith('.md'),
+      recursive: true,
+    });
+
+    expect(entries).toContain('benchmarks/agent-task-success/schema.md');
+  });
+
   it('extracts unique source and manual paths only from glossary table rows', () => {
     const glossary = [
       '| Term | Source | Manual |',
