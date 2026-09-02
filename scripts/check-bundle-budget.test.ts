@@ -536,7 +536,10 @@ describe('evaluateBundleBudget', () => {
     // 1123.39 kB, buying IMP62 wave 4a's three correctness fixes for 1.53 kB.
     // No new precached chunk appeared, so there was nothing structural to
     // evict; see the justification on the constant itself.
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1124 * KB);
+    // Second reprice of 2026-09-01 (owner decision), 1124 -> 1126 kB against a
+    // measured 1124.68 kB for IMP62 wave 4b. The constant carries the trend
+    // note: a third reprice must do eviction work first.
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1126 * KB);
     // The AX program repriced ON_DEMAND 300 -> 355 against a measured 293.29 kB
     // and a lane-by-lane forecast of 53.04 kB for the remaining work, ~12 kB of
     // which is already-written unmounted code whose weight arrives with its

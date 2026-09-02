@@ -3346,7 +3346,21 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     renderWorkspace();
 
     await runOneReviewedMutation(user);
-    await grantLayerPropertiesAndSelectMilestones(user);
+
+    // IMP62 wave 4b made the dial honest: it now REFUSES the grant gesture for
+    // a class the saved operation policy would override, rather than spending
+    // the operator's two clicks on a relaxation the engine will not honour
+    // (pinned at AgentTrustDial.test.tsx 'refuses every grant gesture when the
+    // saved operation policy can override deferral'). So the state this test
+    // used to construct through the dial is no longer reachable that way.
+    // The dial's refusal is asserted here; the engine's belt-and-braces
+    // override remains asserted below, so ADR 0014 keeps both layers of proof.
+    await user.click(screen.getByText('Run Settings & Privacy'));
+    const grantButton = screen.getByRole('button', {
+      name: 'Allow Layer Properties until milestone review',
+    }) as HTMLButtonElement;
+    expect(grantButton.disabled).toBe(true);
+
     await consentAndContinue(user);
 
     // ADR 0010 would have deferred this exact class to the milestone; the

@@ -252,7 +252,20 @@ export const BOOT_GZIP_BUDGET_BYTES = 524 * KB;
 // claw back 1.5 kB by deferring a boot-resident module, which trades a hot-path indirection for
 // hundredths of a kilobyte — the same trade the 1120 -> 1122 note already rejected. The gate did
 // its job here: it forced this to be a recorded decision instead of silent drift.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1124 * KB;
+// Repriced 1124 -> 1126 kB (owner decision, 2026-09-01) against a measured 1124.68 kB.
+// **This is the SECOND reprice in one day** (1122 -> 1124 -> 1126, +4 kB), recorded here
+// deliberately so the next one is visibly the third and has to justify a trend rather than an
+// increment. What bought it: IMP62 wave 4b — the Curves keyboard route (a keyboard-only user
+// could previously never create a control point), the Layers treegrid honouring the Left/Right/
+// Home/End contract its own markup advertises to assistive tech, the history timeline's roving
+// tab stop (also removing 121 focus-triggered full-canvas previews), the trust dial no longer
+// promising authority the saved operation policy overrides, the status bar telling the truth in
+// Quick Mask, and the inline text editor no longer showing two texts at once. 1.29 kB gzip.
+// Eviction was investigated and rejected as unavailable, not skipped: no new precached chunk
+// appeared, the growth is boot-resident (statusBar, CanvasView, panel keyboard handlers), and
+// AgentTrustDial already lives in agent-lazy. If a third reprice is proposed, do the eviction
+// lane first — a ceiling that only ever rises is not a budget.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
 // The Agent-experience (AX) program repriced ON_DEMAND from 300 to 355 kB.
 // The measured argument, per the rule above:
 //

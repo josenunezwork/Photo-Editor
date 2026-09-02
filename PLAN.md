@@ -11076,6 +11076,49 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## IMP62 wave 4b — keyboard contracts, authority honesty, two wrong surfaces (2026-09-01)  ✅
+
+Three lanes. Gate sweep: lint **0/0** · typecheck · build · docs:check · Vitest **12,564 passed /
+1 skipped** · Agent Run e2e **91 passed**.
+
+**Keyboard contracts the markup already promised.** Curves had **no keyboard route to create a
+control point** — a keyboard-only or switch user could open it and never produce anything but the
+identity line. The Layers panel is marked up as a `treegrid`, advertising Left/Right/Home/End to
+assistive tech, and handled only Up/Down. The history timeline had zero `onKeyDown` and 121 bare
+tab stops at the command cap, **each firing a full-canvas preview and a thumbnail capture on
+focus** — an a11y defect and a performance one at once; it now has a roving tab stop and focus no
+longer triggers the expensive path.
+
+**The trust dial no longer promises authority the engine overrides.** `grep operationPolicy` in the
+dial returned zero hits, so an operator could spend the two-click grant gesture and be told a
+relaxation happened that the saved operation policy would never honour. Grants for such classes are
+now refused at the gesture, ADR 0021's widened classes are disclosed, and the dead `'run-ended'`
+expiry reason is retired. **Defect 3 (a durable record of how much review actually happened) was
+NOT attempted**: the lane found it ripples through 10+ files including a generated bundle, recorded
+the scope, and explicitly disclaimed completion rather than half-landing it. That is the correct
+call and it remains open.
+
+**Two surfaces stopped showing the wrong thing.** With Quick Mask on, the status bar said "Editing
+pixels for <layer>" while strokes routed to the selection mask — and it is the only standing signal,
+since marching ants are suppressed. And the inline text editor never hid the layer being edited, so
+the committed raster stayed painted under the live draft; the restore path is pinned so an editor
+abandoned by unmount cannot strand a layer invisible.
+
+**Two integration regressions caught at the merge gate, not in production.** (1) The Curves keyboard
+route added a `role="status"` point-count region, which made wave 4a's histogram assertion ambiguous
+(`getByRole('status')` found two). Fixed by naming the message rather than assuming a single live
+region — and re-proven to still fail when the product stops rendering the refusal. (2) The honest
+trust dial disables a grant the policy would override, so an older ADR 0014 test could no longer
+complete its setup through the dial. Rewritten to assert **both** layers — the dial disables the
+grant AND the engine still forces review — so the tighten-only proof got stronger, not weaker.
+Neither lane could have seen these: both were cross-lane, in files the lanes did not own.
+
+**Bundle repriced 1124 → 1126 kB (owner decision, the second today).** Eviction was investigated and
+found unavailable rather than skipped — no new precached chunk, growth is boot-resident, and the
+trust dial already lives in agent-lazy. The constant now carries the **trend** (1122 → 1124 → 1126,
++4 kB in one day) so a third reprice must do eviction work first: a ceiling that only ever rises is
+not a budget.
+
 ## IMP62 wave 4a — three surfaces that were quietly lying (2026-09-01)  ✅
 
 Wave 4 was drafted as "opportunistic, attach to feature lanes." These three were promoted to a
