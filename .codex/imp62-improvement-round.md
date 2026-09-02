@@ -749,3 +749,37 @@ own appendix; nothing was dropped without a cited reason.
 > `2d5a7a533e8e984ad89305e37184cdfc693db1b8243fbb6c4f9713dcb0d731fd`. The focused matrix passes
 > 2 files / 27 tests. `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck`
 > passed, and `npm run docs:check` passed over 105 Markdown files. No broader suite was run.
+
+> **DEVIATION (blocked durable review-timing record):** No owned-only implementation can truthfully
+> distinguish individual review from milestone deferral. The event-time fact exists only as the run
+> workspace's composed `deferredToMilestone` result after the saved operation-policy guard, session
+> allowlist timing, and approved-plan timing have all resolved. `agentRunProtocol.ts` only parses the
+> journal; `agentOperationAllowlist.ts` sees one of the two deferral sources; and static authority
+> profile metadata is not per-mutation audit state. A settle-time allowlist note would therefore
+> misreport approved plans and grants changed after a mutation.
+
+> **DEVIATION (why the owned protocol subset was not landed):** Adding `executed-deferred` only to
+> the owned protocol would create dormant vocabulary with no production writer. The current receipt
+> parser would reject it and return no receipt, while checkpoint accounting, replay, comparison,
+> insights, delegation, continuation, provider teaching, and the generated hosted provider bundle
+> would each reject, omit, or misclassify it. Landing that subset would make the requested audit
+> distinction look complete while risking lost run history. The unused settle-time allowlist receipt
+> helper also remains untouched until the atomic replacement lands, so this lane does not strand a
+> partially migrated contract.
+
+> **DEVIATION (required atomic ownership expansion):** Completion requires a coordinated writer and
+> reader change in `AgentRunWorkspace.tsx`, `agentRunReceipt.ts`,
+> `project/jobs/interactiveRunCheckpoint.ts`, `agentRunReplay.ts`, `agentRunComparison.ts`,
+> `agentRunInsights.ts`, `agentDelegationTrackRecord.ts`, `agentRunContinuation.ts`,
+> `agentProviderTurn.ts`, and the generated hosted provider bundle, plus the owned protocol and
+> allowlist cleanup. Those paths include files explicitly excluded by this lane and a generated
+> artifact command prohibited by its suite discipline. The integration owner must expand ownership
+> and serialize against sibling lanes, or assign a dedicated atomic follow-up; this lane makes no
+> completion claim for defect 3.
+
+> **DEVIATION (final scoped verification):** The final explicit Vitest matrix passed 5 files / 85
+> tests: trust dial, settings disclosure, allowlist, trust policy, and the unchanged protocol
+> baseline. `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck` passed, and
+> `npm run docs:check` passed over 105 Markdown files. No full suite, Playwright, build, dev server,
+> generated-artifact command, hosted/live check, or billed provider run was started. `PLAN.md` and
+> bundle budget constants were not edited.
