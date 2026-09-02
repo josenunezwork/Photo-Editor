@@ -672,3 +672,25 @@ own appendix; nothing was dropped without a cited reason.
 > `CHANGELOG.md` is outside this lane's absolute ownership while sibling lanes are concurrent. The
 > orchestrator should add the round-level entry during serial integration; this lane made no
 > out-of-ownership UI, automation, or changelog edit.
+
+## IMP62 keyboard accessibility DEVIATION records — imp62-keyboard-a11y (2026-09-01)
+
+> **DEVIATION (Curves keyboard creation and announcement):** The existing point buttons already
+> supported keyboard selection, arrow-key movement, and Delete/Backspace removal, so the missing
+> contract was creation rather than removal. Curves now exposes a native Add point button that
+> inserts a selected point at the midpoint of the largest input gap and evaluates the current curve
+> there, preserving the visible result until the user edits it. The existing point-count display is
+> now a polite atomic status, so the controlled update announces the new count without adding a
+> second, competing sentence. The button stops at the persisted 64-point grammar limit, and pointer
+> double-click creation reuses the same guarded path.
+
+> **DEVIATION (Curves pin-first and mutation evidence):** Before production code changed, the new
+> file-scoped pin failed because no accessible Add point button existed while the five neighboring
+> tone-widget tests stayed green. The pin activates the native button with Enter, proves the
+> identity curve becomes three points at `(0.5, 0.5)`, rerenders the controlled value, then proves
+> both the polite count and selected numeric editor. Removing only the button's `onClick` made this
+> test fail with zero `onSet` calls while the other five tests stayed green. Restoration returned
+> `ToneWidgets.tsx` and `ToneWidgets.test.tsx` byte-identically to SHA-256
+> `ce0ae79d1e2d2fd2c3ec4c5d30a36e0a0e835f1fe505f671381817e4e4e057e9` and
+> `21f45e4e20089385b29633cd22267202fefb871d42b67c9042940daff580cf4c`;
+> the file then passed 6/6 tests.

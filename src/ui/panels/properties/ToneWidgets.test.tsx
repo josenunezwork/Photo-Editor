@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultCurveMap } from '@/engine/ops/registry';
@@ -46,6 +47,26 @@ describe('HistogramStrip theme-aware channel marks', () => {
 });
 
 describe('CurvesWidget point interaction', () => {
+  it('creates and announces a selected control point from the keyboard', async () => {
+    const curves = defaultCurveMap();
+    const onSet = vi.fn();
+    const user = userEvent.setup();
+    const view = render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={vi.fn()} onSet={onSet} />);
+
+    const addPoint = screen.getByRole('button', { name: 'Add point' });
+    addPoint.focus();
+    await user.keyboard('{Enter}');
+
+    expect(onSet).toHaveBeenCalledTimes(1);
+    const nextCurves = onSet.mock.calls[0]?.[0] as ReturnType<typeof defaultCurveMap>;
+    expect(nextCurves.value).toHaveLength(3);
+    expect(nextCurves.value[1]).toMatchObject({ x: 0.5, y: 0.5 });
+
+    view.rerender(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={nextCurves} histogram={null} onPreview={vi.fn()} onSet={onSet} />);
+    expect(screen.getByRole('status').textContent).toBe('3 points');
+    expect((screen.getByLabelText('Curve point input') as HTMLInputElement).value).toBe('0.500');
+  });
+
   it('retains a stable selected point through keyboard edits after sorting', () => {
     const curves = defaultCurveMap();
     curves.value = [
