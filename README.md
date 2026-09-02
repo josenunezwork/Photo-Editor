@@ -5,7 +5,7 @@
 **A Photoshop/GIMP-class photo editor that runs entirely in your browser.**
 WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selections · installable & offline.
 
-[![Tests](https://img.shields.io/badge/tests-872_Vitest_files-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-989_Vitest_files-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-threshold_gated-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -20,6 +20,19 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 </div>
 
 ---
+
+## Contributing? Start here
+
+```bash
+npm install
+npm run dev
+npm run typecheck && npm run lint
+npm run docs:check
+```
+- [AGENTS.md](./AGENTS.md) — the contract and the gated directory tree · [CLAUDE.md](./CLAUDE.md) — session guide and working agreement · [PLAN.md](./PLAN.md) — live plan
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map · [docs/manual/README.md](./docs/manual/README.md) — user manual index · [docs/adr/README.md](./docs/adr/README.md) — decision records
+- [.codex/README.md](./.codex/README.md) — milestone specs
+- [docs/README.md](./docs/README.md) — routing table for everything under docs/ · [docs/GLOSSARY.md](./docs/GLOSSARY.md) — the automation vocabulary defined side by side
 
 ## What it is
 
@@ -551,9 +564,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **872 Vitest files** (on-disk count, 2026-08-26; last full green run measured **871 files /
-  11,131 passed, 1 file / 1 test skipped** at IMP61A, 2026-08-26 — the skip is the live-provider-gated
-  `agent-run-live-score.test.ts`) cover the pure-function core and integration
+- **989 Vitest files / 12,574 tests** (last full run, 2026-09-02) cover the pure-function core and integration
   contracts: color management
   (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
   layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
@@ -621,6 +632,8 @@ modules grouped by subject (`color/`, `layer/`, `text/`, `automation/`, `export/
 - [.codex/README.md](./.codex/README.md) — index of every milestone spec by series, and how the `m`/`I`/`IMP`/`AX`/`DT` numbering schemes relate.
 - [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
+- [docs/README.md](./docs/README.md) — routing table for everything under docs/
+- [docs/GLOSSARY.md](./docs/GLOSSARY.md) — the automation vocabulary defined side by side
 - [docs/manual/README.md](./docs/manual/README.md) — **start here for the editor**: the manual index, its
   five-chapter "Start here" path, the chapter catalog, caveats, and cross-links.
 - [docs/manual/common-workflows.md](./docs/manual/common-workflows.md) — outcome-first routes through common editing, review, and export tasks.
