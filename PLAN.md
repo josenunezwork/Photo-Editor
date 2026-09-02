@@ -11076,6 +11076,45 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## IMP62 wave 4a — three surfaces that were quietly lying (2026-09-01)  ✅
+
+Wave 4 was drafted as "opportunistic, attach to feature lanes." These three were promoted to a
+scheduled wave because they are the same species as the rest of the round: **the app displaying
+numbers that are not true.**
+
+**Scopes no longer plot transparent pixels as opaque black.** `src/lib/scopes.ts` read only offsets
+0/1/2 in every accumulator, so a fully transparent composite pixel was counted as pure black — erase
+a hole, open a transparent PNG, or nudge a layer off-frame and the waveform grew a **false black
+floor at 0 IRE**, exactly the reading a colorist uses to set black point. Alpha is now coverage:
+transparent contributes nothing, partial alpha contributes proportional density. Orchestrator
+mutation, **both directions**: forcing weight to 1 (ignore alpha) reddens 3 tests; forcing it to 0
+(the naive over-suppression that would also erase a legitimate opaque-black floor) reddens 9.
+
+**Four Auto commands no longer fail silently.** `captureLayerHistogram` returns null for non-raster
+layers, so with an adjustment layer active — the primary non-destructive tone workflow — the
+Properties histogram was blank and Auto Levels / Color / Contrast / White Balance did nothing, with
+no way to tell "not applicable" from "broken". The lane took the legible-refusal option: a typed
+reason (`unavailable` | `empty`) rendered through the existing one-shot refusal channel, with the
+copy in a module per the QR1b convention. Mutation: stripping the refusal to restore silence
+reddens 5.
+
+**The library tells the truth about storage.** Size figures built their id set from
+`tileDocumentId` alone, ignoring `document.versions`, so a fully-versioned document's true residency
+was up to **6×** what "Size here" reported — and what `automationProjectAnalytics` handed an agent;
+it now uses the documented complete accounting. And `claimTileDeletion` had one caller inside crash
+recovery, so deleting a project freed **zero bytes until reload** — a user deleting 2 GB to unblock
+a save got nothing back, because the quota gate kept counting the deleted project. Deletions now
+drain eagerly at project-delete while the integrity reconciliation keeps its own path. Mutation:
+reverting to `tileDocumentId`-only accounting reddens 1.
+
+**Bundle budget repriced 1122 → 1124 kB (owner decision).** The gate went red by 1.39 kB and did
+exactly its job: no new precached chunk appeared, so there was nothing structural to evict, and the
+1.53 kB bought the three fixes above. The constant and its pinned test both carry the measurement
+and the rejected alternative — the pin exists so this can never be silent drift, and it worked.
+
+Gate sweep: lint **0/0** · typecheck · build · docs:check · Vitest **12,536 passed / 1 skipped** ·
+Agent Run e2e **91 passed** · bundle green at the new ceiling.
+
 ## IMP62 B1 — Compare Runs works again, and a fifth reader can no longer drift (2026-09-01)  ✅
 
 The round's highest-value item, landed as the two commits its ordering required.

@@ -532,7 +532,11 @@ describe('evaluateBundleBudget', () => {
     // land. Changing this literal must stay a deliberate edit with a
     // measurement behind it, which is the whole point of pinning it here —
     // and this test doing its job is how the IMP55 reprice got caught.
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1122 * KB);
+    // Repriced to 1124 kB on 2026-09-01 (owner decision) against a measured
+    // 1123.39 kB, buying IMP62 wave 4a's three correctness fixes for 1.53 kB.
+    // No new precached chunk appeared, so there was nothing structural to
+    // evict; see the justification on the constant itself.
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1124 * KB);
     // The AX program repriced ON_DEMAND 300 -> 355 against a measured 293.29 kB
     // and a lane-by-lane forecast of 53.04 kB for the remaining work, ~12 kB of
     // which is already-written unmounted code whose weight arrives with its

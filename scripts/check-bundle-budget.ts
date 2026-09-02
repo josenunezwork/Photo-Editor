@@ -242,7 +242,17 @@ export const BOOT_GZIP_BUDGET_BYTES = 524 * KB;
 // above, so they are charged here as well as to boot; raising boot alone would move
 // the red line here instead of removing it. This keeps the two fences moving together
 // for the one chunk that belongs to both.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1122 * KB;
+// Repriced 1122 -> 1124 kB (owner decision, 2026-09-01), against a measured 1123.39 kB.
+// What bought it: IMP62 wave 4a's three correctness fixes — scopes no longer plot transparent
+// pixels as opaque black (a false 0-IRE floor colorists read as black point), the four Auto
+// enhance commands no longer silently no-op on adjustment layers, and library size figures no
+// longer omit archived version tiles while a delete now frees bytes in-session. Total 1.53 kB
+// gzip. No new precached chunk exists — the bytes landed inside `index`, `toolRegistry`, and
+// `ProjectAutomationWorkspace`, so there was nothing structural to evict. Alternative rejected:
+// claw back 1.5 kB by deferring a boot-resident module, which trades a hot-path indirection for
+// hundredths of a kilobyte — the same trade the 1120 -> 1122 note already rejected. The gate did
+// its job here: it forced this to be a recorded decision instead of silent drift.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1124 * KB;
 // The Agent-experience (AX) program repriced ON_DEMAND from 300 to 355 kB.
 // The measured argument, per the rule above:
 //
