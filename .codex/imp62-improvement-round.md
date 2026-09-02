@@ -672,3 +672,105 @@ own appendix; nothing was dropped without a cited reason.
 > `CHANGELOG.md` is outside this lane's absolute ownership while sibling lanes are concurrent. The
 > orchestrator should add the round-level entry during serial integration; this lane made no
 > out-of-ownership UI, automation, or changelog edit.
+
+## IMP62 keyboard accessibility DEVIATION records — imp62-keyboard-a11y (2026-09-01)
+
+> **DEVIATION (Curves keyboard creation and announcement):** The existing point buttons already
+> supported keyboard selection, arrow-key movement, and Delete/Backspace removal, so the missing
+> contract was creation rather than removal. Curves now exposes a native Add point button that
+> inserts a selected point at the midpoint of the largest input gap and evaluates the current curve
+> there, preserving the visible result until the user edits it. The existing point-count display is
+> now a polite atomic status, so the controlled update announces the new count without adding a
+> second, competing sentence. The button stops at the persisted 64-point grammar limit, and pointer
+> double-click creation reuses the same guarded path.
+
+> **DEVIATION (Curves pin-first and mutation evidence):** Before production code changed, the new
+> file-scoped pin failed because no accessible Add point button existed while the five neighboring
+> tone-widget tests stayed green. The pin activates the native button with Enter, proves the
+> identity curve becomes three points at `(0.5, 0.5)`, rerenders the controlled value, then proves
+> both the polite count and selected numeric editor. Removing only the button's `onClick` made this
+> test fail with zero `onSet` calls while the other five tests stayed green. Restoration returned
+> `ToneWidgets.tsx` and `ToneWidgets.test.tsx` byte-identically to SHA-256
+> `ce0ae79d1e2d2fd2c3ec4c5d30a36e0a0e835f1fe505f671381817e4e4e057e9` and
+> `21f45e4e20089385b29633cd22267202fefb871d42b67c9042940daff580cf4c`;
+> the file then passed 6/6 tests.
+
+> **DEVIATION (Layers treegrid keyboard contract):** The row handler now follows the existing
+> top-down visible order and roving-focus activation model for Home, End, Left, and Right. Home and
+> End activate and focus the first or last visible row. Left collapses an expanded group, otherwise
+> activates its visible parent; Right expands a collapsed group, otherwise activates its first
+> visible child. Filtered results remain force-expanded so keyboard navigation cannot hide the
+> ancestor path that makes a match discoverable, but those forced ancestors omit `aria-expanded`
+> and their collapse button rather than advertising a mutation whose result the filter would hide.
+> A filtered endpoint that is already the roving fallback now becomes active when Home/End reaches
+> it. The existing direct-row target guard, Control/Command+Space membership toggle, and
+> ArrowUp/ArrowDown behavior are unchanged; Shift range extension remains limited to the vertical
+> and endpoint keys, while Left/Right remain hierarchy navigation.
+
+> **DEVIATION (Layers pin-first and mutation evidence):** Before the row handler changed, two new
+> tests failed while 29 neighboring panel tests stayed green: Home left Hero Glow active, and Left
+> left Retouch Group expanded. The final pins traverse both ends and the complete group sequence
+> `collapse → expand → first child → parent`, asserting store activation and DOM focus. Four isolated
+> key mutants were red: disabling Home or End failed its corresponding endpoint assertion; disabling
+> Left failed collapse; disabling Right failed expansion. Review hardening added three more
+> red-first contracts: Shift+Right selected both parent and child, a filtered group falsely exposed
+> `aria-expanded=true` plus Collapse group, and Home left a sole filtered fallback inactive. The
+> fixes keep hierarchy movement single-select, make forced expansion non-mutating and honest to
+> assistive technology, and synchronize the fallback with the store. Restoration returned
+> `LayersPanel.tsx` and `LayersPanel.test.tsx` byte-identically to SHA-256
+> `7457881ef79b1efc2ca2d89afd30fd5fd791bb591e45854ca4c2f13b83f9722d` and
+> `9747dd660e5ace586180baf5583e81ea10ad5ca8079c078bb4457d4a08300978`;
+> the full file-scoped panel test then passed 33/33.
+
+> **DEVIATION (History timeline semantics and activation):** The timeline is now a vertically
+> oriented listbox whose rows are options, with exactly one roving tab stop. The current state is
+> the initial tab stop when visible; otherwise the first filtered entry is used, and the most
+> recently focused visible entry remains roving. ArrowUp/ArrowDown move one visible entry while
+> Home/End move to the visible endpoints. Those focus moves only update focus: they do not schedule
+> a thumbnail or show the full-canvas preview. Pointer hover retains its scrub preview, while Enter
+> or Space is the explicit keyboard action that requests the thumbnail, previews the state, and
+> jumps to it; key release clears that preview even when the jump targets the already-current row.
+> The roving target uses document plus command identity rather than a mutable numeric index, and a
+> surviving focused option retains DOM focus when the 120-command cap shifts its index without
+> stealing focus after the user moves to Search. Focus-restoration intent is cleared when the
+> option genuinely blurs outside the timeline, while a structural row remount at the cap retains
+> that intent. When filtering produces no options, the listbox semantics are removed so the nested
+> Clear search action is not falsely exposed as part of the composite widget; clearing the search
+> restores the timeline listbox.
+
+> **DEVIATION (History pin-first and cap evidence):** Before production code changed, the revised
+> file-scoped test was red at 4 failed / 3 passed: no option/listbox semantics existed, focus still
+> activated previews, and the capped timeline exposed every row as a tab stop. The integration pin
+> constructs the real 120-command maximum and proves all 121 states render with only one
+> `tabIndex=0`; it then traverses ArrowUp, Home, ArrowDown, End, and ArrowUp without any preview or
+> extra thumbnail scheduling before Enter explicitly activates the destination. Direct row pins
+> independently protect focus, hover, Enter, and Space. A further red-first pin showed the filtered
+> empty-state Clear search button was incorrectly nested in the listbox; it now proves the role is
+> absent only while the composite has no options and returns after clearing the search. Review pins
+> then reproduced preview persistence after key release, numeric-index reuse across document and
+> branch changes, DOM focus loss when a cap trim reindexed a retained command, and unwanted focus
+> restoration after a genuine blur to the document. Each pin was red before its corresponding
+> lifecycle, stable-key, focus-restoration, or blur-intent edit.
+
+> **DEVIATION (History mutation evidence):** Making every option tabbable failed the 121-state pin
+> with 121 tab stops. Restoring focus-triggered activation failed four tests and scheduled seven
+> captures across the navigation sequence. Removing explicit-key preview failed three tests;
+> Enter-only and Space-only mutants each failed the omitted key's pin. Disabling ArrowUp,
+> ArrowDown, Home, or End independently failed the corresponding focus assertion. Restoration
+> returned `HistoryPanel.tsx` and `HistoryPanel.test.tsx` byte-identically to SHA-256
+> `59d8e9313b23bd1facad035bcc3a15c0e5315e02f64366ecc18cf3842668ca45` and
+> `19ace99615504b29546de962a7ba07b5c43001bfadd026aa5daa7ddab9a239ea`;
+> the History file and its QR1 hook-firing pin then passed 13/13 tests across two files.
+
+> **DEVIATION (ownership, changelog, and ADR 0068):** These three keyboard changes are
+> user-visible and normally receive an `[Unreleased]` changelog entry, but `CHANGELOG.md` is
+> outside this lane's absolute ownership while sibling lanes run concurrently; the orchestrator
+> must add the round-level entry during serial integration. No `PLAN.md`, bundle-budget constant,
+> sibling-owned file, generated artifact, or ADR 0068 deliberately large-file boundary was edited,
+> and none of the three owned components was split merely because of size.
+
+> **DEVIATION (keyboard accessibility verification scope):** The permitted final Vitest matrix
+> passed 4 files / 52 tests: Curves 6, Layers 33, History 12, and the QR1 History hook-firing pin 1.
+> `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck` passed, and
+> `npm run docs:check` passed over 105 Markdown files. No full Vitest suite, Playwright suite,
+> build, dev server, hosted/live check, billed provider run, or bundle-budget edit was performed.

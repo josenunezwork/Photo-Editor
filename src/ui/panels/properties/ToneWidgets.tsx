@@ -134,6 +134,30 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
     setSelectedPointId(null);
   };
 
+  const addPoint = (point: CurveControlPoint) => {
+    if (points.length >= 64) return;
+    const id = `curve-point-${crypto.randomUUID()}`;
+    updatePoints([...points, { ...point, id }], false);
+    setSelectedPointId(id);
+  };
+
+  const addKeyboardPoint = () => {
+    let gapStart = points[0]!;
+    let gapEnd = points[1]!;
+
+    for (let index = 1; index < points.length; index += 1) {
+      const candidateStart = points[index - 1]!;
+      const candidateEnd = points[index]!;
+      if (candidateEnd.x - candidateStart.x > gapEnd.x - gapStart.x) {
+        gapStart = candidateStart;
+        gapEnd = candidateEnd;
+      }
+    }
+
+    const x = (gapStart.x + gapEnd.x) / 2;
+    addPoint({ x, y: evaluateCurve(points, x) });
+  };
+
   const onPointKeyDown = (event: KeyboardEvent<SVGCircleElement>, id: string) => {
     const index = points.findIndex((point) => point.id === id);
     if (index < 0) return;
@@ -221,11 +245,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
       <svg
         className="h-[178px] w-full rounded border border-border bg-input"
         onDoubleClick={(event) => {
-          const point = eventPoint(event);
-          const id = `curve-point-${crypto.randomUUID()}`;
-          const next = normalizedPoints([...points, { ...point, id }]);
-          updatePoints(next, false);
-          setSelectedPointId(id);
+          addPoint(eventPoint(event));
         }}
         onPointerMove={(event) => {
           const activeDragId = dragPointIdRef.current;
@@ -298,7 +318,15 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
           />;
         })}
       </svg>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={points.length >= 64}
+          onClick={addKeyboardPoint}
+          type="button"
+        >
+          Add point
+        </button>
         <button
           className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={() => updatePoints(identityPoints(), false)}
@@ -306,7 +334,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
         >
           Reset channel
         </button>
-        <div className="numeric flex h-7 items-center justify-end rounded border border-border bg-input px-2 text-[11px] text-muted">
+        <div aria-atomic="true" aria-live="polite" className="numeric flex h-7 items-center justify-end rounded border border-border bg-input px-2 text-[11px] text-muted" role="status">
           {points.length} points
         </div>
       </div>

@@ -228,8 +228,13 @@ describe('PropertiesPanel histogram availability', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Histogram / }));
 
-    const status = screen.getByRole('status');
-    expect(status.textContent).toBe(ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY.message);
+    // The Curves editor also publishes a role="status" point-count region
+    // (wave 4b's keyboard route), so this query must name the histogram's own
+    // message rather than assuming a single live region on the panel.
+    const status = screen
+      .getAllByRole('status')
+      .find((node) => node.textContent === ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY.message);
+    expect(status).toBeTruthy();
     expect(screen.getByRole('button', {
       name: 'Histogram ' + ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY.summary,
     })).toBeTruthy();

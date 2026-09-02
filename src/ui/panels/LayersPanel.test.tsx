@@ -362,6 +362,76 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(document.activeElement).toBe(row('Hero Glow'));
   });
 
+  it('moves to the first and last visible rows with Home and End', () => {
+    const { base, group } = installStandardDocument();
+    renderPanel();
+
+    fireEvent.keyDown(row('Hero Glow'), { key: 'Home' });
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(document.activeElement).toBe(row('Retouch Group'));
+
+    fireEvent.keyDown(row('Retouch Group'), { key: 'End' });
+    expect(useEditorStore.getState().activeLayerId).toBe(base.id);
+    expect(document.activeElement).toBe(row('Background Plate'));
+  });
+
+  it('activates a filtered endpoint when it is already the roving fallback row', async () => {
+    const { base, hero } = installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
+    expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
+    expect(row('Background Plate').tabIndex).toBe(0);
+
+    fireEvent.keyDown(row('Background Plate'), { key: 'Home' });
+    expect(useEditorStore.getState().activeLayerId).toBe(base.id);
+    expect(selectedIds()).toEqual(new Set([base.id]));
+    expect(document.activeElement).toBe(row('Background Plate'));
+  });
+
+  it('collapses, expands, and traverses parent-child rows with Left and Right', () => {
+    const { child, group } = installStandardDocument();
+    useEditorStore.getState().setActiveLayer(group.id);
+    renderPanel();
+
+    row('Retouch Group').focus();
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowLeft' });
+    expect(layerById(group.id).collapsed).toBe(true);
+    expect(screen.queryByRole('row', { name: 'Group Child' })).toBeNull();
+    expect(document.activeElement).toBe(row('Retouch Group'));
+
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    expect(layerById(group.id).collapsed).toBe(false);
+    expect(row('Group Child')).toBeTruthy();
+    expect(document.activeElement).toBe(row('Retouch Group'));
+
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    expect(useEditorStore.getState().activeLayerId).toBe(child.id);
+    expect(document.activeElement).toBe(row('Group Child'));
+
+    fireEvent.keyDown(row('Group Child'), { key: 'ArrowLeft' });
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(document.activeElement).toBe(row('Retouch Group'));
+  });
+
+  it('does not turn Shift plus Left or Right hierarchy navigation into range selection', () => {
+    const { child, group } = installStandardDocument();
+    useEditorStore.getState().setActiveLayer(group.id);
+    renderPanel();
+
+    row('Retouch Group').focus();
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight', shiftKey: true });
+    expect(useEditorStore.getState().activeLayerId).toBe(child.id);
+    expect(selectedIds()).toEqual(new Set([child.id]));
+    expect(document.activeElement).toBe(row('Group Child'));
+
+    fireEvent.keyDown(row('Group Child'), { key: 'ArrowLeft', shiftKey: true });
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(selectedIds()).toEqual(new Set([group.id]));
+    expect(document.activeElement).toBe(row('Retouch Group'));
+  });
+
   it('uses Control+Space to add and remove a focused row without losing the other selection', () => {
     const { base, hero } = installStandardDocument();
     renderPanel();
@@ -490,9 +560,15 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(row('Retouch Group').getAttribute('aria-expanded')).toBe('false');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'group child');
-    expect(row('Retouch Group').getAttribute('aria-expanded')).toBe('true');
+    expect(row('Retouch Group').getAttribute('aria-expanded')).toBeNull();
+    expect(within(row('Retouch Group')).queryByRole('button', { name: 'Collapse group' })).toBeNull();
     expect(row('Group Child').getAttribute('aria-level')).toBe('2');
     expect(layerById('layer-group').collapsed).toBe(true);
+
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowLeft' });
+    expect(layerById('layer-group').collapsed).toBe(true);
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(row('Group Child'));
   });
 
   it('commits a trimmed F2 rename and cancels a later rename with Escape', async () => {
