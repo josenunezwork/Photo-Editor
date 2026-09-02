@@ -696,3 +696,75 @@ own appendix; nothing was dropped without a cited reason.
 > matrix (2 files / 29 tests), `npm run lint` with 0 warnings and 0 errors,
 > `npm run typecheck`, and `npm run docs:check` over 105 Markdown files. No full Vitest suite,
 > Playwright suite, build, dev server, billed/live provider run, or bundle-budget edit was started.
+
+> **DEVIATION (inline-text implementation, compositor-only visibility):** The shipped layer model is
+> not toggled through `setLayerVisibility`, because that action is an undoable operator command and
+> would add false Hide/Show history around a text edit. `documentForInlineTextEdit`
+> (`CanvasView.tsx:408`) instead derives a frame-only document whose matching live-text layer has
+> `visible: false`, while retaining the canonical document, revision, resources, and every unrelated
+> layer by reference. The projection is applied after any existing blend/look/solo preview and before
+> both normal and comparison compositing. Dropping the projection on cancel or commit therefore
+> reveals the committed raster without a document mutation; abandoning the component through an
+> unmount or render failure cannot strand the canonical layer as hidden.
+
+> **DEVIATION (inline-text lifecycle and document-switch fence):** Beginning an edit binds the
+> transient target to the exact current document id and layer id, then dirties the compositor. The
+> existing `setInlineTextEdit` facade now clears that target and dirties the compositor whenever the
+> edit resolves to `null`, covering commit, cancel, layer removal/locking, and every existing caller
+> without a second cleanup API. The validity effect also closes the editor when the document id
+> changes, even if a replacement document reuses the same layer id. A stale target is independently a
+> referential no-op against the replacement document, so the switch is fail-safe before the effect
+> runs as well as after it runs.
+
+> **DEVIATION (inline-text pins and mutation evidence):** Desired-behavior pins landed before the
+> `CanvasView` edit. The new pure projection and class-C lifecycle files initially failed 5 of 7
+> tests: all four projection cases lacked an implementation and the source pin lacked lifecycle
+> wiring. Six independent mutants were then proven red: retaining `visible: true` failed 2 of 4
+> projection cases; dropping the document-id guard failed 1 of 4; removing transient-target clearing,
+> bypassing the compositor projection, and removing document-switch invalidation each failed 1 of 3
+> lifecycle cases. An independent review then found that a fresh projection per viewport redraw would
+> defeat `Compositor.cachedLayers`; a new identity pin failed 1 of 5 before the cache edit, and
+> bypassing the implemented cache made the same pin fail 1 of 5. Restoration returned
+> `CanvasView.tsx` byte-identically to SHA-256
+> `60670c53b821eeebc2295677891aa06fcaa4f9ce3c38c1caa54601a12b2e4a40`; the two pin files are
+> `9b63c558eccdfe4481ea5b3950d1f0162c6b27e75947a3bdee98e08e78bcb3fd` and
+> `6da7e5d0aca7a213375059ae47e4995ed8019eed40aacb6159b8bf19ba03651f`.
+
+> **DEVIATION (inline-text projection cache):** The final helper memoizes by immutable source-document
+> identity and target layer id in a `WeakMap`. Repeated viewport-only redraws therefore reuse the
+> identical projected document and layer array, preserving the compositor's whole-frame cache, while
+> any immutable document or preview successor receives a separate entry. The document-id guard runs
+> before lookup, and invalid targets are not cached. Follow-up adversarial review found no blocker or
+> retention/staleness defect under the document model's existing immutability contract.
+
+> **DEVIATION (ADR 0068 empirical readers):** Before editing `CanvasView.tsx`, every candidate ran
+> separately with the source at mode `000`, restored immediately to `0644`. All 20 actual readers
+> failed closed with `EACCES`: the three direct importers (`agentRasterTransform.gateway.test.ts`,
+> `librarySnapshotIdentity.test.ts`, `placeDocumentCompositeCopy.test.ts`); eight direct source
+> scanners (`documentByteAdmissionWiring.test.ts`, `inlineTextEditorBoundary.test.ts`,
+> `notificationCenterMount.test.ts`, `optionalSurfaceLoader.test.ts`,
+> `pixelProvenanceBoundary.test.ts`, `recoverySessionDismissal.test.ts`,
+> `spatialContentAwareFill.test.ts`, `segmentationLazyBoundary.test.ts`); and nine recursive readers
+> (`check-ui-contract.test.ts`, `gemini-model-literal.test.ts`, `toolRegistry.contract.test.ts`,
+> `localSegmentationAcceptedStore.test.ts`, `providerRecipientCopy.test.ts`,
+> `agentRunHistoryEntryParity.test.ts`, `agentRunRollback.test.ts`,
+> `agentProjectFanOutBoundary.test.ts`, `agentEditCritic.test.ts`). Six controls stayed green. The new
+> `inlineTextVisibility.test.ts` was then independently confirmed as reader 21 with `EACCES` before
+> production code changed. No region moved or was extracted. An ordered hook scan changed only from
+> 287 to 288 calls: one adjacent `useRef<InlineTextVisibilityTarget | null>` was inserted after the
+> existing inline-edit ref; no existing hook changed order.
+
+> **DEVIATION (inline-text verification):** The final allowed file-scoped matrix passed 34 files /
+> 342 tests, including the 21 proven `CanvasView.tsx` readers, all six non-reader controls, both
+> status-bar pins, the inline editor surface and lifecycle pins, document-transition coverage, and
+> Quick Mask store/overlay coverage. `npm run lint` passed with 0 warnings and 0 errors,
+> `npm run typecheck` passed, and `npm run docs:check` passed all checks over 105 Markdown files. Per
+> lane discipline, no full Vitest suite, Playwright suite, build, dev server, billed/live provider
+> run, or generated-artifact command was started.
+
+> **DEVIATION (owned surface, changelog, and bundle):** This lane changed only its absolute-owned
+> status-bar, canvas, pin, and deviation-record files; `PLAN.md` was not edited. The two behavior
+> fixes are user-visible and need an orchestrator-owned `[Unreleased]` changelog entry when the
+> sibling lanes are integrated; `CHANGELOG.md` was outside this lane's absolute ownership. No bundle
+> budget constant was edited. Because the lane's suite discipline excludes `npm run build`, bundle
+> output and any overage remain an integration-gate responsibility and are not claimed green here.
