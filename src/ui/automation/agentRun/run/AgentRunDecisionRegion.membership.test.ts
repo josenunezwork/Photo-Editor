@@ -28,6 +28,12 @@ describe('agent decision region membership', () => {
       // decision: zero bytes until the workspace lane wires it); when its
       // mount lands here, add its marker beside this one.
       '<ProposalConfidenceChip',
+      // CR1 / CR2b — the program's single on-canvas chip-and-listbox host.
+      // It mounts beside the proposal review and beside the plan card, both
+      // in this region, through one local wrapper. A second chip anywhere —
+      // the thing CR1 §5.2's composition contract exists to prevent — fails
+      // here first.
+      '<AgentCanvasReplyControls',
     ]);
   });
 });

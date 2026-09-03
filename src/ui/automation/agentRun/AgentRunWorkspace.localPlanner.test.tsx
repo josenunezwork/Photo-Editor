@@ -70,12 +70,16 @@ vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
 
 import { AgentRunWorkspace } from './AgentRunWorkspace';
 import {
+  AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
+  AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
+  AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY,
   AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_STOP_LABEL,
   STATUS_COPY,
+  agentCanvasReplyAccessibleNameV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 
 function currentStatus(): AutomationEditorStatus {
@@ -143,6 +147,27 @@ function outcomeCanvasActions(): CanvasActions {
       },
       digest: 'c'.repeat(64),
     };
+  });
+  return actions;
+}
+
+/**
+ * CR1/CR2b — a Canvas that can actually accept a speculative frame, so the
+ * lease lifecycle is exercised rather than short-circuited by the missing
+ * action. Every admission mints a fresh lease token, exactly as the real
+ * Canvas does, which is what makes a late clear provably stale.
+ */
+function canvasReplyActions(): CanvasActions & {
+  previewTransientDocument: ReturnType<typeof vi.fn>;
+} {
+  const actions = canvasActions() as CanvasActions & {
+    previewTransientDocument: ReturnType<typeof vi.fn>;
+  };
+  let leases = 0;
+  actions.previewTransientDocument = vi.fn((request: { kind: string }) => {
+    if (request.kind === 'clear') return { code: 'cleared' as const };
+    leases += 1;
+    return { code: 'shown' as const, leaseToken: `lease-${String(leases)}` };
   });
   return actions;
 }
@@ -992,6 +1017,180 @@ describe('Agent Run local planner wiring', () => {
     expect(screen.queryByTestId('agent-run-plan-step-preset')).toBeNull();
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
+
+  // ── CR2b: the on-canvas moment for a plan-card proposal ─────────────────
+  it('stages the preset plan on the canvas while the card is pending, and clears it before approval resumes the run', async () => {
+    const document = installDocument();
+    installLocalToolExecution({
+      'channel-means': { red: 6000, green: 5000, blue: 4500 },
+    });
+    const actions = canvasReplyActions();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    const before = {
+      revision: useEditorStore.getState().document?.revision,
+      history: useEditorStore.getState().history.undoStack.length,
+    };
+
+    await typeGoalAndPrepare(user, 'Make it a little warmer.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    const planReview = await screen.findByTestId('agent-run-plan-review');
+
+    await waitFor(() =>
+      expect(actions.previewTransientDocument).toHaveBeenCalled(),
+    );
+    const show = actions.previewTransientDocument.mock.calls[0]![0] as {
+      kind: string;
+      ownerToken: string;
+      sourceDocument: Document;
+      previewDocument: Document;
+      affectedEffectNodeIds: readonly string[];
+    };
+    expect(show.kind).toBe('show');
+    // The plan card's own lineage token, never the proposal one.
+    expect(show.ownerToken.startsWith('canvas-reply-plan:')).toBe(true);
+    // Fenced against the exact live document object CR1 admits against.
+    expect(show.sourceDocument).toBe(document);
+    expect(show.previewDocument).not.toBe(document);
+    expect(show.previewDocument.id).toBe(document.id);
+    expect(show.previewDocument.revision).toBe(document.revision);
+    // The staged after-state of the one mutating step: the shipped preset's
+    // colour-temperature adjustment, added to the document, uncommitted.
+    expect(show.previewDocument.layers).toHaveLength(
+      document.layers.length + 1,
+    );
+    const stagedNodes = show.previewDocument.layers.flatMap((layer) =>
+      layer.effects.map((node) => node.type),
+    );
+    expect(stagedNodes).toContain('color-temperature');
+
+    // Nothing was applied: the store, its revision, and History are untouched.
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().document?.revision).toBe(before.revision);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(
+      before.history,
+    );
+    expect(localExecution.execute).not.toHaveBeenCalled();
+
+    // The accessible twin is mounted beside the card, naming the shipped
+    // preset and the plan's own target in closed local copy.
+    const chip = screen.getByRole('button', {
+      name: agentCanvasReplyAccessibleNameV1(
+        'Warm slightly',
+        'The whole document',
+      ),
+    });
+    expect(chip.getAttribute('aria-haspopup')).toBe('listbox');
+    // ... and the desktop column still carries exactly one approval control.
+    expect(screen.getAllByRole('button', { name: 'Approve Plan' })).toHaveLength(1);
+
+    // Its listbox is the one host's listbox, carrying the plan's own group.
+    await user.click(chip);
+    const listbox = screen.getByRole('listbox');
+    expect(
+      within(listbox).getByRole('group', {
+        name: AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
+      }),
+    ).toBeTruthy();
+    expect(
+      within(listbox).getByText(AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY),
+    ).toBeTruthy();
+    expect(
+      within(listbox).getByText(AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY),
+    ).toBeTruthy();
+    await user.keyboard('{Escape}');
+
+    await user.click(
+      within(planReview).getByRole('button', { name: 'Approve Plan' }),
+    );
+
+    const clear = actions.previewTransientDocument.mock.calls.find(
+      ([request]) => (request as { kind: string }).kind === 'clear',
+    )?.[0] as { kind: string; ownerToken: string; leaseToken: string };
+    expect(clear, 'approval ends the exact lease').toBeTruthy();
+    expect(clear.ownerToken).toBe(show.ownerToken);
+    expect(clear.leaseToken).toBe('lease-1');
+    // The run resumed on the approved plan and reached the plan's own baseline
+    // read for review. A read has nothing to show, so the canvas goes back to
+    // the committed document and stays there: the plan's frame is never
+    // re-asserted over the decision that ended it.
+    await screen.findByRole('button', { name: 'Approve' }, { timeout: 5_000 });
+    expect(screen.queryByTestId('agent-run-plan-review')).toBeNull();
+    expect(
+      actions.previewTransientDocument.mock.calls
+        .map(([request]) => (request as { kind: string }).kind)
+        .filter((kind) => kind === 'show'),
+    ).toHaveLength(1);
+    expect(
+      window.document.querySelector('[data-agent-canvas-reply-controls="true"]'),
+    ).toBeNull();
+  });
+
+  it('ends the staged frame when the plan is declined, without a revision or history change', async () => {
+    const document = installDocument();
+    installLocalToolExecution({
+      'channel-means': { red: 6000, green: 5000, blue: 4500 },
+    });
+    const actions = canvasReplyActions();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+
+    await typeGoalAndPrepare(user, 'Make it a little warmer.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    const planReview = await screen.findByTestId('agent-run-plan-review');
+    await waitFor(() =>
+      expect(actions.previewTransientDocument).toHaveBeenCalled(),
+    );
+
+    await user.click(
+      within(planReview).getByRole('button', { name: 'Decline Plan' }),
+    );
+
+    expect(
+      actions.previewTransientDocument.mock.calls.some(
+        ([request]) => (request as { kind: string }).kind === 'clear',
+      ),
+    ).toBe(true);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  });
+
+  it('offers no staged frame at all when a mutating plan step names no shipped preset', async () => {
+    installDocument();
+    installLocalToolExecution({
+      'channel-means': { red: 6000, green: 5000, blue: 4500 },
+    });
+    const actions = canvasReplyActions();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+
+    // The composite recipe's mutating steps carry literal args, not preset
+    // ids, so there is no reviewable act before approval for them. Staging
+    // only the steps that happen to resolve would show fewer edits than
+    // `Approve Plan` grants, so the whole frame is refused.
+    await typeGoalAndPrepare(user, 'Give this a warm vintage look.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    const planReview = await screen.findByTestId('agent-run-plan-review');
+    expect(
+      planReview.querySelectorAll('li[data-agent-plan-step-tool]').length,
+    ).toBeGreaterThan(2);
+
+    expect(actions.previewTransientDocument).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('agent-run-plan-step-preset')).toBeNull();
+    expect(
+      window.document.querySelector('[data-agent-canvas-reply-controls="true"]'),
+    ).toBeNull();
+  });
 });
 
 /*
@@ -1129,6 +1328,53 @@ describe('local-planner canvas route wiring', () => {
     expect(workspaceSource).toContain('clearCanvasReplyFrame();\n    setCanvasReply(null);\n    revokePreviewConsentGrants();');
     expect(workspaceSource).toContain('useEffect(() => () => clearCanvasReplyFrame(), [clearCanvasReplyFrame]);');
     expect(workspaceSource).toContain('if (canvasReplyOffer) return;\n    clearCanvasReplyFrame();');
+  });
+
+  // ── CR2b: the plan card's seat on the same route ────────────────────────
+  it('clears the exact plan frame before the unchanged plan resolver answers', () => {
+    const resolver = workspaceSource.slice(
+      workspaceSource.indexOf('const resolvePendingPlanReview = useCallback('),
+      workspaceSource.indexOf('const awaitPlanReview = useCallback('),
+    );
+    expect(resolver.length, 'the plan resolver must be found').toBeGreaterThan(200);
+    expect(resolver.indexOf('clearCanvasReplyFrameRef.current()')).toBeLessThan(
+      resolver.indexOf('pending.resolve(decision)'),
+    );
+    // The decision itself is untouched: clearing never resolves anything.
+    expect(resolver).toContain('pending.resolve(decision);');
+  });
+
+  it('builds the plan owner token from local fields only, and never persists it', () => {
+    expect(workspaceSource).toContain(
+      '`canvas-reply-plan:${runIdRef.current ?? \'no-run\'}:${plan.actionId}:${plan.document.id}:${plan.document.revision.toString()}`',
+    );
+  });
+
+  it('refuses a partial plan frame rather than staging only the steps that resolve', () => {
+    const start = workspaceSource.indexOf('function agentPlanCanvasStagingV1(');
+    const end = workspaceSource.indexOf(
+      '/**\n * IMP35 (ux lens #7): whether this tab has already prepared',
+    );
+    expect(start, 'the staging builder must be found').toBeGreaterThan(-1);
+    expect(end, 'the slice must end at the next module member').toBeGreaterThan(start);
+    const staging = workspaceSource.slice(start, end);
+    // One mutating step with no reviewable act refuses the whole frame: a
+    // partial frame would show fewer edits than `Approve Plan` grants.
+    expect(staging).toContain('if (!resolution || resolution.actArgsNeedActiveLayer) return null;');
+    expect(staging).toContain('if (!request) return null;');
+    // Read-only steps are skipped, never faked into the staged shape.
+    expect(staging).toContain('if (!step.mutates) continue;');
+    // It builds requests through the one shared review-card mapper.
+    expect(staging).toContain('proposalPreviewableRequest(');
+  });
+
+  it('keeps every provider plan card byte-identical by gating the frame twice', () => {
+    // Once where the staging is built …
+    expect(workspaceSource).toContain(
+      "runSourceRef.current === 'local-planner'\n              ? agentPlanCanvasStagingV1(",
+    );
+    // … and once at the workspace's one keyless fork, which the offer reads.
+    expect(workspaceSource).toContain("if (runSourceLive !== 'local-planner') return null;");
   });
 
   it('waits for effective peek before touching the canvas on a phone', () => {

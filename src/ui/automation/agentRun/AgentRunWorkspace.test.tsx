@@ -2945,6 +2945,13 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     const plan = await screen.findByTestId('agent-run-plan-review', undefined, {
       timeout: 8000,
     });
+    // CR2b — the canvas reply is keyless-only. A provider plan card mounts no
+    // frame host and claims no canvas, so this seat is byte-identical to its
+    // pre-CR2b behaviour: the card, its buttons, and the canvas are unchanged.
+    expect(
+      window.document.querySelector('[data-agent-canvas-reply-controls="true"]'),
+    ).toBeNull();
+    expect(within(plan).getAllByRole('button', { name: 'Approve Plan' })).toHaveLength(1);
     expect(within(plan).getByTestId('agent-run-plan-allowance').textContent).toContain(
       'authorizes 8 listed edits',
     );
