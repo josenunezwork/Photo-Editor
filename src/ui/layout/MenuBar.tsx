@@ -98,7 +98,7 @@ import { nextZoomPercent } from '@/lib/shell/viewportZoom';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { useCanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
-import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
+import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
 import {
   colorRangeSelectionFromPixels,
   openColorRangeDialog as requestColorRangeDialogOpen,

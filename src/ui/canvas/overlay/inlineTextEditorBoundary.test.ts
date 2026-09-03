@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('../CanvasView.tsx', import.meta.url)), 'utf8');
 
 function sourceRegion(start: string, end: string): string {
   const startIndex = CANVAS_VIEW.indexOf(start);
@@ -14,8 +14,8 @@ function sourceRegion(start: string, end: string): string {
 
 describe('InlineTextEditor bundle boundary', () => {
   it('loads the React editing surface only when a text edit begins', () => {
-    expect(CANVAS_VIEW).not.toContain("import { InlineTextEditor } from './InlineTextEditor';");
-    expect(CANVAS_VIEW).toContain("lazy(() => import('./InlineTextEditor')");
+    expect(CANVAS_VIEW).not.toContain("import { InlineTextEditor } from './overlay/InlineTextEditor';");
+    expect(CANVAS_VIEW).toContain("lazy(() => import('./overlay/InlineTextEditor')");
     expect(CANVAS_VIEW).toContain('<Suspense fallback={null}>\n            <InlineTextEditorLazy');
   });
 

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreativeStudioRoot, buildStudioBrandPolicy } from './CreativeStudioRoot';
 import type { CreativeStudioReviewPresentationV1 } from '@/automationRuntime/creativeStudioArtifactController';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import type { CreativeStudioCanvasPublicationResultV1 } from '@/ui/canvas/creativeStudioCanvasPublication';
+import type { CreativeStudioCanvasPublicationResultV1 } from '@/ui/canvas/creativeStudio/creativeStudioCanvasPublication';
 import { TooltipProvider } from '@/ui/primitives';
 
 type StudioActions = Pick<

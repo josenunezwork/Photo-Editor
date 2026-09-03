@@ -15,8 +15,8 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { getLayerAndDescendantIds, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
-import type { ExportScope } from './CanvasActionsContext';
-import { intersectRects, selectionValue } from './pixelOps/coverage';
+import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
+import { intersectRects, selectionValue } from '@/ui/canvas/pixelOps/coverage';
 
 export function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelBuffer, documentSelection: Selection | null): ExportPixelBuffer | null {
   if (documentSelection?.bounds === null) {

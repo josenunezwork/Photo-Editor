@@ -6,7 +6,7 @@ import { Compositor } from '@/engine/Compositor';
 import { OpExecutor } from '@/engine/ops/executor';
 import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regionalGaussianBlur';
 import { installPrototypePoison } from '@/test/prototypePoison';
-import { createCanvasActionOutcome } from './CanvasActionsContext';
+import { createCanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
 import {
   commitSpatialRegionalGaussianBlurResourceTransaction,
   regionalGaussianBlurCoverageAtSourcePixel,

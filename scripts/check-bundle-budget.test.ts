@@ -562,7 +562,7 @@ describe('evaluateBundleBudget', () => {
     // A-8a), the two on-demand export codecs, the CS3a-1 whole-layer filter
     // registry, and the lazy-chunk preload ban.
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([
-      'src/ui/canvas/NotificationCenter.',
+      'src/ui/canvas/overlay/NotificationCenter.',
       'src/ui/dialogs/ColorRangeDialog.',
       'src/ui/dialogs/DocumentSizeDialog.',
       'src/ui/dialogs/DuplicateLayerDialog.',

@@ -1136,7 +1136,7 @@ export function LocalRegionCleanupWorkspace({
             }
             assertCurrent();
           }
-          let backgroundPreviewAuthority: import('@/ui/canvas/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedAuthorityV2 | undefined;
+          let backgroundPreviewAuthority: import('@/ui/canvas/pixelOps/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedAuthorityV2 | undefined;
           if (selectedTreatment === 'regional-gaussian-blur' && selectedSegmentationMask?.descriptor.invertStoredSubject) {
             if (!target) throw new Error('missing local review target');
             const [targetDigest, sourceDigest] = await Promise.all([fingerprintSpatialTreatmentV3({ projectId: project.id, documentRefId: target.id, targetLayer: 'materialized-source-raster-v1' }), fingerprintSpatialTreatmentV3(materialization.source)]);

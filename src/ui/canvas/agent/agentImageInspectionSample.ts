@@ -1,6 +1,6 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Selection } from '@/model/Selection';
-import { selectionValue } from './pixelOps/coverage';
+import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
 import type { AgentImageInspectionRect } from '@/lib/automation/agent/agentImageInspection';
 
 /**

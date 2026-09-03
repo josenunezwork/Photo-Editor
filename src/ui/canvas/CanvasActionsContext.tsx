@@ -13,9 +13,9 @@ import type { Selection } from '@/model/Selection';
 import type { PixelBuffer } from '@/lib/export/encode';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
-import type { SpatialContentAwareFillRequest } from './spatialContentAwareFill';
-import type { SpatialOpaqueCoverRequest } from './spatialOpaqueCover';
-import type { SpatialRegionalGaussianBlurApprovedRequest, SpatialRegionalGaussianBlurRequest } from './spatialRegionalGaussianBlur';
+import type { SpatialContentAwareFillRequest } from './pixelOps/spatialContentAwareFill';
+import type { SpatialOpaqueCoverRequest } from './pixelOps/spatialOpaqueCover';
+import type { SpatialRegionalGaussianBlurApprovedRequest, SpatialRegionalGaussianBlurRequest } from './pixelOps/spatialRegionalGaussianBlur';
 import type {
   ApproveCreativeStudioReviewResultV1,
   CreateCreativeStudioArtifactReviewInputV1,
@@ -24,7 +24,7 @@ import type {
   CreativeStudioSelectedIntentV1,
 } from '@/automationRuntime/creativeStudioArtifactController';
 import type { StudioDigest } from '@/lib/automation/studio/contracts';
-import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudioCanvasPublication';
+import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudio/creativeStudioCanvasPublication';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';

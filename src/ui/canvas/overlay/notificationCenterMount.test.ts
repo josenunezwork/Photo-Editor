@@ -4,7 +4,7 @@ import { shouldMountNotificationCenter } from './notificationCenterMount';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('../CanvasView.tsx', import.meta.url)), 'utf8');
 
 describe('NotificationCenter first-use boundary', () => {
   it('does not mount or request the empty notification surface on a cold boot', () => {
