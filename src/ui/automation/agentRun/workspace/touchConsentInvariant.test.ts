@@ -83,6 +83,17 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
     'agentRun/AgentDiffViewer.tsx',
     reviewSurface('agentRun/AgentDiffViewer.tsx'),
   ],
+  // CR1 — the on-canvas chip host and the shell that presents it on a phone.
+  // The peek strip is exactly where a swipe-to-approve would be tempting, so
+  // both are scanned from the moment they exist.
+  [
+    'agentRun/proposal/AgentCanvasReplyControls.tsx',
+    reviewSurface('agentRun/proposal/AgentCanvasReplyControls.tsx'),
+  ],
+  [
+    'agentRun/workspace/AgentWorkspaceShell.tsx',
+    reviewSurface('agentRun/workspace/AgentWorkspaceShell.tsx'),
+  ],
 ] as const;
 
 const surface = (name: string): string => {
@@ -113,6 +124,23 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
     'onEditChange=',
   ],
   'agentRun/repair/AgentRepairOfferCard.tsx': ['onClick='],
+  // CR1: `onKeyDown=` is the listbox's arrow/Enter/Escape contract and the
+  // strip's Escape return; `onPointerEnter=` only *auditions* a frame — it
+  // changes which frame is displayed and can never commit one.
+  'agentRun/proposal/AgentCanvasReplyControls.tsx': [
+    'onClick=',
+    'onKeyDown=',
+    'onPointerEnter=',
+  ],
+  // `onClose=`/`onOpenChange=` are the confirm dialog's own props, and
+  // `onRequestSheetMode=` is a presentation request, not a decision: it can
+  // change modality and nothing else.
+  'agentRun/workspace/AgentWorkspaceShell.tsx': [
+    'onClick=',
+    'onClose=',
+    'onOpenChange=',
+    'onRequestSheetMode=',
+  ],
   'agentRun/AgentDiffViewer.tsx': [
     'onChange=',
     'onClick=',

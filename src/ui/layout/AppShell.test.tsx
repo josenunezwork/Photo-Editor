@@ -62,22 +62,44 @@ vi.mock('@/ui/layout/ToolOptionsBar', () => ({
 vi.mock('@/ui/layout/DocumentTabStrip', () => ({
   DocumentTabStrip: () => <div />,
 }));
+/**
+ * CR1 — the mock exposes the two new props so a test can drive the peek
+ * handshake without the Agent Run loop: it echoes the effective mode AppShell
+ * committed and offers a button that requests a transition.
+ */
 vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
   AgentWorkspaceShell: ({
     active = true,
+    onRequestSheetMode,
     presentation,
+    sheetMode = 'review',
   }: {
     active?: boolean;
     onClose: () => void;
+    onRequestSheetMode?: (request: { mode: 'review' | 'peek'; insetPx: number }) => void;
     presentation: 'column' | 'sheet';
+    sheetMode?: 'review' | 'peek';
   }) => (
     <div
       aria-label="Agent Run"
       data-active={active ? 'true' : 'false'}
+      data-sheet-mode={sheetMode}
       data-testid="mock-agent-workspace-shell"
-      role={active && presentation === 'sheet' ? 'dialog' : 'region'}
+      role={active && presentation === 'sheet' && sheetMode === 'review' ? 'dialog' : 'region'}
     >
       <textarea aria-label="Agent Run goal" />
+      <button
+        onClick={() => onRequestSheetMode?.({ mode: 'peek', insetPx: 72 })}
+        type="button"
+      >
+        Request peek
+      </button>
+      <button
+        onClick={() => onRequestSheetMode?.({ mode: 'review', insetPx: 0 })}
+        type="button"
+      >
+        Request review
+      </button>
     </div>
   ),
 }));
@@ -655,5 +677,76 @@ describe('AppShell accessibility helpers', () => {
     });
     expect(recovery.textContent).toContain('Editing remains blocked');
     expect(screen.queryByLabelText('Agent Run')).toBeNull();
+  });
+});
+
+describe('AppShell agent sheet peek', () => {
+  /**
+   * Queried structurally, not by role: while the sheet is modal the harness
+   * buttons legitimately sit inside AppShell's own background isolation, which
+   * is exactly the state these tests are about.
+   */
+  const harnessButton = (shell: HTMLElement, label: string): HTMLButtonElement => {
+    const button = Array.from(shell.querySelectorAll('button')).find((candidate) => candidate.textContent === label);
+    expect(button, `${label} harness button`).toBeTruthy();
+    return button as HTMLButtonElement;
+  };
+
+  it('drops the backdrop and the canvas isolation in the same commit that publishes the inset', async () => {
+    setViewportWidth(720);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ open: true });
+    render(<AppShell />);
+
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    const canvas = document.querySelector<HTMLElement>('#canvas-workspace');
+    const chrome = document.querySelector<HTMLElement>('.app-chrome');
+    await waitFor(() => expect(canvas?.closest('[inert]')).not.toBeNull());
+    expect(chrome?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('0px');
+
+    fireEvent.click(harnessButton(shell, 'Request peek'));
+
+    await waitFor(() => expect(shell.dataset.sheetMode).toBe('peek'));
+    // One state commit: no backdrop, no isolation, no dialog, inset published.
+    expect(document.querySelector('[data-agent-workspace-modal-layer="backdrop"]')).toBeNull();
+    expect(canvas?.closest('[inert]')).toBeNull();
+    expect(shell.getAttribute('role')).toBe('region');
+    expect(chrome?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('72px');
+  });
+
+  it('rejects both impossible combinations: a peek with an isolated canvas, and a dialog with an operable background', async () => {
+    setViewportWidth(720);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ open: true });
+    render(<AppShell />);
+
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    const canvas = document.querySelector<HTMLElement>('#canvas-workspace');
+
+    fireEvent.click(harnessButton(shell, 'Request peek'));
+    await waitFor(() => expect(shell.dataset.sheetMode).toBe('peek'));
+    expect(shell.getAttribute('role')).not.toBe('dialog');
+    expect(canvas?.closest('[inert]')).toBeNull();
+
+    fireEvent.click(harnessButton(shell, 'Request review'));
+    await waitFor(() => expect(shell.dataset.sheetMode).toBe('review'));
+    expect(shell.getAttribute('role')).toBe('dialog');
+    await waitFor(() => expect(canvas?.closest('[inert]')).not.toBeNull());
+  });
+
+  it('ignores a standing peek request on a wide viewport and clears the inset', async () => {
+    setViewportWidth(720);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ open: true });
+    render(<AppShell />);
+
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    fireEvent.click(harnessButton(shell, 'Request peek'));
+    await waitFor(() => expect(shell.dataset.sheetMode).toBe('peek'));
+
+    setViewportWidth(1440);
+    await waitFor(() => expect(shell.dataset.sheetMode).toBe('review'));
+    const chrome = document.querySelector<HTMLElement>('.app-chrome');
+    expect(chrome?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('0px');
   });
 });

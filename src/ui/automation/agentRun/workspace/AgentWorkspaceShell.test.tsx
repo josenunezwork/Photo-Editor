@@ -1,26 +1,47 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
-  AgentRunWorkspace: () => (
-    <>
-      <textarea
-        aria-label="Mock Agent Run goal"
-        id="agent-run-goal"
-      />
-      <button data-agent-run-primary-action="true" type="button">
-        Mock primary action
-      </button>
-    </>
-  ),
+  AgentRunWorkspace: () => {
+    // CR1 — the mock registers a peek owner the way the real workspace does,
+    // so the Shell's peek transition can be exercised without the run loop.
+    const peek = useAgentWorkspacePeek();
+    useEffect(() => peek.registerPeek({
+      ownerToken: 'canvas-reply:test',
+      leaseToken: null,
+      title: 'Add Non-destructive Adjustment',
+      target: 'Current document',
+      active: peekOwnerActive.value,
+      approve: () => undefined,
+      requestCommittedFrame: () => undefined,
+      requestProposalFrame: () => undefined,
+      returnToReview: () => undefined,
+    }), [peek]);
+    return (
+      <>
+        <textarea
+          aria-label="Mock Agent Run goal"
+          id="agent-run-goal"
+        />
+        <button data-agent-run-primary-action="true" type="button">
+          Mock primary action
+        </button>
+      </>
+    );
+  },
 }));
+
+/** Flipped by a test before rendering to simulate "a proposal wants the canvas". */
+const peekOwnerActive = { value: false };
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { TooltipProvider } from '@/ui/primitives';
 import { AgentWorkspaceShell } from './AgentWorkspaceShell';
+import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
+import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from './copy';
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -33,6 +54,7 @@ vi.stubGlobal(
 
 afterEach(() => {
   cleanup();
+  peekOwnerActive.value = false;
   useAgentWorkspaceStore.setState({
     focusRequest: 0,
     ledgerHost: null,
@@ -360,5 +382,105 @@ describe('AgentWorkspaceShell close guard', () => {
     expect(document.activeElement).toBe(outside);
     expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
     outside.remove();
+  });
+});
+
+describe('AgentWorkspaceShell phone peek', () => {
+  function renderSheet(sheetMode: 'review' | 'peek', onRequestSheetMode = vi.fn()) {
+    render(
+      <TooltipProvider>
+        <AgentWorkspaceShell
+          onClose={vi.fn()}
+          onRequestSheetMode={onRequestSheetMode}
+          presentation="sheet"
+          sheetMode={sheetMode}
+        />
+      </TooltipProvider>,
+    );
+    return onRequestSheetMode;
+  }
+
+  it('stays a modal dialog while no proposal wants the canvas', () => {
+    renderSheet('review');
+    const sheet = document.querySelector('[data-agent-workspace-sheet]')!;
+
+    expect(sheet.getAttribute('role')).toBe('dialog');
+    expect(sheet.getAttribute('aria-modal')).toBe('true');
+    expect(sheet.getAttribute('data-agent-workspace-sheet')).toBe('open');
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
+  });
+
+  it('mounts and measures a dormant peek host, then asks AppShell for the transition', async () => {
+    peekOwnerActive.value = true;
+    const onRequestSheetMode = renderSheet('review');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'peek', insetPx: expect.any(Number) });
+    });
+    // AppShell has not committed yet, so this is still the modal review sheet.
+    expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('role')).toBe('dialog');
+  });
+
+  it('drops dialog semantics and inerts the whole review subtree once peek commits', async () => {
+    peekOwnerActive.value = true;
+    renderSheet('peek');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('data-agent-workspace-sheet')).toBe('peek');
+    });
+    const sheet = document.querySelector('[data-agent-workspace-sheet]')!;
+    expect(sheet.getAttribute('role')).toBeNull();
+    expect(sheet.getAttribute('aria-modal')).toBeNull();
+    // The full-height geometry is replaced, not merely shortened.
+    expect(sheet.className).not.toContain('inset-y-0');
+    expect(sheet.className).toContain('bottom-[var(--statusbar-h)]');
+    expect(sheet.className).toContain('top-auto');
+
+    const column = document.querySelector('[data-agent-workspace-column]')!;
+    const ledger = document.querySelector('[data-agent-workspace-ledger]')!;
+    for (const node of [column, ledger]) {
+      expect(node.hasAttribute('inert')).toBe(true);
+      expect(node.getAttribute('aria-hidden')).toBe('true');
+    }
+    // Ledger and Close leave the accessibility tree with them.
+    expect(screen.queryByRole('button', { name: 'Close the Agent workspace' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ledger/ })).toBeNull();
+  });
+
+  it('renders the peek host as a sibling of the review subtree, never a descendant', async () => {
+    peekOwnerActive.value = true;
+    renderSheet('peek');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    });
+    const host = document.querySelector('[data-agent-canvas-reply-peek-host]')!;
+    const column = document.querySelector('[data-agent-workspace-column]')!;
+    const ledger = document.querySelector('[data-agent-workspace-ledger]')!;
+
+    expect(column.contains(host)).toBe(false);
+    expect(ledger.contains(host)).toBe(false);
+    expect(host.parentElement).toBe(column.parentElement);
+    // It is the focus target for peek entry, and it carries the keyboard
+    // ownership marker so editor shortcuts yield inside it.
+    expect(host.getAttribute('role')).toBe('region');
+    expect(host.getAttribute('aria-label')).toBe(AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY);
+    expect(host.getAttribute('tabindex')).toBe('-1');
+    expect(host.getAttribute('data-automation-workspace-host')).toBe('true');
+  });
+
+  it('asks to return to review as soon as no owner holds the canvas', async () => {
+    const onRequestSheetMode = vi.fn();
+    peekOwnerActive.value = false;
+    renderSheet('peek', onRequestSheetMode);
+
+    await waitFor(() => {
+      expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
+    });
+    // With no owner the sheet is the ordinary modal again.
+    expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('role')).toBe('dialog');
   });
 });
