@@ -740,3 +740,83 @@ green, 77 pins live) · `docs:check` (118 files, 76 directories, 333 entries acr
 glossary paths) · Vitest **989 files / 12,580 tests passed, 1 skipped** (second run; the first run failed the two guards above). **Not claimed:** no Playwright project was run — the e2e
 specs changed only in path literals; the first real-input run after this lands should be the
 default `chromium-desktop` project.
+
+## Navigation round 3 — names, pins, section maps, the last two flat piles (2026-09-02)  ✅
+
+Owner graded the tree after nav rounds 1–2 (B+: docs A-grade, source B — the remaining confusion
+was in names, not structure), then said "orchestrate and do all of those". Spec
+`.codex/nav3-navigation-round-3.md`; seven concurrent Codex lanes (`gpt-5.6-sol`, effort ultra,
+`service_tier="fast"`, one worktree each, file-disjoint ownership, briefs in the scratchpad), merged
+B → H → C → A → D → E2 → E1 with two conflicts (both E1-moved tests whose `agent/` specifiers E2
+had rewritten — resolved by combining both sides). Wave 2 (F, G) ran as two concurrent worktrees off the wave-1 main afterwards.
+
+- **Lane A — source-pin inventory.** `npm run docs:source-pins` indexes 181 live paths: 77 chunk
+  pins, 22 SHA references, 10 boundary-script paths, 2 docs-check literals, 120 resolved
+  source-reader relationships, and 67 computed readers listed explicitly as unresolved rather than
+  guessed. `docs:check` now fails on any dangling pinned path, naming its dependents (mutation-
+  audited: dead pin → red by name, restore → sha-identical). `docs/agents/moving-files.md` (95
+  lines) is the checklist before any move; linked from spec-authoring.
+- **Lane B — names.** `src/lib/generatedReferences/` → `src/lib/referenceImages/` (9 hand-written
+  files that read as a build artifact; the rename exposed 5 lint errors the old global ignore had
+  hidden, fixed behavior-neutrally); `src/lib/workspace/` folded into `src/lib/shell/` (4 files).
+  `AGENTS.md` now states why 17 modules stay loose in `src/lib` (the eager editor graph vs the
+  `pixelOps/` prefix pin, verified against `chunk-policy.ts`). `docs/GLOSSARY.md` gained an
+  *Editor and shell vocabulary* section — shell ×3, workspace ×2, hub/library/projects, history ×2,
+  runtime vs library, reference image — 36 gated paths now.
+- **Lane C — test naming.** Audited 20 candidate infixes with evidence: `.browser`, `.lint`,
+  `.contract`, `.policy`, `.parity`, `.authority` are reserved with a defined meaning
+  (`AGENTS.md § Conventions`); `.behavior` is a free-form topic; `.wiring` has no users.
+  `docs/agents/e2e-discipline.md` routes all six Playwright configs and 35 specs in 12 rows and
+  explains why two Vitest files stay beside SHA-pinned evaluator helpers in `tests/e2e/` (one tests
+  them, the other has a pinned importer) — all nine current evaluator hashes unchanged.
+- **Lane D — section maps.** 32 numbered sections across `CanvasView`, `editorStore`,
+  `useCanvasInteraction`, `MenuBar`, `PropertiesPanel`: a `SECTION MAP` block after the last import
+  naming each file's text readers, plus `// ── N.` banners at module-scope boundaries. 117
+  insertions, 0 deletions; 22 direct source readers re-run. Found ADR 0068 drift (stale line
+  counts, 8 not 6 CanvasView readers, 15 not 16 slices, three "margins" that had already landed) —
+  recorded as a dated status note on the ADR.
+- **Lane E1 — `src/ui/automation/` clustered.** All 154 root entries (69 modules + 85 tests) into
+  seven product-lane directories (`agentRun/`, `projectMission/`, `aiTreatment/`,
+  `reviewedProcedure/`, `localRegion/`, `jobs/`, `shared/`); zero root files. 151 specifiers, 36
+  reader/boundary literals, 3 chunk pins rewritten (the Agent Run pin deliberately widened from 16
+  `Agent*` files to the 20 modules of `agentRun/`; budgets unchanged). Section maps added to
+  `AgentRunWorkspace.tsx` (12) and `AiTreatmentWorkspace.tsx` (10).
+- **Lane E2 — `agent/` root filed.** 34 modules + 35 tests moved by 69 `git mv` into nine existing
+  packages and two new ones (`execution/` 5, `review/` 9); root 121 → 52 entries. 275 specifiers
+  across 158 files rewritten, 3 text readers updated, pinned bytes byte-identical. 23 modules stay
+  at the root and are listed with the pin that holds each: 8 directly pinned (3 chunk-prefix pins,
+  3 boundary/parity scripts, `agentRunProtocol` + `agentRunBudget` via SHA-pinned evaluators), 14
+  held by a pinned importer's exact path, and `canvasPort.ts` (the injected seam).
+- **Lane H — indexes.** `docs/agents/README.md` and `docs/benchmarks/README.md` created and gated
+  (4 → 6 gated indexes, recursive for benchmarks; mutation-audited). 24 `.codex` specs gained a
+  true H1 and their "(no H1)" cells were replaced; review found a 25th (`imp16-f`, whose apparent
+  H1 was a comment inside a fenced formula) — fixed by the orchestrator.
+- **Wave 2, lane F — ARCHITECTURE refreshed and gated.** `docs/ARCHITECTURE.md` now names all 88
+  documented source directories in the section that owns their flow, all 200 rooted `src/`/`scripts/`
+  paths in it resolve, and its stale 54-op inventory reads 61. `scripts/check-architecture-map.ts`
+  (10 fixture tests; alias `docs:check:architecture`, also run inside `docs:check`) fails when a tree
+  directory is absent from the map or the map names a dead path — mutation-audited on the merged
+  tree, both arms, restore sha-identical. `documentedSourceDirectories` moved into the import-safe
+  checker and is re-exported from `check-docs.ts` (importing the aggregate gate runs it).
+- **Wave 2, lane G — imports canonicalised.** A retained codemod (`scripts/codemod-parent-imports.ts`,
+  `npm run lint:imports` for `--check`) rewrote 1,255 parent-relative specifiers in 503 files
+  (1,231 static, 5 exports, 11 dynamic, 8 import-types); 2,438 sibling `./` specifiers untouched;
+  three source-reader expectations followed the `@/` spelling. ESLint now bans `../` specifiers in
+  `src/` (a second composition block, because flat config replaces repeated rule options for the
+  lower-layer files). All 82 logical JS chunks kept identical raw sizes. Two tests that import
+  repository scripts now read `@/../scripts/…` — legal, ugly, and left as the honest spelling.
+- **Orchestrator reconciliation:** the `docs:source-pins` alias and two `scripts/README.md` rows,
+  the moving-files row in the new playbook index, the CLAUDE.md six-index bullet, the obsolete
+  `generatedReferences` ESLint ignore removed, 5 glossary owning-directory cells narrowed to
+  `agent/<package>/`, stale source-comment paths in 5 files, 27 path prefixes in the a11y audit,
+  and the ADR 0068 status note.
+
+**Gates (orchestrator, serial, merged tree):** typecheck · lint 0/0 · `docs:check` (121 files, 88
+directories, 348 entries across 6 indexes, 36 glossary paths, architecture map 88/200) · `lint:imports` clean · build + bundle gates green (entry
+296.61 / boot 522.65 / precache 1124.79 / Agent Run 332.95 / other 214.87 kB; 65 precache URLs) ·
+Vitest wave 1: **989 files / 12,597 tests passed, 1 skipped** after one path-fallout fix (lane A's
+live inventory assertion hardcoded two pre-E1 paths; the expectation followed the files); wave 2: **991 files / 12,612 tests passed, 1 skipped**, then one real failure —
+`canonicalization.browser.test.ts` serves its module graph through its own `configFile: false` Vite
+server, which had no `@/` alias, so lane G's `@/lib/guards` spelling could not be fetched by
+Chromium; the test now mirrors the alias (reproduced alone, fixed, green alone). **Not claimed:** no Playwright project was run — e2e specs changed only in path
+literals; the first real-input run after this lands should be `chromium-desktop`.
