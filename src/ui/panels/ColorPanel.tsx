@@ -64,6 +64,20 @@ import {
 import { ConfirmDialog, IconButton, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { clamp01, hexToRgba, hsvToRgb, normalizeHexColor, rgbToHsv, rgbaToHex, type HsvColor } from '@/lib/color/color';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Color Models and Swatches       — Channel contracts, clamping, and base swatches define the panel's editing vocabulary.
+//   2. Color Panel Closure             — Targets, clipboard actions, RGB/HSV state, palettes, and primary JSX share store state.
+//   3. Pinned Picker Readouts          — Source labels, sampled channels, and pinned rows share one sampling presentation.
+//   4. RGB and HSV Input Controls      — Channel fields and the spectrum control edit one synchronized color model.
+//   5. Contrast Analysis               — Rating and readable-pair actions remain coupled to the active foreground/background pair.
+//   6. Palette Collections             — Base, recent, and saved grids share keyboard and swatch behavior.
+//   7. Harmony and Tone Suggestions    — Generated relationships stay beside the palette controls that consume them.
+//   8. Swatch and Target Primitives    — Reusable color buttons preserve the panel's local selection and focus semantics.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Color Models and Swatches ──────────────────────────────────────────────
+
 type RgbChannel = 'r' | 'g' | 'b';
 type HsvChannel = 'h' | 's' | 'v';
 type ColorTarget = 'foreground' | 'background';
@@ -96,6 +110,8 @@ const COLOR_SWATCHES = [
   '#17171a',
   '#3a3a44',
 ];
+
+// ── 2. Color Panel Closure ────────────────────────────────────────────────────
 
 function ColorPanelBody() {
   const actions = useCanvasActions();
@@ -697,6 +713,8 @@ function ColorPanelBody() {
 // there the compare fails on every parent render and memo is pure overhead.
 export const ColorPanel = memo(ColorPanelBody);
 
+// ── 3. Pinned Picker Readouts ─────────────────────────────────────────────────
+
 function pickerSampleSizeLabel(sampleSize: PickedColorReadout['sampleSize']): string {
   return sampleSize === 1 ? 'Point sample' : sampleSize.toString() + 'x' + sampleSize.toString() + ' average';
 }
@@ -911,6 +929,8 @@ function PinnedColorReadoutRow({
   );
 }
 
+// ── 4. RGB and HSV Input Controls ─────────────────────────────────────────────
+
 function ColorChannelInput({
   ariaLabel,
   label,
@@ -1114,6 +1134,8 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
   );
 }
 
+// ── 5. Contrast Analysis ──────────────────────────────────────────────────────
+
 function contrastRatingClass(rating: ColorContrastRating): string {
   if (rating === 'AAA') {
     return 'border-accent-muted bg-accent-muted text-primary';
@@ -1214,6 +1236,8 @@ function ContrastReadout({
     </div>
   );
 }
+
+// ── 6. Palette Collections ────────────────────────────────────────────────────
 
 function ColorSwatchGrid({
   activeColor,
@@ -1502,6 +1526,8 @@ function SavedColorGrid({
   );
 }
 
+// ── 7. Harmony and Tone Suggestions ───────────────────────────────────────────
+
 function ColorHarmonyGrid({
   activeColor,
   onCopyAll,
@@ -1617,6 +1643,8 @@ function ColorToneGrid({
     </div>
   );
 }
+
+// ── 8. Swatch and Target Primitives ───────────────────────────────────────────
 
 interface ColorSwatchProps {
   active: boolean;

@@ -31,6 +31,15 @@ import {
   type GenerationReceiptTransition,
 } from './types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Repository Configuration and Contracts — Schema, limits, public records, and corruption errors define the isolated database.
+//   2. Integrity and Transition Helpers       — Decoders, canonicalization, object consistency, and receipt transitions share invariants.
+//   3. Generated Reference Repository         — Receipt dispatch, staging, retrieval, deletion, and GC share one transactional owner.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Repository Configuration and Contracts ─────────────────────────────────
+
 export const GENERATED_REFERENCES_DB_NAME = 'gimpshop-generated-references';
 /*
  * v2 is an additive IndexedDB upgrade: object/candidate records remain v1 and
@@ -121,6 +130,8 @@ export class GeneratedReferenceCorruptionError extends Error {
     this.name = 'GeneratedReferenceCorruptionError';
   }
 }
+
+// ── 2. Integrity and Transition Helpers ───────────────────────────────────────
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -220,6 +231,8 @@ function assertTransitionShape(transition: GenerationReceiptTransition): void {
     throw new Error('Generation receipt transition contains unknown or missing fields.');
   }
 }
+
+// ── 3. Generated Reference Repository ─────────────────────────────────────────
 
 export class GeneratedReferenceRepository {
   private readonly options: GeneratedReferenceRepositoryOptions;

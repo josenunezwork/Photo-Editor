@@ -72,6 +72,16 @@ import { captureAdaptiveAgentPreview } from '@/ui/automation/agentRun/agentPrevi
 import { reviewedProcedureV3RunCoordinator } from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import { joinReviewedProcedureArray } from './reviewedProcedureArrays';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Provenance and Workspace Contracts — Lazy provenance, leases, and public props define the reviewed V3 entry boundary.
+//   2. Run State and Review Helpers        — Fence records, command witnesses, and pure collectors share the interpreter model.
+//   3. Review Plan Derivation              — Compiler-correlated review steps stay beside the workspace that consumes the plan.
+//   4. V3 Workspace Closure                — Activation, preview, milestones, execution, revert, and JSX share one authority lifecycle.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Provenance and Workspace Contracts ─────────────────────────────────────
+
 // Loaded only on the first expansion of the provenance disclosure below, so
 // its own pure modules (pinned to the reserved `agent-learn` chunk) never
 // load with the ordinary role-binding path. See `ProcedureProvenanceCard.tsx`
@@ -125,6 +135,8 @@ declare global {
     __gimpshopReviewedProcedureV3Fault?: ReviewedProcedureV3DevFault;
   }
 }
+
+// ── 2. Run State and Review Helpers ───────────────────────────────────────────
 
 type WorkspaceStatus =
   | 'binding'
@@ -280,6 +292,8 @@ function mutationActionClassesForTerminalProof(
 }
 
 /** Derives the inactive, compiler-correlated review plan used by this tab. */
+// ── 3. Review Plan Derivation ─────────────────────────────────────────────────
+
 export async function deriveAgentProcedureReviewPlanForWorkspaceV3(
   ir: AgentProcedureV3Ir,
   bindingDigest: string,
@@ -367,6 +381,8 @@ export async function deriveAgentProcedureReviewPlanForWorkspaceV3(
 }
 
 /** Mounted, provider-free V3 authority. Nothing survives this component. */
+// ── 4. V3 Workspace Closure ───────────────────────────────────────────────────
+
 export function ReviewedProcedureWorkspaceV3({
   procedure,
   audit,

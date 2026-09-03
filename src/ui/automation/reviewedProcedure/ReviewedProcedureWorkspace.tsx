@@ -94,6 +94,17 @@ import { ReviewedProcedureWorkspaceV3 } from './ReviewedProcedureWorkspaceV3';
 import { joinReviewedProcedureArray, mapReviewedProcedureArray } from './reviewedProcedureArrays';
 import { ProcedureSkillLibraryPanel } from './ProcedureSkillLibraryPanel';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Outcome and Execution Contracts — Skill-outcome projection and execution records define the reviewed procedure boundary.
+//   2. Status and Result Helpers        — Local status and result copy normalize the states consumed by every workspace version.
+//   3. Reviewed V1 Workspace           — Import, preview, run, recovery, and skill-memory state remain in one authority closure.
+//   4. V3 Instruction and Audit Views  — V3 instruction, program, and audit surfaces share one read-only projection vocabulary.
+//   5. V2 Preview Workspace            — Role bindings, preview accounting, and execution stay coupled to the V2 runner contract.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Outcome and Execution Contracts ────────────────────────────────────────
+
 const MAX_IMPORT_BYTES = 262_144;
 
 export function procedureSkillOutcomeDraft(
@@ -169,6 +180,8 @@ type ProcedureRun = Readonly<{
   lease: ReviewedProcedureExecutionLease;
 }>;
 
+// ── 2. Status and Result Helpers ──────────────────────────────────────────────
+
 function localStatus(): AutomationEditorStatus | null {
   try {
     return window.gimpshopAutomation?.getStatus() ?? null;
@@ -203,6 +216,8 @@ function resultCopy(result: AgentProcedureResult | null): string {
  * In-tab-only controller for a human-imported, closed procedure. It deliberately
  * has no companion, provider, Jobs, Library, or storage dependency.
  */
+// ── 3. Reviewed V1 Workspace ──────────────────────────────────────────────────
+
 export function ReviewedProcedureWorkspace({
   executionAvailable,
   acquireExecutionLease,
@@ -1464,6 +1479,8 @@ export function ReviewedProcedureWorkspace({
   );
 }
 
+// ── 4. V3 Instruction and Audit Views ─────────────────────────────────────────
+
 type ReviewedProcedureWorkspaceV3Props = Readonly<{
   procedure: AgentProcedureV3;
   audit: AgentProcedureWorkspaceAuditV3;
@@ -1783,6 +1800,8 @@ function ReviewedProcedureWorkspaceV3Audit({
     </section>
   );
 }
+
+// ── 5. V2 Preview Workspace ───────────────────────────────────────────────────
 
 type ReviewedProcedureWorkspaceV2Props = Readonly<{
   procedure: AgentProcedureV2;

@@ -13,6 +13,19 @@ import {
 } from '@/lib/automation/agent/agentImageInspection';
 import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Limits and Canonicalization Primitives — Closed bounds, vocabularies, materialization, and canonical JSON define admission.
+//   2. Public Procedure and IR Contracts      — Roles, targets, AST nodes, budgets, instructions, and links form the V3 wire model.
+//   3. Structural Parsing Helpers             — Exact records, arrays, bindings, operands, conditions, and targets share parser state.
+//   4. AST Parsing and Procedure Admission    — Recursive nodes and the public parser enforce depth, cardinality, and mutation limits.
+//   5. V2 Oracle and Cost Compilation         — Node lowering and source-cost accounting preserve the reviewed V2 execution oracle.
+//   6. Digest and Primitive Normalization     — Digests, oracle input, templates, and links produce stable review artifacts.
+//   7. Compile Entry Point                    — The public compiler binds normalized IR, budgets, costs, and digest in one result.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Limits and Canonicalization Primitives ─────────────────────────────────
+
 export const AGENT_PROCEDURE_V3_VERSION = 'agent-procedure-v3' as const;
 export const AGENT_PROCEDURE_V3_IR_VERSION =
   'agent-procedure-v3-ir-v1' as const;
@@ -340,6 +353,8 @@ function canonicalAgentProcedureV3(value: unknown): string {
   return output;
 }
 
+// ── 2. Public Procedure and IR Contracts ──────────────────────────────────────
+
 type LayerKind = 'raster' | 'text' | 'group' | 'adjustment';
 export interface AgentProcedureV3Role {
   readonly key: string;
@@ -487,6 +502,8 @@ export interface AgentProcedureV3Ir {
   readonly instructions: readonly AgentProcedureV3Instruction[];
   readonly budget: AgentProcedureV3Budget;
 }
+
+// ── 3. Structural Parsing Helpers ─────────────────────────────────────────────
 
 function record(value: unknown): Record<string, unknown> | null {
   try {
@@ -838,6 +855,8 @@ function mayMutate(nodes: readonly AgentProcedureV3Node[]): boolean {
   }
   return false;
 }
+// ── 4. AST Parsing and Procedure Admission ────────────────────────────────────
+
 function parseNodes(
   raw: readonly unknown[],
   state: ParseState,
@@ -1177,6 +1196,8 @@ export function parseAgentProcedureV3(value: unknown): AgentProcedureV3 | null {
   }
 }
 
+// ── 5. V2 Oracle and Cost Compilation ─────────────────────────────────────────
+
 interface Counts {
   templates: AgentProcedureV2Step[];
   links: Omit<AgentProcedureV3PrimitiveLink, 'primitiveIndex' | 'templateId'>[];
@@ -1437,6 +1458,8 @@ function sourceCosts(
   count(procedure.body);
   return Object.freeze({ nodes, text });
 }
+// ── 6. Digest and Primitive Normalization ─────────────────────────────────────
+
 export async function digestAgentProcedureV3(
   procedure: AgentProcedureV3,
   hash: (canonical: string) => Promise<string> = sha256,
@@ -1518,6 +1541,8 @@ function normalizedPrimitiveLinks(
     );
   return frozen(output);
 }
+// ── 7. Compile Entry Point ─────────────────────────────────────────────────────
+
 export async function compileAgentProcedureV3(
   procedure: AgentProcedureV3,
   hash: (canonical: string) => Promise<string> = sha256,

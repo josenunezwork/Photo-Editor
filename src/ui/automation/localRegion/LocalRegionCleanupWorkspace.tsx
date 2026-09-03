@@ -112,6 +112,17 @@ import {
   type AutomationExecutionCapability,
 } from '@/lib/automation/recipe/executionGate';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Failure Policy and Notices      — Fixed refusal copy and source-bound helpers keep local-review failures consistent.
+//   2. Treatment and Load Boundaries   — Regional Blur selection and lazy segmentation recovery share the reviewed entry path.
+//   3. Execution and Handoff Contracts — Capability modes, workspace state, and goal handoff define the closed authority seam.
+//   4. Result and Geometry Contracts   — Reviewed result variants and coverage math preserve one receipt-ready region model.
+//   5. Local Region Workspace Closure  — Target loading, mask authoring, preview, approval, receipts, and JSX share one lifecycle.
+// Search for "── N." to jump. Readers that parse this file as text: shared/qr1ExhaustiveDeps.behavior.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Failure Policy and Notices ──────────────────────────────────────────────
+
 const FIXED_ERROR =
   'Local region treatment could not be completed. Review the source and regions, then try again.';
 const RESOLUTION_ERROR =
@@ -187,6 +198,8 @@ export function localRegionCleanupPreviewFailure(
     restoreAcceptedSegmentationMask: false,
   };
 }
+
+// ── 2. Treatment and Load Boundaries ──────────────────────────────────────────
 
 export interface RegionalBlurTreatmentOptionProps {
   readonly advisoryTreatment?: LocalSpatialTreatment | null;
@@ -271,6 +284,8 @@ export class LocalSegmentationPanelLoadBoundary extends Component<{
   }
 }
 
+// ── 3. Execution and Handoff Contracts ────────────────────────────────────────
+
 export type LocalRegionExecutionGateMode = 'blocked' | 'exclusive' | 'local-only';
 
 /**
@@ -327,6 +342,8 @@ export function reviewedLocalGoalSuggestionHandoff(
     canSeedOptionalSuggestion: validRegionSuggestionQuery(reviewedGoal),
   });
 }
+
+// ── 4. Result and Geometry Contracts ──────────────────────────────────────────
 
 type ReviewedResultBase = {
   blob: Blob;
@@ -471,6 +488,8 @@ function localTreatmentLabel(treatment: LocalRegionTreatment): string {
 }
 
 /** A human-only, per-target alternative when grid coordinates cannot be authoritative. */
+// ── 5. Local Region Workspace Closure ─────────────────────────────────────────
+
 export function LocalRegionCleanupWorkspace({
   project,
   selectedDocumentRefIds,

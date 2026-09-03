@@ -97,6 +97,15 @@ import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMut
 import { TooltipIconButton } from '@/ui/primitives';
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
+//   2. Report and Input Helpers       — Report projections, editor text, verification labels, and document creation share panel inputs.
+//   3. Automation Panel Closure       — Recipe, batch, brief, mock-edit, command, and export UI share one operator state boundary.
+// Search for "── N." to jump. Readers that parse this file as text: AutomationPanel.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Agent and Companion Boundaries ─────────────────────────────────────────
+
 /*
  * IMP30 Lane A — Agent Run no longer renders inside this panel.
  *
@@ -124,6 +133,8 @@ const agentRunAvailable = __AGENT_RUNS__;
 const loadMcpInboxCompanion = __LOCAL_MCP_INBOX__
   ? () => import('@/lib/automation/agent/mcp/mcpInboxClient')
   : null;
+
+// ── 2. Report and Input Helpers ────────────────────────────────────────────────
 
 interface AutomationReportView {
   exportCount: number;
@@ -294,6 +305,8 @@ function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload)
     startContext: 'blank-canvas',
   });
 }
+
+// ── 3. Automation Panel Closure ────────────────────────────────────────────────
 
 export function AutomationPanel() {
   const editorCommandRegistry = useEditorCommandRegistry();

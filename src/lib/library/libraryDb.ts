@@ -51,6 +51,20 @@ import {
   type TileMaintenanceRecord,
 } from './tileIntegrity';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Schema and Storage Limits            — Stores, versions, byte caps, and project vocabularies define the local Library boundary.
+//   2. Connection and Mutation Queue        — IndexedDB opening, transactions, serialization, and byte counts share connection state.
+//   3. Project Validation and Row Transactions — Record admission and cross-tab row mutation preserve project invariants.
+//   4. Tile Integrity Primitives            — Reference claims, journals, maintenance, and replacement share tile ownership rules.
+//   5. Project CRUD and Versioning          — Project writes, document membership, remote materialization, and versions stay transactional.
+//   6. Project Loads, Deletion, and Maintenance — Tolerant reads, deletion claims, reconciliation, and maintenance share corruption policy.
+//   7. Recent Asset Persistence             — Recents keep their bounded non-JSON side-table lifecycle in this database.
+//   8. Provider Key Access and Record Guards — Store access and strict legacy-record decoders close the durable data boundary.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Schema and Storage Limits ──────────────────────────────────────────────
+
 const DB_NAME = 'gimpshop-library';
 // Version 2 (IMP7) adds only optional fields to existing records — no new stores
 // and no record rewrite — so the object stores are byte-identical to v1.
@@ -107,6 +121,8 @@ const PROJECT_COLOR_TAGS: ReadonlySet<ProjectColorTag> = new Set<ProjectColorTag
 ]);
 
 let libraryMutationQueue: Promise<void> = Promise.resolve();
+
+// ── 2. Connection and Mutation Queue ──────────────────────────────────────────
 
 function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
@@ -253,6 +269,8 @@ function utf8ByteLength(value: string): number {
  * them independently (and they are not JSON-serializable). Exported for the IMP7
  * analytics strip, which reports this same figure as the project's metadata bytes.
  */
+// ── 3. Project Validation and Row Transactions ────────────────────────────────
+
 export function projectMetadataBytes(project: LibraryProject): number {
   const serializable = {
     ...project,
@@ -393,6 +411,8 @@ async function transactProjectRows<T>(
   });
 }
 
+// ── 4. Tile Integrity Primitives ──────────────────────────────────────────────
+
 function assertCanAddTileReferences(
   added: ReadonlySet<string>,
   maintenance: ReadonlyMap<string, TileMaintenanceRecord>,
@@ -511,6 +531,8 @@ function replaceProjectInRows(projects: readonly LibraryProject[], next: Library
  * Integrity-aware upsert. Any new references cancel provisioning/candidate rows
  * in the same transaction; dropped heads and versions become deletion candidates.
  */
+// ── 5. Project CRUD and Versioning ────────────────────────────────────────────
+
 export async function replaceProjectWithTileIntegrity(
   project: LibraryProject,
   reason: TileMaintenanceReason = 'project-replace',
@@ -901,6 +923,8 @@ export async function duplicateProjectWithTileIntegrity(
   }));
 }
 
+// ── 6. Project Loads, Deletion, and Maintenance ───────────────────────────────
+
 async function loadProjectFromStorage(id: string): Promise<LibraryProject | null> {
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; the Library project cannot be loaded.');
@@ -1286,6 +1310,8 @@ export async function loadTileMaintenanceRecords(): Promise<TileMaintenanceRecor
  * `MAX_RECENT_ASSETS` (oldest `updatedAt` evicted first). Throws on malformed
  * input or an oversized thumbnail.
  */
+// ── 7. Recent Asset Persistence ───────────────────────────────────────────────
+
 export async function saveRecentAsset(asset: RecentAsset): Promise<void> {
   assertRecentAssetStorable(asset);
 
@@ -1397,6 +1423,8 @@ export async function clearRecentAssets(): Promise<boolean> {
  * open-with-timeout / `onblocked` race handling. Handing out a store-name
  * parameter would also hand out a second, unvalidated door onto `projects`.
  */
+// ── 8. Provider Key Access and Record Guards ──────────────────────────────────
+
 export function runProviderKeyStore<T>(
   mode: IDBTransactionMode,
   work: (store: IDBObjectStore) => IDBRequest<T>,

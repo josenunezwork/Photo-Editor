@@ -5,6 +5,20 @@ import { gzipSync } from 'node:zlib';
 
 import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Boundary Evaluator Imports       — Import markers and deferred evaluators compose the standalone artifact checks once.
+//   2. Budget Rationale and Limits      — Measured policy, byte fences, approved WASM, and adjustment history stay auditable together.
+//   3. Source Pins and Forbidden Graphs — Source-path pins and eager/boot exclusions define the expected bundle shape.
+//   4. Chunk and Precache Routing       — Chunk-name fences, on-demand paths, roots, and extensions share install-cost policy.
+//   5. Agent Artifact Fence             — Reserved roots and forbidden literals keep provider credentials and companions unshipped.
+//   6. Report Contracts and Policy Evaluation — Bundle, WASM, and precache report shapes feed their pure evaluators.
+//   7. JavaScript Bundle Evaluation     — Byte budgets and source-shape checks produce one ordered diagnostic list.
+//   8. Distribution Readers and CLI     — Dist scanners, report readers, diagnostics, and process exit share filesystem context.
+// Search for "── N." to jump. Readers that parse this file as text: ui/layout/MenuBar.commandPaletteBoundary.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Boundary Evaluator Imports ─────────────────────────────────────────────
+
 // This script is also directly runnable. Mark the imported evaluator so it
 // does not execute its own CLI report while the central gate is composing it.
 process.env.COMMAND_PALETTE_BOUNDARY_IMPORTED = '1';
@@ -13,6 +27,8 @@ process.env.SEGMENTATION_BOUNDARY_IMPORTED = '1';
 const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-lazy-boundary');
 process.env.PROJECT_MISSION_BOUNDARY_IMPORTED = '1';
 const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mission-boundary');
+
+// ── 2. Budget Rationale and Limits ─────────────────────────────────────────────
 
 // Bundle-size budget over the STANDALONE production build's JavaScript.
 //
@@ -360,6 +376,8 @@ export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
 // recipe plumbing files (`executionGate`, `editorCommands`) in entry — that is
 // the shape Lane A shipped. The prefixes below are the graphs the lanes
 // actually evicted.
+// ── 3. Source Pins and Forbidden Graphs ───────────────────────────────────────
+
 export const SHIPPED_FORBIDDEN_SOURCE_PREFIXES = [
   // Frontier M7 stage A: the task-success benchmark is test-and-harness-only.
   // Scan every emitted Rollup chunk so an accidental lazy import cannot ship
@@ -551,6 +569,8 @@ export function evaluateSourcePathPinExistence(
 // eager path imports them, so they must never appear in the modulepreload
 // (boot) list. If one does, the predicate in scripts/chunk-policy.ts has
 // regressed; fix it rather than accepting the preload.
+// ── 4. Chunk and Precache Routing ─────────────────────────────────────────────
+
 export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'icons-lazy',
   'radix-lazy',
@@ -688,6 +708,8 @@ export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 // Built from parts on purpose, exactly as scripts/gemini-model-literal.test.ts
 // does: a gate that spelled the model out would itself be an offender against
 // the single-source-registry invariant it exists to protect.
+// ── 5. Agent Artifact Fence ───────────────────────────────────────────────────
+
 const AGENT_RUN_MODEL_LITERAL = ['gemini', '3.6', 'flash'].join('-');
 
 export const AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS = [
@@ -737,6 +759,8 @@ export function evaluateAgentCompanionArtifactAbsence(
   }
   return errors;
 }
+
+// ── 6. Report Contracts and Policy Evaluation ─────────────────────────────────
 
 export interface BundleReport {
   /** File name of the entry chunk referenced by index.html's module `<script>`. */
@@ -1068,6 +1092,8 @@ export function evaluatePrecacheStaticImportBoundary(
  * is the entry, return a list of human-readable budget violations (empty when
  * everything is within budget).
  */
+// ── 7. JavaScript Bundle Evaluation ───────────────────────────────────────────
+
 export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget): string[] {
   const errors: string[] = [];
   const chunks = Object.entries(report.chunkGzipBytes);
@@ -1240,6 +1266,8 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
  * Every shipped JavaScript file must belong to a measured root. `sw.js` is a
  * reviewed worker, not a Rollup chunk; a future top-level chunk fails closed.
  */
+// ── 8. Distribution Readers and CLI ───────────────────────────────────────────
+
 export function findUnmeasuredJavaScriptOutputs(dist: string): string[] {
   const rootEntries = readdirSync(dist, { withFileTypes: true });
   const rootsWithJavaScript = rootEntries

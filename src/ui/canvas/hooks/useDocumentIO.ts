@@ -109,6 +109,16 @@ import type {
   ToastTone,
 } from '@/ui/canvas/CanvasActionsContext';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. IO and Lifecycle Contracts      — File modes, loaded resources, ports, and action types define one document boundary.
+//   2. Editor Chrome Busy Bridge       — Tab transitions publish one synchronous inert-state signal to the surrounding shell.
+//   3. Document Lifecycle Closure      — Loading, tabs, transient edits, persistence, and export share ordered transition refs.
+//   4. Public Document IO Facade       — Pickers, drops, Recents, Library snapshots, and replacement bind the lifecycle to UI actions.
+// Search for "── N." to jump. Readers that parse this file as text: canvas/documentByteAdmissionWiring.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. IO and Lifecycle Contracts ─────────────────────────────────────────────
+
 export type FilePickerMode = 'open' | 'place' | 'replace-contents';
 
 interface OpenProjectRuntimeOptions {
@@ -252,6 +262,8 @@ export interface DocumentLifecyclePorts {
   readonly tabTransitionRef: { current: boolean };
 }
 
+// ── 2. Editor Chrome Busy Bridge ──────────────────────────────────────────────
+
 function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
   const chrome = globalThis.document.querySelector<HTMLElement>('.app-chrome');
   if (!chrome) return;
@@ -263,6 +275,8 @@ function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
   delete chrome.dataset.documentTabsBusy;
   if (!useEditorStore.getState().automationDocumentIsolationActive) chrome.removeAttribute('inert');
 }
+
+// ── 3. Document Lifecycle Closure ─────────────────────────────────────────────
 
 export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const {
@@ -2386,6 +2400,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     withTransientImageDocument,
   };
 }
+
+// ── 4. Public Document IO Facade ──────────────────────────────────────────────
 
 export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const {
