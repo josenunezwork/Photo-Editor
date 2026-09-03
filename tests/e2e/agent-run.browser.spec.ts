@@ -18,6 +18,9 @@ import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/capa
 import { AGENT_CAPABILITY_STARTERS_V1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentSelectRectProposalV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import {
+  AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
+  AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
+  AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY,
   AGENT_CANVAS_REPLY_TRIGGER_COPY,
   AGENT_COMPLETED_STATUS_COPY,
   AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
@@ -6574,6 +6577,124 @@ test('routes a direction-only keyless goal to a shipped preset plan', async ({
     revision: before.revision,
     undo: before.undo,
   });
+  browserErrors.assertClean();
+});
+
+/*
+ * CR2b — the on-canvas moment CR2 §3.5 asked for and CR2's lane refused.
+ *
+ * CR2's scenario above proves the card. This one proves the canvas: while the
+ * preset plan card is pending, the plan's staged after-state is the compositor
+ * input under a Canvas-minted lease, the accessible chip host stands beside the
+ * card with the plan's own frame group, and `Approve Plan` ends the lease
+ * before the approved plan resumes the run. Nothing is applied until then.
+ *
+ * It deliberately re-uses CR2's goal and CR1's canvas markers rather than
+ * inventing a second vocabulary: one occupant of the one speculative source.
+ */
+test('shows the staged preset plan on the live canvas before Approve Plan', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openAgentRun(page, 'CR2b staged plan canvas proof', true);
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  const canvas = page.locator('#canvas-workspace');
+  // Quiet ground first: no lease, no host, nothing staged.
+  await expect(canvas).toHaveCount(1);
+  await expect(canvas).not.toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  await expect(
+    workspace.locator('[data-agent-canvas-reply-controls="true"]'),
+  ).toHaveCount(0);
+  const before = await editorMutationState(page);
+
+  await chooseLocalPlanner(workspace);
+  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
+  await expect(planMode).not.toBeChecked();
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Make it a little warmer.');
+  await workspace
+    .getByRole('button', { name: 'Prepare Exact Preview' })
+    .click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const card = workspace.getByTestId('agent-run-plan-review');
+  await expect.poll(async () => card.count()).toBe(1);
+  await expect(card.getByTestId('agent-run-plan-step-preset')).toContainText(
+    'Warm slightly',
+  );
+
+  // The live canvas is holding the plan's staged after-shape under its lease.
+  await expect(canvas).toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  const chipHost = workspace.locator(
+    '[data-agent-canvas-reply-controls="true"]',
+  );
+  await expect(chipHost).toHaveCount(1);
+  await expect(chipHost).toHaveAttribute(
+    'data-agent-canvas-reply-status',
+    'showing',
+  );
+  // One host, one listbox — with the plan's own frame group inside it.
+  const trigger = chipHost.locator('[data-agent-canvas-reply-trigger="true"]');
+  await expect(trigger).toHaveText(AGENT_CANVAS_REPLY_TRIGGER_COPY);
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'listbox');
+  await trigger.click();
+  const frames = page.locator('#agent-canvas-reply-frames');
+  await expect(frames).toHaveAttribute('role', 'listbox');
+  await expect(
+    frames.getByRole('group', {
+      name: AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
+    }),
+  ).toHaveCount(1);
+  await expect(
+    frames.getByRole('option', {
+      name: AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY,
+    }),
+  ).toHaveCount(1);
+  await expect(
+    frames.getByRole('option', { name: AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY }),
+  ).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+  // The polite channel names the shipped preset and the plan's own target.
+  await expect(
+    canvas.getByText(
+      agentCanvasReplyShownSentenceV1('Warm slightly', 'The whole document'),
+      { exact: true },
+    ),
+  ).toHaveCount(1);
+  await expect(
+    canvas.locator('[data-transient-document-preview-chip="true"]'),
+  ).toHaveAttribute('aria-hidden', 'true');
+
+  // Staging is not applying: no store write, no revision, no History entry.
+  expect(await editorMutationState(page)).toEqual(before);
+  // The desktop column keeps exactly one approval control — the card's own.
+  await expect(
+    workspace.getByRole('button', { name: 'Approve Plan' }),
+  ).toHaveCount(1);
+
+  // Approval ends the exact lease; the plan's baseline read then pauses for
+  // its ordinary review, and a read has nothing to stage.
+  await card.getByRole('button', { name: 'Approve Plan' }).click();
+  await expect(canvas).not.toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  await expect(chipHost).toHaveCount(0);
+  expect(await editorMutationState(page)).toEqual(before);
   browserErrors.assertClean();
 });
 
