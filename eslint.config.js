@@ -105,6 +105,40 @@ export default tseslint.config(
     },
   },
 
+  // NAV4: scripts and tests share the `@/` alias, but their legitimate parent imports may target
+  // repository-local docs, scripts, or fixtures. Ban only the spellings that resolve into `src/`.
+  // Six exact ignores are immutable historical evaluator sources attested by `check-docs.ts`; their
+  // bytes cannot be rewritten. The companion plugin is imported while Vite bundles its config,
+  // before that config's alias exists, so its Node-resolved imports must also remain relative.
+  {
+    files: ['scripts/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],
+    ignores: [
+      'scripts/agent-run-live-admission.ts',
+      'scripts/agent-run-live-browser-eval.ts',
+      'scripts/local-ai-companion-plugin.ts',
+      'scripts/local-planning-harness-contract.ts',
+      'scripts/mcp-companion.ts',
+      'tests/e2e/agent-run-live-fixtures.ts',
+      'tests/e2e/agent-run-live-score.ts',
+      'tests/e2e/agent-run.live-gemini.spec.ts',
+      'tests/e2e/live-gemini-evidence-publication.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(?:\\.\\./)+src(?:/|$)',
+              message:
+                'Use the `@/` alias for imports into src/ — parent-relative paths hide from grep.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // The layering contract, enforced instead of merely documented. `engine`/`model` never reach
   // up into the UI; `AGENTS.md` states it and until now nothing checked it.
   {
