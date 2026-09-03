@@ -287,14 +287,19 @@ export function settleAgentProposalStrengthFrameV1(
 }
 
 /**
- * Freezes the value for release. Only an `active` session may settle: a release
- * over a frame that was never acknowledged displayed would approve pixels
- * nobody saw.
+ * Freezes the value for release.
+ *
+ * `preparing` settles too, and deliberately: a pointerup lands between the
+ * captured desired value and its displayed frame all the time, and refusing
+ * there would drop a real release on the floor. What protects the operator is
+ * not the state name — it is that settling ALWAYS re-derives and re-displays
+ * the final value and waits for that exact acknowledgement before approving.
+ * An `unavailable` or `idle` session has nothing to settle.
  */
 export function beginAgentProposalStrengthSettleV1(
   session: AgentProposalStrengthSessionV1,
 ): AgentProposalStrengthSessionV1 {
-  if (session.state !== 'active') return session;
+  if (session.state !== 'active' && session.state !== 'preparing') return session;
   return Object.freeze({
     state: 'settling' as const,
     identity: session.identity,

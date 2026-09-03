@@ -1,0 +1,461 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  CanvasActionsProvider,
+  useCanvasActionsRegistry,
+  type CanvasActions,
+} from '@/ui/canvas/CanvasActionsContext';
+import type { ProposalPreviewableRequestV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
+import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
+import type {
+  CanvasEdgeOverlayGeometryV1,
+  CanvasEdgeOverlayRegistrationRequestV1,
+} from '@/ui/canvas/agent/agentCanvasEdgeOverlayGeometry';
+import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import {
+  AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY,
+  AGENT_PROPOSAL_STRENGTH_FRAME_GROUP_LABEL_COPY,
+  AGENT_PROPOSAL_STRENGTH_REGION_COPY,
+  AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY,
+} from '@/ui/automation/agentRun/workspace/copy';
+
+import {
+  AgentProposalStrengthRail,
+  __resetAgentProposalStrengthTabFuseForTests,
+  type AgentProposalStrengthPresentationV1,
+} from './AgentProposalStrengthRail';
+import type {
+  AgentProposalStrengthBindingV1,
+  AgentProposalStrengthHandoffV1,
+} from './agentProposalStrengthSession';
+
+const GEOMETRY: CanvasEdgeOverlayGeometryV1 = Object.freeze({
+  documentRect: Object.freeze({ left: 100, top: 40, right: 900, bottom: 860 }),
+  canvasSize: Object.freeze({ width: 1_200, height: 900 }),
+  zoom: 1,
+  bottomInsetPx: 0,
+});
+
+function editorDocument(): Document {
+  const layer = createRasterLayer({ id: 'layer-1', name: 'Layer', width: 64, height: 64 });
+  return createDocument({
+    id: 'doc-1',
+    name: 'Document',
+    width: 64,
+    height: 64,
+    layers: [layer],
+    activeLayerId: layer.id,
+  });
+}
+
+const STEP = Object.freeze({ tool: 'gimpshop.set_layer_properties' }) as unknown as AgentPlanStepV1;
+/**
+ * A real approved plan transition: the release token validates the exact step
+ * object at the exact pre-evaluation cursor, so these fixtures carry `steps`,
+ * `runId` and `documentId` rather than a shape that merely looks plausible.
+ */
+const PLAN_BEFORE = Object.freeze({
+  status: 'approved',
+  steps: Object.freeze([STEP]),
+  cursor: 0,
+  runId: 'run-1',
+  documentId: 'doc-1',
+}) as unknown as AgentRunPlanStateV1;
+const PLAN_AFTER = Object.freeze({
+  status: 'completed',
+  steps: Object.freeze([STEP]),
+  cursor: 1,
+  runId: 'run-1',
+  documentId: 'doc-1',
+}) as unknown as AgentRunPlanStateV1;
+
+function previewRequest(document: Document): ProposalPreviewableRequestV1 {
+  return Object.freeze({
+    family: 'set-layer-properties' as const,
+    layerBinding: Object.freeze({
+      documentId: document.id,
+      revision: document.revision,
+      handle: 'layer-1',
+    }),
+    proposal: Object.freeze({ layer: 'layer-1', opacityBps: 5_000 }),
+  });
+}
+
+interface Harness {
+  readonly binding: AgentProposalStrengthBindingV1;
+  readonly frames: DisplayedTransientFrameV1[];
+  readonly released: AgentProposalStrengthHandoffV1[];
+  readonly approvedProposed: { count: number };
+  readonly published: (AgentProposalStrengthPresentationV1 | null)[];
+}
+
+function harness(
+  overrides: Partial<AgentProposalStrengthBindingV1> = {},
+): Harness {
+  const document = editorDocument();
+  const frames: DisplayedTransientFrameV1[] = [];
+  const released: AgentProposalStrengthHandoffV1[] = [];
+  const approvedProposed = { count: 0 };
+  let leases = 0;
+  const binding: AgentProposalStrengthBindingV1 = Object.freeze({
+    review: Object.freeze({}),
+    runSource: 'local-planner',
+    runId: 'run-1',
+    actionId: 'action-1',
+    document,
+    generation: 1,
+    operationClass: 'layer-properties' as const,
+    ownerToken: 'canvas-reply:run-1:action-1:doc-1:0',
+    previewRequest: previewRequest(document),
+    plan: Object.freeze({
+      planBefore: PLAN_BEFORE,
+      planAfter: PLAN_AFTER,
+      step: STEP,
+      cursorBefore: 0,
+      cursorAfter: 1,
+    }),
+    showStrengthFrame: async (ownerToken: string) => {
+      leases += 1;
+      const frame: DisplayedTransientFrameV1 = Object.freeze({
+        lease: Object.freeze({}),
+        ownerToken,
+        leaseToken: `lease-${String(leases)}`,
+        frameSequence: leases,
+        documentId: document.id,
+        sourceRevision: document.revision,
+        transientRenderRevision: -2 - leases,
+      });
+      frames.push(frame);
+      return frame;
+    },
+    releaseStrength: (handoff: AgentProposalStrengthHandoffV1) => { released.push(handoff); },
+    approveProposedStrength: () => { approvedProposed.count += 1; },
+    ...overrides,
+  });
+  return { binding, frames, released, approvedProposed, published: [] };
+}
+
+function canvasActions(published: { geometry: ((next: CanvasEdgeOverlayGeometryV1 | null) => void) | null }): CanvasActions {
+  const host = window.document.createElement('div');
+  host.setAttribute('data-canvas-edge-overlay-host', 'true');
+  window.document.body.append(host);
+  let occupied = false;
+  return {
+    registerCanvasEdgeOverlay: (request: CanvasEdgeOverlayRegistrationRequestV1) => {
+      if (occupied) return Object.freeze({ code: 'occupied' as const });
+      occupied = true;
+      published.geometry = request.onGeometry;
+      request.onGeometry(GEOMETRY);
+      return Object.freeze({
+        code: 'registered' as const,
+        lease: Object.freeze({}),
+        host,
+        release: () => { occupied = false; },
+      });
+    },
+  } as unknown as CanvasActions;
+}
+
+function Harnessed({
+  actions,
+  children,
+}: {
+  readonly actions: CanvasActions;
+  readonly children: ReactNode;
+}) {
+  const { setActions } = useCanvasActionsRegistry();
+  useEffect(() => {
+    setActions(actions);
+    return () => setActions(null);
+  }, [actions, setActions]);
+  return <>{children}</>;
+}
+
+function renderRail(subject: Harness) {
+  const published = { geometry: null as ((next: CanvasEdgeOverlayGeometryV1 | null) => void) | null };
+  const actions = canvasActions(published);
+  render(
+    <CanvasActionsProvider>
+      <Harnessed actions={actions}>
+        <AgentProposalStrengthRail
+          binding={subject.binding}
+          onPublish={(presentation) => { subject.published.push(presentation); }}
+        />
+      </Harnessed>
+    </CanvasActionsProvider>,
+  );
+  return published;
+}
+
+async function findThumb(): Promise<HTMLElement> {
+  return screen.findByRole('slider', { name: AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY });
+}
+
+function lane(): HTMLElement {
+  const thumb = screen.getByRole('slider', { name: AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY });
+  const element = thumb.parentElement;
+  if (!element) throw new Error('expected the rail lane');
+  return element;
+}
+
+/**
+ * jsdom reports every rect as zero, so the lane's own measurement would make
+ * every pointer position identical. Pin it to the band the geometry describes:
+ * 40 + 16 = 56 to 860 − 16 = 844.
+ */
+function stubLaneRect(): void {
+  Object.defineProperty(lane(), 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({ top: 56, bottom: 844, left: 878, right: 922, width: 44, height: 788, x: 878, y: 56, toJSON: () => ({}) }),
+  });
+}
+
+beforeEach(() => {
+  __resetAgentProposalStrengthTabFuseForTests();
+  window.localStorage.clear();
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => true);
+});
+
+afterEach(() => {
+  cleanup();
+  window.document.body.innerHTML = '';
+});
+
+describe('the strength rail mounts through the canvas-edge overlay host', () => {
+  it('renders one slider with normalized value text and the proposed starting position', async () => {
+    const subject = harness();
+    renderRail(subject);
+    const thumb = await findThumb();
+
+    expect(screen.getByRole('region', { name: AGENT_PROPOSAL_STRENGTH_REGION_COPY })).toBeTruthy();
+    await waitFor(() => expect(subject.frames).toHaveLength(1));
+    expect(thumb.getAttribute('aria-valuemin')).toBe('0');
+    expect(thumb.getAttribute('aria-valuemax')).toBe('2');
+    await waitFor(() => expect(thumb.getAttribute('aria-valuenow')).toBe('1'));
+    expect(thumb.getAttribute('aria-valuetext')).toMatch(/^100% strength\./);
+    // Every readout sentence says the opposite of "applied".
+    expect(thumb.getAttribute('aria-valuetext')).toMatch(/Not applied\.$/);
+    expect(screen.getAllByRole('slider')).toHaveLength(1);
+  });
+
+  it('publishes exactly one frame group and a value-carrying primary label', async () => {
+    const subject = harness();
+    renderRail(subject);
+    await findThumb();
+    await waitFor(() => {
+      const latest = subject.published[subject.published.length - 1];
+      expect(latest?.primaryLabel).toBe('Apply 100%');
+    });
+    const latest = subject.published[subject.published.length - 1];
+    expect(latest?.frameGroup.label).toBe(AGENT_PROPOSAL_STRENGTH_FRAME_GROUP_LABEL_COPY);
+    expect(latest?.frameGroup.frames.map((frame: { id: string }) => frame.id)).toEqual([
+      'strength-neutral',
+      'strength-proposed',
+      'strength-current',
+    ]);
+  });
+
+  it('withdraws to the fixed fallback when the host is already occupied', async () => {
+    const subject = harness();
+    const published = { geometry: null as ((next: CanvasEdgeOverlayGeometryV1 | null) => void) | null };
+    const actions = canvasActions(published);
+    // Take the host first: a second registration refuses, it never replaces.
+    (actions.registerCanvasEdgeOverlay as CanvasActions['registerCanvasEdgeOverlay'])({
+      owner: Object.freeze({}),
+      onGeometry: () => undefined,
+    });
+    render(
+      <CanvasActionsProvider>
+        <Harnessed actions={actions}>
+          <AgentProposalStrengthRail binding={subject.binding} onPublish={() => undefined} />
+        </Harnessed>
+      </CanvasActionsProvider>,
+    );
+    await waitFor(() =>
+      expect(window.document.querySelector('[data-agent-proposal-strength-notice="true"]')).toBeTruthy());
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+});
+
+/**
+ * The AX33 § 3.5 carve-out, proved rather than assumed.
+ *
+ * The narrowing this lane declared authorizes EXACTLY two gestures plus one
+ * labelled button. Every assertion below is one of the things that must remain
+ * inert; a single one of them starting to resolve a decision means the bend has
+ * silently widened past what was declared.
+ */
+describe('the declared AX33 gesture carve-out', () => {
+  it('resolves on a captured pointerup that began inside the 44 px lane', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    renderRail(subject);
+    await findThumb();
+    stubLaneRect();
+
+    // 646 is one quarter up the 56…844 band — a real, changed value.
+    await user.pointer([
+      { target: lane(), coords: { clientY: 646 }, keys: '[MouseLeft>]' },
+      { target: lane(), coords: { clientY: 646 }, keys: '[/MouseLeft]' },
+    ]);
+    await waitFor(() => expect(subject.released.length).toBe(1));
+    const handoff = subject.released[0]!;
+    expect(handoff.strengthPermille).toBeGreaterThan(0);
+    expect(handoff.release.kind).toBe('agent-proposal-strength-release-v1');
+    expect(handoff.release.strengthPermille).toBe(handoff.strengthPermille);
+    expect(handoff.operationClass).toBe('layer-properties');
+  });
+
+  it('resolves on Enter while the slider holds focus', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    thumb.focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    await waitFor(() => expect(thumb.getAttribute('aria-valuenow')).toBe('0.98'));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(subject.released.length).toBe(1));
+    expect(subject.released[0]?.strengthPermille).toBe(980);
+  });
+
+  it('resolves nothing from a pointerup the rail never captured', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    renderRail(subject);
+    await findThumb();
+    stubLaneRect();
+
+    // A pointerup whose pointerdown happened somewhere else entirely: the
+    // capture check refuses it before any settle work begins.
+    await user.pointer({ target: lane(), coords: { clientY: 646 }, keys: '[/MouseLeft]' });
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+
+  it('resolves nothing from hover, wheel, Page keys, Space, or a character key', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    await user.hover(lane());
+    lane().dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -240 }));
+    thumb.focus();
+    await user.keyboard('{PageDown}{PageUp}[Space] k');
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+    // …and none of them moved the value either.
+    expect(thumb.getAttribute('aria-valuenow')).toBe('1');
+  });
+
+  it('resolves nothing when the pointerdown began outside the 44 px lane', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    renderRail(subject);
+    await findThumb();
+    stubLaneRect();
+
+    // The canvas keeps this pointer: the rail never captured it, so the
+    // pointerup that lands on the lane resolves nothing.
+    const outside = window.document.createElement('div');
+    window.document.body.append(outside);
+    await user.pointer([
+      { target: outside, keys: '[MouseLeft>]' },
+      { target: lane(), coords: { clientY: 646 }, keys: '[/MouseLeft]' },
+    ]);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+
+  /**
+   * A double-tap is two taps, and the AX33 narrowing admits each captured
+   * release on its own merits — it does not make a tap inert. What must never
+   * happen is the SECOND tap resolving a second decision: one release resolves
+   * one review of one proposal, and the session is settling by then.
+   */
+  it('lets a double-tap resolve at most one decision', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    renderRail(subject);
+    await findThumb();
+    stubLaneRect();
+
+    await user.dblClick(lane());
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+    expect(subject.released.length + subject.approvedProposed.count).toBe(1);
+  });
+
+  it('cancels without approving on pointercancel and on Escape', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    thumb.focus();
+    await user.keyboard('{ArrowUp}');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+
+  it('exposes no Keep, Undo, Decline, Revert, or Stop control at all', async () => {
+    const subject = harness();
+    renderRail(subject);
+    await findThumb();
+    const region = screen.getByRole('region', { name: AGENT_PROPOSAL_STRENGTH_REGION_COPY });
+    for (const verb of [/Keep/i, /Undo/i, /Decline/i, /Revert/i, /Stop/i]) {
+      expect(region.textContent ?? '').not.toMatch(verb);
+    }
+    expect(region.querySelectorAll('button')).toHaveLength(0);
+  });
+});
+
+describe('the proposed value takes the unchanged approval path', () => {
+  it('mints no token when the released value is the proposal already under review', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    thumb.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(subject.approvedProposed.count).toBe(1));
+    expect(subject.released).toHaveLength(0);
+  });
+});
+
+describe('Cut 1 is plan-bound, and says so when it is not', () => {
+  it('refuses a changed release with no captured approved plan step, and applies nothing', async () => {
+    const user = userEvent.setup();
+    const subject = harness({ plan: null });
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    thumb.focus();
+    await user.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() =>
+      expect(screen.getByText(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY)).toBeTruthy());
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+});

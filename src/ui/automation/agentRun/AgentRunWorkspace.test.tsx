@@ -2455,7 +2455,14 @@ describe('Agent Run operational authority', () => {
     expect(executed.args).toEqual({ layer: 'layer-1', opacityBps: 2500 });
   }, 15000);
 
-  it('keeps the goal-value proof literal for a swapped variant: an unprovable strength is rejected fail-closed', async () => {
+  /**
+   * CR3 (AC-8) — re-pinned under the exact title the program's mutation script
+   * filters on. ADR 0069 RE-PINS this refusal; it does not remove it. A value
+   * the operator never typed and never released still cannot execute, and the
+   * arms that admit one exact release live beside it in
+   * `agentProposalStrengthRelease.test.ts` under the same title.
+   */
+  it('the goal proof is never widened by a variant choice: an unprovable strength is rejected fail-closed', async () => {
     const user = userEvent.setup();
     installDocument();
     installCommittedExecution();

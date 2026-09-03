@@ -180,15 +180,24 @@ describe('session transitions', () => {
     expect(settled).toMatchObject({ state: 'active', desiredPermille: 1_700 });
   });
 
-  it('only settles from an acknowledged displayed frame', () => {
+  it('settles from a preparing or an active session, and from nothing else', () => {
+    // A pointerup between the captured value and its displayed frame is the
+    // normal case, not an error: settling re-derives and re-displays before it
+    // can approve, so the state name is not what protects the operator.
     const preparing = beginAgentProposalStrengthSessionV1(identity(), 1_000);
-    expect(beginAgentProposalStrengthSettleV1(preparing).state).toBe('preparing');
+    expect(beginAgentProposalStrengthSettleV1(preparing)).toMatchObject({
+      state: 'settling',
+      desiredPermille: 1_000,
+    });
     const active = settleAgentProposalStrengthFrameV1(preparing, {
       sequence: 1,
       displayed: variant(1_000),
       frame: frame(),
     });
     expect(beginAgentProposalStrengthSettleV1(active)).toMatchObject({ state: 'settling', desiredPermille: 1_000 });
+    expect(beginAgentProposalStrengthSettleV1({ state: 'idle' }).state).toBe('idle');
+    const withdrawn = markAgentProposalStrengthUnavailableV1(active, 'settle-too-slow');
+    expect(beginAgentProposalStrengthSettleV1(withdrawn)).toBe(withdrawn);
   });
 
   it('freezes a settling value against a late pointer event', () => {

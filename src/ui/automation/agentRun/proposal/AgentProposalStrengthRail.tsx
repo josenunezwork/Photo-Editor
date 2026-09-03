@@ -157,6 +157,13 @@ export function AgentProposalStrengthRail({
   const [sourceFingerprint, setSourceFingerprint] = useState<string | null>(null);
   const [usualPermille, setUsualPermille] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /**
+   * A withdrawal recorded BEFORE a session could exist — an occupied host, an
+   * absent one, a band under 160 px. The session machine needs an identity to
+   * carry a reason, and at registration time there is none yet, so the
+   * refusal is held here and rendered the same way.
+   */
+  const [withdrawn, setWithdrawn] = useState<AgentProposalStrengthUnavailableReasonV1 | null>(null);
 
   const mountedRef = useRef(true);
   const sessionRef = useRef(session);
@@ -165,6 +172,16 @@ export function AgentProposalStrengthRail({
   bindingRef.current = binding;
   const frameRef = useRef<number>(0);
   const derivingRef = useRef(false);
+  /**
+   * The pipeline's own source of truth. React state cannot be it: `setSession`
+   * does not update `sessionRef` until the next render, so a pump that read the
+   * session back immediately after settling would see `preparing` forever and
+   * re-request in a loop. The desired value and its sequence are therefore
+   * refs, written synchronously, and the session state mirrors them for paint.
+   */
+  const desiredRef = useRef(PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2);
+  const sequenceRef = useRef(0);
+  const identityRef = useRef<AgentProposalStrengthReviewIdentityV1 | null>(null);
   const capturedPointerRef = useRef<number | null>(null);
   const laneRectRef = useRef<Readonly<{ top: number; bottom: number }> | null>(null);
   const laneRef = useRef<HTMLDivElement | null>(null);
@@ -234,10 +251,14 @@ export function AgentProposalStrengthRail({
       onLost: () => {
         if (!mountedRef.current) return;
         setGeometry(null);
+        setWithdrawn('host-unavailable');
         setSession((current) => markAgentProposalStrengthUnavailableV1(current, 'host-unavailable'));
       },
     });
     if (result.code !== 'registered') {
+      // Occupied is a refusal, never a replacement: two overlays fighting over
+      // the image is worse than one caller being told to use the fixed options.
+      setWithdrawn('host-unavailable');
       setSession((current) => markAgentProposalStrengthUnavailableV1(current, 'host-unavailable'));
       return;
     }
@@ -256,6 +277,7 @@ export function AgentProposalStrengthRail({
       if (cancelled || !mountedRef.current) return;
       setSourceFingerprint(digest);
       if (digest === null) {
+        setWithdrawn('not-scalable');
         setSession((current) => markAgentProposalStrengthUnavailableV1(current, 'not-scalable'));
       }
     }, () => undefined);
@@ -326,45 +348,53 @@ export function AgentProposalStrengthRail({
    * a result that comes back behind the current sequence is discarded — so a
    * fast drag never paints a frame the operator has already moved past.
    */
-  const requestStrength = useCallback((permille: number) => {
-    const clamped = clampAgentProposalStrengthPermilleV1(permille);
-    setSession((current) => requestAgentProposalStrengthV1(current, clamped));
-    if (frameRef.current !== 0) return;
-    frameRef.current = window.requestAnimationFrame(() => {
-      frameRef.current = 0;
-      void (async () => {
-        if (derivingRef.current) return;
-        const pending = sessionRef.current;
-        if (pending.state !== 'preparing') return;
-        derivingRef.current = true;
-        try {
-          const settled = await displayStrength(
-            pending.desiredPermille,
-            pending.sequence,
-            pending.identity,
-          );
+  const pump = useCallback(() => {
+    if (derivingRef.current) return;
+    derivingRef.current = true;
+    void (async () => {
+      try {
+        // One derivation in flight at a time. When the desired value has moved
+        // by the time a frame resolves, the loop simply services the newest —
+        // it never builds a queue of frames the operator has already passed.
+        for (;;) {
+          const current = identityRef.current;
+          if (!current) return;
+          const permille = desiredRef.current;
+          const sequence = sequenceRef.current;
+          const settled = await displayStrength(permille, sequence, current);
           if (!mountedRef.current) return;
           if (!settled) {
-            setSession((current) => markAgentProposalStrengthUnavailableV1(
-              current,
+            setSession((existing) => markAgentProposalStrengthUnavailableV1(
+              existing,
               RAIL_WITHDRAWN_FOR_TAB_SESSION ? 'settle-too-slow' : 'frame-lost',
             ));
             return;
           }
-          setSession((current) => settleAgentProposalStrengthFrameV1(current, {
-            sequence: pending.sequence,
+          if (desiredRef.current !== permille) continue;
+          setSession((existing) => settleAgentProposalStrengthFrameV1(existing, {
+            sequence: existing.state === 'preparing' ? existing.sequence : -1,
             displayed: settled.variant,
             frame: settled.frame,
           }));
-        } finally {
-          derivingRef.current = false;
+          return;
         }
-        // The desired value may have moved while that resolved. Service it.
-        const next = sessionRef.current;
-        if (next.state === 'preparing') requestStrength(next.desiredPermille);
-      })();
-    });
+      } finally {
+        derivingRef.current = false;
+      }
+    })();
   }, [displayStrength]);
+
+  const requestStrength = useCallback((permille: number) => {
+    const clamped = clampAgentProposalStrengthPermilleV1(permille);
+    desiredRef.current = clamped;
+    sequenceRef.current += 1;
+    setSession((current) => requestAgentProposalStrengthV1(current, clamped));
+    if (frameRef.current !== 0) return;
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = 0;
+      pump();
+    });
+  }, [pump]);
 
   // Open the session and display its first frame.
   useEffect(() => {
@@ -373,6 +403,7 @@ export function AgentProposalStrengthRail({
       return;
     }
     const start = usualPermille ?? PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2;
+    identityRef.current = identity;
     setSession(beginAgentProposalStrengthSessionV1(identity, start));
     requestStrength(start);
   }, [identity, requestStrength, usualPermille]);
@@ -394,6 +425,7 @@ export function AgentProposalStrengthRail({
    */
   const cancelSession = useCallback(() => {
     capturedPointerRef.current = null;
+    identityRef.current = null;
     const staged = stagedReleaseRef.current;
     stagedReleaseRef.current = null;
     if (staged) revokeAgentProposalStrengthReleaseV1(staged);
@@ -411,7 +443,7 @@ export function AgentProposalStrengthRail({
    */
   const releaseStrength = useCallback(async () => {
     const active = sessionRef.current;
-    if (active.state !== 'active') return;
+    if (active.state !== 'active' && active.state !== 'preparing') return;
     const current = active.identity;
     const permille = active.desiredPermille;
     setSession(beginAgentProposalStrengthSettleV1(active));
@@ -437,13 +469,14 @@ export function AgentProposalStrengthRail({
     // rail says exactly that and applies nothing.
     if (current.plan === null) {
       setNotice(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY);
-      setSession(settleAgentProposalStrengthFrameV1(
-        requestAgentProposalStrengthV1(
-          beginAgentProposalStrengthSessionV1(current, permille),
-          permille,
-        ),
-        { sequence: 2, displayed: settled.variant, frame: settled.frame },
-      ));
+      setSession(Object.freeze({
+        state: 'active' as const,
+        identity: current,
+        desiredPermille: permille,
+        displayed: settled.variant,
+        frame: settled.frame,
+        sequence: sequenceRef.current,
+      }));
       return;
     }
     const minted = await mintAgentProposalStrengthReleaseV1({
@@ -550,6 +583,7 @@ export function AgentProposalStrengthRail({
 
   useEffect(() => {
     if (band.code === 'rail-too-short') {
+      setWithdrawn('rail-too-short');
       setSession((current) => markAgentProposalStrengthUnavailableV1(current, 'rail-too-short'));
     }
   }, [band.code]);
@@ -625,14 +659,13 @@ export function AgentProposalStrengthRail({
   // ── Paint ───────────────────────────────────────────────────────────────
 
   if (!host || band.code !== 'band' || !railLive) {
-    return session.state === 'unavailable' || notice !== null ? (
+    const reason = session.state === 'unavailable' ? session.reason : withdrawn;
+    return reason !== null || notice !== null ? (
       <p
         className="mt-2 rounded border border-border bg-surface p-2 text-[12px] leading-5 text-secondary"
         data-agent-proposal-strength-notice="true"
       >
-        {notice ?? unavailableNotice(
-          session.state === 'unavailable' ? session.reason : 'frame-lost',
-        )}
+        {notice ?? unavailableNotice(reason ?? 'frame-lost')}
       </p>
     ) : null;
   }
