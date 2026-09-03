@@ -6,12 +6,14 @@ import {
   deriveCacheVersion,
   isOnDemandAgentBriefAssetPath,
   isOnDemandAgentLearnAssetPath,
+  isOnDemandAgentLookAssetPath,
   isOnDemandAgentProjectAssetPath,
   isOnDemandAgentReviewAssetPath,
   isOnDemandAgentRunAssetPath,
   isOnDemandLutPickerAssetPath,
   isOnDemandPixelProvenanceAssetPath,
   isOnDemandCreativeStudioAssetPath,
+  isOnDemandEditorCoachAssetPath,
   isOnDemandHistoryRecorderAssetPath,
   isOnDemandLocalSegmentationAssetPath,
   isOnDemandLocalSegmentationJavaScriptAssetPath,
@@ -154,6 +156,8 @@ describe('buildPrecacheManifest', () => {
         'agent-review-lazy/agent-review-abc123.js',
         'agent-project-lazy/agent-project-abc123.js',
         'agent-learn-lazy/agent-learn-abc123.js',
+        'agent-look-lazy/agent-look-abc123.js',
+        'editor-coach-lazy/editor-coach-abc123.js',
       ]),
     ) as string[];
     // The specialist RAW decoder (ADR 0011) and the ~35.6 MB shipped LiteRT
@@ -174,6 +178,9 @@ describe('buildPrecacheManifest', () => {
     expect(list).not.toContain('./agent-review-lazy/agent-review-abc123.js');
     expect(list).not.toContain('./agent-project-lazy/agent-project-abc123.js');
     expect(list).not.toContain('./agent-learn-lazy/agent-learn-abc123.js');
+    // Canvas Reply (north star §11 item 8) reserved roots, same standard.
+    expect(list).not.toContain('./agent-look-lazy/agent-look-abc123.js');
+    expect(list).not.toContain('./editor-coach-lazy/editor-coach-abc123.js');
     // A lookalike nested below assets is normal install surface, never an
     // unmeasured optional-root exemption.
     expect(JSON.parse(buildPrecacheManifest(['assets/lut-lazy/lookalike.js']))).toContain('./assets/lut-lazy/lookalike.js');
@@ -236,6 +243,24 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandAgentLearnAssetPath('agent-learn-lazy/ledger-abc.js')).toBe(true);
     expect(isOnDemandAgentLearnAssetPath('assets/agent-learn-lazy/x.js')).toBe(false);
     expect(isOnDemandAgentLearnAssetPath('assets/agent-learn-lazy-shim.js')).toBe(false);
+  });
+
+  it('matches only the reserved Canvas Reply roots', () => {
+    expect(isOnDemandAgentLookAssetPath('agent-look-lazy/look-abc123.js')).toBe(true);
+    expect(isOnDemandAgentLookAssetPath('./agent-look-lazy/look-abc123.js')).toBe(true);
+    // Nested lookalikes and sibling names stay ordinary install surface.
+    expect(isOnDemandAgentLookAssetPath('assets/agent-look-lazy/x.js')).toBe(false);
+    expect(isOnDemandAgentLookAssetPath('assets/agent-look-lazy-shim.js')).toBe(false);
+    // The Agent Run root is a different root: neither predicate captures the
+    // other's directory, so a Look chunk cannot borrow agent-lazy's exemption.
+    expect(isOnDemandAgentLookAssetPath('agent-lazy/agent-look-abc.js')).toBe(false);
+    expect(isOnDemandAgentRunAssetPath('agent-look-lazy/look-abc.js')).toBe(false);
+    expect(isOnDemandEditorCoachAssetPath('editor-coach-lazy/coach-abc123.js')).toBe(true);
+    expect(isOnDemandEditorCoachAssetPath('./editor-coach-lazy/coach-abc123.js')).toBe(true);
+    expect(isOnDemandEditorCoachAssetPath('assets/editor-coach-lazy/x.js')).toBe(false);
+    expect(isOnDemandEditorCoachAssetPath('assets/editor-coach-lazy-shim.js')).toBe(false);
+    expect(isOnDemandEditorCoachAssetPath('agent-look-lazy/look-abc.js')).toBe(false);
+    expect(isOnDemandAgentLookAssetPath('editor-coach-lazy/coach-abc.js')).toBe(false);
   });
 
   it('matches only reviewed picker and provenance path segments', () => {
@@ -322,6 +347,28 @@ describe('standalonePrecachePaths', () => {
     expect(list.some((path) => path.includes('agent-brief-lazy/brief'))).toBe(false);
     // A nested lookalike below assets/ is ordinary install surface.
     expect(list).toContain('./assets/agent-brief-lazy/lookalike.js');
+    expect(list).toContain('./assets/app.js');
+  });
+
+  it('enumerates and omits both reserved Canvas Reply roots', () => {
+    // Enumerated while still empty for the AX reason above: the exclusion is
+    // then PROVEN by the pure builder rather than accidental-by-omission. If
+    // vite.config.ts stopped passing these keys the assertions below would
+    // still pass vacuously, which is why the enumeration itself is asserted by
+    // scripts/vite.config.chunk-policy.test.ts.
+    const list = JSON.parse(standalonePrecachePaths(
+      ['app.js', 'agent-look-lazy/nested.js', 'editor-coach-lazy/nested.js'], [], [], {
+        agentLook: ['look-abc123.js'],
+        editorCoach: ['coach-abc123.js'],
+      },
+    )) as string[];
+    expect(list).not.toContain('./agent-look-lazy/look-abc123.js');
+    expect(list).not.toContain('./editor-coach-lazy/coach-abc123.js');
+    expect(list.some((path) => path.includes('agent-look-lazy/look'))).toBe(false);
+    expect(list.some((path) => path.includes('editor-coach-lazy/coach'))).toBe(false);
+    // Nested lookalikes below assets/ stay ordinary install surface.
+    expect(list).toContain('./assets/agent-look-lazy/nested.js');
+    expect(list).toContain('./assets/editor-coach-lazy/nested.js');
     expect(list).toContain('./assets/app.js');
   });
 });

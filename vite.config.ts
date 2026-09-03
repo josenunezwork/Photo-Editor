@@ -16,6 +16,8 @@ import {
   isProjectMissionOnDemandChunkName,
   designerTeamOnDemandChunkRoot,
   agentExperienceOnDemandChunkRoot,
+  agentLookOnDemandChunkRoot,
+  editorCoachOnDemandChunkRoot,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -165,6 +167,12 @@ function hostedArtifactBoundary() {
         agentReview: emittedFiles(resolve(dist, 'agent-review-lazy')),
         agentProject: emittedFiles(resolve(dist, 'agent-project-lazy')),
         agentLearn: emittedFiles(resolve(dist, 'agent-learn-lazy')),
+        // Canvas Reply (north star §11 item 8) reserved roots. Enumerated
+        // while still empty for the reason the AX comment above gives: the
+        // exclusion is then PROVEN by the pure manifest builder's own tests
+        // rather than accidental-by-omission.
+        agentLook: emittedFiles(resolve(dist, 'agent-look-lazy')),
+        editorCoach: emittedFiles(resolve(dist, 'editor-coach-lazy')),
       };
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
@@ -351,6 +359,74 @@ export function manualChunkForPinnedSource(id: string): string | undefined {
 // project site (https://user.github.io/gimpshop-web/), a root domain, or a
 // local `vite preview`. The app is a single client-side page, so relative
 // asset URLs resolve correctly regardless of the deploy path.
+
+/**
+ * The emitted file-name pattern for one Rollup chunk name — the single
+ * chunk-name → emitted-root mapping the build uses.
+ *
+ * Extracted to module scope (behaviour unchanged) so it is testable: the three
+ * registration tests cover the exact-name registries, the precache filter and
+ * the budget root lists, but nothing could see THIS map, which is the step that
+ * turns a reserved name into a `*-lazy/` directory. A root registered in
+ * `scripts/chunk-policy.ts` with no arm here silently emits into `assets/`,
+ * where it joins the install precache — the exact silent landing the
+ * reservations exist to stop. `scripts/vite.config.chunk-policy.test.ts` walks
+ * every reserved name through this function.
+ *
+ * Fail-closed throughout: an unreviewed name matches nothing and falls through
+ * to `assets/`, where the existing precache and boot guards see it.
+ */
+export function emittedChunkFileName(chunkName: string): string {
+  const isAgentRunChunk = isAgentRunOnDemandChunkName(chunkName);
+  const isLutPickerChunk = isLutPickerOnDemandChunkName(chunkName);
+  const isPixelProvenanceChunk = isPixelProvenanceOnDemandChunkName(chunkName);
+  const isPerformanceChunk = isPerformanceOnDemandChunkName(chunkName);
+  const isCullChunk = isCullOnDemandChunkName(chunkName);
+  const isCreativeStudioChunk = isCreativeStudioOnDemandChunkName(chunkName);
+  const isLocalSegmentationChunk = isLocalSegmentationOnDemandChunkName(chunkName);
+  const isProjectMissionChunk = isProjectMissionOnDemandChunkName(chunkName);
+  // Designer Team lanes each own a root so the bundle auditor can
+  // attribute a move to a lane rather than to "the design work".
+  const designerTeamRoot = designerTeamOnDemandChunkRoot(chunkName);
+  if (designerTeamRoot) return `${designerTeamRoot}/[name]-[hash].js`;
+  // Agent Experience (AX3) families each own a root, charged to the
+  // same Agent on-demand fence as agent-lazy, so the auditor can
+  // attribute a move to a family rather than to "the agent work".
+  // Fail-closed: an unknown name gets null and falls through to the
+  // existing guards below.
+  const agentExperienceRoot = agentExperienceOnDemandChunkRoot(chunkName);
+  if (agentExperienceRoot) return `${agentExperienceRoot}/[name]-[hash].js`;
+  // Canvas Reply (north star §11 item 8). Reserved with their dispatch arms in
+  // the SAME commit as the registry entries, deliberately: AX3 reserved
+  // `agent-project`/`agent-review` with a registry entry and a gate entry but
+  // no arm here, so a pinned module would have fallen through to an
+  // install-precached `assets/` chunk — the silent landing the reservation
+  // exists to stop. Inert until a lane's exact source pin names the chunk.
+  const agentLookRoot = agentLookOnDemandChunkRoot(chunkName);
+  if (agentLookRoot) return `${agentLookRoot}/[name]-[hash].js`;
+  const editorCoachRoot = editorCoachOnDemandChunkRoot(chunkName);
+  if (editorCoachRoot) return `${editorCoachRoot}/[name]-[hash].js`;
+  return isAgentRunChunk
+    ? 'agent-lazy/[name]-[hash].js'
+    : isLutPickerChunk
+      ? 'lut-lazy/[name]-[hash].js'
+      : isPixelProvenanceChunk
+        ? 'provenance-lazy/[name]-[hash].js'
+        : isPerformanceChunk
+          ? 'performance-lazy/[name]-[hash].js'
+          : isCullChunk
+            ? 'cull-lazy/[name]-[hash].js'
+            : isCreativeStudioChunk
+              ? 'creative-studio-lazy/[name]-[hash].js'
+              : isLocalSegmentationChunk
+                ? 'segmentation-lazy/[name]-[hash].js'
+                : isProjectMissionChunk
+                  ? 'project-mission-lazy/[name]-[hash].js'
+                  : chunkName === 'history-recipe-recorder'
+                    ? 'history-recorder-lazy/[name]-[hash].js'
+                    : 'assets/[name]-[hash].js';
+}
+
 export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
@@ -398,46 +474,7 @@ export default defineConfig(({ command }) => {
         // content hash. Only the Agent Run entry and its independently lazy
         // Agent Run children move; shared editor chunks stay cacheable and,
         // critically, never become a false on-demand boot dependency.
-        chunkFileNames(chunk) {
-          const isAgentRunChunk = isAgentRunOnDemandChunkName(chunk.name);
-          const isLutPickerChunk = isLutPickerOnDemandChunkName(chunk.name);
-          const isPixelProvenanceChunk = isPixelProvenanceOnDemandChunkName(chunk.name);
-          const isPerformanceChunk = isPerformanceOnDemandChunkName(chunk.name);
-          const isCullChunk = isCullOnDemandChunkName(chunk.name);
-          const isCreativeStudioChunk = isCreativeStudioOnDemandChunkName(chunk.name);
-          const isLocalSegmentationChunk = isLocalSegmentationOnDemandChunkName(chunk.name);
-          const isProjectMissionChunk = isProjectMissionOnDemandChunkName(chunk.name);
-          // Designer Team lanes each own a root so the bundle auditor can
-          // attribute a move to a lane rather than to "the design work".
-          const designerTeamRoot = designerTeamOnDemandChunkRoot(chunk.name);
-          if (designerTeamRoot) return `${designerTeamRoot}/[name]-[hash].js`;
-          // Agent Experience (AX3) families each own a root, charged to the
-          // same Agent on-demand fence as agent-lazy, so the auditor can
-          // attribute a move to a family rather than to "the agent work".
-          // Fail-closed: an unknown name gets null and falls through to the
-          // existing guards below.
-          const agentExperienceRoot = agentExperienceOnDemandChunkRoot(chunk.name);
-          if (agentExperienceRoot) return `${agentExperienceRoot}/[name]-[hash].js`;
-          return isAgentRunChunk
-            ? 'agent-lazy/[name]-[hash].js'
-            : isLutPickerChunk
-              ? 'lut-lazy/[name]-[hash].js'
-              : isPixelProvenanceChunk
-                ? 'provenance-lazy/[name]-[hash].js'
-                : isPerformanceChunk
-                  ? 'performance-lazy/[name]-[hash].js'
-                : isCullChunk
-                    ? 'cull-lazy/[name]-[hash].js'
-                    : isCreativeStudioChunk
-                      ? 'creative-studio-lazy/[name]-[hash].js'
-                    : isLocalSegmentationChunk
-                      ? 'segmentation-lazy/[name]-[hash].js'
-                      : isProjectMissionChunk
-                        ? 'project-mission-lazy/[name]-[hash].js'
-                      : chunk.name === 'history-recipe-recorder'
-                        ? 'history-recorder-lazy/[name]-[hash].js'
-                        : 'assets/[name]-[hash].js';
-        },
+        chunkFileNames: (chunk) => emittedChunkFileName(chunk.name),
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
         // bust them. React and the rest stay in `vendor` — splitting React out

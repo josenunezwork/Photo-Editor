@@ -97,6 +97,10 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandAgentReviewAssetPath(normalized)) continue;
     if (isOnDemandAgentProjectAssetPath(normalized)) continue;
     if (isOnDemandAgentLearnAssetPath(normalized)) continue;
+    // Canvas Reply (north star §11 item 8) reserved roots. Same policy again:
+    // runtime-cached on first use, never warmed for a visitor who never asks.
+    if (isOnDemandAgentLookAssetPath(normalized)) continue;
+    if (isOnDemandEditorCoachAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -208,6 +212,21 @@ export function isOnDemandAgentLearnAssetPath(path: string): boolean {
   return normalized.startsWith('agent-learn-lazy/');
 }
 /**
+ * CR6's Look surface: fetched by a human Look gesture inside an already-open
+ * Agent Run workspace, so it is runtime-cached on first use like the rest of
+ * the Agent family. The exact top-level root is what is matched — a nested
+ * `assets/agent-look-lazy/...` lookalike stays install-cached.
+ */
+export function isOnDemandAgentLookAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('agent-look-lazy/');
+}
+/** CR8's Guard coach: reached from an editor commit, never from boot. */
+export function isOnDemandEditorCoachAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('editor-coach-lazy/');
+}
+/**
  * Return a deterministic precache manifest source list for the standalone
  * worker. Vite emits hashed imports (including the local .tflite model) under
  * `assets/`; LiteRT's browser-selected WASM runtime is deliberately copied to
@@ -225,7 +244,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -243,5 +262,7 @@ export function standalonePrecachePaths(
     ...(optionalRoots.agentReview ?? []).map((path) => `agent-review-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentProject ?? []).map((path) => `agent-project-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentLearn ?? []).map((path) => `agent-learn-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.agentLook ?? []).map((path) => `agent-look-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.editorCoach ?? []).map((path) => `editor-coach-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }
