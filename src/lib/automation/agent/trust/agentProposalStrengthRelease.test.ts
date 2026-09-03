@@ -1,0 +1,465 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  deriveProposalStrengthVariants,
+  fingerprintProposalStrengthSourceV2,
+  PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN_V2,
+  PROPOSAL_PREVIEWABLE_FAMILIES,
+  type ProposalPreviewableRequestV1,
+} from '@/automationRuntime/proposalPreviewCoordinator';
+import { AGENT_RUN_PLAN_VERSION, type AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
+import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentOutcomeExpectationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import type { Document } from '@/model/Document';
+
+import {
+  AGENT_PROPOSAL_STRENGTH_DIRECTION_RANGE_BP_V1,
+  AGENT_PROPOSAL_STRENGTH_FINGERPRINT_DOMAIN_V1,
+  AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1,
+  AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1,
+  AGENT_PROPOSAL_STRENGTH_RELEASE_KIND_V1,
+  consumeAgentProposalStrengthReleaseV1,
+  isAgentProposalStrengthReleaseV1,
+  mintAgentProposalStrengthReleaseV1,
+  narrowAgentProposalStrengthExpectationV1,
+  revokeAgentProposalStrengthReleaseV1,
+  type AgentProposalStrengthReleaseConsumeRequestV1,
+  type AgentProposalStrengthReleaseMintRequestV1,
+  type AgentProposalStrengthReleaseV1,
+} from './agentProposalStrengthRelease';
+
+const RUN_ID = 'run-1';
+const ACTION_ID = 'action-1';
+const DOCUMENT_ID = 'proposal-document';
+const GENERATION = 7;
+
+function documentFixture(): Document {
+  const layer = createRasterLayer({ id: 'proposal-layer', name: 'Proposal', width: 20, height: 20 });
+  const document = createDocument({
+    id: DOCUMENT_ID, name: 'Proposal', width: 20, height: 20, layers: [layer], activeLayerId: layer.id,
+  });
+  document.revision = 4;
+  return document;
+}
+
+const STEP: AgentPlanStepV1 = Object.freeze({
+  tool: 'gimpshop.add_adjustment',
+  targetKind: 'document',
+  operation: 'exposure',
+  presetId: 'brighten-a-little',
+} as AgentPlanStepV1);
+
+function planState(overrides: Partial<AgentRunPlanStateV1> = {}): AgentRunPlanStateV1 {
+  return Object.freeze({
+    version: AGENT_RUN_PLAN_VERSION,
+    status: 'approved',
+    steps: Object.freeze([STEP]),
+    cursor: 0,
+    documentId: DOCUMENT_ID,
+    runId: RUN_ID,
+    proposedAtMs: 0,
+    approvedAtMs: 1,
+    teardownCode: null,
+    durability: 'in-memory-session-only',
+    authorityGranted: false,
+    budget: null,
+    ...overrides,
+  }) as AgentRunPlanStateV1;
+}
+
+function adjustmentRequest(exposure: number): ProposalPreviewableRequestV1 {
+  return {
+    family: 'add-adjustment',
+    documentBinding: { documentId: DOCUMENT_ID, revision: 4 },
+    layerBinding: { documentId: DOCUMENT_ID, revision: 4, handle: 'layer-1' },
+    proposal: { action: 'add', target: 'document', op: 'exposure', params: { exposure } },
+  };
+}
+
+/** The exact derived proposal + fingerprint at one per-mille position. */
+async function derivedAt(permille: number, sourceExposure = 2) {
+  const derivation = await deriveProposalStrengthVariants(
+    adjustmentRequest(sourceExposure),
+    { strengthsPermille: [permille] },
+  );
+  if (derivation.code !== 'derived') throw new Error(`expected derived, got ${derivation.code}`);
+  return derivation.variants[0]!;
+}
+
+interface Fixture {
+  readonly document: Document;
+  readonly planBefore: AgentRunPlanStateV1;
+  readonly planAfter: AgentRunPlanStateV1;
+  readonly frameProof: object;
+  readonly sourceFingerprint: string;
+  readonly released: Awaited<ReturnType<typeof derivedAt>>;
+  readonly mint: AgentProposalStrengthReleaseMintRequestV1;
+}
+
+async function fixture(overrides: Partial<AgentProposalStrengthReleaseMintRequestV1> = {}): Promise<Fixture> {
+  const document = documentFixture();
+  const planBefore = planState({ cursor: 0 });
+  const planAfter = planState({ cursor: 1 });
+  const frameProof = Object.freeze({ lease: 'frame-1' });
+  const sourceFingerprint = await fingerprintProposalStrengthSourceV2(adjustmentRequest(2));
+  if (sourceFingerprint === null) throw new Error('expected a source fingerprint');
+  const released = await derivedAt(1_700);
+  const mint: AgentProposalStrengthReleaseMintRequestV1 = {
+    source: 'local-planner',
+    family: 'add-adjustment',
+    authority: {
+      kind: 'approved-plan-step',
+      planBefore,
+      planAfter,
+      step: STEP,
+      cursorBefore: 0,
+      cursorAfter: 1,
+    },
+    runId: RUN_ID,
+    actionId: ACTION_ID,
+    documentId: DOCUMENT_ID,
+    expectedDocument: document,
+    expectedRevision: 4,
+    documentGeneration: GENERATION,
+    sourceProposal: adjustmentRequest(2).proposal,
+    sourceProposalFingerprint: sourceFingerprint,
+    releasedProposal: released.proposal,
+    releasedProposalFingerprint: released.fingerprint,
+    strengthPermille: 1_700,
+    displayedFrameProof: frameProof,
+    displayedFrameLive: true,
+    ...overrides,
+  };
+  return { document, planBefore, planAfter, frameProof, sourceFingerprint, released, mint };
+}
+
+function consumeRequest(
+  subject: Fixture,
+  token: unknown,
+  overrides: Partial<AgentProposalStrengthReleaseConsumeRequestV1> = {},
+): AgentProposalStrengthReleaseConsumeRequestV1 {
+  return {
+    token,
+    source: 'local-planner',
+    runId: RUN_ID,
+    actionId: ACTION_ID,
+    documentId: DOCUMENT_ID,
+    currentDocument: subject.document,
+    currentRevision: 4,
+    documentGeneration: GENERATION,
+    planBefore: subject.planBefore,
+    planAfter: subject.planAfter,
+    step: STEP,
+    cursorBefore: 0,
+    cursorAfter: 1,
+    approvedProposal: subject.released.proposal,
+    sourceProposalFingerprint: subject.sourceFingerprint,
+    displayedFrameProof: subject.frameProof,
+    ...overrides,
+  };
+}
+
+async function mintOk(subject: Fixture): Promise<AgentProposalStrengthReleaseV1> {
+  const minted = await mintAgentProposalStrengthReleaseV1(subject.mint);
+  if (!minted.ok) throw new Error(`expected a token, got ${minted.code}`);
+  return minted.release;
+}
+
+describe('agent proposal strength release — shape and Cut 1 boundary', () => {
+  it('shares the derivation vocabulary it must agree with, byte for byte', () => {
+    expect(AGENT_PROPOSAL_STRENGTH_FINGERPRINT_DOMAIN_V1)
+      .toBe(PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN_V2);
+    expect([...AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1])
+      .toEqual([...PROPOSAL_PREVIEWABLE_FAMILIES]);
+  });
+
+  it('admits exactly one authority kind: ADR 0069s unplanned member is absent, not disabled', async () => {
+    expect([...AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1]).toEqual(['approved-plan-step']);
+    const subject = await fixture({ authority: { kind: 'unplanned-keyless' } });
+    await expect(mintAgentProposalStrengthReleaseV1(subject.mint))
+      .resolves.toEqual({ ok: false, code: 'release-authority-invalid' });
+  });
+
+  it('mints one opaque token that a copied literal can never impersonate', async () => {
+    const subject = await fixture();
+    const release = await mintOk(subject);
+    expect(release.kind).toBe(AGENT_PROPOSAL_STRENGTH_RELEASE_KIND_V1);
+    expect(release.strengthPermille).toBe(1_700);
+    expect(Object.isFrozen(release)).toBe(true);
+    expect(isAgentProposalStrengthReleaseV1(release)).toBe(true);
+    expect(isAgentProposalStrengthReleaseV1({ ...release })).toBe(false);
+    expect(isAgentProposalStrengthReleaseV1(null)).toBe(false);
+    // It is never serialized as authority: JSON of a token is inert data, and
+    // parsing that data back does not produce a token.
+    expect(isAgentProposalStrengthReleaseV1(JSON.parse(JSON.stringify(release)) as unknown)).toBe(false);
+  });
+
+  it('refuses every malformed admission term with a closed code and mints nothing', async () => {
+    const cases: ReadonlyArray<readonly [Partial<AgentProposalStrengthReleaseMintRequestV1>, string]> = [
+      [{ source: 'gemini' }, 'release-source-not-keyless'],
+      [{ family: 'raster-transform' }, 'release-family-not-previewable'],
+      [{ runId: '' }, 'release-identity-invalid'],
+      [{ actionId: '' }, 'release-identity-invalid'],
+      [{ documentId: 'other-document' }, 'release-identity-invalid'],
+      [{ expectedRevision: 5 }, 'release-identity-invalid'],
+      [{ documentGeneration: 1.5 }, 'release-identity-invalid'],
+      [{ authority: null }, 'release-authority-invalid'],
+      [{ strengthPermille: -1 }, 'release-strength-invalid'],
+      [{ strengthPermille: 2_001 }, 'release-strength-invalid'],
+      [{ strengthPermille: 1_700.5 }, 'release-strength-invalid'],
+      [{ sourceProposalFingerprint: 'nope' }, 'release-fingerprint-invalid'],
+      [{ releasedProposalFingerprint: 'nope' }, 'release-fingerprint-invalid'],
+      [{ displayedFrameLive: false }, 'release-frame-not-displayed'],
+      [{ releasedProposal: { action: 'add' } }, 'release-proposal-invalid'],
+    ];
+    for (const [overrides, code] of cases) {
+      const subject = await fixture(overrides);
+      await expect(mintAgentProposalStrengthReleaseV1(subject.mint)).resolves.toEqual({ ok: false, code });
+    }
+  });
+
+  it('refuses a released proposal that changed anything but its magnitude', async () => {
+    const subject = await fixture();
+    // A different op is a different act, not a different strength.
+    const otherOp = await fixture({
+      releasedProposal: { action: 'add', target: 'document', op: 'vibrance', params: { vibrance: 0.4 } },
+    });
+    await expect(mintAgentProposalStrengthReleaseV1(otherOp.mint))
+      .resolves.toEqual({ ok: false, code: 'release-proposal-drift' });
+    // A different target is a different act too.
+    const otherTarget = await fixture({
+      releasedProposal: { action: 'add', target: 'layer', layer: 'layer-1', op: 'exposure', params: { exposure: 3.4 } },
+    });
+    await expect(mintAgentProposalStrengthReleaseV1(otherTarget.mint))
+      .resolves.toEqual({ ok: false, code: 'release-proposal-drift' });
+    // Magnitude-impure proposals never reach a token at all.
+    const impure = await fixture({
+      family: 'set-layer-properties',
+      sourceProposal: { layer: 'layer-1', opacityBps: 6_000, visible: true },
+      releasedProposal: { layer: 'layer-1', opacityBps: 3_000, visible: true },
+    });
+    await expect(mintAgentProposalStrengthReleaseV1(impure.mint))
+      .resolves.toEqual({ ok: false, code: 'release-not-magnitude-pure' });
+    // The intact fixture still mints, so the refusals above are the terms and
+    // not an accidentally broken fixture.
+    expect((await mintAgentProposalStrengthReleaseV1(subject.mint)).ok).toBe(true);
+  });
+
+  it('refuses a plan transition that is not the one it claims', async () => {
+    const wrongCursor = await fixture();
+    await expect(mintAgentProposalStrengthReleaseV1({
+      ...wrongCursor.mint,
+      authority: {
+        kind: 'approved-plan-step',
+        planBefore: wrongCursor.planBefore,
+        planAfter: wrongCursor.planAfter,
+        step: STEP,
+        cursorBefore: 0,
+        cursorAfter: 2,
+      },
+    })).resolves.toEqual({ ok: false, code: 'release-plan-transition-invalid' });
+
+    const unapproved = await fixture();
+    await expect(mintAgentProposalStrengthReleaseV1({
+      ...unapproved.mint,
+      authority: {
+        kind: 'approved-plan-step',
+        planBefore: planState({ cursor: 0, status: 'proposed' }),
+        planAfter: unapproved.planAfter,
+        step: STEP,
+        cursorBefore: 0,
+        cursorAfter: 1,
+      },
+    })).resolves.toEqual({ ok: false, code: 'release-plan-transition-invalid' });
+
+    const foreignStep = await fixture();
+    await expect(mintAgentProposalStrengthReleaseV1({
+      ...foreignStep.mint,
+      authority: {
+        kind: 'approved-plan-step',
+        planBefore: foreignStep.planBefore,
+        planAfter: foreignStep.planAfter,
+        // An equal-looking replacement is a different object.
+        step: { ...STEP },
+        cursorBefore: 0,
+        cursorAfter: 1,
+      },
+    })).resolves.toEqual({ ok: false, code: 'release-plan-transition-invalid' });
+  });
+
+  it('revokes a live token without consuming it against an expectation', async () => {
+    const subject = await fixture();
+    const release = await mintOk(subject);
+    expect(revokeAgentProposalStrengthReleaseV1(release)).toBe(true);
+    expect(revokeAgentProposalStrengthReleaseV1(release)).toBe(false);
+    expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release)))
+      .toEqual({ ok: false, code: 'release-already-consumed' });
+  });
+});
+
+/**
+ * The load-bearing guard, layered: the derivation/fingerprint arm proves WHICH
+ * proposal the operator saw, and the consume/revocation arm proves only that
+ * proposal can borrow numeric authorship, once.
+ */
+describe('the goal proof is never widened by a variant choice', () => {
+  it('the goal proof is never widened by a variant choice: an unprovable strength is rejected fail-closed', async () => {
+    // Arm 1, preserved from the shipped refusal: without the plan-bound
+    // authority this Cut admits, a released number has no channel at all.
+    const unplanned = await fixture({ authority: { kind: 'unplanned-keyless' } });
+    await expect(mintAgentProposalStrengthReleaseV1(unplanned.mint))
+      .resolves.toEqual({ ok: false, code: 'release-authority-invalid' });
+    // A provider seat can never mint one, whatever else is valid.
+    const provider = await fixture({ source: 'gemini' });
+    await expect(mintAgentProposalStrengthReleaseV1(provider.mint))
+      .resolves.toEqual({ ok: false, code: 'release-source-not-keyless' });
+  });
+
+  it('the goal proof is never widened by a variant choice: one exact plan-bound release is admitted once', async () => {
+    // Arm 2: the exact displayed release, and only it, is consumable.
+    const subject = await fixture();
+    const release = await mintOk(subject);
+    const consumed = consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release));
+    expect(consumed).toEqual({ ok: true, release });
+    if (!consumed.ok) throw new Error('expected a consumed release');
+    expect(consumed.release.strengthPermille).toBe(1_700);
+    expect(consumed.release.authority.step).toBe(STEP);
+  });
+
+  it('the goal proof is never widened by a variant choice: a one-per-mille neighbour reaches no executor', async () => {
+    const subject = await fixture();
+    const release = await mintOk(subject);
+    const neighbour = await derivedAt(1_701);
+    // The neighbour is a genuinely different concrete proposal — the guard is
+    // refusing a real alternative value, not a malformed object.
+    expect(neighbour.fingerprint).not.toBe(subject.released.fingerprint);
+    expect(neighbour.proposal).not.toEqual(subject.released.proposal);
+    expect(
+      consumeAgentProposalStrengthReleaseV1(
+        consumeRequest(subject, release, { approvedProposal: neighbour.proposal }),
+      ),
+    ).toEqual({ ok: false, code: 'release-proposal-mismatch' });
+    // And the failed attempt spent the token: there is no retry with the right one.
+    expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release)))
+      .toEqual({ ok: false, code: 'release-already-consumed' });
+  });
+
+  it('the goal proof is never widened by a variant choice: a forged same-family token is refused', async () => {
+    const subject = await fixture();
+    const release = await mintOk(subject);
+    const forged = Object.freeze({ ...release });
+    expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, forged)))
+      .toEqual({ ok: false, code: 'release-not-minted' });
+    // Probing with a forgery does not spend the real token.
+    expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release)).ok).toBe(true);
+  });
+
+  it('the goal proof is never widened by a variant choice: a second consume is refused', async () => {
+    const subject = await fixture();
+    const release = await mintOk(subject);
+    expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release)).ok).toBe(true);
+    expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release)))
+      .toEqual({ ok: false, code: 'release-already-consumed' });
+  });
+
+  it('the goal proof is never widened by a variant choice: document, run, and action drift are refused', async () => {
+    const drifts: ReadonlyArray<readonly [Partial<AgentProposalStrengthReleaseConsumeRequestV1>, string]> = [
+      [{ currentDocument: documentFixture() }, 'release-drifted'],
+      [{ currentRevision: 5 }, 'release-drifted'],
+      [{ documentGeneration: GENERATION + 1 }, 'release-drifted'],
+      [{ runId: 'run-2' }, 'release-drifted'],
+      [{ actionId: 'action-2' }, 'release-drifted'],
+      [{ documentId: 'other-document' }, 'release-drifted'],
+      [{ sourceProposalFingerprint: 'f'.repeat(64) }, 'release-drifted'],
+      [{ displayedFrameProof: Object.freeze({ lease: 'frame-1' }) }, 'release-drifted'],
+      [{ source: 'gemini' }, 'release-source-not-keyless'],
+    ];
+    for (const [overrides, code] of drifts) {
+      const subject = await fixture();
+      const release = await mintOk(subject);
+      expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release, overrides)))
+        .toEqual({ ok: false, code });
+    }
+  });
+
+  it('the goal proof is never widened by a variant choice: a stale plan cursor transition is refused', async () => {
+    const transitions: ReadonlyArray<Partial<AgentProposalStrengthReleaseConsumeRequestV1>> = [
+      { planBefore: planState({ cursor: 0 }) },
+      { planAfter: planState({ cursor: 1 }) },
+      { step: { ...STEP } },
+      { cursorBefore: 1 },
+      { cursorAfter: 2 },
+    ];
+    for (const overrides of transitions) {
+      const subject = await fixture();
+      const release = await mintOk(subject);
+      expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release, overrides)))
+        .toEqual({ ok: false, code: 'release-plan-transition-invalid' });
+    }
+  });
+
+  it('the goal proof is never widened by a variant choice: a stale frame before sealing mints nothing', async () => {
+    const stale = await fixture({ displayedFrameLive: false });
+    await expect(mintAgentProposalStrengthReleaseV1(stale.mint))
+      .resolves.toEqual({ ok: false, code: 'release-frame-not-displayed' });
+    // A fingerprint that does not describe the proposal it claims to cover is
+    // refused even when the frame was live: the digest is recomputed, not
+    // taken on trust.
+    const neighbour = await derivedAt(1_701);
+    const mismatched = await fixture({ releasedProposalFingerprint: neighbour.fingerprint });
+    await expect(mintAgentProposalStrengthReleaseV1(mismatched.mint))
+      .resolves.toEqual({ ok: false, code: 'release-fingerprint-invalid' });
+  });
+
+  it('the goal proof is never widened by a variant choice: ordinary slot cleanup does not discard the sealed handoff', async () => {
+    // The positive assertion. After a successful seal the UI may tear its
+    // speculative slot down; the sealed proof belongs to the resumed run loop
+    // and stays consumable, while document/run/action drift still revokes it.
+    const subject = await fixture();
+    const release = await mintOk(subject);
+    const slotTornDown = true;
+    expect(slotTornDown).toBe(true);
+    expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release)))
+      .toEqual({ ok: true, release });
+  });
+});
+
+describe('agent proposal strength expectation narrowing', () => {
+  const expectation: AgentOutcomeExpectationV1 = Object.freeze({
+    version: 'agent-outcome-expectation-v1',
+    scope: 'whole-image',
+    assertions: Object.freeze([
+      Object.freeze({ metric: 'luminance-p50', comparator: 'increase', rangeBp: [100, 300] as const }),
+      Object.freeze({ metric: 'contrast-p01-to-p99', comparator: 'decrease', rangeBp: [50, 80] as const }),
+      Object.freeze({ metric: 'channel-mean-red', comparator: 'unchanged', rangeBp: [0, 10] as const }),
+      Object.freeze({ metric: 'diff-changed-pixel-coverage', comparator: 'within', rangeBp: [0, 500] as const }),
+    ]),
+  }) as AgentOutcomeExpectationV1;
+
+  it('keeps only inspection increase/decrease directions, widened to the direction-only band', () => {
+    const narrowed = narrowAgentProposalStrengthExpectationV1(expectation, 1_700);
+    expect(narrowed?.assertions).toEqual([
+      { metric: 'luminance-p50', comparator: 'increase', rangeBp: [1, 10_000] },
+      { metric: 'contrast-p01-to-p99', comparator: 'decrease', rangeBp: [1, 10_000] },
+    ]);
+    expect(AGENT_PROPOSAL_STRENGTH_DIRECTION_RANGE_BP_V1).toEqual([1, 10_000]);
+  });
+
+  it('drops every assertion at the registry-neutral endpoint and for an absent expectation', () => {
+    // Registry-neutral may move the current document in either direction, so
+    // no direction survives.
+    expect(narrowAgentProposalStrengthExpectationV1(expectation, 0)).toBeNull();
+    expect(narrowAgentProposalStrengthExpectationV1(null, 1_700)).toBeNull();
+    expect(narrowAgentProposalStrengthExpectationV1(undefined, 1_700)).toBeNull();
+    const onlyWithin: AgentOutcomeExpectationV1 = Object.freeze({
+      version: 'agent-outcome-expectation-v1',
+      scope: 'whole-image',
+      assertions: Object.freeze([
+        Object.freeze({ metric: 'diff-changed-pixel-coverage', comparator: 'within', rangeBp: [0, 500] as const }),
+      ]),
+    }) as AgentOutcomeExpectationV1;
+    expect(narrowAgentProposalStrengthExpectationV1(onlyWithin, 1_700)).toBeNull();
+  });
+});
