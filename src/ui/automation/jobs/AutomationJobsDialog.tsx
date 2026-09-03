@@ -90,6 +90,17 @@ import {
   type AutomationJobsHealth,
 } from './automationJobsHealth';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Dialog and Recovery Contracts   — Focus, resume, and review handoffs keep interactive-run recovery fail-closed.
+//   2. Health and Presentation Helpers — Health feedback, status labels, artifacts, and cancel copy share dialog semantics.
+//   3. Artifact and Mission Details    — Artifact lists and mission revalidation present one job's durable evidence.
+//   4. Job Row Orchestration           — Controls, progress, review, continuation, and exports remain correlated per job.
+//   5. Dialog Store and Render Closure — Store aggregation, focus recovery, health refresh, history, and JSX share one shell.
+// Search for "── N." to jump. Readers that parse this file as text: agentShift/AgentShiftPanel.test.tsx, shared/qr1abExhaustiveDeps.behavior.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Dialog and Recovery Contracts ──────────────────────────────────────────
+
 export interface AutomationJobsDialogProps {
   /** Open at the unresolved attention queue when the global badge prompted the visit. */
   focusAttention?: boolean;
@@ -240,6 +251,8 @@ export function automationJobReviewAcknowledgement(
         destination: 'history',
       };
 }
+
+// ── 2. Health and Presentation Helpers ────────────────────────────────────────
 
 function automationJobsFocusDestination(
   root: ParentNode | null,
@@ -504,6 +517,8 @@ export function automationJobCancelCopy(
   }
 }
 
+// ── 3. Artifact and Mission Details ───────────────────────────────────────────
+
 function ArtifactList({ job }: { job: AutomationJobRecord }) {
   const artifacts = job.artifacts;
   if (artifacts.length === 0) return null;
@@ -638,6 +653,8 @@ function MissionScopeDetails({
     </details>
   );
 }
+
+// ── 4. Job Row Orchestration ──────────────────────────────────────────────────
 
 function JobRow({
   clipboardBusy,
@@ -1406,6 +1423,8 @@ function JobRow({
  * Local-first durable job history. The coordinator owns execution and this
  * surface records only operator control intent.
  */
+// ── 5. Dialog Store and Render Closure ─────────────────────────────────────────
+
 export function AutomationJobsDialog({
   focusAttention = false,
   onOpenChange,

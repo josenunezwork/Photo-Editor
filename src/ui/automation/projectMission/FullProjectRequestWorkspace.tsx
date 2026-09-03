@@ -152,6 +152,16 @@ import {
   fullProjectRequestTreatmentHandoffSourceLabel,
   fullProjectRequestVisualMode,
 } from './fullProjectRequestModel';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Target Eligibility              — Mission target and pending-review contracts stay beside the project filters they constrain.
+//   2. Review Presentation Helpers     — Action and model-activity renderers share the workspace's reviewed evidence vocabulary.
+//   3. Mission Workspace Closure       — Planning, comparison, review, handoff, and JSX share one correlated state-and-token boundary.
+// Search for "── N." to jump. Readers that parse this file as text: shared/qr1ExhaustiveDeps.behavior.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Target Eligibility ─────────────────────────────────────────────────────
+
 type ReviewSummaryPendingKind = 'copying' | 'downloading';
 
 function eligible(project: LibraryProject) {
@@ -159,6 +169,8 @@ function eligible(project: LibraryProject) {
     (document) => document.source.kind !== 'placeholder',
   );
 }
+
+// ── 2. Review Presentation Helpers ────────────────────────────────────────────
 
 function actionList(
   title: string,
@@ -239,6 +251,8 @@ function modelActivityPanel(
     </details>
   );
 }
+
+// ── 3. Mission Workspace Closure ──────────────────────────────────────────────
 
 /** Planning and review only. This component deliberately has no execution, job, or editor bridge boundary. */
 export function FullProjectRequestWorkspace({
