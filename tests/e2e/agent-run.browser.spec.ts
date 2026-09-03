@@ -18,6 +18,7 @@ import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/capa
 import { AGENT_CAPABILITY_STARTERS_V1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentSelectRectProposalV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import {
+  AGENT_CANVAS_REPLY_TRIGGER_COPY,
   AGENT_COMPLETED_STATUS_COPY,
   AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
   AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
@@ -36,6 +37,7 @@ import {
   CHECKPOINT_STATUS_COPY,
   PROPOSAL_PREVIEW_COPY,
   STATUS_COPY,
+  agentCanvasReplyShownSentenceV1,
   agentLocalRegionSuggestedRectSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
   statusMessage,
@@ -5835,6 +5837,130 @@ test('applies exact opacity to a fresh transparent Quick Canvas without inventin
     scrollWidth: element.scrollWidth,
   }));
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  browserErrors.assertClean();
+});
+
+/**
+ * CR1 §10.4 arm A — the keyless seat answers on the live canvas.
+ *
+ * On this seat there is no disposable branch to encode and restore: the
+ * proposal's exact after-shape is rendered by the real compositor under a
+ * Canvas-minted lease, so the proof has to be the canvas's own lease marker
+ * (`data-transient-document-preview-active`), the accessible chip host that
+ * stands in for the aria-hidden canvas chip, and the one persistent polite
+ * channel carrying CR1's exact shown sentence. Nothing may be applied until
+ * the ordinary Approve, which must then leave exactly one revision and one
+ * History entry behind.
+ *
+ * The provider route is a different code path and keeps its own pins in
+ * 'previews an uncommitted proposal capture and stages one exact local
+ * option' above — its Preview / Compare Options assertions are untouched.
+ */
+test('shows the exact local proposal on the live canvas', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openAgentRun(page, 'CR1 live canvas proposal proof', true);
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  const canvas = page.locator('#canvas-workspace');
+  // Quiet ground, before anything saturates the main thread: the canvas holds
+  // no speculative frame and the chip host does not exist yet.
+  await expect(canvas).toHaveCount(1);
+  await expect(canvas).not.toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  await expect(
+    workspace.locator('[data-agent-canvas-reply-controls="true"]'),
+  ).toHaveCount(0);
+  const before = await editorMutationState(page);
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 50%.');
+  await workspace
+    .getByRole('button', { name: 'Prepare Exact Preview' })
+    .click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+
+  // The single bounded local edit, reviewed exactly as the Skill proof above
+  // reviews it — this is the same starter goal, on the same keyless route.
+  await expect(
+    workspace.getByTestId('agent-run-local-planner-intent'),
+  ).toContainText('proposing the one bounded edit');
+  const details = workspace.getByRole('region', {
+    name: 'Exact proposal review details',
+  });
+  await expect(details).toBeVisible();
+  // Title and target are read from the card rather than retyped, so the
+  // announcement below is proved to describe THIS proposal: the same closed
+  // humanization feeds the card, the canvas sentence, and the chip's name.
+  const title = (await details.getByRole('heading').innerText()).trim();
+  const target = (
+    await details.locator('dl > div').first().locator('dd').innerText()
+  ).trim();
+  expect(title).toBe('Change Layer Properties');
+  expect(target).not.toBe('');
+
+  // The live canvas is holding the derived after-shape under its lease.
+  await expect(canvas).toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  const chipHost = workspace.locator(
+    '[data-agent-canvas-reply-controls="true"]',
+  );
+  await expect(chipHost).toHaveCount(1);
+  await expect(chipHost).toHaveAttribute(
+    'data-agent-canvas-reply-status',
+    'showing',
+  );
+  const trigger = chipHost.locator('[data-agent-canvas-reply-trigger="true"]');
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveText(AGENT_CANVAS_REPLY_TRIGGER_COPY);
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'listbox');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toHaveAttribute(
+    'aria-controls',
+    'agent-canvas-reply-frames',
+  );
+
+  // One persistent polite channel carries the exact shown sentence; the
+  // visual canvas chip beside it stays out of the accessibility tree.
+  const announcement = canvas.getByText(
+    agentCanvasReplyShownSentenceV1(title, target),
+    { exact: true },
+  );
+  await expect(announcement).toHaveCount(1);
+  await expect(announcement).toHaveAttribute('aria-live', 'polite');
+  await expect(
+    canvas.locator('[data-transient-document-preview-chip="true"]'),
+  ).toHaveAttribute('aria-hidden', 'true');
+
+  // Showing is not applying: no store write, no revision, no History entry.
+  expect(await editorMutationState(page)).toEqual(before);
+
+  await approvePendingAgentProposal(page, workspace);
+
+  // Approval clears the lease and commits exactly one revision and one entry.
+  await expect(canvas).not.toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  await expect(
+    canvas.locator('[data-transient-document-preview-chip="true"]'),
+  ).toHaveCount(0);
+  await expect(chipHost).toHaveCount(0);
+  expect(await editorMutationState(page)).toEqual({
+    effects: before.effects,
+    redo: 0,
+    revision: (before.revision ?? 0) + 1,
+    undo: before.undo + 1,
+  });
   browserErrors.assertClean();
 });
 

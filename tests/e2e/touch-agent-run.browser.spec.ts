@@ -7,6 +7,9 @@ import {
 } from '@/lib/automation/agent/agentRunProtocol';
 import { fingerprintAgentResponseCorrelationV2 } from '@/lib/automation/provider/agentCompanion';
 import {
+  AGENT_CANVAS_REPLY_APPROVE_COPY,
+  AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
+  AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY,
   agentDeferredMilestoneWaitingSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
 } from '@/ui/automation/agentRun/workspace/copy';
@@ -365,6 +368,39 @@ function recordSweep(
   return { smallestAny, smallestConsent };
 }
 
+/**
+ * Local copy of the agent-run spec's non-exported run-source selector. The
+ * canonical helper lives in `agent-run.browser.spec.ts`, which this lane does
+ * not own; the keyless (local-planner) seat is the only route that puts a
+ * proposal on the live canvas, so the phone peek proof needs it.
+ */
+async function chooseLocalPlanner(workspace: Locator): Promise<void> {
+  const source = workspace.getByTestId('agent-run-source-disclosure');
+  await expect(source.locator("summary[aria-label='Run source']")).toBeVisible();
+  await source.locator("summary[aria-label='Run source']").click();
+  const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
+  await expect(localPlanner).toBeEnabled();
+  await localPlanner.check();
+  await expect(localPlanner).toBeChecked();
+}
+
+/** Document identity and History depth — the "nothing was applied" witness. */
+async function editorHistoryState(page: Page): Promise<{
+  redo: number;
+  revision: number | null;
+  undo: number;
+}> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    return {
+      redo: state.history.redoStack.length,
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+    };
+  });
+}
+
 test.use({
   hasTouch: true,
   isMobile: true,
@@ -588,5 +624,198 @@ test('triages a milestone review at 375px with real touch input and no gesture c
   await expect(
     page.getByRole('heading', { name: 'Milestone Review — Deferred Edits' }),
   ).toHaveCount(0);
+  browserErrors.assertClean();
+});
+
+/**
+ * CR1 §10.4 arm B — the phone peek contract, at the same 375 x 812 coarse
+ * pointer as the provider proof above.
+ *
+ * The point of peek is that the thing under review is the photo, so the
+ * ordinary full-height modal sheet has to become a non-modal strip: the sheet
+ * changes mode, the whole review column leaves the accessibility tree and the
+ * tab order, and focus lands on the portalled peek host — never on Approve,
+ * because a key still finishing its press to dismiss the on-screen keyboard
+ * must not be able to resolve consent. `Back to Review` is the exit that
+ * preserves the proposal.
+ *
+ * The provider modal assertions and the 44 px sweeps in the case above are a
+ * different route and are untouched.
+ */
+test('keeps the canvas reachable in phone peek', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await openAgentRunOnLayeredSample(page);
+  const canvas = page.locator('#canvas-workspace');
+  const modalSheet = page.locator('[data-agent-workspace-sheet="open"]');
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+
+  // Quiet ground, before the turn saturates the main thread: an ordinary
+  // review is still the full-height modal sheet over an unclaimed canvas.
+  await expect(modalSheet).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveAttribute(
+    'aria-modal',
+    'true',
+  );
+  await expect(canvas).not.toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  const before = await editorHistoryState(page);
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 50%.');
+  await workspace
+    .getByRole('button', { name: 'Prepare Exact Preview' })
+    .click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  const primary = primaryAgentAction(workspace);
+  await expect(primary).toBeEnabled();
+  await primary.click();
+
+  // --- entry. The sheet's own mode attribute is the signal that AppShell
+  // committed the peek snapshot; the strip's status is the signal that the
+  // Canvas then admitted the frame. Both are polled, nothing is slept on.
+  await expect(peekSheet).toHaveCount(1);
+  await expect(modalSheet).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveCount(0);
+  const strip = page.locator('[data-agent-canvas-reply-controls="true"]');
+  await expect(strip).toHaveAttribute(
+    'data-agent-canvas-reply-status',
+    'showing',
+  );
+  await expect(canvas).toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+
+  // --- the review column is inert and out of the accessibility tree, and the
+  // peek host is its SIBLING (a control portalled inside an inert subtree
+  // would be a focus trap with no way out).
+  const peekHost = page.locator('[data-agent-canvas-reply-peek-host="true"]');
+  await expect(peekHost).toHaveCount(1);
+  expect(
+    await page.evaluate(() => {
+      const host = document.querySelector(
+        '[data-agent-canvas-reply-peek-host="true"]',
+      );
+      const column = document.querySelector(
+        '[data-agent-workspace-column="sheet"]',
+      );
+      const sheet = document.querySelector(
+        '[data-agent-workspace-sheet="peek"]',
+      );
+      const controls = document.querySelector(
+        '[data-agent-canvas-reply-controls="true"]',
+      );
+      if (!host || !column || !sheet || !controls)
+        throw new Error('Peek topology is not mounted.');
+      return {
+        columnAriaHidden: column.getAttribute('aria-hidden'),
+        columnInert: column.hasAttribute('inert'),
+        controlsInsideHost: host.contains(controls),
+        hostInsideReviewColumn: column.contains(host),
+        hostParentIsSheetRoot: host.parentElement === sheet,
+        hostSiblingOfReviewColumn: host.parentElement === column.parentElement,
+      };
+    }),
+  ).toEqual({
+    columnAriaHidden: 'true',
+    columnInert: true,
+    controlsInsideHost: true,
+    hostInsideReviewColumn: false,
+    hostParentIsSheetRoot: true,
+    hostSiblingOfReviewColumn: true,
+  });
+  // Ledger and Close belong to the review column, so they leave the tree with
+  // it; the peek host's own region takes their place.
+  await expect(
+    page.getByRole('button', { exact: true, name: 'Ledger' }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Close the Agent workspace' }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('region', {
+      exact: true,
+      name: AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY,
+    }),
+  ).toHaveCount(1);
+
+  // --- focus is on the host region, never on the consent control.
+  const approve = strip.locator('[data-agent-canvas-reply-primary="true"]');
+  const back = strip.locator('[data-agent-canvas-reply-back="true"]');
+  await expect(peekHost).toBeFocused();
+  await expect(approve).not.toBeFocused();
+  await expect(approve).toHaveText(AGENT_CANVAS_REPLY_APPROVE_COPY);
+  await expect(back).toHaveText(AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY);
+
+  // --- both strip controls hold the 44 px house floor, measured against the
+  // clipping ancestors rather than by `getBoundingClientRect` alone.
+  for (const [label, control] of [
+    [AGENT_CANVAS_REPLY_APPROVE_COPY, approve],
+    [AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY, back],
+  ] as const) {
+    const box = await visibleBox(control);
+    expect(
+      box.height,
+      `peek strip: "${label}" measures ${box.width.toFixed(1)}x${box.height.toFixed(1)} — under the 44px house floor`,
+    ).toBeGreaterThanOrEqual(43.5);
+  }
+
+  // --- §4.3's compact-height probe. The strip has no fixed height; at
+  // 390 x 420 it may wrap, but no control may vanish or clip.
+  await page.setViewportSize({ height: 420, width: 390 });
+  await expect(peekSheet).toHaveCount(1);
+  await expect(
+    strip.locator('[data-agent-canvas-reply-trigger="true"]'),
+  ).toBeVisible();
+  for (const [label, control] of [
+    [AGENT_CANVAS_REPLY_APPROVE_COPY, approve],
+    [AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY, back],
+  ] as const) {
+    await expect(control).toBeVisible();
+    const box = await visibleBox(control);
+    expect(
+      box.height,
+      `390x420 peek strip: "${label}" measures ${box.width.toFixed(1)}x${box.height.toFixed(1)}`,
+    ).toBeGreaterThanOrEqual(43.5);
+  }
+  await page.setViewportSize({ height: 812, width: 375 });
+  await expect(peekSheet).toHaveCount(1);
+
+  // The proposal identity survives the whole excursion. It is read by
+  // attribute, not by role: the card publishing it is inert and aria-hidden
+  // for as long as peek owns the sheet.
+  const pendingProposal = page.locator('[data-agent-proposal-action-id]');
+  await expect(pendingProposal).toHaveCount(1);
+  const pendingActionId = await pendingProposal.getAttribute(
+    'data-agent-proposal-action-id',
+  );
+  expect(pendingActionId).toBeTruthy();
+
+  // --- exit. `Back to Review` restores the modal review; it never approves,
+  // rejects, stops, closes, or undoes.
+  await back.tap();
+  await expect(modalSheet).toBeVisible();
+  await expect(peekSheet).toHaveCount(0);
+  await expect(canvas).not.toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  await expect(
+    page.getByRole('button', { exact: true, name: 'Ledger' }),
+  ).toHaveCount(1);
+  const conversation = workspace.getByRole('region', {
+    exact: true,
+    name: 'Agent Run Conversation',
+  });
+  await expect(
+    conversation.locator(
+      `button[data-agent-proposal-action-id="${pendingActionId ?? ''}"]`,
+    ),
+  ).toHaveCount(1);
+  expect(await editorHistoryState(page)).toEqual(before);
   browserErrors.assertClean();
 });
