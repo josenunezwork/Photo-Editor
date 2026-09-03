@@ -51,6 +51,9 @@ import {
   AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
   AGENT_CANVAS_REPLY_FRAME_GROUP_LABEL_COPY,
   AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY,
+  AGENT_CANVAS_REPLY_PLAN_APPROVE_COPY,
+  AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
+  AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY,
   agentCanvasReplyAccessibleNameV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AgentRunRegion } from './AgentRunRegion';
@@ -98,6 +101,88 @@ const ApplyRunToProject = lazy(async () => ({
   default: (await import('@/ui/automation/agentRun/workspace/ApplyRunToProject')).ApplyRunToProject,
 }));
 
+/**
+ * CR1 — the canvas reply, in whichever of the two shapes is live.
+ *
+ * `kind` says which review card owns the frame. It is never inferred from
+ * what happens to be mounted: the workspace derives it from the one offer, and
+ * a plan card and a proposal review are never pending at the same time.
+ */
+export interface AgentRunCanvasReplyPresentation {
+  readonly kind: 'proposal' | 'plan';
+  readonly status: AgentCanvasReplyStatus;
+  readonly frame: 'proposal' | 'committed';
+  readonly title: string;
+  readonly target: string;
+}
+
+/**
+ * CR1's single on-canvas chip-and-listbox host, mounted beside whichever card
+ * owns the frame.
+ *
+ * CR2b adds the plan seat by supplying a different frame group and a different
+ * commit verb, not a second host: §5.2 makes this a composition contract with
+ * one listbox program-wide, and the strip's caller-supplied primary label is
+ * exactly the slot a caller is meant to fill. The plan seat's group is labelled
+ * `Plan` rather than borrowing CR1's `This proposal`, which names something
+ * that does not exist while a plan is pending; it carries the fixed
+ * `Committed canvas` option itself, because this is the only group registered
+ * on that card and the release frame must stay reachable from the one listbox.
+ *
+ * The primary control renders in effective phone peek only (the host's own
+ * rule), so neither card gains a second approval control on the desktop column.
+ */
+function AgentCanvasReplyHost({
+  canvasReply,
+  onApprove,
+  onSelectCommittedFrame,
+  onSelectProposalFrame,
+}: {
+  readonly canvasReply: AgentRunCanvasReplyPresentation;
+  readonly onApprove: () => void;
+  readonly onSelectCommittedFrame: () => void;
+  readonly onSelectProposalFrame: () => void;
+}) {
+  const staged = canvasReply.kind === 'plan';
+  return (
+    <AgentCanvasReplyControls
+      frameGroups={[{
+        id: staged ? 'canvas-reply-plan' : 'canvas-reply',
+        label: staged
+          ? AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY
+          : AGENT_CANVAS_REPLY_FRAME_GROUP_LABEL_COPY,
+        frames: [
+          {
+            id: 'proposal',
+            label: staged
+              ? AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY
+              : AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY,
+            onCommit: onSelectProposalFrame,
+          },
+          {
+            id: 'committed',
+            label: AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
+            onCommit: onSelectCommittedFrame,
+          },
+        ],
+      }]}
+      onReturnToReview={onSelectCommittedFrame}
+      primaryAction={{
+        label: staged
+          ? AGENT_CANVAS_REPLY_PLAN_APPROVE_COPY
+          : AGENT_CANVAS_REPLY_APPROVE_COPY,
+        onActivate: onApprove,
+      }}
+      selectedFrameId={canvasReply.frame}
+      status={canvasReply.status}
+      triggerAccessibleName={agentCanvasReplyAccessibleNameV1(
+        canvasReply.title,
+        canvasReply.target,
+      )}
+    />
+  );
+}
+
 export interface AgentRunDecisionRegionProps {
   readonly acceptRepairOffer: () => void;
   readonly acceptedMutationLedger: AgentAcceptedMutationLedgerV1;
@@ -144,15 +229,11 @@ export interface AgentRunDecisionRegionProps {
   readonly preauthorizeRepairRetryEligible?: boolean;
   /**
    * CR1 — the local-planner canvas reply. Non-null only for a keyless run with
-   * a previewable proposal; provider seats keep `null` and the disposable
-   * branch, so their Preview/Compare surface is byte-identical.
+   * a previewable proposal, or (CR2b) a keyless plan card whose every mutating
+   * step stages; provider seats keep `null` and the disposable branch, so their
+   * Preview/Compare surface is byte-identical.
    */
-  readonly canvasReply: Readonly<{
-    status: AgentCanvasReplyStatus;
-    frame: 'proposal' | 'committed';
-    title: string;
-    target: string;
-  }> | null;
+  readonly canvasReply: AgentRunCanvasReplyPresentation | null;
   readonly canvasReplyApprove: () => void;
   readonly canvasReplySelectCommittedFrame: () => void;
   readonly canvasReplySelectProposalFrame: () => void;
@@ -286,6 +367,7 @@ export function AgentRunDecisionRegion({
       summary={AGENT_RUN_DECISION_REGION_SUMMARY_COPY}
     >
       {pendingPlanReview ? (
+        <>
         <PlanReviewCard
           headingRef={focus.bind('planReviewHeading')}
           onApprove={() => resolvePendingPlanReview('approve')}
@@ -303,6 +385,22 @@ export function AgentRunDecisionRegion({
           unservedClauses={pendingPlanReview.unservedClauses ?? undefined}
           view={pendingPlanReview.view}
         />
+        {/*
+          CR2b — the hookup CR2 refused. A keyless preset plan's staged
+          after-state is already on the canvas when this card mounts, so the
+          accessible twin belongs beside the card, exactly as it does beside a
+          proposal review. The card's own `Approve Plan` and `Decline Plan`
+          remain the only decision controls on the desktop column.
+        */}
+        {canvasReply?.kind === 'plan' ? (
+          <AgentCanvasReplyHost
+            canvasReply={canvasReply}
+            onApprove={canvasReplyApprove}
+            onSelectCommittedFrame={canvasReplySelectCommittedFrame}
+            onSelectProposalFrame={canvasReplySelectProposalFrame}
+          />
+        ) : null}
+        </>
       ) : null}
       {pendingProposalReview ? (
         <>
@@ -375,35 +473,12 @@ export function AgentRunDecisionRegion({
                   />
                 </AgentRunDeferredSurface>
               ) : null}
-              {canvasReply ? (
-                <AgentCanvasReplyControls
-                  frameGroups={[{
-                    id: 'canvas-reply',
-                    label: AGENT_CANVAS_REPLY_FRAME_GROUP_LABEL_COPY,
-                    frames: [
-                      {
-                        id: 'proposal',
-                        label: AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY,
-                        onCommit: canvasReplySelectProposalFrame,
-                      },
-                      {
-                        id: 'committed',
-                        label: AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
-                        onCommit: canvasReplySelectCommittedFrame,
-                      },
-                    ],
-                  }]}
-                  onReturnToReview={canvasReplySelectCommittedFrame}
-                  primaryAction={{
-                    label: AGENT_CANVAS_REPLY_APPROVE_COPY,
-                    onActivate: canvasReplyApprove,
-                  }}
-                  selectedFrameId={canvasReply.frame}
-                  status={canvasReply.status}
-                  triggerAccessibleName={agentCanvasReplyAccessibleNameV1(
-                    canvasReply.title,
-                    canvasReply.target,
-                  )}
+              {canvasReply?.kind === 'proposal' ? (
+                <AgentCanvasReplyHost
+                  canvasReply={canvasReply}
+                  onApprove={canvasReplyApprove}
+                  onSelectCommittedFrame={canvasReplySelectCommittedFrame}
+                  onSelectProposalFrame={canvasReplySelectProposalFrame}
                 />
               ) : null}
               <ProposalConfidenceChip

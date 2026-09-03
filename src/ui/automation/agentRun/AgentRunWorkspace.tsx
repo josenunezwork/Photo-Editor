@@ -416,6 +416,7 @@ import { AgentRunWorkspaceOverlays } from '@/ui/automation/agentRun/run/AgentRun
 import { AgentRunIntakeRegion } from '@/ui/automation/agentRun/run/AgentRunIntakeRegion';
 import { AgentRunStreamRegion } from '@/ui/automation/agentRun/run/AgentRunStreamRegion';
 import { AgentRunDecisionRegion } from '@/ui/automation/agentRun/run/AgentRunDecisionRegion';
+import { deriveAgentPlanPreviewDocumentV1 } from '@/lib/automation/agent/review/agentPlanPreviewDocument';
 import { deriveAgentProposalPreviewDocumentV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
 import {
   AGENT_CANVAS_REPLY_CLEARED_COPY,
@@ -432,6 +433,38 @@ import type { AgentCanvasReplyStatus } from '@/ui/automation/agentRun/proposal/A
 
 /** CR1's two frames. Later lanes append groups; they never rename these. */
 type AgentCanvasReplyFrameId = 'proposal' | 'committed';
+
+/**
+ * CR2b — the one canvas-reply offer, in its two review shapes.
+ *
+ * Written as an explicit discriminated union rather than inferred, because the
+ * derivation below has to read `pending` or `plan` on the strength of `kind`
+ * alone: an inferred shape collapses the two into one object with nullable
+ * members and the compiler stops proving which surface owns the frame.
+ *
+ * There is still exactly ONE offer, one lease, one host, and one occupant of
+ * CR1's single speculative source. A plan card and a proposal review are never
+ * pending at the same time.
+ */
+type CanvasReplyOfferV1 =
+  | Readonly<{
+      kind: 'proposal';
+      ownerToken: string;
+      pending: PendingProposalReview;
+      request: ProposalPreviewableRequestV1;
+      plan: null;
+      title: string;
+      target: string;
+    }>
+  | Readonly<{
+      kind: 'plan';
+      ownerToken: string;
+      pending: null;
+      request: null;
+      plan: PendingPlanCanvasStagingV1;
+      title: string;
+      target: string;
+    }>;
 import { AgentRunReceiptRegion } from '@/ui/automation/agentRun/run/AgentRunReceiptRegion';
 import { AgentRunSettingsRegion } from '@/ui/automation/agentRun/run/AgentRunSettingsRegion';
 import { AgentRunHistoryRegion } from '@/ui/automation/agentRun/run/AgentRunHistoryRegion';
@@ -590,12 +623,87 @@ const TEST_ONLY_AGENT_REPAIR_EXECUTION_GATE:
       })
     : undefined;
 
+/**
+ * CR2b — everything the canvas needs to stage a pending plan's after-state.
+ *
+ * It is built once, beside the plan card's own admitted resolutions, and it
+ * carries no authority: the requests are the closed previewable shapes the
+ * review card already builds, and the document is the observed source the
+ * Canvas fences its lease against. Non-null only for a keyless plan whose
+ * EVERY mutating step resolves to a shipped-preset act in a previewable
+ * family — anything else keeps `null` and behaves exactly as it does today.
+ */
+export interface PendingPlanCanvasStagingV1 {
+  readonly actionId: string;
+  readonly document: EditorDocument;
+  readonly requests: readonly ProposalPreviewableRequestV1[];
+  /** Closed local copy for the chip and the live sentence; never model text. */
+  readonly title: string;
+  readonly target: string;
+}
+
 export interface PendingPlanReview {
   readonly view: AgentRunPlanViewV1;
   readonly resolve: (decision: 'approve' | 'decline') => void;
   readonly sharePreviews: boolean;
   /** ADR 0024 partition remainder: operator-authored clauses this plan does NOT serve. */
   readonly unservedClauses: readonly { text: string; reason: string }[] | null;
+  /** CR2b — the staged canvas frame for this plan, or null (see above). */
+  readonly canvas: PendingPlanCanvasStagingV1 | null;
+}
+
+/**
+ * CR2b — builds a pending plan's canvas staging from the same admitted preset
+ * resolutions the card renders, or refuses with null.
+ *
+ * Fail-closed, and deliberately all-or-nothing. A mutating step whose act is
+ * not a shipped-preset constant has no reviewable act before approval, and one
+ * whose act must name the observed active-layer handle
+ * (`actArgsNeedActiveLayer`) is run-time observation state rather than a
+ * shipped value. Staging only the steps that happen to resolve would show the
+ * operator fewer edits than `Approve Plan` grants — a worse surface than no
+ * frame at all — so one unstageable mutating step refuses the whole frame.
+ *
+ * Read-only steps contribute nothing: they are absent from the request list,
+ * which is exactly how the fold treats them.
+ */
+function agentPlanCanvasStagingV1(
+  actionId: string,
+  view: AgentRunPlanViewV1,
+  resolutions: readonly (AgentPresetPlanResolutionV1 | null)[],
+  document: EditorDocument | null,
+): PendingPlanCanvasStagingV1 | null {
+  if (!document) return null;
+  const requests: ProposalPreviewableRequestV1[] = [];
+  let title: string | null = null;
+  let target: string | null = null;
+  for (const step of view.steps) {
+    if (!step.mutates) continue;
+    const resolution = resolutions[step.index] ?? null;
+    if (!resolution || resolution.actArgsNeedActiveLayer) return null;
+    const request = proposalPreviewableRequest(
+      {
+        kind: 'tool-call',
+        tool: resolution.act.tool,
+        args: resolution.act.args,
+      } as AgentProposalV1,
+      document,
+    );
+    if (!request) return null;
+    requests.push(request);
+    // The first mutating step names the frame, exactly as the proposal route
+    // names it from the closed local humanization.
+    title ??= step.preset?.label ?? null;
+    target ??= step.targetLabel;
+  }
+  if (requests.length === 0) return null;
+  return Object.freeze({
+    actionId,
+    document,
+    requests: Object.freeze(requests),
+    title: title ?? AGENT_CANVAS_REPLY_FALLBACK_TITLE,
+    target: target ?? AGENT_CANVAS_REPLY_FALLBACK_TARGET,
+  });
 }
 
 /**
@@ -1924,11 +2032,26 @@ export function AgentRunWorkspace({
    * torn down rather than answered, so every Stop, abort, document switch, and
    * trust-dial change resolves it the safe way.
    */
+  /**
+   * CR2b — a render-time mirror of CR1's `clearCanvasReplyFrame`, assigned
+   * where that callback is defined below.
+   *
+   * The plan resolver is declared above the lease it has to end (the proposal
+   * resolver below it depends on this one), and moving CR1's lifecycle up to
+   * satisfy a call order would be a rewrite of it. The ref is the same
+   * function reached from above its definition; it holds no state of its own.
+   */
+  const clearCanvasReplyFrameRef = useRef<() => void>(() => {});
+
   const resolvePendingPlanReview = useCallback(
     (decision: 'approve' | 'decline') => {
       const pending = pendingPlanReviewRef.current;
       if (!pending) return;
       pendingPlanReviewRef.current = null;
+      // CR2b — the plan's speculative frame goes first, synchronously, exactly
+      // as it does for a proposal: the run never resumes, and no checked
+      // executor ever starts, while uncommitted pixels are on the canvas.
+      clearCanvasReplyFrameRef.current();
       setPendingPlanReview(null);
       pending.resolve(decision);
     },
@@ -1936,7 +2059,14 @@ export function AgentRunWorkspace({
   );
 
   const awaitPlanReview = useCallback(
-    (view: AgentRunPlanViewV1, signal: AbortSignal): Promise<'approve' | 'decline'> =>
+    (
+      view: AgentRunPlanViewV1,
+      // CR2b — the staged canvas frame for this plan, or null. It is data the
+      // card carries, never a second approval path: `resolve` below is still
+      // the one way a plan is answered.
+      canvas: PendingPlanCanvasStagingV1 | null,
+      signal: AbortSignal,
+    ): Promise<'approve' | 'decline'> =>
       new Promise((resolve) => {
         let settled = false;
         const finish = (decision: 'approve' | 'decline') => {
@@ -1954,6 +2084,7 @@ export function AgentRunWorkspace({
         pendingPlanSharePreviewsRef.current = false;
         const review = Object.freeze({
           ...pending,
+          canvas,
           sharePreviews: false,
           unservedClauses: planUnservedClausesRef.current,
         });
@@ -2023,6 +2154,9 @@ export function AgentRunWorkspace({
       setCanvasReply((current) => (current === null ? current : Object.freeze({ ...current, status: 'idle' as const, frame: 'committed' as const })));
     }
   }, []);
+  // CR2b — see the ref's own note: the plan resolver above ends this exact
+  // lease through here rather than through a duplicate of it.
+  clearCanvasReplyFrameRef.current = clearCanvasReplyFrame;
 
   const resolvePendingProposalReview = useCallback(
     (decision: ProposalDecision) => {
@@ -4339,9 +4473,9 @@ export function AgentRunWorkspace({
             continue;
           }
           setStage('paused');
-          const planDecision = await awaitPlanReview(
-            // ADR 0034: index-aligned shipped-preset displays ride the view so
-            // the card shows the concrete values the operator is approving.
+          // ADR 0034: index-aligned shipped-preset displays ride the view so
+          // the card shows the concrete values the operator is approving.
+          const planView =
             agentRunPlanViewModelV1(
               admission.state,
               admission.fit,
@@ -4363,7 +4497,20 @@ export function AgentRunWorkspace({
                     localPlanPredictionRows[index] ?? []
                   : [],
               ),
-            ),
+            );
+          const planDecision = await awaitPlanReview(
+            planView,
+            // CR2b — the keyless plan card's own canvas frame. The provider
+            // seat is gated out here as well as at the workspace's keyless
+            // fork, so a provider plan card is byte-identical to today's.
+            runSourceRef.current === 'local-planner'
+              ? agentPlanCanvasStagingV1(
+                  response.actionId,
+                  planView,
+                  presetAdmission.resolutions,
+                  observedDocument,
+                )
+              : null,
             controller.signal,
           );
           if (controller.signal.aborted || stopRequestedRef.current) return;
@@ -7190,21 +7337,37 @@ export function AgentRunWorkspace({
    * a default: in companion builds the default source is Gemini, and provider
    * seats stay byte-identical.
    */
-  const canvasReplyOffer = useMemo(() => {
+  const canvasReplyOffer = useMemo<CanvasReplyOfferV1 | null>(() => {
     if (runSourceLive !== 'local-planner') return null;
     const pending = pendingProposalReview;
     const request = pending?.previewRequest ?? null;
-    if (!pending || !request) return null;
+    if (pending && request)
+      return Object.freeze({
+        kind: 'proposal' as const,
+        // Identifies the proposal/source lineage. It is not a lease, is never
+        // persisted, and never leaves the device.
+        ownerToken: `canvas-reply:${runIdRef.current ?? 'no-run'}:${pending.actionId}:${pending.document.id}:${pending.document.revision.toString()}`,
+        pending,
+        request,
+        plan: null,
+        title: pending.details?.title ?? AGENT_CANVAS_REPLY_FALLBACK_TITLE,
+        target: pending.details?.target ?? AGENT_CANVAS_REPLY_FALLBACK_TARGET,
+      });
+    // CR2b — the plan card is a review surface too, and the two are never
+    // pending at once, so this is an else-branch rather than a second slot:
+    // one occupant of CR1's one speculative source, one lease, one host.
+    const plan = pendingPlanReview?.canvas ?? null;
+    if (!plan) return null;
     return Object.freeze({
-      // Identifies the proposal/source lineage. It is not a lease, is never
-      // persisted, and never leaves the device.
-      ownerToken: `canvas-reply:${runIdRef.current ?? 'no-run'}:${pending.actionId}:${pending.document.id}:${pending.document.revision.toString()}`,
-      pending,
-      request,
-      title: pending.details?.title ?? AGENT_CANVAS_REPLY_FALLBACK_TITLE,
-      target: pending.details?.target ?? AGENT_CANVAS_REPLY_FALLBACK_TARGET,
+      kind: 'plan' as const,
+      ownerToken: `canvas-reply-plan:${runIdRef.current ?? 'no-run'}:${plan.actionId}:${plan.document.id}:${plan.document.revision.toString()}`,
+      pending: null,
+      request: null,
+      plan,
+      title: plan.title,
+      target: plan.target,
     });
-  }, [pendingProposalReview, runSourceLive]);
+  }, [pendingPlanReview, pendingProposalReview, runSourceLive]);
 
   // On phone the canvas is behind a modal backdrop until peek commits, so the
   // frame waits for that transition rather than announcing pixels nobody can
@@ -7219,6 +7382,9 @@ export function AgentRunWorkspace({
   const canvasReplyPresentation = useMemo(
     () => (canvasReply !== null && canvasReplyOffer !== null && canvasReply.ownerToken === canvasReplyOffer.ownerToken
       ? Object.freeze({
+        // CR2b — which review surface the frame belongs to, so the decision
+        // region mounts one host beside one card with that card's own verb.
+        kind: canvasReplyOffer.kind,
         status: canvasReply.status,
         frame: canvasReply.frame,
         title: canvasReply.title,
@@ -7252,11 +7418,18 @@ export function AgentRunWorkspace({
     setCanvasReplyAttempt((attempt) => attempt + 1);
   }, []);
 
+  const canvasReplyOfferKind = canvasReplyOffer?.kind ?? null;
   const approveFromCanvasReply = useCallback(() => {
     // Exactly today's approval path: the resolver clears the frame first and
-    // the checked executor remains the only way to apply anything.
+    // the checked executor remains the only way to apply anything. CR2b routes
+    // a plan frame to the plan card's own unchanged resolver — the same
+    // gesture the card's `Approve Plan` button makes, never a second one.
+    if (canvasReplyOfferKind === 'plan') {
+      resolvePendingPlanReview('approve');
+      return;
+    }
     resolvePendingProposalReview('approve');
-  }, [resolvePendingProposalReview]);
+  }, [canvasReplyOfferKind, resolvePendingPlanReview, resolvePendingProposalReview]);
 
   /**
    * The frame wants the canvas until the person releases it (Committed canvas,
@@ -7322,9 +7495,13 @@ export function AgentRunWorkspace({
     if (canvasReplyEffectiveSheetMode === 'peek') return;
     if (!canvasReplyPeekExitPendingRef.current) return;
     canvasReplyPeekExitPendingRef.current = false;
+    // CR2b — `planReviewHeading` is the plan card's own heading and is mounted
+    // only while that card is. Focus lands on the first mounted candidate, so
+    // a proposal exit is unchanged and a plan exit stops stranding focus on
+    // the region heading of a card that has its own.
     focus.afterFrame({
       preventScroll: true,
-      target: ['proposalDetailsHeading', 'decisionHeading'],
+      target: ['proposalDetailsHeading', 'planReviewHeading', 'decisionHeading'],
     });
   }, [canvasReplyEffectiveSheetMode, focus]);
 
@@ -7362,7 +7539,14 @@ export function AgentRunWorkspace({
     }
     if (canvasReplyLeaseRef.current?.ownerToken === offer.ownerToken) return;
 
-    const derived = deriveAgentProposalPreviewDocumentV1(offer.pending.document, offer.request);
+    // CR2b — a plan stages its ordered mutating steps through the sibling fold,
+    // which is this same mapper applied step by step; a proposal derives
+    // through the mapper directly. Both produce the one speculative document
+    // the single admission below installs.
+    const sourceDocument = offer.kind === 'plan' ? offer.plan.document : offer.pending.document;
+    const derived = offer.kind === 'plan'
+      ? deriveAgentPlanPreviewDocumentV1(offer.plan.document, offer.plan.requests)
+      : deriveAgentProposalPreviewDocumentV1(offer.pending.document, offer.request);
     if (derived.code !== 'derived') {
       // A semantic rejection is terminal for display. There is deliberately no
       // fallback into the disposable branch: that would reacquire the very
@@ -7374,7 +7558,7 @@ export function AgentRunWorkspace({
     const outcome = preview({
       kind: 'show',
       ownerToken: offer.ownerToken,
-      sourceDocument: offer.pending.document,
+      sourceDocument,
       previewDocument: derived.document,
       affectedEffectNodeIds: derived.affectedEffectNodeIds,
       presentation: Object.freeze({

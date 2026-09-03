@@ -1068,6 +1068,24 @@ export const AGENT_CANVAS_REPLY_FALLBACK_TITLE = 'this edit';
 export const AGENT_CANVAS_REPLY_FALLBACK_TARGET = 'the current document';
 export const AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY = 'Current proposal — not applied';
 export const AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY = 'Committed canvas';
+/**
+ * CR2b — the plan card's own frame group. CR1's group is labelled "This
+ * proposal" and names a proposal that does not exist while a plan is pending,
+ * so the plan card registers this group instead of borrowing that copy. It
+ * carries the fixed `Committed canvas` option as its release frame, because
+ * the host renders one listbox and the person must always be able to get the
+ * committed document back from it.
+ */
+export const AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY = 'Plan';
+export const AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY =
+  'Planned result — not applied';
+/**
+ * The plan card's commit verb, supplied to the peek strip's one primary
+ * control. It is the same gesture and the same word as the card's own button
+ * (`PlanReviewCard.tsx`), never a new verb: §3.6's table fixes one string per
+ * action class, and a plan is approved with `Approve Plan` everywhere.
+ */
+export const AGENT_CANVAS_REPLY_PLAN_APPROVE_COPY = 'Approve Plan';
 export const AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY = 'Back to Review';
 export const AGENT_CANVAS_REPLY_APPROVE_COPY = 'Approve';
 export const AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY = 'Agent Preview Controls';

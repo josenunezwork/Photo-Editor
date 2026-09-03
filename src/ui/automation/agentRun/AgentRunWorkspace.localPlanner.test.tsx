@@ -1089,10 +1089,18 @@ describe('local-planner canvas route wiring', () => {
   });
 
   it('never falls back into the disposable branch when derivation refuses', () => {
+    // CR2b widened the anchor from the proposal call to the assignment itself,
+    // because the route now derives a proposal OR a staged plan and the old
+    // needle stopped matching. A stale needle here does not go red — it slices
+    // an empty string and passes on nothing — so the slice is asserted to be
+    // real, and to contain both derivations, before the ban is applied.
     const route = workspaceSource.slice(
-      workspaceSource.indexOf('const derived = deriveAgentProposalPreviewDocumentV1('),
+      workspaceSource.indexOf('const derived ='),
       workspaceSource.indexOf("setCanvasReply(describe(outcome.code === 'occupied'"),
     );
+    expect(route.length, 'the derivation route must be found, not sliced away').toBeGreaterThan(200);
+    expect(route).toContain('deriveAgentProposalPreviewDocumentV1(');
+    expect(route).toContain('deriveAgentPlanPreviewDocumentV1(');
     for (const banned of ['requestPreview', 'withRevertedDocumentState', 'snapshotComposite', 'executeAgent'] as const) {
       expect(route, `a refused derivation must not reach ${banned}`).not.toContain(banned);
     }
