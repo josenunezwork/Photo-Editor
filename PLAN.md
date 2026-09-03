@@ -980,3 +980,29 @@ agent config (zero provider requests; after Approve Plan the one mutating step m
 Bundle after the pin (`agent-run`): entry 283.27, boot 509.29, install-precache 1123.03, Agent
 on-demand 339.21 (+1.63 over the runway baseline), non-Agent 216.42 kB gzip; every fence green.
 Full serial Vitest and Playwright run once at the wave gate with cr3a.
+
+## Canvas Reply — cr3a: the pure half of "The handle" (2026-09-03)  ✅
+
+Landed on `main` at `ceacc5cb` by fast-forward (six Opus commits + the orchestrator's pin commit).
+Pure substrate that enables nothing on its own: the shared strength scaler now accepts a
+caller-supplied per-mille scale (`deriveProposalStrengthVariants(request, { strengthsPermille })`,
+V2 derivation with its own digest domain, explicit-0 identity candidate retained, magnitude-purity
+refusal, the ≥2-variant guard re-scoped) while the shipped 50/100/150 tuple, every `scalePercent`
+pin and every provider seat stay byte-behaviourally unchanged; the taste ledger gains a **V2 row**
+(`AgentTasteClassRowV2` with an integer per-mille strength aggregate; zero-write in-memory V1
+migration; five-sample floor; saturating decay) under the consolidated AX27 §1D.3 amendment — the
+row cr4 will write through; the speculative-render device limits (24 MP / 4,000 ms) are extracted
+and re-exported by the ghost stage; and the plan-bound one-use **release token**
+(`agentProposalStrengthRelease.ts`: mint recomputes both fingerprints, consume spends before it
+validates, the ADR 0069 unplanned-authority member is absent at compile time). Nothing mounts a rail
+or mints a token — that is cr3b, legally downstream of the ADR 0034 second amendment, the ADR 0027 §3
+and AX33 §3.5 narrowings (minted `bf6a5d7e`). Deviations recorded: the interim fixed-tuple hand-over
+was not built because V2's purity refusal would have silently dropped a provider seat's Compare
+Options; two refusal codes added; the vite pin handed up.
+
+**Verification:** 39 coordinator, 18 release-token, 65 taste-ledger and 17 ghost/limits tests green
+plus 11 unedited consumer suites; the lane's Arm A red (and it found and fixed an equivalent mutant
+by pinning the V2 re-parse) and the cr3a half of Arm B red, each restored by sha256; orchestrator
+mutant removing the one-use spend: 3 red (second consume, one-per-mille neighbour, revoke), restored,
+clean re-run 122/122. Bundle after the `agent-learn` pin: entry 283.26, boot 509.29, install-precache
+**1122.98**, Agent on-demand 339.45, non-Agent 216.42 kB gzip; every fence green.
