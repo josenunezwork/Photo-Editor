@@ -46,7 +46,11 @@ export interface AgentCanvasReplyFrameGroup {
   readonly frames: readonly AgentCanvasReplyFrameDescriptor[];
 }
 
-/** A labelled control the peek strip and the desktop row both render. */
+/**
+ * A labelled control the phone peek strip renders. It is deliberately NOT
+ * rendered on the desktop column: there the review card already owns the one
+ * approval control, and this host is the chip-and-listbox twin only.
+ */
 export interface AgentCanvasReplyAction {
   readonly label: string;
   readonly onActivate: () => void;
@@ -64,6 +68,15 @@ export interface AgentCanvasReplyAction {
  * On a phone this portals into the Shell's peek host, so it is a sibling of the
  * review subtree rather than a descendant: in peek that subtree is `inert`, and
  * a control inside it would be a focus trap with no way out.
+ *
+ * The two presentations are deliberately not the same shape. On the desktop
+ * column it is the chip trigger, its listbox, and the uncommitted-frame
+ * sentence — §5.2's focusable twin, and nothing else. The three-control strip
+ * — caller-supplied primary, fixed `Back to Review`, optional third — belongs
+ * to effective phone peek alone (§4.3), because peek takes the whole review
+ * column out of the tree and something has to stand in for it. Rendering that
+ * primary on desktop too would put a second approval control on a card that
+ * already has one, and this program adds no second consent surface.
  *
  * Nothing here approves by hover, focus, or gesture. The primary action fires
  * only through browser-native activation of its focused button, and the frame
@@ -231,31 +244,43 @@ export function AgentCanvasReplyControls({
       >
         <span className="min-w-0 truncate">{triggerLabel}</span>
       </button>
-      <button
-        className="focus-ring min-h-11 min-w-11 shrink-0 rounded border border-action-border bg-action px-3 text-[13px] font-semibold text-white ring-1 ring-inset ring-action-border transition-colors duration-150 ease-pro hover:bg-action-hover"
-        data-agent-canvas-reply-primary="true"
-        onClick={primaryAction.onActivate}
-        type="button"
-      >
-        {primaryAction.label}
-      </button>
-      <button
-        className="focus-ring min-h-11 min-w-11 shrink-0 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-        data-agent-canvas-reply-back="true"
-        onClick={onReturnToReview}
-        type="button"
-      >
-        {AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY}
-      </button>
-      {secondaryAction ? (
-        <button
-          className="focus-ring min-h-11 min-w-11 shrink-0 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-          data-agent-canvas-reply-secondary="true"
-          onClick={secondaryAction.onActivate}
-          type="button"
-        >
-          {secondaryAction.label}
-        </button>
+      {/*
+        The three-control strip is PEEK-ONLY (§4.3). On the desktop column the
+        review card already carries the one approval control, and a second
+        Approve beside it would be a duplicate consent surface — the exact
+        thing this program must not add. There the twin is the chip and its
+        listbox alone (§5.2); `Committed canvas` and Escape are how the frame
+        is released, and Approve stays where it has always been.
+      */}
+      {peekActive ? (
+        <>
+          <button
+            className="focus-ring min-h-11 min-w-11 shrink-0 rounded border border-action-border bg-action px-3 text-[13px] font-semibold text-white ring-1 ring-inset ring-action-border transition-colors duration-150 ease-pro hover:bg-action-hover"
+            data-agent-canvas-reply-primary="true"
+            onClick={primaryAction.onActivate}
+            type="button"
+          >
+            {primaryAction.label}
+          </button>
+          <button
+            className="focus-ring min-h-11 min-w-11 shrink-0 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            data-agent-canvas-reply-back="true"
+            onClick={onReturnToReview}
+            type="button"
+          >
+            {AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY}
+          </button>
+          {secondaryAction ? (
+            <button
+              className="focus-ring min-h-11 min-w-11 shrink-0 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+              data-agent-canvas-reply-secondary="true"
+              onClick={secondaryAction.onActivate}
+              type="button"
+            >
+              {secondaryAction.label}
+            </button>
+          ) : null}
+        </>
       ) : null}
       {peekActive ? null : (
         <p className="w-full text-[12px] leading-5 text-muted">

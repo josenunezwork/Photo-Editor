@@ -26,7 +26,11 @@ import {
   agentCanvasReplyAccessibleNameV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 
-afterEach(cleanup);
+const peekHosts: HTMLElement[] = [];
+afterEach(() => {
+  cleanup();
+  while (peekHosts.length) peekHosts.pop()?.remove();
+});
 
 function frameGroups(
   onProposal: () => void,
@@ -41,6 +45,17 @@ function frameGroups(
       { id: 'committed', label: AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY, onCommit: onCommitted },
     ],
   }];
+}
+
+/**
+ * The strip's three controls are peek-only, so every action case renders
+ * through the peek host rather than the desktop column.
+ */
+function peekContext(): Partial<AgentWorkspacePeekContextValue> & { readonly peekHost: HTMLElement } {
+  const peekHost = document.createElement('div');
+  document.body.append(peekHost);
+  peekHosts.push(peekHost);
+  return { effectiveSheetMode: 'peek' as const, peekHost, sheetPresentation: true };
 }
 
 function renderControls(
@@ -212,7 +227,10 @@ describe('AgentCanvasReplyControls frame listbox', () => {
 describe('AgentCanvasReplyControls actions', () => {
   it('runs the caller-supplied primary action only on a labelled press', () => {
     const onActivate = vi.fn();
-    renderControls({ primaryAction: { label: AGENT_CANVAS_REPLY_APPROVE_COPY, onActivate } });
+    renderControls(
+      { primaryAction: { label: AGENT_CANVAS_REPLY_APPROVE_COPY, onActivate } },
+      peekContext(),
+    );
 
     const approve = screen.getByRole('button', { name: AGENT_CANVAS_REPLY_APPROVE_COPY });
     expect(approve.getAttribute('type')).toBe('button');
@@ -222,11 +240,33 @@ describe('AgentCanvasReplyControls actions', () => {
 
   it('fixes the return control label and offers an optional third control', () => {
     const onSecondary = vi.fn();
-    renderControls({ secondaryAction: { label: 'Cancel', onActivate: onSecondary } });
+    renderControls({ secondaryAction: { label: 'Cancel', onActivate: onSecondary } }, peekContext());
 
     expect(screen.getByRole('button', { name: AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onSecondary).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders no second approval control on the desktop column', () => {
+    // §5.2 — on desktop this host is the chip and its listbox, nothing more.
+    // The review card's own Approve stays the single consent control there, so
+    // the strip's primary, its `Back to Review`, and any third control are
+    // absent; the frame is released through `Committed canvas` or Escape.
+    const onActivate = vi.fn();
+    const { container } = renderControls({
+      primaryAction: { label: AGENT_CANVAS_REPLY_APPROVE_COPY, onActivate },
+      secondaryAction: { label: 'Cancel', onActivate: () => undefined },
+    });
+
+    expect(screen.queryByRole('button', { name: AGENT_CANVAS_REPLY_APPROVE_COPY })).toBeNull();
+    expect(screen.queryByRole('button', { name: AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(container.querySelector('[data-agent-canvas-reply-primary]')).toBeNull();
+    expect(container.querySelector('[data-agent-canvas-reply-back]')).toBeNull();
+    expect(container.querySelector('[data-agent-canvas-reply-secondary]')).toBeNull();
+    // The twin itself is still fully present and operable.
+    expect(screen.getByRole('button', { name: /Agent preview:/ })).toBeTruthy();
+    expect(onActivate, 'nothing on the desktop column can reach the caller action').not.toHaveBeenCalled();
   });
 
   it('returns to review on Escape outside the listbox, and never resolves the proposal', () => {
@@ -242,8 +282,7 @@ describe('AgentCanvasReplyControls actions', () => {
 
 describe('AgentCanvasReplyControls phone peek', () => {
   it('portals into the peek host so it is never inside the inert review subtree', () => {
-    const peekHost = document.createElement('div');
-    document.body.append(peekHost);
+    const { peekHost } = peekContext();
     const { container } = renderControls({}, { effectiveSheetMode: 'peek', sheetPresentation: true, peekHost });
 
     expect(container.querySelector('[data-agent-canvas-reply-controls]')).toBeNull();
@@ -257,8 +296,7 @@ describe('AgentCanvasReplyControls phone peek', () => {
   });
 
   it('keeps all three controls at the coarse-pointer floor in peek', () => {
-    const peekHost = document.createElement('div');
-    document.body.append(peekHost);
+    const { peekHost } = peekContext();
     renderControls(
       { secondaryAction: { label: 'Cancel', onActivate: () => undefined } },
       { effectiveSheetMode: 'peek', sheetPresentation: true, peekHost },

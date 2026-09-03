@@ -85,7 +85,8 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
   ],
   // CR1 — the on-canvas chip host and the shell that presents it on a phone.
   // The peek strip is exactly where a swipe-to-approve would be tempting, so
-  // both are scanned from the moment they exist.
+  // both are scanned from the moment they exist. The strip's approval control
+  // is peek-only; clause 4 below holds it there.
   [
     'agentRun/proposal/AgentCanvasReplyControls.tsx',
     reviewSurface('agentRun/proposal/AgentCanvasReplyControls.tsx'),
@@ -210,6 +211,38 @@ describe('the touch-consent invariant (clause 3: pointer handlers live on the di
     // accidental brush move the divider the Keep/Undo evidence rests on).
     expect(source.match(/onPointerDown=/gu)).toHaveLength(1);
     expect(source).toContain('role="slider"');
+  });
+});
+
+describe('the touch-consent invariant (clause 4: the canvas chip host adds no second Approve)', () => {
+  it('gates the strip\u2019s primary action on effective peek', () => {
+    const source = surface('agentRun/proposal/AgentCanvasReplyControls.tsx');
+    // Orchestrator ruling, 2026-09-03: on the desktop column this host is the
+    // chip trigger and its listbox (spec \u00a75.2) and nothing else, because the
+    // review card beside it already carries the one approval control. The
+    // three-control strip \u2014 primary, `Back to Review`, optional third \u2014 is
+    // the phone-peek form only (\u00a74.3), where the review column has left the
+    // accessibility tree and something must stand in for it.
+    //
+    // The behavioural proof is in `AgentCanvasReplyControls.test.tsx`; this is
+    // the source-level lock, because a duplicated consent control is the kind
+    // of regression that reads as a harmless layout tidy in a diff.
+    expect(
+      source.match(/onClick=\{primaryAction\.onActivate\}/gu),
+      'exactly one control may invoke the caller-supplied primary action',
+    ).toHaveLength(1);
+    expect(source.match(/data-agent-canvas-reply-primary="true"/gu)).toHaveLength(1);
+
+    const gate = source.indexOf('{peekActive ? (');
+    const primary = source.indexOf('data-agent-canvas-reply-primary="true"');
+    const back = source.indexOf('data-agent-canvas-reply-back="true"');
+    const desktopOnlyDetail = source.indexOf('{peekActive ? null : (');
+    expect(gate, 'the strip is rendered behind an effective-peek gate').toBeGreaterThan(-1);
+    expect(desktopOnlyDetail, 'the desktop twin keeps its own sentence').toBeGreaterThan(-1);
+    for (const control of [primary, back]) {
+      expect(control).toBeGreaterThan(gate);
+      expect(control).toBeLessThan(desktopOnlyDetail);
+    }
   });
 });
 
