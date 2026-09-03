@@ -682,7 +682,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
 ] as const;
 
 /**
- * Every root charged to the 300 kB Agent on-demand fence, as ONE family with
+ * Every root charged to the 355 kB Agent on-demand fence, as ONE family with
  * one budget. The number does not move when a root is added here; the set of
  * directories summed against it grows, so an AX root's growth can red-gate a
  * lane that only touched agent-lazy. That contention is by design — it is the
