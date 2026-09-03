@@ -292,8 +292,10 @@ describe('evaluateBundleBudget', () => {
       cleanReport({ onDemandChunkGzipBytes: { 'agent-brief-lazy': { 'agent-brief-abc.js': 301 * KB } } }),
       budget,
     );
-    // The 355 kB Agent budget, never the 220 kB non-Agent aggregate — and the
+    // The 430 kB Agent budget, never the 220 kB non-Agent aggregate — and the
     // failure text answers "which family?" without a second command.
+    // (The literals above are the SHIPPED fences, quoted for orientation; this
+    // case runs against the synthetic `budget` fixture, not against them.)
     expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
     expect(errors[0]).toContain('agent-brief-lazy');
     expect(errors.join('\n')).not.toContain('Non-Agent on-demand JavaScript');
@@ -550,7 +552,16 @@ describe('evaluateBundleBudget', () => {
     // measurement behind it. PRECACHED and BOOT deliberately did NOT move in
     // the same change — seven forecast lanes overrun those, and none of their
     // overrunning bytes lands on the on-demand fence.
-    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(355 * KB);
+    //
+    // Repriced again 355 -> 430 kB on 2026-09-03 (owner decision, Canvas
+    // Reply) against a measured 350.81 kB with CR3b's rail landed: a sourcemap
+    // audit of the family found no duplication and no dead code worth deleting
+    // (largest candidate 0.26 kB), so bundle-audit §5.7's fix order was
+    // exhausted at step 2 and step (iii) — escalate with the measurement — is
+    // what this number is. It prices first-use fetch of a surface the visitor
+    // explicitly opened, and PRECACHED and BOOT again did NOT move: this pin is
+    // what makes that pair of facts checkable in one assertion block.
+    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(430 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);
@@ -841,7 +852,7 @@ describe('evaluatePrecacheManifest', () => {
     expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/']);
     expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy']);
     // AX3: the Agent family. agent-lazy plus the four reserved AX roots are
-    // ONE family against the ONE 355 kB Agent fence; a root here must never
+    // ONE family against the ONE 430 kB Agent fence; a root here must never
     // also appear in the non-Agent aggregate above.
     expect([...AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['agent-lazy', 'agent-brief-lazy', 'agent-review-lazy', 'agent-project-lazy', 'agent-learn-lazy', 'agent-look-lazy']);
     for (const root of AGENT_ON_DEMAND_JS_ROOTS) {

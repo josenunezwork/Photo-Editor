@@ -88,7 +88,7 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    on each. "I did not add much" is not a measurement.
 2. **The program's arithmetic, stated once.** Headroom is measured, never remembered — quote the
    gate's own line, then divide by the lanes still to land. Measured 2026-09-03, after the Canvas
-   Reply byte-runway lane: **Agent on-demand 17.41 kB** (337.59 / 355.00), **non-Agent on-demand
+   Reply byte-runway lane: **Agent on-demand 92.41 kB** (337.59 / 430.00), **non-Agent on-demand
    3.58 kB** (216.42 / 220.00), **install-precache 2.97 kB** (1123.03 / 1126.00), **boot 14.71 kB**
    (509.29 / 524.00). Note which fence binds *your* program: a program that edits eager files
    (`CanvasView.tsx`, `AppShell.tsx`, `CanvasActionsContext.tsx`) is fenced by **boot**, and no
@@ -100,9 +100,13 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    - Reached only after the workspace is open, but belonging to a family → the family root:
      intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
      `agent-project-lazy/`, learning `agent-learn-lazy/`, Canvas Reply's Look `agent-look-lazy/`.
-     All six roots are ONE family summed against the ONE 355 kB Agent fence
+     All six roots are ONE family summed against the ONE 430 kB Agent fence
      (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can red-gate a lane that only touched
-     `agent-lazy`, which is contention by design.
+     `agent-lazy`, which is contention by design. That fence was 355 kB until 2026-09-03, when the
+     owner repriced it against a measured 350.81 kB and a sourcemap audit that found no duplication
+     left to evict; the measured argument is in `check-bundle-budget.ts` on the constant itself.
+     The reprice moved neither install-precache nor boot, and it did **not** relax rule 2's
+     2 kB per-lane stop.
    - **Rendered by the Project Hub before Agent Run opens** (a queued-brief badge, a review-inbox
      count, an assignment row) → install-precache-charged, where headroom was measured at
      **0.26 kB** on 2026-08-27. The default answer is *do not add a module there*: read

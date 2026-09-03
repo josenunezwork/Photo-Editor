@@ -83,7 +83,9 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 //     without the same measured justification.
 //   • ON_DEMAND fences the separately emitted Agent Run segment. It is not
 //     install-time cost, but lazy loading is not permission for unbounded
-//     growth; 355 kB caps the provider-free workspace with measured headroom (repriced from 300 at AX3; see AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).
+//     growth; 430 kB caps the provider-free workspace with measured headroom
+//     (repriced from 300 at AX3 and from 355 by owner decision on 2026-09-03;
+//     see ON_DEMAND_JS_GZIP_BUDGET_BYTES for both measured arguments).
 //
 // IF THIS GATE JUST WENT RED, READ THIS BEFORE RAISING A NUMBER.
 //
@@ -282,6 +284,54 @@ export const BOOT_GZIP_BUDGET_BYTES = 524 * KB;
 // AgentTrustDial already lives in agent-lazy. If a third reprice is proposed, do the eviction
 // lane first — a ceiling that only ever rises is not a budget.
 export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
+// ── ON_DEMAND, 355 -> 430 kB. Owner decision, 2026-09-03 (Canvas Reply). ──
+//
+// The governing argument for the number below. The AX 300 -> 355 argument that
+// follows it is kept as the history the measurement is taken against, on the
+// PRECACHED precedent above: a fence carries every reprice it has had.
+//
+// Measured at the reprice: the Agent on-demand family totals **350.81 kB of
+// 355.00** gzip with CR3b's canvas rail landed and pinned — agent-lazy 333.06,
+// agent-review-lazy 4.91, agent-brief-lazy 4.70, agent-learn-lazy 8.14. That is
+// 4.2 kB of headroom.
+//
+// Eviction was done first, not skipped. A sourcemap audit of the whole family
+// found **no module duplication anywhere in it** and no dead code worth
+// deleting — the largest removable candidate measured 0.26 kB. CR3b's own new
+// code is 5.6 kB; another 3.7 kB is CR3a substrate (release token, taste ledger
+// V2) that had already shipped and only became reachable when the rail imported
+// it. There is nothing left to take out.
+//
+// The remaining Canvas Reply lanes' own estimates sum to roughly 50-80 kB
+// (cr3c <=1, cr4 5-8, cr6 7.5, cr7 ~5, cr5a 8-13, cr8 4-7, cr9 23-39) against
+// those 4.2 kB. So the playbook's fix order (docs/agents/bundle-audit.md §5.7:
+// move the module behind a real first-use gesture -> delete duplication ->
+// escalate with the measurement, never raise the number in-lane) is **exhausted
+// at step 2 for this family**: every module here already sits behind the Agent
+// Run open gesture and is runtime-cached by the service worker after first use.
+// Step (iii) is the escalation, and this is it.
+//
+// What the fence actually prices, and therefore what 430 buys. Every
+// `agent-*-lazy/` root is on PRECACHE_ON_DEMAND_PATH_SEGMENTS and none is
+// modulepreloaded by index.html, so these bytes are the **first-use fetch cost
+// of a surface the visitor has explicitly opened** — not install cost, and not
+// boot cost. A visitor who never opens Agent Run pays zero, on every load, and
+// a visitor who opens it once pays it once. That is a different kind of byte
+// from the two fences this reprice deliberately does NOT move:
+// PRECACHED_JS_GZIP_BUDGET_BYTES stays at 1126 and BOOT_GZIP_BUDGET_BYTES stays
+// at 524. Boot is the binding fence for this program (CanvasView.tsx,
+// CanvasActionsContext.tsx and AppShell.tsx are boot-resident, and no
+// on-demand eviction buys boot a single byte); raising this number does not
+// give any lane permission to spend there.
+//
+// And it does not dissolve the per-lane discipline. bundle-audit §5.2's
+// stop-and-escalate rule is unchanged: a lane measuring **more than 2 kB gzip**
+// on any fence stops and escalates to the orchestrator before landing,
+// whatever headroom this constant reports. The fence having room is not
+// permission — that sentence survives every reprice this file has had.
+//
+// ── Where 355 came from (AX3, kept as history) ──
+//
 // The Agent-experience (AX) program repriced ON_DEMAND from 300 to 355 kB.
 // The measured argument, per the rule above:
 //
@@ -331,7 +381,7 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
 // from its own stop-and-escalate clause: a lane that measures 2.94 kB against
 // its own 2.0 kB trigger still stops and reports. The fence having room is not
 // permission.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 355 * KB;
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays
@@ -682,7 +732,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
 ] as const;
 
 /**
- * Every root charged to the 355 kB Agent on-demand fence, as ONE family with
+ * Every root charged to the 430 kB Agent on-demand fence, as ONE family with
  * one budget. The number does not move when a root is added here; the set of
  * directories summed against it grows, so an AX root's growth can red-gate a
  * lane that only touched agent-lazy. That contention is by design — it is the
@@ -809,7 +859,7 @@ export interface BundleReport {
    * gzip byte sizes grouped by every Agent-family on-demand root
    * (AGENT_ON_DEMAND_JS_ROOTS): `agent-lazy` plus the four reserved AX family
    * roots, keyed root → file name → bytes. The whole family is summed against
-   * the one 355 kB Agent fence; the grouping exists so an over-budget failure
+   * the one 430 kB Agent fence; the grouping exists so an over-budget failure
    * can name WHICH family spent the bytes. Empty roots are retained so a
    * missing segment is distinguishable from an unmeasured root, mirroring the
    * non-Agent field below.
