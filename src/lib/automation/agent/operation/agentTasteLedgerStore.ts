@@ -35,14 +35,23 @@
  */
 import {
   EMPTY_AGENT_TASTE_LEDGER_V1,
+  EMPTY_AGENT_TASTE_LEDGER_V2,
   agentTasteDirectionV1,
+  agentTasteDirectionV2,
   agentTasteStrengthLeanV1,
+  agentTasteUsualStrengthPermilleV2,
   parseAgentTasteLedgerTextV1,
+  readAgentTasteLedgerTextV2,
+  recordAgentTasteStrengthPermilleV2,
   recordAgentTasteStrengthPickV1,
   recordAgentTasteVerdictV1,
+  recordAgentTasteVerdictV2,
+  resetAgentTasteStrengthV2,
   serializeAgentTasteLedgerV1,
+  serializeAgentTasteLedgerV2,
   type AgentTasteDirectionV1,
   type AgentTasteLedgerV1,
+  type AgentTasteLedgerV2,
   type AgentTasteStrengthLeanV1,
   type AgentTasteVerdictV1,
 } from './agentTasteLedger';
@@ -287,6 +296,247 @@ export function inspectAgentTasteLedgerV1(
         picks150: row.picks150,
         direction: agentTasteDirectionV1(resolution.ledger, row.operationClass),
         strengthLean: agentTasteStrengthLeanV1(resolution.ledger, row.operationClass),
+      }),
+    ),
+  );
+  if (rows.length === 0) return Object.freeze({ status: 'empty' as const, rows });
+  return Object.freeze({ status: 'ready' as const, rows });
+}
+
+// ---------------------------------------------------------------------------
+// V2 — per-mille strength persistence (CR3)
+// ---------------------------------------------------------------------------
+
+/**
+ * V2 shares the ONE `gimpshop:agentTasteLedger` key: there is a single taste
+ * document per device, and Erase Local Data still sweeps it through the
+ * `gimpshop:` prefix with no edit outside this lane. A stored V1 document is
+ * read and migrated IN MEMORY — `loadAgentTasteLedgerV2` performs no write on
+ * any path, including migration — and the first explicit record or reset
+ * writes V2 back to the same key.
+ *
+ * The V1 entry points above are deliberately left byte-unchanged. They keep
+ * their exact-key strictness, which means a V1 reader sees a V2 document as
+ * `taste-ledger-malformed`; that is the honest answer for a strict parser
+ * facing a newer schema, and no production surface reads V1 today.
+ */
+
+export type AgentTasteLedgerV2LoadResolutionV1 =
+  | Readonly<{
+      readonly status: 'ready';
+      readonly origin: 'stored-v2' | 'migrated-v1' | 'absent';
+      readonly ledger: AgentTasteLedgerV2;
+    }>
+  | Readonly<{ readonly status: 'unavailable'; readonly code: 'taste-storage-unavailable' }>
+  | Readonly<{ readonly status: 'unreadable'; readonly code: 'taste-ledger-malformed' }>;
+
+export type AgentTasteLedgerRecordResultV2 =
+  | Readonly<{ readonly ok: true; readonly ledger: AgentTasteLedgerV2 }>
+  | Readonly<{ readonly ok: false; readonly code: AgentTasteLedgerRefusalCodeV1 }>;
+
+/**
+ * Loads the ledger as V2, accepting a stored V1 document. Nothing is ever
+ * written on this path — a migration is a value, not a save.
+ */
+export function loadAgentTasteLedgerV2(
+  storage?: Storage | null,
+): AgentTasteLedgerV2LoadResolutionV1 {
+  const target = resolveStorage(storage);
+  if (!target) {
+    return Object.freeze({ status: 'unavailable' as const, code: 'taste-storage-unavailable' as const });
+  }
+  let raw: string | null;
+  try {
+    raw = target.getItem(AGENT_TASTE_LEDGER_STORAGE_KEY);
+  } catch {
+    return Object.freeze({ status: 'unavailable' as const, code: 'taste-storage-unavailable' as const });
+  }
+  if (raw === null || raw === undefined) {
+    return Object.freeze({
+      status: 'ready' as const,
+      origin: 'absent' as const,
+      ledger: EMPTY_AGENT_TASTE_LEDGER_V2,
+    });
+  }
+  const read = readAgentTasteLedgerTextV2(raw);
+  if (read === null) {
+    return Object.freeze({ status: 'unreadable' as const, code: 'taste-ledger-malformed' as const });
+  }
+  return Object.freeze({
+    status: 'ready' as const,
+    origin: read.origin === 'v2' ? ('stored-v2' as const) : ('migrated-v1' as const),
+    ledger: read.ledger,
+  });
+}
+
+/** Persists a V2 ledger to the shared key. Never throws. */
+export function saveAgentTasteLedgerV2(
+  ledger: AgentTasteLedgerV2,
+  storage?: Storage | null,
+): AgentTasteLedgerWriteResultV1 {
+  const target = resolveStorage(storage);
+  if (!target) return Object.freeze({ ok: false as const, code: 'taste-storage-unavailable' as const });
+  let serialized: string;
+  try {
+    serialized = serializeAgentTasteLedgerV2(ledger);
+  } catch {
+    return Object.freeze({ ok: false as const, code: 'taste-storage-write-failed' as const });
+  }
+  try {
+    target.setItem(AGENT_TASTE_LEDGER_STORAGE_KEY, serialized);
+  } catch {
+    return Object.freeze({ ok: false as const, code: 'taste-storage-write-failed' as const });
+  }
+  return Object.freeze({ ok: true as const });
+}
+
+type RecordStepV2 = (ledger: AgentTasteLedgerV2) => AgentTasteLedgerV2;
+
+/**
+ * Shared read-migrate-modify-write. A malformed stored document still refuses
+ * with a code and stays on disk; the pure record's same-reference return still
+ * distinguishes "ignored" from "recorded" without a second validation pass.
+ */
+function recordDurablyV2(step: RecordStepV2, storage?: Storage | null): AgentTasteLedgerRecordResultV2 {
+  const target = resolveStorage(storage);
+  if (!target) return refusal('taste-storage-unavailable');
+  const resolution = loadAgentTasteLedgerV2(target);
+  if (resolution.status === 'unavailable') return refusal('taste-storage-unavailable');
+  if (resolution.status === 'unreadable') return refusal('taste-ledger-malformed');
+  const next = step(resolution.ledger);
+  if (next === resolution.ledger) return refusal('taste-verdict-ignored');
+  const written = saveAgentTasteLedgerV2(next, target);
+  if (!written.ok) return refusal(written.code);
+  return Object.freeze({ ok: true as const, ledger: next });
+}
+
+/**
+ * Records one released strength, in per mille, straight through to storage.
+ * The caller owes the precondition: exactly one call per exact released
+ * proposal that produced a real commit with a valid witness. Best effort — a
+ * storage failure returns a code and can never affect the run.
+ */
+export function recordAgentTasteStrengthPermilleDurablyV2(
+  operationClass: unknown,
+  strengthPermille: unknown,
+  storage?: Storage | null,
+): AgentTasteLedgerRecordResultV2 {
+  return recordDurablyV2(
+    (ledger) => recordAgentTasteStrengthPermilleV2(ledger, operationClass, strengthPermille),
+    storage,
+  );
+}
+
+/** Records one Keep or one proven Undo through the V2 row type. */
+export function recordAgentTasteVerdictDurablyV2(
+  operationClass: unknown,
+  verdict: AgentTasteVerdictV1,
+  storage?: Storage | null,
+): AgentTasteLedgerRecordResultV2 {
+  return recordDurablyV2(
+    (ledger) => recordAgentTasteVerdictV2(ledger, operationClass, verdict),
+    storage,
+  );
+}
+
+/**
+ * The explicit human reset for one class's strength aggregate. It writes by
+ * gesture only, keeps that class's Keep/Undo evidence and every other class,
+ * and does not remove the key.
+ */
+export function resetAgentTasteStrengthDurablyV2(
+  operationClass: unknown,
+  storage?: Storage | null,
+): AgentTasteLedgerRecordResultV2 {
+  return recordDurablyV2(
+    (ledger) => resetAgentTasteStrengthV2(ledger, operationClass),
+    storage,
+  );
+}
+
+export type AgentTasteUsualStrengthResolutionV2 =
+  | Readonly<{ readonly status: 'usual'; readonly strengthPermille: number }>
+  /** Fewer than `AGENT_TASTE_MIN_SAMPLE_V1` samples, or no row at all. */
+  | Readonly<{ readonly status: 'insufficient' }>
+  | Readonly<{ readonly status: 'unavailable'; readonly code: 'taste-storage-unavailable' }>
+  | Readonly<{ readonly status: 'unreadable'; readonly code: 'taste-ledger-malformed' }>;
+
+/**
+ * The read half of the rail's starting position. Read-only: it performs zero
+ * writes on every branch, including migration. Every non-`usual` status has
+ * the same documented fallback — the proposed 100% (1,000 per mille) and no
+ * usual chip.
+ */
+export function resolveAgentTasteUsualStrengthV2(
+  operationClass: string,
+  storage?: Storage | null,
+): AgentTasteUsualStrengthResolutionV2 {
+  const resolution = loadAgentTasteLedgerV2(storage);
+  if (resolution.status === 'unavailable') {
+    return Object.freeze({ status: 'unavailable' as const, code: 'taste-storage-unavailable' as const });
+  }
+  if (resolution.status === 'unreadable') {
+    return Object.freeze({ status: 'unreadable' as const, code: 'taste-ledger-malformed' as const });
+  }
+  const usual = agentTasteUsualStrengthPermilleV2(resolution.ledger, operationClass);
+  if (usual === null) return Object.freeze({ status: 'insufficient' as const });
+  return Object.freeze({ status: 'usual' as const, strengthPermille: usual });
+}
+
+export interface AgentTasteInspectionRowV2 {
+  readonly operationClass: AgentOperationClassV1;
+  readonly kept: number;
+  readonly undone: number;
+  readonly strengthSamples: number;
+  readonly strengthSumPermille: number;
+  readonly direction: AgentTasteDirectionV1;
+  /** `null` below the reporting floor — silence, never a guess. */
+  readonly usualStrengthPermille: number | null;
+}
+
+export type AgentTasteLedgerInspectionV2 =
+  | Readonly<{ readonly status: 'empty'; readonly rows: readonly AgentTasteInspectionRowV2[] }>
+  | Readonly<{ readonly status: 'ready'; readonly rows: readonly AgentTasteInspectionRowV2[] }>
+  | Readonly<{
+      readonly status: 'unavailable';
+      readonly code: 'taste-storage-unavailable';
+      readonly rows: readonly AgentTasteInspectionRowV2[];
+    }>
+  | Readonly<{
+      readonly status: 'unreadable';
+      readonly code: 'taste-ledger-malformed';
+      readonly rows: readonly AgentTasteInspectionRowV2[];
+    }>;
+
+/** The inspect half of inspect-and-reset, over the V2 row type. Read-only. */
+export function inspectAgentTasteLedgerV2(
+  storage?: Storage | null,
+): AgentTasteLedgerInspectionV2 {
+  const resolution = loadAgentTasteLedgerV2(storage);
+  if (resolution.status === 'unavailable') {
+    return Object.freeze({
+      status: 'unavailable' as const,
+      code: 'taste-storage-unavailable' as const,
+      rows: Object.freeze([]),
+    });
+  }
+  if (resolution.status === 'unreadable') {
+    return Object.freeze({
+      status: 'unreadable' as const,
+      code: 'taste-ledger-malformed' as const,
+      rows: Object.freeze([]),
+    });
+  }
+  const rows = Object.freeze(
+    resolution.ledger.rows.map((row) =>
+      Object.freeze({
+        operationClass: row.operationClass,
+        kept: row.kept,
+        undone: row.undone,
+        strengthSamples: row.strength.samples,
+        strengthSumPermille: row.strength.sumPermille,
+        direction: agentTasteDirectionV2(resolution.ledger, row.operationClass),
+        usualStrengthPermille: agentTasteUsualStrengthPermilleV2(resolution.ledger, row.operationClass),
       }),
     ),
   );

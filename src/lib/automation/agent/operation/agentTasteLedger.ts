@@ -333,3 +333,417 @@ export function serializeAgentTasteLedgerV1(ledger: AgentTasteLedgerV1): string 
     })),
   });
 }
+
+// ---------------------------------------------------------------------------
+// V2 — the per-mille strength aggregate (CR3, under the consolidated
+// AX27 § 1D.3 amendment of 2026-09-03)
+// ---------------------------------------------------------------------------
+
+/**
+ * V2 versions the document rather than adding optional fields to V1, because
+ * V1's parser is exact-key strict: one optional field would mark every stored
+ * V1 document malformed on the next read. Both versions are parsed
+ * explicitly, a V1 document migrates IN MEMORY, and nothing is written until a
+ * human-triggered record or reset.
+ *
+ * The row swaps V1's three fixed pick counters for one bounded integer
+ * aggregate. What that aggregate may do is narrow and stated: after
+ * `AGENT_TASTE_MIN_SAMPLE_V1` valid samples it may set the strength rail's
+ * VISIBLE STARTING POSITION. It may never choose, approve, execute, reorder,
+ * hide, or persist authority; it is not a term of any admission; and it still
+ * holds nothing but small integers keyed by the closed operation-class
+ * vocabulary — no free text, no timestamps, no ids, no digests, no
+ * document/layer/run identity.
+ */
+export const AGENT_TASTE_LEDGER_SCHEMA_V2 = 2 as const;
+export const AGENT_TASTE_LEDGER_KIND_V2 = 'agent-taste-ledger-v2' as const;
+
+/**
+ * The inclusive per-mille ceiling, mirroring the derivation's
+ * `PROPOSAL_STRENGTH_MAX_PERMILLE_V2`. It is restated here rather than
+ * imported: this module is UI-neutral pure data and must not reach into the
+ * automation runtime.
+ */
+export const AGENT_TASTE_MAX_STRENGTH_PERMILLE_V2 = 2_000;
+
+/** The only sum a valid row can reach: every sample at the ceiling. */
+export const AGENT_TASTE_MAX_STRENGTH_SUM_PERMILLE_V2 =
+  MAX_AGENT_TASTE_COUNT_V1 * AGENT_TASTE_MAX_STRENGTH_PERMILLE_V2;
+
+/** The legacy percent tiers, as the per-mille values a migration reads them as. */
+export const AGENT_TASTE_LEGACY_PICK_PERMILLE_V2 = Object.freeze({
+  picks50: 500,
+  picks100: 1_000,
+  picks150: 1_500,
+} as const);
+
+export interface AgentTasteStrengthAggregateV2 {
+  /** 0…`MAX_AGENT_TASTE_COUNT_V1`. */
+  readonly samples: number;
+  /** 0…`AGENT_TASTE_MAX_STRENGTH_SUM_PERMILLE_V2`, never above `samples × 2000`. */
+  readonly sumPermille: number;
+}
+
+export interface AgentTasteClassRowV2 {
+  readonly operationClass: AgentOperationClassV1;
+  readonly kept: number;
+  readonly undone: number;
+  readonly strength: AgentTasteStrengthAggregateV2;
+}
+
+export interface AgentTasteLedgerV2 {
+  readonly schemaVersion: typeof AGENT_TASTE_LEDGER_SCHEMA_V2;
+  readonly kind: typeof AGENT_TASTE_LEDGER_KIND_V2;
+  readonly rows: readonly AgentTasteClassRowV2[];
+}
+
+const ROW_KEYS_V2: readonly string[] = Object.freeze(['operationClass', 'kept', 'undone', 'strength']);
+const STRENGTH_KEYS_V2: readonly string[] = Object.freeze(['samples', 'sumPermille']);
+const LEDGER_KEYS_V2: readonly string[] = Object.freeze(['schemaVersion', 'kind', 'rows']);
+
+const ZERO_STRENGTH_V2: AgentTasteStrengthAggregateV2 = Object.freeze({ samples: 0, sumPermille: 0 });
+
+function freezeStrengthV2(strength: AgentTasteStrengthAggregateV2): AgentTasteStrengthAggregateV2 {
+  return strength.samples === 0 && strength.sumPermille === 0
+    ? ZERO_STRENGTH_V2
+    : Object.freeze({ samples: strength.samples, sumPermille: strength.sumPermille });
+}
+
+function freezeRowV2(row: AgentTasteClassRowV2): AgentTasteClassRowV2 {
+  return Object.freeze({
+    operationClass: row.operationClass,
+    kept: row.kept,
+    undone: row.undone,
+    strength: freezeStrengthV2(row.strength),
+  });
+}
+
+function rowHasAnyCountV2(row: AgentTasteClassRowV2): boolean {
+  return row.kept > 0 || row.undone > 0 || row.strength.samples > 0;
+}
+
+/** Canonical class order, nonzero rows only, deep-frozen. */
+function freezeLedgerV2(rows: readonly AgentTasteClassRowV2[]): AgentTasteLedgerV2 {
+  const ordered = rows
+    .filter(rowHasAnyCountV2)
+    .slice()
+    .sort(
+      (left, right) =>
+        (CLASS_ORDER.get(left.operationClass) ?? Number.MAX_SAFE_INTEGER)
+        - (CLASS_ORDER.get(right.operationClass) ?? Number.MAX_SAFE_INTEGER),
+    )
+    .map(freezeRowV2);
+  return Object.freeze({
+    schemaVersion: AGENT_TASTE_LEDGER_SCHEMA_V2,
+    kind: AGENT_TASTE_LEDGER_KIND_V2,
+    rows: Object.freeze(ordered),
+  });
+}
+
+/** The shared empty V2 document. */
+export const EMPTY_AGENT_TASTE_LEDGER_V2: AgentTasteLedgerV2 = freezeLedgerV2([]);
+
+function zeroRowV2(operationClass: AgentOperationClassV1): AgentTasteClassRowV2 {
+  return { operationClass, kept: 0, undone: 0, strength: ZERO_STRENGTH_V2 };
+}
+
+function findRowV2(
+  ledger: AgentTasteLedgerV2 | null,
+  operationClass: string,
+): AgentTasteClassRowV2 | undefined {
+  return ledger?.rows.find((row) => row.operationClass === operationClass);
+}
+
+/**
+ * Bounded decay for the aggregate, applied once when `samples` is already at
+ * the cap. The two counters are decayed TOGETHER: halving them independently
+ * would turn the saturated `255 / 510_000` into the invalid `127 / 255_000`,
+ * a row claiming a 2,008-per-mille mean nothing could have produced. The mean
+ * is preserved to within one per mille instead.
+ */
+function decayStrengthV2(strength: AgentTasteStrengthAggregateV2): AgentTasteStrengthAggregateV2 {
+  const decayedSamples = Math.floor(strength.samples / 2);
+  if (decayedSamples <= 0) return ZERO_STRENGTH_V2;
+  const decayedSumPermille = Math.min(
+    decayedSamples * AGENT_TASTE_MAX_STRENGTH_PERMILLE_V2,
+    Math.round((strength.sumPermille * decayedSamples) / strength.samples),
+  );
+  return { samples: decayedSamples, sumPermille: decayedSumPermille };
+}
+
+function tallyStrengthV2(
+  strength: AgentTasteStrengthAggregateV2,
+  strengthPermille: number,
+): AgentTasteStrengthAggregateV2 {
+  const base = strength.samples >= MAX_AGENT_TASTE_COUNT_V1 ? decayStrengthV2(strength) : strength;
+  return { samples: base.samples + 1, sumPermille: base.sumPermille + strengthPermille };
+}
+
+/**
+ * The V2 verdict tally. Saturating `kept` or `undone` floor-halves BOTH of
+ * them, exactly as V1's row halving did — but it no longer touches the
+ * strength aggregate, which carries its own bounded decay. Coupling them would
+ * throw away strength evidence because an unrelated counter filled up.
+ */
+function tallyVerdictV2(row: AgentTasteClassRowV2, verdict: AgentTasteVerdictV1): AgentTasteClassRowV2 {
+  const key = verdict === 'kept' ? 'kept' : 'undone';
+  if (row[key] >= MAX_AGENT_TASTE_COUNT_V1) {
+    return {
+      operationClass: row.operationClass,
+      kept: Math.floor(row.kept / 2),
+      undone: Math.floor(row.undone / 2),
+      strength: row.strength,
+    };
+  }
+  return { ...row, [key]: row[key] + 1 };
+}
+
+function replaceRowV2(
+  ledger: AgentTasteLedgerV2,
+  next: AgentTasteClassRowV2,
+): AgentTasteLedgerV2 {
+  const others = ledger.rows.filter((row) => row.operationClass !== next.operationClass);
+  return freezeLedgerV2([...others, next]);
+}
+
+/** Records one Keep or one proven Undo. An unknown class returns the input unchanged. */
+export function recordAgentTasteVerdictV2(
+  ledger: AgentTasteLedgerV2 | null,
+  operationClass: unknown,
+  verdict: AgentTasteVerdictV1,
+): AgentTasteLedgerV2 {
+  const unchanged = ledger ?? EMPTY_AGENT_TASTE_LEDGER_V2;
+  if (verdict !== 'kept' && verdict !== 'undone') return unchanged;
+  const parsedClass = parseAgentOperationClassV1(operationClass);
+  if (parsedClass === null) return unchanged;
+  const existing = findRowV2(unchanged, parsedClass) ?? zeroRowV2(parsedClass);
+  return replaceRowV2(unchanged, tallyVerdictV2(existing, verdict));
+}
+
+function isValidStrengthPermille(value: unknown): value is number {
+  return (
+    typeof value === 'number'
+    && Number.isSafeInteger(value)
+    && value >= 0
+    && value <= AGENT_TASTE_MAX_STRENGTH_PERMILLE_V2
+  );
+}
+
+/**
+ * Records one released strength, in per mille. An unknown class or a value
+ * outside the uncoerced integer 0…2000 band returns the input unchanged, so a
+ * caller can tell "nothing was recorded" by reference identity.
+ *
+ * The caller owes the precondition this module cannot check: a sample is
+ * written only after the exact released proposal produced a real commit with a
+ * valid witness. A rejected, declined, stale, failed, unwitnessed,
+ * preview-only, or executor-no-op release records nothing.
+ */
+export function recordAgentTasteStrengthPermilleV2(
+  ledger: AgentTasteLedgerV2 | null,
+  operationClass: unknown,
+  strengthPermille: unknown,
+): AgentTasteLedgerV2 {
+  const unchanged = ledger ?? EMPTY_AGENT_TASTE_LEDGER_V2;
+  if (!isValidStrengthPermille(strengthPermille)) return unchanged;
+  const parsedClass = parseAgentOperationClassV1(operationClass);
+  if (parsedClass === null) return unchanged;
+  const existing = findRowV2(unchanged, parsedClass) ?? zeroRowV2(parsedClass);
+  return replaceRowV2(unchanged, {
+    ...existing,
+    strength: tallyStrengthV2(existing.strength, strengthPermille),
+  });
+}
+
+/**
+ * Clears one class's strength aggregate and NOTHING else: its Keep/Undo
+ * evidence and every other class survive. Returns the input unchanged when
+ * there is nothing to clear.
+ */
+export function resetAgentTasteStrengthV2(
+  ledger: AgentTasteLedgerV2 | null,
+  operationClass: unknown,
+): AgentTasteLedgerV2 {
+  const unchanged = ledger ?? EMPTY_AGENT_TASTE_LEDGER_V2;
+  const parsedClass = parseAgentOperationClassV1(operationClass);
+  if (parsedClass === null) return unchanged;
+  const existing = findRowV2(unchanged, parsedClass);
+  if (existing === undefined || existing.strength.samples === 0) return unchanged;
+  return replaceRowV2(unchanged, { ...existing, strength: ZERO_STRENGTH_V2 });
+}
+
+/**
+ * The Keep/Undo direction for one class, unchanged from V1's rule.
+ */
+export function agentTasteDirectionV2(
+  ledger: AgentTasteLedgerV2 | null,
+  operationClass: string,
+): AgentTasteDirectionV1 {
+  const row = findRowV2(ledger, operationClass);
+  if (row === undefined) return 'unknown';
+  if (row.kept + row.undone < AGENT_TASTE_MIN_SAMPLE_V1) return 'unknown';
+  if (row.undone > row.kept) return 'net-undone';
+  if (row.kept > row.undone) return 'net-kept';
+  return 'unknown';
+}
+
+/**
+ * The rounded usual strength for one class, or `null` below
+ * `AGENT_TASTE_MIN_SAMPLE_V1` samples and for an absent row. `null` is not a
+ * degraded state — it is the ordinary answer until the person has actually
+ * released five strengths for this class.
+ *
+ * The one production power of this number is the rail's VISIBLE starting
+ * position. It does not rewrite the pending proposal, pre-approve anything,
+ * mint or satisfy a release, or skip the final revalidation/display fence.
+ */
+export function agentTasteUsualStrengthPermilleV2(
+  ledger: AgentTasteLedgerV2 | null,
+  operationClass: string,
+): number | null {
+  const row = findRowV2(ledger, operationClass);
+  if (row === undefined) return null;
+  if (row.strength.samples < AGENT_TASTE_MIN_SAMPLE_V1) return null;
+  const mean = Math.round(row.strength.sumPermille / row.strength.samples);
+  return Math.min(AGENT_TASTE_MAX_STRENGTH_PERMILLE_V2, Math.max(0, mean));
+}
+
+/**
+ * Reads a V1 document as V2, in memory. Legacy picks become their per-mille
+ * values (50 → 500, 100 → 1000, 150 → 1500); when their sum would exceed the
+ * sample cap, all three counts are floor-halved TOGETHER until it does not, so
+ * the migrated mean is the one the stored counts describe. No order is
+ * inferred and no timestamp is attached, because V1 never held either.
+ */
+export function migrateAgentTasteLedgerV1ToV2(ledger: AgentTasteLedgerV1): AgentTasteLedgerV2 {
+  return freezeLedgerV2(ledger.rows.map((row) => {
+    let picks50 = row.picks50;
+    let picks100 = row.picks100;
+    let picks150 = row.picks150;
+    while (picks50 + picks100 + picks150 > MAX_AGENT_TASTE_COUNT_V1) {
+      picks50 = Math.floor(picks50 / 2);
+      picks100 = Math.floor(picks100 / 2);
+      picks150 = Math.floor(picks150 / 2);
+    }
+    return {
+      operationClass: row.operationClass,
+      kept: row.kept,
+      undone: row.undone,
+      strength: {
+        samples: picks50 + picks100 + picks150,
+        sumPermille:
+          picks50 * AGENT_TASTE_LEGACY_PICK_PERMILLE_V2.picks50
+          + picks100 * AGENT_TASTE_LEGACY_PICK_PERMILLE_V2.picks100
+          + picks150 * AGENT_TASTE_LEGACY_PICK_PERMILLE_V2.picks150,
+      },
+    };
+  }));
+}
+
+function hasNoSymbols(value: object): boolean {
+  return Object.getOwnPropertySymbols(value).length === 0;
+}
+
+function parseStrengthV2(value: unknown): AgentTasteStrengthAggregateV2 | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  if (!hasNoSymbols(value) || !hasExactKeys(value, STRENGTH_KEYS_V2)) return null;
+  const candidate = value as Record<string, unknown>;
+  const samples = candidate['samples'];
+  const sumPermille = candidate['sumPermille'];
+  if (!isValidCount(samples)) return null;
+  if (
+    typeof sumPermille !== 'number'
+    || !Number.isSafeInteger(sumPermille)
+    || sumPermille < 0
+    || sumPermille > AGENT_TASTE_MAX_STRENGTH_SUM_PERMILLE_V2
+  ) return null;
+  // The one cross-field invariant: no row may claim a mean above the ceiling.
+  // It also forces `samples === 0` to carry `sumPermille === 0`.
+  if (sumPermille > samples * AGENT_TASTE_MAX_STRENGTH_PERMILLE_V2) return null;
+  return { samples, sumPermille };
+}
+
+function parseRowV2(value: unknown): AgentTasteClassRowV2 | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  if (!hasNoSymbols(value) || !hasExactKeys(value, ROW_KEYS_V2)) return null;
+  const candidate = value as Record<string, unknown>;
+  const operationClass = parseAgentOperationClassV1(candidate['operationClass']);
+  if (operationClass === null) return null;
+  if (!isValidCount(candidate['kept']) || !isValidCount(candidate['undone'])) return null;
+  const strength = parseStrengthV2(candidate['strength']);
+  if (strength === null) return null;
+  return {
+    operationClass,
+    kept: candidate['kept'] as number,
+    undone: candidate['undone'] as number,
+    strength,
+  };
+}
+
+/**
+ * Parses a stored V2 document, and only a V2 document. Every defect rejects
+ * the WHOLE document with `null`, exactly as V1 does: never coerces, never
+ * repairs, never throws.
+ */
+export function parseAgentTasteLedgerTextV2(text: unknown): AgentTasteLedgerV2 | null {
+  if (typeof text !== 'string') return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  if (!hasNoSymbols(value) || !hasExactKeys(value, LEDGER_KEYS_V2)) return null;
+  const candidate = value as Record<string, unknown>;
+  if (candidate['schemaVersion'] !== AGENT_TASTE_LEDGER_SCHEMA_V2) return null;
+  if (candidate['kind'] !== AGENT_TASTE_LEDGER_KIND_V2) return null;
+  const rawRows = candidate['rows'];
+  if (!Array.isArray(rawRows)) return null;
+  const rows: AgentTasteClassRowV2[] = [];
+  const seen = new Set<AgentOperationClassV1>();
+  for (const rawRow of rawRows) {
+    const row = parseRowV2(rawRow);
+    if (row === null) return null;
+    if (seen.has(row.operationClass)) return null;
+    seen.add(row.operationClass);
+    rows.push(row);
+  }
+  return freezeLedgerV2(rows);
+}
+
+export type AgentTasteLedgerReadV2 = Readonly<{
+  readonly ledger: AgentTasteLedgerV2;
+  /** `'migrated-v1'` documents are in-memory only until an explicit record/reset. */
+  readonly origin: 'v2' | 'migrated-v1';
+}>;
+
+/**
+ * Reads a stored document as V2, accepting either version. A V1 document is
+ * migrated in memory and reported as such; the caller must not write it back
+ * on a read path.
+ */
+export function readAgentTasteLedgerTextV2(text: unknown): AgentTasteLedgerReadV2 | null {
+  const asV2 = parseAgentTasteLedgerTextV2(text);
+  if (asV2 !== null) return Object.freeze({ ledger: asV2, origin: 'v2' as const });
+  const asV1 = parseAgentTasteLedgerTextV1(text);
+  if (asV1 !== null) {
+    return Object.freeze({ ledger: migrateAgentTasteLedgerV1ToV2(asV1), origin: 'migrated-v1' as const });
+  }
+  return null;
+}
+
+/** Deterministic serialization: fixed field order, canonical row order. */
+export function serializeAgentTasteLedgerV2(ledger: AgentTasteLedgerV2): string {
+  const normalized = freezeLedgerV2(ledger.rows);
+  return JSON.stringify({
+    schemaVersion: normalized.schemaVersion,
+    kind: normalized.kind,
+    rows: normalized.rows.map((row) => ({
+      operationClass: row.operationClass,
+      kept: row.kept,
+      undone: row.undone,
+      strength: { samples: row.strength.samples, sumPermille: row.strength.sumPermille },
+    })),
+  });
+}

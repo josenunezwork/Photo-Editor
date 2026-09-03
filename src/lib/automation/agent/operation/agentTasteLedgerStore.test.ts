@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   EMPTY_AGENT_TASTE_LEDGER_V1,
+  EMPTY_AGENT_TASTE_LEDGER_V2,
+  recordAgentTasteStrengthPickV1,
   recordAgentTasteVerdictV1,
   serializeAgentTasteLedgerV1,
 } from './agentTasteLedger';
@@ -9,9 +11,15 @@ import {
   AGENT_TASTE_LEDGER_STORAGE_KEY,
   clearAgentTasteLedgerV1,
   inspectAgentTasteLedgerV1,
+  inspectAgentTasteLedgerV2,
   loadAgentTasteLedgerV1,
+  loadAgentTasteLedgerV2,
+  recordAgentTasteStrengthPermilleDurablyV2,
   recordAgentTasteStrengthPickDurablyV1,
   recordAgentTasteVerdictDurablyV1,
+  recordAgentTasteVerdictDurablyV2,
+  resetAgentTasteStrengthDurablyV2,
+  resolveAgentTasteUsualStrengthV2,
   saveAgentTasteLedgerV1,
 } from './agentTasteLedgerStore';
 
@@ -317,5 +325,166 @@ describe('taste ledger inspection', () => {
       code: 'taste-storage-unavailable',
       rows: [],
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// V2 — per-mille strength persistence (CR3)
+// ---------------------------------------------------------------------------
+
+function storedV1PicksText(): string {
+  let ledger = recordAgentTasteStrengthPickV1(EMPTY_AGENT_TASTE_LEDGER_V1, 'photo-actions', 50);
+  ledger = recordAgentTasteStrengthPickV1(ledger, 'photo-actions', 150);
+  ledger = recordAgentTasteVerdictV1(ledger, 'photo-actions', 'kept');
+  return serializeAgentTasteLedgerV1(ledger);
+}
+
+describe('taste ledger V2 persistence', () => {
+  it('shares the one storage key so Erase Local Data still covers both versions', () => {
+    const storage = memoryStorage();
+    expect(recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 1_400, storage).ok).toBe(true);
+    expect(storage.writes).toEqual(['set:' + AGENT_TASTE_LEDGER_STORAGE_KEY]);
+    expect(storage.getItem(AGENT_TASTE_LEDGER_STORAGE_KEY)).toContain('agent-taste-ledger-v2');
+  });
+
+  it('treats an absent key as the empty V2 baseline and writes nothing', () => {
+    const storage = memoryStorage();
+    expect(loadAgentTasteLedgerV2(storage)).toEqual({
+      status: 'ready',
+      origin: 'absent',
+      ledger: EMPTY_AGENT_TASTE_LEDGER_V2,
+    });
+    expect(storage.writes).toEqual([]);
+  });
+
+  it('migrates a stored V1 document on read WITHOUT writing anything', () => {
+    const storage = memoryStorage({ [AGENT_TASTE_LEDGER_STORAGE_KEY]: storedV1PicksText() });
+    const resolution = loadAgentTasteLedgerV2(storage);
+    expect(resolution.status).toBe('ready');
+    if (resolution.status !== 'ready') throw new Error('expected a ready resolution');
+    expect(resolution.origin).toBe('migrated-v1');
+    // One 50% pick and one 150% pick read as 500 + 1500 per mille.
+    expect(resolution.ledger.rows[0]!.strength).toEqual({ samples: 2, sumPermille: 2_000 });
+    expect(resolution.ledger.rows[0]!.kept).toBe(1);
+    expect(storage.writes).toEqual([]);
+    // The stored bytes are still the original V1 document.
+    expect(storage.getItem(AGENT_TASTE_LEDGER_STORAGE_KEY)).toBe(storedV1PicksText());
+  });
+
+  it('writes V2 on the next explicit record, carrying the migrated counts forward', () => {
+    const storage = memoryStorage({ [AGENT_TASTE_LEDGER_STORAGE_KEY]: storedV1PicksText() });
+    const recorded = recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 1_000, storage);
+    expect(recorded.ok).toBe(true);
+    if (!recorded.ok) throw new Error('expected a record');
+    expect(recorded.ledger.rows[0]!.strength).toEqual({ samples: 3, sumPermille: 3_000 });
+    const reloaded = loadAgentTasteLedgerV2(storage);
+    if (reloaded.status !== 'ready') throw new Error('expected a ready resolution');
+    expect(reloaded.origin).toBe('stored-v2');
+    expect(reloaded.ledger).toEqual(recorded.ledger);
+  });
+
+  it('refuses without recording on unusable storage, a malformed document, or an ignored value', () => {
+    expect(recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 1_000, null))
+      .toEqual({ ok: false, code: 'taste-storage-unavailable' });
+
+    const malformed = memoryStorage({ [AGENT_TASTE_LEDGER_STORAGE_KEY]: '{"schemaVersion":9}' });
+    expect(recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 1_000, malformed))
+      .toEqual({ ok: false, code: 'taste-ledger-malformed' });
+    // The malformed original stays on disk for the operator to inspect.
+    expect(malformed.writes).toEqual([]);
+    expect(malformed.getItem(AGENT_TASTE_LEDGER_STORAGE_KEY)).toBe('{"schemaVersion":9}');
+
+    const ok = memoryStorage();
+    expect(recordAgentTasteStrengthPermilleDurablyV2('not-a-class', 1_000, ok))
+      .toEqual({ ok: false, code: 'taste-verdict-ignored' });
+    expect(recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 2_001, ok))
+      .toEqual({ ok: false, code: 'taste-verdict-ignored' });
+    expect(ok.writes).toEqual([]);
+
+    const failing = memoryStorage();
+    const refusingWrite: Storage = {
+      ...failing,
+      setItem: () => { throw new Error('quota'); },
+    } as Storage;
+    expect(recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 1_000, refusingWrite))
+      .toEqual({ ok: false, code: 'taste-storage-write-failed' });
+  });
+
+  it('resolves a usual starting position only after five samples, and never writes to read one', () => {
+    const storage = memoryStorage();
+    for (let index = 0; index < 4; index += 1) {
+      expect(recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 1_600, storage).ok).toBe(true);
+      expect(resolveAgentTasteUsualStrengthV2('photo-actions', storage)).toEqual({ status: 'insufficient' });
+    }
+    expect(recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 1_600, storage).ok).toBe(true);
+
+    const writesBefore = storage.writes.length;
+    expect(resolveAgentTasteUsualStrengthV2('photo-actions', storage))
+      .toEqual({ status: 'usual', strengthPermille: 1_600 });
+    // Reading a usual position writes nothing and authorizes nothing.
+    expect(storage.writes.length).toBe(writesBefore);
+    expect(resolveAgentTasteUsualStrengthV2('layer-properties', storage)).toEqual({ status: 'insufficient' });
+
+    expect(resolveAgentTasteUsualStrengthV2('photo-actions', null))
+      .toEqual({ status: 'unavailable', code: 'taste-storage-unavailable' });
+    const malformed = memoryStorage({ [AGENT_TASTE_LEDGER_STORAGE_KEY]: 'not json' });
+    expect(resolveAgentTasteUsualStrengthV2('photo-actions', malformed))
+      .toEqual({ status: 'unreadable', code: 'taste-ledger-malformed' });
+    expect(malformed.writes).toEqual([]);
+  });
+
+  it('resets one class strength aggregate by explicit gesture, keeping every other counter', () => {
+    const storage = memoryStorage();
+    recordAgentTasteVerdictDurablyV2('photo-actions', 'kept', storage);
+    for (let index = 0; index < 5; index += 1) {
+      recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 1_900, storage);
+    }
+    recordAgentTasteStrengthPermilleDurablyV2('layer-properties', 300, storage);
+
+    const reset = resetAgentTasteStrengthDurablyV2('photo-actions', storage);
+    expect(reset.ok).toBe(true);
+    if (!reset.ok) throw new Error('expected a reset');
+    expect(reset.ledger.rows.find((row) => row.operationClass === 'photo-actions'))
+      .toEqual({ operationClass: 'photo-actions', kept: 1, undone: 0, strength: { samples: 0, sumPermille: 0 } });
+    expect(reset.ledger.rows.find((row) => row.operationClass === 'layer-properties')?.strength)
+      .toEqual({ samples: 1, sumPermille: 300 });
+    expect(resolveAgentTasteUsualStrengthV2('photo-actions', storage)).toEqual({ status: 'insufficient' });
+    // Reset removes the aggregate, not the key.
+    expect(storage.getItem(AGENT_TASTE_LEDGER_STORAGE_KEY)).not.toBeNull();
+    // Nothing left to clear refuses rather than writing again.
+    expect(resetAgentTasteStrengthDurablyV2('photo-actions', storage))
+      .toEqual({ ok: false, code: 'taste-verdict-ignored' });
+  });
+
+  it('inspects the V2 document as data without writing', () => {
+    const storage = memoryStorage();
+    expect(inspectAgentTasteLedgerV2(storage)).toEqual({ status: 'empty', rows: [] });
+    for (let index = 0; index < 5; index += 1) {
+      recordAgentTasteStrengthPermilleDurablyV2('photo-actions', 700, storage);
+    }
+    const writesBefore = storage.writes.length;
+    const inspection = inspectAgentTasteLedgerV2(storage);
+    expect(inspection.status).toBe('ready');
+    expect(inspection.rows[0]).toEqual({
+      operationClass: 'photo-actions',
+      kept: 0,
+      undone: 0,
+      strengthSamples: 5,
+      strengthSumPermille: 3_500,
+      direction: 'unknown',
+      usualStrengthPermille: 700,
+    });
+    expect(storage.writes.length).toBe(writesBefore);
+    expect(inspectAgentTasteLedgerV2(null))
+      .toEqual({ status: 'unavailable', code: 'taste-storage-unavailable', rows: [] });
+  });
+
+  it('leaves every V1 store entry point behaving exactly as before', () => {
+    const storage = memoryStorage({ [AGENT_TASTE_LEDGER_STORAGE_KEY]: storedLedgerText() });
+    const resolution = loadAgentTasteLedgerV1(storage);
+    expect(resolution.status).toBe('ready');
+    expect(storage.writes).toEqual([]);
+    expect(recordAgentTasteVerdictDurablyV1('photo-actions', 'kept', storage).ok).toBe(true);
+    expect(recordAgentTasteStrengthPickDurablyV1('photo-actions', 100, storage).ok).toBe(true);
   });
 });
