@@ -186,6 +186,21 @@ import {
   type TransientDocumentPreviewClearReason,
   type TransientDocumentPreviewRequest,
 } from '@/lib/shell/transientDocumentPreview';
+// CR3 — the canvas-edge overlay host's geometry. Pure arithmetic over numbers:
+// it imports nothing from `src/lib/automation/agent/**`, `src/automationRuntime/**`,
+// or Agent Run UI, so the host stays an empty div and a rectangle.
+import {
+  deriveCanvasEdgeOverlayDocumentRectV1,
+  type CanvasEdgeOverlayGeometryV1,
+  type CanvasEdgeOverlayRegistrationRequestV1,
+  type CanvasEdgeOverlayRegistrationResultV1,
+} from './agent/agentCanvasEdgeOverlayGeometry';
+// CR3 — displayed-frame readback. Types only; the orchestration is reached by
+// `import()` on first use so it never enters the eager graph.
+import type {
+  DisplayedTransientFrameInspectionRequestV1,
+  DisplayedTransientFrameV1,
+} from './agent/agentDisplayedTransientFrameInspection';
 import {
   createEffectSoloPreview,
   documentForEffectSoloPreview,
@@ -201,7 +216,7 @@ import {
   isOpenRasterFile,
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
-import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agent/agentImageInspection';
+import { captureAgentImageInspectionV1, captureAgentRectInspectionV2, type AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import { computeAgentColorRangeSelectionV1, type AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 // Checkpoint-diff math and heatmap encoding are agent-run traffic only, so
@@ -1106,6 +1121,38 @@ export function CanvasView() {
   // cannot truthfully drive the DOM attribute, the chip, or the live text, so
   // it is always updated together with the presentation state below.
   const transientDocumentPreviewRef = useRef<TransientDocumentPreview | null>(null);
+  /**
+   * CR3 — the single canvas-edge overlay occupant, and the record of which
+   * speculative frame the compositor has actually presented.
+   *
+   * The host is a rectangle, not authority: registering it cannot display a
+   * document, approve anything, or reach an executor. The presented-frame
+   * record is separate and is the one thing a caller may treat as proof that
+   * the pixels it derived are the pixels on screen — which is why a new lease
+   * mints a new frozen `lease` object rather than reusing one.
+   */
+  const canvasEdgeOverlayHostRef = useRef<HTMLDivElement | null>(null);
+  const canvasEdgeOverlayOccupantRef = useRef<Readonly<{
+    owner: object;
+    lease: object;
+    onGeometry: (geometry: CanvasEdgeOverlayGeometryV1 | null) => void;
+    onLost?: () => void;
+  }> | null>(null);
+  const presentedTransientFrameRef = useRef<DisplayedTransientFrameV1 | null>(null);
+  const presentedTransientFrameSequenceRef = useRef(0);
+  const presentedTransientFrameWaitersRef = useRef<readonly Readonly<{
+    ownerToken: string;
+    leaseToken: string;
+    settle: (frame: DisplayedTransientFrameV1 | null) => void;
+  }>[]>([]);
+  const pendingDisplayedFrameCaptureRef = useRef<Readonly<{
+    frame: DisplayedTransientFrameV1;
+    scope: 'document' | 'rect';
+    rect: { x: number; y: number; width: number; height: number } | null;
+    maxEdge: number;
+    isBounded: (pixels: { width: number; height: number; data: Uint8Array }) => boolean;
+    settle: (pixels: { width: number; height: number; data: Uint8Array } | null) => void;
+  }> | null>(null);
   const effectSoloPreviewRef = useRef<EffectSoloPreview | null>(null);
   const historyScrubPreviewRef = useRef<HistoryScrubPreview | null>(null);
   const historyScrubPreviewDocumentRef = useRef<EditorDocument | null>(null);
@@ -1562,6 +1609,92 @@ export function CanvasView() {
   }, []);
 
   /**
+   * CR3 — drops the presented-frame record for one lease and settles everything
+   * that was waiting on it. A waiter gets `null`, a queued readback gets `null`:
+   * an unproven frame is never approximated with the committed document.
+   */
+  const forgetPresentedTransientFrame = useCallback((leaseToken: string) => {
+    const presented = presentedTransientFrameRef.current;
+    if (presented && presented.leaseToken === leaseToken) presentedTransientFrameRef.current = null;
+    const pending = pendingDisplayedFrameCaptureRef.current;
+    if (pending && pending.frame.leaseToken === leaseToken) {
+      pendingDisplayedFrameCaptureRef.current = null;
+      pending.settle(null);
+    }
+    const waiters = presentedTransientFrameWaitersRef.current;
+    if (waiters.length === 0) return;
+    presentedTransientFrameWaitersRef.current = waiters.filter(
+      (waiter) => waiter.leaseToken !== leaseToken,
+    );
+    for (const waiter of waiters) if (waiter.leaseToken === leaseToken) waiter.settle(null);
+  }, []);
+
+  /**
+   * CR3 — called from inside the render callback, immediately after
+   * `compositor.render` returns for a speculative frame.
+   *
+   * Two jobs, both of which have to happen here and nowhere else:
+   *
+   * 1. Record that this exact lease was **presented**. One frozen record per
+   *    lease, not per tick: a repaint of the same frame must not invalidate a
+   *    readback token a caller is already holding.
+   * 2. Service a queued one-shot readback. `captureCompositeSample` reuses the
+   *    accumulator that was just presented only because we are still in the
+   *    same call stack as the render that produced it; deferring this by even
+   *    one task would let it composite a merely *associated* document instead.
+   */
+  const notePresentedTransientFrame = useCallback((
+    preview: TransientDocumentPreview,
+    renderedDocument: EditorDocument,
+    compositor: Compositor,
+  ) => {
+    const current = presentedTransientFrameRef.current;
+    if (!current || current.leaseToken !== preview.leaseToken) {
+      presentedTransientFrameSequenceRef.current += 1;
+      const presented: DisplayedTransientFrameV1 = Object.freeze({
+        // A fresh frozen object per lease. Identity is the proof: an ABA
+        // presentation carrying the same tokens is still a different frame.
+        lease: Object.freeze({}),
+        ownerToken: preview.ownerToken,
+        leaseToken: preview.leaseToken,
+        frameSequence: presentedTransientFrameSequenceRef.current,
+        documentId: preview.documentId,
+        sourceRevision: preview.baseRevision,
+        transientRenderRevision: preview.renderRevision,
+      });
+      presentedTransientFrameRef.current = presented;
+      const waiters = presentedTransientFrameWaitersRef.current;
+      if (waiters.length > 0) {
+        presentedTransientFrameWaitersRef.current = waiters.filter(
+          (waiter) => waiter.leaseToken !== preview.leaseToken,
+        );
+        for (const waiter of waiters) {
+          if (waiter.leaseToken === preview.leaseToken && waiter.ownerToken === preview.ownerToken) {
+            waiter.settle(presented);
+          }
+        }
+      }
+    }
+    const pending = pendingDisplayedFrameCaptureRef.current;
+    if (!pending) return;
+    const live = presentedTransientFrameRef.current;
+    if (!live || pending.frame.lease !== live.lease) return;
+    pendingDisplayedFrameCaptureRef.current = null;
+    try {
+      const sampled = readPixelOnlyDocumentOutput(
+        'agent-observation-preview',
+        renderedDocument,
+        (target) => (pending.scope === 'rect' && pending.rect
+          ? compositor.captureCompositeRectSample(target, pending.rect, 65_536)
+          : compositor.captureCompositeSample(target, pending.maxEdge)),
+      );
+      pending.settle(pending.isBounded(sampled) ? sampled : null);
+    } catch {
+      pending.settle(null);
+    }
+  }, []);
+
+  /**
    * CR1 — ends the active speculative frame. Both tokens must match a live
    * lease: an owner token alone would let a StrictMode cleanup holding the
    * previous lease clear the frame a re-admission just installed.
@@ -1577,6 +1710,9 @@ export function CanvasView() {
     // Null the ref before notifying: a re-entrant owner must never observe the
     // lease it is being told has ended.
     transientDocumentPreviewRef.current = null;
+    // CR3 — the frame these pixels proved is gone with them. Everything waiting
+    // on it settles as unproven; nothing falls back to the committed document.
+    forgetPresentedTransientFrame(leaseToken);
     setTransientDocumentPreviewState(null);
     useEditorStore.getState().resourceBridge?.invalidateEffectCaches([...cleared.affectedEffectNodeIds]);
     dirtyRef.current = true;
@@ -1587,7 +1723,7 @@ export function CanvasView() {
       // A presentation observer cannot keep a cleared frame alive.
     }
     return true;
-  }, []);
+  }, [forgetPresentedTransientFrame]);
 
   /** Canvas-owned revocation: drift, replacement, renderer loss, teardown. */
   const clearActiveTransientDocumentPreview = useCallback((reason: TransientDocumentPreviewClearReason): boolean => {
@@ -1838,6 +1974,139 @@ export function CanvasView() {
     clearTransientDocumentPreview,
     setEffectSoloTarget,
   ]);
+
+  /**
+   * CR3 — the agent-agnostic canvas-edge overlay host.
+   *
+   * One occupant at a time, keyed by `{ owner, lease }` exactly as the
+   * speculative slot above is. A second registration is REFUSED rather than
+   * allowed to replace the first: two overlays fighting over the image is a
+   * worse failure than one caller being told to wait.
+   *
+   * This grants nothing. The host is an always-empty `pointer-events-none`
+   * element and a rectangle; whether anything may be *shown* on the canvas is
+   * the separate, exclusive concern of `previewTransientDocument`.
+   */
+  const registerCanvasEdgeOverlay = useCallback((
+    request: CanvasEdgeOverlayRegistrationRequestV1,
+  ): CanvasEdgeOverlayRegistrationResultV1 => {
+    const host = canvasEdgeOverlayHostRef.current;
+    if (!host) return Object.freeze({ code: 'unavailable' as const });
+    if (typeof request?.owner !== 'object' || request.owner === null) {
+      return Object.freeze({ code: 'unavailable' as const });
+    }
+    if (typeof request.onGeometry !== 'function') return Object.freeze({ code: 'unavailable' as const });
+    if (canvasEdgeOverlayOccupantRef.current !== null) {
+      return Object.freeze({ code: 'occupied' as const });
+    }
+    const lease = Object.freeze({});
+    canvasEdgeOverlayOccupantRef.current = Object.freeze({
+      owner: request.owner,
+      lease,
+      onGeometry: request.onGeometry,
+      ...(typeof request.onLost === 'function' ? { onLost: request.onLost } : {}),
+    });
+    const state = useEditorStore.getState();
+    const documentRect = deriveCanvasEdgeOverlayDocumentRectV1(
+      state.viewport,
+      state.document,
+      state.canvasSize,
+    );
+    request.onGeometry(documentRect === null ? null : Object.freeze({
+      documentRect,
+      canvasSize: Object.freeze({ width: state.canvasSize.width, height: state.canvasSize.height }),
+      zoom: state.viewport.zoom,
+      bottomInsetPx: 0,
+    }));
+    return Object.freeze({
+      code: 'registered' as const,
+      lease,
+      host,
+      // Idempotent, and a no-op once a newer lease holds the host: a late
+      // cleanup must never evict the occupant that replaced it.
+      release: () => {
+        const occupant = canvasEdgeOverlayOccupantRef.current;
+        if (!occupant || occupant.lease !== lease) return;
+        canvasEdgeOverlayOccupantRef.current = null;
+      },
+    });
+  }, []);
+
+  /**
+   * CR3 — republishes the band's geometry whenever the viewport, canvas box, or
+   * document dimensions move. Never per animation frame, and never a DOM
+   * measurement of the image: it is the same pan/zoom arithmetic the overlay
+   * painters use, stated once in the pure module.
+   */
+  const canvasEdgeOverlayDocumentWidth = document?.width ?? null;
+  const canvasEdgeOverlayDocumentHeight = document?.height ?? null;
+  useEffect(() => {
+    // The occupant is held in a ref, so a registration that lands after this
+    // effect gets its first geometry from `registerCanvasEdgeOverlay` itself.
+    const occupant = canvasEdgeOverlayOccupantRef.current;
+    if (!occupant) return;
+    const documentRect = deriveCanvasEdgeOverlayDocumentRectV1(
+      viewport,
+      canvasEdgeOverlayDocumentWidth !== null && canvasEdgeOverlayDocumentHeight !== null
+        ? { width: canvasEdgeOverlayDocumentWidth, height: canvasEdgeOverlayDocumentHeight }
+        : null,
+      canvasSize,
+    );
+    occupant.onGeometry(documentRect === null ? null : Object.freeze({
+      documentRect,
+      canvasSize: Object.freeze({ width: canvasSize.width, height: canvasSize.height }),
+      zoom: viewport.zoom,
+      bottomInsetPx: 0,
+    }));
+  }, [canvasEdgeOverlayDocumentHeight, canvasEdgeOverlayDocumentWidth, canvasSize, viewport]);
+
+  /**
+   * CR3 — a lost host is a cancelled session, never a silent one. The canvas
+   * remount and the unmount both revoke the lease and tell the occupant, which
+   * is what stops a rail from being drawn over a canvas it is no longer bound
+   * to. The overlay host is a separate concern from the speculative slot: the
+   * element can survive a slot loss, and a host loss still cancels.
+   */
+  useEffect(() => () => {
+    const occupant = canvasEdgeOverlayOccupantRef.current;
+    if (!occupant) return;
+    canvasEdgeOverlayOccupantRef.current = null;
+    try {
+      occupant.onGeometry(null);
+      occupant.onLost?.();
+    } catch {
+      // A departing occupant cannot keep the host alive.
+    }
+  }, [canvasGeneration]);
+
+  /**
+   * CR3 — resolves once the compositor has actually presented the frame this
+   * exact lease describes, or `null` if the lease ends first.
+   *
+   * "Actually presented" is the whole point: a caller must never be able to
+   * approve, or read back, a frame that was only *requested*.
+   */
+  const awaitDisplayedTransientFrame = useCallback((
+    ownerToken: string,
+    leaseToken: string,
+  ): Promise<DisplayedTransientFrameV1 | null> => {
+    const presented = presentedTransientFrameRef.current;
+    if (presented && presented.ownerToken === ownerToken && presented.leaseToken === leaseToken) {
+      return Promise.resolve(presented);
+    }
+    const live = transientDocumentPreviewRef.current;
+    if (!live || live.ownerToken !== ownerToken || live.leaseToken !== leaseToken) {
+      return Promise.resolve(null);
+    }
+    dirtyRef.current = true;
+    return new Promise((resolve) => {
+      presentedTransientFrameWaitersRef.current = [
+        ...presentedTransientFrameWaitersRef.current,
+        { ownerToken, leaseToken, settle: resolve },
+      ];
+    });
+  }, []);
+
 
   useEffect(() => {
     const scrubPreview = historyScrubPreviewRef.current;
@@ -2292,7 +2561,19 @@ export function CanvasView() {
                 latest.compareEffectsPeek ? 1 : latest.compareEffectsSplit,
               );
             } else {
+              // CR3 — remember, before the render, whether THIS tick is the one
+              // presenting the speculative frame. A comparison view is excluded
+              // on purpose: it is a human-owned view of different pixels.
+              const presentedPreview = transientDocumentPreviewRef.current;
+              const presenting = presentedPreview !== null
+                && renderDocumentWithPreviews === presentedPreview.previewDocument
+                ? presentedPreview
+                : null;
               compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+              // …and act on it immediately after `render` returns, before this
+              // callback yields: the accumulator that was just presented is
+              // necessarily still the matching cache entry.
+              if (presenting) notePresentedTransientFrame(presenting, renderDocument, compositor);
             }
           } else {
             compositor.clear(latest.canvasSize);
@@ -2311,7 +2592,7 @@ export function CanvasView() {
     frame = window.requestAnimationFrame(render);
 
     return () => window.cancelAnimationFrame(frame);
-  }, []);
+  }, [notePresentedTransientFrame]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
   // delimits the selection identically whether or not the dashes crawl. Held in
@@ -4569,6 +4850,65 @@ export function CanvasView() {
     },
     [resolveAgentInspectionSampleModule],
   );
+
+  /**
+   * CR3 — the displayed-frame readback port.
+   *
+   * It reads the pixels the compositor just presented for one exact frame, and
+   * refuses everything else. There is deliberately **no** fallback to
+   * `inspectImage`'s store-bound document above: a result labelled as the
+   * displayed frame must never quietly contain the committed one.
+   */
+  const inspectDisplayedTransientFrame = useCallback(async (
+    frame: DisplayedTransientFrameV1,
+    request: DisplayedTransientFrameInspectionRequestV1,
+  ): Promise<AgentImageInspectionV1 | null> => {
+    const orchestration = await import('./agent/agentDisplayedTransientFrameInspection').catch(() => null);
+    if (!orchestration) return null;
+    return orchestration.inspectDisplayedTransientFrameV1(frame, request, {
+      liveFrame: () => presentedTransientFrameRef.current,
+      loadEvaluator: async (scope) => {
+        const sampleModule = await resolveAgentInspectionSampleModule();
+        if (!sampleModule) return null;
+        return scope === 'rect' ? captureAgentRectInspectionV2 : captureAgentImageInspectionV1;
+      },
+      captureOnFrame: async (target) => {
+        const compositor = compositorRef.current;
+        const live = transientDocumentPreviewRef.current;
+        const sampleModule = await resolveAgentInspectionSampleModule();
+        if (!compositor || compositor.isContextLost() || !sampleModule || !live) return null;
+        if (live.leaseToken !== target.leaseToken) return null;
+        const maxEdge = sampleModule.agentImageInspectionMaxEdge(
+          live.previewDocument.width,
+          live.previewDocument.height,
+        );
+        if (maxEdge === null) return null;
+        const rect = request.scope === 'rect'
+          ? parseAgentDocumentPixelRectV2(request.rect, {
+            width: live.previewDocument.width,
+            height: live.previewDocument.height,
+          })
+          : null;
+        if (request.scope === 'rect' && !rect) return null;
+        // Only one readback may be in flight: a second would repaint the same
+        // frame twice and could resolve against a tick it did not queue.
+        if (pendingDisplayedFrameCaptureRef.current) return null;
+        return new Promise((resolve) => {
+          pendingDisplayedFrameCaptureRef.current = Object.freeze({
+            frame: target,
+            scope: request.scope,
+            rect,
+            maxEdge,
+            isBounded: sampleModule.agentImageInspectionReadbackIsBounded,
+            settle: resolve,
+          });
+          // The one-shot repaint. The capture happens in the render callback,
+          // immediately after `compositor.render` returns for this exact frame.
+          dirtyRef.current = true;
+        });
+      },
+    });
+  }, [resolveAgentInspectionSampleModule]);
 
   // ADR 0031: the CIEDE2000 sampler is constructor-injected and dynamically
   // imported so the perceptual math stays out of this precached chunk — and
@@ -6901,6 +7241,9 @@ export function CanvasView() {
       previewLookPreset,
       previewEffectSolo,
       previewTransientDocument,
+      registerCanvasEdgeOverlay,
+      awaitDisplayedTransientFrame,
+      inspectDisplayedTransientFrame,
       sampleMergedPixels,
       openLocalSegmentationSelection,
       previewSelectionOverlay,
@@ -7217,6 +7560,18 @@ export function CanvasView() {
         />
       ) : null}
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
+      {/*
+        CR3 — the canvas-edge overlay host. It is deliberately EMPTY and
+        agent-agnostic: an absolutely positioned, `pointer-events-none`
+        rectangle that a lazy Agent surface portals into. The root never accepts
+        input, so brush, selection, and every other tool keep the pointer;
+        only the portaled control's own ≥ 44 px lane sets `pointer-events-auto`.
+      */}
+      <div
+        className="pointer-events-none absolute inset-0 z-[6]"
+        data-canvas-edge-overlay-host="true"
+        ref={canvasEdgeOverlayHostRef}
+      />
       {document && showAnnotations ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}

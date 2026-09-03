@@ -9,6 +9,14 @@ import type {
   TransientDocumentPreviewActionResult,
   TransientDocumentPreviewRequest,
 } from '@/lib/shell/transientDocumentPreview';
+import type {
+  CanvasEdgeOverlayRegistrationRequestV1,
+  CanvasEdgeOverlayRegistrationResultV1,
+} from './agent/agentCanvasEdgeOverlayGeometry';
+import type {
+  DisplayedTransientFrameInspectionRequestV1,
+  DisplayedTransientFrameV1,
+} from './agent/agentDisplayedTransientFrameInspection';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { Document } from '@/model/Document';
@@ -324,6 +332,39 @@ export interface CanvasActions extends AutomationCanvasActions {
    * else, and it is agent-agnostic on purpose.
    */
   previewTransientDocument: (request: TransientDocumentPreviewRequest) => TransientDocumentPreviewActionResult;
+  /**
+   * CR3 — claims the one agent-agnostic canvas-edge overlay host and receives
+   * its measured geometry. `{ owner, lease }`-keyed exactly as the speculative
+   * slot is: a second registration is refused rather than allowed to replace
+   * the first, and release is idempotent.
+   *
+   * Registration mints no authority. The host is an always-empty,
+   * `pointer-events-none` rectangle; it cannot display a document, approve
+   * anything, or reach an executor.
+   */
+  registerCanvasEdgeOverlay: (
+    request: CanvasEdgeOverlayRegistrationRequestV1,
+  ) => CanvasEdgeOverlayRegistrationResultV1;
+  /**
+   * CR3 — resolves once the compositor has actually **presented** the frame
+   * this exact lease describes, or `null` when the lease ends first. A caller
+   * must never be able to read back, or approve, a frame that was only
+   * requested.
+   */
+  awaitDisplayedTransientFrame: (
+    ownerToken: string,
+    leaseToken: string,
+  ) => Promise<DisplayedTransientFrameV1 | null>;
+  /**
+   * CR3 — one bounded readback of the exact displayed speculative frame,
+   * captured in the same render callback that presented it. Document and
+   * document-rect scopes only, and deliberately no fallback to the
+   * store-bound `inspectImage`: a stale or replaced frame resolves `null`.
+   */
+  inspectDisplayedTransientFrame: (
+    frame: DisplayedTransientFrameV1,
+    request: DisplayedTransientFrameInspectionRequestV1,
+  ) => Promise<AgentImageInspectionV1 | null>;
   /**
    * One scoped composite readback in 8-bit sRGB, for dialogs that need pixels
    * but have no compositor (Select > Color Range). Human/UI only: the bytes

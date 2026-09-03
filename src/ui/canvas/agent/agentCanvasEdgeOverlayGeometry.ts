@@ -43,6 +43,39 @@ export interface CanvasEdgeOverlayGeometryV1 {
   readonly bottomInsetPx: number;
 }
 
+/**
+ * What a caller hands the Canvas to claim the single overlay host.
+ *
+ * Registration mints nothing. It cannot display a document, approve, or reach
+ * an executor — it asks for a rectangle to draw in. The authority to show
+ * pixels stays with the transient-document slot, which is a separate,
+ * exclusive concern: losing that slot cancels the session even though this
+ * host element survives.
+ */
+export interface CanvasEdgeOverlayRegistrationRequestV1 {
+  /** Caller identity, compared by object identity. */
+  readonly owner: object;
+  /** Called with the current geometry on registration and on every change. */
+  readonly onGeometry: (geometry: CanvasEdgeOverlayGeometryV1 | null) => void;
+  /** Called once when the Canvas revokes the lease (remount, teardown). */
+  readonly onLost?: () => void;
+}
+
+export type CanvasEdgeOverlayRegistrationResultV1 =
+  | Readonly<{
+      readonly code: 'registered';
+      /** Frozen per registration; identity is the proof, not the owner token. */
+      readonly lease: object;
+      /** The always-empty, `pointer-events-none` element to portal into. */
+      readonly host: HTMLElement;
+      /** Idempotent, and a no-op once a newer lease holds the host. */
+      readonly release: () => void;
+    }>
+  /** Another occupant holds the host. A second registration never replaces it. */
+  | Readonly<{ readonly code: 'occupied' }>
+  /** No host element yet, or the Canvas is tearing down. */
+  | Readonly<{ readonly code: 'unavailable' }>;
+
 /** The visible painted line. The interactive lane is much wider than this. */
 export const CANVAS_EDGE_OVERLAY_TRACK_WIDTH_PX_V1 = 2;
 
