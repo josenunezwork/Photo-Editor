@@ -5784,6 +5784,17 @@ test('applies exact opacity to a fresh transparent Quick Canvas without inventin
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await workspace.getByTestId('agent-run-interactive-s-consent').check();
   await primaryAgentAction(workspace).click();
+  // CR1 §4.2 — this case runs at 390 px, and on the keyless seat a shown local
+  // proposal collapses the sheet to the non-modal peek strip, which takes the
+  // review column out of the accessibility tree. The subject here is exactness,
+  // not the phone form (`tests/e2e/touch-agent-run.browser.spec.ts` owns that
+  // contract), so leave peek through its documented exit first. The exit is
+  // ordered — presentation restored, then focus handed to the proposal heading
+  // — which is why the pre-CR1 focus assertion below is unchanged.
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+  await expect(peekSheet).toHaveCount(1);
+  await page.locator('[data-agent-canvas-reply-back="true"]').click();
+  await expect(peekSheet).toHaveCount(0);
   const proposalHeading = workspace.getByRole('heading', {
     name: 'Change Layer Properties',
   });

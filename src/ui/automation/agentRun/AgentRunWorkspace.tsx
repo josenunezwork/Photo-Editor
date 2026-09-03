@@ -424,7 +424,10 @@ import {
   AGENT_CANVAS_REPLY_VISUAL_LABEL_COPY,
   agentCanvasReplyShownSentenceV1,
 } from '@/ui/automation/agentRun/workspace/copy';
-import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
+import {
+  useAgentWorkspacePeek,
+  type AgentWorkspaceSheetMode,
+} from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import type { AgentCanvasReplyStatus } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
 
 /** CR1's two frames. Later lanes append groups; they never rename these. */
@@ -1968,6 +1971,15 @@ export function AgentRunWorkspace({
   // store, History, receipts, checkpoints, and witnesses are untouched. Approve
   // still goes through the one unchanged resolver and checked executor.
   const canvasReplyLeaseRef = useRef<Readonly<{ ownerToken: string; leaseToken: string }> | null>(null);
+  /**
+   * The effective presentation as of the last render, so a release callback can
+   * tell "the person left peek" from "the desktop row released the canvas"
+   * without joining anything to a dependency list. Assigned where the peek
+   * context is read; declared here because the resolver below reads it.
+   */
+  const canvasReplyPeekModeRef = useRef<AgentWorkspaceSheetMode>('review');
+  /** Set by a release that happened in peek; consumed once review is back. */
+  const canvasReplyPeekExitPendingRef = useRef(false);
   // The Canvas action is read through a ref so clearing stays a stable callback
   // that every teardown path can call without re-creating the resolver.
   const actionsRef = useRef(actions);
@@ -1979,6 +1991,18 @@ export function AgentRunWorkspace({
     title: string;
     target: string;
   }> | null>(null);
+  /**
+   * A render-time mirror of the presentation above, read by the admission
+   * effect without joining its dependency list.
+   *
+   * The effect *writes* this state, so depending on it would loop; but it also
+   * has to know whether the person has already released this owner's frame.
+   * Without that knowledge the release ping-pongs on phone: `Back to Review`
+   * drops the peek hold, leaving peek flips `canvasReplyReady` back to false,
+   * the effect re-runs and re-arms `busy`, and `busy` asks for peek again.
+   */
+  const canvasReplyStateRef = useRef<typeof canvasReply>(null);
+  canvasReplyStateRef.current = canvasReply;
 
   /**
    * Ends the speculative frame, guarded by the exact owner AND lease tokens, so
@@ -2014,6 +2038,9 @@ export function AgentRunWorkspace({
       // executor never runs while uncommitted pixels are on screen.
       clearCanvasReplyFrame();
       setCanvasReply(null);
+      // A decision is not a peek exit: §4.2 gives the next stage's existing
+      // focus policy the last word, so the pending review handoff is dropped.
+      canvasReplyPeekExitPendingRef.current = false;
       teardownProposalPreview();
       setProposalOutcomeMemory(null);
       setPendingProposalReview(null);
@@ -7156,6 +7183,7 @@ export function AgentRunWorkspace({
 
   const canvasReplyPeek = useAgentWorkspacePeek();
   const [canvasReplyAttempt, setCanvasReplyAttempt] = useState(0);
+  canvasReplyPeekModeRef.current = canvasReplyPeek.effectiveSheetMode;
 
   /**
    * The keyless fork. It reads the run's actual source, never a build flag or
@@ -7201,12 +7229,26 @@ export function AgentRunWorkspace({
   );
 
   const selectCommittedCanvasFrame = useCallback(() => {
+    // §4.2's ordered exit: releasing the frame in effective peek is what
+    // restores the review presentation, so remember that focus owes the review
+    // subtree a landing place once it is out of `inert`/`aria-hidden` again.
+    if (canvasReplyPeekModeRef.current === 'peek') canvasReplyPeekExitPendingRef.current = true;
     clearCanvasReplyFrame();
   }, [clearCanvasReplyFrame]);
 
   const selectProposalCanvasFrame = useCallback(() => {
     // Re-derive and re-admit against the still-current fence. The Canvas mints
     // a new lease; a delayed cleanup holding the old one is refused as stale.
+    //
+    // Re-arming the presentation is what lifts the released-owner guard below:
+    // a released frame is never re-admitted on its own, only when the person
+    // asks for it here.
+    canvasReplyPeekExitPendingRef.current = false;
+    setCanvasReply((current) => (
+      current === null
+        ? current
+        : Object.freeze({ ...current, status: 'busy' as const, frame: 'proposal' as const })
+    ));
     setCanvasReplyAttempt((attempt) => attempt + 1);
   }, []);
 
@@ -7265,6 +7307,27 @@ export function AgentRunWorkspace({
     canvasReplyPeekHost.focus({ preventScroll: true });
   }, [canvasReplyEffectiveSheetMode, canvasReplyPeekHost, canvasReplyPresentation?.status]);
 
+  /**
+   * §4.2's ordered exit, second half. The release itself restores the review
+   * presentation; this hands focus back once that has actually happened.
+   *
+   * It waits for the render in which `effectiveSheetMode` is no longer `peek`,
+   * and then for the following frame, because the review subtree loses `inert`
+   * and `aria-hidden` in the Shell's own effect — a parent effect, which React
+   * runs after this one. Focusing a still-inert heading would silently fail and
+   * strand focus on `<body>`. The peek host is never the destination: the
+   * proposal heading is, exactly as an ordinary desktop review arrival.
+   */
+  useEffect(() => {
+    if (canvasReplyEffectiveSheetMode === 'peek') return;
+    if (!canvasReplyPeekExitPendingRef.current) return;
+    canvasReplyPeekExitPendingRef.current = false;
+    focus.afterFrame({
+      preventScroll: true,
+      target: ['proposalDetailsHeading', 'decisionHeading'],
+    });
+  }, [canvasReplyEffectiveSheetMode, focus]);
+
   useEffect(() => {
     const offer = canvasReplyOffer;
     if (!offer) return;
@@ -7280,6 +7343,19 @@ export function AgentRunWorkspace({
       setCanvasReply(describe('failed', 'committed'));
       return;
     }
+    // A frame the person released (`Back to Review`, `Committed canvas`,
+    // strip Escape) or one the Canvas refused is never re-armed on its own.
+    // Only `selectProposalCanvasFrame` lifts this, and §3.2 is explicit that
+    // the seam never auto-reasserts over an explicit choice. On phone this is
+    // also what stops the release from ping-ponging: leaving peek flips
+    // `canvasReplyReady` back to false and re-runs this effect.
+    const released = canvasReplyStateRef.current;
+    if (
+      released !== null &&
+      released.ownerToken === offer.ownerToken &&
+      (released.status === 'idle' || released.status === 'failed')
+    )
+      return;
     if (!canvasReplyReady) {
       setCanvasReply(describe('busy', 'proposal'));
       return;
@@ -7311,6 +7387,10 @@ export function AgentRunWorkspace({
         // slot, or a lost renderer. Return to review and offer "Show on
         // Canvas" again; never silently reassert over the person's own choice.
         canvasReplyLeaseRef.current = null;
+        // Leaving peek this way strands focus on a host that is about to
+        // unmount, so it owes the review subtree the same landing place an
+        // explicit `Back to Review` does.
+        if (canvasReplyPeekModeRef.current === 'peek') canvasReplyPeekExitPendingRef.current = true;
         if (!mountedRef.current) return;
         setCanvasReply((current) => (
           current === null || current.ownerToken !== offer.ownerToken
