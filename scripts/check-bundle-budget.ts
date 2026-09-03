@@ -448,7 +448,7 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
   // A cold shell with no notifications must not fetch the notification UI.
   // Its first-use gate is the active/history predicate in CanvasView.
-  'src/ui/canvas/NotificationCenter.',
+  'src/ui/canvas/overlay/NotificationCenter.',
 ] as const;
 
 // IMP19 Lane F — the BOOT-set shape guard. The byte budgets cannot see a
@@ -460,7 +460,7 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
 // not directories (bundle-audit playbook §4).
 export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // Hold the same first-use notification contract against modulepreloads.
-  'src/ui/canvas/NotificationCenter.',
+  'src/ui/canvas/overlay/NotificationCenter.',
   // IMP17 A-8a, landable now that IMP19 Lane F made the dialog lazy: Color
   // Range rides the menuBarDialogs chunk; a static MenuBar import would put
   // its preview pipeline back into every cold boot.
