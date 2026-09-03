@@ -2,7 +2,7 @@
  * WHY THIS FILE AND `ReviewedProcedureWorkspaceV3.tsx` BOTH EXIST.
  *
  * They are not two versions of one screen and neither is dead. This file is the
- * single mounted entry point — `runWorkspace/reviewed/ReviewedProcedureWorkspaceMount`
+ * single mounted entry point — `agentRun/reviewed/ReviewedProcedureWorkspaceMount`
  * renders only `ReviewedProcedureWorkspace`, and nothing else in `src/` imports
  * the V3 file except this one (its other importers are its own tests).
  *

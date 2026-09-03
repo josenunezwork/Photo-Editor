@@ -15,7 +15,7 @@
  * lands in the boot chunk; the agent graph must stay behind the `agent-lazy/`
  * boundary (ADR 0024, and the boot-set shape guard in
  * scripts/check-bundle-budget.ts). Only the *shell* components under
- * `src/ui/automation/runWorkspace/` are lazy-imported, never this state.
+ * `src/ui/automation/agentRun/workspace/` are lazy-imported, never this state.
  */
 import { create } from 'zustand';
 

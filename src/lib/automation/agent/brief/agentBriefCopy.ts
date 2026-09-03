@@ -1,7 +1,7 @@
 /**
  * AX5 — operator-facing copy for the brief queue, in a lane-owned module.
  *
- * Deliberately NOT in `src/ui/automation/runWorkspace/copy.ts`: that file is
+ * Deliberately NOT in `src/ui/automation/agentRun/workspace/copy.ts`: that file is
  * boot-adjacent against ~0.3 kB of install-precache headroom, and a sibling
  * lane (AX8) ships a source-text scanner over it this round — added strings
  * there would redden its suite on land order alone. This module rides the
