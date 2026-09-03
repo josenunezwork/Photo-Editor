@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 
 import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
-import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import type { AutomationExecutionAuthority } from '@/lib/automation/agent/canvasPort';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -60,6 +59,12 @@ export function useAutomationRuntime(): AutomationRuntime {
       },
       applyAdaptiveDecision: async (decision, authority, executionAuthority?: AutomationExecutionAuthority) => {
         authority?.assertActive();
+        // Hoisted so the exact-store command graph stays on the reviewed
+        // first-use side instead of being dragged into a precached chunk by
+        // this hook's static import. It is awaited before the `before`
+        // snapshot is taken, so the optimistic-concurrency window the
+        // `expectedDocument` guard closes is not widened by the fetch.
+        const { executeExactAgentDocumentCommand } = await import('@/lib/automation/agent/execution/agentExactStoreCommand');
         const before = useEditorStore.getState().document;
         const layer = activeLayerOf(before);
         if (!before || !layer || layer.locked) return false;

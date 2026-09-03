@@ -25,7 +25,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { agentAdjustmentParamsForNodeV1, parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { agentEffectParamsForNodeV1, parseAgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
-import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import type { AutomationDocumentMutationAuthority, CanvasActionOutcome } from '@/lib/automation/agent/canvasPort';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from './executionGate';
 import { type AutomationMintedRecipeStep, type AutomationRecipe } from './recipeTypes';
@@ -159,6 +158,12 @@ export async function executeMintedRecipeStep(
   step: AutomationMintedRecipeStep,
   options: ExecuteMintedRecipeStepOptions = {},
 ): Promise<CanvasActionOutcome> {
+  // Hoisted so the exact-store command graph stays on the reviewed first-use
+  // side instead of being dragged into a precached chunk by this module's
+  // static import. It is awaited before the `before` snapshot is taken, so the
+  // optimistic-concurrency window the `expectedDocument` guard closes is not
+  // widened by the fetch.
+  const { executeExactAgentDocumentCommand } = await import('@/lib/automation/agent/execution/agentExactStoreCommand');
   const label = MINTED_STEP_LABELS[step.type];
   const before = useEditorStore.getState().document;
   if (!before) {

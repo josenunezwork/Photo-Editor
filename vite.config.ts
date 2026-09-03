@@ -300,6 +300,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // imports), so exact pins route them to the Agent family they belong to.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentRunLimits.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/capability/agentToolNames.ts' },
+  // cr-bytes B4: with the automation runtime and the minted-step replayer
+  // reaching it through `await import()`, every remaining static importer of
+  // the exact-store command graph is an `agent-lazy/` chunk — but Rollup, left
+  // alone, minted a shared install-precached `assets/agentExactStoreCommand-*`
+  // for it. Exact pins put the graph in the Agent family that actually fetches
+  // it. `agentCanonicalDocumentAfter` is pinned alongside because it is
+  // reached only through agent-lazy consumers and would otherwise splinter
+  // back out into a precached chunk of its own.
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentExactStoreCommand.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts' },
   // AX5: the whole `agentBrief*` sibling family (record, inbox, pump, copy —
   // and any later Round-3 sibling) binds to the `agent-brief` root AX3
   // reserved, so a first UI import can never mint an install-precached
