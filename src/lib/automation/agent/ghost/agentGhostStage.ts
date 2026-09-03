@@ -19,10 +19,22 @@ import type {
   AgentGhostPlanIdentityV1,
   AgentGhostStageProposalV1,
 } from './agentGhostPlan';
+import {
+  AGENT_SPECULATIVE_RENDER_BUDGET_MS_V1,
+  AGENT_SPECULATIVE_RENDER_MAX_SOURCE_MEGAPIXELS_V1,
+  agentSpeculativeRenderSettleTooSlowV1,
+  agentSpeculativeRenderSourceTooLargeV1,
+} from './agentSpeculativeRenderLimits';
 
 export const AGENT_GHOST_MAX_STEPS_V1 = AGENT_PLAN_MAX_STEPS_V1;
-export const AGENT_GHOST_MAX_SOURCE_MEGAPIXELS_V1 = 24;
-export const AGENT_GHOST_RENDER_BUDGET_MS_V1 = 4_000;
+/**
+ * The two device limits now live in `agentSpeculativeRenderLimits.ts` so the
+ * Canvas Reply strength handle can share the exact numbers without inheriting
+ * this module's session fuse. These aliases keep every AX29 caller and its
+ * pinned test source-compatible; the values are unchanged.
+ */
+export const AGENT_GHOST_MAX_SOURCE_MEGAPIXELS_V1 = AGENT_SPECULATIVE_RENDER_MAX_SOURCE_MEGAPIXELS_V1;
+export const AGENT_GHOST_RENDER_BUDGET_MS_V1 = AGENT_SPECULATIVE_RENDER_BUDGET_MS_V1;
 
 export type AgentGhostPreviewRequestV1 =
   | Readonly<{
@@ -198,7 +210,7 @@ export function inspectAgentGhostStageDeviceV1(): Readonly<{
 }> {
   return frozen({
     lastDurationMs: lastRenderDurationMs,
-    slow: lastRenderDurationMs > AGENT_GHOST_RENDER_BUDGET_MS_V1,
+    slow: agentSpeculativeRenderSettleTooSlowV1(lastRenderDurationMs),
   });
 }
 
@@ -206,12 +218,8 @@ export function agentGhostRenderOfferV1(
   document: Pick<Document, 'height' | 'width'> | null,
 ): 'available' | 'document-missing' | 'source-too-large' | 'slow-device' {
   if (!document) return 'document-missing';
-  if (
-    document.width * document.height >
-    AGENT_GHOST_MAX_SOURCE_MEGAPIXELS_V1 * 1_000_000
-  )
-    return 'source-too-large';
-  return lastRenderDurationMs > AGENT_GHOST_RENDER_BUDGET_MS_V1
+  if (agentSpeculativeRenderSourceTooLargeV1(document)) return 'source-too-large';
+  return agentSpeculativeRenderSettleTooSlowV1(lastRenderDurationMs)
     ? 'slow-device'
     : 'available';
 }
