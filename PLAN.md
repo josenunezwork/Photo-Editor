@@ -1006,3 +1006,34 @@ by pinning the V2 re-parse) and the cr3a half of Arm B red, each restored by sha
 mutant removing the one-use spend: 3 red (second consume, one-per-mille neighbour, revoke), restored,
 clean re-run 122/122. Bundle after the `agent-learn` pin: entry 283.26, boot 509.29, install-precache
 **1122.98**, Agent on-demand 339.45, non-Agent 216.42 kB gzip; every fence green.
+
+## Canvas Reply — cr-roots: reserve `agent-look` and `editor-coach` (2026-09-03)  ✅
+
+Orchestrator lane (north-star §11.8), Opus, landed on `main` at `59e56795` by fast-forward.
+Reserved the two first-use roots ahead of their lanes — `agent-look` → `agent-look-lazy/` (CR6,
+charged to the Agent on-demand family; 355 kB fence unchanged, six roots now summed) and
+`editor-coach` → `editor-coach-lazy/` (CR8, charged to the non-Agent aggregate; 220 kB unchanged) —
+across `chunk-policy.ts`, `vite.config.ts`, `sw-build.ts` and `check-bundle-budget.ts`, with no
+source pins (a dead pin fails the gate; pins land with the lanes). Added the program's **fourth
+registration test**, `scripts/vite.config.chunk-policy.test.ts`, over the chunk-name → emitted-root
+map none of the three existing tests could see (eight cases: routing, exact directories, distinct
+family roots, fail-closed fallthrough, precache filtering, exactly-one budget family, boot-forbidden,
+manifest enumeration) — and it immediately found that DT0's five `design-*-lazy/` roots were
+policy-listed but never filtered by `sw-build.ts` (two omissions cancelling), now fixed. Protected
+the byte runway's boot eviction structurally: `src/lib/project/gimpshop.` and `openRaster.` are in
+`BOOT_FORBIDDEN_SOURCE_PREFIXES` (`projectFileKinds.ts` stays boot-resident); a re-added static
+import reds the gate while every byte fence stays green (proved by mutation). One file outside the
+ownership list, recorded as a deviation: `vitest.config.ts` gained an exclude filter because
+Vitest's default excludes `*.config.*` and the mandated test filename would otherwise never run.
+Measured cost of the reservation: zero (a root has no `__vite__mapDeps` entry until a lane pins into
+it). **Warning carried forward:** non-Agent on-demand headroom is 3.58 kB against cr8's 4–8 kB
+estimate for the Guard root; cr8 will hit its stop rule unless the owner takes the
+`whole-layer-filters-lazy/` + 220→232 decision (north-star §11.14) or an eviction lands first.
+
+**Verification:** the lane's six mutations (dispatch arm, two precache predicates, family list,
+and the two codec forbidden-prefix arms with a rebuild) each red and restored by sha256;
+orchestrator mutant removing `agent-look-lazy` from the Agent family list: 2 red (the fourth test
+and the precache-policy test), restored; 141 registration tests green; `typecheck:scripts` clean;
+gate after landing: entry 283.25, boot 509.28, install-precache **1123.00**, Agent 339.45,
+non-Agent 216.42 kB gzip. Follow-up left: three remaining "300 kB" phrasings in
+`check-bundle-budget.ts:86` and its test (:295, :844) still describe the pre-ADR-0024 fence.
