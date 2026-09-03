@@ -21,6 +21,17 @@ import {
 import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
 import { assertSourcePinTargetsExist } from './list-source-pins';
 
+// Raw `vite-node` removes its target from argv. Mark this one supported import
+// so the standalone checker's raw-CLI compatibility path stays side-effect-free.
+const architectureMapImportMarker = Symbol.for('gimpshop.check-architecture-map.aggregate-import');
+Reflect.set(globalThis, architectureMapImportMarker, true);
+const architectureMapModule = await import('./check-architecture-map').finally(() => {
+  Reflect.deleteProperty(globalThis, architectureMapImportMarker);
+});
+const { checkArchitectureMap, documentedSourceDirectories } = architectureMapModule;
+
+export { documentedSourceDirectories };
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 export const SOURCE_DIRECTORY_DOCUMENTATION_DEPTH = 2;
@@ -47,61 +58,6 @@ function sourceDirectoryNeedsDocumentation(path: string): boolean {
   const parent = parts.slice(0, -1).join('/');
   return depthBelowSourceRoot <= SOURCE_DIRECTORY_DOCUMENTATION_DEPTH
     || DEEP_SOURCE_DIRECTORY_PARENTS.some((candidate) => candidate === parent);
-}
-
-export function documentedSourceDirectories(agentsSource: string): string[] {
-  const sectionStart = agentsSource.indexOf('## Directory layout');
-  if (sectionStart < 0) {
-    throw new Error('check-docs: AGENTS.md has no ## Directory layout section');
-  }
-
-  const sectionEnd = agentsSource.indexOf('\n## ', sectionStart + 1);
-  const section = agentsSource.slice(sectionStart, sectionEnd < 0 ? undefined : sectionEnd);
-  const fenceStart = section.indexOf('```');
-  const fenceEnd = section.indexOf('```', fenceStart + 3);
-  if (fenceStart < 0 || fenceEnd < 0) {
-    throw new Error('check-docs: AGENTS.md Directory layout has no fenced tree block');
-  }
-
-  const paths: string[] = [];
-  const parents: string[] = [];
-  const tree = section.slice(fenceStart + 3, fenceEnd);
-  for (const line of tree.split('\n')) {
-    const match = line.match(/^(\s*)([^\s/]+)\/(.*)$/);
-    if (!match) {
-      if (/^\s*[^#].*\//.test(line)) {
-        throw new Error(`check-docs: malformed Directory layout entry: ${JSON.stringify(line)}`);
-      }
-      continue;
-    }
-
-    const name = match[2] ?? '';
-    const suffix = match[3]?.trim() ?? '';
-    if (!name || /\s/.test(name) || (suffix && !suffix.startsWith('#'))) {
-      throw new Error(`check-docs: malformed Directory layout entry: ${JSON.stringify(line)}`);
-    }
-
-    const indentation = match[1] ?? '';
-    if (indentation.includes('\t') || indentation.length % 2 !== 0) {
-      throw new Error(`check-docs: invalid Directory layout indentation: ${JSON.stringify(line)}`);
-    }
-
-    const depth = indentation.length / 2;
-    parents.length = depth;
-    const parent = parents[depth - 1];
-    if (depth > 0 && !parent) {
-      throw new Error(`check-docs: orphaned Directory layout entry: ${JSON.stringify(line)}`);
-    }
-
-    const path = parent ? `${parent}/${name}` : name;
-    parents[depth] = path;
-    paths.push(path);
-  }
-
-  if (paths[0] !== 'src') {
-    throw new Error('check-docs: AGENTS.md Directory layout tree must start with src/');
-  }
-  return [...new Set(paths)].sort();
 }
 
 export async function sourceDirectories(repoRoot = root): Promise<string[]> {
@@ -957,7 +913,13 @@ if (missingTokens.length > 0) {
 
 const actualSourceDirectories = await sourceDirectories(root);
 assertSourceDirectoryLayout(agentsSource, actualSourceDirectories);
-const documentedDirectoryCount = documentedSourceDirectories(agentsSource).length;
+const documentedDirectories = documentedSourceDirectories(agentsSource);
+await checkArchitectureMap({
+  repositoryRoot: root,
+  architectureSource: markdownByFile.get('docs/ARCHITECTURE.md'),
+  documentedDirectories,
+});
+const documentedDirectoryCount = documentedDirectories.length;
 
 let indexedEntryCount = 0;
 for (const spec of DOCUMENTATION_INDEXES) {

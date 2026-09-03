@@ -2,6 +2,9 @@
 
 This guide explains how the project is organized and how a user action becomes rendered pixels. The binding contract remains [../AGENTS.md](../AGENTS.md); this file is a contributor map.
 
+Application source is rooted at `src/`: `src/main.tsx` applies startup preferences and hosted/offline policy
+before React mounts, while `src/App.tsx` composes the hosted access gate with the editor shell.
+
 ## Design Goals
 
 GIMPshop Web is a single-page, offline-capable image editor. The app is designed around four constraints:
@@ -31,7 +34,7 @@ measures the encoded result, and derives queued dimensions without mutating docu
 
 ## Main Data Types
 
-The document model lives under src/model/.
+The document model lives under `src/model/`.
 
 - Document: canvas dimensions, DPI, ordered layer list, active layer, persistent ruler guides, pinned review
   annotations, selection mask metadata, explicit working-color/profile metadata, and revision tracking. Annotations
@@ -173,7 +176,20 @@ The full output policy is [ADR 0017](./adr/0017-color-managed-output.md).
 
 ## State And Commands
 
-src/state/editorStore.ts is the central Zustand store. It owns:
+Core editor state is split between `src/model/`, which defines documents, layers, selections,
+adjustments, tools, and value types, and `src/state/`, whose central Zustand stores and focused
+`src/state/slices/` own live session state and reversible actions. Shared UI-neutral policy begins
+under `src/lib/`: `src/lib/document/` covers presets, statistics, tabs, and byte admission;
+`src/lib/layer/` and `src/lib/effect/` provide validated metadata operations and render-only
+previews; and `src/lib/history/` projects bookmarks, summaries, and visuals over command history.
+
+Command-palette ranking and aliases live in `src/lib/command/`, while `src/lib/shell/` owns
+editor-shell navigation, keymaps, presentation metadata, and workspace policy. `src/lib/recent/`
+tracks recent files, colors, and commands, and `src/lib/library/` owns device-local Project Hub
+records and persistence; both are reached through stores and UI façades rather than imported into
+the document model.
+
+`src/state/editorStore.ts` is the central Zustand store. It owns:
 
 - The current Document.
 - Tool options and active tool.
@@ -239,10 +255,10 @@ Because every new field is optional, the `onupgradeneeded` handler is `oldVersio
 no data migration and a v1 record loads unchanged. A new `placeholder` document source (`remote-handle` /
 `remote-pending`) represents a document known only from a cloud backup whose bytes are not on this device.
 `libraryDb.ts` copies
-`sessionRecovery.ts`'s open-with-timeout / `onblocked` race handling and its module-level serialized mutation queue
+`src/lib/platform/sessionRecovery.ts`'s open-with-timeout / `onblocked` race handling and its module-level serialized mutation queue
 verbatim, applies the same corrupt-record tolerance (bad records are skipped on load, never thrown), and enforces
 self-imposed byte budgets (a ~48 KB thumbnail cap, a 4 MiB per-project metadata budget, and a 24-record recents
-residency cap). The localStorage MRU `gimpshop.recentFiles.v1` (`recent.ts`) stays the authoritative ordered list for
+residency cap). The localStorage MRU `gimpshop.recentFiles.v1` (`src/lib/recent/recent.ts`) stays the authoritative ordered list for
 JSON-safe metadata (cap raised 8 → 12); IndexedDB holds only the bits localStorage cannot.
 
 IMP9 ("PM as the moat") widens the project model with three more **optional** ref fields and **no
@@ -307,7 +323,7 @@ A Pro project document is either a re-grantable file handle (Chromium) or a dura
 `src/lib/library/projectDocuments.ts`, which reuses the content-addressed `IndexedDbTileStore` primitive pointed at a
 second database, `gimpshop-library-tiles` — separate from crash recovery's `gimpshop-tile-checkpoints`, keyed by a
 stable generated tile-document id, and persisted until its project deletes it. Snapshot byte budgets mirror
-`sessionRecovery.ts` exactly (256 MiB per record, 512 MiB aggregate). `src/lib/library/batchExport.ts` holds the pure,
+`src/lib/platform/sessionRecovery.ts` exactly (256 MiB per record, 512 MiB aggregate). `src/lib/library/batchExport.ts` holds the pure,
 unit-tested "Export all documents" planner (safe de-collided filenames, order preservation, per-document failure
 aggregation, and summary copy); the File-resolution and download side effects are injected so the Project panel stays
 UI-only.
@@ -429,30 +445,74 @@ it is not a second editor or a generic command interpreter. The current
 directory boundary is deliberate:
 
 ```text
-src/
-  automationRuntime/           automation coordinators, bridges, and runtime composition
-  ui/automation/               review, consent, previews, and operator controls
-  ui/canvas/hooks/             canvas-host gateway assembly and document IO hooks
-  lib/automation/
-    agent/                     bounded observations and checked local commands
-    core/                      canonical data, parsers, digests, budgets, witnesses
-    procedure/                 reviewed Procedure V1/V2/V3 contracts
-    project/                   planning/treatment contracts, memory/, and jobs/
-    provider/                  response protocol plus Node/loopback transports
-    recipe/                    closed recipes, tool catalog, runtime, execution gate
-    spatial/                   local region review, authority fences, receipts
+src/automationRuntime/                         coordinators, bridges, runtime composition
+src/ui/automation/                             review, consent, previews, operator controls
+src/ui/automation/agentBrief/                  Agent Brief attachments and handoffs
+src/ui/automation/agentRun/                    run orchestration, review, history, trust
+src/ui/automation/agentShift/                  scheduled browser-shift status and controls
+src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
+src/ui/automation/jobs/                        durable-job and current-run presentation
+src/ui/automation/localRegion/                 local cleanup, suggestions, segmentation review
+src/ui/automation/projectFanOut/               reviewed project fan-out controls
+src/ui/automation/projectMission/              mission, intent, and full-request workspaces
+src/ui/automation/reviewedProcedure/           reviewed procedure setup and provenance
+src/ui/automation/runWorkspace/                extracted run regions, hooks, provider surfaces
+src/ui/automation/shared/                      cross-lane navigation and presentation helpers
+src/lib/automation/                            UI-neutral contracts and execution boundaries
+src/lib/automation/agent/                      bounded agent contracts and canvas port
+src/lib/automation/agent/brief/                drafting, compilation, inbox, handoff
+src/lib/automation/agent/capability/           capability catalog, tool names, starters
+src/lib/automation/agent/delegation/           assignments, profiles, track records
+src/lib/automation/agent/execution/            admission, exact gates, witnesses, cross-document work
+src/lib/automation/agent/ghost/                provider-free previews and reversible staging
+src/lib/automation/agent/layer/                typed layer/effect proposals and execution
+src/lib/automation/agent/local/                checked local planning and tool execution
+src/lib/automation/agent/mcp/                  companion inbox protocol, client, catalog
+src/lib/automation/agent/operation/            operation policy, allowlists, taste ledgers
+src/lib/automation/agent/plan/                 plan records, edits, presets, scorecards
+src/lib/automation/agent/project/              project fan-out plans and ledgers
+src/lib/automation/agent/recipe/               photo actions and document builders
+src/lib/automation/agent/review/               observations, verification, repair, review inbox
+src/lib/automation/agent/run/                  conversations, checkpoints, replay, continuation
+src/lib/automation/agent/selection/            selection proposals, bindings, execution
+src/lib/automation/agent/trust/                authority, consent, policy, graduation
+src/lib/automation/benchmark/                  provider-free task-success fixtures and predicates
+src/lib/automation/core/                       canonical data, parsers, digests, budgets, witnesses
+src/lib/automation/procedure/                  reviewed Procedure V1/V2/V3 contracts
+src/lib/automation/project/                    project planning, memory, and durable jobs
+src/lib/automation/provider/                   response protocols and bounded transports
+src/lib/automation/recipe/                     closed catalog, runtime, and execution gate
+src/lib/automation/spatial/                    local-region review, authority fences, receipts
+src/lib/automation/studio/                     zero-authority Creative Studio grammar
 ```
 
-`src/ui/automation` owns presentation: it makes an operator review previews,
+`src/ui/automation/` owns presentation: it makes an operator review previews,
 grant consent, acknowledge recovery, and choose a local region.
-`src/automationRuntime` composes that UI with the long-lived job and same-tab
-run coordinators. The domain modules under `lib/automation` stay UI-neutral
+`src/automationRuntime/` composes that UI with the long-lived job and same-tab
+run coordinators. The domain modules under `src/lib/automation/` stay UI-neutral
 and accept dependencies at their boundary; they do not import UI components
 to obtain authority.
-`agent/canvasPort.ts` is the injected contract to the canvas host. The canvas
+`src/lib/automation/agent/canvasPort.ts` is the injected contract to the canvas host. The canvas
 implements GPU access, browser IO, transient documents, checked snapshots,
 inspection, and exact resource commands; automation asks only for the typed
 capabilities declared by that port.
+
+The UI directories group operator journeys, not new authority: Agent Brief and Agent Run own
+handoff/review surfaces; Agent Shift, AI Treatment, and jobs own scheduled, planned, and durable
+status; and the local-region, project, procedure, run-workspace, and shared directories hold their
+named review flows and reusable presentation seams. `src/ui/creativeStudio/` is separately lazy and
+remains a zero-authority planning surface over the Studio grammar.
+
+Within the agent contract, brief/capability/delegation/ghost/local/plan directories prepare bounded
+work; execution/layer/selection/recipe directories admit exact typed mutations; MCP, operation, and
+trust directories constrain transport and authority; and project/review/run directories retain
+reviewable plans, observations, checkpoints, and receipts. The sibling benchmark, core, procedure,
+project, provider, recipe, spatial, and studio domains keep shared parsers and policies out of React.
+
+`src/lib/security/` enforces browser CSP and credential-containment policy at provider and hosted
+boundaries. `src/assets/` contains bundle-only runtime assets, and `src/assets/models/` holds the
+licensed prebuilt LiteRT model reached only by the lazy, same-origin, human-reviewed local
+segmentation path.
 
 ### How big automation actually is, and what that costs
 
@@ -474,8 +534,9 @@ Two things follow, and both are enforced rather than advisory:
 
 - **It costs no install-time bytes it has not paid for.** Agent Run ships as an
   on-demand segment under its own fence in `scripts/check-bundle-budget.ts`, and
-  the entry chunk is forbidden by name from reaching `lib/automation/provider/`,
-  `procedure/`, `project/`, and every module of the recipe catalog. Size alone is
+  the entry chunk is forbidden by name from reaching `src/lib/automation/provider/`,
+  `src/lib/automation/procedure/`, `src/lib/automation/project/`, and every module of the recipe
+  catalog. Size alone is
   not a defect; an eager import would be.
 - **It must not dilute the editor's own test floor.** `src/ui/**` was gated as a
   single aggregate, and more than half of that glob is automation — so automation
@@ -487,7 +548,8 @@ Two things follow, and both are enforced rather than advisory:
 
 Automation parses untrusted provider output, so "is this a record?" is a security question and not a
 convenience. IMP56 found that predicate existing as **23 private copies** that had drifted into
-**six semantics under two names** — including one in `provider/structuredOutcome.ts` *named*
+**six semantics under two names** — including one in
+`src/lib/automation/provider/structuredOutcome.ts` *named*
 `isPlainRecord` whose body performed no prototype check at all.
 
 The vocabulary is now three tiers, and picking the right one is a real decision:
@@ -513,12 +575,14 @@ the app constructs itself.
 dedup" by folding them in — every one of these would be a *weakening*, which is the one thing the
 consolidation forbids:
 
-- Five files in `lib/automation/project/` require `Object.prototype` **exactly**, rejecting a null
+- Five files in `src/lib/automation/project/` require `Object.prototype` **exactly**, rejecting a null
   prototype, because they validate JSON Schema documents and `JSON.parse`d provider arguments.
-- `agent/agentProtocolJson.ts`'s `ownRecord` admits exactly what `isExactDataRecord` admits, but is
+- `src/lib/automation/agent/agentProtocolJson.ts`'s `ownRecord` admits exactly what
+  `isExactDataRecord` admits, but is
   built from primordials captured at module load and walks keys with an index loop — it refuses to
   depend on a mutable `Array.prototype.every` while canonicalizing an untrusted procedure.
-- `runWorkspace/provider/hostedProviderTransport.ts`'s guard lets **arrays** pass, deliberately, because it
+- `src/ui/automation/runWorkspace/provider/hostedProviderTransport.ts`'s guard lets **arrays** pass,
+  deliberately, because it
   duck-checks an opaque SDK object. It is named `isObjectLike` so the difference is visible.
 
 ### An unreferenced export here usually is not dead code
@@ -567,16 +631,20 @@ budgets live in `core`, so each domain does not reimplement a weaker boundary.
 may make a bounded suggestion, but it never selects a treatment, region,
 resource, or local target by itself.
 
-The local-review extensions keep their authority in the same layers. `spatial/localSegmentation*`
+The local-review extensions keep their authority in the same layers.
+`src/lib/automation/spatial/localSegmentation.ts`
 loads the bundled, same-origin LiteRT model and produces ephemeral candidate masks; only a local
 human acceptance token may expose the current revision-bound mask to the regional-review path.
 The background complement is private capability state and is admitted only to Regional Blur V4.
-`project/parameterCandidates` renders bounded reverted-branch comparisons; its opaque selection
-token is consumed before a fresh checked command applies the chosen value. Candidate comparison currently supports active-layer opacity only. `agent/agentExportAuthority`
-and `agent/placeLinkedDocument` model browser download and cross-document placement as distinct,
+`src/lib/automation/project/parameterCandidates.ts` renders bounded reverted-branch comparisons;
+its opaque selection token is consumed before a fresh checked command applies the chosen value.
+Candidate comparison currently supports active-layer opacity only.
+`src/lib/automation/agent/trust/agentExportAuthority.ts` and
+`src/lib/automation/agent/execution/placeLinkedDocument.ts` model browser download and
+cross-document placement as distinct,
 one-use reviewed external/document effects. The latter embeds a copy; it does not preserve a live link.
 
-`project/memory` is a separate local IndexedDB database for parser-admitted Procedure V3 skill
+`src/lib/automation/project/memory/` is a separate local IndexedDB database for parser-admitted Procedure V3 skill
 versions and privacy-safe outcome exemplars. A settled human-accepted procedure skill outcome is
 lineage-bound to its immutable version; a closed eligible Agent Run outcome is recorded only when
 the person keeps it. Stored artifacts carry no live role binding, preview, consent, document, or
@@ -587,7 +655,8 @@ gesture creates an opaque one-use handoff; the Reviewed Procedure receiver reloa
 the durable version before fresh V3 admission, role binding, preview, activation, and review. Full
 Project may locally rank at most three verified skill versions, then—only
 after the person selects one—request anonymous goal-plus-structural scalar advice and issue a
-one-use handoff for fresh V3 admission. `project/jobs/interactiveRunCheckpoint` automatically
+one-use handoff for fresh V3 admission.
+`src/lib/automation/project/jobs/interactiveRunCheckpoint.ts` automatically
 writes safe-boundary status through digest compare-and-swap; its optional manual save uses the same
 boundary. It persists only bounded, identity-free recovery metadata with `executionAuthority: none`;
 an explicit resume restores zero authority and requires current-document recheck plus the required
@@ -595,27 +664,34 @@ source-reopen, role-rebind, or preview-review recovery phase. Conversation, trus
 and capability-gallery components are projections over this local state and existing policies—not
 alternative executors or provider transports.
 
-The legible-run additions (ADR 0009/0010) keep the same layering. `agent/agentRunProtocol` owns
+The legible-run additions (ADR 0009/0010) keep the same layering.
+`src/lib/automation/agent/agentRunProtocol.ts` owns
 the closed turn-stream grammar — bounded NDJSON event kinds, strictly contiguous sequence numbers,
 per-event byte caps — plus the transport bounds for narration (`intent`), expectations, and
-operator feedback; `provider/agentCompanion` is the browser trust boundary that consumes a stream
+operator feedback; `src/lib/automation/provider/agentCompanion.ts` is the browser trust boundary
+that consumes a stream
 fail-closed and re-validates a streamed envelope byte for byte like the blocking path, while the
 development companion route emits the honest stage/delta/proposal/terminal events (blocking JSON
-stays the default and the fallback). `agent/agentOperationAllowlist` is the closed,
+stays the default and the fallback).
+`src/lib/automation/agent/operation/agentOperationAllowlist.ts` is the closed,
 catalog-intersected session-allowlist state machine with an injectable clock; the trust-policy
-evaluation in `agent/agentTrustPolicy` maps `(class, allowlist, dial, scope)` to review-now or
-defer-to-milestone as one pure function. `agent/agentOutcomeAssertion` parses and scores the closed
-expectation grammar into a frozen, zero-authority verdict. `agent/agentCheckpointDiffImage`
+evaluation in `src/lib/automation/agent/trust/agentTrustPolicy.ts` maps
+`(class, allowlist, dial, scope)` to review-now or defer-to-milestone as one pure function.
+`src/lib/automation/agent/agentOutcomeAssertion.ts` parses and scores the closed
+expectation grammar into a frozen, zero-authority verdict.
+`src/lib/automation/agent/agentCheckpointDiffImage.ts`
 computes bounded alpha-aware diff mask/heatmap rasters, and the `checkpointDiffImage` capability on
-`agent/canvasPort` is the canvas-owned seam that captures and encodes them under the same
+`src/lib/automation/agent/canvasPort.ts` is the canvas-owned seam that captures and encodes them under the same
 identity/revision fences as metric checkpoint diffs.
-`automationRuntime/proposalPreviewCoordinator` renders uncommitted proposal
+`src/automationRuntime/proposalPreviewCoordinator.ts` renders uncommitted proposal
 previews and bounded exact options inside disposable reverted branches through
 the existing checked executors — the transient revision never survives and
-every outcome is literally `committed: false`. `agent/agentRunTelemetry` is a pure, clock-injected budget/latency
-model with no cost fields, and `agent/agentRunHistoryStore` is a separate client-only IndexedDB
+every outcome is literally `committed: false`.
+`src/lib/automation/agent/run/agentRunTelemetry.ts` is a pure, clock-injected budget/latency
+model with no cost fields, and `src/lib/automation/agent/run/agentRunHistoryStore.ts` is a separate client-only IndexedDB
 ledger (bounded LRU, size-capped entries, local-only deletable goal text) whose unavailability can
-never affect a run. `ui/automation/AgentDiffViewer` and `ui/automation/AgentRunHistoryPanel` remain
+never affect a run. `src/ui/automation/agentRun/AgentDiffViewer.tsx` and
+`src/ui/automation/agentRun/AgentRunHistoryPanel.tsx` remain
 pure presentation over these contracts and render no model-authored strings outside the labeled
 narration boundary.
 
@@ -641,7 +717,7 @@ generation; uncertainty enters recovery-required or quarantine instead of
 silently resuming. Procedure V3 is local execution policy, not durable
 project-scale automation, a provider executor, or spatial authority.
 
-Durable project work belongs under `project/jobs/`. Its IndexedDB ledger,
+Durable project work belongs under `src/lib/automation/project/jobs/`. Its IndexedDB ledger,
 coordinator, and checked submission/batch contracts carry reviewed metadata and
 receipts, not source/output pixels or provider credentials. Jobs use local
 execution coordination and explicit pause/resume/cancel/review states; a stale
@@ -655,7 +731,7 @@ fresh-review phases; `recovery-required` quarantines an uncertain settlement ins
 
 ### Provider, static, and hosted boundaries
 
-`provider/responsesProtocol.ts` supplies the OpenAI Responses-compatible
+`src/lib/automation/provider/responsesProtocol.ts` supplies the OpenAI Responses-compatible
 protocol types and bounded instruction runner without granting editor authority.
 Provider credentials and transports remain Node-side or same-device loopback
 concerns. Provider-dependent routes require their own disclosed transfer and
@@ -678,16 +754,16 @@ or Library/history service.
 
 ## Rendering Pipeline
 
-The compositor and WebGL helpers live under src/engine/.
+The compositor and WebGL helpers live under `src/engine/`. GPU ownership stays there:
+`src/engine/gl/` contains low-level context, program, texture, framebuffer, pool, and quad helpers;
+`src/engine/shaders/` contains shared GLSL and blend/filter templates; and `src/engine/ops/`
+contains operation definitions, shader wiring, executors, and presets.
 
 Important pieces:
 
-- Compositor.ts: document rendering, layer traversal, blend/style/effect composition, selection and viewport handling.
-- groupCompositing.ts: pass-through-group eligibility and isolation-reason logic (opacity/mask/effects/styles/transform) consumed by Compositor.ts.
-- ResourceManager.ts: GPU resource ownership and bridge operations for layer textures, masks, selections, caches, and thumbnails.
-- gl/: context, program, texture, framebuffer, FBO pool, and quad helpers.
-- shaders/: shared GLSL helpers and blend shader code.
-- ops/: operation definitions, shader wiring, executor logic, and presets.
+- `src/engine/Compositor.ts`: document rendering, layer traversal, blend/style/effect composition, selection and viewport handling.
+- `src/engine/groupCompositing.ts`: pass-through-group eligibility and isolation-reason logic (opacity/mask/effects/styles/transform) consumed by the compositor.
+- `src/engine/ResourceManager.ts`: GPU resource ownership and bridge operations for layer textures, masks, selections, caches, and thumbnails.
 
 The typical frame:
 
@@ -778,16 +854,16 @@ legacy archive record); it never silently downgrades an exact float checkpoint.
 
 src/engine/ops/registry.ts declares all operation metadata: operation type, label, category, parameter specs, and defaults. The UI and menus consume the registry rather than hardcoding filter lists.
 
-There are 54 operations across eight categories (registry.ts is the authoritative inventory):
+There are 61 operations across eight categories (`src/engine/ops/registry.ts` is the authoritative inventory):
 
 - Tone (11): brightness-contrast, levels, curves, exposure, threshold, invert, linear invert, desaturate, posterize, solarize, clarity.
-- Color (12): hue-saturation, color balance, vibrance, temperature, black & white, channel mixer, gradient map, photo filter, color fill, split toning, tritone, sepia.
-- Blur (4): gaussian blur, box blur, motion blur, tilt-shift.
+- Color (14): hue-saturation, color balance, selective color, vibrance, temperature, black & white, channel mixer, gradient map, 3D LUT, photo filter, color fill, split toning, tritone, sepia.
+- Blur (5): gaussian blur, box blur, motion blur, radial blur, tilt-shift.
 - Sharpen (3): unsharp mask, sharpen, high pass.
-- Noise (3): RGB noise, HSV noise, film grain.
+- Noise (4): RGB noise, HSV noise, spread, film grain.
 - Pixel (1): pixelize.
 - Stylize (14): vignette, emboss, edge detect, glow, halftone, oil paint, scanlines, comic, sketch, dither, lens flare, light leak, clouds, glitch.
-- Distort (6): twirl, ripple, pinch/bulge, polar coordinates, chromatic aberration, kaleidoscope.
+- Distort (9): twirl, ripple, waves, pinch/bulge, lens distortion, lens correction, polar coordinates, chromatic aberration, kaleidoscope.
 
 Each node also carries an optional `opacity` (Fade) that mixes its output with its input in linear light.
 
@@ -823,11 +899,21 @@ Adding an operation usually means:
 
 ## File IO
 
-File and project IO lives under src/lib/.
+File and project IO uses focused domains under `src/lib/`. `src/lib/image/` handles browser decode,
+sampling, encoded dimensions, density, profile inspection, and source provenance;
+`src/lib/export/` owns raster/PDF/TIFF encoding and Export-for-Web helpers; and `src/lib/project/`
+owns native `.gimpshop` and interchange codecs. `src/lib/platform/` owns feature-detected browser
+APIs, preferences, diagnostics, service-worker state, allocation limits, tiled storage, and crash
+recovery plumbing.
 
-- image/open.ts: decode browser images and produce source pixels.
-- export/encode.ts: WebGL readback and PNG/JPEG/WebP encoding.
-- export/pngWriter.ts: an exact 8-bit RGBA PNG writer, used wherever straight alpha has to survive.
+`src/lib/referenceImages/` stores sanitized generated-reference records on-device, while
+`src/lib/hosted/` contains optional hosted access and explicit opt-in Cloud-backup clients.
+`src/types/` contains compiler-only browser API declaration shims; it contributes no runtime code,
+and its File System Access declarations support the feature-detected platform wrapper.
+
+- `src/lib/image/open.ts`: decode browser images and produce source pixels.
+- `src/lib/export/encode.ts`: WebGL readback and PNG/JPEG/WebP encoding.
+- `src/lib/export/pngWriter.ts`: an exact 8-bit RGBA PNG writer, used wherever straight alpha has to survive.
   A 2D canvas backing store is premultiplied 8-bit, so `putImageData` -> `convertToBlob` quantizes
   RGB by alpha — bounded by roughly `255 / (2a)`, which is one code value at alpha 128 and total
   colour destruction below alpha 4 (measured in Chromium on the produced PNG's IDAT: `(200, 100, 37, 1)`
@@ -835,35 +921,35 @@ File and project IO lives under src/lib/.
   use this writer instead; scaled exports still go through the canvas, where the premultiplied step
   is intrinsic to the resample. `src/lib/project/projectPixelFidelity.test.ts` runs the production
   encoder with no test seam and compares bytes.
-- export/workspace.ts: Export-for-Web size queues, aspect-safe dimensions, filename suffixes, estimates, and
+- `src/lib/export/workspace.ts`: Export-for-Web size queues, aspect-safe dimensions, filename suffixes, estimates, and
   locally persisted presets. Canvas scoped capture supports the exact document, feathered-selection bounds, and
   active raster/text/group bounds; the selected scope becomes the source dimensions for every queued target.
-- project/gimpshop.ts: native `.gimpshop` ZIP format with manifest, image assets, source/display geometry, and ICC data.
+- `src/lib/project/gimpshop.ts`: native `.gimpshop` ZIP format with manifest, image assets, source/display geometry, and ICC data.
   The manifest version is bumped conditionally: version 2 for a document whose text layers carry no per-character
   style runs (the whole pre-rich-text corpus, so those archives stay byte-identical), version 3 the moment one does,
   and version 4 the moment one carries paragraph typography or a DT6a character field. Rationale, refusal messages,
   and the reader's deliberate refusal to gate on the number:
   [ADR 0039](./adr/0039-rich-text-run-project-format.md) and
   [ADR 0044](./adr/0044-paragraph-typography-project-format.md).
-- project/openRaster.ts: OpenRaster 0.0.6 layered interchange, required merged image/thumbnail, hierarchy,
+- `src/lib/project/openRaster.ts`: OpenRaster 0.0.6 layered interchange, required merged image/thumbnail, hierarchy,
   common blend mappings, an explicit one-layer flattened export, and structured fidelity/compatibility warnings.
-- project/photoshop.ts: lazily imported `ag-psd` adapter for the documented common PSD subset, with size/decode bounds,
+- `src/lib/project/photoshop.ts`: lazily imported `ag-psd` adapter for the documented common PSD subset, with size/decode bounds,
   a capability report, and structured warnings instead of claims of Photoshop-complete round-trip.
-- image/colorProfile.ts: ICC/container inspection plus normalized document color-pipeline metadata.
-- image/sourceProvenance.ts: immutable original name/type/byte size/modified time/fingerprint plus open/place mode and
+- `src/lib/image/colorProfile.ts`: ICC/container inspection plus normalized document color-pipeline metadata.
+- `src/lib/image/sourceProvenance.ts`: immutable original name/type/byte size/modified time/fingerprint plus open/place mode and
   explicit capabilities. The editor embeds working pixels; it does not retain original file bytes, link a path, or
   offer live refresh, so refresh remains a re-import workflow.
-- tileStore.ts: atomic document checkpoints made from content-fingerprinted 256px source/mask/selection tiles. A full
+- `src/lib/platform/tileStore.ts`: atomic document checkpoints made from content-fingerprinted 256px source/mask/selection tiles. A full
   checkpoint replaces stale manifests, retains omitted resources deliberately, verifies every loaded tile's address,
   dimensions, and fingerprint, and writes only content that changed.
-- sessionRecovery.ts and documentTabs.ts: production per-tab tiled crash recovery and bounded live in-memory sessions,
+- `src/lib/platform/sessionRecovery.ts` and `src/lib/document/documentTabs.ts`: production per-tab tiled crash recovery and bounded live in-memory sessions,
   respectively. Recovery revalidates the exact immutable document object immediately before GPU readback, enforces
   256 MiB per-record / 512 MiB aggregate / eight-record limits, and retains legacy `.gimpshop` archive restore support.
   Restart recovery is intentionally RGBA8 with empty history; ordinary live tabs and exact context recovery remain the
   lossless paths.
-- archiveLimits.ts and gpuTextureLimits.ts: shared ZIP-expansion and WebGL-allocation preflight boundaries.
-- recent.ts: local recent-file metadata. Browser security still requires re-picking real files.
-- fsAccess.ts: a thin, feature-detected wrapper around the File System Access API (`showOpenFilePicker`,
+- `src/lib/platform/archiveLimits.ts` and `src/lib/platform/gpuTextureLimits.ts`: shared ZIP-expansion and WebGL-allocation preflight boundaries.
+- `src/lib/recent/recent.ts`: local recent-file metadata. Browser security still requires re-picking real files.
+- `src/lib/platform/fsAccess.ts`: a thin, feature-detected wrapper around the File System Access API (`showOpenFilePicker`,
   `showDirectoryPicker`, `DataTransferItem.getAsFileSystemHandle`, and `queryPermission`/`requestPermission`
   re-grant). Every caller gates its UI on `supportsFileSystemAccess()` / `supportsDirectoryPicker()` and branches to a
   fallback — a multi-file `<input>`, the multi-file picker for folder import, and drag-drop — so Safari and Firefox
@@ -871,11 +957,12 @@ File and project IO lives under src/lib/.
   `src/types/fs-access.d.ts` so the whole flow (unsupported → null, directory depth/count caps, permission ordering)
   is unit-tested in the Node vitest env, following the `eyeDropper.ts` idiom. This is what lets Chromium capture
   re-openable handles on open, folder import, and drop, and re-open recent/project documents losslessly.
-- library/: the Project Hub & Library data layer (see **Home and Library data layer** under **State And Commands**).
-  `library/libraryDb.ts` owns the `gimpshop-library` IndexedDB database (durable projects + the recents side-table),
-  `library/projectDocuments.ts` owns durable document snapshots in the separate `gimpshop-library-tiles` tile
-  database, and `library/batchExport.ts` is the pure per-file "Export all documents" planner. The multi-file open,
-  `Open Folder…` import, and drag-drop-into-tabs flows are wired through these plus `fsAccess.ts`.
+- `src/lib/library/`: the Project Hub & Library data layer (see **Home and Library data layer** under **State And Commands**).
+  `src/lib/library/libraryDb.ts` owns the `gimpshop-library` IndexedDB database (durable projects + the recents side-table),
+  `src/lib/library/projectDocuments.ts` owns durable document snapshots in the separate `gimpshop-library-tiles` tile
+  database, and `src/lib/library/batchExport.ts` is the pure per-file "Export all documents" planner. The multi-file open,
+  `Open Folder…` import, and drag-drop-into-tabs flows are wired through these plus
+  `src/lib/platform/fsAccess.ts`.
 
 Project save/load should preserve document dimensions, color/profile metadata, canonical source/display geometry,
 layer metadata (including clipping membership and adjustment scope), masks, selection, ruler guides, pinned
@@ -918,23 +1005,34 @@ margins, and the binding rules for any future extraction live in
 [`docs/adr/0068-deliberate-largeness.md`](./adr/0068-deliberate-largeness.md) — use its §2 as the
 navigation index into each file, and do not propose size-driven splits against them.
 
-The React UI lives under src/ui/.
+The React presentation layer lives under `src/ui/`: `src/ui/layout/` owns the application frame
+and chrome, `src/ui/panels/` owns docked editor panels, `src/ui/canvas/` owns the WebGL host and
+browser-facing canvas interactions, and `src/ui/primitives/` supplies themed accessible Radix
+wrappers. `src/ui/dialogs/` contains shared editor dialogs and dialog-local state, while
+`src/ui/hooks/` contains reusable React behavior such as reduced-motion handling.
 
-- layout/: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
-- canvas/: WebGL canvas host, pointer handling, overlays, rulers, draggable guides, and interactive pinned annotations,
+`src/ui/hosted/` presents hosted admission, account, and Cloud-backup controls; `src/ui/hub/` owns
+the eager Project Hub shell and sections; and `src/ui/projects/` owns project detail, culling,
+synchronization, and archive-result UI. The automation and Creative Studio branches are described
+in **Automation Architecture** because they are separately lazy review surfaces.
+
+- `src/ui/layout/`: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
+- `src/ui/canvas/`: WebGL canvas host, pointer handling, overlays, rulers, draggable guides, and interactive pinned annotations,
   dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
-- layout/DocumentTabStrip.tsx: accessible, horizontally scrolling live-document tabs with dirty state,
+- `src/ui/layout/DocumentTabStrip.tsx`: accessible, horizontally scrolling live-document tabs with dirty state,
   retained-memory labels, bounded creation, middle-click/explicit close, and unsaved-change confirmation.
-- panels/FontBrowser.tsx + lib/shell/fontCatalog.ts: curated stacks plus an explicit, permission-gated Local Font Access
+- `src/ui/panels/FontBrowser.tsx` + `src/lib/shell/fontCatalog.ts`: curated stacks plus an explicit, permission-gated Local Font Access
   flow. Numeric Weight and Width controls map onto variable-font `wght`/`wdth` behavior where the browser font supports it.
-- panels/: layers, properties, history, color, scopes, and navigator panels.
-- primitives/: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
+- `src/ui/panels/`: layers, properties, history, color, scopes, and navigator panels.
+- `src/ui/primitives/`: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
 
 Appearance has three persisted preferences: Dark, Light, and System. `watchSystemAppearance` re-applies semantic
 tokens and the WebGL backdrop when the OS color-scheme media query changes. Essentials and Pro remain presentation
 modes over the same document/resources rather than separate feature or file-format tiers.
 
-UI text should be compact and tool-like. Use lucide icons for icon buttons where possible, keep controls keyboard reachable, and preserve the CSS-token theme in src/theme/tokens.css.
+UI text should be compact and tool-like. Use lucide icons for icon buttons where possible, keep
+controls keyboard reachable, and preserve the compiled design-token boundary in `src/theme/`;
+`src/theme/tokens.css` is the semantic theme source and its co-located tests pin contrast behavior.
 
 ### Workspace experience disclosure
 
@@ -1016,7 +1114,7 @@ without a canary-disturbing layout shift.
 three most-churned. IMP54 measured the cost before reducing it, and the results decide what is worth
 doing here.
 
-**Where re-render cost actually lands.** `withTransientRevision` (`state/editorStore.ts`) replaces
+**Where re-render cost actually lands.** `withTransientRevision` (`src/state/editorStore.ts`) replaces
 the whole `Document` object on every pointermove tick of an effect or opacity drag. Any component
 subscribing to whole `state.document` therefore re-renders per frame during a slider drag — this,
 not discrete commands, is the hot path. A discrete command is cheap: rebuilding MenuBar's entire
@@ -1035,8 +1133,9 @@ within a component.
 
 **Which seams are safe to extract.** Module-scope, zero-closure code is the only category where a
 mistake surfaces as a compile error rather than a silent behaviour change; that is what
-`canvas/overlay/overlayPainters.tsx`, `canvas/exportRegions.ts`, `canvas/snapshotEncode.ts`, and
-`layout/menuBar/paletteDisabledReason.ts` are. Extracting from a component *body* is a different
+`src/ui/canvas/overlay/overlayPainters.tsx`, `src/ui/canvas/exportRegions.ts`,
+`src/ui/canvas/snapshotEncode.ts`, and `src/ui/layout/menuBar/paletteDisabledReason.ts` are.
+Extracting from a component *body* is a different
 risk class: commit `8e03623` did it to CanvasView and shipped a regression where a lifetime-scoped
 Proxy froze `DocumentTabStrip`, because React context propagates by identity. What remains inside
 CanvasView is bound to the WebGL2 lifecycle, four rAF-owning effects whose registration order is
@@ -1135,7 +1234,18 @@ the registry, not new commands, so command count, semantic ids, automation expos
 
 ## Tooling And Interaction
 
-Tools are selected in store as ToolId and exposed by the toolbar, keymap, and canvas pointer handling. Algorithmic helpers live under src/tools/.
+Tools are selected in store as ToolId and exposed by the toolbar, keymap, and canvas pointer
+handling. Algorithmic helpers live under `src/tools/`: `src/tools/paint/` contains reusable paint,
+gradient, heal, clone, smudge, liquify, and symmetry helpers, while `src/tools/select/` contains
+selection geometry and fuzzy/live-wire algorithms. Canvas interaction hooks call these helpers and
+commit their results through the store's resource bridge.
+
+Supporting UI-neutral domains stay under the shared library: `src/lib/clipboard/` owns clipboard
+image/text transport; `src/lib/color/` owns color math, contrast, harmony, ranges, samplers, tones,
+and picker controls; and `src/lib/selection/` owns selection adjustment and HUD policy.
+`src/lib/text/` owns text layout/rasterization, CSS, editing, options, selection, and presets, while
+`src/lib/vector/` owns vector rasterization, vector-layer helpers, and path editing. These are
+reached by tools, panels, and the canvas host rather than owning interaction state themselves.
 
 Every per-tool fact — id, label, status-bar readout, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, status bar, paint status chip, brush cursor, tool hints, and contextual action bar all read the registry instead of keeping their own copy.
 
@@ -1187,10 +1297,10 @@ Compositor.uploadPixelsToLayer and commit a single undoable resource command.
 
 A larger family of from-scratch algorithms run as whole-layer pixel ops through the shared
 `runWholeLayerPixelOp` helper (readback → pure function → upload → one undoable resource command),
-each a deterministic, unit-tested module in `src/lib/`: **CLAHE** (`clahe.ts`), **Poisson/harmonic
-fill** (`poisson.ts`), **Dark Channel Prior dehaze** (`dehaze.ts`), **Reinhard lαβ match-color**
-(`matchColor.ts`), **bilateral** (`bilateral.ts`), **pixel sort** (`pixelSort.ts`), **median-cut**
-(`medianCut.ts`), **Floyd–Steinberg dither** (`floydSteinberg.ts`), **SLIC superpixels** (`slic.ts`),
+each a deterministic, unit-tested module. Lazy whole-image and whole-layer algorithms live in
+`src/lib/pixelOps/`: **CLAHE** (`clahe.ts`), **Dark Channel Prior dehaze** (`dehaze.ts`),
+**bilateral** (`bilateral.ts`), **pixel sort** (`pixelSort.ts`), **Floyd–Steinberg dither**
+(`floydSteinberg.ts`), **SLIC superpixels** (`slic.ts`),
 **Bowyer–Watson Delaunay low-poly** (`lowPoly.ts`), **XDoG ink** (`xdog.ts`), **Non-Local Means**
 (`nlm.ts`, integral-image accelerated), **MSRCR Retinex** (`retinex.ts`, 3×-box fast Gaussian),
 **Perona–Malik anisotropic diffusion** (`anisotropic.ts`, conductance LUT), **weighted Voronoi /
@@ -1199,7 +1309,16 @@ Lloyd stippling** (`stipple.ts`), **anisotropic Kuwahara** (`kuwahara.ts`, struc
 **Sobel height-to-normal** (`normalMap.ts`), **ROF total-variation denoise** (`totalVariation.ts`,
 Chambolle dual projection), and **tonal crosshatch** (`crosshatch.ts`).
 
+Caller-owned algorithms that must remain on their callers' chunk paths — including Poisson fill
+(`src/lib/poisson.ts`), match color (`src/lib/matchColor.ts`), and median cut
+(`src/lib/medianCut.ts`) — remain loose under `src/lib/` alongside seam carving and PatchMatch.
+The split is a chunk-reachability boundary, not an algorithm-quality distinction.
+
 All pure cores are deterministic and unit-tested (`*.test.ts` next to them).
+
+`src/test/` supplies shared Vitest setup, factories, hostile-input fixtures, and source-membership
+helpers. Production code never imports it; co-located tests reach it through the Vitest setup and
+explicit fixture imports.
 
 When adding a tool:
 
@@ -1240,10 +1359,10 @@ npm run test:e2e
 ~~~
 
 The historical PT70 handoff baseline was **2,067 passing Vitest tests across 160 files** plus **five Chromium
-Playwright canaries**. The current head has **2,113 Vitest tests across 170 files**, **15 Playwright checks**
-across desktop, narrow, and hosted profiles, **21 Edge Function tests**, and **98 pgTAP assertions**. CI runs
-the current suites with coverage, strict typecheck, automation-contract validation, the 20-client capacity race,
-feature stats, the default offline production build, and browser diagnostics on every push and pull request.
+Playwright canaries**; it is history, not a current test inventory. Current full-sweep evidence belongs in the
+newest `PLAN.md` round entry because the discovered suite changes continuously. CI runs the current suites with
+coverage, strict typecheck, automation-contract validation, the 20-client capacity race, feature stats, the default
+offline production build, and browser diagnostics on every push and pull request.
 
 For rendering, filter, import/export, or UI work, also run npm run dev and smoke-test in the browser:
 
