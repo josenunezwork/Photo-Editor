@@ -1878,6 +1878,9 @@ test('AI Treatment consumes provider consent after one successful planning attem
   const exactPreviewImages = planner.locator(
     '#ai-treatment-exact-preview img[alt$=": exact gridded provider preview"]',
   );
+  // The gridded preview is painted asynchronously after "Show What Gemini Sees";
+  // `evaluateAll` does not wait, so gate on the first image before reading the set.
+  await expect(exactPreviewImages.first()).toBeVisible();
   const originalPreviewImages = await exactPreviewImages.evaluateAll((images) =>
     images.map((image) => ({
       alt: image.getAttribute('alt'),
