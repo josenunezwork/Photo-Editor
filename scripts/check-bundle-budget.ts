@@ -83,7 +83,7 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 //     without the same measured justification.
 //   • ON_DEMAND fences the separately emitted Agent Run segment. It is not
 //     install-time cost, but lazy loading is not permission for unbounded
-//     growth; 300 kB caps the provider-free workspace with measured headroom.
+//     growth; 355 kB caps the provider-free workspace with measured headroom (repriced from 300 at AX3; see AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).
 //
 // IF THIS GATE JUST WENT RED, READ THIS BEFORE RAISING A NUMBER.
 //

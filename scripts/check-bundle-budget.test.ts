@@ -292,7 +292,7 @@ describe('evaluateBundleBudget', () => {
       cleanReport({ onDemandChunkGzipBytes: { 'agent-brief-lazy': { 'agent-brief-abc.js': 301 * KB } } }),
       budget,
     );
-    // The 300 kB Agent budget, never the 220 kB non-Agent aggregate — and the
+    // The 355 kB Agent budget, never the 220 kB non-Agent aggregate — and the
     // failure text answers "which family?" without a second command.
     expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
     expect(errors[0]).toContain('agent-brief-lazy');
@@ -841,7 +841,7 @@ describe('evaluatePrecacheManifest', () => {
     expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/']);
     expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy']);
     // AX3: the Agent family. agent-lazy plus the four reserved AX roots are
-    // ONE family against the ONE 300 kB Agent fence; a root here must never
+    // ONE family against the ONE 355 kB Agent fence; a root here must never
     // also appear in the non-Agent aggregate above.
     expect([...AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['agent-lazy', 'agent-brief-lazy', 'agent-review-lazy', 'agent-project-lazy', 'agent-learn-lazy', 'agent-look-lazy']);
     for (const root of AGENT_ON_DEMAND_JS_ROOTS) {
