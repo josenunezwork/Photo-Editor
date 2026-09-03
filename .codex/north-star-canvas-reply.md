@@ -100,7 +100,7 @@ segmentation and measurement, a fully described command catalog, and a 100% loca
 | Restore point | AX21 mints one Library version at stage `requesting` and refuses at 5 slots (`agentRunRestorePointMint.ts:94`) | Re-mint at window boundaries; batch sink must use the wrapper |
 | Library versions | `pushProjectDocumentVersion` **evicts** the oldest beyond five (`libraryDb.ts:833`) | Never call the raw primitive from a batch sink |
 | Sky region | `'sky-estimate'` candidate kind ships as a top-edge heuristic (`localSegmentation.ts:15,:56,:187`) | Label it an estimate; no model class |
-| Auto fixes | `autoLevelsMap`, `autoContrastMap`, `autoWhiteBalanceGains` ship (`src/lib/autoEnhance.ts`) as menu items and photo-action recipe steps | Bind Look findings to them, not to fixed presets |
+| Auto fixes | `autoLevelsMap`, `autoContrastMap`, `autoWhiteBalanceGains` ship (`src/lib/autoEnhance.ts`) as editor/store commands tiered **reviewed-local** (`agentCommandParityDecisions.ts:481-485`); they are **not** in the closed photo-action recipe vocabulary (`recipeTypes.ts:59-85`) — corrected 2026-09-03 by cr6/cr8 | Bind Look findings to them through a human-activated exact adapter over the shipped math; no recipe action, plan preset, provider tool or parity re-tier |
 | Hold-to-peek | `\` "Hold to peek before effects" ships (`keymap.ts:97,:263`; `compareEffectsPeek`) | Put the agent's hold on the **chip**, never on the canvas (pointer-down belongs to tools) |
 | Taste memory | AX27 class-keyed kept/undone ledger; Creative Studio has a pairwise ledger with a no-free-text rule | Per-mille strength rows, pairwise counters; starting positions only |
 | Critic bench | AX30's eight critics, thresholds, describe copy | Zero consumers; a static import from boot or jobs graphs repeats the AX30 M8 gate failure — dynamic import only |
@@ -125,12 +125,21 @@ segmentation and measurement, a fully described command catalog, and a 100% loca
    or re-scrubs; tapping a critic selects a shipped id.
 8. **No browser speech input.** Recognisers transit vendor servers — an undisclosed egress channel.
 9. **Bundle gates.** Agent on-demand family `331.42`/355 kB gzip at IMP31R (re-measure at lane
-   time); boot/entry/precache byte-identical; the static-import boundary keeps CanvasView free of
-   agent imports (a CanvasView slot must be agent-agnostic and fed by dynamic import). New surfaces
-   land in their own exact-named lazy roots; **reserving a root is an orchestrator commit** (it
-   touches `chunk-policy.ts`, `vite.config.ts`, `sw-build.ts`, `check-bundle-budget.ts` + four
-   tests, per `docs/agents/bundle-audit.md` §5.6) — a spec names the root it needs and does not
-   edit the registration files.
+   time). **Corrected 2026-09-03 (cr1, cr4):** literal boot/entry/precache byte identity is
+   impossible for a change that adds a slot to `CanvasView`, a modality to `AppShell`, or a label to
+   `HistoryPanel`, because those files are eager. The rule is therefore: every fence stays green, the
+   boot shape guard and precache root set are unchanged, and an eager delta is **measured, stated,
+   and capped by bundle-audit §5's 2 kB escalation threshold** (AGENTS.md's dormant-code rule still
+   applies: nothing eager may be dead until a later lane mounts it). The static-import boundary is
+   the narrower rule cr1 states: CanvasView gains no import from `src/lib/automation/agent/**`,
+   `src/automationRuntime/**`, or Agent Run UI; its slot is agent-agnostic and fed by dynamic
+   import. New surfaces land in their own exact-named lazy roots; **reserving a root is an
+   orchestrator commit** (it touches `chunk-policy.ts`, `vite.config.ts`, `sw-build.ts`,
+   `check-bundle-budget.ts` and the **three** existing registration tests, plus a new fourth test
+   for the Vite manual-chunk map that cr5/cr6/cr8 found missing) — a spec names the root it needs
+   and does not edit the registration files. Roots requested by the planning lanes: `agent-look`
+   (cr6), `editor-coach` (cr8), and `agent-fan` (cr5, contested by its own binding rule — resolved
+   at review).
 10. **ADR 0068.** No line-count argument against the seven large files; changes are additive forks
     and new lazy modules.
 11. **ADR 0066's consent doctrine:** a decision may be narrowed, counted and made revocable; it may
@@ -150,9 +159,22 @@ segmentation and measurement, a fully described command catalog, and a 100% loca
 | AX27 §1D.3 | Ledger only withholds | Ledger may set a starting position and record per-mille / pairwise rows; never selects a commit; no free text about the person | The cost of a wrong prior is one visible, undoable position |
 
 **ADR numbering:** the IMP36 hold names "ADR 0028" for gesture-authored values, but 0028 is the
-settled-run-to-Jobs bridge. The next free number is **0069**; further ADRs this program needs take
-0070+. A spec drafts its ADR text inside the spec (a `## ADR draft` section) for the orchestrator to
-mint; it does not create `docs/adr/*.md`.
+settled-run-to-Jobs bridge. A spec drafts its ADR text inside the spec (a `### ADR draft` section)
+for the orchestrator to mint; it does not create `docs/adr/*.md`. **Schedule (assigned 2026-09-03
+after the planning lanes each asked for "0070"):**
+
+| ADR | Spec | Identity |
+|---|---|---|
+| 0069 | cr3 | Gesture authorship: a handle release over an admissible proposal (keyless first) |
+| 0070 | cr4 | Keyless Instant sessions with restore-backed review windows |
+| 0071 | cr5 | Refusal fan candidate admission |
+| 0072 | cr6 | Gesture-bound local Look suggestions |
+| 0073 | cr7 | Reviewed-region masked local adjustments (narrows ADR 0004 §spatial / 0008 for the adjustment class) |
+| 0074 | cr8 | Critic voices as closed local copy (clarifies ADR 0009's narration boundary) |
+| 0075 | cr9 | Project look rollout with per-target Library versions (narrowly supersedes ADR 0028 §"No auto-enqueue" and ADR 0030's batch-lane sentence; amends 0060 D3 / 0058) |
+
+Amendments to existing ADRs (0027 §3, 0034, 0010, 0013, 0014, 0020/0025, 0023/0061) are appended to
+those files as dated blockquotes by the orchestrator, in the order the implementation waves need them.
 
 ## 6. The lane map — nine specs
 
@@ -181,8 +203,11 @@ by dependency; every spec states its merge order against siblings.
 - **§ Keyboard and screen-reader form.** Fan = radiogroup with arrow keys + measured live
   caption; chip = button opening a listbox of frames; pins = focusable buttons in a "Look
   findings" region; handle = `role=slider` with the existing 0.01 / 0.1 steps; every hover has a
-  focus twin; announcements extend the four live regions CanvasView already exposes
-  (`CanvasView.tsx:7016-7032`), never add new ones.
+  focus twin; announcements extend the **five** persistent live regions CanvasView already exposes
+  (`CanvasView.tsx:7016-7037`: guide, before/after comparison, look preview, effect solo, history
+  scrub — corrected 2026-09-03 by every planning lane; the first draft said four), never add a sixth.
+  cr1 generalises the look-preview channel into the one transient-canvas-preview announcer the other
+  lanes consume.
 - **§ Byte contract.** Measure before and after per `docs/agents/bundle-audit.md` §5; name the
   root; a lane over 2 kB escalates; a new root is requested, not registered.
 - **§ Parity.** Any command re-tiered gets a decision row citing
