@@ -251,6 +251,35 @@ export type ProposalStrengthVariantScalePercentV1 = typeof PROPOSAL_STRENGTH_VAR
 /** Domain for canonical variant fingerprints (stable, NUL-free ASCII). */
 export const PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN = 'gimpshop.proposal-strength-variant.v1';
 
+// --- V2: caller-supplied per-mille scaling (CR3) -------------------------
+
+/**
+ * The continuous strength vocabulary, in per mille of the proposed delta. It
+ * replaces nothing: the fixed percent tuple above stays as the deprecated
+ * compatibility unit for the shipped Compare Options path until every fallback
+ * caller has moved. `1_000` per mille IS the proposed value; `0` is the
+ * operation registry's NEUTRAL baseline (fully opaque for opacity), never an
+ * unscaled numeric zero and never a promise to restore the current document.
+ */
+export const PROPOSAL_STRENGTH_MIN_PERMILLE_V2 = 0;
+export const PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2 = 1_000;
+export const PROPOSAL_STRENGTH_MAX_PERMILLE_V2 = 2_000;
+/** A caller may ask for at most this many positions in one pure derivation. */
+export const PROPOSAL_STRENGTH_MAX_REQUESTED_VARIANTS_V2 = 3;
+
+/**
+ * A distinct domain from V1's: a V2 fingerprint covers the canonical JSON of
+ * the RE-PARSED concrete proposal, while V1 hashes the pre-parse draft. Two
+ * different statements about a proposal must never collide into one digest.
+ */
+export const PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN_V2 = 'gimpshop.proposal-strength-variant.v2';
+
+/** The bounded, exact, uncoerced scale list a V2 caller supplies. */
+export type ProposalStrengthScaleRequestV2 = Readonly<{
+  /** 1–3 exact safe integers, each 0…2000 inclusive; dense, no extra keys. */
+  readonly strengthsPermille: readonly number[];
+}>;
+
 const VARIANT_CANONICAL_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 8,
   maxNodes: 256,
@@ -284,6 +313,32 @@ export interface ProposalStrengthVariantEntryV1 extends ProposalStrengthVariantV
   readonly sourceRevision: number;
 }
 
+/**
+ * The continuous form of the same derived variant. It is an ADDITIONAL type,
+ * not a redefinition of `ProposalStrengthVariantV1`: the fixed-tuple fallback
+ * contract (`scalePercent`, and the contact sheet / decision region that read
+ * it) keeps compiling untouched.
+ */
+export interface ProposalStrengthVariantV2 {
+  /** Exact requested per mille of the proposed delta; `1_000` is proposed. */
+  readonly strengthPermille: number;
+  readonly family: ProposalPreviewableFamilyV1;
+  /** Exact locally derived values, from the same registry that admitted them. */
+  readonly exactValues: readonly ProposalStrengthVariantExactValueV1[];
+  /** SHA-256 over the canonical `{ family, proposal }` of the RE-PARSED proposal. */
+  readonly fingerprint: Sha256Hex;
+  /** The concrete modified proposal, re-validated through the closed family parser. */
+  readonly proposal: unknown;
+  /** A ready-to-render request carrying the source bindings and `proposal` above. */
+  readonly request: ProposalPreviewableRequestV1;
+  /**
+   * True when every scalable field landed exactly on its registry-neutral
+   * baseline. That is a real, previewable, releasable proposal — it is NOT
+   * "Original", and it may visibly differ from the current document.
+   */
+  readonly atNeutralBaseline: boolean;
+}
+
 /** Registry-backed display metadata; never model-authored and never executable. */
 export interface ProposalStrengthVariantExactValueV1 {
   readonly parameter: string;
@@ -299,6 +354,21 @@ export type ProposalStrengthVariantDerivationV1 =
   | Readonly<{ code: 'family-not-previewable'; family: ProposalPreviewRejectedFamilyV1 }>
   | Readonly<{ code: 'unknown-family' }>
   | Readonly<{ code: 'invalid-proposal' }>
+  | Readonly<{ code: 'no-scalable-delta' }>;
+
+/**
+ * The V2 outcome adds two closed refusals the fixed tuple never needed: an
+ * invalid caller scale list, and a proposal that mixes magnitude with an
+ * orthogonal enum/boolean/visibility/blend delta. Every refusal is total —
+ * there are no partial results.
+ */
+export type ProposalStrengthVariantDerivationV2 =
+  | Readonly<{ code: 'derived'; family: ProposalPreviewableFamilyV1; variants: readonly ProposalStrengthVariantV2[] }>
+  | Readonly<{ code: 'family-not-previewable'; family: ProposalPreviewRejectedFamilyV1 }>
+  | Readonly<{ code: 'unknown-family' }>
+  | Readonly<{ code: 'invalid-proposal' }>
+  | Readonly<{ code: 'invalid-scale-request' }>
+  | Readonly<{ code: 'not-magnitude-pure' }>
   | Readonly<{ code: 'no-scalable-delta' }>;
 
 export type ProposalStrengthVariantFailureDetailV1 =
@@ -604,42 +674,255 @@ function variantRequest(source: PreviewableRequest, proposal: unknown): Proposal
 }
 
 /**
- * Derives 2–3 bounded strength variants of a previewable proposal (50%, 100%,
- * and 150% of the proposed delta), clamped strictly inside the already-
- * validated parameter ranges. Variants that collapse to the identity edit, or
- * that clamp onto an already-kept variant, are skipped; each survivor is
- * re-validated through the same closed family parser and fingerprinted over
- * its canonical JSON. Derivation is pure — it never touches the document.
+ * Whether every mutable field of a parsed proposal is pure magnitude — a
+ * numeric registry slider/angle parameter, or optional opacity. A parameter
+ * this registry-only function cannot prove neutral for (an enum, a checkbox, a
+ * colour, a fixed numeric array, a visibility or blend-mode delta) makes the
+ * proposal ineligible for continuous strength: there is no defined "0% of a
+ * blend mode", and scaling a proposal while silently carrying an orthogonal
+ * change along would attribute that change to the operator's hand.
  */
-export async function deriveProposalStrengthVariants(
-  request: AgentProposalPreviewRequestV1,
-): Promise<ProposalStrengthVariantDerivationV1> {
+function paramsAreMagnitudePure(
+  specs: RegistryParamSpecs,
+  source: Readonly<Record<string, AgentEffectParamV1>> | undefined,
+): boolean {
+  if (source === undefined) return true;
+  for (const [key, value] of Object.entries(source)) {
+    const spec = specs.get(key);
+    if (!spec) return false;
+    if (spec.kind !== 'slider' && spec.kind !== 'angle') return false;
+    if (typeof value !== 'number') return false;
+    if (typeof spec.defaultValue !== 'number') return false;
+  }
+  return true;
+}
+
+/**
+ * One resolved family scaler, shared by both call modes so there is exactly
+ * one scaling implementation in this module.
+ */
+type StrengthScalerResolution =
+  | Readonly<{
+      code: 'resolved';
+      previewable: PreviewableRequest;
+      family: ProposalPreviewableFamilyV1;
+      scaledFor: (scale: number) => ScaledProposalDraft | null;
+      magnitudePure: boolean;
+    }>
+  | Readonly<{ code: 'family-not-previewable'; family: ProposalPreviewRejectedFamilyV1 }>
+  | Readonly<{ code: 'unknown-family' }>
+  | Readonly<{ code: 'invalid-proposal' }>;
+
+function resolveStrengthScaler(request: AgentProposalPreviewRequestV1): StrengthScalerResolution {
   const classified = classifyPreviewRequest(request);
   if (classified.code !== 'previewable') return classified;
   const previewable = classified.request;
-  let scaledFor: (scale: number) => ScaledProposalDraft | null;
   switch (previewable.family) {
     case 'manage-effect': {
       const parsed = parseAgentManageEffectV1(previewable.proposal);
       if (!parsed) return frozen({ code: 'invalid-proposal' as const });
       const specs = registryParamSpecs(parsed.op);
-      scaledFor = (scale) => scaleManageEffectProposal(parsed, scale, specs);
-      break;
+      return {
+        code: 'resolved',
+        previewable,
+        family: previewable.family,
+        scaledFor: (scale) => scaleManageEffectProposal(parsed, scale, specs),
+        // `enabled` belongs to `toggle`, which carries no strength at all.
+        magnitudePure: parsed.enabled === undefined && paramsAreMagnitudePure(specs, parsed.params),
+      };
     }
     case 'add-adjustment': {
       const parsed = parseAgentAddAdjustmentV1(previewable.proposal);
       if (!parsed) return frozen({ code: 'invalid-proposal' as const });
       const specs = registryParamSpecs(parsed.op);
-      scaledFor = (scale) => scaleAddAdjustmentProposal(parsed, scale, specs);
-      break;
+      return {
+        code: 'resolved',
+        previewable,
+        family: previewable.family,
+        scaledFor: (scale) => scaleAddAdjustmentProposal(parsed, scale, specs),
+        magnitudePure: paramsAreMagnitudePure(specs, parsed.params),
+      };
     }
     case 'set-layer-properties': {
       const parsed = parseAgentSetLayerPropertiesV1(previewable.proposal);
       if (!parsed) return frozen({ code: 'invalid-proposal' as const });
-      scaledFor = (scale) => scaleLayerPropertiesProposal(parsed, scale);
-      break;
+      return {
+        code: 'resolved',
+        previewable,
+        family: previewable.family,
+        scaledFor: (scale) => scaleLayerPropertiesProposal(parsed, scale),
+        magnitudePure:
+          parsed.opacityBps !== undefined
+          && parsed.visible === undefined
+          && parsed.blendMode === undefined,
+      };
     }
   }
+}
+
+/**
+ * Validates a caller's scale list before any classification or hashing work:
+ * a dense array of 1–`PROPOSAL_STRENGTH_MAX_REQUESTED_VARIANTS_V2` uncoerced
+ * safe integers, each inside the inclusive per-mille bounds, on an object with
+ * no extra keys and no symbols. Returns null for anything else — a coercible
+ * string, a float, `NaN`, a hole, a fourth entry, or a decorated array.
+ */
+function parseStrengthScaleRequestV2(scales: unknown): readonly number[] | null {
+  if (typeof scales !== 'object' || scales === null || Array.isArray(scales)) return null;
+  if (Object.getOwnPropertySymbols(scales).length > 0) return null;
+  const keys = Object.keys(scales);
+  if (keys.length !== 1 || keys[0] !== 'strengthsPermille') return null;
+  const list = (scales as { strengthsPermille: unknown }).strengthsPermille;
+  if (!Array.isArray(list)) return null;
+  if (list.length < 1 || list.length > PROPOSAL_STRENGTH_MAX_REQUESTED_VARIANTS_V2) return null;
+  if (Object.getOwnPropertySymbols(list).length > 0) return null;
+  // Dense and undecorated: a hole shortens `Object.keys`, an extra own
+  // property lengthens it.
+  if (Object.keys(list).length !== list.length) return null;
+  const permilles: number[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const value: unknown = list[index];
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) return null;
+    if (value < PROPOSAL_STRENGTH_MIN_PERMILLE_V2 || value > PROPOSAL_STRENGTH_MAX_PERMILLE_V2) return null;
+    // `-0` is a safe integer inside bounds; normalize so the recorded strength
+    // and its canonical JSON can never disagree about the same position.
+    permilles.push(value === 0 ? 0 : value);
+  }
+  return Object.freeze(permilles);
+}
+
+/**
+ * The continuous derivation. Every requested position is scaled from the same
+ * registry-neutral baseline as the fixed tuple, clamped inside the already
+ * validated parameter ranges, RE-PARSED through the closed family parser, and
+ * only then canonicalized and fingerprinted — so the digest always describes
+ * the concrete proposal that would actually execute, never the requested one.
+ *
+ * An explicitly requested 0 is retained, not skipped: it is the registry-
+ * neutral endpoint and a real releasable proposal. A source that is ALREADY at
+ * its neutral baseline still refuses with `no-scalable-delta`, because it has
+ * no delta to scale in the first place.
+ */
+async function deriveStrengthVariantsPermille(
+  resolved: Extract<StrengthScalerResolution, { code: 'resolved' }>,
+  permilles: readonly number[],
+): Promise<ProposalStrengthVariantDerivationV2> {
+  if (!resolved.magnitudePure) return frozen({ code: 'not-magnitude-pure' as const });
+  const proposed = resolved.scaledFor(PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2 / 1_000);
+  if (!proposed) return frozen({ code: 'no-scalable-delta' as const });
+  if (proposed.identity) return frozen({ code: 'no-scalable-delta' as const });
+  const variants: ProposalStrengthVariantV2[] = [];
+  const seen = new Set<string>();
+  for (const strengthPermille of permilles) {
+    const draft = resolved.scaledFor(strengthPermille / 1_000);
+    if (!draft) return frozen({ code: 'no-scalable-delta' as const });
+    // Fail closed for the WHOLE request: a caller asking for one position must
+    // never receive a silently different one, and a caller asking for three
+    // must never receive a partial set.
+    const proposal = reparseProposal(resolved.family, draft.raw);
+    if (proposal === null) return frozen({ code: 'invalid-proposal' as const });
+    let canonical: string;
+    try {
+      canonical = canonicalStableJson(
+        { family: resolved.family, proposal },
+        VARIANT_CANONICAL_BUDGET,
+      );
+    } catch {
+      return frozen({ code: 'invalid-proposal' as const });
+    }
+    // Two positions that clamp onto the same concrete proposal are one
+    // proposal, not two grants.
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+    const fingerprint = await sha256Text(canonical, {
+      domain: PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN_V2,
+    });
+    variants.push(frozen({
+      strengthPermille,
+      family: resolved.family,
+      fingerprint,
+      proposal,
+      exactValues: proposalStrengthVariantExactValues(resolved.family, proposal),
+      request: variantRequest(resolved.previewable, proposal),
+      atNeutralBaseline: draft.identity,
+    }));
+  }
+  if (variants.length === 0) return frozen({ code: 'no-scalable-delta' as const });
+  return frozen({
+    code: 'derived' as const,
+    family: resolved.family,
+    variants: Object.freeze(variants),
+  });
+}
+
+/**
+ * The canonical V2 fingerprint of a source request's own proposal, so a caller
+ * binding a release can state the exact base it departed from without
+ * re-deriving it. Returns null for a non-previewable family, a proposal the
+ * closed parser refuses, or a canonicalization the budget rejects.
+ */
+export async function fingerprintProposalStrengthSourceV2(
+  request: AgentProposalPreviewRequestV1,
+): Promise<Sha256Hex | null> {
+  const classified = classifyPreviewRequest(request);
+  if (classified.code !== 'previewable') return null;
+  const proposal = reparseProposal(classified.request.family, classified.request.proposal);
+  if (proposal === null) return null;
+  let canonical: string;
+  try {
+    canonical = canonicalStableJson(
+      { family: classified.request.family, proposal },
+      VARIANT_CANONICAL_BUDGET,
+    );
+  } catch {
+    return null;
+  }
+  return sha256Text(canonical, { domain: PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN_V2 });
+}
+
+/**
+ * Derives bounded strength variants of a previewable proposal, clamped
+ * strictly inside the already-validated parameter ranges. Derivation is pure —
+ * it never touches the document.
+ *
+ * Two call modes over ONE scaler:
+ *
+ * - **Fixed tuple (no `scales`).** The shipped Compare Options contract: 50%,
+ *   100% and 150% of the proposed delta, identity candidates skipped, clamp
+ *   collisions deduplicated, and the minimum-two refusal below. That guard
+ *   belongs to this mode alone — a fixed sheet with one survivor has nothing
+ *   to compare, so it is honest there and meaningless anywhere else.
+ * - **Caller-supplied per mille (`scales`).** 1–3 exact positions from 0 to
+ *   2000 per mille; one survivor is a complete answer, an explicitly requested
+ *   0 is retained as the registry-neutral endpoint, magnitude purity is
+ *   proved, and the fingerprint covers the re-parsed proposal.
+ *
+ * In both modes `no-scalable-delta` keeps its honest meaning: a source with no
+ * magnitude-pure scalar delta, including a source already sitting on its
+ * neutral baseline.
+ */
+export async function deriveProposalStrengthVariants(
+  request: AgentProposalPreviewRequestV1,
+): Promise<ProposalStrengthVariantDerivationV1>;
+export async function deriveProposalStrengthVariants(
+  request: AgentProposalPreviewRequestV1,
+  scales: ProposalStrengthScaleRequestV2,
+): Promise<ProposalStrengthVariantDerivationV2>;
+export async function deriveProposalStrengthVariants(
+  request: AgentProposalPreviewRequestV1,
+  scales?: ProposalStrengthScaleRequestV2,
+): Promise<ProposalStrengthVariantDerivationV1 | ProposalStrengthVariantDerivationV2> {
+  if (scales !== undefined) {
+    // The scale list is validated before any classification or hashing work.
+    const permilles = parseStrengthScaleRequestV2(scales);
+    if (permilles === null) return frozen({ code: 'invalid-scale-request' as const });
+    const resolved = resolveStrengthScaler(request);
+    if (resolved.code !== 'resolved') return resolved;
+    return deriveStrengthVariantsPermille(resolved, permilles);
+  }
+  const resolved = resolveStrengthScaler(request);
+  if (resolved.code !== 'resolved') return resolved;
+  const { previewable, scaledFor } = resolved;
   const variants: ProposalStrengthVariantV1[] = [];
   const seen = new Set<string>();
   for (const scalePercent of PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT) {

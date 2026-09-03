@@ -12,10 +12,15 @@ import type { AgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 import {
   createProposalPreviewCoordinator,
   deriveProposalStrengthVariants,
+  fingerprintProposalStrengthSourceV2,
   previewImageDataUrl,
   proposalStrengthVariantMatchesSource,
   PROPOSAL_PREVIEW_MAX_BYTES,
   PROPOSAL_PREVIEW_REJECTED_FAMILIES,
+  PROPOSAL_STRENGTH_MAX_PERMILLE_V2,
+  PROPOSAL_STRENGTH_MAX_REQUESTED_VARIANTS_V2,
+  PROPOSAL_STRENGTH_MIN_PERMILLE_V2,
+  PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2,
   PROPOSAL_STRENGTH_VARIANT_MAX_TOTAL_BYTES,
   PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT,
   type AgentProposalPreviewRequestV1,
@@ -669,5 +674,273 @@ describe('proposal strength variants', () => {
     await expect(coordinator.requestStrengthVariantPreviews(opacityProposal(6_000))).resolves.toEqual({ code: 'cancelled' });
     expect(subject.branches()).toBe(0);
     expect(subject.gate.acquisitions).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CR3: caller-supplied per-mille scaling (V2)
+// ---------------------------------------------------------------------------
+
+function effectRequest(op: string, params: Record<string, unknown>): AgentProposalPreviewRequestV1 {
+  return {
+    family: 'manage-effect',
+    documentBinding: DOCUMENT_BINDING,
+    layerBinding: LAYER_BINDING,
+    proposal: { action: 'add', target: 'layer', layer: 'layer-1', op, params },
+  } as AgentProposalPreviewRequestV1;
+}
+
+async function derivedAt(
+  request: AgentProposalPreviewRequestV1,
+  strengthsPermille: readonly number[],
+) {
+  const derivation = await deriveProposalStrengthVariants(request, { strengthsPermille });
+  if (derivation.code !== 'derived') {
+    throw new Error(`expected derived variants, got ${derivation.code}`);
+  }
+  return derivation;
+}
+
+const CONTINUOUS_POSITIONS = [0, 1, 657, 1_000, 1_700, 2_000] as const;
+
+describe('proposal strength variants — caller-supplied per mille', () => {
+  it('exposes the closed per-mille vocabulary as exact integers', () => {
+    expect(PROPOSAL_STRENGTH_MIN_PERMILLE_V2).toBe(0);
+    expect(PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2).toBe(1_000);
+    expect(PROPOSAL_STRENGTH_MAX_PERMILLE_V2).toBe(2_000);
+    expect(PROPOSAL_STRENGTH_MAX_REQUESTED_VARIANTS_V2).toBe(3);
+    // The deprecated compatibility unit keeps its percent meaning: the two
+    // numeric units must never be silently swapped under one constant.
+    expect([...PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT]).toEqual([50, 100, 150]);
+  });
+
+  it('scales one exact caller-supplied position for an adjustment, an effect, and layer opacity', async () => {
+    const adjustment: number[] = [];
+    const effect: Array<number | undefined> = [];
+    const opacity: number[] = [];
+    for (const permille of CONTINUOUS_POSITIONS) {
+      const one = await derivedAt(adjustmentRequest({ exposure: 2 }), [permille]);
+      expect(one.variants).toHaveLength(1);
+      expect(one.variants[0]!.strengthPermille).toBe(permille);
+      adjustment.push((one.variants[0]!.proposal as AgentAddAdjustmentV1).params.exposure as number);
+
+      const two = await derivedAt(effectRequest('vibrance', { vibrance: 0.4 }), [permille]);
+      effect.push((two.variants[0]!.proposal as AgentManageEffectV1).params?.vibrance as number);
+
+      const three = await derivedAt(opacityProposal(6_000), [permille]);
+      opacity.push((three.variants[0]!.proposal as AgentSetLayerPropertiesV1).opacityBps as number);
+    }
+    // exposure default 0, range [-8, 8]: per mille of the +2 delta.
+    expect(adjustment).toEqual([0, 0.002, 1.314, 2, 3.4, 4]);
+    // vibrance default 0, range [-1, 1]: per mille of the +0.4 delta.
+    expect(effect).toEqual([0, 0.0004, 0.2628, 0.4, 0.68, 0.8]);
+    // opacity measured from fully opaque 10_000 bps: per mille of the -4000 delta.
+    expect(opacity).toEqual([10_000, 9_996, 7_372, 6_000, 3_200, 2_000]);
+  });
+
+  it('retains an explicitly requested registry-neutral 0 and fingerprints it as a real proposal', async () => {
+    const neutralAdjustment = await derivedAt(adjustmentRequest({ exposure: 2 }), [0]);
+    const zero = neutralAdjustment.variants[0]!;
+    expect(zero.strengthPermille).toBe(0);
+    expect(zero.atNeutralBaseline).toBe(true);
+    expect(zero.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(zero.exactValues).toEqual([
+      { parameter: 'exposure', label: 'Exposure', value: 0, suffix: ' stops' },
+    ]);
+    // The concrete proposal is a real re-parsed proposal on its own request.
+    expect((zero.request as { proposal: unknown }).proposal).toBe(zero.proposal);
+
+    // Zero opacity strength is fully OPAQUE, not transparent and not "Original".
+    const neutralOpacity = await derivedAt(opacityProposal(6_000), [0]);
+    expect((neutralOpacity.variants[0]!.proposal as AgentSetLayerPropertiesV1).opacityBps).toBe(10_000);
+    expect(neutralOpacity.variants[0]!.exactValues[0]).toEqual({
+      parameter: 'opacityBps', label: 'Opacity', value: 100, suffix: '%',
+    });
+    expect(neutralOpacity.variants[0]!.atNeutralBaseline).toBe(true);
+
+    // Every other position reports itself as away from the neutral baseline.
+    const moved = await derivedAt(adjustmentRequest({ exposure: 2 }), [1, 1_000, 2_000]);
+    expect(moved.variants.map((variant) => variant.atNeutralBaseline)).toEqual([false, false, false]);
+  });
+
+  it('refuses every malformed scale list before classifying or hashing anything', async () => {
+    const bad: unknown[] = [
+      { strengthsPermille: [-1] },
+      { strengthsPermille: [2_001] },
+      { strengthsPermille: [1.5] },
+      { strengthsPermille: [Number.NaN] },
+      { strengthsPermille: [Number.POSITIVE_INFINITY] },
+      { strengthsPermille: ['1000'] },
+      { strengthsPermille: [null] },
+      { strengthsPermille: [] },
+      { strengthsPermille: [0, 1_000, 1_500, 2_000] },
+      { strengthsPermille: 1_000 },
+      { strengthsPermille: [1_000], extra: 1 },
+      { strengths: [1_000] },
+      {},
+      [1_000],
+      1_000,
+      null,
+    ];
+    for (const scales of bad) {
+      await expect(
+        deriveProposalStrengthVariants(
+          adjustmentRequest({ exposure: 2 }),
+          scales as never,
+        ),
+      ).resolves.toEqual({ code: 'invalid-scale-request' });
+    }
+
+    // A hole is not a zero: a sparse array refuses rather than densifying.
+    const sparse: number[] = [0, 1_000];
+    delete sparse[0];
+    await expect(
+      deriveProposalStrengthVariants(adjustmentRequest({ exposure: 2 }), { strengthsPermille: sparse }),
+    ).resolves.toEqual({ code: 'invalid-scale-request' });
+
+    // A decorated array refuses too.
+    const decorated = [1_000] as number[] & { note?: string };
+    decorated.note = 'extra';
+    await expect(
+      deriveProposalStrengthVariants(adjustmentRequest({ exposure: 2 }), { strengthsPermille: decorated }),
+    ).resolves.toEqual({ code: 'invalid-scale-request' });
+
+    // A symbol-carrying request refuses.
+    const symbolled = { strengthsPermille: [1_000], [Symbol('tag')]: 1 };
+    await expect(
+      deriveProposalStrengthVariants(adjustmentRequest({ exposure: 2 }), symbolled),
+    ).resolves.toEqual({ code: 'invalid-scale-request' });
+  });
+
+  it('refuses a proposal that mixes a magnitude with an orthogonal enum, boolean, visibility, or blend delta', async () => {
+    // A checkbox parameter has no defined "65.7% of it".
+    await expect(
+      deriveProposalStrengthVariants(
+        effectRequest('channel-mixer', { rr: 1.5, monochrome: false }),
+        { strengthsPermille: [1_000] },
+      ),
+    ).resolves.toEqual({ code: 'not-magnitude-pure' });
+    // The same op WITHOUT the orthogonal field is admitted.
+    const pure = await derivedAt(effectRequest('channel-mixer', { rr: 1.5 }), [2_000]);
+    expect((pure.variants[0]!.proposal as AgentManageEffectV1).params?.rr).toBe(2);
+
+    // Layer properties must be opacity and nothing else.
+    await expect(
+      deriveProposalStrengthVariants(
+        { family: 'set-layer-properties', layerBinding: LAYER_BINDING, proposal: { layer: 'layer-1', opacityBps: 6_000, visible: true } },
+        { strengthsPermille: [1_000] },
+      ),
+    ).resolves.toEqual({ code: 'not-magnitude-pure' });
+    await expect(
+      deriveProposalStrengthVariants(
+        { family: 'set-layer-properties', layerBinding: LAYER_BINDING, proposal: { layer: 'layer-1', opacityBps: 6_000, blendMode: 'multiply' } },
+        { strengthsPermille: [1_000] },
+      ),
+    ).resolves.toEqual({ code: 'not-magnitude-pure' });
+    await expect(
+      deriveProposalStrengthVariants(
+        { family: 'set-layer-properties', layerBinding: LAYER_BINDING, proposal: { layer: 'layer-1', visible: false } },
+        { strengthsPermille: [1_000] },
+      ),
+    ).resolves.toEqual({ code: 'not-magnitude-pure' });
+  });
+
+  it('keeps the same closed family, validity, and no-delta refusals as the fixed tuple', async () => {
+    for (const family of PROPOSAL_PREVIEW_REJECTED_FAMILIES) {
+      await expect(
+        deriveProposalStrengthVariants({ family }, { strengthsPermille: [1_000] }),
+      ).resolves.toEqual({ code: 'family-not-previewable', family });
+    }
+    await expect(
+      deriveProposalStrengthVariants(
+        { family: 'shell-command' } as unknown as AgentProposalPreviewRequestV1,
+        { strengthsPermille: [1_000] },
+      ),
+    ).resolves.toEqual({ code: 'unknown-family' });
+    await expect(
+      deriveProposalStrengthVariants(
+        { family: 'set-layer-properties', layerBinding: LAYER_BINDING, proposal: { layer: 'layer-1' } },
+        { strengthsPermille: [1_000] },
+      ),
+    ).resolves.toEqual({ code: 'invalid-proposal' });
+    // remove/toggle carry no strength at all.
+    await expect(
+      deriveProposalStrengthVariants(
+        {
+          family: 'manage-effect',
+          documentBinding: DOCUMENT_BINDING,
+          layerBinding: LAYER_BINDING,
+          proposal: { action: 'remove', target: 'layer', layer: 'layer-1', effectIndex: 0, op: 'vibrance' },
+        },
+        { strengthsPermille: [1_000] },
+      ),
+    ).resolves.toEqual({ code: 'no-scalable-delta' });
+    // A source ALREADY on its neutral baseline has no delta to scale, even
+    // though 0 per mille is otherwise a retained endpoint.
+    await expect(
+      deriveProposalStrengthVariants(adjustmentRequest({ exposure: 0 }), { strengthsPermille: [0] }),
+    ).resolves.toEqual({ code: 'no-scalable-delta' });
+    await expect(
+      deriveProposalStrengthVariants(adjustmentRequest({ exposure: 0 }), { strengthsPermille: [1_700] }),
+    ).resolves.toEqual({ code: 'no-scalable-delta' });
+    await expect(
+      deriveProposalStrengthVariants(opacityProposal(10_000), { strengthsPermille: [1_000] }),
+    ).resolves.toEqual({ code: 'no-scalable-delta' });
+  });
+
+  it('re-scopes the minimum-two refusal to the fixed-tuple call path only', async () => {
+    // Arm 1: one caller-supplied position is a complete answer.
+    const single = await derivedAt(adjustmentRequest({ exposure: 2 }), [657]);
+    expect(single.variants).toHaveLength(1);
+    expect(single.variants[0]!.strengthPermille).toBe(657);
+
+    // Arm 2: the legacy fixed-tuple request still refuses below two distinct
+    // survivors — 150% of an already-maximal +8 clamps back onto 100%...
+    const legacy = await deriveProposalStrengthVariants(adjustmentRequest({ exposure: 8 }));
+    if (legacy.code !== 'derived') throw new Error('expected derived variants');
+    expect(legacy.variants.map((variant) => variant.scalePercent)).toEqual([50, 100]);
+    // ...and a source at its neutral baseline yields none at all.
+    await expect(deriveProposalStrengthVariants(adjustmentRequest({ exposure: 0 })))
+      .resolves.toEqual({ code: 'no-scalable-delta' });
+  });
+
+  it('fingerprints the re-parsed concrete proposal, deterministically, and deduplicates clamp collisions', async () => {
+    const first = await derivedAt(opacityProposal(6_000), [0, 657, 2_000]);
+    const again = await derivedAt(opacityProposal(6_000), [0, 657, 2_000]);
+    expect(again.variants.map((variant) => variant.fingerprint))
+      .toEqual(first.variants.map((variant) => variant.fingerprint));
+    expect(new Set(first.variants.map((variant) => variant.fingerprint)).size).toBe(3);
+
+    // The 1000-per-mille fingerprint is exactly the source's own V2 digest, so
+    // a release can state the base it departed from without re-deriving it.
+    const source = opacityProposal(6_000);
+    const proposed = await derivedAt(source, [1_000]);
+    await expect(fingerprintProposalStrengthSourceV2(source))
+      .resolves.toBe(proposed.variants[0]!.fingerprint);
+    await expect(fingerprintProposalStrengthSourceV2({ family: 'export' })).resolves.toBeNull();
+
+    // 1700 and 2000 per mille of an already-maximal +8 both clamp onto +8:
+    // one concrete proposal, one grant, not three.
+    const clamped = await derivedAt(adjustmentRequest({ exposure: 8 }), [1_000, 1_700, 2_000]);
+    expect(clamped.variants).toHaveLength(1);
+    expect(clamped.variants[0]!.strengthPermille).toBe(1_000);
+    expect((clamped.variants[0]!.proposal as AgentAddAdjustmentV1).params.exposure).toBe(8);
+  });
+
+  it('leaves the shipped fixed-tuple contract byte-behaviourally unchanged', async () => {
+    // The V1 overload still returns `scalePercent`-keyed variants, and the
+    // fallback entry type the contact sheet reads is untouched.
+    const legacy = await deriveProposalStrengthVariants(opacityProposal(6_000));
+    if (legacy.code !== 'derived') throw new Error('expected derived variants');
+    expect(legacy.variants.map((variant) => variant.scalePercent)).toEqual([50, 100, 150]);
+    for (const variant of legacy.variants) {
+      expect(Object.prototype.hasOwnProperty.call(variant, 'strengthPermille')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(variant, 'atNeutralBaseline')).toBe(false);
+    }
+    // A proposal the fixed tuple accepts today keeps working there even though
+    // the per-mille path refuses it as magnitude-impure.
+    const impure = effectRequest('channel-mixer', { rr: 1.5, monochrome: false });
+    const impureLegacy = await deriveProposalStrengthVariants(impure);
+    expect(impureLegacy.code).toBe('derived');
   });
 });
