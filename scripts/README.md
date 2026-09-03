@@ -38,7 +38,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `check-docs.ts` | `docs:check` | The documentation gate: link and path targets, the `AGENTS.md` directory tree vs the real `src/` tree, the `docs/ARCHITECTURE.md` contributor map, the source-pin inventory, design-token mirror, registry-derived feature counts in README/manual, screenshot manifest, and the six gated indexes. CI step. |
 | `check-architecture-map.ts` | `docs:check:architecture` (also imported by `check-docs.ts`) | Requires every directory in the `AGENTS.md` source tree to appear in `docs/ARCHITECTURE.md`, rejects invalid rooted expressions, and requires every rooted `src/` / `scripts/` path there to exist. |
 | `check-section-maps.ts` | `docs:check:section-maps` (also imported by `check-docs.ts`) | Requires every non-test TypeScript source at or above 1,500 lines under `src/` and `scripts/` to carry the canonical ADR 0068 `SECTION MAP` header and matching numbered map entries and `── N.` banners. |
-| `codemod-parent-imports.ts` | `lint:imports` | Rewrites parent-relative import/export specifiers under `src/` to the `@/` alias. Run `npx vite-node --script scripts/codemod-parent-imports.ts` for the write pass; `--check` lists offenders and exits non-zero without writing. |
+| `codemod-parent-imports.ts` | `lint:imports` | Rewrites parent-relative import/export specifiers that resolve into `src/` from `src/`, `scripts/`, and `tests/` to the `@/` alias; lists the non-source, Vite-config bootstrap, and immutable SHA-pinned exceptions it leaves alone. Run `npx vite-node --script scripts/codemod-parent-imports.ts` for the write pass; `--check` lists offenders and exits non-zero without writing. |
 | `check-docs-indexes.ts` | *(imported by `check-docs.ts`)* | Requires `.codex/README.md`, `docs/adr/README.md`, `scripts/README.md`, `docs/README.md`, `docs/agents/README.md`, and `docs/benchmarks/README.md` to name every required entry; benchmark Markdown is checked recursively. |
 | `list-source-pins.ts` | `docs:source-pins` | Inventories chunk, SHA, boundary, documentation, and source-reader path dependencies before source moves (`-- <path>` filters, `-- --json` for machine use); `check-docs.ts` fails on any dangling pinned path. |
 | `docs-screenshot-manifest.ts` | *(imported)* | The canonical screenshot list and which manual chapter each one belongs to. |
@@ -69,9 +69,9 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `write-automation-manifest.ts` | `automation:manifest` | Regenerates `docs/generated/gimpshop-automation-tools.json` and the MCP tool catalog from the command manifest. |
-| `write-automation-agent-kit.ts` | `automation:agent-kit` | Regenerates `automation-agent-kit/`. |
-| `check-automation-artifacts.ts` | `automation:artifacts:check` | Fails if a generated artifact was hand-edited or drifted. |
+| `write-automation-manifest.ts` | `automation:manifest` | Regenerates the canonical `docs/generated/gimpshop-automation-tools.json` and the MCP tool catalog from the command manifest. |
+| `write-automation-agent-kit.ts` | `automation:agent-kit` | Regenerates `automation-agent-kit/`, validating the canonical docs manifest and copying its bytes verbatim into the kit manifest. |
+| `check-automation-artifacts.ts` | `automation:artifacts:check` | Fails if a generated artifact was hand-edited or drifted, or if the agent-kit automation manifest differs byte-for-byte from the canonical docs manifest. |
 | `validate-automation.ts` | `automation:validate`, `automation:check` | Validates automation handoff JSON (and the manifest with `--manifest`). |
 | `automation-brief.ts` | `automation:brief` | Prepares a brief handoff. |
 | `automation-task-pack.ts` | `automation:task-pack` | Prepares a task pack. |

@@ -380,8 +380,13 @@ copy constants or template functions; they never quote the sentence.
 
 ## Conventions
 - TypeScript strict; no `any` in committed code (use precise types/`unknown`+narrowing).
-- **Imports.** Keep sibling-local `./` specifiers; use the `@/` alias for any import or export that
-  leaves the current directory. Parent-relative `../` specifiers are forbidden in `src/`.
+- **Imports.** Keep sibling-local `./` specifiers. Within `src/`, use the `@/` alias for any import
+  or export that leaves the current directory; from `scripts/` and `tests/`, use `@/` for every
+  import into `src/`. Parent-relative `../` specifiers into `src/` are forbidden everywhere
+  (`npm run lint:imports` and ESLint enforce it). Parent-relative non-`src` imports stay valid. Two
+  documented exceptions keep `../src`: the SHA-pinned live-evaluator sources, and the three modules
+  `vite.config.ts` loads before the alias exists (`local-ai-companion-plugin.ts`,
+  `local-planning-harness-contract.ts`, `mcp-companion.ts`).
 - **Test file naming.**
   - Co-located `<module>.test.ts(x)` is the default.
   - `<module>.<topic>.test.ts(x)` splits a large test by subject; the topic is free-form except
