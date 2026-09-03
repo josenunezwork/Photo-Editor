@@ -9,6 +9,7 @@ import {
 import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer, makeSingleLayerDocument } from '@/test/factories';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
 
 function documentWithLayers(layers: Layer[], overrides: Partial<Document> = {}): Document {
   const base = makeSingleLayerDocument();
@@ -45,6 +46,8 @@ describe('isCanonicalAgentDocumentAfter', () => {
 
   it('requires binary storage of the right kind for selection and colour profile', () => {
     const before = makeSingleLayerDocument();
+    const selection = (width: number, height: number, data: Float32Array): Selection =>
+      ({ id: 'sel', width, height, data, bounds: null, feather: 0 });
 
     expect(isCanonicalAgentDocumentAfter(before, { ...before, embeddedColorProfile: new Uint8Array([1, 2]) })).toBe(true);
     expect(isCanonicalAgentDocumentAfter(before, {
@@ -55,19 +58,19 @@ describe('isCanonicalAgentDocumentAfter', () => {
     const size = before.width * before.height;
     expect(isCanonicalAgentDocumentAfter(before, {
       ...before,
-      selection: { width: before.width, height: before.height, data: new Float32Array(size) },
+      selection: selection(before.width, before.height, new Float32Array(size)),
     })).toBe(true);
     expect(isCanonicalAgentDocumentAfter(before, {
       ...before,
-      selection: { width: before.width, height: before.height, data: new Float32Array(size - 1) },
+      selection: selection(before.width, before.height, new Float32Array(size - 1)),
     })).toBe(false);
     expect(isCanonicalAgentDocumentAfter(before, {
       ...before,
-      selection: { width: before.width - 1, height: before.height, data: new Float32Array(size) },
+      selection: selection(before.width - 1, before.height, new Float32Array(size)),
     })).toBe(false);
     expect(isCanonicalAgentDocumentAfter(before, {
       ...before,
-      selection: { width: before.width, height: before.height, data: new Uint8Array(size) as unknown as Float32Array },
+      selection: selection(before.width, before.height, new Uint8Array(size) as unknown as Float32Array),
     })).toBe(false);
   });
 
