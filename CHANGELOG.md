@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- On the on-device planner seat, an Agent Run proposal you can preview now appears on the photo itself the moment its review card opens, instead of behind a **Preview** button that rendered a small thumbnail. The canvas shows the exact edit that Approve would apply, labelled “Showing on canvas · Not applied”; nothing is written to the document, History, or a receipt until you approve, and choosing **Committed canvas** puts the real image back. On a phone the review sheet shrinks to a strip above the status bar so the photo stays visible and reachable while you decide. Runs that use a provider are unchanged.
+
 - Scopes no longer plot fully transparent pixels as opaque black. Erasing a hole, opening a transparent PNG, or nudging a layer off-frame used to grow a false black floor at 0 IRE in the waveform and parade; alpha is now treated as coverage, so transparent areas contribute nothing and partial alpha contributes proportionally.
 
 - **Auto Levels**, **Auto Color**, **Auto Contrast**, and **Auto White Balance** no longer do nothing silently when an adjustment layer is active. They now say why the histogram is unavailable instead of leaving a blank graph and an unexplained no-op.

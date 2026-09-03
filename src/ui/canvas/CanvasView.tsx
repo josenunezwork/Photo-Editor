@@ -1294,15 +1294,13 @@ export function CanvasView() {
     visualLabel: string;
   } | null>(null);
   /**
-   * A monotonic semantic event, not a rAF-bound string: the live region reads
-   * `text` once per accepted transition and `sequence` keeps two identical
-   * sentences distinguishable without a synchronous clear-then-set React may
-   * batch away.
+   * One semantic sentence per accepted transition — never a rAF-bound string.
+   * It is set once on admission and once on clear; setting the same sentence
+   * twice renders the same text, which is the required deduplication. There is
+   * deliberately no synchronous clear-then-set: React may batch the empty
+   * commit away and swallow the announcement entirely.
    */
-  const [transientDocumentPreviewAnnouncement, setTransientDocumentPreviewAnnouncement] = useState<{
-    sequence: number;
-    text: string;
-  }>({ sequence: 0, text: '' });
+  const [transientDocumentPreviewAnnouncement, setTransientDocumentPreviewAnnouncement] = useState('');
   const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
@@ -1584,10 +1582,7 @@ export function CanvasView() {
     setTransientDocumentPreviewState(null);
     useEditorStore.getState().resourceBridge?.invalidateEffectCaches([...cleared.affectedEffectNodeIds]);
     dirtyRef.current = true;
-    setTransientDocumentPreviewAnnouncement((previous) => ({
-      sequence: previous.sequence + 1,
-      text: cleared.presentation.announceCleared,
-    }));
+    setTransientDocumentPreviewAnnouncement(cleared.presentation.announceCleared);
     try {
       cleared.onCleared?.(reason);
     } catch {
@@ -1833,10 +1828,7 @@ export function CanvasView() {
     transientRenderRevisionRef.current = renderRevision;
     transientDocumentPreviewRef.current = next;
     setTransientDocumentPreviewState({ leaseToken, visualLabel: next.presentation.visualLabel });
-    setTransientDocumentPreviewAnnouncement((previous) => ({
-      sequence: previous.sequence + 1,
-      text: next.presentation.announceShown,
-    }));
+    setTransientDocumentPreviewAnnouncement(next.presentation.announceShown);
     // Two preview sentences must never describe different pixels at once.
     setEffectSoloAnnouncement('');
     dirtyRef.current = true;
@@ -7198,16 +7190,11 @@ export function CanvasView() {
         stays at exactly five. The sequence counter distinguishes two identical
         transitions without a synchronous clear-then-set React could batch away.
       */}
-      <div
-        aria-atomic="true"
-        aria-live="polite"
-        className="sr-only"
-        data-transient-canvas-preview-sequence={transientDocumentPreviewAnnouncement.sequence || undefined}
-      >
+      <div aria-atomic="true" aria-live="polite" className="sr-only">
         {lookPresetPreviewVisible && lookPresetPreviewState
           ? 'Previewing ' + lookPresetPreviewState.presetLabel + '. '
             + lookPresetPreviewNodeLabel + '. Press Enter or Space to apply, or Escape to restore.'
-          : transientDocumentPreviewAnnouncement.text}
+          : transientDocumentPreviewAnnouncement}
       </div>
       <div aria-atomic="true" aria-live="polite" className="sr-only">
         {effectSoloAnnouncement}
@@ -7810,7 +7797,6 @@ export function CanvasView() {
           className={experienceMode === 'essentials'
             ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
             : 'absolute left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'}
-          data-canvas-selection-hud="true"
           style={experienceMode === 'essentials' ? undefined : CANVAS_BOTTOM_STACKED_INSET_STYLE}
         >
           <div className="flex h-7 min-w-0 items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
@@ -7846,7 +7832,6 @@ export function CanvasView() {
       ) : null}
       <div
         className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
-        data-canvas-view-controls="true"
         onPointerDown={(event) => event.stopPropagation()}
         style={CANVAS_BOTTOM_INSET_STYLE}
       >

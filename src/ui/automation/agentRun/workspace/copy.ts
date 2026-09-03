@@ -1049,9 +1049,16 @@ export const AGENT_CANVAS_REPLY_FRAMES_LABEL_COPY = 'Canvas preview frames';
 export const AGENT_CANVAS_REPLY_FRAME_GROUP_LABEL_COPY = 'This proposal';
 /**
  * The program's verb table, fixed once here so nine lanes cannot invent nine
- * words for the same act. CR1 uses only the review verbs; `Keep`, `Cancel`, and
- * `Put Back` are reserved for the lanes that own those acts (CR4's kept edits,
- * CR5's cancelled queue, CR9's restored Library version).
+ * words for the same act.
+ *
+ * The pre-commit proposal verb is **Approve**, everywhere — the desktop card,
+ * the phone strip, and every later lane's primary control over an unapplied
+ * proposal. It is the caller-supplied label on the chip host's primary action
+ * and it is wired to the one unchanged approval resolver. `Keep` is the
+ * POST-commit verdict the app already uses (Keep Result / Keep Edit) and is
+ * reserved for CR4; `Cancel` and `Put Back` are reserved for CR5's cancelled
+ * queue and CR9's restored Library version. No lane relabels an Approve
+ * control.
  */
 export const AGENT_CANVAS_REPLY_VERB_KEEP_COPY = 'Keep';
 export const AGENT_CANVAS_REPLY_VERB_CANCEL_COPY = 'Cancel';

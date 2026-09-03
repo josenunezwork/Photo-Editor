@@ -117,7 +117,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
       ) : null}
 
       {history.length > 0 ? (
-        <div className="absolute right-3 z-30" data-notification-center-host="true" style={NOTIFICATION_TRIGGER_INSET_STYLE}>
+        <div className="absolute right-3 z-30" style={NOTIFICATION_TRIGGER_INSET_STYLE}>
           {open ? (
             <div
               aria-label="Recent notifications"

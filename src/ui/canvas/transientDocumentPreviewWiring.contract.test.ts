@@ -120,7 +120,7 @@ describe('CanvasView transient-document preview wiring', () => {
     );
     expect(persistentBlock.match(/aria-live=/gu)).toHaveLength(5);
     // The look-preview channel is generalized, not duplicated.
-    expect(persistentBlock).toContain('transientDocumentPreviewAnnouncement.text');
+    expect(persistentBlock).toContain('transientDocumentPreviewAnnouncement}');
     expect(persistentBlock).toContain('lookPresetPreviewState.presetLabel');
   });
 
