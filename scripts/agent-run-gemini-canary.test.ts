@@ -91,7 +91,7 @@ describe('legacy Agent Run Gemini canary', () => {
   });
 
   it('hard caps provider dispatches even when the runner attempts a correction beyond two calls', async () => {
-    const fetch = vi.fn(async () => new Response('{}'));
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('{}'));
     vi.stubGlobal('fetch', fetch);
     try {
       const createResponder = vi.fn((options: { fetcher: typeof fetch }) => async () => options.fetcher('https://provider.invalid', {}));

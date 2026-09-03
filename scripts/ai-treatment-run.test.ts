@@ -110,10 +110,12 @@ function png(directory: string, name: string, color = '#000'): string {
   return path;
 }
 
-function fileEvidence(
+function fileEvidence<
+  Path extends AiTreatmentApprovalEvidenceWitness['relativePath'],
+>(
   path: string,
-  relativePath: AiTreatmentApprovalEvidenceWitness['relativePath'],
-): AiTreatmentApprovalEvidenceWitness {
+  relativePath: Path,
+): AiTreatmentApprovalEvidenceWitness & { relativePath: Path } {
   const bytes = readFileSync(path);
   return {
     relativePath,
@@ -241,7 +243,7 @@ describe('AI treatment external runner guards', () => {
         await Promise.resolve(); // Simulates a completed transport before a hung body read.
         return await new Promise<never>(() => undefined);
       });
-      const settled = attempt.then<unknown>(
+      const settled = attempt.then<unknown, unknown>(
         () => undefined,
         (error: unknown) => error,
       );
@@ -1071,7 +1073,17 @@ describe('AI treatment external runner guards', () => {
         return annotations === 1 ? { dataUrl: 'data:image/jpeg;base64,AA==', height: 1, width: 1 } : null;
       },
     } as unknown as Page;
-    const assets = new Map([[valid, 'data:image/png;base64,AA=='], [corrupt, 'data:image/png;base64,AA==']]);
+    const asset = {
+      dataUrl: 'data:image/png;base64,AA==',
+      mediaType: 'image/png' as const,
+      sourceWitness: {
+        byteLength: 1,
+        kind: 'file-content-v2' as const,
+        lastModified: 0,
+        sha256: '0'.repeat(64),
+      },
+    };
+    const assets = new Map([[valid, asset], [corrupt, asset]]);
     await expect(prepareDeclaredTargetContexts(page, assets, [valid, corrupt])).rejects.toThrow('bounded, gridded');
     expect(annotations).toBe(2);
     expect(bridgeMutations).toBe(0);

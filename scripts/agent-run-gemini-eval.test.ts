@@ -20,7 +20,7 @@ describe('Agent Run Gemini evaluation harness', () => {
   });
   it('does not silently succeed for a direct npm command when VITEST is set', async () => {
     const command = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const sanitizedEnv = { ...process.env, VITEST: '1' };
+    const sanitizedEnv: NodeJS.ProcessEnv = { ...process.env, VITEST: '1' };
     delete sanitizedEnv.GEMINI_API_KEY;
     delete sanitizedEnv.GOOGLE_API_KEY;
     await expect(execFileAsync(command, [

@@ -316,7 +316,9 @@ describe('Gemini work judge', () => {
   });
 
   it('sends one bounded, secret-free GenerateContent request and disposes the responder', async () => {
-    const responder = vi.fn(async () => validResponse);
+    const responder = vi.fn(
+      async (_request: ReturnType<typeof createJudgeRequest>) => validResponse,
+    );
     const { dependencies, spies } = deps({
       createResponder: vi.fn(
         () => responder,

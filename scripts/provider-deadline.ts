@@ -26,7 +26,10 @@ export function createProviderDeadline(
   options: { timeoutMs?: number; timers?: ProviderDeadlineTimerApi } = {},
 ): ProviderDeadline {
   const controller = new AbortController();
-  const timers = options.timers ?? globalThis;
+  const timers: ProviderDeadlineTimerApi = options.timers ?? {
+    clearTimeout: (timer) => globalThis.clearTimeout(timer),
+    setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
+  };
   const timeoutMs = options.timeoutMs ?? LIVE_PROVIDER_DEADLINE_MS;
   let rejectDeadline: (reason: ProviderDeadlineError) => void = () => undefined;
   const deadline = new Promise<never>((_resolve, reject) => {

@@ -161,7 +161,7 @@ describe('Project Mission criteria Gemini canary', () => {
   });
 
   it('does not repair valid non-matching criteria, visual-review, or unsupported outcomes', async () => {
-    const alternatives = [
+    const alternatives: readonly (readonly [unknown, string])[] = [
       [{ outcome: 'criteria', criteria: { match: 'all', order: 'project-order', predicates: [], take: null } }, 'criteria-valid-unexpected'],
       [{ outcome: 'requires-visual-review', reason: 'Review visual content before selecting targets.' }, 'requires-visual-review'],
       [{ outcome: 'unsupported-criteria', reason: 'This criterion is not supported.' }, 'unsupported-criteria'],

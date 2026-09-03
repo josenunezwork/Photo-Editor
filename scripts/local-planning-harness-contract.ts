@@ -62,10 +62,10 @@ export function projectIntentBatchRetryCorrection(options: { errors: readonly st
   return new TextEncoder().encode(JSON.stringify(result)).byteLength <= 12 * 1024 ? result : null;
 }
 
-export interface ProjectIntentPlannerHarnessDependencies {
+export interface ProjectIntentPlannerHarnessDependencies<Context = unknown> {
   capabilities: () => Capability[];
-  compile: (dto: unknown, context: unknown) => { errors: string[]; plan: unknown | null };
-  describe: (toolName: string) => Record<string, unknown>;
+  compile: (dto: unknown, context: Context) => { errors: string[]; plan: unknown | null };
+  describe: (toolName: string) => object;
   parse: (dto: unknown) => { errors: string[]; dto: unknown | null };
   toolDefinitionsForRound: (round: number, previous: readonly string[]) => unknown[];
 }
@@ -73,9 +73,9 @@ export interface ProjectIntentPlannerHarnessDependencies {
 /** The one shared repair budget deliberately covers no-call and invalid DTO repairs. */
 export const PROJECT_INTENT_MAX_REPAIR_ATTEMPTS = 1;
 
-export function createProjectIntentPlannerHarnessOptions(options: {
-  context: unknown;
-  dependencies: ProjectIntentPlannerHarnessDependencies;
+export function createProjectIntentPlannerHarnessOptions<Context>(options: {
+  context: Context;
+  dependencies: ProjectIntentPlannerHarnessDependencies<Context>;
   maxOutputTokens: number;
   maxRounds: number;
   missingFunctionCallRetryInstruction: string;

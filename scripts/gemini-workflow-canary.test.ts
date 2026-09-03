@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GEMINI_WORKFLOW_CANARY_SYNTHETIC_PNG, createFixedRegionSuggestionCanaryFixture, isDirectGeminiWorkflowCanaryEntry, main } from './gemini-workflow-canary';
+import { GEMINI_WORKFLOW_CANARY_SYNTHETIC_PNG, createFixedRegionSuggestionCanaryFixture, isDirectGeminiWorkflowCanaryEntry, main, type GeminiWorkflowCanaryDependencies } from './gemini-workflow-canary';
 
 const LIVE_ARGS = ['--live', '--allow-remote-content', '--max-provider-requests=4'];
 
@@ -8,12 +8,13 @@ function deps(overrides: Record<string, unknown> = {}) {
   const resolveApiKey = vi.fn(() => 'key-not-output');
   const createDeadline = vi.fn(() => ({ clear: vi.fn(), race: <T>(attempt: Promise<T>) => attempt, signal: new AbortController().signal }));
   const responder = vi.fn(() => async () => ({ output: [], output_text: '' }));
-  return {
+  const dependencies = {
     createDeadline, disposeResponder, resolveApiKey,
     createResponder: responder, createInteractionsResponder: responder,
     validateFixtures: vi.fn(async () => true),
     ...overrides,
-  } as never;
+  };
+  return dependencies as unknown as GeminiWorkflowCanaryDependencies & typeof dependencies;
 }
 function read(lines: string[]) { return JSON.parse(lines[0]!) as { classification: string; mountedEditorMutations: number; planningMutations: number; providerDispatches: number; requestCeiling: number; scenarios: Record<string, string>; status: string; userFilesRead: number; version: number }; }
 

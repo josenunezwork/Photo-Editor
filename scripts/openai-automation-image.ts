@@ -129,8 +129,8 @@ export async function createProviderImageDecoder(options: ProviderImageDecoderOp
       if (png.length > MAX_PROVIDER_IMAGE_BYTES || (!directMatch && !orientedJpegMatch)) fail('decoded image dimensions or canonical PNG output are invalid (' + declared.width + 'x' + declared.height + ' -> ' + output.width + 'x' + output.height + ' -> ' + decoded.width + 'x' + decoded.height + ').');
       return { dataUrl: 'data:image/png;base64,' + png.toString('base64'), dimensions: decoded, sourceByteLength: source.length };
     },
-    async canonicalImageFromPath(filePath: string): Promise<CanonicalProviderImage> { const path = resolve(process.cwd(), filePath); const snapshot = readStableBoundedSnapshot(path); const image = await this.canonicalImageFromBytes(snapshot.bytes, imageMimeType(path)); return { ...image, sourceByteLength: snapshot.byteLength }; },
-    async imageContextFromPath(filePath: string, role: OpenAiAutomationImageRole = 'reference', ordinal = 1): Promise<OpenAiAutomationImageContext> { const image = await this.canonicalImageFromPath(filePath); return { detail: 'low', imageUrl: image.dataUrl, label: openAiAutomationProviderImageLabel(role, ordinal), role }; },
+    async canonicalImageFromPath(this: ProviderImageDecoder, filePath: string): Promise<CanonicalProviderImage> { const path = resolve(process.cwd(), filePath); const snapshot = readStableBoundedSnapshot(path); const image = await this.canonicalImageFromBytes(snapshot.bytes, imageMimeType(path)); return { ...image, sourceByteLength: snapshot.byteLength }; },
+    async imageContextFromPath(this: ProviderImageDecoder, filePath: string, role: OpenAiAutomationImageRole = 'reference', ordinal = 1): Promise<OpenAiAutomationImageContext> { const image = await this.canonicalImageFromPath(filePath); return { detail: 'low', imageUrl: image.dataUrl, label: openAiAutomationProviderImageLabel(role, ordinal), role }; },
   };
 }
 /** One-off convenience API. Batch callers should create and reuse a decoder. */

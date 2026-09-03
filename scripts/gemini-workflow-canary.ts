@@ -364,14 +364,14 @@ export async function main(
       return acceptsProjectIntentPlan(compiledPlan);
     })) throw new Error('Rejected proposal.');
     if (!await run('procedure-skill', false, async (responder) => {
-      const response = await responder(skillRequest);
+      const response = await responder(skillRequest as unknown as OpenAiResponsesRequest);
       const advice = parseProcedureSkillCompanionProviderResponseV1(response, skill.summary);
       const reparsed = advice ? parseProcedureSkillCompanionResponseV1(JSON.parse(JSON.stringify(advice)), skill.summary) : null;
       return reparsed?.applicability === 'applicable' && reparsed.assignments.length === 1
         && reparsed.assignments[0]?.ref === 'p1' && reparsed.assignments[0].value === 7200;
     })) throw new Error('Rejected proposal.');
     if (!await run('region-suggestions', true, async (responder) => {
-      const response = await responder(regionRequest);
+      const response = await responder(regionRequest as unknown as OpenAiResponsesRequest);
       const terminal = parseRegionSuggestionCompanionProviderResponseV1(response);
       if (!terminal) return false;
       const normalized = normalizeRegionSuggestionProviderDto(terminal.outcome);
