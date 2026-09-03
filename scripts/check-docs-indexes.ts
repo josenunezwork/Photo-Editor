@@ -64,6 +64,47 @@ export function unindexedEntries(indexSource: string, entries: readonly string[]
   );
 }
 
+/** Exact backticked npm aliases in the Alias column of scripts/README.md tables. */
+export function documentedPackageScriptAliases(indexSource: string): string[] {
+  const aliases = new Set<string>();
+  for (const line of indexSource.split('\n')) {
+    if (!line.trimStart().startsWith('|')) continue;
+    const cells = line.trim().replace(/^\|/u, '').replace(/\|$/u, '').split('|');
+    const aliasCell = cells[1];
+    if (!aliasCell) continue;
+    for (const match of aliasCell.matchAll(/`([^`]+)`/gu)) aliases.add(match[1]!);
+  }
+  return [...aliases].sort();
+}
+
+/** Requires every package.json script key to have an exact Alias-column entry. */
+export function assertPackageScriptAliasesIndexed(
+  packageSource: string,
+  indexSource: string,
+): void {
+  const parsed = JSON.parse(packageSource) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('package.json must contain an object.');
+  }
+  const scripts = (parsed as { scripts?: unknown }).scripts;
+  if (!scripts || typeof scripts !== 'object' || Array.isArray(scripts)) {
+    throw new Error('package.json must contain a scripts object.');
+  }
+  const scriptEntries = Object.entries(scripts);
+  if (scriptEntries.some(([, command]) => typeof command !== 'string')) {
+    throw new Error('package.json script commands must be strings.');
+  }
+  const documented = new Set(documentedPackageScriptAliases(indexSource));
+  const missing = scriptEntries.map(([alias]) => alias).filter((alias) => !documented.has(alias)).sort();
+  if (missing.length === 0) return;
+  throw new Error(
+    [
+      'scripts/README.md does not list every package.json script in an Alias column. Add:',
+      ...missing.map((alias) => `  - ${alias}`),
+    ].join('\n'),
+  );
+}
+
 export async function indexedDirectoryEntries(
   root: string,
   spec: DocumentationIndex,

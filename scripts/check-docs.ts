@@ -14,6 +14,7 @@ import {
   DOCUMENTATION_INDEXES,
   assertGlossaryPathsExist,
   assertIndexComplete,
+  assertPackageScriptAliasesIndexed,
   glossaryReferencePaths,
   indexedDirectoryEntries,
   missingGlossaryPaths,
@@ -927,6 +928,10 @@ for (const spec of DOCUMENTATION_INDEXES) {
   assertIndexComplete(spec, await readFile(resolve(root, spec.index), 'utf8'), entries);
   indexedEntryCount += entries.length;
 }
+assertPackageScriptAliasesIndexed(
+  await readFile(resolve(root, 'package.json'), 'utf8'),
+  await readFile(resolve(root, 'scripts/README.md'), 'utf8'),
+);
 
 const glossarySource = await readFile(resolve(root, 'docs/GLOSSARY.md'), 'utf8');
 const glossaryPaths = glossaryReferencePaths(glossarySource);
