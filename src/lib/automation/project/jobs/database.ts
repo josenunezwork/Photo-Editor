@@ -39,6 +39,17 @@ import {
   type AutomationIdbEnvelope,
 } from '@/lib/automation/core/index';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Schema and Public Contracts      — Store names, lazy checkpoint types, and result unions define the durable jobs boundary.
+//   2. Record and Checkpoint Helpers    — Validation, state repair, checkpoint envelopes, and batch guards share record invariants.
+//   3. Lease and Corruption Recovery    — Expiry, deadline reanchoring, and quarantine preserve fail-closed running-job recovery.
+//   4. Automation Jobs Database         — CRUD, fenced execution, item ledgers, controls, events, pins, and GC share transactions.
+//   5. Shared Database Singleton        — The process-wide repository instance remains beside the class and schema it opens.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Schema and Public Contracts ────────────────────────────────────────────
+
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
 export const AUTOMATION_JOBS_DB_VERSION = 4;
 export const AUTOMATION_JOBS_STORE = 'jobs';
@@ -223,6 +234,8 @@ interface TransactionContext {
   tx: IDBTransaction;
   store: (name: string) => IDBObjectStore;
 }
+
+// ── 2. Record and Checkpoint Helpers ──────────────────────────────────────────
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return idbRequestResult(request, 'Automation jobs database request failed.');
@@ -480,6 +493,8 @@ function hasSafeProjectBatchBoundary(record: AutomationJobRecord): boolean {
     && record.batchSummary.resumeSafety === 'safe';
 }
 
+// ── 3. Lease and Corruption Recovery ──────────────────────────────────────────
+
 function interruptExpiredJob(record: Extract<AutomationJobRecord, { status: 'running' }>, now: number): AutomationJobRecord {
   const message = 'Lease expired; running work may have produced an external side effect.';
   // A persisted cancellation request is monotonic.  Lease recovery must not
@@ -570,6 +585,8 @@ function quarantineCorruptRunning(value: unknown): Record<string, unknown> | nul
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return { ...(value as Record<string, unknown>), status: 'corrupt-quarantined' };
 }
+
+// ── 4. Automation Jobs Database ───────────────────────────────────────────────
 
 export class AutomationJobsDatabase {
   readonly policy: AutomationJobsPolicy;
@@ -1799,5 +1816,7 @@ export class AutomationJobsDatabase {
     });
   }
 }
+
+// ── 5. Shared Database Singleton ──────────────────────────────────────────────
 
 export const automationJobsDatabase = new AutomationJobsDatabase();

@@ -47,6 +47,21 @@ import {
 } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Format Contracts and Capability  — Limits, warnings, assets, contexts, and blend mappings define one PSD interchange surface.
+//   2. PSD Import Pipeline              — Header admission, decode budgets, layer import, and document assembly preserve ordered validation.
+//   3. PSD Export Assembly              — Working-set admission, hierarchy encoding, composite pixels, and writer options share one transaction.
+//   4. Layer Import and Pixel Normalization — Recursive siblings, raster bytes, and masks consume the same import budget and identity map.
+//   5. Text and Blend If Translation    — Text runs and tonal range metadata round-trip through one warning-aware translation layer.
+//   6. Layer Style Translation          — Effect units, colors, angles, loss reporting, and export encoding share style semantics.
+//   7. Layer Metadata and Hierarchy     — Unsupported metadata, blend modes, and parent ordering stay coupled to recursive export.
+//   8. Pixel and Document Metadata      — Pixel output, active-layer identity, resolution, guides, and coordinates share PSD bounds.
+//   9. Value Sanitizers and Warnings    — Color, mask, name, limit, formatting, and warning helpers close the untrusted-format boundary.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Format Contracts and Capability ────────────────────────────────────────
+
 export const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
 export const MAX_PHOTOSHOP_FILE_BYTES = 512 * 1024 * 1024;
 export const MAX_PHOTOSHOP_DECODED_BYTES = MAX_RGBA8_BUFFER_BYTES;
@@ -256,6 +271,8 @@ export function photoshopWarningSummary(warnings: readonly PhotoshopWarning[]): 
   return parts.join(' · ');
 }
 
+// ── 2. PSD Import Pipeline ────────────────────────────────────────────────────
+
 export function readPhotoshopHeader(bytes: Uint8Array): PhotoshopHeader {
   if (bytes.byteLength < 26) {
     throw new Error('PSD file is too small to contain a complete header.');
@@ -441,6 +458,8 @@ export function parsePhotoshopBuffer(
     warnings,
   };
 }
+
+// ── 3. PSD Export Assembly ────────────────────────────────────────────────────
 
 export function createPhotoshopDocument({
   compress = false,
@@ -658,6 +677,8 @@ function checkedByteSum(left: number, right: number, label: string): number {
 
   return sum;
 }
+
+// ── 4. Layer Import and Pixel Normalization ───────────────────────────────────
 
 function appendImportedSiblings(
   siblings: readonly PsdLayer[],
@@ -934,6 +955,8 @@ function importMask(
  * layer default and by every style run so the two derivations cannot drift —
  * a run only earns an override where it genuinely differs from the default.
  */
+// ── 5. Text and Blend If Translation ──────────────────────────────────────────
+
 interface PsdCharacterStyleFields {
   bold: boolean;
   color: string;
@@ -1299,6 +1322,8 @@ function exportBlendingRanges(layer: Layer): PsdLayer['blendingRanges'] | undefi
  */
 
 /** The model's colour params accept `#rrggbb` and NOTHING else — a miss renders as pure black. */
+// ── 6. Layer Style Translation ────────────────────────────────────────────────
+
 const STYLE_COLOR_PATTERN = /^#[0-9a-f]{6}$/;
 
 /** Generous next to Photoshop's own limits, and a hard stop on a hostile file. */
@@ -1973,6 +1998,8 @@ function exportLayerEffects(
   return effects;
 }
 
+// ── 7. Layer Metadata and Hierarchy ───────────────────────────────────────────
+
 function noteUnsupportedLayerMetadata(
   source: PsdLayer,
   warnings: PhotoshopWarning[],
@@ -2202,6 +2229,8 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
   return output;
 }
 
+// ── 8. Pixel and Document Metadata ────────────────────────────────────────────
+
 function exportPixelData(
   pixels: ReadbackPixels,
   expectedWidth: number,
@@ -2384,6 +2413,8 @@ function exportedCoordinate(
 
   return clampNumber(rounded, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE);
 }
+
+// ── 9. Value Sanitizers and Warnings ──────────────────────────────────────────
 
 function importLayerColor(value: PsdLayer['layerColor']): LayerColorLabel {
   return value === 'violet' ? 'purple' : value ?? 'none';

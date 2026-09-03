@@ -51,6 +51,22 @@ import {
 import type { AgentToolExecutionPolicyBranchV1 } from './agentToolSurface';
 import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './trust/agentAuthorityProfile';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Authority Profiles and Policy Contracts — Dispositions, codes, receipts, and messages define the closed policy vocabulary.
+//   2. Core Fences and Result Helpers          — Provider, recipe, and document checks produce one normalized decision shape.
+//   3. Scope and Review Detection              — Goal phrases, plan bindings, and spatial qualifiers decide required human review.
+//   4. Goal Normalization and Numeric Binding  — Positive clauses and local value binding reject ambiguous natural-language authority.
+//   5. Action Authorization Predicates         — Adjustments, transforms, geometry, looks, text, and effects prove exact intent.
+//   6. Layer, Selection, and Mask Authorization — Regional and structural actions share the remaining scope predicates.
+//   7. Tool Dispatch Classifiers               — Typed tool handlers bind parsed calls to the corresponding authorization predicate.
+//   8. Execution Classification API            — The closed dispatch table and public classifier expose the policy decision.
+//   9. Operator Feedback Policy                — Bounded feedback turns use a separate disposition and message vocabulary.
+//  10. Receipt Validation                      — Execution receipts are checked against normalized call and observed effect state.
+// Search for "── N." to jump. Readers that parse this file as text: brief/agentBriefProjectCompilerGrammarPin.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Authority Profiles and Policy Contracts ────────────────────────────────
+
 /** V1 remains permanently bound to Interactive S and its existing review gate. */
 export const AGENT_RUN_EXECUTION_PROFILE_V1 = AGENT_AUTHORITY_PROFILES['interactive-s'];
 
@@ -227,6 +243,8 @@ const MESSAGES: Record<AgentExecutionPolicyCode, string> = {
   receipt_read_not_mutation: 'A read result cannot prove a document mutation.',
 };
 
+// ── 2. Core Fences and Result Helpers ─────────────────────────────────────────
+
 function result(disposition: AgentExecutionDisposition, code: AgentExecutionPolicyCode, normalizedCall: AutomationToolCall | null, photoAction: AgentPhotoActionV1 | null = null): AgentExecutionPolicyResult {
   return { code, disposition, message: MESSAGES[code], normalizedCall, photoAction };
 }
@@ -276,6 +294,8 @@ function checkDocumentFence(options: AgentExecutionPolicyOptions, call: Automati
  * described honestly as whole-image edits when that layer is the complete
  * document: no other layers or groups, and no locked active target.
  */
+// ── 3. Scope and Review Detection ─────────────────────────────────────────────
+
 function provesWholeImagePhotoActionScope(status: AutomationEditorStatus): boolean {
   const activeLayer = status.activeLayer;
   return status.document !== null
@@ -588,6 +608,8 @@ function goalRequestsPhotoActionOutsideWholeImageScope(goal: unknown, recipe: Au
   return (positive || broadPositive) && !goalExplicitlyAllowsGlobalPhotoAction(goal, recipe);
 }
 
+// ── 4. Goal Normalization and Numeric Binding ─────────────────────────────────
+
 function normalizedPositiveGoal(goal: unknown): string | null {
   if (typeof goal !== 'string' || goal.length > LOCAL_SPATIAL_GOAL_PREFLIGHT_MAX_LENGTH) return null;
   const normalized = goal.normalize('NFKC').toLocaleLowerCase('en-US')
@@ -797,6 +819,8 @@ function locallyBindsCanvasDimensions(goal: string, width: number, height: numbe
         && locallyBindsNumericValue(clause, 'height', height, '(?:px|pixels?)', ['width', 'height'])
   ));
 }
+
+// ── 5. Action Authorization Predicates ────────────────────────────────────────
 
 function goalExplicitlyAllowsAdjustment(
   goal: unknown,
@@ -1182,6 +1206,8 @@ function goalRequestsVisualTreatmentReview(goal: unknown, label: string, verbs: 
  * operations already hold themselves to a screen below: a value must be
  * syntactically attached to its own key.
  */
+// ── 6. Layer, Selection, and Mask Authorization ───────────────────────────────
+
 const SELECTION_CLAUSE_WINDOW = '(?:(?!\\b(?:then|next|after|afterwards|also)\\b)[^,;:.!?\\u2026\\u2013\\u2014]){0,24}?';
 
 function goalExplicitlyAllowsSelection(goal: unknown, selection: AgentManageSelectionV1): boolean {
@@ -1332,6 +1358,8 @@ function containsRegionalTerm(value: unknown, depth = 0): boolean {
     return (regionTerms.test(key) || (descriptor && 'value' in descriptor && containsRegionalTerm(descriptor.value, depth + 1)));
   });
 }
+
+// ── 7. Tool Dispatch Classifiers ──────────────────────────────────────────────
 
 type AgentPolicyBranchFnV1 = (
   tool: AgentToolNameV1,
@@ -1622,6 +1650,8 @@ function classifyApplyRecipeCall(_tool: AgentToolNameV1, call: AutomationToolCal
  * Exported for `agentExecutionPolicy.dispatchParity.test.ts` only. Nothing on
  * an execution path may index this table other than `classifyAgentExecutionCall`.
  */
+// ── 8. Execution Classification API ───────────────────────────────────────────
+
 export const AGENT_EXECUTION_POLICY_DISPATCH_V1:
   Readonly<Record<AgentToolNameV1, AgentPolicyDispatchEntryV1>> = Object.freeze({
   'gimpshop.get_status': { branch: 'get-status', classify: null },
@@ -1690,6 +1720,8 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
   return result('capability-gap', 'capability_gap', call);
 }
 
+// ── 9. Operator Feedback Policy ───────────────────────────────────────────────
+
 export type AgentOperatorFeedbackPolicyCodeV1 =
   | 'allowed_operator_feedback'
   | 'feedback_consent_required'
@@ -1749,6 +1781,8 @@ export function classifyAgentOperatorFeedbackTurnV1(
 }
 
 /** Validates that a local receipt proves the expected document mutation. */
+// ── 10. Receipt Validation ─────────────────────────────────────────────────────
+
 export function validateAgentExecutionReceipt(
   receipt: AgentExecutionReceipt,
   expected: { documentId: string; revisionBefore: number; mutation: boolean },

@@ -40,6 +40,15 @@ import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regi
 import { brightPassFragmentShader, comicFragmentShader, ditherFragmentShader, edgeDetectFragmentShader, embossFragmentShader, glitchFragmentShader, halftoneFragmentShader, lensFlareFragmentShader, lightLeakFragmentShader, scanlinesFragmentShader, sketchFragmentShader, solarizeFragmentShader, vignetteFragmentShader } from '@/engine/shaders/ops/stylize';
 import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader } from '@/engine/shaders/ops/tone';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Effect Cache Contracts    — Layer, curve, gradient, and 3D LUT cache records share the executor's GPU residency policy.
+//   2. Execution Result Contracts — Effect outputs and selection clips define the checked handoff back to the compositor.
+//   3. GPU Operation Executor    — Shader dispatch, caches, regional invalidation, LUTs, and framebuffer cleanup share one GL owner.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Effect Cache Contracts ─────────────────────────────────────────────────
+
 interface CachedLayerEffects {
   key: string;
   framebuffer: Framebuffer;
@@ -62,6 +71,8 @@ interface Lut3dCacheEntry {
 /** Keep optional document-local LUT textures bounded even on long-lived tabs. */
 const MAX_3D_LUT_TEXTURES = 16;
 
+// ── 2. Execution Result Contracts ───────────────────────────────────────────────
+
 export interface EffectResult {
   texture: Texture;
   framebuffer: Framebuffer | null;
@@ -78,6 +89,8 @@ export interface SelectionClip {
   layerHomography: Homography | null;
   cacheKey: string;
 }
+
+// ── 3. GPU Operation Executor ─────────────────────────────────────────────────
 
 export class OpExecutor {
   private readonly gl: WebGL2RenderingContext;

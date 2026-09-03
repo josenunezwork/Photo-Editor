@@ -76,6 +76,15 @@ import {
   utilityGLSL,
 } from './shaders/common';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Readback Exports and Shader Library — Compositor-specific GLSL stays beside the programs and readback types that consume it.
+//   2. Drawable Contracts and Blend Uniforms — Drawable variants and Blend If uploads define the class's render inputs.
+//   3. GPU Compositor                      — Resource ownership, mutation, compositing, presentation, readback, and cleanup share one GL lifecycle.
+// Search for "── N." to jump. Readers that parse this file as text: Compositor.agentTextResource.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Readback Exports and Shader Library ────────────────────────────────────
+
 export type { ReadbackPixels, ReadbackPixels16 } from './CompositorReadback';
 
 const convertFragmentShader = `#version 300 es
@@ -596,6 +605,8 @@ const resampleFragmentShader = [
   '}',
 ].join('\n');
 
+// ── 2. Drawable Contracts and Blend Uniforms ──────────────────────────────────
+
 export type DrawableKind = 'layer' | 'mask';
 
 type CompositeVariant = 'full' | 'effects-bypassed';
@@ -616,6 +627,8 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
   program.setUniform('uBlendIfThis', blendIfRangeStops(layer.blendIf.thisLayer));
   program.setUniform('uBlendIfUnder', blendIfRangeStops(layer.blendIf.underlying));
 }
+
+// ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
 export class Compositor {
   private readonly gl: WebGL2RenderingContext;
