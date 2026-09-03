@@ -189,7 +189,7 @@ describe('parent-import codemod', () => {
         expect.stringContaining('retained ../../docs/router (does not resolve into src/)'),
         expect.stringContaining('retained ../../scripts/helper (does not resolve into src/)'),
         expect.stringContaining('retained ../../src/lib/automation/agent/agentRunBudget (immutable historical SHA pin)'),
-        expect.stringContaining("retained ../src/lib/guards (loaded before the Vite alias exists)"),
+        expect.stringContaining('retained ../src/lib/guards (loaded before the Vite alias exists)'),
         'Rewrote 2 parent-relative import specifiers in 2 files.',
       ]));
     } finally {
