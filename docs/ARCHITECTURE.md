@@ -935,6 +935,7 @@ and its File System Access declarations support the feature-detected platform wr
 - `src/lib/export/workspace.ts`: Export-for-Web size queues, aspect-safe dimensions, filename suffixes, estimates, and
   locally persisted presets. Canvas scoped capture supports the exact document, feathered-selection bounds, and
   active raster/text/group bounds; the selected scope becomes the source dimensions for every queued target.
+- `src/lib/project/projectFileKinds.ts`: synchronous file-kind predicates and download-name helpers, split from the codecs so recognising a project file never loads one (the codecs load at their call sites).
 - `src/lib/project/gimpshop.ts`: native `.gimpshop` ZIP format with manifest, image assets, source/display geometry, and ICC data.
   The manifest version is bumped conditionally: version 2 for a document whose text layers carry no per-character
   style runs (the whole pre-rich-text corpus, so those archives stay byte-identical), version 3 the moment one does,

@@ -930,3 +930,25 @@ raised. **Escalations recorded:** Agent on-demand +3.87 kB (over bundle-audit §
 threshold, accepted by the orchestrator against 18 kB of headroom) and **boot headroom 0.19 kB /
 precache 0.06 kB** — the byte runway in north-star §11.14 lands next, before cr2. One ownership
 incident (a test file overwritten, then restored byte-for-byte) is recorded in the spec.
+
+## Canvas Reply — the byte runway (2026-09-03)  ✅
+
+Orchestrator lane (north-star §11.14), Opus in one worktree, landed by fast-forward: three of four
+measured moves. **B3** pinned `agentRunLimits`/`agentToolNames` and four Creative Studio design
+modules to the on-demand roots their only importers live in (install-precache −4.28 kB). **B1** loads
+the GIMPshop and OpenRaster codecs at their call sites, the way the PSD codec already did; a new
+synchronous `src/lib/project/projectFileKinds.ts` keeps the file-kind predicates and download-name
+helpers in boot because the in-place save must keep the permission prompt as the first async
+operation after the Cmd+S gesture (boot −14.35 kB; a relocation, precache +2.89). **B4** cut the two
+precached static edges into `agentExactStoreCommand` and pinned it and cr1's
+`agentCanonicalDocumentAfter` to `agent-run` (precache −1.56; measured unpinned first, where Rollup
+minted a fresh precached chunk). **B2** (`seamCarving.ts`) was measured at 0.00 kB and reverted:
+`CanvasView`'s synchronous `contentAwareScale` pins it to boot, and making that async is an
+ordering change the lane did not own. Net: entry 297.77→283.27, boot **523.79→509.30**, precache
+1125.97→**1123.02**, Agent 337.03→337.58, non-Agent 214.87→216.42 kB gzip; no budget, root or fence
+changed. Headroom for the rest of the program: **boot 14.70 kB, precache 2.98 kB**. Verified: the
+lane's full `verify` sweep, 75 dead-pin guard tests, 221 I/O tests, the nine `CanvasView`
+source-text readers; orchestrator mutant on a moved predicate (2 red, restored by sha256), clean
+re-run 172/172. The full serial Vitest and Playwright gates run once at the end of this wave (with
+cr2 and cr3a). Follow-up recorded for the root-reservation lane: a shape-guard forbidden prefix for
+the two codecs, since the boot gate alone would not catch a re-import.
