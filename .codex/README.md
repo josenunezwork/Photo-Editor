@@ -1,7 +1,7 @@
 # `.codex/` — milestone specs
 
 Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index lists
-all 203 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
+all 212 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
 when you add a spec. Deviations from a spec are recorded inside the spec file itself
 (`docs/agents/spec-authoring.md`). Status lives in `PLAN.md` and its archive under `docs/plan/`,
 not here.
@@ -222,6 +222,22 @@ not here.
 | [`ax31-centaur-turn.md`](ax31-centaur-turn.md) | AX31 — The centaur turn: the human as one tool call |
 | [`ax32-procedure-provenance.md`](ax32-procedure-provenance.md) | AX32 — Procedure provenance: portable, signed, reviewable |
 | [`ax33-touch-review.md`](ax33-touch-review.md) | AX33 — Touch review: the triage half of the lifecycle, on a phone |
+
+## CR — Canvas Reply program (9)
+
+`cr<N>-<slug>.md` — the asking-experience program opened 2026-09-03 (`north-star-canvas-reply.md`): one spec per change, written by nine parallel Codex planning lanes and reviewed by the orchestrator. Status lives in `PLAN.md`.
+
+| Spec | Title |
+|---|---|
+| [`cr1-canvas-reply.md`](cr1-canvas-reply.md) | CR1 — The canvas is the reply: show the exact proposal where the work lives |
+| [`cr2-numbers-are-our-job.md`](cr2-numbers-are-our-job.md) | CR2 — Numbers are our job: direction words become visible shipped values |
+| [`cr3-the-handle.md`](cr3-the-handle.md) | CR3 — The handle: finish the edit on the canvas |
+| [`cr4-undo-is-the-consent.md`](cr4-undo-is-the-consent.md) | CR4 — Undo is the consent: the restore-backed keyless Instant posture |
+| [`cr5-the-fan.md`](cr5-the-fan.md) | CR5 — The fan: refusal becomes a live choice |
+| [`cr6-marks-on-the-photo.md`](cr6-marks-on-the-photo.md) | CR6 — Marks on the photo: the photo points back |
+| [`cr7-circle-it.md`](cr7-circle-it.md) | CR7 — Circle it: reviewed regions become masked local adjustments |
+| [`cr8-the-critics-speak.md`](cr8-the-critics-speak.md) | CR8 — The critics speak: measured dissent on frames, Guard, and Jobs |
+| [`cr9-do-this-to-the-rest.md`](cr9-do-this-to-the-rest.md) | CR9 — Do this to the rest: one kept look, safely across the set |
 
 ## DT — Designer Team (10)
 
