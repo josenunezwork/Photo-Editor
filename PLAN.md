@@ -894,3 +894,39 @@ left for the owner to amend.
 
 *Status note:* 🔵 planning complete and indexed; implementation in progress (cr1 first, train per
 north-star §11.10). Gate evidence lands per lane in later entries.
+
+## Canvas Reply — cr1-canvas-reply: The canvas is the reply (2026-09-03)  ✅
+
+Landed on `main` at `9a067cab` by fast-forward (15 commits on `cr1-impl`, implemented by Opus in one
+worktree, verified by the orchestrator). Local-planner proposals for `manage-effect` (document add;
+layer add/update/toggle/remove), `add-adjustment` (document, raster, group) and
+`set-layer-properties` (visibility/opacity/blend/combined) now render on the live canvas the instant
+the proposal review mounts, through one agent-agnostic transient-`Document` slot in `CanvasView`
+(`previewTransientDocument`, revision-fenced, object-identity ABA-proof), without touching the
+store, History, isolation, or receipts. The shared after-shape parity matrix passed 12 success and
+17 refusal cases under controlled UUID streams; the three executor suites are unchanged; Approve
+still produces exactly one checked command. Phone review enters a **non-modal peek** (the sheet
+drops `role=dialog`, `aria-modal`, backdrop and canvas isolation in one AppShell commit; review
+column and ledger go `inert`), with a measured strip inset, focus landing on the peek host region,
+and the three-control strip rendered **only in effective peek** — on desktop the chip host is the
+focusable twin and the conversation region keeps the single Approve. The lane froze the three
+contracts every sibling inherits: one `AgentCanvasReplyControls` frame-group host, the four-slot peek
+strip with the program verb table (Approve pre-commit · Keep post-commit · Back to Review · Cancel ·
+Put Back), and a nine-row render-precedence matrix (run-checkpoint comparison and pointer-down
+revocation encoded as `present: false` for cr4/cr8). Document-only by decision; cr7 adds the mask
+plane as its own seam. **No ADR minted:** a presentation seam under existing ADR 0004 exact-preview
+discipline (north-star §11.9). Sized XL against the map's "M".
+
+**Orchestrator verification:** `npm run verify` green · serial Vitest **1,003 files / 12,781
+tests, 1 skipped** (336 s) · two orchestrator mutants — the ABA identity fence (2 red) and the
+canonical after-shape validator (1 red) — each restored to its original sha256 · Playwright
+`chromium-agent-run` over `agent-run.browser.spec.ts` + `touch-agent-run.browser.spec.ts`: first
+run 60/62 (a real peek-exit re-entry loop and a missing focus hand-back, both fixed at `847d905a`;
+the "failing" pre-existing test was a 390-px case that legitimately entered the new peek, verified
+passing at baseline on `main` first), final run **62/62** (4.2 min). Bundle: entry
+296.60→297.78, boot 522.63→523.81, install-precache 1124.73→1125.94, Agent on-demand
+332.94→336.82, non-Agent 214.88→214.86 kB gzip; every fence green, shape guard clean, no budget
+raised. **Escalations recorded:** Agent on-demand +3.87 kB (over bundle-audit §5's 2 kB
+threshold, accepted by the orchestrator against 18 kB of headroom) and **boot headroom 0.19 kB /
+precache 0.06 kB** — the byte runway in north-star §11.14 lands next, before cr2. One ownership
+incident (a test file overwritten, then restored byte-for-byte) is recorded in the spec.
