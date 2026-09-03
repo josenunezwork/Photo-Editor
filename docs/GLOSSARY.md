@@ -52,6 +52,22 @@ governing contracts side by side; similar names do not imply shared state or aut
 | Automation library | The automation library is the UI-neutral home of closed grammars, policies, planners, receipts, persistence, and checked execution boundaries consumed by the runtime and review surfaces. | `src/lib/automation/` | `docs/manual/ai-and-automation.md` | [Architecture § Automation Architecture](ARCHITECTURE.md#automation-architecture) |
 | Reference image | In this directory, a reference image is an isolated device-local generated-result record: decoded pixels are canonicalized to metadata-free PNG, content-addressed, and bound to closed candidate provenance and receipts without provider or editor integration. | `src/lib/referenceImages/` | — | [ADR 0003 § Image-generation boundary](adr/0003-ai-treatment-model-orchestration.md#image-generation-boundary-deferred-not-implicit) |
 
+## Directory homonyms
+
+These repeated names sit at different architectural layers; the full path is the ownership signal.
+
+| Name | Homes | How to tell them apart |
+| --- | --- | --- |
+| `project` | `src/lib/project/`, `src/lib/automation/project/`, `src/lib/automation/agent/project/`, `src/ui/projects/` | The shared library reads and writes native or interchange project formats; the automation library plans treatments and owns durable jobs and memory; the agent package holds reviewed fan-out plans and ledgers; the UI directory renders project detail, culling, archive, and sync workflows. |
+| `recipe` | `src/lib/automation/recipe/`, `src/lib/automation/agent/recipe/` | The first directory defines, validates, stores, and runs the closed reusable recipe and command catalog; the agent directory adapts photo actions and recipe steps into typed agent proposals, checked execution, and document builders. |
+| `layer` | `src/lib/layer/`, `src/lib/automation/agent/layer/` | The editor-wide library owns layer transforms, merge/delete helpers, masks, names, and style metadata; the agent directory owns layer stack, mask, and transform proposal grammars plus checked executors for layer, effect, and adjustment mutations. |
+| `automation` | `src/lib/automation/`, `src/ui/automation/`, `src/automationRuntime/`, `src/state/automationJobsStore.ts`, `src/state/automationMemoryStore.ts` | The library defines UI-neutral contracts and authority boundaries; the UI directory presents review and consent; the runtime composes long-lived coordinators and bridges; the two Zustand stores cache durable Jobs and procedure-memory database state for the UI without granting authority. |
+| `hooks` | `src/ui/hooks/`, `src/ui/canvas/hooks/`, `src/ui/automation/runWorkspace/hooks/` | Shared React hooks live at the UI root; canvas hooks own drawing, pointer, document-I/O, and canvas-gateway lifecycles; run-workspace hooks isolate Agent Run policy, keyboard, receipt, and parameter-candidate state. |
+| `history` | See [History (command timeline)](#editor-and-shell-vocabulary) and [History helpers](#editor-and-shell-vocabulary). | The linked rows distinguish the editor-state undo/redo timeline from the helper library that adds bookmarks, summaries, and thumbnail caching without creating another stack. |
+| `guards.ts` | `src/lib/guards.ts`, `src/lib/automation/guards.ts` | The shared guard only narrows non-null, non-array objects to records; the lazy automation guard adds plain-prototype checks and an exact-data tier that rejects symbols, accessors, and hidden properties at hostile-input boundaries. |
+| `database.ts` | `src/lib/automation/project/jobs/`, `src/lib/automation/project/memory/`, `src/lib/referenceImages/` | The three databases persist, respectively, job queues/events/items and interactive checkpoints; procedure skills and outcome exemplars; and generated-reference objects, candidates, and receipts. |
+| `types.ts` | `src/lib/automation/project/jobs/`, `src/lib/automation/project/memory/`, `src/lib/hosted/`, `src/lib/library/`, `src/lib/referenceImages/`, `src/model/`, `src/ui/automation/runWorkspace/` | In order, these files define metadata-only job ledgers; procedure-skill and outcome-memory records; hosted access/API DTOs; local Library project and recent records; generated-reference codecs; core editor blend/layer/geometry types; and Agent Run UI stage and review state. |
+
 ## Known disagreements
 
 - `docs/AUTOMATION.md` still contains a legacy sentence after its Capability Gallery description

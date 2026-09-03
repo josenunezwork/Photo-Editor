@@ -186,6 +186,20 @@ eager menu/recipe callers with the first-use filter registry without crossing th
 `vectorToolWiring.test.ts` stays loose because it checks wiring across `shell/` modules rather than
 belonging to one production module.
 
+**Loose files in `src/lib/automation/agent`, on purpose.** Three prefix pins in `vite.config.ts`
+hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.ts`.
+`scripts/check-agent-parity.ts`, `scripts/check-command-palette-boundary.ts`, and
+`scripts/check-automation-artifacts.ts` respectively keep `agentCommandParityDecisions.ts`,
+`agentGoalPreflight.ts`, and `agentKit.ts`; the SHA-pinned
+`tests/e2e/agent-run.live-gemini.spec.ts` keeps `agentRunProtocol.ts` and `agentRunBudget.ts`
+exact. `agentRunProtocol.ts` in turn fixes the sibling import paths for `agentAdjustment.ts`,
+`agentDocumentGraph.ts`, `agentEffect.ts`, `agentExecutionPolicy.ts`, `agentExportRequest.ts`,
+`agentImageInspection.ts`, `agentObservationContractV2.ts`, `agentOutcomeAssertion.ts`,
+`agentPolicyFeedback.ts`, `agentProtocolJson.ts`, `agentRasterTransform.ts`, and
+`agentToolSurface.ts`; `agentKit.ts` likewise fixes `agentProviderTurn.ts`, and
+`agentCheckpointDiff.ts` fixes `agentCheckpointDiffImage.ts`. `canvasPort.ts` is the intentionally
+root-level injected seam between UI-neutral agent contracts and canvas/runtime hosts.
+
 The detailed contributor map and runtime flows live in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Keep this tree aligned with the
 top-level architecture when directories move.
