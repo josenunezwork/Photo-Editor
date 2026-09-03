@@ -164,8 +164,12 @@ export async function missingGlossaryPaths(
   const missing = await Promise.all(
     references.map(async (reference) => {
       const parts = reference.split('/');
-      const expectedKind = reference.startsWith('src/') && reference.endsWith('/')
-        ? 'directory'
+      // `src/…/` names a directory; a bare `src/…` names a source file (the glossary's
+      // directory-homonym table lists `guards.ts`, `database.ts`, and the two automation stores).
+      const expectedKind = reference.startsWith('src/')
+        ? reference.endsWith('/')
+          ? 'directory'
+          : 'file'
         : reference.startsWith('docs/manual/') && reference.endsWith('.md')
           ? 'file'
           : null;
@@ -197,7 +201,7 @@ export function assertGlossaryPathsExist(missing: readonly string[]): void {
   if (missing.length === 0) return;
   throw new Error(
     [
-      'docs/GLOSSARY.md names source directories or manual chapters that do not exist:',
+      'docs/GLOSSARY.md names source paths or manual chapters that do not exist:',
       ...missing.map((path) => `  - ${path}`),
     ].join('\n'),
   );

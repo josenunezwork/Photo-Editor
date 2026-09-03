@@ -156,5 +156,9 @@ describe('Gemini workflow canary', () => {
         && tool.description.length > 0,
       )).toBe(true);
     }
+    // The procedure-skill builder emits `strict: true`; the checked envelope carries the
+    // protocol's declared `strict: false` (responsesProtocol.ts). Pin that normalization.
+    const skillRequest = requests.find((request) => request.tools.some((tool) => tool.name === 'gimpshop_submit_procedure_skill_assignments'));
+    expect(skillRequest?.tools.map((tool) => tool.strict)).toEqual([false]);
   });
 });

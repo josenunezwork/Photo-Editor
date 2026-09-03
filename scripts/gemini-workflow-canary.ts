@@ -297,6 +297,9 @@ function checkedWorkflowProviderRequest(
       description: candidate.description,
       name: candidate.name,
       parameters: candidate.parameters,
+      // `responsesProtocol.ts` declares every tool `strict: false` and nothing in the transport
+      // reads the flag. The procedure-skill builder still emits `strict: true` (a contract drift
+      // recorded in the NAV4 PLAN entry); the checked envelope carries the protocol's value.
       strict: false,
       type: 'function',
     });

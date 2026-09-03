@@ -27,6 +27,7 @@
     "docs:check": "vite-node scripts/check-docs.ts",
     "docs:source-pins": "vite-node --script scripts/list-source-pins.ts",
     "docs:check:architecture": "vite-node --script scripts/check-architecture-map.ts",
+    "docs:check:section-maps": "vite-node --script scripts/check-section-maps.ts",
     "lint:imports": "vite-node scripts/codemod-parent-imports.ts --check",
     "design:eval": "vite-node scripts/design-eval.ts",
     "docs:og-image": "vite-node scripts/render-og-image.ts",

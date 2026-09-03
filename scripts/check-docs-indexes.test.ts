@@ -115,12 +115,14 @@ describe('documentation indexes', () => {
       '| --- | --- | --- |',
       '| Recipe | `src/lib/automation/recipe/` | `docs/manual/automation-recipes.md` |',
       '| Again | `src/lib/automation/recipe/` | `docs/adr/0001-example.md` |',
+      '| `guards.ts` | `src/lib/guards.ts` | — |',
       'Prose outside the table names `src/not-a-table-reference/`.',
     ].join('\n');
 
     expect(glossaryReferencePaths(glossary)).toEqual([
       'docs/manual/automation-recipes.md',
       'src/lib/automation/recipe/',
+      'src/lib/guards.ts',
     ]);
   });
 
@@ -131,6 +133,7 @@ describe('documentation indexes', () => {
       'src/lib/automation/not-a-real-area/',
       'docs/manual/not-a-real-chapter.md',
       'src/App.tsx',
+      'src/not-a-real-file.ts',
       'docs/manual/',
       'src/../../',
     ]);
@@ -138,7 +141,7 @@ describe('documentation indexes', () => {
     expect(missing).toEqual([
       'src/lib/automation/not-a-real-area/',
       'docs/manual/not-a-real-chapter.md',
-      'src/App.tsx',
+      'src/not-a-real-file.ts',
       'docs/manual/',
       'src/../../',
     ]);

@@ -31,6 +31,14 @@ const architectureMapModule = await import('./check-architecture-map').finally((
 });
 const { checkArchitectureMap, documentedSourceDirectories } = architectureMapModule;
 
+// Same raw-CLI compatibility marker for the section-map checker (NAV4 lane D).
+const sectionMapsImportMarker = Symbol.for('gimpshop.check-section-maps.aggregate-import');
+Reflect.set(globalThis, sectionMapsImportMarker, true);
+const sectionMapsModule = await import('./check-section-maps').finally(() => {
+  Reflect.deleteProperty(globalThis, sectionMapsImportMarker);
+});
+const { checkSectionMaps } = sectionMapsModule;
+
 export { documentedSourceDirectories };
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -920,6 +928,7 @@ await checkArchitectureMap({
   architectureSource: markdownByFile.get('docs/ARCHITECTURE.md'),
   documentedDirectories,
 });
+await checkSectionMaps({ repositoryRoot: root });
 const documentedDirectoryCount = documentedDirectories.length;
 
 let indexedEntryCount = 0;
