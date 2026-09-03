@@ -163,6 +163,22 @@ their final message.
     must mirror `resolve.alias['@']` (the nav3 trap); grep for `configFile: false` before any
     repo-wide import rewrite.
 
+## Status note (2026-09-03, at landing)
+
+Landed in full: all eight lanes produced work (`produced_work=yes`), merged into `nav4-int` with zero
+conflicts, and `main` was fast-forwarded after each gate sweep. Deviations the lanes recorded against
+this spec, all accepted: the probe counts in item 3 were wrong (the exact config exposed 90 `scripts/`
+and 299 `tests/` diagnostics, not 481/247, because the `/src/*.ts` browser-URL imports also need
+`allowImportingTsExtensions`); eight SHA-pinned or pin-importing files are excluded from
+`tsconfig.scripts.json` because TypeScript follows imports past `exclude`; the residency rule in lane E
+was rewritten from the import graph (`AppShell` mounts `workspace/AgentWorkspaceShell` directly);
+lane K kept 20 `../src` imports on purpose (the three modules `vite.config.ts` loads before the alias
+exists, and the SHA-pinned evaluators). Two orchestrator findings: `docs:source-pins` does not
+inventory the ENTRY/BOOT prefix lists in `scripts/check-bundle-budget.ts`, and
+`procedureSkillCompanion.ts` emits `strict: true` against the protocol's declared `false`. Both are
+recorded in the PLAN entry as follow-ups. The `chromium-desktop` run's two failures were attributed
+at the base commit before anything was blamed; one was a pre-existing spec race, fixed.
+
 ## Acceptance (orchestrator)
 
 `npm run verify` green end to end on the merged tree · mutation audit of the three new gates

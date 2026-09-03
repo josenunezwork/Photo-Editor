@@ -756,3 +756,105 @@ live inventory assertion hardcoded two pre-E1 paths; the expectation followed th
 server, which had no `@/` alias, so lane G's `@/lib/guards` spelling could not be fetched by
 Chromium; the test now mirrors the alias (reproduced alone, fixed, green alone). **Not claimed:** no Playwright project was run — e2e specs changed only in path
 literals; the first real-input run after this lands should be `chromium-desktop`.
+
+## Navigation round 4 — read order, gates, the typecheck blind spot, section maps, the last flat piles (2026-09-02, landed 2026-09-03)  ✅
+
+Spec: `.codex/nav4-navigation-round-4.md`. Rounds 1–3 finished the structure; this round removed
+what still confused a reader after them: which three documents to read before any change, which one
+command runs every static gate, the fact that `typecheck` never saw `scripts/` or `tests/`, the 22
+big files without a section map, two flat piles, the agent-root residency rule, the directory
+homonyms, grep noise, and `file:line` citations in the live plan. Wave 1 ran five concurrent Codex
+lanes (gpt-5.6-sol, ultra, default tier; 15–35 min each, all `produced_work=yes`); wave 2 runs three
+move lanes serially.
+
+**Wave 1 (five lanes, file-disjoint, merged into `nav4-int` with zero conflicts).**
+
+- **Lane A — read order and sweep archive (2 commits).** Replaced the 13-document flat list with 3
+  first-tier items and 9 subsystem routes; `CLAUDE.md` ended at 76 lines and names `npm run verify`
+  as the gate. README carries the same three-item route and the split typecheck coverage. The UX
+  sweep entry moved verbatim to `docs/plan/11-ux-agent-sweep-menu.md`; Open work points at it and at
+  the IMP62 re-screen; the live-plan rule now bars `file:line`. Orchestrator reconciliation restored
+  the README *Testing & quality* bullets the lane had collapsed to one sentence, and the
+  `.codex/README.md` bullet.
+- **Lane B — gates (3 commits).** `tsconfig.scripts.json` (strict, extends the root; `lib` ES2022,
+  `paths` for `@/*` and the browser-URL `/src/*` imports e2e specs run inside `page.evaluate`,
+  `allowImportingTsExtensions`, the `src/types` and `vite-env` ambient shims). The exact config
+  exposed 90 `scripts/**`, 299 `tests/**`, 0 `src/**` diagnostics (the spec's probe had said 481/247:
+  the `/src/*.ts` extension errors were miscounted); `scripts/**` went to 0 with behaviour-neutral
+  fixes, 288 focused tests over 16 files green. New aliases `typecheck:scripts` and `verify` (the
+  eleven static gates plus build; no test suite), a CI step, an alias-index gate (all 83 aliases must
+  be named in `scripts/README.md`; the 30 unnamed ones are now indexed), `.gitattributes`
+  (`linguist-generated` for `docs/generated/**`, the agent kit, the JSON pins, the golden file,
+  the lockfile), and `.vscode/settings.json` (`search.exclude` only; nothing hidden).
+- **Lane B2 — e2e types (1 commit).** Twenty test files plus `tests/e2e/window.d.ts` (the real
+  `GimpshopAutomationApi` on `Window`): 101 substantive diagnostics to 0 with erased casts,
+  annotations, and declaration-only projections; emitted-JS AST parity 20/20; pinned SHAs unchanged;
+  30/30 evaluator tests green.
+- **Lane D — section maps (7 commits, 910 insertions, 0 deletions).** 129 numbered sections across
+  the 22 unmapped files; `scripts/check-section-maps.ts` (13 fixture cases) requires the canonical
+  header and a one-to-one match between map entries and `── N.` banners for every non-test source at
+  or above 1,500 lines under `src/` and `scripts/`; 29 files verified. Thirteen source-reader files
+  (89 tests) re-run. Two nav3 maps (`AgentRunWorkspace`, `AiTreatmentWorkspace`) used a legacy
+  `/* */` heading; the orchestrator normalized them.
+- **Lane G — residency and homonyms (1 commit).** `AGENTS.md` gained "Loose files in
+  `src/lib/automation/agent`, on purpose": all 23 root modules by holder (3 chunk-prefix pins, 3
+  boundary/parity scripts, the SHA-pinned live spec, 14 exact-path importers, `canvasPort.ts`).
+  `docs/GLOSSARY.md` gained *Directory homonyms*: `project` ×4, `recipe` ×2, `layer` ×2,
+  `automation` ×3 layers, `hooks` ×3, `history`, `guards.ts` ×2, `database.ts` ×3, `types.ts` ×7.
+  The glossary validator only admitted `src/…/` directories; the orchestrator widened it to files
+  (36 → 52 verified paths).
+
+**Orchestrator reconciliation (3 commits).** Besides the items above: the section-map gate wired into
+`docs:check` with the `docs:check:section-maps` alias and its README row; one fix inside lane B's
+Gemini-canary envelope check (it now pins the protocol's `strict: false` deliberately — a probe with
+the real builders showed both requests accepted unchanged, and that `procedureSkillCompanion.ts`
+emits `strict: true` against `responsesProtocol.ts`'s declared `false`, a contract drift left for
+its owner).
+
+**Known gap, recorded:** `tsconfig.scripts.json` excludes 8 files — the three SHA-pinned live
+evaluators (`agent-run-live-score.ts`, `agent-run.live-gemini.spec.ts`,
+`live-gemini-evidence-publication.ts`) carry 6 type errors nobody may edit while pinned, and
+TypeScript follows imports past `exclude`, so their five importers (including
+`tests/e2e/agent-run.browser.spec.ts`) are excluded too. The next deliberate re-pin should fix them.
+
+**Gates (orchestrator, serial, merged tree):** `npm run verify` green end to end · mutation audits,
+each red by name and restored sha-identical: alias index (`verify` removed from the README),
+section-map header removed and banner renamed in `Compositor.ts`, a type error appended to
+`scripts/stats.ts` under `typecheck:scripts`, a dead `src/` file path in the glossary ·
+Vitest after wave 1: **993 files / 12,629 tests passed, 1 skipped** (348 s serial).
+
+**Wave 2 (three move lanes, serial, each from the gate-swept `main`).**
+
+- **Lane F — canvas clustered (3 commits).** 50 files (26 modules + 24 tests) left the root of
+  `src/ui/canvas/` for `overlay/`, `creativeStudio/`, `snapshot/`, `pixelOps/`, and `agent/`; the
+  entry set (`CanvasView`, `CanvasActionsContext`, `optionalSurfaceLoader`,
+  `transientDocumentLifecycle`) stays at the root and the tree says so. 49 specifiers, 8 chunk pins,
+  5 reader literals, and the `CanvasView` readers line rewritten; 55 canvas files / 395 tests and 10
+  consumer files / 82 tests green; all 82 logical chunks byte-identical raw. The orchestrator
+  rewrote the two ENTRY/BOOT shape-guard prefixes in `scripts/check-bundle-budget.ts` that
+  `docs:source-pins` had not inventoried (a blind spot to close before the next move round) and one
+  source-bound comment path.
+- **Lane E — one Agent Run directory (1 commit, 210 files).** `runWorkspace/` is gone: its 46 root
+  files live in `agentRun/workspace/` and its eight topic directories folded under `agentRun/`
+  (`run/` 80, `plan/` 12, `hooks/` 8, `provider/` 7, `proposal/` 7, `repair/` 6, `reviewed/` 4,
+  `ghost/` 2); the root keeps its 20 stable surfaces. The residency rule in `AGENTS.md` was written
+  from the import graph, not the spec: the spec's "root = mounted from outside the lane" was false
+  (most panels mount internally, and `AppShell` loads `workspace/AgentWorkspaceShell` directly), so
+  the paragraph records the stable-surface cluster and that entry exception. The `runWorkspace/`
+  prefix pin retired, the ghost pin rewritten, five e2e specs and 35 a11y-audit paths updated;
+  173 UI files / 1,572 tests and 5 outside readers / 138 tests green; `agent-run` 502,908 B and
+  `agent-learn` 23,379 B raw unchanged. Three comment paths applied by the orchestrator.
+- **Lane K — one import style repo-wide, one canonical manifest (4 commits).** The codemod now
+  scans `src/`, `scripts/`, and `tests/`; it rewrote 221 specifiers in 55 files and the ESLint ban
+  on `../` into `src/` covers all three roots. `lint:imports` lists the 20 imports it deliberately
+  leaves: 15 in the three modules `vite.config.ts` loads before the alias exists (rewriting them
+  reproduced `Cannot find package '@/lib'` at config load), and 5 in SHA-pinned evaluator sources;
+  the AGENTS convention says so. Both `configFile: false` tests re-run green.
+  `docs/generated/gimpshop-automation-tools.json` is canonical; the agent-kit writer copies its bytes
+  verbatim and `automation:artifacts:check` fails closed on any byte or newline drift (proved red
+  on the old pair, then regenerated: four files).
+
+**Wave-2 gates:** `npm run verify` green after each lane; bundle after E: entry 296.61 / boot
+522.64 / precache 1124.69 / Agent Run 332.94 kB gzip, shape guard clean · final Vitest on the merged
+tree: **994 files / 12,632 tests passed, 1 skipped** (346 s serial) · Playwright `chromium-desktop`
+once, real input: 106 tests, 104 passed and 2 failed on the first run, both attributed by the baseline playbook before anything was blamed: the AI Treatment consent test failed identically at the round's base commit `f2c384b7` in a throwaway worktree (an `evaluateAll` read racing the asynchronously painted gridded preview) and is fixed here by gating on the image; the Project Mission focus test passed alone and belongs to the known order-sensitive focus class, left as is. Both pass on re-run..
