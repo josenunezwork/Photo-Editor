@@ -594,6 +594,10 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'agent-review-lazy',
   'agent-project-lazy',
   'agent-learn-lazy',
+  // Canvas Reply (north star §11 item 8): registry hygiene, so a reserved root
+  // can never be modulepreloaded even before a lane emits into it.
+  'agent-look-lazy',
+  'editor-coach-lazy',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -651,6 +655,13 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'agent-review-lazy/',
   'agent-project-lazy/',
   'agent-learn-lazy/',
+  // Canvas Reply (north star §11 item 8). Reserved before CR6 and CR8 emit
+  // anything, on the same reasoning: `agent-look-lazy/` is fetched by a human
+  // Look gesture inside an already-open Agent Run workspace and is charged to
+  // the Agent family below; `editor-coach-lazy/` is reached from an ordinary
+  // editor commit with no workspace open, so it joins the non-Agent aggregate.
+  'agent-look-lazy/',
+  'editor-coach-lazy/',
 ] as const;
 
 /**
@@ -673,6 +684,11 @@ export const AGENT_ON_DEMAND_JS_ROOTS = [
   'agent-review-lazy',
   'agent-project-lazy',
   'agent-learn-lazy',
+  // Canvas Reply CR6's Look surface. It is Agent-family because only an
+  // already-open Agent Run workspace fetches it, so its bytes are part of
+  // "what a visitor downloads because they opened Agent Run" — the sentence
+  // this fence has always meant. The fence number does not move.
+  'agent-look-lazy',
 ] as const;
 
 /**
@@ -696,6 +712,11 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'design-evaluators-lazy',
   'design-substrate-lazy',
   'design-delivery-lazy',
+  // Canvas Reply CR8's Guard coach: reached from a committed editor edit or an
+  // explicit Guard interaction, with no Agent Run workspace involved, so it is
+  // charged here rather than to the Agent family. The fence number does not
+  // move; the set of directories summed against it grows by one.
+  'editor-coach-lazy',
 ] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 
