@@ -1089,6 +1089,68 @@ export const AGENT_CANVAS_REPLY_PLAN_APPROVE_COPY = 'Approve Plan';
 export const AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY = 'Back to Review';
 export const AGENT_CANVAS_REPLY_APPROVE_COPY = 'Approve';
 export const AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY = 'Agent Preview Controls';
+
+/**
+ * CR3 — the strength handle.
+ *
+ * Two rules run through all of it. **Zero is never called "Original."** At 0%
+ * the numbers are the operation registry's neutral values and opacity is fully
+ * opaque; that is a real, releasable proposal which may visibly differ from the
+ * current document, and copy that implied "back to how it was" would be a lie
+ * at the exact moment a person is deciding. And **nothing here claims an edit
+ * has happened**: every drag, key, and readout sentence ends by saying the
+ * opposite, because the whole surface sits one gesture away from applying.
+ */
+export const AGENT_PROPOSAL_STRENGTH_REGION_COPY = 'Proposal Strength';
+export const AGENT_PROPOSAL_STRENGTH_INSTRUCTION_COPY =
+  'Drag to choose strength. Release to apply the displayed edit.';
+export const AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY = 'Proposal strength';
+export const AGENT_PROPOSAL_STRENGTH_SETTLING_COPY = 'Finishing the displayed strength…';
+export const AGENT_PROPOSAL_STRENGTH_ZERO_ENDPOINT_COPY =
+  '0% uses this setting’s neutral value. It may differ from the current edit.';
+export const AGENT_PROPOSAL_STRENGTH_RESET_SUCCESS_COPY =
+  'Usual strength reset to the proposed 100%. Nothing was applied.';
+export const AGENT_PROPOSAL_STRENGTH_RESET_FAILURE_COPY =
+  'The usual strength could not be reset on this device. Nothing was applied.';
+export const AGENT_PROPOSAL_STRENGTH_UNAVAILABLE_COPY =
+  'Live strength is unavailable for this document. Compare fixed options instead.';
+export const AGENT_PROPOSAL_STRENGTH_STALE_FRAME_COPY =
+  'The document changed, so the strength handle closed. Nothing was applied.';
+/**
+ * Shown while the plan-bound release is not yet lawful. It states the missing
+ * decision rather than hiding a control that would silently do nothing.
+ */
+export const AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY =
+  'You can preview strength here, but applying a different value still needs the gesture-authorship decision.';
+/** The frame group this rail publishes into CR1's one chip-and-listbox host. */
+export const AGENT_PROPOSAL_STRENGTH_FRAME_GROUP_LABEL_COPY = 'Strength';
+export const AGENT_PROPOSAL_STRENGTH_FRAME_NEUTRAL_COPY = '0% — this setting’s neutral value';
+export const AGENT_PROPOSAL_STRENGTH_FRAME_PROPOSED_COPY = '100% — the proposed value';
+
+/** The strip's caller-supplied primary label. It carries the value it applies. */
+export function agentProposalStrengthApplyLabelV1(percentText: string): string {
+  return `Apply ${percentText}`;
+}
+export function agentProposalStrengthFrameCurrentLabelV1(percentText: string): string {
+  return `${percentText} — showing now`;
+}
+/** `aria-valuetext`, and the settled readout the release is judged against. */
+export function agentProposalStrengthValueTextV1(
+  percentText: string,
+  exactValues: string,
+): string {
+  return `${percentText} strength. ${exactValues}. Not applied.`;
+}
+export function agentProposalStrengthAnnouncementV1(
+  percentText: string,
+  exactValues: string,
+): string {
+  return `Previewing ${percentText} strength. ${exactValues}. Not applied.`;
+}
+export function agentProposalStrengthUsualChipV1(percentText: string): string {
+  return `Starting at your usual ${percentText} — Reset`;
+}
+
 export const REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY =
   'Further Gemini and Procedure acquisition is blocked. Revert the exact native History span, or inspect History if recovery becomes quarantined.';
 export const REVIEWED_PROCEDURE_RECOVERY_QUARANTINED_COPY =

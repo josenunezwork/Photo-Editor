@@ -1,0 +1,285 @@
+/**
+ * One handle session: what the rail is doing, for which review, at which
+ * sequence — and the fences that decide when it may exist at all.
+ *
+ * ## Why a state machine and not a pile of refs
+ * A drag is a race. WebCrypto fingerprints resolve out of order, a frame can be
+ * displayed after the pointer has already moved past it, and a pending review
+ * can be replaced mid-gesture. Every one of those, handled ad hoc, produces the
+ * same failure: the canvas shows one value while the readout claims another,
+ * and a release approves whichever won. So the newest desired value carries a
+ * monotonic `sequence`, and a derivation that resolves behind the current
+ * sequence is **discarded**, never painted.
+ *
+ * ## Identity is compared by object, not by id
+ * `ReviewIdentity` holds the exact pending-review object, the exact `Document`,
+ * and (for the plan-bound cut) the exact plan/step objects. An ABA replacement
+ * carrying the same ids and revision is a different review of different pixels
+ * and fails, which is what stops a stale session from releasing into a new one.
+ *
+ * ## What this module cannot do
+ * It is pure. It never renders, derives, approves, mints a token, touches
+ * storage, reads a clock, or schedules a frame. It says which transitions are
+ * legal; the painter performs them.
+ */
+import type { ProposalStrengthVariantV2 } from '@/automationRuntime/proposalPreviewCoordinator';
+import {
+  agentSpeculativeRenderSettleTooSlowV1,
+  agentSpeculativeRenderSourceTooLargeV1,
+} from '@/lib/automation/agent/ghost/agentSpeculativeRenderLimits';
+import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
+import type { AgentProposalStrengthReleaseV1 } from '@/lib/automation/agent/trust/agentProposalStrengthRelease';
+import type { AgentOperationClassV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
+import type { Document } from '@/model/Document';
+
+/** The only run source that may ever see a handle. Never a build-mode guess. */
+export const AGENT_PROPOSAL_STRENGTH_SOURCE_V1 = 'local-planner' as const;
+
+/**
+ * The exact plan transition a plan-bound release will be sealed against. It is
+ * captured before review, because the run loop's own `livePlan` and evaluated
+ * successor are locals that no longer exist by the time the operator lets go.
+ */
+export interface AgentProposalStrengthPlanCaptureV1 {
+  readonly planBefore: AgentRunPlanStateV1;
+  readonly planAfter: AgentRunPlanStateV1;
+  readonly step: AgentPlanStepV1;
+  readonly cursorBefore: number;
+  readonly cursorAfter: number;
+}
+
+export interface AgentProposalStrengthReviewIdentityV1 {
+  /** The pending review object itself. Identity, not `actionId`. */
+  readonly review: object;
+  readonly runSource: string;
+  readonly runId: string;
+  readonly actionId: string;
+  readonly documentId: string;
+  readonly document: Document;
+  readonly revision: number;
+  readonly generation: number;
+  readonly sourceProposalFingerprint: string;
+  readonly operationClass: AgentOperationClassV1;
+  /** CR1's slot owner token, so a re-admitted lease can be told from a new one. */
+  readonly slotOwnerToken: string;
+  /** `null` when no approved plan step backs this review; Cut 1 then refuses. */
+  readonly plan: AgentProposalStrengthPlanCaptureV1 | null;
+}
+
+export type AgentProposalStrengthUnavailableReasonV1 =
+  /** More than 24 MP: no slot lease is ever opened. */
+  | 'source-too-large'
+  /** A measured settle over 4,000 ms; withdrawn for the rest of the tab session. */
+  | 'settle-too-slow'
+  /** CR1's one speculative slot is held by someone else, or gone. */
+  | 'slot-unavailable'
+  /** The canvas-edge overlay host is occupied or absent. */
+  | 'host-unavailable'
+  /** Less than 160 px of usable rail — refuse rather than cramp the control. */
+  | 'rail-too-short'
+  /** No magnitude-pure scalar delta to scale. */
+  | 'not-scalable'
+  /** Review, document, run, action, or plan identity moved under the session. */
+  | 'identity-drift'
+  /** The exact frame stopped being displayed before it could be proved. */
+  | 'frame-lost'
+  /** Derivation, display, or the release token itself refused. */
+  | 'release-refused';
+
+export type AgentProposalStrengthSessionV1 =
+  | Readonly<{ state: 'idle' }>
+  | Readonly<{
+      state: 'preparing';
+      identity: AgentProposalStrengthReviewIdentityV1;
+      desiredPermille: number;
+      sequence: number;
+    }>
+  | Readonly<{
+      state: 'active';
+      identity: AgentProposalStrengthReviewIdentityV1;
+      desiredPermille: number;
+      displayed: ProposalStrengthVariantV2;
+      frame: DisplayedTransientFrameV1;
+      sequence: number;
+    }>
+  | Readonly<{
+      state: 'settling';
+      identity: AgentProposalStrengthReviewIdentityV1;
+      desiredPermille: number;
+      sequence: number;
+    }>
+  | Readonly<{
+      state: 'unavailable';
+      identity: AgentProposalStrengthReviewIdentityV1;
+      reason: AgentProposalStrengthUnavailableReasonV1;
+    }>;
+
+export const IDLE_AGENT_PROPOSAL_STRENGTH_SESSION_V1: AgentProposalStrengthSessionV1 =
+  Object.freeze({ state: 'idle' as const });
+
+/** The atomic pair a release stages for the resumed run loop. */
+export interface AgentProposalStrengthHandoffV1 {
+  /** The exact concrete proposal the operator saw, already parser-revalidated. */
+  readonly proposal: unknown;
+  readonly release: AgentProposalStrengthReleaseV1;
+  readonly strengthPermille: number;
+  readonly operationClass: AgentOperationClassV1;
+}
+
+function identityOf(
+  session: AgentProposalStrengthSessionV1,
+): AgentProposalStrengthReviewIdentityV1 | null {
+  return session.state === 'idle' ? null : session.identity;
+}
+
+/**
+ * Whether the session still describes the live review. Object identity on the
+ * review, the document, and (when present) the plan/step is what makes an ABA
+ * replacement fail; the scalar ids are a cheap first filter, not the proof.
+ */
+export function agentProposalStrengthIdentityIsCurrentV1(
+  identity: AgentProposalStrengthReviewIdentityV1 | null | undefined,
+  live: Readonly<{
+    review: object | null;
+    runSource: string;
+    runId: string;
+    actionId: string;
+    document: Document | null;
+    generation: number;
+    plan: AgentProposalStrengthPlanCaptureV1 | null;
+  }> | null | undefined,
+): boolean {
+  if (!identity || !live) return false;
+  if (identity.runSource !== AGENT_PROPOSAL_STRENGTH_SOURCE_V1) return false;
+  if (live.runSource !== identity.runSource) return false;
+  if (live.review !== identity.review) return false;
+  if (live.runId !== identity.runId || live.actionId !== identity.actionId) return false;
+  if (live.document !== identity.document) return false;
+  if (live.document.id !== identity.documentId) return false;
+  if (live.document.revision !== identity.revision) return false;
+  if (live.generation !== identity.generation) return false;
+  const plan = identity.plan;
+  if (plan === null) return live.plan === null;
+  if (!live.plan) return false;
+  return live.plan.planBefore === plan.planBefore
+    && live.plan.planAfter === plan.planAfter
+    && live.plan.step === plan.step
+    && live.plan.cursorBefore === plan.cursorBefore
+    && live.plan.cursorAfter === plan.cursorAfter;
+}
+
+/** Opens a session at the supplied starting position; nothing is displayed yet. */
+export function beginAgentProposalStrengthSessionV1(
+  identity: AgentProposalStrengthReviewIdentityV1,
+  startPermille: number,
+): AgentProposalStrengthSessionV1 {
+  return Object.freeze({
+    state: 'preparing' as const,
+    identity,
+    desiredPermille: startPermille,
+    sequence: 1,
+  });
+}
+
+/**
+ * Stores the newest desired value and bumps the sequence.
+ *
+ * Coalescing lives here: a request while one is resolving replaces the desired
+ * value rather than queueing behind it, so a fast drag never builds a FIFO of
+ * frames the operator has already moved past. `settling` is frozen — a value
+ * being finalised cannot be moved by a late pointer event.
+ */
+export function requestAgentProposalStrengthV1(
+  session: AgentProposalStrengthSessionV1,
+  desiredPermille: number,
+): AgentProposalStrengthSessionV1 {
+  if (session.state !== 'preparing' && session.state !== 'active') return session;
+  return Object.freeze({
+    state: 'preparing' as const,
+    identity: session.identity,
+    desiredPermille,
+    sequence: session.sequence + 1,
+  });
+}
+
+/**
+ * Admits a derived, displayed frame — but only if it belongs to the sequence
+ * that is still current. A result arriving behind the newest request is
+ * discarded, because painting it would make the canvas disagree with the
+ * readout.
+ */
+export function settleAgentProposalStrengthFrameV1(
+  session: AgentProposalStrengthSessionV1,
+  settled: Readonly<{
+    sequence: number;
+    displayed: ProposalStrengthVariantV2;
+    frame: DisplayedTransientFrameV1;
+  }>,
+): AgentProposalStrengthSessionV1 {
+  if (session.state !== 'preparing') return session;
+  if (session.sequence !== settled.sequence) return session;
+  if (session.desiredPermille !== settled.displayed.strengthPermille) return session;
+  return Object.freeze({
+    state: 'active' as const,
+    identity: session.identity,
+    desiredPermille: session.desiredPermille,
+    displayed: settled.displayed,
+    frame: settled.frame,
+    sequence: session.sequence,
+  });
+}
+
+/**
+ * Freezes the value for release. Only an `active` session may settle: a release
+ * over a frame that was never acknowledged displayed would approve pixels
+ * nobody saw.
+ */
+export function beginAgentProposalStrengthSettleV1(
+  session: AgentProposalStrengthSessionV1,
+): AgentProposalStrengthSessionV1 {
+  if (session.state !== 'active') return session;
+  return Object.freeze({
+    state: 'settling' as const,
+    identity: session.identity,
+    desiredPermille: session.desiredPermille,
+    sequence: session.sequence,
+  });
+}
+
+export function markAgentProposalStrengthUnavailableV1(
+  session: AgentProposalStrengthSessionV1,
+  reason: AgentProposalStrengthUnavailableReasonV1,
+): AgentProposalStrengthSessionV1 {
+  const identity = identityOf(session);
+  if (!identity) return session;
+  return Object.freeze({ state: 'unavailable' as const, identity, reason });
+}
+
+/** Escape, pointercancel, lost capture, unmount, teardown. */
+export function cancelAgentProposalStrengthSessionV1(): AgentProposalStrengthSessionV1 {
+  return IDLE_AGENT_PROPOSAL_STRENGTH_SESSION_V1;
+}
+
+/**
+ * The device fuse's source half — checked BEFORE a slot lease is opened or the
+ * rail module is imported, so an oversized document never pays for either.
+ */
+export function agentProposalStrengthSourceAdmissibleV1(
+  document: Readonly<{ width: number; height: number }> | null | undefined,
+): boolean {
+  return !agentSpeculativeRenderSourceTooLargeV1(document);
+}
+
+/**
+ * The fuse's duration half, measured from an accepted desired value to the
+ * displayed acknowledgement.
+ *
+ * It reuses the ghost stage's thresholds and deliberately **not** its session
+ * state: one shared "this device is slow" verdict would let a slow handle
+ * silently withdraw the storyboard, and the reverse.
+ */
+export function agentProposalStrengthSettleAdmissibleV1(durationMs: number): boolean {
+  return !agentSpeculativeRenderSettleTooSlowV1(durationMs);
+}
