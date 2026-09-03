@@ -416,6 +416,19 @@ import { AgentRunWorkspaceOverlays } from '@/ui/automation/agentRun/run/AgentRun
 import { AgentRunIntakeRegion } from '@/ui/automation/agentRun/run/AgentRunIntakeRegion';
 import { AgentRunStreamRegion } from '@/ui/automation/agentRun/run/AgentRunStreamRegion';
 import { AgentRunDecisionRegion } from '@/ui/automation/agentRun/run/AgentRunDecisionRegion';
+import { deriveAgentProposalPreviewDocumentV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
+import {
+  AGENT_CANVAS_REPLY_CLEARED_COPY,
+  AGENT_CANVAS_REPLY_FALLBACK_TARGET,
+  AGENT_CANVAS_REPLY_FALLBACK_TITLE,
+  AGENT_CANVAS_REPLY_VISUAL_LABEL_COPY,
+  agentCanvasReplyShownSentenceV1,
+} from '@/ui/automation/agentRun/workspace/copy';
+import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
+import type { AgentCanvasReplyStatus } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
+
+/** CR1's two frames. Later lanes append groups; they never rename these. */
+type AgentCanvasReplyFrameId = 'proposal' | 'committed';
 import { AgentRunReceiptRegion } from '@/ui/automation/agentRun/run/AgentRunReceiptRegion';
 import { AgentRunSettingsRegion } from '@/ui/automation/agentRun/run/AgentRunSettingsRegion';
 import { AgentRunHistoryRegion } from '@/ui/automation/agentRun/run/AgentRunHistoryRegion';
@@ -1947,6 +1960,46 @@ export function AgentRunWorkspace({
     [],
   );
 
+  // ── CR1: the canvas is the reply ────────────────────────────────────────
+  //
+  // On the keyless seat a valid, non-destructive proposal is shown on the live
+  // canvas the moment its review mounts. Nothing here executes: the derivation
+  // is pure, the Canvas renders it at a negative transient revision, and the
+  // store, History, receipts, checkpoints, and witnesses are untouched. Approve
+  // still goes through the one unchanged resolver and checked executor.
+  const canvasReplyLeaseRef = useRef<Readonly<{ ownerToken: string; leaseToken: string }> | null>(null);
+  // The Canvas action is read through a ref so clearing stays a stable callback
+  // that every teardown path can call without re-creating the resolver.
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const [canvasReply, setCanvasReply] = useState<Readonly<{
+    ownerToken: string;
+    status: AgentCanvasReplyStatus;
+    frame: AgentCanvasReplyFrameId;
+    title: string;
+    target: string;
+  }> | null>(null);
+
+  /**
+   * Ends the speculative frame, guarded by the exact owner AND lease tokens, so
+   * a late cleanup can never clear a frame a re-admission just installed.
+   * Clearing never resolves the proposal.
+   */
+  const clearCanvasReplyFrame = useCallback((): void => {
+    const lease = canvasReplyLeaseRef.current;
+    canvasReplyLeaseRef.current = null;
+    if (lease) {
+      actionsRef.current?.previewTransientDocument?.({
+        kind: 'clear',
+        ownerToken: lease.ownerToken,
+        leaseToken: lease.leaseToken,
+      });
+    }
+    if (mountedRef.current) {
+      setCanvasReply((current) => (current === null ? current : Object.freeze({ ...current, status: 'idle' as const, frame: 'committed' as const })));
+    }
+  }, []);
+
   const resolvePendingProposalReview = useCallback(
     (decision: ProposalDecision) => {
       // A pending plan card is a review surface too, and the two are never
@@ -1957,13 +2010,17 @@ export function AgentRunWorkspace({
       pendingProposalReviewRef.current = null;
       // A staged strength-variant swap belongs to this review alone.
       if (decision !== 'approve') approvedProposalOverrideRef.current = null;
+      // CR1 — the speculative frame goes first, synchronously, so the checked
+      // executor never runs while uncommitted pixels are on screen.
+      clearCanvasReplyFrame();
+      setCanvasReply(null);
       teardownProposalPreview();
       setProposalOutcomeMemory(null);
       setPendingProposalReview(null);
       setFeedbackNotice(null);
       pending.resolve(decision);
     },
-    [resolvePendingPlanReview, teardownProposalPreview],
+    [clearCanvasReplyFrame, resolvePendingPlanReview, teardownProposalPreview],
   );
 
   const awaitProposalReview = useCallback(
@@ -6301,6 +6358,10 @@ export function AgentRunWorkspace({
   ]);
   const updateGoal = (nextGoal: string) => {
     setAgentWorkspaceComposerOccupied(nextGoal.trim().length > 0);
+    // CR1 — a goal edit revokes the canvas frame with the rest of the derived
+    // run state; it is not a decision, so the pending proposal is untouched.
+    clearCanvasReplyFrame();
+    setCanvasReply(null);
     revokePreviewConsentGrants();
     invalidatePreviewAuthority();
     readResultsRef.current = Object.freeze([]);
@@ -7090,6 +7151,196 @@ export function AgentRunWorkspace({
     setProposalOptionComparison(null);
     focus.afterFrame({ preventScroll: true, target: 'compareOptionsButton' });
   };
+
+  // ── CR1: derive, admit, and revoke the speculative canvas frame ──────────
+
+  const canvasReplyPeek = useAgentWorkspacePeek();
+  const [canvasReplyAttempt, setCanvasReplyAttempt] = useState(0);
+
+  /**
+   * The keyless fork. It reads the run's actual source, never a build flag or
+   * a default: in companion builds the default source is Gemini, and provider
+   * seats stay byte-identical.
+   */
+  const canvasReplyOffer = useMemo(() => {
+    if (runSourceLive !== 'local-planner') return null;
+    const pending = pendingProposalReview;
+    const request = pending?.previewRequest ?? null;
+    if (!pending || !request) return null;
+    return Object.freeze({
+      // Identifies the proposal/source lineage. It is not a lease, is never
+      // persisted, and never leaves the device.
+      ownerToken: `canvas-reply:${runIdRef.current ?? 'no-run'}:${pending.actionId}:${pending.document.id}:${pending.document.revision.toString()}`,
+      pending,
+      request,
+      title: pending.details?.title ?? AGENT_CANVAS_REPLY_FALLBACK_TITLE,
+      target: pending.details?.target ?? AGENT_CANVAS_REPLY_FALLBACK_TARGET,
+    });
+  }, [pendingProposalReview, runSourceLive]);
+
+  // On phone the canvas is behind a modal backdrop until peek commits, so the
+  // frame waits for that transition rather than announcing pixels nobody can
+  // reach. On desktop there is nothing to wait for.
+  const canvasReplyReady =
+    !canvasReplyPeek.sheetPresentation || canvasReplyPeek.effectiveSheetMode === 'peek';
+
+  /**
+   * Presented only while the state still describes the proposal currently under
+   * review: a stale card can never claim the canvas is showing something.
+   */
+  const canvasReplyPresentation = useMemo(
+    () => (canvasReply !== null && canvasReplyOffer !== null && canvasReply.ownerToken === canvasReplyOffer.ownerToken
+      ? Object.freeze({
+        status: canvasReply.status,
+        frame: canvasReply.frame,
+        title: canvasReply.title,
+        target: canvasReply.target,
+      })
+      : null),
+    [canvasReply, canvasReplyOffer],
+  );
+
+  const selectCommittedCanvasFrame = useCallback(() => {
+    clearCanvasReplyFrame();
+  }, [clearCanvasReplyFrame]);
+
+  const selectProposalCanvasFrame = useCallback(() => {
+    // Re-derive and re-admit against the still-current fence. The Canvas mints
+    // a new lease; a delayed cleanup holding the old one is refused as stale.
+    setCanvasReplyAttempt((attempt) => attempt + 1);
+  }, []);
+
+  const approveFromCanvasReply = useCallback(() => {
+    // Exactly today's approval path: the resolver clears the frame first and
+    // the checked executor remains the only way to apply anything.
+    resolvePendingProposalReview('approve');
+  }, [resolvePendingProposalReview]);
+
+  /**
+   * The frame wants the canvas until the person releases it (Committed canvas,
+   * Back to Review, Escape) or it cannot be shown. `idle` and `failed` both
+   * hand the phone back to the ordinary modal review rather than holding a
+   * non-modal strip over pixels that are not the proposal.
+   */
+  const canvasReplyHoldsCanvas = canvasReplyOffer !== null
+    && canvasReplyPresentation?.status !== 'idle'
+    && canvasReplyPresentation?.status !== 'failed';
+
+  const registerCanvasReplyPeek = canvasReplyPeek.registerPeek;
+  useEffect(() => {
+    const offer = canvasReplyOffer;
+    if (!offer) return;
+    return registerCanvasReplyPeek({
+      ownerToken: offer.ownerToken,
+      leaseToken: canvasReplyLeaseRef.current?.leaseToken ?? null,
+      title: offer.title,
+      target: offer.target,
+      active: canvasReplyHoldsCanvas,
+      approve: approveFromCanvasReply,
+      requestCommittedFrame: selectCommittedCanvasFrame,
+      requestProposalFrame: selectProposalCanvasFrame,
+      returnToReview: selectCommittedCanvasFrame,
+    });
+  }, [
+    approveFromCanvasReply,
+    canvasReplyHoldsCanvas,
+    canvasReplyOffer,
+    registerCanvasReplyPeek,
+    selectCommittedCanvasFrame,
+    selectProposalCanvasFrame,
+  ]);
+
+  /**
+   * Peek entry deliberately moves focus out of the soon-inert review subtree —
+   * to the peek host region, never to Approve, so a key still being pressed to
+   * dismiss the on-screen keyboard cannot resolve consent. Approve stays one
+   * Tab away and is reached only by native activation.
+   */
+  const canvasReplyPeekHost = canvasReplyPeek.peekHost;
+  const canvasReplyEffectiveSheetMode = canvasReplyPeek.effectiveSheetMode;
+  useEffect(() => {
+    if (canvasReplyEffectiveSheetMode !== 'peek' || !canvasReplyPeekHost) return;
+    if (canvasReplyPresentation?.status !== 'showing') return;
+    if (canvasReplyPeekHost.contains(window.document.activeElement)) return;
+    canvasReplyPeekHost.focus({ preventScroll: true });
+  }, [canvasReplyEffectiveSheetMode, canvasReplyPeekHost, canvasReplyPresentation?.status]);
+
+  useEffect(() => {
+    const offer = canvasReplyOffer;
+    if (!offer) return;
+    const preview = actionsRef.current?.previewTransientDocument;
+    const describe = (status: AgentCanvasReplyStatus, frame: AgentCanvasReplyFrameId) => Object.freeze({
+      ownerToken: offer.ownerToken,
+      status,
+      frame,
+      title: offer.title,
+      target: offer.target,
+    });
+    if (!preview) {
+      setCanvasReply(describe('failed', 'committed'));
+      return;
+    }
+    if (!canvasReplyReady) {
+      setCanvasReply(describe('busy', 'proposal'));
+      return;
+    }
+    if (canvasReplyLeaseRef.current?.ownerToken === offer.ownerToken) return;
+
+    const derived = deriveAgentProposalPreviewDocumentV1(offer.pending.document, offer.request);
+    if (derived.code !== 'derived') {
+      // A semantic rejection is terminal for display. There is deliberately no
+      // fallback into the disposable branch: that would reacquire the very
+      // gate this route removes, and could turn a refusal into a mutation.
+      setCanvasReply(describe('failed', 'committed'));
+      return;
+    }
+
+    const outcome = preview({
+      kind: 'show',
+      ownerToken: offer.ownerToken,
+      sourceDocument: offer.pending.document,
+      previewDocument: derived.document,
+      affectedEffectNodeIds: derived.affectedEffectNodeIds,
+      presentation: Object.freeze({
+        announceCleared: AGENT_CANVAS_REPLY_CLEARED_COPY,
+        announceShown: agentCanvasReplyShownSentenceV1(offer.title, offer.target),
+        visualLabel: AGENT_CANVAS_REPLY_VISUAL_LABEL_COPY,
+      }),
+      onCleared: () => {
+        // The Canvas ended the frame — drift, a manual audition taking the
+        // slot, or a lost renderer. Return to review and offer "Show on
+        // Canvas" again; never silently reassert over the person's own choice.
+        canvasReplyLeaseRef.current = null;
+        if (!mountedRef.current) return;
+        setCanvasReply((current) => (
+          current === null || current.ownerToken !== offer.ownerToken
+            ? current
+            : Object.freeze({ ...current, status: 'idle' as const, frame: 'committed' as const })
+        ));
+      },
+    });
+
+    if (outcome.code === 'shown') {
+      canvasReplyLeaseRef.current = Object.freeze({ ownerToken: offer.ownerToken, leaseToken: outcome.leaseToken });
+      setCanvasReply(describe('showing', 'proposal'));
+      return;
+    }
+    // `occupied` is not a failure: a History scrub or a Before/After
+    // comparison owns the canvas, and the person can ask again.
+    setCanvasReply(describe(outcome.code === 'occupied' ? 'idle' : 'failed', 'committed'));
+  }, [canvasReplyAttempt, canvasReplyOffer, canvasReplyReady]);
+
+  // The proposal was resolved, replaced, or the source stopped being keyless.
+  useEffect(() => {
+    if (canvasReplyOffer) return;
+    clearCanvasReplyFrame();
+    setCanvasReply(null);
+  }, [canvasReplyOffer, clearCanvasReplyFrame]);
+
+  // Unmount and workspace close.
+  useEffect(() => () => clearCanvasReplyFrame(), [clearCanvasReplyFrame]);
+
+
 
   /**
    * Swaps the pending review card to the human-chosen concrete local option.
@@ -8419,6 +8670,10 @@ export function AgentRunWorkspace({
               acceptedMutationLedger={acceptedMutationLedger}
               addCurrentToProjectAndOpen={addCurrentToProjectAndOpen}
               allowlistStateRef={allowlistStateRef}
+              canvasReply={canvasReplyPresentation}
+              canvasReplyApprove={approveFromCanvasReply}
+              canvasReplySelectCommittedFrame={selectCommittedCanvasFrame}
+              canvasReplySelectProposalFrame={selectProposalCanvasFrame}
               compareProposalOptions={compareProposalOptions}
               declineRepairOffer={declineRepairOffer}
               deferredResults={deferredResults}

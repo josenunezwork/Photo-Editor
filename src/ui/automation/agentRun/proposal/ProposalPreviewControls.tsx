@@ -33,6 +33,7 @@ export function ProposalPreviewControls({
   busy,
   compareOptionsRef,
   image,
+  localCanvasRoute = false,
   notice,
   onCompareOptions,
   onPreview,
@@ -41,6 +42,15 @@ export function ProposalPreviewControls({
   /** Focus-registry binder for the Compare Options button. */
   readonly compareOptionsRef: (node: HTMLButtonElement | null) => void;
   readonly image: ProposalPreviewImage | null;
+  /**
+   * CR1 — true only on the keyless seat, where the exact proposal is already
+   * rendering on the live canvas. The disposable-branch Preview button, its
+   * thumbnail, and the sentence describing a branch that no longer runs are
+   * removed rather than left saying something false. Compare Options stays
+   * until CR3 gives it reviewed readback of a derived document. Provider seats
+   * pass `false` and are byte-identical.
+   */
+  readonly localCanvasRoute?: boolean;
   readonly notice: string | null;
   readonly onCompareOptions: () => unknown;
   readonly onPreview: () => unknown;
@@ -51,14 +61,16 @@ export function ProposalPreviewControls({
       className="mt-3 rounded border border-border bg-panel p-3"
     >
       <div className="flex flex-wrap gap-2">
-        <button
-          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-          disabled={busy}
-          onClick={() => void onPreview()}
-          type="button"
-        >
-          Preview
-        </button>
+        {localCanvasRoute ? null : (
+          <button
+            className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+            disabled={busy}
+            onClick={() => void onPreview()}
+            type="button"
+          >
+            Preview
+          </button>
+        )}
         <button
           className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
           disabled={busy}
@@ -69,15 +81,17 @@ export function ProposalPreviewControls({
           Compare Options
         </button>
       </div>
-      <p className="mt-2 text-[12px] leading-5 text-muted">
-        {AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY}
-      </p>
+      {localCanvasRoute ? null : (
+        <p className="mt-2 text-[12px] leading-5 text-muted">
+          {AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY}
+        </p>
+      )}
       {busy ? (
         <p className="mt-2 text-[12px] leading-5 text-secondary" role="status">
           Rendering local preview…
         </p>
       ) : null}
-      {image ? (
+      {image && !localCanvasRoute ? (
         <>
           <img
             alt={AGENT_PROPOSAL_PREVIEW_ALT_COPY}

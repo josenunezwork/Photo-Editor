@@ -2,6 +2,7 @@ import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -17,6 +18,10 @@ import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import type {
+  AgentWorkspaceSheetMode,
+  AgentWorkspaceSheetModeRequest,
+} from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
 import {
   ConfirmDialog,
@@ -192,6 +197,14 @@ const AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE =
  * automation recovery has an independent inert boundary: cleanup removes only
  * attributes this scope added itself.
  */
+/**
+ * CR1 — the one sheet snapshot AppShell owns. `insetPx` is the peek strip's
+ * measured border-box block size, published as a CSS variable so every canvas
+ * overlay that owns a bottom corner avoids the strip by its real height.
+ */
+type AgentSheetModeState = Readonly<{ mode: AgentWorkspaceSheetMode; insetPx: number }>;
+const REVIEW_SHEET_MODE: AgentSheetModeState = Object.freeze({ mode: 'review' as const, insetPx: 0 });
+
 export function isolateAgentWorkspaceModalBackground(
   host: HTMLElement,
 ): () => void {
@@ -448,8 +461,33 @@ export function AppShell() {
   const agentWorkspacePresentation: 'column' | 'sheet' = narrowAgentViewport
     ? 'sheet'
     : 'column';
-  const agentWorkspaceModalActive =
+  /**
+   * CR1 — AppShell owns the single effective sheet snapshot. `peek` is the
+   * non-modal state a shown canvas proposal asks for; AppShell never derives it
+   * on its own, and one state commit changes the backdrop, the background
+   * isolation, the mode the Shell renders, and the published avoidance inset
+   * together. A passive mirror would let them disagree for a frame, which is
+   * exactly when a person can tab into inert content.
+   */
+  const [agentSheetMode, setAgentSheetMode] = useState<AgentSheetModeState>(REVIEW_SHEET_MODE);
+  const requestAgentSheetMode = useCallback((request: AgentWorkspaceSheetModeRequest) => {
+    setAgentSheetMode((current: AgentSheetModeState) => (
+      request.mode === 'peek'
+        ? current.mode === 'peek' && current.insetPx === request.insetPx
+          ? current
+          : Object.freeze({ mode: 'peek' as const, insetPx: Math.max(0, Math.round(request.insetPx)) })
+        : current.mode === 'review' ? current : REVIEW_SHEET_MODE
+    ));
+  }, []);
+  // A wide viewport, a closed workspace, or Hub/Zen taking the stage all ignore
+  // a standing peek request: peek exists only inside the narrow sheet.
+  const agentSheetPresentationActive =
     agentWorkspaceActive && agentWorkspacePresentation === 'sheet';
+  const effectiveAgentSheetMode: AgentWorkspaceSheetMode =
+    agentSheetPresentationActive && agentSheetMode.mode === 'peek' ? 'peek' : 'review';
+  const agentPeekInsetPx = effectiveAgentSheetMode === 'peek' ? agentSheetMode.insetPx : 0;
+  const agentWorkspaceModalActive =
+    agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
     agentWorkspaceActive && agentWorkspacePresentation === 'column';
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
@@ -636,6 +674,13 @@ export function AppShell() {
     return isolateAgentWorkspaceModalBackground(agentWorkspaceHostRef.current);
   }, [agentWorkspaceModalActive]);
 
+  // Leaving the narrow sheet drops any standing peek request, so returning to
+  // phone re-enters peek only through the same guarded transition.
+  useEffect(() => {
+    if (agentSheetPresentationActive) return;
+    setAgentSheetMode((current: AgentSheetModeState) => (current.mode === 'review' ? current : REVIEW_SHEET_MODE));
+  }, [agentSheetPresentationActive]);
+
   const closeNarrowPanelSheet = () => {
     setPendingNarrowAutomationCommand(null);
     setNarrowPanelSheetOpen(false);
@@ -659,6 +704,10 @@ export function AppShell() {
               }
               ref={appChromeRef}
               style={{
+                // CR1 — the measured phone-peek strip height, published once
+                // for every canvas overlay that owns a bottom corner. `0px`
+                // outside peek, so nothing moves in the ordinary case.
+                ...({ '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px` } as CSSProperties),
                 // Hub takes precedence over zen: MenuBar stays as the one global header
                 // (topbar row), everything else collapses to the full-bleed workspace.
                 gridTemplateRows: hubOpen
@@ -770,8 +819,10 @@ export function AppShell() {
                       <AgentWorkspaceShell
                         active={agentWorkspaceActive}
                         onClose={closeAgentWorkspace}
+                        onRequestSheetMode={requestAgentSheetMode}
                         presentation={agentWorkspacePresentation}
                         returnFocusRef={agentWorkspaceReturnFocusRef}
+                        sheetMode={effectiveAgentSheetMode}
                       />
                     </Suspense>
                   </div>

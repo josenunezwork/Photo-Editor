@@ -42,6 +42,17 @@ import {
   RevertedAttemptShortfall,
 } from './AgentRunDecisionPresentation';
 import { deriveProposalConfidenceV1 } from '@/ui/automation/agentRun/proposal/proposalConfidence';
+import {
+  AgentCanvasReplyControls,
+  type AgentCanvasReplyStatus,
+} from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
+import {
+  AGENT_CANVAS_REPLY_APPROVE_COPY,
+  AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
+  AGENT_CANVAS_REPLY_FRAME_GROUP_LABEL_COPY,
+  AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY,
+  agentCanvasReplyAccessibleNameV1,
+} from '@/ui/automation/agentRun/workspace/copy';
 import { AgentRunRegion } from './AgentRunRegion';
 import { OutcomeVerdictBadge } from '@/ui/automation/agentRun/workspace/OutcomeVerdictBadge';
 import { PlanReviewCard } from '@/ui/automation/agentRun/plan/PlanReviewCard';
@@ -131,6 +142,20 @@ export interface AgentRunDecisionRegionProps {
   readonly preauthorizeRepairChecked?: boolean;
   readonly preauthorizeRepairDeferredToMilestone?: boolean;
   readonly preauthorizeRepairRetryEligible?: boolean;
+  /**
+   * CR1 — the local-planner canvas reply. Non-null only for a keyless run with
+   * a previewable proposal; provider seats keep `null` and the disposable
+   * branch, so their Preview/Compare surface is byte-identical.
+   */
+  readonly canvasReply: Readonly<{
+    status: AgentCanvasReplyStatus;
+    frame: 'proposal' | 'committed';
+    title: string;
+    target: string;
+  }> | null;
+  readonly canvasReplyApprove: () => void;
+  readonly canvasReplySelectCommittedFrame: () => void;
+  readonly canvasReplySelectProposalFrame: () => void;
   readonly previewPendingProposal: () => Promise<void>;
   readonly proposalOptionComparison: ProposalOptionComparison | null;
   readonly proposalOutcomeMemory: ProposalOutcomeMemoryPresentationV1 | null;
@@ -182,6 +207,10 @@ export function AgentRunDecisionRegion({
   acceptedMutationLedger,
   addCurrentToProjectAndOpen,
   allowlistStateRef,
+  canvasReply,
+  canvasReplyApprove,
+  canvasReplySelectCommittedFrame,
+  canvasReplySelectProposalFrame,
   compareProposalOptions,
   declineRepairOffer,
   deferredResults,
@@ -334,11 +363,48 @@ export function AgentRunDecisionRegion({
                     busy={proposalPreviewBusy}
                     compareOptionsRef={focus.bind('compareOptionsButton')}
                     image={proposalPreviewImage}
+                    // CR1 — on the keyless seat the proposal is already on the
+                    // canvas, so the branch affordance and its "disposable
+                    // branch … restored" sentence are removed rather than left
+                    // saying something false. Compare Options stays until CR3
+                    // provides reviewed readback of a derived document.
+                    localCanvasRoute={canvasReply !== null}
                     notice={proposalPreviewNotice}
                     onCompareOptions={compareProposalOptions}
                     onPreview={previewPendingProposal}
                   />
                 </AgentRunDeferredSurface>
+              ) : null}
+              {canvasReply ? (
+                <AgentCanvasReplyControls
+                  frameGroups={[{
+                    id: 'canvas-reply',
+                    label: AGENT_CANVAS_REPLY_FRAME_GROUP_LABEL_COPY,
+                    frames: [
+                      {
+                        id: 'proposal',
+                        label: AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY,
+                        onCommit: canvasReplySelectProposalFrame,
+                      },
+                      {
+                        id: 'committed',
+                        label: AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
+                        onCommit: canvasReplySelectCommittedFrame,
+                      },
+                    ],
+                  }]}
+                  onReturnToReview={canvasReplySelectCommittedFrame}
+                  primaryAction={{
+                    label: AGENT_CANVAS_REPLY_APPROVE_COPY,
+                    onActivate: canvasReplyApprove,
+                  }}
+                  selectedFrameId={canvasReply.frame}
+                  status={canvasReply.status}
+                  triggerAccessibleName={agentCanvasReplyAccessibleNameV1(
+                    canvasReply.title,
+                    canvasReply.target,
+                  )}
+                />
               ) : null}
               <ProposalConfidenceChip
                 confidence={deriveProposalConfidenceV1({

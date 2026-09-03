@@ -1020,6 +1020,50 @@ export const AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY =
   'A prediction missed, so the standing approval was withdrawn; each remaining change is reviewed.';
 export const AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY =
   'Previews render locally in a disposable branch that is restored before anything else happens. They apply nothing and consume no run budget.';
+
+/**
+ * CR1 — the local-planner canvas reply. The sentence above stays byte-for-byte
+ * what provider seats read, because on those seats a disposable branch really
+ * does run. None of the copy below may say “above”, “thumbnail”, “branch”, or
+ * “restored”: on a live canvas, and in the phone strip, all four are false.
+ */
+export const AGENT_CANVAS_REPLY_VISUAL_LABEL_COPY = 'Showing on canvas · Not applied';
+export const AGENT_CANVAS_REPLY_TRIGGER_COPY = 'Canvas Preview: Showing, Not Applied';
+export const AGENT_CANVAS_REPLY_RESHOW_COPY = 'Show on Canvas';
+export const AGENT_CANVAS_REPLY_BUSY_COPY = 'Showing proposal on canvas…';
+export const AGENT_CANVAS_REPLY_DETAIL_COPY =
+  'This is a local, uncommitted view of the exact proposal. Approve is still required.';
+export const AGENT_CANVAS_REPLY_FAILURE_COPY =
+  'This proposal can’t be shown on the canvas. Nothing changed; review its exact values before approving.';
+export const AGENT_CANVAS_REPLY_CLEARED_COPY =
+  'Canvas preview closed. The committed document is showing.';
+/** `title` and `target` come only from the closed local humanization. */
+export function agentCanvasReplyShownSentenceV1(title: string, target: string): string {
+  return `Showing ${title} on ${target} on the canvas. Nothing has been applied, and History is unchanged.`;
+}
+export function agentCanvasReplyAccessibleNameV1(title: string, target: string): string {
+  return `Agent preview: ${title} on ${target}. Nothing applied.`;
+}
+export const AGENT_CANVAS_REPLY_FRAMES_LABEL_COPY = 'Canvas preview frames';
+/** CR1's own frame group; later lanes append groups, never replace this one. */
+export const AGENT_CANVAS_REPLY_FRAME_GROUP_LABEL_COPY = 'This proposal';
+/**
+ * The program's verb table, fixed once here so nine lanes cannot invent nine
+ * words for the same act. CR1 uses only the review verbs; `Keep`, `Cancel`, and
+ * `Put Back` are reserved for the lanes that own those acts (CR4's kept edits,
+ * CR5's cancelled queue, CR9's restored Library version).
+ */
+export const AGENT_CANVAS_REPLY_VERB_KEEP_COPY = 'Keep';
+export const AGENT_CANVAS_REPLY_VERB_CANCEL_COPY = 'Cancel';
+export const AGENT_CANVAS_REPLY_VERB_PUT_BACK_COPY = 'Put Back';
+/** Used when the closed local humanization has no title/target for a proposal. */
+export const AGENT_CANVAS_REPLY_FALLBACK_TITLE = 'this edit';
+export const AGENT_CANVAS_REPLY_FALLBACK_TARGET = 'the current document';
+export const AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY = 'Current proposal — not applied';
+export const AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY = 'Committed canvas';
+export const AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY = 'Back to Review';
+export const AGENT_CANVAS_REPLY_APPROVE_COPY = 'Approve';
+export const AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY = 'Agent Preview Controls';
 export const REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY =
   'Further Gemini and Procedure acquisition is blocked. Revert the exact native History span, or inspect History if recovery becomes quarantined.';
 export const REVIEWED_PROCEDURE_RECOVERY_QUARANTINED_COPY =

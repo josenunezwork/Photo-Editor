@@ -29,6 +29,7 @@ import { PanelBottomClose, PanelBottomOpen, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type MutableRefObject,
@@ -42,6 +43,14 @@ import {
   isInsideOpenGimpshopFocusLayer,
 } from '@/lib/shell/focusLayer';
 import { AgentRunWorkspace } from '@/ui/automation/agentRun/AgentRunWorkspace';
+import {
+  AgentWorkspacePeekProvider,
+  type AgentWorkspacePeekContextValue,
+  type AgentWorkspacePeekRegistration,
+  type AgentWorkspaceSheetMode,
+  type AgentWorkspaceSheetModeRequest,
+} from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
+import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { useAgentRunLedgerHost } from '@/ui/automation/agentRun/run/AgentRunRegion';
 import { Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import {
@@ -521,13 +530,23 @@ export interface AgentWorkspaceShellProps {
   readonly onClose: () => void;
   /** Exact launcher carried across a cold lazy-loading fallback. */
   readonly returnFocusRef?: MutableRefObject<HTMLElement | null>;
+  /**
+   * CR1 — the one effective sheet snapshot, owned by AppShell. `peek` reaches
+   * here only when AppShell has already dropped the backdrop and the canvas
+   * isolation in the same render.
+   */
+  readonly sheetMode?: AgentWorkspaceSheetMode;
+  /** CR1 — asks AppShell to apply a sheet transition atomically. */
+  readonly onRequestSheetMode?: (request: AgentWorkspaceSheetModeRequest) => void;
 }
 
 export function AgentWorkspaceShell({
   active = true,
   onClose,
+  onRequestSheetMode,
   presentation,
   returnFocusRef,
+  sheetMode = 'review',
 }: AgentWorkspaceShellProps) {
   const ledgerOpen = useAgentWorkspaceStore((state) => state.ledgerOpen);
   const toggleLedger = useAgentWorkspaceStore((state) => state.toggleLedger);
@@ -538,9 +557,83 @@ export function AgentWorkspaceShell({
   const [confirmingClose, setConfirmingClose] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const columnRef = useRef<HTMLDivElement>(null);
+  const ledgerRef = useRef<HTMLElement>(null);
   const bindLedgerHost = useAgentRunLedgerHost();
   const executionAvailable = automationExecutionGate.getCapability().available;
-  const modalActive = active && presentation === 'sheet';
+  const [peekRegistration, setPeekRegistration] = useState<AgentWorkspacePeekRegistration | null>(null);
+  const [peekHost, setPeekHost] = useState<HTMLElement | null>(null);
+  const peekHostRef = useRef<HTMLElement | null>(null);
+  const sheetPresentation = presentation === 'sheet' && active;
+  const peekRequested = sheetPresentation && peekRegistration !== null && peekRegistration.active;
+  const peekActive = sheetPresentation && sheetMode === 'peek' && peekRequested;
+  // In peek the sheet is NOT a dialog: no backdrop, no aria-modal, no focus
+  // containment — because the canvas behind it is the thing under review.
+  const modalActive = sheetPresentation && !peekActive;
+
+  const registerPeek = useCallback((registration: AgentWorkspacePeekRegistration) => {
+    setPeekRegistration(registration);
+    return () => {
+      setPeekRegistration((current) => (current === registration ? null : current));
+    };
+  }, []);
+
+  const bindPeekHost = useCallback((node: HTMLElement | null) => {
+    peekHostRef.current = node;
+    setPeekHost(node);
+  }, []);
+
+  /**
+   * The strip's real border-box block size, measured rather than assumed: a
+   * wrap at 200% zoom or a future padding change must move the canvas
+   * avoidance inset with it. AppShell publishes the value; nothing hard-codes
+   * a strip height anywhere.
+   */
+  useEffect(() => {
+    const request = onRequestSheetMode;
+    if (!request) return;
+    if (!peekRequested) {
+      request({ mode: 'review', insetPx: 0 });
+      return;
+    }
+    const host = peekHostRef.current;
+    if (!host) return;
+    const publish = () => request({ mode: 'peek', insetPx: Math.ceil(host.getBoundingClientRect().height) });
+    publish();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(publish);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [onRequestSheetMode, peekHost, peekRequested]);
+
+  /**
+   * In peek the entire review subtree — header with Ledger and Close, the body,
+   * and the separately portalled ledger — stays mounted but leaves the
+   * accessibility tree and the tab order. `display: none` alone would be
+   * enough for AT, but `inert` is what makes a programmatic `focus()` from a
+   * stale handler fail closed too.
+   */
+  useEffect(() => {
+    const nodes = [columnRef.current, ledgerRef.current].filter((node): node is HTMLElement => node !== null);
+    if (!peekActive) return;
+    for (const node of nodes) {
+      node.setAttribute('inert', '');
+      node.setAttribute('aria-hidden', 'true');
+    }
+    return () => {
+      for (const node of nodes) {
+        node.removeAttribute('inert');
+        node.removeAttribute('aria-hidden');
+      }
+    };
+  }, [peekActive]);
+
+  const peekContext = useMemo<AgentWorkspacePeekContextValue>(() => Object.freeze({
+    effectiveSheetMode: peekActive ? 'peek' as const : 'review' as const,
+    sheetPresentation,
+    peekHost,
+    registerPeek,
+  }), [peekActive, peekHost, registerPeek, sheetPresentation]);
 
   useAgentWorkspaceOpeningFocus(
     bodyRef,
@@ -641,11 +734,14 @@ export function AgentWorkspaceShell({
     <div
       aria-label="Agent workspace"
       className={
-        presentation === 'sheet'
-          ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
-          : 'flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-strong bg-panel'
+        peekActive
+          ? 'hidden'
+          : presentation === 'sheet'
+            ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+            : 'flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-strong bg-panel'
       }
       data-agent-workspace-column={presentation}
+      ref={columnRef}
       // The editor's global keymap yields inside
       // `[data-automation-workspace-host]` (`isAutomationWorkspaceTarget`,
       // src/lib/shell/keymap.ts). `AgentRunWorkspace`'s own root sets it, which
@@ -703,11 +799,14 @@ export function AgentWorkspaceShell({
     <section
       aria-label="Run ledger"
       className={
-        presentation === 'sheet'
-          ? 'shrink-0 border-t border-strong bg-panel'
-          : 'min-w-0 border-t border-strong bg-panel'
+        peekActive
+          ? 'hidden'
+          : presentation === 'sheet'
+            ? 'shrink-0 border-t border-strong bg-panel'
+            : 'min-w-0 border-t border-strong bg-panel'
       }
       data-agent-workspace-ledger={ledgerOpen ? 'open' : 'closed'}
+      ref={ledgerRef}
       // Required, not decorative. The receipt tail and the run history are
       // rendered from inside `AgentRunWorkspace` — under its own boundary —
       // but this drawer *portals* them here, and a React portal moves the DOM
@@ -742,17 +841,24 @@ export function AgentWorkspaceShell({
       aria-label={modalActive ? 'Agent Run' : undefined}
       aria-modal={modalActive ? true : undefined}
       className={
-        presentation === 'sheet'
-          ? 'fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none'
-          : 'contents'
+        peekActive
+          // Peek replaces the full-height geometry outright: `top: auto` plus a
+          // bottom anchor above the status bar and an `auto` height, so the
+          // strip is exactly as tall as its own content and the rest of the
+          // viewport is the photo the proposal is about.
+          ? 'fixed bottom-[var(--statusbar-h)] right-0 top-auto z-50 flex h-auto max-h-[45vh] w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-t border-strong bg-panel shadow-2xl shadow-black/45 outline-none'
+          : presentation === 'sheet'
+            ? 'fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none'
+            : 'contents'
       }
       data-agent-workspace-sheet={
-        modalActive ? 'open' : undefined
+        modalActive ? 'open' : peekActive ? 'peek' : undefined
       }
       ref={rootRef}
       role={modalActive ? 'dialog' : undefined}
       tabIndex={modalActive ? -1 : undefined}
     >
+      <AgentWorkspacePeekProvider value={peekContext}>
       {/*
         Keep this wrapper and both children mounted across the column ↔ sheet
         breakpoint. Returning a Fragment for column and a nested div for sheet
@@ -763,6 +869,26 @@ export function AgentWorkspaceShell({
       */}
       {column}
       {ledger}
+      {/*
+        The peek host is a SIBLING of the review subtree, never a descendant:
+        a portalled control inside content that peek marks `inert` would be a
+        focus trap with no way out. It is mounted while a proposal wants the
+        canvas so the Shell can measure it before asking for the transition.
+      */}
+      {peekRequested ? (
+        <div
+          aria-label={AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY}
+          className={peekActive ? 'shrink-0 bg-panel' : 'pointer-events-none absolute bottom-0 left-0 right-0 opacity-0'}
+          data-agent-canvas-reply-peek-host="true"
+          // Keyboard ownership is DOM-based, not React-tree-based, so the
+          // marker has to travel with the portal target.
+          data-automation-workspace-host="true"
+          ref={bindPeekHost}
+          role="region"
+          tabIndex={-1}
+        />
+      ) : null}
+      </AgentWorkspacePeekProvider>
     </div>
   );
 }
