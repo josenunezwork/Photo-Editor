@@ -911,6 +911,15 @@ describe('proposal strength variants — caller-supplied per mille', () => {
       .toEqual(first.variants.map((variant) => variant.fingerprint));
     expect(new Set(first.variants.map((variant) => variant.fingerprint)).size).toBe(3);
 
+    // Every V2 proposal is the family parser's OWN output, not the pre-parse
+    // draft: the parsers freeze what they return, an object literal is not
+    // frozen, and the fingerprint covers exactly the object handed back.
+    for (const variant of first.variants) expect(Object.isFrozen(variant.proposal)).toBe(true);
+    const effect = await derivedAt(effectRequest('vibrance', { vibrance: 0.4 }), [1_700]);
+    expect(Object.isFrozen(effect.variants[0]!.proposal)).toBe(true);
+    const adjustment = await derivedAt(adjustmentRequest({ exposure: 2 }), [1_700]);
+    expect(Object.isFrozen(adjustment.variants[0]!.proposal)).toBe(true);
+
     // The 1000-per-mille fingerprint is exactly the source's own V2 digest, so
     // a release can state the base it departed from without re-deriving it.
     const source = opacityProposal(6_000);
