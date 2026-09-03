@@ -13,6 +13,7 @@ import {
   isOnDemandLutPickerAssetPath,
   isOnDemandPixelProvenanceAssetPath,
   isOnDemandCreativeStudioAssetPath,
+  isOnDemandDesignerTeamAssetPath,
   isOnDemandEditorCoachAssetPath,
   isOnDemandHistoryRecorderAssetPath,
   isOnDemandLocalSegmentationAssetPath,
@@ -156,6 +157,8 @@ describe('buildPrecacheManifest', () => {
         'agent-review-lazy/agent-review-abc123.js',
         'agent-project-lazy/agent-project-abc123.js',
         'agent-learn-lazy/agent-learn-abc123.js',
+        'design-grammar-lazy/design-grammar-abc123.js',
+        'design-delivery-lazy/design-delivery-abc123.js',
         'agent-look-lazy/agent-look-abc123.js',
         'editor-coach-lazy/editor-coach-abc123.js',
       ]),
@@ -178,6 +181,9 @@ describe('buildPrecacheManifest', () => {
     expect(list).not.toContain('./agent-review-lazy/agent-review-abc123.js');
     expect(list).not.toContain('./agent-project-lazy/agent-project-abc123.js');
     expect(list).not.toContain('./agent-learn-lazy/agent-learn-abc123.js');
+    // Designer Team (DT0) reserved family roots, same standard.
+    expect(list).not.toContain('./design-grammar-lazy/design-grammar-abc123.js');
+    expect(list).not.toContain('./design-delivery-lazy/design-delivery-abc123.js');
     // Canvas Reply (north star §11 item 8) reserved roots, same standard.
     expect(list).not.toContain('./agent-look-lazy/agent-look-abc123.js');
     expect(list).not.toContain('./editor-coach-lazy/editor-coach-abc123.js');
@@ -243,6 +249,23 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandAgentLearnAssetPath('agent-learn-lazy/ledger-abc.js')).toBe(true);
     expect(isOnDemandAgentLearnAssetPath('assets/agent-learn-lazy/x.js')).toBe(false);
     expect(isOnDemandAgentLearnAssetPath('assets/agent-learn-lazy-shim.js')).toBe(false);
+  });
+
+  it('matches all five reserved Designer Team family roots (DT0)', () => {
+    // DT0 reserved these in the gate's policy list and the non-Agent budget
+    // aggregate but never here; the exclusion held only because vite.config.ts
+    // never enumerated the directories either. The filter now implements the
+    // policy independently of the enumeration.
+    expect(isOnDemandDesignerTeamAssetPath('design-grammar-lazy/grammar-abc.js')).toBe(true);
+    expect(isOnDemandDesignerTeamAssetPath('./design-council-lazy/council-abc.js')).toBe(true);
+    expect(isOnDemandDesignerTeamAssetPath('design-evaluators-lazy/eval-abc.js')).toBe(true);
+    expect(isOnDemandDesignerTeamAssetPath('design-substrate-lazy/substrate-abc.js')).toBe(true);
+    expect(isOnDemandDesignerTeamAssetPath('design-delivery-lazy/delivery-abc.js')).toBe(true);
+    // Nested lookalikes and sibling names stay ordinary install surface.
+    expect(isOnDemandDesignerTeamAssetPath('assets/design-grammar-lazy/x.js')).toBe(false);
+    expect(isOnDemandDesignerTeamAssetPath('assets/design-grammar-lazy-shim.js')).toBe(false);
+    expect(isOnDemandDesignerTeamAssetPath('design-future-lazy/x.js')).toBe(false);
+    expect(isOnDemandDesignerTeamAssetPath('agent-lazy/design-grammar-abc.js')).toBe(false);
   });
 
   it('matches only the reserved Canvas Reply roots', () => {

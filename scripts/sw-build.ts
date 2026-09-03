@@ -97,6 +97,14 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandAgentReviewAssetPath(normalized)) continue;
     if (isOnDemandAgentProjectAssetPath(normalized)) continue;
     if (isOnDemandAgentLearnAssetPath(normalized)) continue;
+    // Designer Team (DT0) reserved family roots. Reserved in the gate's policy
+    // list and in the non-Agent budget aggregate since DT0, but never filtered
+    // here — the exclusion held only because vite.config.ts also never
+    // enumerated those directories, so the builder was never handed one. Two
+    // omissions cancelling is not a boundary; the day someone enumerates them
+    // (the standard the AX comment above states) they would have been warmed
+    // into every install. Found by scripts/vite.config.chunk-policy.test.ts.
+    if (isOnDemandDesignerTeamAssetPath(normalized)) continue;
     // Canvas Reply (north star §11 item 8) reserved roots. Same policy again:
     // runtime-cached on first use, never warmed for a visitor who never asks.
     if (isOnDemandAgentLookAssetPath(normalized)) continue;
@@ -210,6 +218,24 @@ export function isOnDemandAgentProjectAssetPath(path: string): boolean {
 export function isOnDemandAgentLearnAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('agent-learn-lazy/');
+}
+/**
+ * The five Designer Team (DT0) family roots, matched from one exact list
+ * rather than five near-identical predicates: they were reserved together as
+ * one program's roots and are added or removed together. Exact top-level roots
+ * only, like every predicate above — a nested `assets/design-grammar-lazy/...`
+ * lookalike stays ordinary install surface.
+ */
+const DESIGNER_TEAM_ON_DEMAND_ROOTS = [
+  'design-grammar-lazy/',
+  'design-council-lazy/',
+  'design-evaluators-lazy/',
+  'design-substrate-lazy/',
+  'design-delivery-lazy/',
+] as const;
+export function isOnDemandDesignerTeamAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return DESIGNER_TEAM_ON_DEMAND_ROOTS.some((root) => normalized.startsWith(root));
 }
 /**
  * CR6's Look surface: fetched by a human Look gesture inside an already-open

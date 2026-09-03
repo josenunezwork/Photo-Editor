@@ -1,0 +1,196 @@
+// The fourth registration test (Canvas Reply, north star §11 item 8).
+//
+// Reserving a first-use root touches four files, and until now three of them
+// had a test:
+//
+//   • `scripts/chunk-policy.test.ts`      — the exact-name registries and mappers.
+//   • `scripts/sw-build.test.ts`          — the precache filter's own predicates.
+//   • `scripts/check-bundle-budget.test.ts` — the gate's root and segment lists.
+//
+// Nothing covered the step BETWEEN them: `vite.config.ts`'s chunk-name →
+// emitted-directory map, which is what actually turns a reserved name into a
+// `*-lazy/` directory. That gap is not hypothetical. AX3 reserved four roots
+// in every list and gave only two of them a dispatch arm; a module pinned to
+// `agent-project` or `agent-review` would have been emitted into `assets/`,
+// joining the install precache with every list saying it was on-demand and
+// every byte fence green. The arms were added later, by a lane that noticed.
+//
+// So this file walks EVERY reserved chunk name through the real mapping
+// function and requires the whole chain to agree: routed to its own root by
+// `vite.config.ts`, filtered out of the install precache by `scripts/sw-build.ts`,
+// charged to exactly one budget family, and banned from the boot preload list.
+// A root registered in `chunk-policy.ts` but missing any one link fails here.
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+import { emittedChunkFileName } from '../vite.config';
+import {
+  AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+  AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
+  AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+  CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+  CULL_ON_DEMAND_CHUNK_NAMES,
+  DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
+  EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
+  LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+  LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+  PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
+  PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+  PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+} from './chunk-policy';
+import {
+  AGENT_ON_DEMAND_JS_ROOTS,
+  BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
+  NON_AGENT_ON_DEMAND_JS_ROOTS,
+  PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+} from './check-bundle-budget';
+import { buildPrecacheManifest } from './sw-build';
+
+/**
+ * Every chunk name any reviewed registry reserves, plus the one first-use
+ * chunk that predates the registries and is still routed by a name literal in
+ * `vite.config.ts`. Listing it here is the point: the mapping test must cover
+ * the map as it is, not only the part of it that has a registry.
+ */
+const HISTORY_RECORDER_CHUNK_NAME = 'history-recipe-recorder';
+
+const RESERVED_CHUNK_NAMES: readonly string[] = [
+  ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+  ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+  ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+  ...PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
+  ...CULL_ON_DEMAND_CHUNK_NAMES,
+  ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+  ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+  ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+  ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
+  ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+  ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
+  ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
+  HISTORY_RECORDER_CHUNK_NAME,
+];
+
+/** `agent-look` → `agent-look-lazy`, by way of the real Vite mapping. */
+function emittedRootFor(chunkName: string): string {
+  const pattern = emittedChunkFileName(chunkName);
+  const [root, ...rest] = pattern.split('/');
+  // The mapping's shape is part of the contract: one directory segment, then
+  // Rollup's own name/hash placeholders. A root that hashed its directory
+  // would break every path-segment predicate downstream.
+  expect(rest.join('/')).toBe('[name]-[hash].js');
+  return root;
+}
+
+const viteConfigSource = readFileSync(resolve(import.meta.dirname, '..', 'vite.config.ts'), 'utf8');
+
+/**
+ * Roots whose emitted directory `vite.config.ts` does NOT enumerate for the
+ * precache manifest builder. Enumeration is belt-and-braces — a directory the
+ * builder never sees cannot reach the manifest either — but the AX3 comment in
+ * `vite.config.ts` states the standard: enumerate the root so its exclusion is
+ * *proven* by `standalonePrecachePaths`'s own tests rather than
+ * accidental-by-omission. DT0's five roots shipped without it.
+ *
+ * This is an exact list so the gap stays visible and so a NEW reserved root
+ * cannot join it silently. Closing it (enumerating the design roots) is a
+ * Designer Team change, not a Canvas Reply one; shrink this literal then.
+ */
+const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
+  'design-council-lazy',
+  'design-delivery-lazy',
+  'design-evaluators-lazy',
+  'design-grammar-lazy',
+  'design-substrate-lazy',
+];
+
+describe('vite.config.ts chunk-name → emitted-root mapping', () => {
+  it('routes every reserved chunk name to its own first-use root', () => {
+    for (const chunkName of RESERVED_CHUNK_NAMES) {
+      const root = emittedRootFor(chunkName);
+      // The failure mode this whole file exists for: a name that is reserved
+      // everywhere else but has no dispatch arm here lands in `assets/`, which
+      // IS the install precache.
+      expect(`${chunkName} → ${root}`).not.toBe(`${chunkName} → assets`);
+      expect(root.endsWith('-lazy')).toBe(true);
+    }
+  });
+
+  it('maps the two Canvas Reply roots to their exact reserved directories', () => {
+    expect(emittedChunkFileName('agent-look')).toBe('agent-look-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('editor-coach')).toBe('editor-coach-lazy/[name]-[hash].js');
+  });
+
+  it('keeps each family on its own root rather than a shared one', () => {
+    // The reason the roots are separate at all: the auditor must be able to
+    // say WHICH family moved the aggregate.
+    expect(emittedRootFor('agent-run')).toBe('agent-lazy');
+    expect(emittedRootFor('agent-brief')).toBe('agent-brief-lazy');
+    expect(emittedRootFor('agent-learn')).toBe('agent-learn-lazy');
+    expect(emittedRootFor('design-delivery')).toBe('design-delivery-lazy');
+    expect(emittedRootFor('local-segmentation')).toBe('segmentation-lazy');
+    expect(emittedRootFor('lut-picker')).toBe('lut-lazy');
+    expect(emittedRootFor(HISTORY_RECORDER_CHUNK_NAME)).toBe('history-recorder-lazy');
+  });
+
+  it('fails closed for a name no registry reserves', () => {
+    // Unknown names must fall through to `assets/`, where the byte, precache
+    // and boot guards can all see them — never to a silent exemption.
+    for (const name of ['agent', 'agent-look-extra', 'agentLook', 'editor-coach-extra', 'vendor', 'index', '']) {
+      expect(emittedChunkFileName(name)).toBe('assets/[name]-[hash].js');
+    }
+  });
+});
+
+describe('the reserved roots agree across all four registration files', () => {
+  it('excludes every reserved root from the install precache', () => {
+    for (const chunkName of RESERVED_CHUNK_NAMES) {
+      const root = emittedRootFor(chunkName);
+      // scripts/check-bundle-budget.ts's policy list …
+      expect(PRECACHE_ON_DEMAND_PATH_SEGMENTS).toContain(`${root}/`);
+      // … and, independently, the pure builder that actually writes the
+      // manifest. A root listed in the policy but not filtered by sw-build.ts
+      // would be precached while the gate reported it as on-demand.
+      const manifest = JSON.parse(
+        buildPrecacheManifest([`${root}/probe-abc123.js`, 'assets/app.js']),
+      ) as string[];
+      expect(manifest).not.toContain(`./${root}/probe-abc123.js`);
+      expect(manifest).toContain('./assets/app.js');
+    }
+  });
+
+  it('charges every reserved root to exactly one budget family', () => {
+    for (const chunkName of RESERVED_CHUNK_NAMES) {
+      const root = emittedRootFor(chunkName);
+      const agent = (AGENT_ON_DEMAND_JS_ROOTS as readonly string[]).includes(root);
+      const nonAgent = (NON_AGENT_ON_DEMAND_JS_ROOTS as readonly string[]).includes(root);
+      // Neither list means `findUnmeasuredJavaScriptOutputs` red-gates the day
+      // the root first emits; both lists would double-count the same bytes.
+      expect(`${root}: agent=${agent} nonAgent=${nonAgent}`).toBe(
+        `${root}: agent=${agent} nonAgent=${!agent}`,
+      );
+      expect(agent || nonAgent).toBe(true);
+    }
+    // The two Canvas Reply roots, by name, in the families their specs argue
+    // for: CR6's Look is fetched by an already-open Agent Run workspace; CR8's
+    // Guard coach is reached from an ordinary editor commit.
+    expect(AGENT_ON_DEMAND_JS_ROOTS).toContain('agent-look-lazy');
+    expect(NON_AGENT_ON_DEMAND_JS_ROOTS).not.toContain('agent-look-lazy');
+    expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('editor-coach-lazy');
+    expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('editor-coach-lazy');
+  });
+
+  it('bans every reserved root from the boot preload list', () => {
+    for (const chunkName of RESERVED_CHUNK_NAMES) {
+      expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(emittedRootFor(chunkName));
+    }
+  });
+
+  it('enumerates every reserved root for the precache manifest builder', () => {
+    const missing = RESERVED_CHUNK_NAMES
+      .map(emittedRootFor)
+      .filter((root) => !viteConfigSource.includes(`resolve(dist, '${root}')`));
+    expect([...new Set(missing)].sort()).toEqual(ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER);
+  });
+});

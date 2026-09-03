@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 // Unit tests target the pure-function core (color/tone math, registry/model integrity,
 // auto-enhance, encode, validation). These run in a Node environment — no DOM required.
@@ -30,6 +30,18 @@ export default defineConfig({
       'scripts/**/*.test.ts',
       'tests/e2e/agent-run-live-score.test.ts',
     ],
+    // Vitest's default `exclude` ends with a tool-config glob,
+    // `**/{karma,rollup,webpack,vite,vitest,…}.config.*` — and `vite.config.*`
+    // also matches `scripts/vite.config.chunk-policy.test.ts`, the registration
+    // test deliberately named after the file it covers (Canvas Reply north star
+    // §11 item 8, and by name in `.codex/cr6-marks-on-the-photo.md` §6 and
+    // `.codex/cr8-the-critics-speak.md` §6.2). Left excluded, that test would
+    // sit in the tree never running — green by absence, which is the precise
+    // failure mode it exists to catch. `include` above is an explicit
+    // `*.test.ts` allowlist, so dropping the config glob cannot collect a real
+    // config file; it only stops hiding tests. Every other default exclusion
+    // (node_modules, dist, cypress, dot-directories) is kept verbatim.
+    exclude: configDefaults.exclude.filter((pattern) => !pattern.includes('.config.*')),
     setupFiles: ['./src/test/setup.ts'],
     // Headroom above the 5 s default so the sync-archive object-cap test — which
     // zips a >50 MiB high-entropy buffer expressly to defeat compression — clears
