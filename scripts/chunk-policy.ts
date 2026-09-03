@@ -125,6 +125,45 @@ export const AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 export type AgentExperienceOnDemandChunkName =
   (typeof AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES)[number];
 
+/**
+ * Canvas Reply (CR) first-use roots, reserved by the orchestrator before the
+ * lanes that fill them exist (north star `.codex/north-star-canvas-reply.md`
+ * §11 item 8). Same reasoning as the DT0 and AX3 reservations above: the
+ * default failure mode for a new heavy module is not a blown fence but a
+ * silent landing in `assets/`, where it joins the install precache and nobody
+ * notices until the next audit. Naming the root first makes a lane's bytes
+ * attributable from its first commit.
+ *
+ * Two roots, deliberately in two different budget families, because the
+ * question "who fetches this?" has two different answers:
+ *
+ *   • `agent-look` (CR6, `.codex/cr6-marks-on-the-photo.md` §6) — the Look
+ *     controller, findings table and copy are fetched by a human Look gesture
+ *     inside an ALREADY OPEN Agent Run workspace, so the bytes are part of
+ *     "what a visitor downloads because they opened Agent Run". It is summed
+ *     with `agent-lazy` and the four AX roots against the ONE Agent
+ *     on-demand fence (`AGENT_ON_DEMAND_JS_ROOTS`).
+ *   • `editor-coach` (CR8, `.codex/cr8-the-critics-speak.md` §6) — the Guard
+ *     coach is reached from an ordinary editor commit or an explicit Guard
+ *     interaction, with no Agent Run workspace involved, so it belongs to the
+ *     non-Agent on-demand aggregate.
+ *
+ * Exact names only, never a `startsWith('agent-')` heuristic — an `agentRun*`
+ * prefix rule once mislabelled a boot-reachable Jobs graph as Agent-Run-only
+ * (see AGENT_RUN_ON_DEMAND_CHUNK_NAMES above).
+ *
+ * No `MANUAL_CHUNK_SOURCE_PINS` entry ships with the reservation: the pins
+ * land with the lanes, at the moment the modules exist, because
+ * `evaluateSourcePathPinExistence` fails a dead pin.
+ */
+export const AGENT_LOOK_ON_DEMAND_CHUNK_NAMES = Object.freeze(['agent-look'] as const);
+
+export type AgentLookOnDemandChunkName = (typeof AGENT_LOOK_ON_DEMAND_CHUNK_NAMES)[number];
+
+export const EDITOR_COACH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['editor-coach'] as const);
+
+export type EditorCoachOnDemandChunkName = (typeof EDITOR_COACH_ON_DEMAND_CHUNK_NAMES)[number];
+
 
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
@@ -183,6 +222,30 @@ export function isAgentExperienceOnDemandChunkName(name: string): boolean {
  */
 export function agentExperienceOnDemandChunkRoot(name: string): string | null {
   return isAgentExperienceOnDemandChunkName(name) ? `${name}-lazy` : null;
+}
+
+export function isAgentLookOnDemandChunkName(name: string): boolean {
+  return (AGENT_LOOK_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+/**
+ * The emitted directory for the CR6 Look chunk, or null when the name is not
+ * one. Fail-closed and name-derived exactly like the two mappers above: an
+ * unlisted name gets no root and falls through to the caller's default, where
+ * the existing precache and boot guards see it, and the root is never re-typed
+ * so the chunk name and the emitted directory cannot drift apart.
+ */
+export function agentLookOnDemandChunkRoot(name: string): string | null {
+  return isAgentLookOnDemandChunkName(name) ? `${name}-lazy` : null;
+}
+
+export function isEditorCoachOnDemandChunkName(name: string): boolean {
+  return (EDITOR_COACH_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+/** The emitted directory for the CR8 Guard coach chunk, or null. */
+export function editorCoachOnDemandChunkRoot(name: string): string | null {
+  return isEditorCoachOnDemandChunkName(name) ? `${name}-lazy` : null;
 }
 
 

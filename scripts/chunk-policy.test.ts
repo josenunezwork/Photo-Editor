@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+  AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+  EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
   DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
   LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
@@ -13,8 +15,12 @@ import {
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
   agentExperienceOnDemandChunkRoot,
+  agentLookOnDemandChunkRoot,
   designerTeamOnDemandChunkRoot,
+  editorCoachOnDemandChunkRoot,
   isAgentExperienceOnDemandChunkName,
+  isAgentLookOnDemandChunkName,
+  isEditorCoachOnDemandChunkName,
   isDesignerTeamOnDemandChunkName,
   isAgentRunOnDemandChunkName,
   isCreativeStudioOnDemandChunkName,
@@ -241,8 +247,10 @@ describe('Designer Team on-demand roots', () => {
   it('does not collide with another feature reserved name', () => {
     const others = new Set<string>([
       ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
       ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+      ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
       ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
@@ -282,6 +290,63 @@ describe('Agent Experience on-demand roots', () => {
 
   it('does not collide with another feature reserved name', () => {
     const others = new Set<string>([
+      ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+      ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+      ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
+      ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
+      ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+      ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+      ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+    ]);
+    for (const name of AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
+  });
+});
+
+describe('Canvas Reply reserved on-demand roots', () => {
+  it('names exactly the two roots the orchestrator reserved', () => {
+    // north star §11 item 8: `agent-look` (CR6) and `editor-coach` (CR8).
+    // `agent-fan` is deliberately NOT reserved — the Fan routes to agent-lazy.
+    expect([...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES]).toEqual(['agent-look']);
+    expect([...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES]).toEqual(['editor-coach']);
+  });
+
+  it('maps each name to its own emitted directory', () => {
+    for (const name of AGENT_LOOK_ON_DEMAND_CHUNK_NAMES) {
+      expect(isAgentLookOnDemandChunkName(name)).toBe(true);
+      expect(agentLookOnDemandChunkRoot(name)).toBe(`${name}-lazy`);
+    }
+    for (const name of EDITOR_COACH_ON_DEMAND_CHUNK_NAMES) {
+      expect(isEditorCoachOnDemandChunkName(name)).toBe(true);
+      expect(editorCoachOnDemandChunkRoot(name)).toBe(`${name}-lazy`);
+    }
+    expect(agentLookOnDemandChunkRoot('agent-look')).toBe('agent-look-lazy');
+    expect(editorCoachOnDemandChunkRoot('editor-coach')).toBe('editor-coach-lazy');
+  });
+
+  it('fails closed for a name it does not own', () => {
+    // A near-miss must NOT get a root: falling through to the caller's default
+    // is what lets the existing precache and boot guards see it.
+    expect(isAgentLookOnDemandChunkName('agent-look-extra')).toBe(false);
+    expect(agentLookOnDemandChunkRoot('agent-look-extra')).toBeNull();
+    expect(agentLookOnDemandChunkRoot('agentLook')).toBeNull();
+    // The Agent Run workspace's own chunk keeps its exact-name registry and the
+    // agent-lazy/ root; a Look name never captures it, and vice versa.
+    expect(isAgentLookOnDemandChunkName('agent-run')).toBe(false);
+    expect(agentLookOnDemandChunkRoot('agent-run')).toBeNull();
+    expect(agentLookOnDemandChunkRoot('')).toBeNull();
+    expect(isEditorCoachOnDemandChunkName('editor-coach-extra')).toBe(false);
+    expect(editorCoachOnDemandChunkRoot('editor-coach-extra')).toBeNull();
+    expect(editorCoachOnDemandChunkRoot('editorCoach')).toBeNull();
+    expect(editorCoachOnDemandChunkRoot('agent-look')).toBeNull();
+    expect(agentLookOnDemandChunkRoot('editor-coach')).toBeNull();
+    expect(editorCoachOnDemandChunkRoot('')).toBeNull();
+  });
+
+  it('does not collide with another feature reserved name', () => {
+    const others = new Set<string>([
+      ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
       ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
       ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
@@ -290,6 +355,10 @@ describe('Agent Experience on-demand roots', () => {
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
     ]);
-    for (const name of AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
+    for (const name of AGENT_LOOK_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
+    for (const name of EDITOR_COACH_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
+    for (const name of AGENT_LOOK_ON_DEMAND_CHUNK_NAMES) {
+      expect((EDITOR_COACH_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name)).toBe(false);
+    }
   });
 });
