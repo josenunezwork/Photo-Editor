@@ -12,20 +12,36 @@ import {
 /**
  * The production discovery surface is projected from the planner's own
  * matchable intents. A new intent must supply a runnable starter here.
+ *
+ * CR2 replaced six of these sentences. They used to teach internal floats —
+ * "Set temperature to 0.1." asked a photographer to invent a number nobody
+ * outside this repository can guess — and the planner now routes the plain
+ * direction-only sentence to a shipped preset instead. Every replaced sentence
+ * MUST resolve through the frozen route table
+ * (`agentLocalPlannerPresetRouting.ts`); a starter with no route is a bug, and
+ * the starter test asserts that pairing.
+ *
+ * The vibrance starter is deliberately NOT replaced. CR2 ships no vibrance
+ * route — `adjust-vibrance` and both chroma presets carry deliberately empty
+ * metric templates, so there is no honest baseline read — and advertising
+ * "Boost the vibrance a little." for a sentence the planner refuses would be a
+ * worse affordance than the float it replaced. One of the fifteen keeps
+ * teaching a number until the closed metric vocabulary gains a chroma scalar.
  */
 const GOAL_BY_INTENT: Readonly<Record<AgentLocalPlannerIntentIdV1, string>> =
   Object.freeze({
-    'adjust-exposure': 'Set exposure to 1 stop.',
-    'adjust-brightness-contrast': 'Set brightness to 0.1 and contrast to 0.1.',
+    'adjust-exposure': 'Raise exposure a little.',
+    'adjust-brightness-contrast': 'Make it a little brighter.',
     'adjust-vibrance': 'Set vibrance to 0.1.',
-    'adjust-color-temperature': 'Set temperature to 0.1.',
-    'adjust-sharpen': 'Add a sharpen adjustment to the whole image with std dev 0.9.',
-    // IMP38 deliberate change: six registry-effect intents join the lexicon;
-    // these starters are the intents' own policy-proven example commands.
-    'adjust-vignette':
-      'Add a vignette effect to the whole image with amount -0.3, midpoint 0.5, roundness 0.5, and feather 0.6.',
-    'adjust-clarity':
-      'Add a clarity effect to the whole image with amount 0.3 and radius 40.',
+    'adjust-color-temperature': 'Make it a little warmer.',
+    'adjust-sharpen': 'Make it sharper.',
+    // IMP38 added six registry-effect intents; CR2 gave the two with a
+    // direction-only route their plain sentence and left the four categorical
+    // ones (posterize, solarize, invert, sepia) on their policy-proven
+    // example commands, because a level count or a threshold is not a signed
+    // magnitude a direction word can choose.
+    'adjust-vignette': 'Add a touch of vignette.',
+    'adjust-clarity': 'Add a little clarity.',
     'adjust-posterize': 'Add a posterize effect to the whole image with levels 4.',
     'adjust-solarize': 'Add a solarize effect to the whole image with threshold 0.5.',
     'adjust-invert': 'Apply an invert filter to the whole image.',

@@ -2,10 +2,18 @@
  * ADR 0034: preset plan-step admission for the run workspace.
  *
  * Pure functions only — no React, no store access, no side effects, no
- * clock. Given a provider-proposed plan step that references a shipped preset
- * id, this module either returns the fully-resolved step in exactly the
- * shapes the ADR 0021 channel and the plan card consume, or a closed refusal
- * code. Resolution happens strictly against the closed
+ * clock. Given a plan step that references a shipped preset id, this module
+ * either returns the fully-resolved step in exactly the shapes the ADR 0021
+ * channel and the plan card consume, or a closed refusal code.
+ *
+ * Source-neutral by construction, and now by use. ADR 0034's accepted prose
+ * was written for provider plans, but nothing here has ever been source-gated:
+ * `admitAgentPresetPlanStepsV1` reads only the steps and the goal, and the
+ * workspace applies it to EVERY proposed plan. Since the ADR 0034 amendment of
+ * 2026-09-03 the keyless local planner also emits `presetId` — for one
+ * enumerated direction-only case — and it reaches exactly this admission,
+ * unchanged and unrelaxed. Do not reintroduce a "provider" qualifier here: it
+ * would describe a gate this module does not have. Resolution happens strictly against the closed
  * `AGENT_PLAN_PRESETS_V1` table: unknown ids refuse, mismatched
  * tool/operation/target refuse, and nothing here executes, approves, or
  * journals anything. The caller (the workspace's plan-proposal branch) treats
@@ -193,7 +201,8 @@ const RESOLUTIONS: Readonly<Record<AgentPlanPresetIdV1, AgentPresetPlanResolutio
  * ------------------------------------------------------------------ */
 
 /**
- * Admits one provider-proposed plan step that carries `presetId`. The step's
+ * Admits one proposed plan step that carries `presetId`, from any run source.
+ * The step's
  * own `tool` / `operation` / `targetKind` must equal the preset's — a preset
  * can never be smuggled onto a different operation than the one it was
  * audited for — and a well-formed operator goal must exist for the run.
@@ -236,7 +245,10 @@ export type AgentPresetPlanStepsAdmissionV1 =
  * The workspace-facing batch form: maps a proposal's steps ahead of
  * `admitAgentRunPlanV1`. Fail-closed per preset step — the first refusal
  * refuses the whole plan with its step index — and inert for plans that name
- * no preset at all.
+ * no preset at all. Deliberately source-independent: a locally routed plan and
+ * a provider plan naming the same id resolve to the identical frozen
+ * resolution, so the card shows the same values and the act is held to them
+ * the same way.
  */
 export function admitAgentPresetPlanStepsV1(steps: readonly unknown[], goal: unknown): AgentPresetPlanStepsAdmissionV1 {
   const mapped: unknown[] = [];

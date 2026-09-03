@@ -265,9 +265,12 @@ plan.
 Where a step's values come from a **shipped preset** — the fixed, audited constants this app ships
 for qualitative asks like "warm this up a bit" — the step's card row shows the preset's label
 marked "— shipped preset values" and lists every concrete value that will run (for example
-"Color temperature — temperature 0.18 · tint 0.04"). The agent chose only the preset's name, never
-a number: the values are the same system constants the on-device planner uses for that look, and
-approving the plan approves exactly the displayed values. A step that later tries to run with
+"Color temperature — temperature 0.18 · tint 0.04"). Whoever proposed the step chose only the
+preset's name, never a number: the values are the same system constants either seat uses for that
+look, and approving the plan approves exactly the displayed values. Both the provider seat and the
+on-device planner reach a preset this way — the on-device planner through the direction-only route
+described under **Starters and recent goals** — and both are held to the identical displayed
+values. A step that later tries to run with
 values different from the ones the card showed is treated as departing from the plan — the plan is
 dropped and everything remaining returns to one-at-a-time review.
 
@@ -321,9 +324,12 @@ placement after the primary action is unchanged.
 - **Starters** insert fixed draft text into the goal field. In the shipped keyless build these are
   the on-device planner's own fifteen bounded edits: Exposure, Brightness and Contrast, Vibrance,
   Color Temperature, Sharpen, Vignette, Clarity, Posterize, Solarize, Invert, Sepia, Layer Opacity,
-  Hide the Layer, Show the Layer, Blend Mode. For example, "Set the active layer opacity to 80%." or
-  "Add a clarity effect to the whole image with amount 0.3 and radius 40." Every effect starter
-  names all of its settings because the planner only proposes values you typed yourself.
+  Hide the Layer, Show the Layer, Blend Mode. Six of them now say only what you want, not what
+  number to use — "Make it a little warmer.", "Make it a little brighter.", "Raise exposure a
+  little.", "Make it sharper.", "Add a touch of vignette.", "Add a little clarity." — because the
+  planner answers those with a shipped preset (see **Direction-only asks** below). The other nine
+  still name their settings, because posterize levels, a solarize threshold, an opacity percentage
+  and a blend mode are choices no direction word can make for you.
 - **Recent Goals** lists up to four distinct goals from your local run history, each with its
   outcome tone and how long ago it ended. Clicking one drafts it back into the field.
 
@@ -343,8 +349,40 @@ goal like "Warm it up and sharpen." splits on its own punctuation and connecting
 "then"); if every part matches exactly one supported single-step action, the parts become one
 ordered plan for the same review card. This is strict on purpose: a part that is ambiguous or
 unrecognised refuses the whole goal — with the refusal quoting the exact words it could not place —
-rather than guessing, and a goal with more than seven parts refuses as too long. Values still come
-only from what you typed ([ADR 0027](../adr/0027-local-planner-clause-synthesis.md)).
+rather than guessing, and a goal with more than seven parts refuses as too long. A composed plan's
+values still come only from what you typed
+([ADR 0027](../adr/0027-local-planner-clause-synthesis.md)): the direction-only route below applies
+to single-action goals, never to a sentence that asks for two edits at once.
+
+#### Direction-only asks
+
+A goal that names one action and one direction, with no number at all, no longer refuses. "Make it
+a little warmer." offers a two-row plan: the bounded baseline read, then one edit whose values come
+from this app's own **shipped preset** table. The card shows the preset's name and every concrete
+value before you approve — "Warm slightly — shipped preset values · temperature 0.18 · tint 0.04" —
+so you always approve numbers you can see. The planner chooses only the preset's *name*; the
+numbers are fixed constants this repository ships and tests, and nothing and no one invents one.
+This works whether or not Plan Mode is armed, and approving is still the only thing that runs it.
+
+Thirteen phrasings are recognised across six actions: warmer or cooler; brighter or darker; punchy
+or plain added contrast; exposure raised or lowered; sharper; a touch of vignette; and clarity added
+or reduced. Everything else still refuses honestly, and deliberately:
+
+- **A number you did state is never replaced.** "Make it warmer 500." is out of range, so it refuses
+  — it does not quietly become 0.18. The same goes for a half-typed value or a stray sign.
+- **Direction is required.** Bare "vignette" or "exposure" says nothing about which way, so it
+  refuses rather than assuming.
+- **Two directions refuse.** "Warmer and cooler", or "a little less vignette", is a contradiction,
+  not a choice for the app to make.
+- **A region is never widened to the whole photo.** "Warm only the background" or "sharpen the face"
+  refuses; the on-device planner does not do regional work, and an approved plan must never become
+  permission to treat the whole image instead.
+- **"Make it more vivid." still refuses.** Nothing in the app's numeric vocabulary measures colour
+  saturation, so there is no honest way to check such an edit afterwards — and rather than promise a
+  check it cannot make, the planner says no. Vibrance therefore keeps its number-naming starter.
+
+Anything outside this list is unchanged: unrecognised, ambiguous, unsafe and multi-part goals refuse
+exactly as before, and "Make it pop somehow." is still a refusal with its usual redirect.
 
 Two things changed about the plans themselves. Every multi-step plan now **begins with one
 inspection step** — a bounded numeric read that costs an observation, never an edit — so the run

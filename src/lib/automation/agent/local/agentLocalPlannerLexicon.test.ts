@@ -9,6 +9,7 @@ import {
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
   matchAgentLocalPlannerNegatedCompositeGoalV1,
+  normalizeAgentLocalPlannerGoalTextV1,
   partitionAgentLocalPlannerGoalClausesV1,
   segmentAgentLocalPlannerGoalClausesV1,
   synthesizeAgentLocalPlannerGoalV1,
@@ -860,5 +861,43 @@ describe('buildAgentLocalPlannerProposalV1 — layer properties', () => {
         activeContext,
       ),
     ).toEqual({ ok: false, reason: 'no-op' });
+  });
+});
+
+describe('CR2 — the `sharper` term and the normalizer the router shares', () => {
+  it('adds `sharper` as an exact whole-word term of adjust-sharpen only', () => {
+    const sharpen = AGENT_LOCAL_PLANNER_INTENTS_V1.find((entry) => entry.id === 'adjust-sharpen');
+    expect(sharpen?.terms).toEqual(['sharpen', 'sharpness', 'sharper', 'unsharp']);
+    // Exactly one intent may own a term (the matcher's scoring assumes it).
+    const owners = AGENT_LOCAL_PLANNER_INTENTS_V1.filter((entry) => entry.terms.includes('sharper'));
+    expect(owners).toHaveLength(1);
+  });
+
+  it('matches `sharper` uniquely and never through fuzzy or prefix matching', () => {
+    const match = matchAgentLocalPlannerGoalV1('Make it sharper.');
+    expect(match.kind).toBe('matched');
+    if (match.kind === 'matched') expect(match.intent.id).toBe('adjust-sharpen');
+    // Whole-word only: the term must not fire inside a longer word.
+    for (const goal of ['use the sharpener tool please', 'make it sharperish']) {
+      expect(matchAgentLocalPlannerGoalV1(goal).kind, goal).toBe('unmatched');
+    }
+  });
+
+  it('keeps `sharper` collisions ambiguous and negation-aware, not routed', () => {
+    expect(matchAgentLocalPlannerGoalV1('make it warmer and sharper')).toEqual({
+      kind: 'ambiguous',
+      intentIds: ['adjust-color-temperature', 'adjust-sharpen'],
+    });
+    // A term from the unsafe table still vetoes the whole goal shape.
+    expect(matchAgentLocalPlannerGoalV1('sharper, then export it').kind).toBe('unsafe-shape');
+  });
+
+  it('exports the one normalizer the builder itself uses', () => {
+    // The router must see exactly the characters the builder saw when it
+    // refused, so a near-identical private copy is not acceptable.
+    // NFKC folds the non-breaking space; the hyphen between two letters and
+    // the underscore both become spaces, exactly as the builder sees them.
+    expect(normalizeAgentLocalPlannerGoalTextV1('  MAKE\u00a0It Warm-Er_Now  ')).toBe('make it warm er now');
+    expect(normalizeAgentLocalPlannerGoalTextV1('Set TEMPERATURE to 0.1.')).toBe('set temperature to 0.1.');
   });
 });

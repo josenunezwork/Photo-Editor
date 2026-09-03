@@ -6427,6 +6427,156 @@ test('shows the plan-derived mutation capacity without widening a planless run',
   await expect(workspace).toContainText(/Edits [0-4]\/4|[0-4]\/4 edits/i);
 });
 
+test('routes a direction-only keyless goal to a shipped preset plan', async ({
+  page,
+}) => {
+  // CR2. "Make it a little warmer." states no number, and until now the local
+  // planner refused it — a photographer had to invent 0.18. The planner now
+  // names an existing shipped preset on an inert plan, the card shows the
+  // repository's own label and every concrete value, and nothing runs until
+  // the person approves exactly those values.
+  const browserErrors = collectBrowserErrors(page);
+  await openAgentRun(page, 'CR2 direction-only preset proof', true);
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  const before = await editorMutationState(page);
+
+  await chooseLocalPlanner(workspace);
+  // Plan Mode stays UNARMED: the offer is inert by protocol, and the keyless
+  // seat already admits local plan offers because nothing leaves the device.
+  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
+  await expect(planMode).not.toBeChecked();
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Make it a little warmer.');
+  await workspace
+    .getByRole('button', { name: 'Prepare Exact Preview' })
+    .click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+
+  // (1) A two-row inert plan: one read-only baseline, one mutation.
+  const card = workspace.getByTestId('agent-run-plan-review');
+  await expect.poll(async () => card.count()).toBe(1);
+  const steps = card.locator('[data-agent-plan-step-tool]');
+  await expect(steps).toHaveCount(2);
+  await expect(steps.first()).toHaveAttribute(
+    'data-agent-plan-step-tool',
+    'gimpshop.inspect_image',
+  );
+  await expect(steps.first()).toHaveAttribute(
+    'data-agent-plan-step-prediction',
+    'read-only',
+  );
+  await expect(steps.last()).toHaveAttribute(
+    'data-agent-plan-step-tool',
+    'gimpshop.add_adjustment',
+  );
+
+  // (2) The shipped label and every concrete value, before approval.
+  const preset = card.getByTestId('agent-run-plan-step-preset');
+  await expect(preset).toHaveCount(1);
+  await expect(preset).toContainText('Warm slightly');
+  await expect(preset).toContainText('shipped preset values');
+  await expect(preset).toContainText('temperature');
+  await expect(preset).toContainText('0.18');
+  await expect(preset).toContainText('tint');
+  await expect(preset).toContainText('0.04');
+
+  // (3) No refusal, no revision, no history entry before approval — and this
+  // seat makes no provider request at all.
+  await expect(workspace.getByTestId('agent-run-local-planner-notice')).toHaveCount(0);
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // (4) Focus is in the labelled plan region; the standing preview-consent
+  // checkbox sits between the step list and the buttons, carries the
+  // local-planner copy, and gates nothing.
+  const planHeading = card.getByRole('heading', { name: 'Review This Plan' });
+  await expect(planHeading).toBeFocused();
+  const previewConsent = card.getByRole('checkbox', {
+    name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
+  });
+  await expect(previewConsent).toHaveCount(1);
+  await expect(previewConsent).not.toBeChecked();
+  const approve = card.getByRole('button', { name: 'Approve Plan' });
+  const decline = card.getByRole('button', { name: 'Decline Plan' });
+  await expect(approve).toBeEnabled();
+  await expect(decline).toBeEnabled();
+  // Keyboard-operable with the checkbox left unticked.
+  await previewConsent.focus();
+  await page.keyboard.press('Tab');
+  await expect(approve).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(decline).toBeFocused();
+
+  // (5) At 375 × 812 the values wrap; nothing scrolls horizontally.
+  await page.setViewportSize({ height: 812, width: 375 });
+  await expect(card).toBeVisible();
+  await expect(preset).toContainText('0.18');
+  const overflow = await workspace.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+  await page.setViewportSize({ height: 1000, width: 1440 });
+  await expect(card).toBeVisible();
+
+  // (7) Approval executes the exact preset act once. The plan's baseline read
+  // still pauses for its ordinary review (reads never ride the plan's
+  // milestone deferral); the one mutating step merges click-free.
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await approvePendingAgentProposal(page, workspace);
+  await expect
+    .poll(async () => (await editorMutationState(page)).revision, {
+      timeout: 30_000,
+    })
+    .toBe((before.revision ?? 0) + 1);
+  const committed = await editorMutationState(page);
+  expect(committed.undo).toBe(before.undo + 1);
+  expect(committed.effects).toBe(before.effects + 1);
+  // The values that ran are the values the card displayed — the planner
+  // authored the preset's NAME, and the repository authored its numbers.
+  const applied = await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    return (
+      state.document?.layers.flatMap((layer) =>
+        layer.effects.map((effect) => ({
+          params: effect.params,
+          type: effect.type,
+        })),
+      ) ?? []
+    );
+  });
+  expect(applied).toContainEqual({
+    params: { temperature: 0.18, tint: 0.04 },
+    type: 'color-temperature',
+  });
+
+  // (8) One native Undo restores the original revision and document.
+  const restored = await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().undo();
+    const state = editor.useEditorStore.getState();
+    return {
+      effects:
+        state.document?.layers.flatMap((layer) => layer.effects).length ?? 0,
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+    };
+  });
+  expect(restored).toEqual({
+    effects: before.effects,
+    revision: before.revision,
+    undo: before.undo,
+  });
+  browserErrors.assertClean();
+});
+
 test('refuses a negated composite goal without a silent partial plan', async ({ page }) => {
   // Regression spec for an IMP47-found defect: the composite matcher used to
   // match "Make a warm vintage look but do not touch the sky." on trigger

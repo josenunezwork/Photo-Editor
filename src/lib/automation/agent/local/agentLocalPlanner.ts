@@ -84,6 +84,10 @@ import {
   type AgentLocalPlannerUnservedClauseV1,
 } from './agentLocalPlannerLexicon';
 import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from './agentLocalPlannerRefusalCopy';
+import {
+  resolveAgentLocalPlannerPresetRouteV1,
+  type AgentLocalPlannerPresetRouteOutcomeV1,
+} from './agentLocalPlannerPresetRouting';
 import { ownValue, type AgentImageInspectionMetric } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentDocumentGraphLayerV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import type { AgentToolNameV1 } from '@/lib/automation/agent/agentToolSurface';
@@ -584,7 +588,14 @@ function journalBudgetUse(journal: readonly AgentJournalEntryV1[]): Readonly<{ m
  * and directional predictions when the step's turn arrives.
  */
 interface LocalPlanStepSpecV1 {
-  readonly planStep: Readonly<{ tool: AgentToolNameV1; targetKind: 'document' | 'active-layer' | 'none'; operation?: string }>;
+  /**
+   * The row as it appears on the plan card. `presetId` (ADR 0034, as amended
+   * 2026-09-03 for the keyless direction-only case) is a REFERENCE to the
+   * closed shipped-preset table, never a value channel: the workspace resolves
+   * it against `AGENT_PLAN_PRESETS_V1` before admission and renders the
+   * concrete values, so the operator approves exactly what will run.
+   */
+  readonly planStep: Readonly<{ tool: AgentToolNameV1; targetKind: 'document' | 'active-layer' | 'none'; operation?: string; presetId?: string }>;
   readonly tool: AgentToolNameV1;
   /**
    * Context-independent directions safe to show before any step runs. A
@@ -770,6 +781,42 @@ async function planSteppedLocalTurn(
   );
 }
 
+/**
+ * CR2 — the plan-driver spec for one direction-only routed goal.
+ *
+ * Exactly one mutating step, carrying the shipped preset's id on its plan row
+ * and the SAME preset's parameters as its act. The act is fixed for the whole
+ * run (it is a shipped constant, not a live derivation), so its storyboard
+ * predictions are the preset's own closed template and nothing else — never
+ * the intent's groups, and never a substitute metric chosen to satisfy the
+ * two-row plan minimum.
+ */
+function presetRouteStepSpecs(
+  intent: AgentLocalPlannerIntentV1,
+  route: Extract<AgentLocalPlannerPresetRouteOutcomeV1, { kind: 'preset' }>,
+): readonly LocalPlanStepSpecV1[] {
+  const operation = intent.adjustmentOp ?? intent.effectOp;
+  return freeze([freeze({
+    planStep: freeze({
+      tool: intent.tool,
+      // Every routed preset is a document-target add; the router refuses any
+      // preset whose tool or target kind says otherwise, so this constant can
+      // never disagree with what `agentPlanProposalTargetKindV1` derives at
+      // act time from the act's own `target` arg.
+      targetKind: 'document' as const,
+      ...(operation === undefined ? {} : { operation }),
+      presetId: route.presetId,
+    }),
+    tool: intent.tool,
+    storyboardPredictions: route.expectationTemplate,
+    buildAct: () => freeze({
+      ok: true as const,
+      args: route.act.args,
+      predictions: route.expectationTemplate,
+    }),
+  })]);
+}
+
 /** A composite recipe's steps as plan-driver specs: fixed args, fixed templates. */
 function compositeStepSpecs(recipe: AgentLocalPlannerCompositeRecipeV1): readonly LocalPlanStepSpecV1[] {
   return freeze(recipe.steps.map((step) => freeze({
@@ -953,6 +1000,49 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
     return refusal(match.kind === 'ambiguous' ? 'goal-ambiguous' : 'goal-unmatched');
   }
   const intent = match.intent;
+
+  // CR2 — direction-only shipped-preset routing.
+  //
+  // When the closed lexicon matched exactly one intent but its direct builder
+  // refuses `incomplete-command` because the operator stated no value, one
+  // frozen intent/sign table may name an existing `AgentPlanPresetIdV1`. The
+  // route resolves BEFORE the first observe, because a plan proposal is
+  // first-turn-only (`plan-not-first-turn`): discovering the preset at act
+  // time would produce an inadmissible second-turn plan.
+  //
+  // Nothing here relaxes anything. Direct construction still wins — this
+  // branch is reachable only when the builder already refused — and the plan
+  // it emits is inert: it consumes no budget, executes nothing, and becomes
+  // review-timing relief only after the human presses `Approve Plan` on a card
+  // that shows the repository-authored label and every concrete value. The
+  // route is recomputed identically on every turn from the unchanged goal, so
+  // the act the run finally proposes is the act the card displayed; a
+  // divergence is ADR 0013 plan drift and executes nothing.
+  //
+  // The offer is not gated on `planArmed`, for the reason `planSteppedLocalTurn`
+  // already records: the local workspace admits local plan proposals with
+  // `armed: true` because nothing leaves the device and the card is the only
+  // approval. This extends that existing local-only offer precedent to exactly
+  // the enumerated CR2 routes; it does not auto-offer arbitrary single-intent
+  // plans or change the provider arming requirement.
+  const presetRoute = resolveAgentLocalPlannerPresetRouteV1(
+    intent,
+    input.goal,
+    buildAgentLocalPlannerProposalV1(intent, input.goal, plannerBuildContext(observation)),
+  );
+  if (presetRoute.kind === 'preset') {
+    return planSteppedLocalTurn(
+      input,
+      observation,
+      budget,
+      presetRouteStepSpecs(intent, presetRoute),
+      // ADR 0025: the baseline read is COST, never authority. Its groups come
+      // from the routed preset's OWN expectation template and nowhere else —
+      // never the intent's `inspectionGroups`, and never a substitute metric
+      // picked to manufacture the grammar-required second row.
+      predictionInspectionGroups([presetRoute.expectationTemplate]),
+    );
+  }
 
   // ADR 0013 is equally useful without a provider: on the first, empty turn
   // an armed local run describes its deterministic observe-then-act sequence

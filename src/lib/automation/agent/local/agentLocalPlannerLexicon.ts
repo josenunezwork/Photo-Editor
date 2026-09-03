@@ -270,7 +270,11 @@ export const AGENT_LOCAL_PLANNER_INTENTS_V1: readonly AgentLocalPlannerIntentV1[
   }),
   intent({
     id: 'adjust-sharpen',
-    terms: ['sharpen', 'sharpness', 'unsharp'],
+    // CR2 adds the exact whole word `sharper`. It is the direction-only form
+    // of the same intent ("make it sharper"), and it is added as a literal
+    // term — never as fuzzy or prefix matching, which would let `sharper`
+    // steal unrelated words.
+    terms: ['sharpen', 'sharpness', 'sharper', 'unsharp'],
     tool: 'gimpshop.add_adjustment',
     adjustmentOp: 'sharpen',
     direction: 'increase',
@@ -711,8 +715,15 @@ export type AgentLocalPlannerBuildV1 =
 const buildFailure = (reason: 'incomplete-command' | 'target-unavailable' | 'no-op'): AgentLocalPlannerBuildV1 =>
   freeze({ ok: false, reason });
 
-/** Mirrors the execution policy's goal normalization for word/number reads. */
-function normalizedGoal(goal: string): string {
+/**
+ * Mirrors the execution policy's goal normalization for word/number reads.
+ *
+ * Exported (CR2) so the direction-only preset router reads goal text through
+ * the SAME normalization the builder below uses. A near-identical private copy
+ * there would be a silent divergence waiting to happen: the router's veto has
+ * to see exactly the characters the builder saw when it refused.
+ */
+export function normalizeAgentLocalPlannerGoalTextV1(goal: string): string {
   return goal
     .normalize('NFKC')
     .toLocaleLowerCase('en-US')
@@ -720,6 +731,8 @@ function normalizedGoal(goal: string): string {
     .replace(/([\p{L}])-([\p{L}])/gu, '$1 $2')
     .trim();
 }
+
+const normalizedGoal = normalizeAgentLocalPlannerGoalTextV1;
 
 function escapePattern(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');

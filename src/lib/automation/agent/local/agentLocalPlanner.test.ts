@@ -28,8 +28,15 @@ import { classifyAgentExecutionCall } from '@/lib/automation/agent/agentExecutio
 import { createAgentRunTelemetry } from '@/lib/automation/agent/run/agentRunTelemetry';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
+  AGENT_LOCAL_PLANNER_INTENTS_V1,
   AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
 } from './agentLocalPlannerLexicon';
+import type { AgentPlanPresetIdV1 } from '@/lib/automation/agent/plan/agentPlanPresets';
+import type { AgentToolNameV1 } from '@/lib/automation/agent/agentToolSurface';
+import {
+  admitAgentPresetPlanStepV1,
+  agentPresetPlanActMatchesV1,
+} from '@/ui/automation/agentRun/plan/presetPlanAdmission';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 
@@ -1344,5 +1351,305 @@ describe('run source resolution and telemetry facts', () => {
     expect(summary.provider.recentLatenciesMs).toEqual([]);
     expect(summary.provider.lastLatencyMs).toBeNull();
     expect(summary.provider.totalLatencyMs).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * CR2 — direction-only shipped-preset routing
+ * ------------------------------------------------------------------ */
+
+/** A declined plan-card decision, in the shape `localPlanDecision` reads. */
+function declinedLocalPlan(): AgentJournalEntryV1 {
+  return journalEntry({
+    actionId: 'local-planner-t1-declined-plan',
+    kind: 'proposal',
+    tool: 'none',
+    outcome: 'rejected',
+    sideEffect: 'none',
+    summaryCode: 'proposed',
+  });
+}
+
+/** A baseline read covering every group the twelve routed presets observe. */
+function routedPresetRead(): AgentReadResultV1 {
+  return {
+    actionId: 'read-routed-preset',
+    observationDigest: OBSERVATION_DIGEST,
+    documentRevision: 3,
+    result: {
+      version: 'agent-image-inspection-v1',
+      scope: 'document',
+      sampleCount: 1024,
+      metrics: {
+        'channel-means': { red: 6000, green: 5000, blue: 4500 },
+        'luminance-percentiles': { p01: 100, p50: 4000, p99: 9500 },
+        contrast: { p01ToP99: 5000 },
+        'edge-sharpness': { adjacentRgbDelta: 1200 },
+      },
+      digest: 'f'.repeat(64),
+    },
+  };
+}
+
+/** One goal per pinned CR2 rule: goal → preset id → declared plan operation. */
+const CR2_ROUTED_GOALS: readonly (readonly [string, AgentPlanPresetIdV1, AgentToolNameV1, string])[] = [
+  ['Make it a little warmer.', 'warm-subtle', 'gimpshop.add_adjustment', 'color-temperature'],
+  ['warm this up', 'warm-subtle', 'gimpshop.add_adjustment', 'color-temperature'],
+  ['Cool it down.', 'cool-subtle', 'gimpshop.add_adjustment', 'color-temperature'],
+  ['Make it a little brighter.', 'brighten-subtle', 'gimpshop.add_adjustment', 'brightness-contrast'],
+  ['Make it a little darker.', 'darken-subtle', 'gimpshop.add_adjustment', 'brightness-contrast'],
+  ['Add punchy contrast.', 'contrast-punchy', 'gimpshop.add_adjustment', 'brightness-contrast'],
+  ['Add more contrast.', 'contrast-subtle', 'gimpshop.add_adjustment', 'brightness-contrast'],
+  ['Raise exposure a little.', 'exposure-brighten', 'gimpshop.add_adjustment', 'exposure'],
+  ['Lower the exposure a little.', 'exposure-darken', 'gimpshop.add_adjustment', 'exposure'],
+  ['Make it sharper.', 'sharpen-crisp', 'gimpshop.add_adjustment', 'sharpen'],
+  ['Add more sharpness.', 'sharpen-crisp', 'gimpshop.add_adjustment', 'sharpen'],
+  ['Add a touch of vignette.', 'vignette-subtle', 'gimpshop.manage_effect', 'vignette'],
+  ['Add a little clarity.', 'clarity-boost', 'gimpshop.manage_effect', 'clarity'],
+  ['Reduce clarity a little.', 'soften-subtle', 'gimpshop.manage_effect', 'clarity'],
+] as const;
+
+describe('planLocalTurn — CR2 direction-only shipped presets', () => {
+  it('offers a two-row preset plan for every routed goal without Plan Mode armed', async () => {
+    for (const [goal, presetId, tool, operation] of CR2_ROUTED_GOALS) {
+      const turn = await planLocalTurn(input({ goal }));
+      expect(`${goal}:${turn.kind}`).toBe(`${goal}:turn`);
+      if (turn.kind !== 'turn') continue;
+      // Inert by protocol: a plan proposal executes nothing and consumes no
+      // budget. It is offered even though `planArmed` was never set.
+      expect(turn.phase).toBe('observe');
+      expect(turn.envelope.proposal).toEqual({
+        kind: 'plan-proposal',
+        steps: [
+          { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+          { tool, targetKind: 'document', operation, presetId },
+        ],
+      });
+      // The wire parser admits the `presetId` key on a plan step (ADR 0034).
+      expect(parseAgentTurnResponseV1(JSON.parse(JSON.stringify(turn.envelope)))).toEqual(turn.envelope);
+      // No mutation, and no model narration field, rides the offer.
+      expect(Object.prototype.hasOwnProperty.call(turn.envelope, 'intent')).toBe(false);
+    }
+  });
+
+  it('derives the baseline read from the routed preset’s own template, never the intent’s groups', async () => {
+    // `adjust-vignette` ships `inspectionGroups: []` on purpose, but the
+    // `vignette-subtle` PRESET carries a real `luminance-p50` template. The
+    // group must come from the template — substituting an unrelated metric to
+    // satisfy the two-row plan minimum is exactly what this pins against.
+    expect(AGENT_LOCAL_PLANNER_INTENTS_V1.find((entry) => entry.id === 'adjust-vignette')?.inspectionGroups)
+      .toEqual([]);
+    const offered = await planLocalTurn(input({ goal: 'Add a touch of vignette.' }));
+    expect(offered.kind).toBe('turn');
+    if (offered.kind !== 'turn' || offered.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(offered.envelope.proposal.steps[0]).toEqual({ tool: 'gimpshop.inspect_image', targetKind: 'none' });
+    expect(offered.planPredictions).toEqual([[], [{ metric: 'luminance-p50', sign: -1 }]]);
+
+    const observe = await planLocalTurn(input({
+      goal: 'Add a touch of vignette.',
+      turn: 2,
+      journal: [approvedLocalPlan()],
+    }));
+    expect(observe).toMatchObject({
+      kind: 'turn',
+      phase: 'observe',
+      envelope: { proposal: {
+        kind: 'tool-call',
+        tool: 'gimpshop.inspect_image',
+        args: { scope: 'document', metrics: ['luminance-percentiles'] },
+      } },
+    });
+  });
+
+  it('acts with the exact shipped preset values after approval, once', async () => {
+    const goal = 'Make it a little warmer.';
+    const act = await planLocalTurn(input({
+      goal,
+      turn: 3,
+      journal: [approvedLocalPlan(), localInspectEntry(2)],
+      readResults: [routedPresetRead()],
+    }));
+    expect(act).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: {
+        kind: 'tool-call',
+        tool: 'gimpshop.add_adjustment',
+        // The repository's own audited constants; the planner authored none.
+        args: { action: 'add', target: 'document', op: 'color-temperature', params: { temperature: 0.18, tint: 0.04 } },
+      } },
+    });
+    if (act.kind !== 'turn' || act.envelope.proposal.kind !== 'tool-call') return;
+    // The act is byte-identical to what the plan card displayed and to what
+    // preset admission would pin it to.
+    const admitted = admitAgentPresetPlanStepV1(
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'color-temperature', presetId: 'warm-subtle' },
+      goal,
+    );
+    expect(admitted.ok).toBe(true);
+    if (!admitted.ok) return;
+    expect(agentPresetPlanActMatchesV1(
+      admitted.resolution,
+      act.envelope.proposal.tool,
+      act.envelope.proposal.args,
+      'layer-1',
+    )).toBe(true);
+  });
+
+  it('executes a routed ADJUSTMENT only through the approved plan step', async () => {
+    const goal = 'Make it a little warmer.';
+    const act = await planLocalTurn(input({
+      goal,
+      turn: 3,
+      journal: [approvedLocalPlan(), localInspectEntry(2)],
+      readResults: [routedPresetRead()],
+    }));
+    if (act.kind !== 'turn' || act.envelope.proposal.kind !== 'tool-call') throw new Error('expected an act');
+    const status = editorStatus();
+    const call = { name: act.envelope.proposal.tool, arguments: { ...act.envelope.proposal.args } };
+    // Without the approved plan step the values are not proven by the goal
+    // text — the operator typed no number — so the policy refuses.
+    expect(classifyAgentExecutionCall(call, { activeLayerHandle: 'layer-1', basedOnStatus: status, goal, status }))
+      .toMatchObject({ disposition: 'rejected' });
+    expect(classifyAgentExecutionCall(call, {
+      activeLayerHandle: 'layer-1',
+      approvedPlanStep: { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'color-temperature' },
+      basedOnStatus: status,
+      goal,
+      status,
+    })).toMatchObject({ disposition: 'reversible-recipe-auto-executable' });
+  });
+
+  it('executes a routed EFFECT only through the approved plan step’s effect waiver', async () => {
+    // The three effect routes land on `classifyManageEffectCall`'s
+    // `planProvesEffect` waiver, not the adjustment one; an unplanned add
+    // refuses `effect_goal_unproven` because no registry parameter is bound in
+    // the goal text.
+    const goal = 'Add a touch of vignette.';
+    const act = await planLocalTurn(input({
+      goal,
+      turn: 3,
+      journal: [approvedLocalPlan(), localInspectEntry(2)],
+      readResults: [routedPresetRead()],
+    }));
+    if (act.kind !== 'turn' || act.envelope.proposal.kind !== 'tool-call') throw new Error('expected an act');
+    expect(act.envelope.proposal.args).toMatchObject({ op: 'vignette', params: { amount: -0.3, feather: 0.6 } });
+    const status = editorStatus();
+    const call = { name: act.envelope.proposal.tool, arguments: { ...act.envelope.proposal.args } };
+    expect(classifyAgentExecutionCall(call, { activeLayerHandle: 'layer-1', basedOnStatus: status, goal, status }))
+      .toMatchObject({ code: 'effect_goal_unproven', disposition: 'rejected' });
+    expect(classifyAgentExecutionCall(call, {
+      activeLayerHandle: 'layer-1',
+      approvedPlanStep: { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'vignette' },
+      basedOnStatus: status,
+      goal,
+      status,
+    })).toMatchObject({ code: 'allowed_effect', disposition: 'reversible-recipe-auto-executable' });
+  });
+
+  it('cannot be revived by the ordinary funnel after the plan is declined', async () => {
+    const declined = await planLocalTurn(input({
+      goal: 'Make it a little warmer.',
+      turn: 2,
+      journal: [declinedLocalPlan()],
+      readResults: [routedPresetRead()],
+    }));
+    expect(declined.kind).toBe('refusal');
+    if (declined.kind === 'refusal') expect(declined.reasonCode).toBe('plan-declined');
+  });
+
+  it('keeps every existing refusal a refusal', async () => {
+    // Bare `exposure` states no direction, so it stays incomplete — the §3.2
+    // table says so explicitly, and direction is the whole of CR2's grammar.
+    const bare = await planLocalTurn(
+      input({ goal: 'Add an exposure adjustment to the whole image.', readResults: [luminanceRead()] }),
+    );
+    expect(bare.kind).toBe('refusal');
+    if (bare.kind === 'refusal') expect(bare.reasonCode).toBe('no-safe-action');
+
+    for (const [goal, expected] of [
+      // A stated-but-unusable number is never replaced by a shipped one.
+      ['Make it warmer 500.', 'no-safe-action'],
+      ['Make it warmer, temperature is', 'no-safe-action'],
+      // Direction-free vibrance: no honest metric, therefore no route.
+      ['Make it more vivid.', 'no-safe-action'],
+      // Region prose never becomes a whole-document preset.
+      ['warm only the background', 'no-safe-action'],
+      ['clarity on the subject', 'no-safe-action'],
+      // Conflicting and reversed direction.
+      ['Make it warmer and cooler.', 'no-safe-action'],
+      ['warmer but less warm', 'no-safe-action'],
+      // Unknown content residue does not disappear into a preset.
+      ['Make it warmer, temperature banana.', 'no-safe-action'],
+    ] as const) {
+      const turn = await planLocalTurn(input({ goal, readResults: [routedPresetRead()] }));
+      expect(`${goal}:${turn.kind === 'refusal' ? turn.reasonCode : 'turn'}`).toBe(`${goal}:${expected}`);
+    }
+
+    // Negated and spatially unsafe goals keep their own distinct refusals.
+    const negated = await planLocalTurn(input({ goal: 'Do not make it warmer.', readResults: [routedPresetRead()] }));
+    expect(negated.kind).toBe('refusal');
+    if (negated.kind === 'refusal') expect(negated.reasonCode).toBe('no-safe-action');
+    const spatial = await planLocalTurn(input({ goal: 'sharpen the face', readResults: [routedPresetRead()] }));
+    expect(spatial.kind).toBe('refusal');
+    if (spatial.kind === 'refusal') expect(spatial.reasonCode).toBe('no-safe-action');
+  });
+
+  it('gives no preset and no relief to a multi-mutation synthesized plan', async () => {
+    const turn = await planLocalTurn(input({ goal: 'make it warm and sharpen it' }));
+    expect(turn.kind).toBe('turn');
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(turn.envelope.proposal.steps).toEqual([
+      { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'color-temperature' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'sharpen' },
+    ]);
+    for (const step of turn.envelope.proposal.steps) {
+      expect(Object.prototype.hasOwnProperty.call(step, 'presetId')).toBe(false);
+    }
+    // No run receives more than one preset-backed mutation: every routed plan
+    // above carries exactly one mutation row.
+    for (const [goal] of CR2_ROUTED_GOALS) {
+      const routed = await planLocalTurn(input({ goal }));
+      if (routed.kind !== 'turn' || routed.envelope.proposal.kind !== 'plan-proposal') continue;
+      expect(routed.envelope.proposal.steps.filter((step) => 'presetId' in step)).toHaveLength(1);
+    }
+  });
+
+  it('keeps a complete typed command on its existing direct path', async () => {
+    // Direct construction has precedence even when the text also carries a
+    // sign word: the values stay the operator's own.
+    const direct = await planLocalTurn(input({
+      goal: 'Make it warmer with temperature 0.2.',
+      turn: 2,
+      readResults: [routedPresetRead()],
+    }));
+    expect(direct).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: { proposal: {
+        kind: 'tool-call',
+        tool: 'gimpshop.add_adjustment',
+        args: { op: 'color-temperature', params: { temperature: 0.2 } },
+      } },
+    });
+    if (direct.kind !== 'turn' || direct.envelope.proposal.kind !== 'tool-call') return;
+    expect(Object.prototype.hasOwnProperty.call(direct.envelope.proposal.args, 'presetId')).toBe(false);
+  });
+
+  it('keeps the full warm-vintage composite ahead of the standalone warm route', async () => {
+    const composite = await planLocalTurn(input({ goal: 'Give this a warm vintage look.' }));
+    expect(composite).toMatchObject({
+      kind: 'turn',
+      envelope: { proposal: { kind: 'plan-proposal', steps: [
+        { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+        { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'color-temperature' },
+        { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'vignette' },
+      ] } },
+    });
+    // `warm sharpen photo` still ties two intents and stays ambiguous.
+    const ambiguous = await planLocalTurn(input({ goal: 'warm sharpen photo' }));
+    expect(ambiguous.kind).toBe('refusal');
+    if (ambiguous.kind === 'refusal') expect(ambiguous.reasonCode).toBe('goal-ambiguous');
   });
 });

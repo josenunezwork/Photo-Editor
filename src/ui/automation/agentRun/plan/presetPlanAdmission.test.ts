@@ -29,6 +29,11 @@ import { parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustmen
 import { parseAgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { parseAgentRunPlanStepsV1 } from '@/lib/automation/agent/run/agentRunPlan';
+import {
+  buildAgentLocalPlannerProposalV1,
+  matchAgentLocalPlannerGoalV1,
+} from '@/lib/automation/agent/local/agentLocalPlannerLexicon';
+import { resolveAgentLocalPlannerPresetRouteV1 } from '@/lib/automation/agent/local/agentLocalPlannerPresetRouting';
 
 const GOAL = 'Warm this up a bit.';
 
@@ -356,5 +361,123 @@ describe('presetPlanAdmission', () => {
         evaluation,
       )).toBe(true);
     });
+  });
+
+  /* ---------------------------------------------------------------- *
+   * CR2 — the keyless local route uses this same admission, unchanged
+   * ---------------------------------------------------------------- */
+
+  describe('CR2 locally routed preset steps', () => {
+    const LOCAL_GOAL = 'Make it a little warmer.';
+
+    /** The router's own output for a direction-only keyless goal. */
+    function routedAct(goal: string) {
+      const match = matchAgentLocalPlannerGoalV1(goal);
+      if (match.kind !== 'matched') throw new Error(`fixture goal did not match: ${match.kind}`);
+      const build = buildAgentLocalPlannerProposalV1(match.intent, goal, {
+        activeLayerHandle: 'layer-2',
+        activeLayer: { visible: true, locked: false, opacityBps: 8000, blendMode: 'normal' },
+      });
+      const route = resolveAgentLocalPlannerPresetRouteV1(match.intent, goal, build);
+      if (route.kind !== 'preset') throw new Error(`fixture goal did not route: ${route.reason}`);
+      return route;
+    }
+
+    it('admits a locally routed step identically to a provider one', () => {
+      const route = routedAct(LOCAL_GOAL);
+      const local = admitAgentPresetPlanStepV1(
+        { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'color-temperature', presetId: route.presetId },
+        LOCAL_GOAL,
+      );
+      const provider = admitAgentPresetPlanStepV1(wireStep(AGENT_PLAN_PRESETS_V1['warm-subtle']), GOAL);
+      expect(local.ok && provider.ok).toBe(true);
+      if (!local.ok || !provider.ok) return;
+      // The SAME frozen resolution object: admission is source-independent, so
+      // the card shows one set of values whoever proposed the id.
+      expect(Object.is(local.resolution, provider.resolution)).toBe(true);
+      expect(local.resolution.display.label).toBe('Warm slightly');
+      expect(local.resolution.display.values).toEqual([
+        { name: 'temperature', value: '0.18' },
+        { name: 'tint', value: '0.04' },
+      ]);
+    });
+
+    it('rejects a locally routed act that differs from displayed shipped values', () => {
+      // The router re-derives the act shape instead of importing
+      // `buildResolution`, so this is the integration guard on that
+      // duplication: the act the local planner will propose must be the act
+      // the card displayed, or the plan departs and nothing executes.
+      const route = routedAct(LOCAL_GOAL);
+      const admission = admitAgentPresetPlanStepV1(
+        { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'color-temperature', presetId: route.presetId },
+        LOCAL_GOAL,
+      );
+      expect(admission.ok).toBe(true);
+      if (!admission.ok) return;
+      expect(agentPresetPlanActMatchesV1(
+        admission.resolution, route.act.tool, route.act.args, 'layer-2',
+      )).toBe(true);
+
+      // And through the live drift pin: a routed act equal to the displayed
+      // values leaves the evaluation Object.is-unchanged; anything else is
+      // `plan-drift` teardown, review-now, and no mutation.
+      const { advanced, resolutions } = approvedLocallyRoutedPlan(route.presetId);
+      const proposal: AgentProposalV1 = {
+        kind: 'tool-call',
+        tool: route.act.tool,
+        args: { ...route.act.args },
+      };
+      const evaluation = evaluateAgentRunPlanProposalV1(advanced, proposal, LOCAL_SCOPE);
+      expect(evaluation.outcome).toBe('plan-completed');
+      const pinned = pinAgentPresetPlanEvaluationV1(
+        evaluation, advanced, resolutions, proposal.tool, proposal.args, LOCAL_SCOPE.activeLayerHandle,
+      );
+      expect(pinned.teardownCode).toBeNull();
+      expect(Object.is(pinned, evaluation)).toBe(true);
+    });
+
+    const LOCAL_SCOPE = Object.freeze({
+      documentId: 'doc-1', runId: 'run-1', nowMs: 2_000, activeLayerHandle: 'layer-2',
+    });
+
+    function approvedLocallyRoutedPlan(presetId: AgentPlanPresetV1['id']) {
+      const admission = admitAgentPresetPlanStepV1(wireStep(AGENT_PLAN_PRESETS_V1[presetId]), LOCAL_GOAL);
+      if (!admission.ok) throw new Error('fixture preset refused: ' + admission.code);
+      const resolution = admission.resolution;
+      const planAdmission = admitAgentRunPlanV1({
+        steps: [{ targetKind: 'none', tool: 'gimpshop.inspect_image' }, resolution.planStep],
+        // The keyless seat admits local plan offers armed: nothing leaves the
+        // device and the card is the only approval.
+        armed: true,
+        alreadyProposed: false,
+        policy: {
+          status: 'ready' as const,
+          origin: 'catalog-default' as const,
+          policy: createDefaultAgentOperationPolicyV1(),
+        },
+        budget: {
+          maxTurns: MAX_AGENT_TURNS,
+          maxMutations: MAX_AGENT_MUTATIONS,
+          maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+          planTurn: 1,
+          mutationsConsumed: 0,
+          visualsConsumed: 0,
+        },
+        documentId: 'doc-1',
+        runId: 'run-1',
+        now: () => 1_000,
+      });
+      if (!planAdmission.ok) throw new Error('fixture plan refused: ' + planAdmission.code);
+      const approved = approveAgentRunPlanV1(planAdmission.state, () => 1_000);
+      const resolutions = Object.freeze([null, resolution]);
+      const inspect: AgentProposalV1 = {
+        kind: 'tool-call',
+        tool: 'gimpshop.inspect_image',
+        args: { metrics: ['channel-means'], scope: 'document' },
+      };
+      const readEvaluation = evaluateAgentRunPlanProposalV1(approved, inspect, LOCAL_SCOPE);
+      if (!readEvaluation.state) throw new Error('fixture read step lost the plan state');
+      return { advanced: readEvaluation.state, resolutions };
+    }
   });
 });

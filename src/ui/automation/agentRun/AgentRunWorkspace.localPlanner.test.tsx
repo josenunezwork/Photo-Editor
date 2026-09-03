@@ -897,6 +897,101 @@ describe('Agent Run local planner wiring', () => {
     expect(screen.queryByText(/You declined this plan/)).toBeNull();
     expect(screen.queryByText(/outside the local planner/i)).toBeNull();
   });
+
+  // ── CR2: direction words become visible shipped values ──────────────────
+  it('turns a direction-only keyless goal into a preset plan showing the shipped values', async () => {
+    const document = installDocument();
+    installLocalToolExecution({
+      'channel-means': { red: 6000, green: 5000, blue: 4500 },
+    });
+    renderWorkspace();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    const before = {
+      revision: useEditorStore.getState().document?.revision,
+      history: useEditorStore.getState().history.undoStack.length,
+    };
+
+    // Plain direction, no number, and Plan Mode deliberately NOT armed.
+    const planMode = screen.getByTestId(
+      'agent-run-plan-mode-toggle',
+    ) as HTMLInputElement;
+    expect(planMode.checked).toBe(false);
+    await typeGoalAndPrepare(user, 'Make it a little warmer.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+
+    const planReview = await screen.findByTestId('agent-run-plan-review');
+    const planRows = planReview.querySelectorAll('li[data-agent-plan-step-tool]');
+    expect(planRows).toHaveLength(2);
+    expect(planRows[0]?.getAttribute('data-agent-plan-step-prediction')).toBe(
+      'read-only',
+    );
+    // The repository's own label and every concrete value, before approval.
+    const preset = planRows[1]?.querySelector(
+      "[data-testid='agent-run-plan-step-preset']",
+    );
+    expect(preset?.textContent).toContain('Warm slightly');
+    expect(preset?.textContent).toContain('shipped preset values');
+    expect(preset?.textContent).toContain('temperature');
+    expect(preset?.textContent).toContain('0.18');
+    expect(preset?.textContent).toContain('tint');
+    expect(preset?.textContent).toContain('0.04');
+    // The read row carries no preset: only the one mutation does.
+    expect(
+      planRows[0]?.querySelector("[data-testid='agent-run-plan-step-preset']"),
+    ).toBeNull();
+
+    // Nothing ran, nothing was refused, and nothing left the browser.
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('agent-run-local-planner-notice')).toBeNull();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().document?.revision).toBe(before.revision);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(
+      before.history,
+    );
+
+    // The standing preview-consent checkbox is present with the local copy,
+    // sits between the step list and the buttons, and gates nothing.
+    const previewConsent = screen.getByTestId(
+      'agent-run-plan-preview-consent',
+    ) as HTMLInputElement;
+    expect(previewConsent.checked).toBe(false);
+    expect(previewConsent.parentElement?.textContent).toContain(
+      AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
+    );
+    const approve = within(planReview).getByRole('button', {
+      name: 'Approve Plan',
+    }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(false);
+    expect(
+      within(planReview).getByRole('button', { name: 'Decline Plan' }),
+    ).toBeTruthy();
+  });
+
+  it('never substitutes a preset for a stated-but-unusable number', async () => {
+    installDocument();
+    installLocalToolExecution({
+      'channel-means': { red: 6000, green: 5000, blue: 4500 },
+    });
+    renderWorkspace();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    // 500 is far outside the temperature bound. It must never quietly become
+    // the shipped 0.18: an attempted value is refused, never replaced. The
+    // goal therefore stays on its ordinary observe-then-refuse path and no
+    // preset plan is ever offered.
+    await typeGoalAndPrepare(user, 'Make it warmer 500.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    await screen.findByRole('button', { name: 'Approve' }, { timeout: 4000 });
+    expect(screen.queryByTestId('agent-run-plan-review')).toBeNull();
+    expect(screen.queryByTestId('agent-run-plan-step-preset')).toBeNull();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
 });
 
 /*
