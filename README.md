@@ -23,16 +23,17 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 ## Contributing? Start here
 
+- [AGENTS.md](./AGENTS.md#directory-layout) — read § Directory layout, § Session hygiene, and § Guardrails.
+- [PLAN.md § Open work](./PLAN.md#open-work) — check the live work before starting.
+- [docs/agents/moving-files.md](./docs/agents/moving-files.md) — read before any source move or rename.
+
 ```bash
 npm install
 npm run dev
-npm run typecheck && npm run lint
-npm run docs:check
+npm run verify
 ```
-- [AGENTS.md](./AGENTS.md) — the contract and the gated directory tree · [CLAUDE.md](./CLAUDE.md) — session guide and working agreement · [PLAN.md](./PLAN.md) — live plan
-- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map · [docs/manual/README.md](./docs/manual/README.md) — user manual index · [docs/adr/README.md](./docs/adr/README.md) — decision records
-- [.codex/README.md](./.codex/README.md) — milestone specs
-- [docs/README.md](./docs/README.md) — routing table for everything under docs/ · [docs/GLOSSARY.md](./docs/GLOSSARY.md) — the automation vocabulary defined side by side
+
+For everything else, start with the [documentation router](./docs/README.md).
 
 ## What it is
 
@@ -519,8 +520,10 @@ separate evidence.
 |---|---|
 | `npm run dev` | Vite dev server with HMR |
 | `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
+| `npm run verify` | Run every static gate plus the production build; test suites remain separate |
 | `npm run preview` | Serve the production build locally |
-| `npm run typecheck` | `tsc --noEmit` |
+| `npm run typecheck` | Type-check `src/` and `vite.config.ts` |
+| `npm run typecheck:scripts` | Type-check `scripts/`, `tests/`, and the Playwright/Vitest configs |
 | `npm run lint` | `eslint .` — the idiom gate (IMP56). Must be error-free |
 | `npm run lint:fix` | `eslint . --fix` — autofixes quote style and `prefer-const` |
 | `npm test` | Run the unit suite once |
@@ -564,54 +567,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **989 Vitest files / 12,574 tests** (last full run, 2026-09-02) cover the pure-function core and integration
-  contracts: color management
-  (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
-  layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
-  raw texture checkpoints, touch gestures, export sizing, custom gradients, font catalogs, history bookmarks, and
-  pinned samplers, in addition to the existing
-  tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
-  command-history semantics, project serialization, flood-fill selection, gradient sampling,
-  command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the
-  **Liquify displacement** math, the **frame-time statistics**, the **seam-carving** energy/DP/seam
-  pipeline, the **PatchMatch** inpainting NNF, the **CLAHE** clip/CDF/tile pipeline, the **Poisson**
-  harmonic solver, the **Dark Channel Prior** dehaze pipeline, the **Reinhard lαβ** colour transfer,
-  the **bilateral** edge-preserving filter, the **pixel-sort** span logic, the **median-cut**
-  quantizer, **Floyd–Steinberg** error diffusion, the **SLIC** superpixel clustering, and the
-  **Bowyer–Watson Delaunay** triangulation. Coverage is enforced by measured per-area floors in
-  `vitest.config.ts` — a core gate over `src/lib`, `src/state`, `src/model`, and the op registry/presets,
-  plus a separate, deliberately lower gate for the more recently instrumented `src/ui`. Run
-  `npm run test:coverage` for the current figures; a single headline percentage is no longer meaningful
-  now that those two very different surfaces are measured together.
-- **Playwright browser canaries** across desktop, narrow, and hosted Chromium profiles exercise intuitive entry flows,
-  responsive workspaces, rendered project round-trip, multi-document pixel/history continuity and close confirmation,
-  exact WebGL context restoration, lazy PSD layered import/export, the Projects hub and detail, culling at 320/375/480
-  px, durable Jobs, cross-tab locking, hosted sign-in, the 11th-user upgrade boundary, lease-expiry recovery, and the
-  Cloud-backup privacy contract (no pixels, handles, or local analytics on the wire). Failure artifacts retain the
-  browser report and test results for diagnosis.
-- **67 Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
-  CORS, request parsing, Stripe signatures, and subscription normalization. CI separately runs 147 pgTAP assertions
-  and the local-only 20-client capacity race; those database gates require a running local Supabase stack and are not
-  implied by a normal `npm test` run.
-- **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
-  reachable from a menu, and every preset references a real op with valid params — catching the
-  "silently dropped from the UI / project file" class of bug at build time.
-- **History tests** prove undo/redo GPU snapshots are released exactly when a command leaves history
-  permanently (trim, redo-clear, clear) and never during ordinary undo/redo — guarding both leaks
-  and use-after-free.
-- **Adversarial audits** — the engine, serialization, state, and UI have been reviewed by multi-agent
-  audits; findings (an unbounded GPU-texture leak, a flood-fill queue overflow, a `.gimpshop`
-  layer-style allowlist that dropped three style types, command-palette a11y issues) are fixed and
-  regression-tested.
-- **CI** (`.github/workflows/ci.yml`) runs strict type-check, coverage, automation validation, Playwright
-  canaries, hosted static checks, Edge Function verification, the PostgreSQL pgTAP suite, a real 20-client
-  concurrency race proving the ten-seat cap, feature stats,
-  and a production build on every push and PR. **Deploy** (`.github/workflows/deploy.yml`) starts only after
-  the full CI workflow—including the PostgreSQL job—passes for a push to `main`, checks out that exact SHA,
-  advances the database and all Edge Functions, verifies the live CORS/webhook boundary, and only then publishes
-  the inspected fail-closed hosted artifact; arbitrary dispatches and the legacy ungated GitHub Pages publisher
-  are disabled.
-- TypeScript runs in **strict** mode with no `any` in committed code.
+`npm run typecheck` covers `src/` and `vite.config.ts`; `npm run typecheck:scripts` covers `scripts/`, `tests/`, and the Playwright/Vitest configs; `npm run verify` runs both plus every other static/build gate, while Vitest and Playwright remain separate runs.
 
 ## Project structure
 
@@ -629,25 +585,11 @@ modules grouped by subject (`color/`, `layer/`, `text/`, `automation/`, `export/
 - [AGENTS.md](./AGENTS.md) — implementation contract: architecture rules, design tokens, guardrails.
 - [PLAN.md](./PLAN.md) — the live plan: open work and the rounds since 2026-08-31. Older history is archived
   verbatim under [docs/plan/](./docs/plan/01-foundation-m0-m7.md), indexed at the top of PLAN.md.
-- [.codex/README.md](./.codex/README.md) — index of every milestone spec by series, and how the `m`/`I`/`IMP`/`AX`/`DT` numbering schemes relate.
+- [CLAUDE.md](./CLAUDE.md) — the two-tier read order, working agreement, and milestone verification route.
 - [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
-- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
-- [docs/README.md](./docs/README.md) — routing table for everything under docs/
-- [docs/GLOSSARY.md](./docs/GLOSSARY.md) — the automation vocabulary defined side by side
-- [docs/manual/README.md](./docs/manual/README.md) — **start here for the editor**: the manual index, its
-  five-chapter "Start here" path, the chapter catalog, caveats, and cross-links.
-- [docs/manual/common-workflows.md](./docs/manual/common-workflows.md) — outcome-first routes through common editing, review, and export tasks.
-- [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — a redirect stub: the old single-file walkthrough, now fully
-  split into the manual; it maps each old section to the chapter that owns it.
-- [docs/agents/](./docs/agents/verify-baseline.md) — shared agent playbooks: [failure triage](./docs/agents/verify-baseline.md), [bundle audit](./docs/agents/bundle-audit.md), [e2e discipline](./docs/agents/e2e-discipline.md), [spec authoring](./docs/agents/spec-authoring.md), [GPU-op recipe](./docs/agents/gpu-op-recipe.md), [automation contracts](./docs/agents/automation-contracts.md).
-- [docs/CAPABILITY_MATRIX.md](./docs/CAPABILITY_MATRIX.md) — current shipped, gated, unsupported, and proposed workflow boundaries.
-- [docs/DATABASE_ARCHITECTURE.md](./docs/DATABASE_ARCHITECTURE.md) — hosted schema, admission invariants, RLS, and billing flow.
-- [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — deployment entry point: the free static-only track and a hand-off to the hosted runbook.
-- [docs/HOSTED_DEPLOYMENT.md](./docs/HOSTED_DEPLOYMENT.md) — production deployment, security, operations, rollback, and acceptance tests.
-- [docs/HOSTED_COSTS.md](./docs/HOSTED_COSTS.md) — dated vendor pricing, break-even assumptions, and scaling costs.
-- [docs/adr/README.md](./docs/adr/README.md) — index of all architecture decision records, and why the numbering has gaps.
-- [docs/adr/0001-hosted-control-plane-database.md](./docs/adr/0001-hosted-control-plane-database.md) — decision record: why Supabase Postgres for the hosted control plane (vs Firebase/Turso/PlanetScale/self-hosted).
-- [docs/adr/0002-hosted-project-backup.md](./docs/adr/0002-hosted-project-backup.md) — decision record: opt-in per-project Cloud backup to Supabase (the amended upload guardrail, storage model, RLS, last-write-wins, and cascades).
+- [.codex/README.md](./.codex/README.md) — index of every milestone spec by series, and how the `m`/`I`/`IMP`/`AX`/`DT` numbering schemes relate.
+
+Everything under `docs/` is routed by [docs/README.md](./docs/README.md).
 
 ## Browser support
 
