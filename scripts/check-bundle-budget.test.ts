@@ -578,8 +578,15 @@ describe('evaluateBundleBudget', () => {
       'src/lib/export/bmp.',
       'src/lib/export/tiff.',
       'src/lib/export/tiff16.',
+      // Canvas Reply byte-runway lane: the two project codecs are lazy-only in
+      // the boot set. `projectFileKinds.` stays absent on purpose — the
+      // synchronous predicate module is boot-resident by design.
+      'src/lib/project/gimpshop.',
+      'src/lib/project/openRaster.',
       'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
     ]);
+    expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).not.toContain('src/lib/project/projectFileKinds.');
+    expect([...ENTRY_FORBIDDEN_SOURCE_PREFIXES]).not.toContain('src/lib/project/projectFileKinds.');
     expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual([
       'icons-lazy', 'radix-lazy', 'raw-wasm', 'litert-wasm', 'agent-lazy', 'lut-lazy', 'provenance-lazy',
       'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy',

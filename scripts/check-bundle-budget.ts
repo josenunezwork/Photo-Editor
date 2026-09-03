@@ -485,6 +485,23 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // IMP19 Lane B (orchestrator graft at merge, per Lane F's reserved slot
   // above): the 16-bit TIFF module is lazy-only in the boot set too.
   'src/lib/export/tiff16.',
+  // Canvas Reply byte-runway lane (2026-09-03, north star §14 B1): the
+  // GIMPshop and OpenRaster project codecs were reached by static imports in
+  // `useDocumentIO.ts` and became `await import()` at their five call sites,
+  // on the pattern the PSD path already used. That eviction — ~11.9 kB gzip —
+  // IS the boot headroom the whole Canvas Reply program spends, and boot is
+  // this program's binding fence (entry and precache are not; no precache
+  // eviction helps boot). The boot set sits only ~14 kB under its cap, so one
+  // re-added static edge would swallow the runway while every byte fence
+  // stayed green — precisely the regression a byte budget cannot see and a
+  // shape guard can. Prefix-matched, not directory-banned (playbook §4).
+  //
+  // `src/lib/project/projectFileKinds.ts` is deliberately NOT listed: it is
+  // the synchronous predicate/MIME module the codecs re-export from, it is
+  // tiny, and the boot graph keeps it on purpose so a file can be classified
+  // before deciding whether to fetch a codec at all.
+  'src/lib/project/gimpshop.',
+  'src/lib/project/openRaster.',
   // CS3a-1 bundle repair: the 22 whole-layer CPU filters (CLAHE, non-local
   // means, SLIC, low-poly, anisotropic Kuwahara, …) moved behind the first-use
   // `await import()` in wholeLayerFilterActions.ts. The registry is the single
