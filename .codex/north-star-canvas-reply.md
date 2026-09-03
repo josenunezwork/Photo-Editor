@@ -241,6 +241,79 @@ by dependency; every spec states its merge order against siblings.
 7. Test pins: 12 e2e specs + ~83 unit/component files, not 21.
 8. Missing modalities: the phone sheet and the keyboard/AT contract → §7.
 
+## 11. Orchestrator decisions after the spec review (2026-09-03, binding on every lane)
+
+The nine specs were reviewed by 27 verifiers, one cross-spec pass and one verdict pass (Opus).
+All nine are *revise*, none unsound. These decisions close the cross-spec contradictions; a spec
+that disagrees with this section is wrong and is corrected, not argued with.
+
+1. **Eager bytes.** §4.9's measured rule is the only byte rule. Every lane cites §4.9 and deletes
+   any private "0.00 kB landing gate".
+2. **One chip host.** cr1's `AgentCanvasReplyControls` is the single on-canvas chip + listbox host
+   and is a **composition contract**: callers register *frame groups* (a label, an ordered list of
+   frame descriptors `{ id, label, thumbnailUrl?, onAudition, onCommit }`) and the host renders them
+   as option groups in its one listbox. cr4's run-history filmstrip is a frame group inside it,
+   not a second chip; cr3's rail and cr5's fan publish frame descriptors into it; cr8's two
+   "exact mount paths" collapse to this one host. No sibling changes the host's semantics.
+3. **The phone peek strip is a composition contract, not a fixed row.** cr1 ships: a caller-supplied
+   identity/summary slot, one primary commit button whose *label the caller supplies*, one secondary
+   return control whose label cr1 fixes as **Back to Review**, and one optional third control. No
+   fixed 72 px height claim; the strip publishes its measured inset. Program verbs (one per action
+   class, owned by cr1's copy module): commit = **Keep**; return-to-committed = **Back to Review**;
+   cancel-and-close = **Cancel**; reopen-a-saved-version = **Put Back**. "Cancel Preview" is not a
+   string; "Restore" is not a string.
+4. **Peek is non-modal.** In effective peek the sheet drops `role=dialog`, `aria-modal` and the focus
+   trap, and AppShell drops backdrop and canvas isolation in the same render. cr3 §4 is corrected.
+   Focus on peek entry lands on the peek host region, never on Approve.
+5. **Render precedence.** cr1 §3.2 becomes a matrix naming every occupant of the canvas's one
+   speculative source: transient proposal document (cr1), run-checkpoint comparison (cr4), history
+   scrub, and the canvas-pointer-down revocation cr8 relies on; cr6's marks are a **non-exclusive
+   overlay layer**, not an occupant.
+6. **cr7's mask plane.** cr1 stays Document-only. When cr7 reaches its slot in the canvas sequence it
+   adds the transient resource plane (a lease-keyed mask upload) as *its own* additive seam in
+   CanvasView; until then cr7 Cut 1 is designed against that seam and lands after it. cr1 is not
+   amended post hoc.
+7. **`vite.config.ts`.** cr1 may add exact source pins for its own new modules (it is first in the
+   train). From cr2 onward the orchestrator owns the file: lanes hand up their new-module path list
+   in §13 and the orchestrator adds the exact pins in one post-merge commit per wave. cr2, cr3 and
+   cr9 drop `vite.config.ts` from their positive lists.
+8. **Roots.** One orchestrator commit reserves **`agent-look`** (cr6) and **`editor-coach`** (cr8),
+   touching `scripts/chunk-policy.ts`, `vite.config.ts`, `scripts/sw-build.ts`,
+   `scripts/check-bundle-budget.ts`, their three tests, and a new fourth test
+   `scripts/vite.config.chunk-policy.test.ts` (chunk-name → emitted-root mapping). **`agent-fan` is
+   not reserved**: bundle-audit §5.3 routes the Fan to `agent-lazy/` (or `agent-brief-lazy/` if it
+   mounts in intake). cr7 requests no root.
+9. **ADRs.** Mint in this order, numbers per §5: cr1 none (record its no-ADR determination in PLAN);
+   ADR 0034 amendment + ADR 0027 §3 amendment (cr2); ADR 0034 second amendment naming cr2's date +
+   ADR 0027 §3 narrowing + AX33 §3.5 narrowing (cr3); ADR 0069 (cr3); ADR 0070 (cr4, with the
+   persisted-`ask` clause made unconditional) then cr4's nine existing-ADR amendments; 0071 (cr5),
+   0072 (cr6), 0073 (cr7 — it narrows ADR 0004 §spatial and **0018**, leaves 0008's cap intact;
+   §5 row 5 is corrected accordingly), 0074 (cr8, a new ADR, not an ADR 0009 amendment; its closing
+   sentence names no number), 0075 (cr9). One consolidated **AX27 §1D.3** amendment covers cr3's
+   per-mille starting position, cr4's kept/undone verdicts and cr5's pairwise counter and names both
+   storage keys (`gimpshop:agentTasteLedger`, `gimpshop:agentFanTaste:v1`).
+10. **Train (serial where a file is shared; one additive seam per lane on `CanvasView.tsx`,
+    `CanvasActionsContext.tsx` and `AgentRunWorkspace.tsx`, never a lifecycle rewrite):**
+    `cr1 → cr2 → cr3a (pure: scaler, ledger V2, limits, release token) → cr3b (rail) → cr4 Half B
+    (chip frame group, live rewind, Compositor/effectComparison — cr4 owns those two files and
+    `pushProjectDocumentVersionIfCapacityV1`) → cr4 Half A (Instant posture) → RENAME LANE
+    (orchestrator: `prepareAndRunAgentGoal` → `prepareAndRunProviderGoal`, `runInstantLocalGoal`,
+    ~14 e2e + ~85 test files; every lane before this point calls the old helper, every lane after it
+    the new) → cr6 → cr7 (adds the mask plane seam, then Cut 1) → cr5a (look-only fan) → cr8a/8b/8c
+    → cr9 A (after cr4) / C (after cr1) / B (after A+C) / D (after cr8)`. cr5b (bracket) and cr3
+    Cut 2 stay held on owner answers. Pure-library halves may run concurrently with a UI lane only
+    when their file sets are disjoint.
+11. **Orchestrator-owned lanes.** A docs lane at the end (`docs/manual/agent-run.md`,
+    `accessibility.md`, `automation-recipes.md`, `docs/AUTOMATION.md`; every lane hands up its
+    paragraph in §13). An integration lane owning `copy.checkpoint.policy.test.ts`, the final
+    `copy.policy.test.ts` pass, the exhaustive AX33 `touchConsentInvariant` scan list, cr4's pin
+    rewrite, and every `vite.config.ts` exact pin.
+12. **Sizing.** cr1 is XL (split derivation seam / phone-peek + AT), cr2 L, cr5 L (5a / 5b / held
+    5c), cr8 XL (8a / 8b / 8c). Recorded as dated deviations in each spec.
+13. **cr9 announcements** use Cull's own live region for Morning Review; the cr1 channel only while
+    the editor canvas is mounted. cr9's rollout sheet is presented inside the ordinary review sheet;
+    no third phone posture.
+
 ## 10. Open decisions for the owner (a spec proposes; it does not decide)
 
 - Gesture-authorship ADR scope: previewable families only, keyless first; extend to unplanned
