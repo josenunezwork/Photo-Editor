@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '../agentProviderTurn';
-import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../agentRunProtocol';
+import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '@/lib/automation/agent/agentProviderTurn';
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 import { projectAgentRunSpendDisclosureV1 } from './agentRunSpendDisclosure';
 
 /**

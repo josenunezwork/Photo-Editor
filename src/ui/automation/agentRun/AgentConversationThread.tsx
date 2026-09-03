@@ -4,7 +4,7 @@ import { projectAgentConversationV1, type AgentConversationInputV1 } from '@/lib
 import { MAX_AGENT_OPERATOR_FEEDBACK_CHARS } from '@/lib/automation/agent/agentRunProtocol';
 
 import { AgentDiffViewer, type AgentDiffViewerParameterDelta } from './AgentDiffViewer';
-import { AgentSaysBlock } from '../runWorkspace/AgentSaysBlock';
+import { AgentSaysBlock } from '@/ui/automation/runWorkspace/AgentSaysBlock';
 
 /**
  * Optional local evidence for a before/after milestone: the revision-fenced

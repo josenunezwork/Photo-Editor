@@ -4,7 +4,7 @@ import {
   productionSources,
   sourceFor,
   workspaceSource as workspace,
-} from '../../../test/agentRunRegionMembership';
+} from '@/test/agentRunRegionMembership';
 
 /*
  * IMP59 lane R3 — the agent column's structure, held as file membership.

@@ -17,7 +17,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 import { AgentRunRestorePoint, type AgentRunRestorePointProps } from './AgentRunRestorePoint';
-import { AGENT_RUN_RESTORE_POINT_SAVED_COPY } from '../copy';
+import { AGENT_RUN_RESTORE_POINT_SAVED_COPY } from '@/ui/automation/runWorkspace/copy';
 
 const POINT: AgentRunRestorePointV1 = {
   version: AGENT_RUN_RESTORE_POINT_VERSION,

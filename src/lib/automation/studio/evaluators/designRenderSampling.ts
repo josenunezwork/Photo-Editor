@@ -24,8 +24,8 @@
  * validation but never weighted, because a composited render has nothing left
  * to composite against.
  */
-import type { DesignFrameV2 } from '../grammar/designSpecV2';
-import { DESIGN_LAYOUT_UNITS_V2 } from '../grammar/designSpecV2';
+import type { DesignFrameV2 } from '@/lib/automation/studio/grammar/designSpecV2';
+import { DESIGN_LAYOUT_UNITS_V2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import type { DesignRenderSampleV1 } from './evaluatorPort';
 import type { DesignSrgb8V1 } from './designColorMetrics';
 

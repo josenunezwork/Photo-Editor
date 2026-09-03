@@ -13,7 +13,7 @@ import {
   agentRunDirectProviderTransferSentenceV1,
   agentRunProviderRecipientLabelV1,
   agentRunProviderSegmentConsentSentenceV1,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 /**
  * ADR 0046 regression pin.

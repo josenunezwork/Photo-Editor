@@ -17,7 +17,7 @@ import {
   AI_TREATMENT_MAX_SELECTED_PROJECT_REF_CHARS,
   AI_TREATMENT_MAX_SELECTED_PROJECT_REFS,
   createAiTreatmentPlanArtifact,
-} from '../project/aiTreatmentPlan';
+} from '@/lib/automation/project/aiTreatmentPlan';
 import { resolveGeminiPlanningProfile } from './providerDefaults';
 
 const image = 'data:image/png;base64,AA==';

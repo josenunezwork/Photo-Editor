@@ -1,4 +1,4 @@
-import { normalizeHexColor } from '../color/color';
+import { normalizeHexColor } from '@/lib/color/color';
 
 export interface TextClipboard {
   writeText: (text: string) => Promise<void>;

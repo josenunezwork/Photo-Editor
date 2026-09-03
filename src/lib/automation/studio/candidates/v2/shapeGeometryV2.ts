@@ -18,7 +18,7 @@ import {
   type VectorPath,
 } from '@/model/VectorContent';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import type { DesignShapeGeometryV2 } from '../../grammar/designSpecV2';
+import type { DesignShapeGeometryV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 
 /**
  * What `radiusPm` is permille OF: half the frame's short edge.

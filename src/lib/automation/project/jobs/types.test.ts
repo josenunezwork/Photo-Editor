@@ -11,9 +11,9 @@ import {
   decodeAutomationJobRecord,
   hasAutomationJobAttentionCondition,
 } from './types';
-import { captureLookPresetSnapshotV1 } from '../lookPresetSnapshots';
-import { PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '../projectBatchActionPolicy';
-import { createProjectMissionScopeV1 } from '../projectMissionScope';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import { PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '@/lib/automation/project/projectBatchActionPolicy';
+import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 function lookPlan(lookPresetSnapshots: unknown, includeSnapshots = true): Record<string, unknown> {

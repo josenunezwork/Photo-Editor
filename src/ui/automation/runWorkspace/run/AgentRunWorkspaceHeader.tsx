@@ -10,14 +10,14 @@ import {
   AgentRunHeaderRail,
   AgentRunHeaderStatus,
 } from './AgentRunHeaderControls';
-import { AGENT_RUN_HEADER_SUMMARY_COPY } from '../copy';
-import { GOAL_HELP_DISCLOSURE_ID } from '../GoalComposer';
+import { AGENT_RUN_HEADER_SUMMARY_COPY } from '@/ui/automation/runWorkspace/copy';
+import { GOAL_HELP_DISCLOSURE_ID } from '@/ui/automation/runWorkspace/GoalComposer';
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
-} from '../keylessLocalPlannerPresentation';
-import type { CompanionState } from '../types';
+} from '@/ui/automation/runWorkspace/keylessLocalPlannerPresentation';
+import type { CompanionState } from '@/ui/automation/runWorkspace/types';
 
 export interface AgentRunWorkspaceHeaderProps {
   readonly capabilityBrowserButtonRef: Ref<HTMLButtonElement>;

@@ -21,7 +21,7 @@
  * against an optional `[targetLoBp, targetHiBp]` window so a consumer can render
  * a signed shortfall the same way ADR 0031 does for Agent Run outcomes.
  */
-import type { DesignCandidateSpecV2 } from '../grammar/designSpecV2';
+import type { DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 
 export type DesignEvaluatorIdV1 =
   | 'contrast'

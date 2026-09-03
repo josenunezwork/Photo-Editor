@@ -1,4 +1,4 @@
-import { colorManagementGLSL } from '../common';
+import { colorManagementGLSL } from '@/engine/shaders/common';
 
 export const pointFragmentShader = [
   '#version 300 es',

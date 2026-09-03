@@ -1,19 +1,19 @@
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
-import { AUTOMATION_COMMAND_EVENT, AUTOMATION_RESULT_EVENT } from '../recipe/bridge';
-import { automationCanonicalToolName } from '../recipe/llmToolManifest';
-import { automationRecipeStepLabel } from '../recipe/recipeStats';
-import { parseAutomationRecipeJson } from '../recipe/recipeValidation';
+import { AUTOMATION_COMMAND_EVENT, AUTOMATION_RESULT_EVENT } from '@/lib/automation/recipe/bridge';
+import { automationCanonicalToolName } from '@/lib/automation/recipe/llmToolManifest';
+import { automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
+import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import {
   automationFullToolDefinitions,
   automationToolDefinitionsForRound,
   type AutomationFunctionToolDefinition,
-} from '../recipe/toolCatalog';
+} from '@/lib/automation/recipe/toolCatalog';
 import {
   automationToolCallToAgentCommand,
   type AutomationToolCall,
   type AutomationToolCallAdapterResult,
-} from '../recipe/toolCalls';
+} from '@/lib/automation/recipe/toolCalls';
 import {
   openAiAutomationVisionGridProviderMetadata,
   type OpenAiAutomationVisionGrid,

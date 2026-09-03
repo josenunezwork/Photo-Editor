@@ -1,12 +1,12 @@
 /** Browser boundary for optional, same-device Procedure skill parameter advice. */
-import { AGENT_LAYER_BLEND_MODE_IDS } from '../agent/agentDocumentGraph';
-import { snapshotPlainData } from '../core/planningGoalSafety';
-import { inspectPlanningGoalSafety } from '../core/planningGoalSafety';
-import { AUTOMATION_CORE_BUDGETS } from '../core/budgets';
-import { digestCanonicalJson, type Sha256Hex } from '../core/digest';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
+import { snapshotPlainData } from '@/lib/automation/core/planningGoalSafety';
+import { inspectPlanningGoalSafety } from '@/lib/automation/core/planningGoalSafety';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
 import { localAiCompanionNonce, LOCAL_AI_COMPANION_NONCE_HEADER } from './aiTreatmentCompanion';
 import { readBoundedJsonResponseText } from './boundedJsonResponse';
-import type { ProcedureSkillProviderParameterV1, ProcedureSkillProviderSummaryV1 } from '../project/memory/procedureSkillRetrieval';
+import type { ProcedureSkillProviderParameterV1, ProcedureSkillProviderSummaryV1 } from '@/lib/automation/project/memory/procedureSkillRetrieval';
 
 export const LOCAL_PROCEDURE_SKILL_COMPANION_PATH = '/__gimpshop/local-ai/procedure-skill-assignments';
 export const PROCEDURE_SKILL_COMPANION_VERSION = 1 as const;

@@ -32,7 +32,7 @@
  *    scorecard itself enforces, so a stored record can never claim more rows
  *    than the instrument that produced it could ever hold.
  */
-import { freezeDto, readExactDataRecord } from '../trust/agentAuthorityProfile';
+import { freezeDto, readExactDataRecord } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import { MAX_AGENT_PLAN_SCORECARD_ROWS, type AgentPlanScorecardV1 } from './agentPlanScorecard';
 
 export const AGENT_PLAN_BOARD_RECORD_V1 = 'agent-plan-board-record-v1' as const;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { PaletteCommand } from '../command/commandPalette';
+import type { PaletteCommand } from '@/lib/command/commandPalette';
 import type { ContextualCommandSuggestion } from './contextualCommands';
 import {
   CONTEXTUAL_ACTION_BAR_MAX_ITEMS,

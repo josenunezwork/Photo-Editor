@@ -1,4 +1,4 @@
-import { sha256Bytes, type Sha256Hex } from '../core/digest';
+import { sha256Bytes, type Sha256Hex } from '@/lib/automation/core/digest';
 import { SPATIAL_MASK_MAX_COVERAGE, SPATIAL_MASK_MAX_PIXELS } from './spatialMaskStore';
 import { registerAcceptedLocalSegmentationMask } from './localSegmentationAcceptedStore';
 

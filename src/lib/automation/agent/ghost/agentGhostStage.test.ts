@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { AutomationExecutionGate } from '../../recipe/executionGate';
-import type { AutomationEditorStatus } from '../../recipe/status';
-import type { AutomationDocumentLease } from '../canvasPort';
-import { AGENT_RUN_OPERATIONAL_BUDGET } from '../agentRunBudget';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import type { AutomationDocumentLease } from '@/lib/automation/agent/canvasPort';
+import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
 import {
   previewAgentGhostPlanV1,
   type AgentGhostStageProposalV1,

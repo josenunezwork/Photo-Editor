@@ -27,10 +27,10 @@
  * unordered scale is refused rather than sorted, a duplicate slot is refused
  * rather than deduplicated.
  */
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { digestCanonicalJson, type Sha256Hex } from '../../core/digest';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import {
   DESIGN_LAYOUT_QUANTUM_V2,
   DESIGN_LAYOUT_UNITS_V2,
@@ -39,8 +39,8 @@ import {
   DESIGN_TYPE_STEP_IDS_V2,
   type DesignPaletteTokenIdV2,
   type DesignTypeStepIdV2,
-} from '../grammar/designSpecV2';
-import type { BrandKitFactsV1 } from '../evaluators/evaluatorPort';
+} from '@/lib/automation/studio/grammar/designSpecV2';
+import type { BrandKitFactsV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
 
 export const BRAND_KIT_V1 = 'brand-kit-v1' as const;
 

@@ -70,7 +70,7 @@ import { AgentRunWorkspace } from './AgentRunWorkspace';
 import {
   AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
   AGENT_RUN_HOSTED_ROUTE_COPY,
-} from '../runWorkspace/copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 function currentStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();

@@ -13,7 +13,7 @@ import {
   type AgentSegmentPreviewConsentGrantInputV1,
   type AgentSegmentPreviewConsentScopeV1,
 } from './agentPreviewConsent';
-import { agentBriefAttachmentDisclosureV1 } from '../../agentBrief/agentBriefAttachmentDisclosure';
+import { agentBriefAttachmentDisclosureV1 } from '@/ui/automation/agentBrief/agentBriefAttachmentDisclosure';
 
 function plan(status: AgentRunPlanStateV1['status'] = 'approved'): AgentRunPlanStateV1 {
   return Object.freeze({

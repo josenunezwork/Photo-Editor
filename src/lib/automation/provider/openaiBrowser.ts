@@ -2,7 +2,7 @@ import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import {
   OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
-} from '../recipe/bridge';
+} from '@/lib/automation/recipe/bridge';
 import {
   OPENAI_AUTOMATION_DEFAULT_MODEL,
   OPENAI_AUTOMATION_SNAPSHOT_MAX_EDGE,
@@ -20,9 +20,9 @@ import {
   openAiAutomationSmokeInstruction,
 } from './openaiSmoke';
 import { annotateOpenAiAutomationVisionGrid } from './visionGrid';
-import type { AutomationPhotoActionId } from '../recipe/recipeTypes';
+import type { AutomationPhotoActionId } from '@/lib/automation/recipe/recipeTypes';
 
-export { OPENAI_AUTOMATION_BROWSER_RUN_EVENT } from '../recipe/bridge';
+export { OPENAI_AUTOMATION_BROWSER_RUN_EVENT } from '@/lib/automation/recipe/bridge';
 
 export type OpenAiAutomationBrowserRunSource = 'mock';
 
@@ -46,7 +46,7 @@ export type OpenAiAutomationCanvasSnapshotCapture = (options?: {
   maxEdge?: number;
 }) => OpenAiAutomationImageContext | null;
 
-export type OpenAiAutomationBrowserExecuteToolCall = (toolCall: import('../recipe/toolCalls').AutomationToolCallAdapterResult, source: import('./responsesProtocol').OpenAiAutomationFunctionCall) => Promise<unknown>;
+export type OpenAiAutomationBrowserExecuteToolCall = (toolCall: import('@/lib/automation/recipe/toolCalls').AutomationToolCallAdapterResult, source: import('./responsesProtocol').OpenAiAutomationFunctionCall) => Promise<unknown>;
 export type OpenAiAutomationDocumentState = boolean | (() => boolean);
 export type OpenAiAutomationImageContextSource = 'canvas' | 'compositor' | 'disabled' | 'none';
 

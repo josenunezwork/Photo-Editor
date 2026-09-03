@@ -15,11 +15,11 @@ import {
   ProjectTargetCriteriaPlanner,
   type ProjectTargetCriteriaPlannerProps,
   type ProjectTargetCriteriaPlannerRequest,
-} from '../projectMission/ProjectTargetCriteriaPlanner';
+} from '@/ui/automation/projectMission/ProjectTargetCriteriaPlanner';
 import {
   useAgentRunReceipt,
   type AgentRunReceiptInputsV1,
-} from '../runWorkspace/hooks/useAgentRunReceipt';
+} from '@/ui/automation/runWorkspace/hooks/useAgentRunReceipt';
 
 afterEach(() => {
   cleanup();

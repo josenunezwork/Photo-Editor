@@ -9,7 +9,7 @@ import {
   type AgentRunShortcutGroupV1,
 } from '@/lib/automation/agent/run/agentRunKeymap';
 import { Dialog } from '@/ui/primitives/index';
-import { AGENT_SHORTCUT_UNAVAILABLE_NO_QUEUE_COPY } from '../copy';
+import { AGENT_SHORTCUT_UNAVAILABLE_NO_QUEUE_COPY } from '@/ui/automation/runWorkspace/copy';
 
 /**
  * The Agent Run keyboard cheat sheet, plus the visible affordance that opens

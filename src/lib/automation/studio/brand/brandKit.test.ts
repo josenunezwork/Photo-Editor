@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DESIGN_SPEC_BUDGETS_V2 } from '../grammar/designSpecV2';
+import { DESIGN_SPEC_BUDGETS_V2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   BRAND_KIT_BUDGETS_V1,
   BRAND_KIT_V1,

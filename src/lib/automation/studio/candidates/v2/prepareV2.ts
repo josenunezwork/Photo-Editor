@@ -26,11 +26,11 @@ import { renderVectorToPixels } from '@/lib/vector/vector';
 import { createDocument, type Document } from '@/model/Document';
 import type { LayoutFrame } from '@/model/LayoutFrame';
 import { createAdjustmentLayer, createId, createRasterLayer, normalizeTextRuns, type Layer, type TextContent, type TextRun } from '@/model/Layer';
-import type { StudioRgba8PixelsV1 } from '../../coverCrop';
-import { frozenStudioLookV1 } from '../../materializationMapping';
-import { STUDIO_PREPARATION_LIMITS_V1 } from '../../preparationLimits';
-import type { DesignResolutionContextV2 } from '../../grammar/designResolutionV2';
-import type { DesignTextWrapV2 } from '../../grammar/designSpecV2';
+import type { StudioRgba8PixelsV1 } from '@/lib/automation/studio/coverCrop';
+import { frozenStudioLookV1 } from '@/lib/automation/studio/materializationMapping';
+import { STUDIO_PREPARATION_LIMITS_V1 } from '@/lib/automation/studio/preparationLimits';
+import type { DesignResolutionContextV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
+import type { DesignTextWrapV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   DESIGN_CANDIDATE_COMPILER_V2,
   type DesignMaterializationPlanV2,

@@ -24,8 +24,8 @@
  *
  * Nothing here is model-writable and nothing here parses provider output.
  */
-import type { ReferenceFactsV1, ReferenceRoleV1 } from '../references/referenceFacts';
-import type { CreativeStudioBriefV1, StudioRoleV1 } from '../contracts';
+import type { ReferenceFactsV1, ReferenceRoleV1 } from '@/lib/automation/studio/references/referenceFacts';
+import type { CreativeStudioBriefV1, StudioRoleV1 } from '@/lib/automation/studio/contracts';
 
 export const DESIGN_COUNCIL_V2 = 'design-council-v2' as const;
 

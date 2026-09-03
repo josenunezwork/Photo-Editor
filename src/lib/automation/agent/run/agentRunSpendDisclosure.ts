@@ -1,5 +1,5 @@
-import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '../agentProviderTurn';
-import type { AgentRunBudgetV1 } from '../agentRunProtocol';
+import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '@/lib/automation/agent/agentProviderTurn';
+import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 /**
  * AX8 — the pre-run spend disclosure, in counts the harness already computes.

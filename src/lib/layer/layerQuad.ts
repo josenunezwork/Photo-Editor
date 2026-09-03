@@ -7,7 +7,7 @@ import {
   isRenderableQuad,
   type Homography,
   type QuadCorners,
-} from '../homography';
+} from '@/lib/homography';
 
 /**
  * Model-side rules for the optional layer quad (`docs/adr/0012-layer-quad-transform.md`).

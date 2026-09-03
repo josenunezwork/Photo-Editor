@@ -9,7 +9,7 @@ import {
   runOpenAiAutomationSmoke,
 } from './openaiSmoke';
 import { openAiNodeResponder } from './openaiNodeTransport';
-import { automationSourceImageFileFromDataUrl } from '../recipe/sourceImage';
+import { automationSourceImageFileFromDataUrl } from '@/lib/automation/recipe/sourceImage';
 
 interface PngChunkSummary {
   length: number;

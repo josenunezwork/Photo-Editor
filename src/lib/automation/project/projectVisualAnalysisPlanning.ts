@@ -9,7 +9,7 @@ import { isPlainRecord } from '@/lib/automation/guards';
 import {
   inspectPlanningGoalSafety,
   PLANNING_GOAL_MAX_LENGTH,
-} from '../core/planningGoalSafety';
+} from '@/lib/automation/core/planningGoalSafety';
 
 export const PROJECT_VISUAL_ANALYSIS_TOOL_NAME =
   'gimpshop_submit_project_visual_analysis' as const;

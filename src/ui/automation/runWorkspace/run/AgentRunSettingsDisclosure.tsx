@@ -8,7 +8,7 @@ import type {
   AgentOperationPolicySummaryV1,
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import type { AgentTrustPolicyChangeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
-import { AgentTrustDial } from '../../agentRun/AgentTrustDial';
+import { AgentTrustDial } from '@/ui/automation/agentRun/AgentTrustDial';
 
 import {
   AGENT_AUTHORITY_PROFILE_LOCKED_COPY,
@@ -17,8 +17,8 @@ import {
   AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY,
   agentOperationPolicyDegradedSentenceV1,
   agentRunTransferDetailsCopyV1,
-} from '../copy';
-import { IntakeDisclosure } from '../intakeDisclosure';
+} from '@/ui/automation/runWorkspace/copy';
+import { IntakeDisclosure } from '@/ui/automation/runWorkspace/intakeDisclosure';
 
 /**
  * A budget row: the same numbers as before, plus a bar so "how much is left" is

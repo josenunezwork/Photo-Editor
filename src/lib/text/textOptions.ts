@@ -1,5 +1,5 @@
 import type { TextContent } from '@/model/Layer';
-import { normalizeHexColor } from '../color/color';
+import { normalizeHexColor } from '@/lib/color/color';
 
 export const TEXT_FONT_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'Inter, system-ui, sans-serif', label: 'Sans (Inter)' },

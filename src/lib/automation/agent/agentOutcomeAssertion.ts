@@ -46,7 +46,7 @@ import {
 } from './agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import { freezeDto, readDenseDataArray, readExactDataRecord } from './trust/agentAuthorityProfile';
-import { canonicalStableJson, sha256Text, type CanonicalJsonBudget, type Sha256Hex } from '../core/index';
+import { canonicalStableJson, sha256Text, type CanonicalJsonBudget, type Sha256Hex } from '@/lib/automation/core/index';
 
 export const AGENT_OUTCOME_EXPECTATION_V1 = 'agent-outcome-expectation-v1' as const;
 export const AGENT_OUTCOME_EVALUATION_V1 = 'agent-outcome-evaluation-v1' as const;

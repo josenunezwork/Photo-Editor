@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentRunHistoryRegion } from './AgentRunHistoryRegion';
 import { AGENT_BRIEF_QUEUE_COPY } from '@/lib/automation/agent/brief/agentBriefCopy';
 import { queueAgentBriefV1 } from '@/lib/automation/agent/brief/agentBriefPump';
-import { CHECKPOINT_STATUS_COPY } from '../copy';
+import { CHECKPOINT_STATUS_COPY } from '@/ui/automation/runWorkspace/copy';
 
 vi.mock('./RunHistoryDisclosure', () => ({
   RunHistoryDisclosure: ({ onUseAsGoal }: { onUseAsGoal: (goalText: string) => void }) => (

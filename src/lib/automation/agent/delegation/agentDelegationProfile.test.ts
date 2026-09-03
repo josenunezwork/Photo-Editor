@@ -3,13 +3,13 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   createAgentOperationAllowlistV1,
   grantAgentOperationClassV1,
-} from '../operation/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   createDefaultAgentOperationPolicyV1,
   setAgentOperationPolicyClassV1,
   type AgentOperationPolicyV1,
-} from '../operation/agentOperationPolicy';
-import { changeAgentTrustPolicyV1 } from '../trust/agentTrustPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
+import { changeAgentTrustPolicyV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 import {
   AGENT_DELEGATION_PROFILE_DOCUMENT_MAX_BYTES,
   AGENT_DELEGATION_PROFILE_DOCUMENT_VERSION,

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { AUTOMATION_CORE_BUDGETS } from '../lib/automation/core/budgets';
-import { digestCanonicalJson } from '../lib/automation/core/digest';
-import { digestCreativeStudioArtifactV1, type StudioDigest, type StudioRuntimeSourceV1 } from '../lib/automation/studio/contracts';
-import type { StudioEvidencePackV1 } from '../lib/automation/studio/evidence';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
+import { digestCreativeStudioArtifactV1, type StudioDigest, type StudioRuntimeSourceV1 } from '@/lib/automation/studio/contracts';
+import type { StudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
 import {
   approveCreativeStudioReviewV1,
   consumeCreativeStudioSelectedIntentV1,

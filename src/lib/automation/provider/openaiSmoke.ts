@@ -9,9 +9,9 @@ import {
   type OpenAiResponsesRequest,
   type OpenAiAutomationRunResult,
 } from './responsesProtocol';
-import { openAiAutomationErrorLines } from '../recipe/reports';
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId } from '../recipe/recipeTypes';
-import type { AutomationOpenImageDataUrlPayload } from '../recipe/commands';
+import { openAiAutomationErrorLines } from '@/lib/automation/recipe/reports';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId } from '@/lib/automation/recipe/recipeTypes';
+import type { AutomationOpenImageDataUrlPayload } from '@/lib/automation/recipe/commands';
 
 export type OpenAiAutomationSmokeMode = 'live' | 'mock';
 

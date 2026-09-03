@@ -3,8 +3,8 @@ import {
   DESIGN_SPEC_BUDGETS_V2,
   digestDesignCandidateSpecV2,
   parseDesignCandidateSpecV2,
-} from '../grammar/designSpecV2';
-import { STUDIO_PREPARATION_LIMITS_V1 } from '../preparationLimits';
+} from '@/lib/automation/studio/grammar/designSpecV2';
+import { STUDIO_PREPARATION_LIMITS_V1 } from '@/lib/automation/studio/preparationLimits';
 import { deliverableGeometryV1, deliverableClassV1 } from './deliverableCatalogue';
 import { buildDeliveryPlanV1, type DeliveryPlanV1 } from './deliveryPlan';
 import {

@@ -1,5 +1,5 @@
-import { normalizeHexColor } from '../color/color';
-import { experienceModeOption, type ExperienceMode } from '../shell/experienceMode';
+import { normalizeHexColor } from '@/lib/color/color';
+import { experienceModeOption, type ExperienceMode } from '@/lib/shell/experienceMode';
 
 export interface PreferencesSummaryInput {
   backgroundColor: string;

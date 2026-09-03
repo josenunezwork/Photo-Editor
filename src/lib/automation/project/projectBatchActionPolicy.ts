@@ -1,4 +1,4 @@
-import type { AutomationRecipe } from '../recipe/recipeTypes';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 
 /**
  * Durable project batches do not retain per-target selection, layer topology,

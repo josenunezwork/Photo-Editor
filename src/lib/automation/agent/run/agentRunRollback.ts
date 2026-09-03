@@ -4,7 +4,7 @@ import {
   AGENT_TOOL_NAMES,
   MAX_AGENT_MUTATIONS,
   type AgentJournalEntryV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 
 /**
  * Run rewind planner: the pure proof that one terminal Interactive Agent Run

@@ -14,18 +14,18 @@ import {
   fixtureDesignSpecV2,
   fixtureReferenceFactsV2,
   fixtureRgba8V2,
-} from '../../candidates/v2/__fixtures__/designSpecV2';
+} from '@/lib/automation/studio/candidates/v2/__fixtures__/designSpecV2';
 import {
   createDesignResolutionContextV2,
   type DesignResolutionContextV2,
-} from '../../grammar/designResolutionV2';
+} from '@/lib/automation/studio/grammar/designResolutionV2';
 import {
   digestDesignCandidateSpecV2,
   parseDesignCandidateSpecV2,
   type DesignCandidateSpecV2,
   type StudioDigestV2,
-} from '../../grammar/designSpecV2';
-import type { DesignRenderSampleV1 } from '../../evaluators/evaluatorPort';
+} from '@/lib/automation/studio/grammar/designSpecV2';
+import type { DesignRenderSampleV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
 
 export {
   FIXTURE_BRAND_KIT_V2,

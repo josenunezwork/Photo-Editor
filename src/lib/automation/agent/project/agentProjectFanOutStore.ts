@@ -16,7 +16,7 @@ import {
   readExactDataRecord,
   type AutomationIdbEnvelope,
   type CanonicalJsonBudget,
-} from '../../core/index';
+} from '@/lib/automation/core/index';
 import {
   AGENT_PROJECT_FANOUT_ID_PATTERN,
   fanOutLedgerProblem,

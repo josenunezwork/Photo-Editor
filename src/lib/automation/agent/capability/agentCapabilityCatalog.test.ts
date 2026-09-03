@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OP_DEFINITIONS } from '@/engine/ops/registry';
-import { AGENT_EFFECT_OPS_V1 } from '../agentEffect';
+import { AGENT_EFFECT_OPS_V1 } from '@/lib/automation/agent/agentEffect';
 import {
   AGENT_CAPABILITY_CATALOG_V1,
   AGENT_AUTHORITY_PROFILE_SURFACES_V1,
@@ -16,13 +16,13 @@ import {
   isProviderSafeCapabilityTextV1,
   searchAgentCapabilitiesV1,
 } from './agentCapabilityCatalog';
-import { AGENT_SELECTION_OPERATIONS_V1 } from '../selection/agentSelection';
-import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from '../layer/agentLayerStack';
+import { AGENT_SELECTION_OPERATIONS_V1 } from '@/lib/automation/agent/selection/agentSelection';
+import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from '@/lib/automation/agent/layer/agentLayerStack';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
-import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../../project/aiTreatmentPlan';
-import { AUTOMATION_PHOTO_ACTIONS } from '../../recipe/recipeTypes';
-import { classifyAgentExecutionCall } from '../agentExecutionPolicy';
-import type { AutomationEditorStatus } from '../../recipe/status';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
+import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipeTypes';
+import { classifyAgentExecutionCall } from '@/lib/automation/agent/agentExecutionPolicy';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 
 const activeRasterStatus: AutomationEditorStatus = {
   activeLayer: { blendMode: 'normal', effectCount: 0, hasMask: false, id: 'layer-1', locked: false, name: 'Photo', opacity: 1, parentId: null, styleCount: 0, type: 'raster', visible: true },

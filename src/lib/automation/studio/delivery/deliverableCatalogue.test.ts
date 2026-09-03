@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { STUDIO_PREPARATION_LIMITS_V1 } from '../preparationLimits';
-import { DESIGN_LAYOUT_UNITS_V2 } from '../grammar/designSpecV2';
+import { STUDIO_PREPARATION_LIMITS_V1 } from '@/lib/automation/studio/preparationLimits';
+import { DESIGN_LAYOUT_UNITS_V2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   DELIVERABLE_CLASSES_V1,
   DELIVERABLE_CLASS_IDS_V1,

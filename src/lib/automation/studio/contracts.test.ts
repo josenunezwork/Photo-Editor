@@ -197,11 +197,11 @@ describe('Creative Studio V1 zero-authority grammar', () => {
 
   it('keeps the Studio source import graph narrow and excludes the core barrel and IndexedDB', () => {
     const sourceText = readFileSync(fileURLToPath(new URL('./contracts.ts', import.meta.url)), 'utf8');
-    expect(sourceText).toContain("from '../core/exactData'");
-    expect(sourceText).toContain("from '../core/canonicalJson'");
-    expect(sourceText).toContain("from '../core/digest'");
-    expect(sourceText).toContain("from '../core/budgets'");
-    expect(sourceText).not.toMatch(/from ['"]\.\.\/core['"]/u);
-    expect(sourceText).not.toContain('../core/idb');
+    expect(sourceText).toContain("from '@/lib/automation/core/exactData'");
+    expect(sourceText).toContain("from '@/lib/automation/core/canonicalJson'");
+    expect(sourceText).toContain("from '@/lib/automation/core/digest'");
+    expect(sourceText).toContain("from '@/lib/automation/core/budgets'");
+    expect(sourceText).not.toMatch(/from ['"]@\/lib\/automation\/core['"]/u);
+    expect(sourceText).not.toContain('@/lib/automation/core/idb');
   });
 });

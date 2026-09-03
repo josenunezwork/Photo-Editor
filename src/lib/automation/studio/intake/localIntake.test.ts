@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREATIVE_STUDIO_V1 } from '../contracts';
+import { CREATIVE_STUDIO_V1 } from '@/lib/automation/studio/contracts';
 import { parseCreativeStudioIntakeV1, studioUpstreamFreshnessV1 } from './localIntake';
 
 const d = 'a'.repeat(64);

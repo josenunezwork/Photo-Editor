@@ -13,7 +13,7 @@ import {
   formatAgentRunInsightsScaled,
 } from './agentRunInsights';
 import type { AgentRunHistoryEntryV1 } from './agentRunHistoryStore';
-import { AGENT_RUN_PROFILE, MAX_AGENT_JOURNAL_ENTRIES } from '../agentRunProtocol';
+import { AGENT_RUN_PROFILE, MAX_AGENT_JOURNAL_ENTRIES } from '@/lib/automation/agent/agentRunProtocol';
 
 /** Deliberately hostile stored rows are only reachable through one cast. */
 function stored(value: unknown): AgentRunHistoryEntryV1 {

@@ -6,7 +6,7 @@ import {
   parseProjectTargetCriteriaPlanningRequest,
   parseProjectTargetCriteriaPlanningResult,
   type ProjectTargetCriteriaPlanningResult,
-} from '../project/projectTargetCriteriaPlanningContract';
+} from '@/lib/automation/project/projectTargetCriteriaPlanningContract';
 import {
   LocalPlanningFailureError,
   isLocalPlanningFailureCode,

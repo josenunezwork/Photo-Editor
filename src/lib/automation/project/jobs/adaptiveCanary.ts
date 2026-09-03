@@ -1,8 +1,8 @@
-import { captureSourceFileContentWitness, type SourceFileWitness } from '../../core/sourceFileWitness';
-import { materializeProjectDocuments, type AutomationRuntime } from '../../recipe/runtime';
+import { captureSourceFileContentWitness, type SourceFileWitness } from '@/lib/automation/core/sourceFileWitness';
+import { materializeProjectDocuments, type AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import { fingerprintAdaptiveGoalEnvelopeV1, parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope, type AdaptiveMeasurementReceipt } from './adaptiveResolver';
-import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate } from '../../recipe/executionGate';
+import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 /**

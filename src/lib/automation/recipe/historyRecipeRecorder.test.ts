@@ -7,7 +7,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { executeAgentAddAdjustmentV1 } from '../agent/layer/agentAdjustmentExecution';
+import { executeAgentAddAdjustmentV1 } from '@/lib/automation/agent/layer/agentAdjustmentExecution';
 import { AutomationExecutionGate } from './executionGate';
 import { loadCustomAutomationRecipes, persistCustomAutomationRecipesChecked } from './recipeStorage';
 import { runAutomationRecipe } from './runtime';

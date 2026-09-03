@@ -32,9 +32,9 @@
 import type {
   AgentOutcomeEvaluationV1,
   AgentOutcomeMetricV1,
-} from '../agentOutcomeAssertion';
-import type { AgentOperationClassV1 } from '../operation/agentOperationAllowlist';
-import type { AgentRunPlanPredictionTemplateV1 } from '../run/agentRunPlan';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import type { AgentOperationClassV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import type { AgentRunPlanPredictionTemplateV1 } from '@/lib/automation/agent/run/agentRunPlan';
 
 export const AGENT_PLAN_SCORECARD_VERSION = 'agent-plan-scorecard-v1' as const;
 

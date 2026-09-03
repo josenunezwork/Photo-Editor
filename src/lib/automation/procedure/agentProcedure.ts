@@ -1,17 +1,17 @@
 /** Closed, local-only reviewed procedure kernel. No provider or local identity enters its IR. */
-import { canonicalStableJson } from '../agent/agentProtocolJson';
-import { parseAgentImageInspectionRequestV1 } from '../agent/agentImageInspection';
-import { parseAgentSetLayerPropertiesV1 } from '../agent/agentDocumentGraph';
-import { parseAgentAddAdjustmentV1 } from '../agent/agentAdjustment';
-import { parseAgentLayerTransformV1 } from '../agent/layer/agentLayerTransform';
-import { parseAgentManageEffectV1 } from '../agent/agentEffect';
-import { parseAgentManageSelectionV1 } from '../agent/selection/agentSelection';
-import { parseAgentManageLayerStackV1 } from '../agent/layer/agentLayerStack';
-import { parseAgentManageLayerMaskV1 } from '../agent/layer/agentLayerMask';
-import { parseAgentRasterTransformV1 } from '../agent/agentRasterTransform';
-import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1 } from '../agent/recipe/agentRecipeActions';
-import { extractAgentPhotoActionV1 } from '../agent/recipe/agentPhotoAction';
-import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from '../agent/capability/agentCapabilityCatalog';
+import { canonicalStableJson } from '@/lib/automation/agent/agentProtocolJson';
+import { parseAgentImageInspectionRequestV1 } from '@/lib/automation/agent/agentImageInspection';
+import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
+import { parseAgentLayerTransformV1 } from '@/lib/automation/agent/layer/agentLayerTransform';
+import { parseAgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
+import { parseAgentManageSelectionV1 } from '@/lib/automation/agent/selection/agentSelection';
+import { parseAgentManageLayerStackV1 } from '@/lib/automation/agent/layer/agentLayerStack';
+import { parseAgentManageLayerMaskV1 } from '@/lib/automation/agent/layer/agentLayerMask';
+import { parseAgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
+import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
+import { extractAgentPhotoActionV1 } from '@/lib/automation/agent/recipe/agentPhotoAction';
+import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
 
 export const AGENT_PROCEDURE_VERSION = 'agent-procedure-v1' as const;
 export const MAX_AGENT_PROCEDURE_STEPS = 32;

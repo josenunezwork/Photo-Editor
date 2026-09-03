@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
 
-import type { DrawableTarget } from '../pixelOps/coverage';
+import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import {
   copyDrawableTarget,
   restoreDrawableTarget,

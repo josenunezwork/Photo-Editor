@@ -7,7 +7,7 @@ import {
   AGENT_OUTCOME_EVALUATION_V1,
   type AgentOutcomeAssertionResultV1,
   type AgentOutcomeEvaluationV1,
-} from '../agentOutcomeAssertion';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   MAX_AGENT_PLAN_SCORECARD_ROWS,
   agentPlanScorecardActionV1,

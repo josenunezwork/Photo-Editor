@@ -11,9 +11,9 @@ import {
   verifyCompiledCandidateMaterializationDigestV1,
   validateCompiledCandidatePlanV1,
 } from './compiler';
-import { CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, parseCreativeLayoutV1, type CreativeDirectionV1, type DesignCandidateSpecV1, type StudioDigest } from '../contracts';
-import { STUDIO_PREPARATION_LIMITS_V1 } from '../preparationLimits';
-import { mapStudioFrameToPixelsV1 } from '../frameMapping';
+import { CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, parseCreativeLayoutV1, type CreativeDirectionV1, type DesignCandidateSpecV1, type StudioDigest } from '@/lib/automation/studio/contracts';
+import { STUDIO_PREPARATION_LIMITS_V1 } from '@/lib/automation/studio/preparationLimits';
+import { mapStudioFrameToPixelsV1 } from '@/lib/automation/studio/frameMapping';
 import { assessCreativeLayoutSetDistinctnessV1 } from './distinctness';
 
 const frame = (role: string, x: number, y: number, width: number, height: number, textSource: string, preset: string, fit: string | null = null, shape: string | null = null) => ({ role, x, y, width, height, textSource, palette: 'neutral-light', emphasis: 'normal', preset, fit, shape });

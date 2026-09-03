@@ -54,10 +54,10 @@ import {
   type AgentJournalKindV1,
   type AgentJournalOutcomeV1,
   type AgentSideEffectV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import { AGENT_RUN_RECEIPT_VERSION } from './agentRunReceipt';
 import { parseAgentRunTelemetrySummaryV1 } from './agentRunTelemetry';
-import { readDenseDataArray, readExactDataRecord } from '../../core/index';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 import type { AgentRunHistoryEntryV1 } from './agentRunHistoryStore';
 import { AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES } from './agentRunHistoryEntryNames';
 

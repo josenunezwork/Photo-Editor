@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import type { AutomationRuntime } from '../../recipe/runtime';
-import { automationExecutionGate } from '../../recipe/executionGate';
-import type { AutomationEditorStatus } from '../../recipe/status';
+import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import {
   executeAgentLocalToolV1,
   type ExecuteAgentLocalToolInputV1,

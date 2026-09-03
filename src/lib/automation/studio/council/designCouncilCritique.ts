@@ -43,13 +43,13 @@ import {
   type StudioCritiqueDispositionV1,
   type StudioDigest,
   type StudioRoleV1,
-} from '../contracts';
+} from '@/lib/automation/studio/contracts';
 import {
   requireStructuredOutputV1, StructuredOutputRefusedError,
   type StructuredOutputCorrectionV1,
-} from '../../provider/structuredOutcome';
-import type { DesignFindingV1 } from '../evaluators/evaluatorPort';
-import type { DesignCandidateSpecV2 } from '../grammar/designSpecV2';
+} from '@/lib/automation/provider/structuredOutcome';
+import type { DesignFindingV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
+import type { DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import type {
   CreativeCouncilAdvisoryStateV1,
   CreativeCouncilBriefClauseV1,

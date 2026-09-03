@@ -7,8 +7,8 @@ import { savedSelectionToSelection, type SavedSelection } from '@/model/SavedSel
 import { useEditorStore } from '@/state/editorStore';
 
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1, type AgentSelectionDocumentBindingV1 } from './agentSelection';
-import { type AutomationExecutionGate } from '../../recipe/executionGate';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
+import { type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import type { AgentColorRangeSelectionV1 } from './agentColorRangeSelection';
 
 const MAX_SELECTION_PIXELS = 32 * 1024 * 1024;

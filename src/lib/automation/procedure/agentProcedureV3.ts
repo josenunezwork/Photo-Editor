@@ -10,8 +10,8 @@ import {
   type AgentImageInspectionMetric,
   type AgentImageInspectionRequest,
   type AgentImageInspectionScope,
-} from '../agent/agentImageInspection';
-import { AGENT_LAYER_BLEND_MODE_IDS } from '../agent/agentDocumentGraph';
+} from '@/lib/automation/agent/agentImageInspection';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
 
 export const AGENT_PROCEDURE_V3_VERSION = 'agent-procedure-v3' as const;
 export const AGENT_PROCEDURE_V3_IR_VERSION =

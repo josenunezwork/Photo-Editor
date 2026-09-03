@@ -1,4 +1,4 @@
-import { colorManagementGLSL } from '../common';
+import { colorManagementGLSL } from '@/engine/shaders/common';
 import { bilinearGLSL } from './shared';
 
 // Spread: displace each pixel by a random 2D offset within a per-axis radius (GIMP Noise >

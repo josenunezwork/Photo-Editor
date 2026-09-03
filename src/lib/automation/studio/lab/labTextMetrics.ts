@@ -30,7 +30,7 @@
  * Pure: no capability, no I/O, no clock, no randomness.
  */
 import type { ResolvedRunStyle } from '@/model/Layer';
-import type { DesignFontCatalogIdV2 } from '../grammar/designSpecV2';
+import type { DesignFontCatalogIdV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 
 export const DESIGN_LAB_TEXT_METRICS_V1 = 'design-lab-text-metrics-v1' as const;
 

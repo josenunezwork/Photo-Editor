@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_OPERATION_CLASS_IDS_V1 } from '../operation/agentOperationAllowlist';
-import type { AgentRunHistoryEntryV1 } from '../run/agentRunHistoryStore';
-import { AGENT_RUN_RECEIPT_VERSION } from '../run/agentRunReceipt';
+import { AGENT_OPERATION_CLASS_IDS_V1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
+import { AGENT_RUN_RECEIPT_VERSION } from '@/lib/automation/agent/run/agentRunReceipt';
 import {
   AGENT_DELEGATION_TRACK_RECORD_VERSION,
   buildAgentDelegationTrackRecordV1,

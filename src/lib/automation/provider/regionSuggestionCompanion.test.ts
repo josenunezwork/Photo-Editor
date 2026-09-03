@@ -10,7 +10,7 @@ import {
   requestRegionSuggestions,
   type RegionSuggestionCompanionRequestV1,
 } from './regionSuggestionCompanion';
-import { createRegionSuggestionArtifactV1 } from '../spatial/regionSuggestion';
+import { createRegionSuggestionArtifactV1 } from '@/lib/automation/spatial/regionSuggestion';
 
 const HASH = 'a'.repeat(64);
 function png(width = 2, height = 1): string {

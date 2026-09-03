@@ -10,7 +10,7 @@ import {
   type ProjectTargetCriteriaV1,
   type ProjectTargetPredicateV1,
 } from './projectTargetCriteria';
-import { inspectPortableStringSafety, snapshotPlainData } from '../core/planningGoalSafety';
+import { inspectPortableStringSafety, snapshotPlainData } from '@/lib/automation/core/planningGoalSafety';
 
 export const PROJECT_TARGET_CRITERIA_PLANNING_MAX_TEXT_CHARS = 512;
 export const PROJECT_TARGET_CRITERIA_PLANNING_MAX_REASON_CHARS = 256;

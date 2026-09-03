@@ -1,5 +1,5 @@
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
-import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../../project/aiTreatmentPlan';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
 
 /**
  * Closed one-step action DTOs for the Agent recipe surface.  These are not a

@@ -1,6 +1,6 @@
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
-import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '../project/aiTreatmentPlan';
+import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '@/lib/automation/project/aiTreatmentPlan';
 import { automationCreativeBriefExample } from './briefs';
 import {
   AUTOMATION_CONTINUATION_ROUTER_TOOL_NAME,

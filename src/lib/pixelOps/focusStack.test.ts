@@ -8,7 +8,7 @@ import {
   focusStackWeights,
 } from './focusStack';
 import { MergeInputError, gaussianBlurPlane, laplacian3x3, lumaPlane } from './imagePyramid';
-import type { CarveImage } from '../seamCarving';
+import type { CarveImage } from '@/lib/seamCarving';
 
 const WIDTH = 64;
 const HEIGHT = 64;

@@ -12,9 +12,9 @@ import {
   readDenseDataArray,
   readExactDataRecord,
   type CanonicalJsonBudget,
-} from '../../core/index';
-import { inspectPortableStringSafety } from '../../core/planningGoalSafety';
-import { AGENT_RUN_ID_PATTERN, AGENT_RUN_STATUS_CODE_PATTERN, safeAgentRunGoalTextV1 } from '../agentRunProtocol';
+} from '@/lib/automation/core/index';
+import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
+import { AGENT_RUN_ID_PATTERN, AGENT_RUN_STATUS_CODE_PATTERN, safeAgentRunGoalTextV1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_PROJECT_FANOUT_VERSION,
   MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES,

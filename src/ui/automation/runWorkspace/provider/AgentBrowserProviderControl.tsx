@@ -12,8 +12,8 @@ import {
   agentBrowserProviderArmSentenceV1,
   agentBrowserProviderSpendSentenceV1,
   agentRunProviderRecipientLabelV1,
-} from '../copy';
-import { IntakeDisclosure } from '../intakeDisclosure';
+} from '@/ui/automation/runWorkspace/copy';
+import { IntakeDisclosure } from '@/ui/automation/runWorkspace/intakeDisclosure';
 
 /**
  * ADR 0046 — the operator's own provider keys, and the per-run gesture that

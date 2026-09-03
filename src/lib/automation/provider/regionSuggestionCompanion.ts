@@ -4,13 +4,13 @@ import {
   verifyRegionSuggestionArtifactV1,
   type RegionSuggestionArtifactV1,
   type RegionSuggestionBindingV1,
-} from '../spatial/regionSuggestion';
+} from '@/lib/automation/spatial/regionSuggestion';
 import {
   isLocalPlanningFailureCode,
   LocalPlanningFailureError,
   localPlanningFailureErrorFromJsonWire,
 } from './localPlanningFailure';
-import { isRegionSuggestionVisibleText } from '../spatial/regionSuggestionText';
+import { isRegionSuggestionVisibleText } from '@/lib/automation/spatial/regionSuggestionText';
 
 export const LOCAL_REGION_SUGGESTION_COMPANION_PATH = '/__gimpshop/local-ai/region-suggestions';
 export const LOCAL_REGION_SUGGESTION_COMPANION_REQUEST_VERSION = 1 as const;

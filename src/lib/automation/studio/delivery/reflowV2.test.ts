@@ -6,7 +6,7 @@ import {
   type DesignCandidateSpecV2,
   type DesignElementV2,
   type DesignFrameV2,
-} from '../grammar/designSpecV2';
+} from '@/lib/automation/studio/grammar/designSpecV2';
 import { parseDesignReflowSpecV2, type DesignReflowSpecV2 } from './reflowSpecV2';
 import { reflowDesignSpecV2, type DesignReflowOutcomeV2 } from './reflowV2';
 import { fixtureDesignSpecV2, parsedFixtureSpecV2 } from './__fixtures__/deliveryFixtures';

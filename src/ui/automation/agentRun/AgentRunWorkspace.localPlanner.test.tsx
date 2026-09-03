@@ -68,7 +68,7 @@ import {
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_STOP_LABEL,
   STATUS_COPY,
-} from '../runWorkspace/copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 function currentStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();

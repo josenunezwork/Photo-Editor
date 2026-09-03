@@ -4,7 +4,7 @@ import { createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
-import { AutomationExecutionGate } from '../../recipe/executionGate';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { executeAgentManageSelectionV1 } from './agentSelectionExecution';
 
 /**

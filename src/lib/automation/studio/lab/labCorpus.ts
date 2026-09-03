@@ -30,11 +30,11 @@
  *
  * Pure: no capability, no I/O, no clock.
  */
-import type { BrandKitFactsV1 } from '../evaluators/evaluatorPort';
-import type { DesignCopySourceV2 } from '../grammar/designResolutionV2';
-import type { DesignTextRoleV2 } from '../grammar/designSpecV2';
-import type { ReferenceFactsV1 } from '../references/referenceFacts';
-import type { StudioRgba8PixelsV1 } from '../coverCrop';
+import type { BrandKitFactsV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
+import type { DesignCopySourceV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
+import type { DesignTextRoleV2 } from '@/lib/automation/studio/grammar/designSpecV2';
+import type { ReferenceFactsV1 } from '@/lib/automation/studio/references/referenceFacts';
+import type { StudioRgba8PixelsV1 } from '@/lib/automation/studio/coverCrop';
 import { labDigestV1 } from './labSeed';
 
 export const DESIGN_LAB_CORPUS_V1 = 'design-lab-corpus-v1' as const;

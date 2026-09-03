@@ -19,7 +19,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-import { buildAgentDelegationTrackRecordV1 } from '../delegation/agentDelegationTrackRecord';
+import { buildAgentDelegationTrackRecordV1 } from '@/lib/automation/agent/delegation/agentDelegationTrackRecord';
 import { compareAgentRuns } from './agentRunComparison';
 import {
   AgentRunHistoryStore,

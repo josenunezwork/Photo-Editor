@@ -12,7 +12,7 @@ import {
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { Tooltip } from '@/ui/primitives';
 
-import type { NewDocumentRequest } from '../canvas/CanvasActionsContext';
+import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { showStartProjectsCta } from './hubModel';
 
 const sampleTourIcons: Record<EmptyCanvasSampleTourId, typeof Type> = {

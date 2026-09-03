@@ -20,7 +20,7 @@ import {
   laplacian3x3,
   lumaPlane,
 } from './imagePyramid';
-import type { CarveImage } from '../seamCarving';
+import type { CarveImage } from '@/lib/seamCarving';
 
 /**
  * Guards the weight product against a single zero measure annihilating a pixel that the

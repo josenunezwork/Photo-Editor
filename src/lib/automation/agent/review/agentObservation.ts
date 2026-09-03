@@ -1,11 +1,11 @@
-import { parseAgentDocumentGraphV1, type AgentDocumentGraphV1 } from '../agentDocumentGraph';
+import { parseAgentDocumentGraphV1, type AgentDocumentGraphV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import {
   MAX_AGENT_PREVIEW_EDGE_V1,
   parseAgentPreviewManifestV1,
   type AgentObservationV1,
   type AgentPreviewManifestV1,
-} from '../agentRunProtocol';
-import type { AutomationEditorStatus } from '../../recipe/status';
+} from '@/lib/automation/agent/agentRunProtocol';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 
 const MAX_PREVIEW_BYTES = 1024 * 1024;
 // ADR 0033: preview fidelity ceiling raised 768 → 1024 (single source in the protocol).

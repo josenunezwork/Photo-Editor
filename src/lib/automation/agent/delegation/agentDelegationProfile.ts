@@ -26,9 +26,9 @@
  * `agentDelegationProfileStore.ts`.
  */
 import { isPlainRecord } from '@/lib/automation/guards';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
-import { AutomationCoreValidationError, canonicalStableJson } from '../../core/canonicalJson';
-import type { AgentOperationClassV1 } from '../operation/agentOperationAllowlist';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { AutomationCoreValidationError, canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import type { AgentOperationClassV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   AGENT_OPERATION_POLICY_DOCUMENT_VERSION,
   agentOperationPolicyChecksumV1,
@@ -39,15 +39,15 @@ import {
   type AgentOperationPolicyDocumentV1,
   type AgentOperationPolicyRefusalCodeV1,
   type AgentOperationPolicyV1,
-} from '../operation/agentOperationPolicy';
-import { safeAgentRunGoalTextV1 } from '../agentRunProtocol';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
+import { safeAgentRunGoalTextV1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   changeAgentTrustPolicyV1,
   type AgentTrustAllowlistEvidenceV1,
   type AgentTrustMilestoneEvidenceV1,
   type AgentTrustModeV1,
   type AgentTrustPolicyChangeV1,
-} from '../trust/agentTrustPolicy';
+} from '@/lib/automation/agent/trust/agentTrustPolicy';
 
 export const AGENT_DELEGATION_PROFILE_VERSION = 'agent-delegation-profile-v1' as const;
 export const AGENT_DELEGATION_PROFILE_DOCUMENT_VERSION =

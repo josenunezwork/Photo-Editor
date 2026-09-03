@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { AUTOMATION_LLM_TOOL_MANIFEST } from '../recipe/llmToolManifest';
-import { AUTOMATION_PHOTO_ACTIONS } from '../recipe/recipeTypes';
-import { validateAutomationRecipe } from '../recipe/recipeValidation';
+import { AUTOMATION_LLM_TOOL_MANIFEST } from '@/lib/automation/recipe/llmToolManifest';
+import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipeTypes';
+import { validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import { parseProjectIntentPlanV1Json, serializeProjectIntentPlanV1 } from './projectIntentPlan';
 import {
   PROJECT_INTENT_PROVIDER_DTO_SCHEMA,
@@ -12,7 +12,7 @@ import {
   projectIntentDescribeToolResult,
 } from './projectIntentPlanningContract';
 import { PROJECT_INTENT_PROVIDER_DTO_SCHEMA as PROJECT_INTENT_PROVIDER_DTO_SCHEMA_NEUTRAL } from './projectIntentPlanningSchema';
-import { automationFullToolDefinitions, projectIntentPlanningToolDefinitionsForRound } from '../recipe/toolCatalog';
+import { automationFullToolDefinitions, projectIntentPlanningToolDefinitionsForRound } from '@/lib/automation/recipe/toolCatalog';
 
 const context = {
   project: { id: 'project-1', version: 9 },

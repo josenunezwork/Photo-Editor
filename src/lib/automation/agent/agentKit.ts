@@ -2,21 +2,21 @@ import {
   AUTOMATION_CREATIVE_BRIEF_SCHEMA,
   automationCreativeBriefExample,
   automationCreativeBriefIndex,
-} from '../recipe/briefs';
-import { AUTOMATION_AGENT_CAPABILITIES } from '../recipe/agentCapabilities';
-import { automationAgentPlaybookMarkdown } from '../recipe/agentPlaybook';
-import { BUILT_IN_AUTOMATION_RECIPES } from '../recipe/builtInRecipes';
-import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from '../recipe/designerLoopTaskPacks';
-import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiToolDefinitions, automationLlmPrompt } from '../recipe/llmToolManifest';
-import { AUTOMATION_CREATE_AND_RUN_RECIPE_JSON_SCHEMA, AUTOMATION_CREATE_AND_RUN_RECIPE_JSON_VARIANTS_SCHEMA, AUTOMATION_CREATE_BLANK_DOCUMENT_SCHEMA, AUTOMATION_RECIPE_SCHEMA, AUTOMATION_VARIABLES_SCHEMA, AUTOMATION_VARIANT_QUEUE_SCHEMA } from '../recipe/recipeSchemas';
-import { automationJobSheetExample, automationJobSheetIndex } from '../recipe/jobSheets';
-import { automationTaskPackAgentHandoff, automationTaskPackIndex } from '../recipe/taskPacks';
+} from '@/lib/automation/recipe/briefs';
+import { AUTOMATION_AGENT_CAPABILITIES } from '@/lib/automation/recipe/agentCapabilities';
+import { automationAgentPlaybookMarkdown } from '@/lib/automation/recipe/agentPlaybook';
+import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
+import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from '@/lib/automation/recipe/designerLoopTaskPacks';
+import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiToolDefinitions, automationLlmPrompt } from '@/lib/automation/recipe/llmToolManifest';
+import { AUTOMATION_CREATE_AND_RUN_RECIPE_JSON_SCHEMA, AUTOMATION_CREATE_AND_RUN_RECIPE_JSON_VARIANTS_SCHEMA, AUTOMATION_CREATE_BLANK_DOCUMENT_SCHEMA, AUTOMATION_RECIPE_SCHEMA, AUTOMATION_VARIABLES_SCHEMA, AUTOMATION_VARIANT_QUEUE_SCHEMA } from '@/lib/automation/recipe/recipeSchemas';
+import { automationJobSheetExample, automationJobSheetIndex } from '@/lib/automation/recipe/jobSheets';
+import { automationTaskPackAgentHandoff, automationTaskPackIndex } from '@/lib/automation/recipe/taskPacks';
 import {
   automationPhotoActionToolCallExample,
   automationToolCallExample,
   automationToolCallIndex,
   automationToolCallTextToAgentCommand,
-} from '../recipe/toolCalls';
+} from '@/lib/automation/recipe/toolCalls';
 import {
   AGENT_CAPABILITY_CATALOG_V1,
   agentProviderCapabilitySummaryV1,
@@ -38,23 +38,23 @@ import {
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
 } from './agentRunProtocol';
-import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '../provider/responsesProtocol';
-import { GEMINI_AGENT_RUN_MODEL, GEMINI_AUTOMATION_DEFAULT_MODEL } from '../provider/providerDefaults';
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/responsesProtocol';
+import { GEMINI_AGENT_RUN_MODEL, GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_DATA_URL,
   OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME,
-} from '../provider/openaiSmoke';
+} from '@/lib/automation/provider/openaiSmoke';
 import {
   validateAutomationBriefText,
   validateAutomationCommandText,
   validateAutomationJobSheetText,
   validateAutomationManifestContract,
-} from '../recipe/validation';
+} from '@/lib/automation/recipe/validation';
 import {
   AUTOMATION_COMMAND_EVENT,
   AUTOMATION_READY_ATTRIBUTE,
   AUTOMATION_RESULT_EVENT,
-} from '../recipe/bridge';
+} from '@/lib/automation/recipe/bridge';
 
 export interface AutomationManifestPayload {
   agentCapabilities: typeof AUTOMATION_AGENT_CAPABILITIES;

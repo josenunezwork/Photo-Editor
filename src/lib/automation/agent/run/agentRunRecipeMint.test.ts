@@ -20,8 +20,8 @@ import {
   parseAutomationRecipeJson,
   parseStoredAutomationRecipeJson,
   validateAutomationRecipe,
-} from '../../recipe/recipes';
-import { projectBatchActionPolicyErrors } from '../../project/projectBatchActionPolicy';
+} from '@/lib/automation/recipe/recipes';
+import { projectBatchActionPolicyErrors } from '@/lib/automation/project/projectBatchActionPolicy';
 
 const runDocument = (revision: number) => ({
   id: 'doc-1',

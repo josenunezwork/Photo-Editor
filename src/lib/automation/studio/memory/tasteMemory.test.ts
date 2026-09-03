@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CREATIVE_STUDIO_V2, parseDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '../grammar/designSpecV2';
-import { createDesignFindingV1, type DesignFindingV1 } from '../evaluators/evaluatorPort';
+import { CREATIVE_STUDIO_V2, parseDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
+import { createDesignFindingV1, type DesignFindingV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
 import {
   STUDIO_TASTE_V1,
   TASTE_ATTRIBUTE_IDS_V1,

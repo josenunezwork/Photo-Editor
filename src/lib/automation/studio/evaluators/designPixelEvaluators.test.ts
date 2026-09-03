@@ -3,7 +3,7 @@ import { DESIGN_PIXEL_EVALUATORS_V1 } from './designPixelEvaluators';
 import type {
   BrandKitFactsV1, DesignEvaluatorIdV1, DesignFindingV1, DesignRenderSampleV1,
 } from './evaluatorPort';
-import type { DesignCandidateSpecV2 } from '../grammar/designSpecV2';
+import type { DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   buildDesignSpecV2, createRenderFixtureV1, frame, imageElement, textElement, textRun,
 } from './__fixtures__/designEvaluatorFixtures';

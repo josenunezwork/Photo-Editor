@@ -12,7 +12,7 @@ import {
   ProposalConfidenceChip,
   RunRefineCard,
 } from './AgentRunDecisionPresentation';
-import { deriveProposalConfidenceV1 } from '../proposal/proposalConfidence';
+import { deriveProposalConfidenceV1 } from '@/ui/automation/runWorkspace/proposal/proposalConfidence';
 import type { RunRefineSeedV1 } from './runRefineSeed';
 
 afterEach(cleanup);

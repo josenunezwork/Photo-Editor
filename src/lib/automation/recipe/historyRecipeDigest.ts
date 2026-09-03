@@ -6,7 +6,7 @@
  * canonical digest on the eager execution path, but must not make opening an
  * ordinary recipe pull recorder presentation or storage code into the graph.
  */
-import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '../core';
+import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '@/lib/automation/core';
 import type { AutomationRecipe } from './recipeTypes';
 
 export type HistoryRecipeDigestInputV1 = Pick<

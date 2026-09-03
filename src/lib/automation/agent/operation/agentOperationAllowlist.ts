@@ -10,7 +10,7 @@
  * This state must never be persisted (no IndexedDB, no localStorage) or
  * recorded in receipts as an authority claim.
  */
-import { AGENT_CAPABILITY_CATALOG_V1 } from '../capability/agentCapabilityCatalog';
+import { AGENT_CAPABILITY_CATALOG_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
 
 export const AGENT_OPERATION_ALLOWLIST_VERSION = 'agent-operation-allowlist-v1' as const;
 

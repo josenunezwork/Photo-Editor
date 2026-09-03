@@ -7,10 +7,10 @@ import {
   parseAgentSetLayerPropertiesV1,
   type AgentLayerBindingV1,
   type AgentSetLayerPropertiesMutationPlanV1,
-} from '../agentDocumentGraph';
-import { type AutomationExecutionGate } from '../../recipe/executionGate';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
-import { createExactHistoryRecipeMintWitnessV1 } from '../../recipe/historyRecipeMintWitness';
+} from '@/lib/automation/agent/agentDocumentGraph';
+import { type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
+import { createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 
 /** The deliberately small, closed result surface for a local layer-property edit. */
 export const AGENT_LAYER_EXECUTION_CODES = [

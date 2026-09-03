@@ -1,7 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { HistoryState } from '@/state/history';
 import { commandPublishedForDocument } from '@/state/editorStore';
-import { parseAgentImageInspectionRequestV1, type AgentImageInspectionRequest } from '../agent/agentImageInspection';
+import { parseAgentImageInspectionRequestV1, type AgentImageInspectionRequest } from '@/lib/automation/agent/agentImageInspection';
 import { claimAgentProcedureRoleMutationV2, completeAgentProcedureRoleMutationClaimV2, executeAgentProcedureRoleSetLayerPropertiesClaimV2, releaseAgentProcedureRoleMutationClaimV2, resolveAgentProcedureRoleV2, revokeAgentProcedureRoleAuthorityV2, type AgentProcedureRoleAuthorityV2 } from './agentProcedureRoleBindingV2';
 import { AGENT_PROCEDURE_V2_REGISTRY, digestAgentProcedureV2, parseAgentProcedureCheckpointV2, parseAgentProcedureReviewWitnessV2, type AgentProcedureCheckpointV2, type AgentProcedureReceiptV2, type AgentProcedureV2 } from './agentProcedureV2';
 

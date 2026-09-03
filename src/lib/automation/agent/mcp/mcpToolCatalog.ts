@@ -37,7 +37,7 @@ import {
   type AutomationCommandDescriptor,
   type AutomationCommandDescriptorShape,
   type AutomationCommandPayloadBinding,
-} from '../../recipe/commandManifest';
+} from '@/lib/automation/recipe/commandManifest';
 
 /** The MCP revision this hand-rolled subset implements. */
 export const MCP_PROTOCOL_VERSION = '2025-03-26';

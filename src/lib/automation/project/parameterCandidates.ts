@@ -9,7 +9,7 @@ import {
   AUTOMATION_CORE_BUDGETS,
   canonicalStableJson,
   sha256Bytes,
-} from '../core';
+} from '@/lib/automation/core';
 
 export const PARAMETER_CANDIDATE_VERSION = 1 as const;
 export const PARAMETER_CANDIDATE_MAX_EDGE = 512;

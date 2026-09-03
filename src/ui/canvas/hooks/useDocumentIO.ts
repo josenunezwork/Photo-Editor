@@ -86,14 +86,14 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { ensureSnapshotMaskLayerResource } from '../snapshotLayerHydration';
+import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshotLayerHydration';
 import {
   liveSessionIsTransientDocument,
-} from '../spatialContentAwareFill';
+} from '@/ui/canvas/spatialContentAwareFill';
 import {
   transientRecoveryCheckpointDisposition,
   transientSourceRestorationHolds,
-} from '../transientDocumentLifecycle';
+} from '@/ui/canvas/transientDocumentLifecycle';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
 
@@ -107,7 +107,7 @@ import type {
   OpenLibrarySnapshotResult,
   ToastAction,
   ToastTone,
-} from '../CanvasActionsContext';
+} from '@/ui/canvas/CanvasActionsContext';
 
 export type FilePickerMode = 'open' | 'place' | 'replace-contents';
 

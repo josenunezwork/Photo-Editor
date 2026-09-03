@@ -13,7 +13,7 @@ import type { ExportFormat } from '@/lib/export/encode';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationCanvasAnchor, type AutomationExportBackground, type AutomationLoopKind, type AutomationMintedRecipeStep, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariableValue, type AutomationTextLayerStep, type AutomationValidationResult } from './recipeTypes';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
-import { validateLookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
+import { validateLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 
 const HEX_COLOR_PATTERN = /^#[\da-f]{6}$/i;
 export const MIN_AUTOMATION_TEXT_FONT_SIZE = 6;

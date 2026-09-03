@@ -5,12 +5,12 @@ import {
   agentRunReceiptMarkdownV1,
   buildAgentRunReceiptV1,
 } from './agentRunReceipt';
-import { MAX_AGENT_REFUNDED_ATTEMPTS } from '../review/agentRepairLoop';
+import { MAX_AGENT_REFUNDED_ATTEMPTS } from '@/lib/automation/agent/review/agentRepairLoop';
 import {
   AGENT_RUN_PROTOCOL_VERSION,
   MAX_AGENT_ACCOUNTED_REPAIR_REFUNDS,
   parseAgentTurnRequestV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 
 const digest = 'a'.repeat(64);
 

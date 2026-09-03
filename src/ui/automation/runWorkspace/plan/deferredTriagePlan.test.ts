@@ -6,7 +6,7 @@ import {
 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import { createBlankDocument } from '@/model/Document';
 import { planDeferredTriageV1 } from './deferredTriagePlan';
-import { EMPTY_RESULT_DIFF, type DeferredMilestoneResult } from '../types';
+import { EMPTY_RESULT_DIFF, type DeferredMilestoneResult } from '@/ui/automation/runWorkspace/types';
 
 function evaluation(
   verdict: AgentOutcomeEvaluationV1['verdict'],

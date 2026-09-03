@@ -1,4 +1,4 @@
-import type { CompositeSnapshot, CompositeSnapshotRequest } from '../agent/canvasPort';
+import type { CompositeSnapshot, CompositeSnapshotRequest } from '@/lib/automation/agent/canvasPort';
 
 import {
   materializeProjectDocuments,
@@ -8,16 +8,16 @@ import {
   type AutomationStepRunResult,
   type ProjectDocumentMaterializationDeps,
   withAutomationRuntimeSession,
-} from '../recipe/runtime';
+} from '@/lib/automation/recipe/runtime';
 import {
   aiTreatmentReplaySafeRecipeErrors,
   AI_TREATMENT_MUTATION_STEP_TYPES,
   validateAiTreatmentPortableLookSnapshots,
 } from './aiTreatmentPlan';
-import { type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables } from '../recipe/recipeTypes';
-import { parseAutomationRecipeJson, validateAutomationRecipe } from '../recipe/recipeValidation';
+import { type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables } from '@/lib/automation/recipe/recipeTypes';
+import { parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { captureSourceFileContentWitness, type SourceFileWitness } from '../core/sourceFileWitness';
+import { captureSourceFileContentWitness, type SourceFileWitness } from '@/lib/automation/core/sourceFileWitness';
 import {
   assertLookPresetSnapshotCoverage,
   materializeLookPresetSnapshotV1,

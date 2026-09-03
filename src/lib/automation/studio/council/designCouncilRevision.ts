@@ -34,10 +34,10 @@
  * has consent for something it does not have, and silently proceeding on the
  * safe path would leave that belief uncorrected.
  */
-import { readExactDataRecord, readDenseDataArray } from '../../core/exactData';
-import { DESIGN_METRIC_IDS_V1, type DesignFindingV1, type DesignMetricIdV1 } from '../evaluators/evaluatorPort';
+import { readExactDataRecord, readDenseDataArray } from '@/lib/automation/core/exactData';
+import { DESIGN_METRIC_IDS_V1, type DesignFindingV1, type DesignMetricIdV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
 import type { CreativeCouncilBriefClauseV1 } from './creativeCouncil';
-import type { StudioCritiqueDispositionV1, StudioDigest, StudioRoleV1 } from '../contracts';
+import type { StudioCritiqueDispositionV1, StudioDigest, StudioRoleV1 } from '@/lib/automation/studio/contracts';
 import { DESIGN_COUNCIL_BUDGETS_V2, DESIGN_COUNCIL_V2 } from './designCouncilRoles';
 
 /**

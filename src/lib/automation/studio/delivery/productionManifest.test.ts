@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Sha256Hex } from '../../core/digest';
+import type { Sha256Hex } from '@/lib/automation/core/digest';
 import { buildDeliveryPlanV1, type DeliveryPlanV1 } from './deliveryPlan';
 import {
   DELIVERY_COLOR_PROFILE_CLAIM_V1,
@@ -12,7 +12,7 @@ import {
   type DeliveryManifestEntryV1,
   type DeliveryManifestV1,
 } from './productionManifest';
-import { digestDesignCandidateSpecV2, parseDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '../grammar/designSpecV2';
+import { digestDesignCandidateSpecV2, parseDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   FIXTURE_BRAND_KIT_V2,
   FIXTURE_BRIEF_V2,

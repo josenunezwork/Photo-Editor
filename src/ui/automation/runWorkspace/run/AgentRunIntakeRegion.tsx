@@ -19,14 +19,14 @@ import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
 
-import type { AgentRunWorkspaceHistoryStore } from '../../agentRun/AgentRunWorkspace';
-import { AgentBriefAttachmentStrip } from '../../agentBrief/AgentBriefAttachmentStrip';
-import { AgentBriefScopePill } from '../AgentBriefScopePill';
-import { AgentBrowserProviderControl } from '../provider/AgentBrowserProviderControl';
+import type { AgentRunWorkspaceHistoryStore } from '@/ui/automation/agentRun/AgentRunWorkspace';
+import { AgentBriefAttachmentStrip } from '@/ui/automation/agentBrief/AgentBriefAttachmentStrip';
+import { AgentBriefScopePill } from '@/ui/automation/runWorkspace/AgentBriefScopePill';
+import { AgentBrowserProviderControl } from '@/ui/automation/runWorkspace/provider/AgentBrowserProviderControl';
 import { useAgentRunCore } from './agentRunCoreContext';
-import { AgentCandidateComparisonPanel } from '../AgentCandidateComparisonPanel';
+import { AgentCandidateComparisonPanel } from '@/ui/automation/runWorkspace/AgentCandidateComparisonPanel';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
-import { AgentExportRequestCard } from '../AgentExportRequestCard';
+import { AgentExportRequestCard } from '@/ui/automation/runWorkspace/AgentExportRequestCard';
 import {
   AgentLocalPlannerPresentation,
   AgentRunPrepareGuidance,
@@ -38,20 +38,20 @@ import { AgentRunSourceSelector } from './AgentRunSourceSelector';
 import {
   AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1,
   agentBrowserProviderTurnAvailable,
-} from '../provider/browserProviderTransport';
+} from '@/ui/automation/runWorkspace/provider/browserProviderTransport';
 import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
   AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
   CHECKPOINT_STATUS_COPY,
   agentRunProviderRecipientLabelV1,
   candidateOpacityAppliedMessage,
-} from '../copy';
-import { GoalComposer, GoalComposerHelpers } from '../GoalComposer';
-import { PlanModeToggle } from '../plan/PlanReviewCard';
-import type { PreparedPreview } from '../types';
+} from '@/ui/automation/runWorkspace/copy';
+import { GoalComposer, GoalComposerHelpers } from '@/ui/automation/runWorkspace/GoalComposer';
+import { PlanModeToggle } from '@/ui/automation/runWorkspace/plan/PlanReviewCard';
+import type { PreparedPreview } from '@/ui/automation/runWorkspace/types';
 
 const AgentOutputWorkspace = lazy(async () => ({
-  default: (await import('../../agentRun/AgentOutputWorkspace')).AgentOutputWorkspace,
+  default: (await import('@/ui/automation/agentRun/AgentOutputWorkspace')).AgentOutputWorkspace,
 }));
 
 export interface AgentRunIntakeRegionProps {

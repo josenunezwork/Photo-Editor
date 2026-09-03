@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH } from '../shell/panelDock';
+import { DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH } from '@/lib/shell/panelDock';
 import { workspaceResetSummary, type WorkspaceResetState } from './workspaceReset';
 
 const defaultWorkspace: WorkspaceResetState = {

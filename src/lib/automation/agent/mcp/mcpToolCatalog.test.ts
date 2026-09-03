@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AUTOMATION_COMMAND_MANIFEST,
   type AutomationCommandDescriptorShape,
-} from '../../recipe/commandManifest';
+} from '@/lib/automation/recipe/commandManifest';
 import {
   MCP_PROTOCOL_VERSION,
   MCP_REQUEST_CANCEL_TOOL_NAME,
@@ -140,7 +140,7 @@ describe('mcpToolCatalogV1', () => {
   it('refuses to emit a catalog when a manifest row carries an illegal tool name', async () => {
     vi.resetModules();
     vi.doMock('../../recipe/commandManifest', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('../../recipe/commandManifest')>();
+      const actual = await importOriginal<typeof import('@/lib/automation/recipe/commandManifest')>();
       const rows: readonly AutomationCommandDescriptorShape[] = actual.AUTOMATION_COMMAND_MANIFEST;
 
       return {

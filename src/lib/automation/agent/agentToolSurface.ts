@@ -19,7 +19,7 @@ import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './layer/agentLayerMask';
 import { AGENT_RECIPE_ACTION_LIMITS_V1, AGENT_TEXT_FONT_FAMILIES_V1 } from './recipe/agentRecipeActions';
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1 } from './agentRasterTransform';
 import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1, AGENT_SELECTION_COMBINE_MODES_V1, AGENT_SELECTION_OPERATIONS_V1 } from './selection/agentSelection';
-import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
 import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from './capability/agentCapabilityCatalog';
 
 // The name tuple itself lives in the dependency-light `./agentToolNames` leaf

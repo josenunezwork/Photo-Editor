@@ -17,7 +17,7 @@
  * There was nothing to share.
  */
 
-import type { CarveImage } from '../seamCarving';
+import type { CarveImage } from '@/lib/seamCarving';
 
 /** A single-channel float image plane. Values are unconstrained (Laplacian levels are signed). */
 export interface FloatPlane {

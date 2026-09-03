@@ -27,7 +27,7 @@ import { type ProjectMissionScopeV1 } from '@/lib/automation/project/projectMiss
 import {
   aiTreatmentApprovalProvenance,
   type AiTreatmentApprovalContext,
-} from '../projectMission/projectAutomationModel';
+} from '@/ui/automation/projectMission/projectAutomationModel';
 import {
   aiTreatmentComposeIssues,
   aiTreatmentExampleIssue,

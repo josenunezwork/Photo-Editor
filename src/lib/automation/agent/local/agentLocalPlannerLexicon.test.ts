@@ -16,19 +16,19 @@ import {
   type AgentLocalPlannerIntentIdV1,
   type AgentLocalPlannerIntentV1,
 } from './agentLocalPlannerLexicon';
-import { AGENT_OUTCOME_METRICS } from '../agentOutcomeAssertion';
-import { AGENT_CAPABILITY_CATALOG_V1 } from '../capability/agentCapabilityCatalog';
-import { AGENT_ADJUSTMENT_OPS_V1 } from '../agentAdjustment';
-import { AGENT_EFFECT_OPS_V1 } from '../agentEffect';
+import { AGENT_OUTCOME_METRICS } from '@/lib/automation/agent/agentOutcomeAssertion';
+import { AGENT_CAPABILITY_CATALOG_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
+import { AGENT_ADJUSTMENT_OPS_V1 } from '@/lib/automation/agent/agentAdjustment';
+import { AGENT_EFFECT_OPS_V1 } from '@/lib/automation/agent/agentEffect';
 import { getOpDefinition } from '@/engine/ops/registry';
-import { classifyAgentExecutionCall } from '../agentExecutionPolicy';
-import type { AutomationEditorStatus } from '../../recipe/status';
+import { classifyAgentExecutionCall } from '@/lib/automation/agent/agentExecutionPolicy';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { AutomationExecutionGate } from '../../recipe/executionGate';
-import { executeAgentManageEffectV1 } from '../layer/agentEffectExecution';
-import { parseAgentProposalV1 } from '../agentRunProtocol';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { executeAgentManageEffectV1 } from '@/lib/automation/agent/layer/agentEffectExecution';
+import { parseAgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 function intentById(id: AgentLocalPlannerIntentIdV1): AgentLocalPlannerIntentV1 {
   const found = AGENT_LOCAL_PLANNER_INTENTS_V1.find((candidate) => candidate.id === id);

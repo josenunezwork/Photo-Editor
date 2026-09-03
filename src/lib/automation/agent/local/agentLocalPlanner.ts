@@ -59,7 +59,7 @@ import {
   type AgentReadResultV1,
   type AgentRunBudgetV1,
   type AgentTurnResponseV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_OUTCOME_BP_MAX,
   AGENT_OUTCOME_EXPECTATION_V1,
@@ -67,7 +67,7 @@ import {
   AGENT_OUTCOME_METRICS,
   parseAgentOutcomeExpectationV1,
   type AgentOutcomeMetricV1,
-} from '../agentOutcomeAssertion';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
   buildAgentLocalPlannerProposalV1,
@@ -84,9 +84,9 @@ import {
   type AgentLocalPlannerUnservedClauseV1,
 } from './agentLocalPlannerLexicon';
 import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from './agentLocalPlannerRefusalCopy';
-import { ownValue, type AgentImageInspectionMetric } from '../agentImageInspection';
-import type { AgentDocumentGraphLayerV1 } from '../agentDocumentGraph';
-import type { AgentToolNameV1 } from '../agentToolSurface';
+import { ownValue, type AgentImageInspectionMetric } from '@/lib/automation/agent/agentImageInspection';
+import type { AgentDocumentGraphLayerV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import type { AgentToolNameV1 } from '@/lib/automation/agent/agentToolSurface';
 
 export const AGENT_LOCAL_PLANNER_VERSION = 'agent-local-planner-v1' as const;
 export const AGENT_LOCAL_PLANNER_SOURCE = 'local-planner' as const;

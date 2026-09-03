@@ -19,7 +19,7 @@ import {
   evaluateBundleBudget,
   type BundleBudget,
   type BundleReport,
-} from '../../../../scripts/check-bundle-budget';
+} from '@/../scripts/check-bundle-budget';
 
 import { agentBenchmarkFixtureById, renderAgentBenchmarkFixtureV1 } from './benchmarkFixtures';
 import {

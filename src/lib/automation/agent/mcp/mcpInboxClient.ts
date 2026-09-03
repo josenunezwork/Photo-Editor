@@ -20,8 +20,8 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import {
   LOCAL_AI_COMPANION_NONCE_HEADER,
   localAiCompanionNonce,
-} from '../../provider/aiTreatmentCompanion';
-import { readBoundedJsonResponseText } from '../../provider/boundedJsonResponse';
+} from '@/lib/automation/provider/aiTreatmentCompanion';
+import { readBoundedJsonResponseText } from '@/lib/automation/provider/boundedJsonResponse';
 import {
   MCP_INBOX_MAX_RESULT_BYTES,
   MCP_INBOX_MAX_SNAPSHOT_BYTES,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildAdaptiveSubmissionFromCanary, consumeAdaptiveBatchApproval, consumeAdaptiveCanaryApproval, inspectAdaptiveCanary, runAdaptiveCanary } from './adaptiveCanary';
-import type { AutomationRuntime } from '../../recipe/runtime';
+import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import type { LibraryProject } from '@/lib/library/types';
-import type { AutomationTransientDocumentLease } from '../../agent/canvasPort';
+import type { AutomationTransientDocumentLease } from '@/lib/automation/agent/canvasPort';
 
 const envelope = { version: 'adaptive-goal-envelope-v1' as const, profileId: 'project-l' as const, goalDigest: 'a'.repeat(64), operations: [{ operation: 'set-layer-opacity' as const, parameterBounds: [{ key: 'opacityBps', min: 1, max: 9000, unit: 'basis-points' as const }] }], requiredPostconditions: [{ metric: 'opacity-basis-points' as const, comparator: 'gte' as const, value: 1, tolerance: 0 }], measurement: { scope: 'active-layer' as const, metrics: ['opacity-basis-points' as const], maxSamples: 1 }, maxTargets: 1, maxMutationsPerTarget: 1 };
 const project = { id: 'p', name: 'P', createdAt: 0, updatedAt: 1, documents: [{ id: 'd', title: 'D', source: { kind: 'snapshot' as const, snapshotId: 's' } }] } as unknown as LibraryProject;

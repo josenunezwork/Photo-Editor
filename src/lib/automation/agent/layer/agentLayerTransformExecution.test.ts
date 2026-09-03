@@ -4,7 +4,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
-import { AutomationExecutionGate } from '../../recipe/executionGate';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { executeAgentLayerTransformV1 } from './agentLayerTransformExecution';
 
 function fixture() {

@@ -12,7 +12,7 @@ import {
   serializeProjectIntentPlanV1,
 } from './projectIntentPlan';
 import type { ProjectIntentPlanV1 } from './projectIntentPlan';
-import type { AutomationRecipe } from '../recipe/recipeTypes';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { OP_PRESETS } from '@/engine/ops/presets';
 
 const recipe: AutomationRecipe = {

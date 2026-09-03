@@ -8,12 +8,12 @@ import {
   parseAgentAddAdjustmentV1,
   type AgentAddAdjustmentV1,
   type AgentAdjustmentDocumentBindingV1,
-} from '../agentAdjustment';
-import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '../agentDocumentGraph';
-import { AutomationExecutionGate } from '../../recipe/executionGate';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
-import { createExactHistoryRecipeMintWitnessV1 } from '../../recipe/historyRecipeMintWitness';
-import type { AutomationMintedStepParams } from '../../recipe/recipeTypes';
+} from '@/lib/automation/agent/agentAdjustment';
+import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
+import { createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 
 export const AGENT_ADJUSTMENT_EXECUTION_CODES = [
   'committed',

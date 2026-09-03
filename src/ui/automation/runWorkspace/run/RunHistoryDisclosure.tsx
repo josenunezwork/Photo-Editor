@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 
-import type { AgentRunHistoryPanelProps } from '../../agentRun/AgentRunHistoryPanel';
+import type { AgentRunHistoryPanelProps } from '@/ui/automation/agentRun/AgentRunHistoryPanel';
 
 /**
  * Receipt rows, compare, replay, and insights are useful only after the
@@ -9,7 +9,7 @@ import type { AgentRunHistoryPanelProps } from '../../agentRun/AgentRunHistoryPa
  * open for its renderer.
  */
 const AgentRunHistoryPanel = lazy(async () => ({
-  default: (await import('../../agentRun/AgentRunHistoryPanel')).AgentRunHistoryPanel,
+  default: (await import('@/ui/automation/agentRun/AgentRunHistoryPanel')).AgentRunHistoryPanel,
 }));
 
 /**

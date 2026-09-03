@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentRunFailureStory } from './AgentRunStreamPresentation';
-import { statusMessage } from '../copy';
+import { statusMessage } from '@/ui/automation/runWorkspace/copy';
 import {
   agentRunFailureStoryV1,
   type AgentRunFailureKindV1,

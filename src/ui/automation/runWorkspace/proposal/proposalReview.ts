@@ -9,15 +9,15 @@ import {
 } from '@/lib/automation/agent/agentRunProtocol';
 import type { ProposalPreviewableRequestV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import type { Document as EditorDocument } from '@/model/Document';
-import type { AgentDiffViewerParameterDelta } from '../../agentRun/AgentDiffViewer';
+import type { AgentDiffViewerParameterDelta } from '@/ui/automation/agentRun/AgentDiffViewer';
 import {
   PROPOSAL_TARGETING_KEYS,
   agentProposalParameterLabel,
   agentProposalScalarValue,
   humanizeAgentCode as humanize,
-} from '../../agentRun/agentProposalHumanization';
+} from '@/ui/automation/agentRun/agentProposalHumanization';
 
-import type { ProposalReviewDetails } from '../types';
+import type { ProposalReviewDetails } from '@/ui/automation/runWorkspace/types';
 
 /**
  * Provider proposals are parsed into bounded, own-data structures. Read their

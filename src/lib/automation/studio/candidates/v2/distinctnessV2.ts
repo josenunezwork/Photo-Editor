@@ -50,7 +50,7 @@
  * the verdict. Value-space colour comparison is DT3's `palette-delta-e`, where
  * it can actually be acted on.
  */
-import { CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1 } from '../distinctness';
+import { CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1 } from '@/lib/automation/studio/candidates/distinctness';
 import {
   DESIGN_LAYOUT_UNITS_V2,
   DESIGN_PALETTE_TOKEN_IDS_V2,
@@ -60,7 +60,7 @@ import {
   type DesignElementV2,
   type DesignPaletteTokenIdV2,
   type DesignTypeStepIdV2,
-} from '../../grammar/designSpecV2';
+} from '@/lib/automation/studio/grammar/designSpecV2';
 
 export const DESIGN_CANDIDATE_DISTINCTNESS_V2 = 'design-candidate-distinctness-v2' as const;
 

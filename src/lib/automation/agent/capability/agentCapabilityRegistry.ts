@@ -4,7 +4,7 @@ import {
   type AgentCapabilityAuthority,
   type AgentCapabilityIntent,
 } from './agentCapabilityCatalog';
-import type { AgentCheckedLocalInvariantKindV1 } from '../local/agentCheckedLocalInvariantProof';
+import type { AgentCheckedLocalInvariantKindV1 } from '@/lib/automation/agent/local/agentCheckedLocalInvariantProof';
 
 /**
  * Capability discovery data only. These records never contain a command,

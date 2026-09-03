@@ -15,10 +15,10 @@
  * identities, so a fixture built out of shared sub-objects would fail for a
  * reason that has nothing to do with the test.
  */
-import type { ReferenceFactsV1 } from '../../../references/referenceFacts';
-import type { StudioRgba8PixelsV1 } from '../../../coverCrop';
-import type { BrandKitFactsV1 } from '../../../evaluators/evaluatorPort';
-import type { DesignCopySourceV2 } from '../../../grammar/designResolutionV2';
+import type { ReferenceFactsV1 } from '@/lib/automation/studio/references/referenceFacts';
+import type { StudioRgba8PixelsV1 } from '@/lib/automation/studio/coverCrop';
+import type { BrandKitFactsV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
+import type { DesignCopySourceV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
 
 export const FIXTURE_REFERENCE_DIGEST_V2 = 'a'.repeat(64);
 export const FIXTURE_BRIEF_DIGEST_V2 = 'b'.repeat(64);

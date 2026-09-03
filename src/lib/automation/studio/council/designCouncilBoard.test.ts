@@ -11,7 +11,7 @@ import {
   type DesignCouncilRunInputV2,
   type DesignCouncilTurnPortV2,
 } from './designCouncilBoard';
-import { STRUCTURED_OUTPUT_CORRECTIONS_V1 } from '../../provider/structuredOutcome';
+import { STRUCTURED_OUTPUT_CORRECTIONS_V1 } from '@/lib/automation/provider/structuredOutcome';
 import { DESIGN_COUNCIL_ROLES_V2 } from './designCouncilRoles';
 import {
   COUNCIL_BINDINGS,

@@ -9,7 +9,7 @@ import {
   validateAgentExecutionReceipt,
   type AgentExecutionPolicyOptions,
 } from './agentExecutionPolicy';
-import type { AutomationEditorStatus } from '../recipe/status';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 
 const recipe = {

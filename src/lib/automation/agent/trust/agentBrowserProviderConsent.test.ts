@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_AGENT_TURNS } from '../run/agentRunLimits';
+import { MAX_AGENT_TURNS } from '@/lib/automation/agent/run/agentRunLimits';
 import {
   AGENT_BROWSER_PROVIDER_GRANT_V1,
   agentBrowserProviderGrantRemainingV1,

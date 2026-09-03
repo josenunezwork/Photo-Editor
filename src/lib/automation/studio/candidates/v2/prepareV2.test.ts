@@ -54,8 +54,8 @@ vi.mock('@/lib/vector/vector', () => ({
   },
 }));
 
-import { createDesignResolutionContextV2, type DesignResolutionContextV2 } from '../../grammar/designResolutionV2';
-import type { StudioDigestV2 } from '../../grammar/designSpecV2';
+import { createDesignResolutionContextV2, type DesignResolutionContextV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
+import type { StudioDigestV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import { compileDesignCandidateV2, type DesignMaterializationPlanV2 } from './compilerV2';
 import { prepareDesignCandidateV2, type DesignTextMeasurerV2, type PreparedDesignCandidateV2 } from './prepareV2';
 import {

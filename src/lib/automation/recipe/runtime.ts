@@ -1,4 +1,4 @@
-import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocumentMutationAuthority, AutomationExecutionAuthority, AutomationTransientDocumentLease, CanvasActionOutcome, CanvasMutationOptions, ExportRequest, SizeRequest } from '../agent/canvasPort';
+import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocumentMutationAuthority, AutomationExecutionAuthority, AutomationTransientDocumentLease, CanvasActionOutcome, CanvasMutationOptions, ExportRequest, SizeRequest } from '@/lib/automation/agent/canvasPort';
 
 import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension } from '@/lib/export/encode';
@@ -19,13 +19,13 @@ import {
   sourceFileContentWitnessMatches,
   sourceFileWitnessMatches,
   type SourceFileWitness,
-} from '../core/sourceFileWitness';
+} from '@/lib/automation/core/sourceFileWitness';
 import {
   assertLookPresetSnapshotCoverage,
   digestLookPresetSnapshotV1,
   materializeLookPresetSnapshotV1,
   type LookPresetSnapshotV1,
-} from '../project/lookPresetSnapshots';
+} from '@/lib/automation/project/lookPresetSnapshots';
 
 export interface AutomationEditorAdapter {
   addTextLayer: (request: AutomationTextLayerStep, authority?: AutomationDocumentMutationAuthority) => void;

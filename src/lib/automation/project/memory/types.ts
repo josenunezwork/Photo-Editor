@@ -1,16 +1,16 @@
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { digestCanonicalJson, type Sha256Hex } from '../../core/digest';
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import {
   digestAgentProcedureV3,
   parseAgentProcedureV3,
   type AgentProcedureV3,
   type AgentProcedureV3CallNode,
   type AgentProcedureV3Node,
-} from '../../procedure/agentProcedureV3';
-import { AGENT_LAYER_BLEND_MODE_IDS } from '../../agent/agentDocumentGraph';
-import { AGENT_CAPABILITY_CATALOG_V1 } from '../../agent/capability/agentCapabilityCatalog';
+} from '@/lib/automation/procedure/agentProcedureV3';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
+import { AGENT_CAPABILITY_CATALOG_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
 
 export const PROCEDURE_SKILL_VERSION_SCHEMA = 1 as const;
 export const MAX_PROCEDURE_SKILL_VERSION = 1_000_000;

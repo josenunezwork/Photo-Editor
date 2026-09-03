@@ -11,7 +11,7 @@ import {
   type DesignCouncilDirectionV2,
 } from './designCouncilReply';
 import { DESIGN_COUNCIL_BUDGETS_V2, DESIGN_COUNCIL_MANDATES_V2, DESIGN_COUNCIL_V2 } from './designCouncilRoles';
-import { parseDesignCandidateSpecV2 } from '../grammar/designSpecV2';
+import { parseDesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   COUNCIL_BINDINGS,
   COUNCIL_BRIEF_DIGEST,

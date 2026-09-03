@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { localAiTreatmentPlannerHarnessOptions, localAiTreatmentPlanningInstruction } from '../../../../scripts/local-ai-companion-plugin';
-import { extractAiTreatmentRecipeProposal } from '../project/aiTreatmentPlan';
-import { parseAiTreatmentPlanningDto } from '../project/aiTreatmentPlanningContract';
-import { AUTOMATION_COMMAND_EVENT, AUTOMATION_RESULT_EVENT } from '../recipe/bridge';
-import { parseAutomationCommand } from '../recipe/commands';
+import { localAiTreatmentPlannerHarnessOptions, localAiTreatmentPlanningInstruction } from '@/../scripts/local-ai-companion-plugin';
+import { extractAiTreatmentRecipeProposal } from '@/lib/automation/project/aiTreatmentPlan';
+import { parseAiTreatmentPlanningDto } from '@/lib/automation/project/aiTreatmentPlanningContract';
+import { AUTOMATION_COMMAND_EVENT, AUTOMATION_RESULT_EVENT } from '@/lib/automation/recipe/bridge';
+import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import {
   buildOpenAiAutomationRequest,
   executeAutomationAgentCommandInBrowser,
@@ -24,11 +24,11 @@ import {
   type OpenAiAutomationRunResult,
 } from './responsesProtocol';
 import { createOpenAiAutomationVisionGrid, openAiAutomationVisionGridProviderMetadata } from './visionGrid';
-import { type AutomationRecipe } from '../recipe/recipeTypes';
-import { parseAutomationRecipeJson } from '../recipe/recipeValidation';
-import { runAutomationRecipe, type AutomationRuntime } from '../recipe/runtime';
-import { aiTreatmentPlanningToolDefinitionsForRound } from '../recipe/toolCatalog';
-import { automationToolCallToAgentCommand } from '../recipe/toolCalls';
+import { type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
+import { runAutomationRecipe, type AutomationRuntime } from '@/lib/automation/recipe/runtime';
+import { aiTreatmentPlanningToolDefinitionsForRound } from '@/lib/automation/recipe/toolCatalog';
+import { automationToolCallToAgentCommand } from '@/lib/automation/recipe/toolCalls';
 import { openAiNodeResponder } from './openaiNodeTransport';
 
 function routedToolArguments(tool: string, arguments_: Record<string, unknown>): string {

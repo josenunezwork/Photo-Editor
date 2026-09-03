@@ -10,7 +10,7 @@ import {
   AgentRunLedgerRegion,
   AgentRunRegion,
 } from '@/ui/automation/runWorkspace/run/AgentRunRegion';
-import { AGENT_RUN_DECISION_REGION_SUMMARY_COPY } from '../copy';
+import { AGENT_RUN_DECISION_REGION_SUMMARY_COPY } from '@/ui/automation/runWorkspace/copy';
 
 beforeEach(() => {
   useAgentWorkspaceStore.setState({

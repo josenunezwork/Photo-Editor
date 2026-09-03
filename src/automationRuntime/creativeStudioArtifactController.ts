@@ -31,25 +31,25 @@ import {
   type StudioReceiptV1,
   type StudioRuntimeSourceBindingV1,
   type StudioRuntimeSourceV1,
-} from '../lib/automation/studio/contracts';
+} from '@/lib/automation/studio/contracts';
 import {
   compileCreativeStudioDirectionsV1,
   createSystemPresetCandidateSpecV1,
   type CompiledDesignCandidateV1,
   type VerifiedCandidateMaterializationRequestV1,
-} from '../lib/automation/studio/candidates/compiler';
+} from '@/lib/automation/studio/candidates/compiler';
 import {
   renderCreativeStudioDirectionsReadOnlyV1,
   type CreativeStudioReadOnlyCandidatePortV1,
-} from '../lib/automation/studio/candidates/render';
+} from '@/lib/automation/studio/candidates/render';
 import {
   createCreativeCouncilTaskPlanV1,
   planCreativeCouncilDirectionsV1,
   synthesizeCreativeCouncilV1,
   type CreativeCouncilDirectionV1,
   type CreativeCouncilSynthesisV1,
-} from '../lib/automation/studio/council/creativeCouncil';
-import { verifyStudioEvidencePackV1, type StudioEvidencePackV1 } from '../lib/automation/studio/evidence';
+} from '@/lib/automation/studio/council/creativeCouncil';
+import { verifyStudioEvidencePackV1, type StudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
 
 export const CREATIVE_STUDIO_REVIEW_MAX_EDGE_V1 = 2_048;
 

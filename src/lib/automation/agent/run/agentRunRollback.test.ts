@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_TOOL_NAMES, type AgentJournalEntryV1 } from '../agentRunProtocol';
+import { AGENT_TOOL_NAMES, type AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_RUN_ROLLBACK_EXECUTION_REFUSAL_COPY,
   AGENT_RUN_ROLLBACK_REFUSAL_COPY,

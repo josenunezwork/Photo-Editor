@@ -6,7 +6,7 @@ import {
   type AgentRunRollbackInputV1,
   type AgentRunRollbackMutationV1,
 } from '@/lib/automation/agent/run/agentRunRollback';
-import type { AgentRunStage } from '../types';
+import type { AgentRunStage } from '@/ui/automation/runWorkspace/types';
 
 /**
  * Workspace plumbing for the run rollback/rewind plan (IMP15 lane A, extended

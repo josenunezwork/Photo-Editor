@@ -1,6 +1,6 @@
 import type { ExportFormat } from './encode';
 import { exportExtension } from './encode';
-import { sanitizeFileName } from '../project/gimpshop';
+import { sanitizeFileName } from '@/lib/project/gimpshop';
 
 export type ExportBackground = 'transparent' | 'white' | 'black';
 

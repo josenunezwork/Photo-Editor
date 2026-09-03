@@ -11,8 +11,8 @@ import {
   resolveGeminiApiKey,
 } from './geminiNodeTransport';
 import { runOpenAiAutomationInstruction } from './responsesProtocol';
-import { aiTreatmentPlanningToolDefinitionsForRound, projectIntentPlanningToolDefinitionsForRound } from '../recipe/toolCatalog';
-import { agentProviderTurnToolDefinitionsV1 } from '../agent/agentProviderTurn';
+import { aiTreatmentPlanningToolDefinitionsForRound, projectIntentPlanningToolDefinitionsForRound } from '@/lib/automation/recipe/toolCatalog';
+import { agentProviderTurnToolDefinitionsV1 } from '@/lib/automation/agent/agentProviderTurn';
 
 const request = {
   input: [{ content: [{ text: 'Denoise', type: 'input_text' as const }], role: 'user' as const }],

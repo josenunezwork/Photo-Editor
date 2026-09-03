@@ -7,9 +7,9 @@ import {
   LOCAL_SPATIAL_GOAL_PREFLIGHT_MAX_LENGTH,
   inspectLocalSpatialGoalPreflight,
   inspectLocalSpatialTreatmentPreflight,
-} from '../spatial/localSpatialGoalPreflight';
-import { automationCanonicalToolName } from '../recipe/llmToolManifest';
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '../recipe/recipeTypes';
+} from '@/lib/automation/spatial/localSpatialGoalPreflight';
+import { automationCanonicalToolName } from '@/lib/automation/recipe/llmToolManifest';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { extractAgentPhotoActionFromArgumentsV1, type AgentPhotoActionV1 } from './recipe/agentPhotoAction';
 import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from './agentAdjustment';
 import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspection';
@@ -33,7 +33,7 @@ import {
   type AgentApplyPortableLookV1,
   type AgentResizeCanvasV1,
 } from './recipe/agentRecipeActions';
-import type { AutomationEditorStatus } from '../recipe/status';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import {
   MAX_AGENT_OPERATOR_FEEDBACK_CHARS,
   MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL,
@@ -47,7 +47,7 @@ import {
   automationToolCallFromUnknown,
   automationToolCallToAgentCommand,
   type AutomationToolCall,
-} from '../recipe/toolCalls';
+} from '@/lib/automation/recipe/toolCalls';
 import type { AgentToolExecutionPolicyBranchV1 } from './agentToolSurface';
 import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './trust/agentAuthorityProfile';
 

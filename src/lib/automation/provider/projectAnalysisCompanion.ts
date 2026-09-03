@@ -11,11 +11,11 @@ import { type ProjectIntentCompanionTarget } from './projectIntentCompanion';
 import {
   parseProjectIntentPlanV1,
   type ProjectIntentPlanV1,
-} from '../project/projectIntentPlan';
+} from '@/lib/automation/project/projectIntentPlan';
 import {
   parseProjectVisualAnalysisBundle,
   type ProjectVisualAnalysisBundle,
-} from '../project/projectVisualAnalysis';
+} from '@/lib/automation/project/projectVisualAnalysis';
 import {
   GEMINI_PLANNING_PROFILES,
   type GeminiPlanningProfile,
@@ -23,7 +23,7 @@ import {
 import {
   inspectPlanningGoalSafety,
   snapshotPlainData,
-} from '../core/planningGoalSafety';
+} from '@/lib/automation/core/planningGoalSafety';
 
 /** A dev-only, two-stage companion route for efficient large-project visual review. */
 export const LOCAL_PROJECT_ANALYSIS_COMPANION_PATH =

@@ -28,11 +28,11 @@ import {
   type AgentOutcomeFeedbackV1,
   type AgentPolicyFeedbackV1,
 } from './agentRunProtocol';
-import { requestAgentCompanionTurn } from '../provider/agentCompanion';
-import { requestHostedAgentTurn, type HostedAgentTransportConfig } from '../provider/hostedAgentTransport';
-import { runHostedAgentTurnV1 } from '../provider/hostedAgentTurnCore';
+import { requestAgentCompanionTurn } from '@/lib/automation/provider/agentCompanion';
+import { requestHostedAgentTurn, type HostedAgentTransportConfig } from '@/lib/automation/provider/hostedAgentTransport';
+import { runHostedAgentTurnV1 } from '@/lib/automation/provider/hostedAgentTurnCore';
 import { runAgentProviderTurnV1 } from './agentProviderTurn';
-import { GEMINI_AGENT_RUN_MODEL } from '../provider/providerDefaults';
+import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 const hash = (character: string) => character.repeat(64);
 const PREVIEW = {

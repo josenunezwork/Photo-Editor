@@ -5,7 +5,7 @@ import {
 } from './projectIntentPlan';
 import { validateAiTreatmentV3DetachedRecipe } from './aiTreatmentPlan';
 import { assertAutomationMetadataSafe } from './jobs/types';
-import { inspectPortableStringSafety } from '../core/planningGoalSafety';
+import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
 
 export const PROJECT_INTENT_TREATMENT_HANDOFF_V1_KIND = 'gimpshop-project-intent-treatment-handoff' as const;
 export const PROJECT_INTENT_TREATMENT_HANDOFF_V1_VERSION = 1 as const;

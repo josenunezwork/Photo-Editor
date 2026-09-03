@@ -1,21 +1,21 @@
-import { type AutomationRecipe, type AutomationRecipeVariables } from '../../recipe/recipeTypes';
-import { validateAutomationRecipe } from '../../recipe/recipeValidation';
-import { bindAutomationRecipeParameters } from '../../recipe/recipeVariables';
+import { type AutomationRecipe, type AutomationRecipeVariables } from '@/lib/automation/recipe/recipeTypes';
+import { validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import { bindAutomationRecipeParameters } from '@/lib/automation/recipe/recipeVariables';
 import type { LibraryProject } from '@/lib/library/types';
 import { getPreset, type OpPreset } from '@/engine/ops/presets';
 import {
   assertLookPresetSnapshotCoverage,
   captureLookPresetSnapshotV1,
   type LookPresetSnapshotV1,
-} from '../lookPresetSnapshots';
-import { aiTreatmentReplaySafeRecipeErrors, validateAiTreatmentPortableLookSnapshots } from '../aiTreatmentPlan';
-import { isSourceFileContentWitness, type SourceFileWitness } from '../../core/sourceFileWitness';
-import { assertProjectBatchActionPolicy, projectBatchActionPolicyErrors } from '../projectBatchActionPolicy';
+} from '@/lib/automation/project/lookPresetSnapshots';
+import { aiTreatmentReplaySafeRecipeErrors, validateAiTreatmentPortableLookSnapshots } from '@/lib/automation/project/aiTreatmentPlan';
+import { isSourceFileContentWitness, type SourceFileWitness } from '@/lib/automation/core/sourceFileWitness';
+import { assertProjectBatchActionPolicy, projectBatchActionPolicyErrors } from '@/lib/automation/project/projectBatchActionPolicy';
 import {
   createDetachedProjectMissionScopeV1,
   validateProjectMissionScopeV1,
   type ProjectMissionScopeV1,
-} from '../projectMissionScope';
+} from '@/lib/automation/project/projectMissionScope';
 
 import type {
   AutomationJobPlan,

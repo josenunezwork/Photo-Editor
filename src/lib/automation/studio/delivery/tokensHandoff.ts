@@ -18,8 +18,8 @@
 import type {
   DesignMaterializationPlanV2,
   DesignPlanElementV2,
-} from '../candidates/v2/compilerV2';
-import type { DesignPaletteTokenIdV2, DesignTypeStepIdV2 } from '../grammar/designSpecV2';
+} from '@/lib/automation/studio/candidates/v2/compilerV2';
+import type { DesignPaletteTokenIdV2, DesignTypeStepIdV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import { DELIVERY_COLOR_PROFILE_CLAIM_V1 } from './deliverableCatalogue';
 
 export const DELIVERY_HANDOFF_V1 = 'delivery-handoff-v1' as const;

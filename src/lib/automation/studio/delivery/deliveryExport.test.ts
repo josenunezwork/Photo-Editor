@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Sha256Hex } from '../../core/digest';
+import type { Sha256Hex } from '@/lib/automation/core/digest';
 import { buildDeliveryPlanV1, type DeliveryPlanV1 } from './deliveryPlan';
 import { buildDeliveryManifestV1, type DeliveryManifestV1 } from './productionManifest';
 import {

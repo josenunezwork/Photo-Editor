@@ -2,7 +2,7 @@ import {
   parseAgentSelectRectProposalV2,
   type AgentDocumentPixelRectV2,
   type AgentSelectRectProposalV2,
-} from '../agentObservationContractV2';
+} from '@/lib/automation/agent/agentObservationContractV2';
 
 /** A spatial rectangle is evidence for a human review surface, never a mask. */
 export interface AgentLocalRegionReviewV2 {

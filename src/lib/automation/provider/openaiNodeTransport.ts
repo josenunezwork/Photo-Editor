@@ -2,7 +2,7 @@ import {
   OPENAI_AUTOMATION_DEFAULT_MODEL,
   type OpenAiResponsesRequest,
 } from './responsesProtocol';
-import { redactOpenAiAutomationSecrets } from '../recipe/reports';
+import { redactOpenAiAutomationSecrets } from '@/lib/automation/recipe/reports';
 
 export const OPENAI_AUTOMATION_DEFAULT_ENDPOINT = 'https://api.openai.com/v1/responses';
 

@@ -73,20 +73,20 @@ import {
   readExactDataRecord,
   type AutomationIdbEnvelope,
   type CanonicalJsonBudget,
-} from '../../core/index';
+} from '@/lib/automation/core/index';
 import {
   AGENT_RUN_ID_PATTERN,
   AGENT_RUN_STATUS_CODE_PATTERN,
   safeAgentRunGoalTextV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   parseAgentOutcomeRecordV1,
   type AgentOutcomeRecordV1,
-} from '../review/agentOutcomeRecord';
+} from '@/lib/automation/agent/review/agentOutcomeRecord';
 import {
   parseAgentPlanBoardRecordV1,
   type AgentPlanBoardRecordV1,
-} from '../plan/agentPlanBoardRecord';
+} from '@/lib/automation/agent/plan/agentPlanBoardRecord';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
 import {
   parseAgentRunRestorePointV1,

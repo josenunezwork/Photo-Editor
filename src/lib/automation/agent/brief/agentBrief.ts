@@ -31,7 +31,7 @@
  * boot graph or `CommandPalette.tsx`; entry points reach it via
  * `await import(...)`.
  */
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 
 /*
  * ## Deliberately duplicated, deliberately protocol-import-free

@@ -4,7 +4,7 @@ import type {
   AgentRunSourceV1,
 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
-import { IntakeDisclosure } from '../intakeDisclosure';
+import { IntakeDisclosure } from '@/ui/automation/runWorkspace/intakeDisclosure';
 
 /**
  * ADR 0046 copy for the two BYO-key browser sources. Deliberately the most

@@ -4,12 +4,12 @@ import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
   AGENT_LOCAL_PLANNER_SOURCE,
   type AgentRunSourceV1,
-} from '../local/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import {
   agentRunContinuationContextFromSeedV1,
   parseAgentRunContinuationSeedV1,
 } from './agentRunContinuation';
-import { MAX_AGENT_INTENT_CHARS } from '../agentRunProtocol';
+import { MAX_AGENT_INTENT_CHARS } from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_SEGMENT_TRAIN_VERSION,
   MAX_AGENT_SEGMENT_TRAIN_CLAUSE_CHARS,

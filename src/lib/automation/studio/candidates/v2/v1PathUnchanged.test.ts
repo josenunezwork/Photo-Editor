@@ -15,12 +15,12 @@ import {
   compileCreativeStudioDirectionsV1,
   compileExactCreativeStudioCandidateV1,
   createSystemPresetCandidateSpecV1,
-} from '../compiler';
-import { CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1 } from '../distinctness';
-import { digestCreativeStudioArtifactV1, type StudioDigest } from '../../contracts';
+} from '@/lib/automation/studio/candidates/compiler';
+import { CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1 } from '@/lib/automation/studio/candidates/distinctness';
+import { digestCreativeStudioArtifactV1, type StudioDigest } from '@/lib/automation/studio/contracts';
 import { compileDesignCandidateV2 } from './compilerV2';
 import { measureDesignDistanceV2 } from './distinctnessV2';
-import { createDesignResolutionContextV2 } from '../../grammar/designResolutionV2';
+import { createDesignResolutionContextV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
 import { FIXTURE_BRIEF_V2, fixtureDesignSpecV2 } from './__fixtures__/designSpecV2';
 
 const d = (value: string): StudioDigest => value.repeat(64) as StudioDigest;

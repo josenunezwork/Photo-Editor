@@ -20,7 +20,7 @@ import {
   type RunRollbackDocumentWitness,
   type RunRollbackWorkspaceContext,
 } from './runRollback';
-import type { AgentRunStage } from '../types';
+import type { AgentRunStage } from '@/ui/automation/runWorkspace/types';
 
 function mutationEntry(
   actionId: string,

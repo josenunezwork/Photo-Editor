@@ -25,7 +25,7 @@ import {
   AGENT_PROCEDURE_DOWNLOAD_REQUESTED_COPY,
   AGENT_PROCEDURE_JSON_COPIED_COPY,
   AGENT_PROCEDURE_JSON_COPY_FAILED_COPY,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 const download = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/export/encode', () => ({ downloadBlob: download }));

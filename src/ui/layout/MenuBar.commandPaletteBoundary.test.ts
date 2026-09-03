@@ -22,6 +22,6 @@ describe('MenuBar command palette boundary', () => {
 
   it('keeps the shared recent-command ledger eager for contextual actions rather than claiming it as palette-only', () => {
     expect(menuBarSource).toContain('recentCommands.ts` intentionally remains eager');
-    expect(contextualActionBarSource).toContain("from '../recent/recentCommands'");
+    expect(contextualActionBarSource).toContain("from '@/lib/recent/recentCommands'");
   });
 });

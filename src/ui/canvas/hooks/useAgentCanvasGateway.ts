@@ -7,7 +7,7 @@ import {
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
 
-import type { CanvasActions } from '../CanvasActionsContext';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 type GatewayDerivedKey =
   | 'renderPrecision'

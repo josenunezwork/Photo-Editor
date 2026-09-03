@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { PaletteCommand } from '../command/commandPalette';
+import type { PaletteCommand } from '@/lib/command/commandPalette';
 import {
   MAX_CONTEXTUAL_COMMANDS,
   resolveContextualCommands,

@@ -31,10 +31,10 @@
  * Refusal, never repair: nothing here clamps, reorders, deduplicates, or
  * defaults. Incoherent input is refused whole, exactly as V1 does.
  */
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { digestCanonicalJson, type Sha256Hex } from '../../core/digest';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 
 export const CREATIVE_STUDIO_V2 = 'creative-studio-v2' as const;
 

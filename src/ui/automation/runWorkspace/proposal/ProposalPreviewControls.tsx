@@ -1,10 +1,10 @@
 import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
-import { AgentProposalVariantContactSheet } from '../../agentRun/AgentCandidateContactSheet';
-import type { ProposalPlanRelation } from '../types';
+import { AgentProposalVariantContactSheet } from '@/ui/automation/agentRun/AgentCandidateContactSheet';
+import type { ProposalPlanRelation } from '@/ui/automation/runWorkspace/types';
 import {
   AGENT_PROPOSAL_PREVIEW_ALT_COPY,
   AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 /** The bounded raster one local preview branch produced, never committed. */
 export type ProposalPreviewImage = Readonly<{

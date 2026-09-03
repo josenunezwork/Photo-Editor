@@ -3,7 +3,7 @@ import { findLayerById, type Layer, type LayerQuad } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
 
-import { HOMOGRAPHY_MIN_W, applyHomography } from '../homography';
+import { HOMOGRAPHY_MIN_W, applyHomography } from '@/lib/homography';
 import { quadTransform } from './layerQuad';
 
 export interface LayerGeometry {

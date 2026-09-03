@@ -6,16 +6,16 @@ import {
   type BrandPolicyV1, type CreativeDirectionV1, type CreativeStudioBriefV1,
   type DesignCandidateArtifactV1, type DesignCandidateSpecV1, type DesignCritiqueV1,
   type CreativeStudioSessionV1, type ReferenceBoardItemV1, type ReferenceBoardV1, type StudioDigest, type StudioRoleV1, type StudioRuntimeSourceBindingV1, type StudioRuntimeSourceV1, type StudioTaskGraphV1,
-} from '../contracts';
-import { readExactDataRecord } from '../../core/exactData';
-import { projectedCreativeLayoutV1 } from '../layoutProjection';
-import { digestCanonicalJson } from '../../core/digest';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
+} from '@/lib/automation/studio/contracts';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { projectedCreativeLayoutV1 } from '@/lib/automation/studio/layoutProjection';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import {
   CREATIVE_STUDIO_SYSTEM_PRESETS_V1,
   CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1,
   type CreativeStudioSystemPresetIdV1,
-} from '../presets';
+} from '@/lib/automation/studio/presets';
 import { COUNCIL_REFERENCE_ROLE_SCOPE_V2 } from './designCouncilRoles';
 
 const freeze = <T,>(value: T): T => Object.freeze(value);

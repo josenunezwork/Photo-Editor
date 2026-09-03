@@ -8,9 +8,9 @@ import {
   type ProjectDocumentMaterializationDeps,
 } from './runtime';
 import type { AutomationRecipe } from './recipeTypes';
-import { captureLookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { captureSourceFileContentWitness } from '../core/sourceFileWitness';
+import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
 
 const TEST_MUTATION_AUTHORITY = Object.freeze({
   assertActive: () => undefined,

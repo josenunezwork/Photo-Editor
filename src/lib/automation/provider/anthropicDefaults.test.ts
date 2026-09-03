@@ -12,7 +12,7 @@ import {
 // Test-only import. Production provider code must NOT depend on the Studio —
 // the provider layer sits below it — so this edge exists solely to catch the
 // two role lists drifting apart.
-import { CREATIVE_COUNCIL_ROLES_V1 } from '../studio/council/creativeCouncil';
+import { CREATIVE_COUNCIL_ROLES_V1 } from '@/lib/automation/studio/council/creativeCouncil';
 
 describe('anthropic council routing', () => {
   it('mirrors the Creative Studio role list exactly', () => {

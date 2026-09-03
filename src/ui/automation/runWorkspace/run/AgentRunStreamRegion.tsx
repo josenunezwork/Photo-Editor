@@ -41,7 +41,7 @@ import {
   agentRunProviderDispatchSentenceV1,
   agentRunProviderSegmentConsentSentenceV1,
   statusMessage,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 import { RunContinuationCard } from './RunContinuationCard';
 import { agentRunWaitEstimateV1 } from './runWaitEstimate';
 import type {
@@ -49,10 +49,10 @@ import type {
   PreparedPreview,
   PreviewTransferState,
   TimelineEntry,
-} from '../types';
+} from '@/ui/automation/runWorkspace/types';
 import type { AgentVerifyPreviewPartInputV1 } from './verifyPreviewParts';
 import { isAgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
-import { AgentBriefAttachmentConsentDisclosure } from '../../agentBrief/AgentBriefAttachmentStrip';
+import { AgentBriefAttachmentConsentDisclosure } from '@/ui/automation/agentBrief/AgentBriefAttachmentStrip';
 
 export interface AgentRunStreamRegionProps {
   readonly activeRunBudget: Readonly<AgentRunBudgetV1>;

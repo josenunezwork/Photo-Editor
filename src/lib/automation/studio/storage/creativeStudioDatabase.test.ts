@@ -1,15 +1,15 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { idbRequestResult, type AutomationIdbEnvelope } from '../../core/idb';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
-import { digestCanonicalJson } from '../../core/digest';
+import { idbRequestResult, type AutomationIdbEnvelope } from '@/lib/automation/core/idb';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import {
   CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1,
   CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1,
   CREATIVE_STUDIO_V1,
   canonicalCreativeStudioArtifactV1,
   digestCreativeStudioArtifactV1,
-} from '../contracts';
+} from '@/lib/automation/studio/contracts';
 import {
   CREATIVE_STUDIO_ARTIFACTS_STORE,
   CREATIVE_STUDIO_DB_VERSION,

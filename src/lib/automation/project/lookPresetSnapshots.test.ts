@@ -12,7 +12,7 @@ import {
   serializeLookPresetSnapshotsCanonical,
   validateLookPresetSnapshotV1,
 } from './lookPresetSnapshots';
-import type { AutomationRecipe } from '../recipe/recipeTypes';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 
 const recipe = (steps: AutomationRecipe['steps']): Pick<AutomationRecipe, 'steps'> => ({ steps });
 const sparsePreset: OpPreset = { id: 'custom-film', label: 'Custom Film', nodes: [{ type: 'color-balance', params: { cyanRed: [0.1, 0, -0.1] } }, { type: 'film-grain' }] };

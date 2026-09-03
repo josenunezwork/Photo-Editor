@@ -6,7 +6,7 @@
  * credentials, data URLs, or arbitrary caller-defined values.
  */
 
-import { isRecord } from '../guards';
+import { isRecord } from '@/lib/guards';
 
 export const GENERATED_REFERENCE_SCHEMA_VERSION = 1 as const;
 export const GENERATION_RECEIPT_SCHEMA_VERSION = 2 as const;

@@ -1,4 +1,4 @@
-import type { ProposalPlanRelation } from '../types';
+import type { ProposalPlanRelation } from '@/ui/automation/runWorkspace/types';
 
 /**
  * AX11 — the proposal-confidence band: a fixed-vocabulary ordering of the

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { PINNED_EDITOR_COMMANDS } from '../recipe/editorCommandCatalogPin';
-import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
+import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
 import {
   AGENT_COMMAND_PARITY_DECISIONS_V1,
   AGENT_COMMAND_PARITY_TIERS_V1,

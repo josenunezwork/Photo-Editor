@@ -16,18 +16,18 @@ import {
   AGENT_RUN_RESTORE_POINT_VERSION,
   type AgentRunRestorePointV1,
 } from './agentRunRestorePoint';
-import { canonicalStableJson } from '../../core/index';
+import { canonicalStableJson } from '@/lib/automation/core/index';
 import {
   AGENT_OUTCOME_EXPECTATION_V1,
   evaluateAgentOutcomeExpectationV1,
   parseAgentOutcomeExpectationV1,
-} from '../agentOutcomeAssertion';
-import { agentOutcomeRecordV1, type AgentOutcomeRecordV1 } from '../review/agentOutcomeRecord';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import { agentOutcomeRecordV1, type AgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 import {
   AGENT_PLAN_BOARD_RECORD_V1,
   type AgentPlanBoardRecordV1,
-} from '../plan/agentPlanBoardRecord';
-import type { AgentImageInspectionV1 } from '../agentImageInspection';
+} from '@/lib/automation/agent/plan/agentPlanBoardRecord';
+import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import {
   buildAgentRunRewindLedgerV1,
   truncateAgentRunRewindLedgerV1,

@@ -5,7 +5,7 @@ import {
   parseProjectAnalysisCompanionPlanRequest,
 } from './projectAnalysisCompanion';
 import { LocalPlanningFailureError } from './localPlanningFailure';
-import { createProjectIntentPlanV1 } from '../project/projectIntentPlan';
+import { createProjectIntentPlanV1 } from '@/lib/automation/project/projectIntentPlan';
 
 const pixel = 'data:image/png;base64,iVBORw0KGgo=';
 const base = {

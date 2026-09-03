@@ -2,8 +2,8 @@ import {
   freezeDto,
   readDenseDataArray,
   readExactDataRecord,
-} from '../agent/trust/agentAuthorityProfile';
-import { canonicalStableJson } from '../agent/agentProtocolJson';
+} from '@/lib/automation/agent/trust/agentAuthorityProfile';
+import { canonicalStableJson } from '@/lib/automation/agent/agentProtocolJson';
 
 export const AGENT_PROCEDURE_EXECUTION_CONTRACT_V3 =
   'agent-procedure-execution-contract-v3' as const;

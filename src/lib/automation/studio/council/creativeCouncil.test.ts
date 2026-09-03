@@ -3,15 +3,15 @@ import {
   CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, parseBrandPolicyV1,
   parseCreativeStudioBriefV1, parseCreativeStudioSessionV1, parseReferenceBoardV1,
   type DesignCandidateArtifactV1, type DesignCandidateSpecV1, type StudioDigest, type StudioRuntimeSourceBindingV1,
-} from '../contracts';
+} from '@/lib/automation/studio/contracts';
 import {
   CREATIVE_COUNCIL_BUDGETS_V1, closeCreativeCouncilSessionLedgerV1, createCreativeCouncilRoleInputV1,
   createCreativeCouncilTaskPlanV1, openCreativeCouncilSessionLedgerV1, registerCreativeCouncilLiveSessionV1,
   planCreativeCouncilDirectionsV1, runCreativeCouncilCritiqueRoundV1,
   synthesizeCreativeCouncilV1, type CreativeCouncilReadOnlyCritiquePortV1,
 } from './creativeCouncil';
-import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1 } from '../presets';
-import { createSystemPresetCandidateSpecV1 } from '../candidates/compiler';
+import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1 } from '@/lib/automation/studio/presets';
+import { createSystemPresetCandidateSpecV1 } from '@/lib/automation/studio/candidates/compiler';
 
 const digest = (fill: string): StudioDigest => fill.repeat(64).slice(0, 64) as StudioDigest;
 const source = { sourceDigest: digest('a'), sourceRevision: 7 };

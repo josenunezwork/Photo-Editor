@@ -11,7 +11,7 @@ import type { SpatialCleanupSourceV1 } from './spatialCleanup';
 import {
   captureSourceFileContentWitness,
   sourceFileContentWitnessMatches,
-} from '../core/sourceFileWitness';
+} from '@/lib/automation/core/sourceFileWitness';
 
 const UNAVAILABLE = 'This document is no longer available for spatial cleanup.';
 const ACCESS_DENIED = 'Local read permission is required before spatial cleanup.';

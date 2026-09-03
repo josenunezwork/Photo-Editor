@@ -6,8 +6,8 @@ import {
   AGENT_RUN_ATTEMPT_JOURNAL_COPY,
   AGENT_RUN_APPROVED_STEPS_ONLY_COPY,
   AGENT_RUN_UNSERVED_HEADING_COPY,
-} from '../copy';
-import { repairAccountingPresentationV1 } from '../repair/repairLedgerCopy';
+} from '@/ui/automation/runWorkspace/copy';
+import { repairAccountingPresentationV1 } from '@/ui/automation/runWorkspace/repair/repairLedgerCopy';
 
 /**
  * Shared presentation for the LEDGER region — everything a person looks at

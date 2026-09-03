@@ -10,13 +10,13 @@ import type { LibraryProject } from '@/lib/library/types';
 import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,
-} from '../../agentRun/agentProposalHumanization';
-import { expectationSummaryLine } from '../OutcomeVerdictBadge';
+} from '@/ui/automation/agentRun/agentProposalHumanization';
+import { expectationSummaryLine } from '@/ui/automation/runWorkspace/OutcomeVerdictBadge';
 import {
   PROPOSAL_CONFIDENCE_BAND_COPY_V1,
   PROPOSAL_CONFIDENCE_REASON_COPY_V1,
   type ProposalConfidenceV1,
-} from '../proposal/proposalConfidence';
+} from '@/ui/automation/runWorkspace/proposal/proposalConfidence';
 import {
   AGENT_LOCAL_REGION_REVIEW_AUTHORITY_COPY,
   AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
@@ -30,9 +30,9 @@ import {
   AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_LABEL_COPY,
   AGENT_RUN_REFINE_AUTHORITY_COPY,
   agentLocalRegionSuggestedRectSentenceV1,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 import { buildRunRefineSeedV1, type RunRefineSeedV1 } from './runRefineSeed';
-import type { ProposalReviewDetails } from '../types';
+import type { ProposalReviewDetails } from '@/ui/automation/runWorkspace/types';
 
 export interface ProposalReviewDetailsBodyProps {
   readonly details: ProposalReviewDetails;

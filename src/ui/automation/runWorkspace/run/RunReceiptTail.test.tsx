@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
 import { RunReceiptTail } from './RunReceiptTail';
-import { repairAccountingPresentationV1 } from '../repair/repairLedgerCopy';
+import { repairAccountingPresentationV1 } from '@/ui/automation/runWorkspace/repair/repairLedgerCopy';
 
 function mutation(
   turn: number,

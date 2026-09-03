@@ -22,11 +22,11 @@ import { activeLayerOf, createAdjustmentLayer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 
-import { agentAdjustmentParamsForNodeV1, parseAgentAddAdjustmentV1 } from '../agent/agentAdjustment';
-import { parseAgentSetLayerPropertiesV1 } from '../agent/agentDocumentGraph';
-import { agentEffectParamsForNodeV1, parseAgentManageEffectV1 } from '../agent/agentEffect';
-import { executeExactAgentDocumentCommand } from '../agent/execution/agentExactStoreCommand';
-import type { AutomationDocumentMutationAuthority, CanvasActionOutcome } from '../agent/canvasPort';
+import { agentAdjustmentParamsForNodeV1, parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
+import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { agentEffectParamsForNodeV1, parseAgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
+import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/execution/agentExactStoreCommand';
+import type { AutomationDocumentMutationAuthority, CanvasActionOutcome } from '@/lib/automation/agent/canvasPort';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from './executionGate';
 import { type AutomationMintedRecipeStep, type AutomationRecipe } from './recipeTypes';
 import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedRecipeStep } from './recipeValidation';

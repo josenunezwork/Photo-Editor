@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest';
 
-import { expectOwnedMounts } from '../../../../test/agentRunRegionMembership';
+import { expectOwnedMounts } from '@/test/agentRunRegionMembership';
 
 /*
  * AX2 — the Decision region's membership, declared beside the region it

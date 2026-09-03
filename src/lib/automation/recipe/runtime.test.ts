@@ -20,9 +20,9 @@ import {
 } from './runtime';
 import { automationExecutionGate } from './executionGate';
 import type { AutomationRecipe } from './recipeTypes';
-import { captureLookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
-import type { CanvasActionOutcome } from '../agent/canvasPort';
-import type { AutomationDocumentMutationAuthority } from '../agent/canvasPort';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import type { CanvasActionOutcome } from '@/lib/automation/agent/canvasPort';
+import type { AutomationDocumentMutationAuthority } from '@/lib/automation/agent/canvasPort';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 const runtimeSource = readFileSync(resolve(import.meta.dirname, 'runtime.ts'), 'utf8');

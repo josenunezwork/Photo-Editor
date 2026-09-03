@@ -25,9 +25,9 @@
  *    activation capability is a later, separate decision.
  */
 import type { BlendMode } from '@/model/types';
-import { AUTOMATION_CORE_BUDGETS } from '../../../core/budgets';
-import { digestCanonicalJson } from '../../../core/digest';
-import { STUDIO_PREPARATION_LIMITS_V1 } from '../../preparationLimits';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
+import { STUDIO_PREPARATION_LIMITS_V1 } from '@/lib/automation/studio/preparationLimits';
 import {
   DESIGN_RESOLUTION_V2,
   designColorWithAlphaV2,
@@ -36,7 +36,7 @@ import {
   resolveDesignFontV2,
   type DesignCopySourceV2,
   type DesignResolutionContextV2,
-} from '../../grammar/designResolutionV2';
+} from '@/lib/automation/studio/grammar/designResolutionV2';
 import {
   digestDesignCandidateSpecV2,
   parseDesignCandidateSpecV2,
@@ -57,7 +57,7 @@ import {
   type DesignTextWrapV2,
   type DesignTypeStepIdV2,
   type StudioDigestV2,
-} from '../../grammar/designSpecV2';
+} from '@/lib/automation/studio/grammar/designSpecV2';
 import { designCornerRadiusPixelsV2, mixDesignColorsInLinearV2 } from './shapeGeometryV2';
 import { mapDesignFrameToPixelsV2, mapDesignMinEdgePermilleToPixelsV2, type DesignPixelFrameV2 } from './frameMappingV2';
 

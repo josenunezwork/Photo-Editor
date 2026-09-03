@@ -3,9 +3,9 @@
  * local layer identifiers, bindings, provider state, or spatial authority can
  * enter this import boundary.
  */
-import { canonicalStableJson } from '../agent/agentProtocolJson';
-import { parseAgentImageInspectionRequestV1 } from '../agent/agentImageInspection';
-import { AGENT_LAYER_BLEND_MODE_IDS, parseAgentSetLayerPropertiesV1 } from '../agent/agentDocumentGraph';
+import { canonicalStableJson } from '@/lib/automation/agent/agentProtocolJson';
+import { parseAgentImageInspectionRequestV1 } from '@/lib/automation/agent/agentImageInspection';
+import { AGENT_LAYER_BLEND_MODE_IDS, parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
 
 export const AGENT_PROCEDURE_V2_VERSION = 'agent-procedure-v2' as const;
 export const MAX_AGENT_PROCEDURE_V2_STEPS = 32;

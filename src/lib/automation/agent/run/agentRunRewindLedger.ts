@@ -1,5 +1,5 @@
-import { readDenseDataArray, readExactDataRecord } from '../../core/index';
-import { AGENT_RUN_ID_PATTERN, AGENT_TOOL_NAMES, MAX_AGENT_MUTATIONS } from '../agentRunProtocol';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
+import { AGENT_RUN_ID_PATTERN, AGENT_TOOL_NAMES, MAX_AGENT_MUTATIONS } from '@/lib/automation/agent/agentRunProtocol';
 import type {
   AgentRunRollbackMutationV1,
   AgentRunRollbackRefusalCodeV1,

@@ -1,5 +1,5 @@
 import type { ExperienceMode } from './experienceMode';
-import { normalizeEffectComparisonSplit } from '../effect/effectComparison';
+import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   DEFAULT_PANEL_DOCK_LAYOUT,

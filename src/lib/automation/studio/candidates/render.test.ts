@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, type CreativeDirectionV1, type StudioDigest, type StudioSourceBindingV1 } from '../contracts';
+import { CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, type CreativeDirectionV1, type StudioDigest, type StudioSourceBindingV1 } from '@/lib/automation/studio/contracts';
 import { compileCreativeStudioDirectionsV1, createSystemPresetCandidateSpecV1 } from './compiler';
 import { renderCreativeStudioDirectionsReadOnlyV1 } from './render';
 

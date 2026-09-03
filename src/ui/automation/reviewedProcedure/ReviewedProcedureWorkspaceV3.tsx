@@ -68,7 +68,7 @@ import {
   useEditorStore,
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { captureAdaptiveAgentPreview } from '../agentRun/agentPreviewCapture';
+import { captureAdaptiveAgentPreview } from '@/ui/automation/agentRun/agentPreviewCapture';
 import { reviewedProcedureV3RunCoordinator } from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import { joinReviewedProcedureArray } from './reviewedProcedureArrays';
 

@@ -20,7 +20,7 @@ import {
   resolveAgentLayerHandleV1,
   type AgentLayerBindingV1,
   type AgentLayerHandleResolutionV1,
-} from '../agentDocumentGraph';
+} from '@/lib/automation/agent/agentDocumentGraph';
 
 const OWN = Object.prototype.hasOwnProperty;
 const HANDLE = /^layer-[1-9][0-9]{0,3}$/;

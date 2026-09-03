@@ -26,9 +26,9 @@ import type {
   AgentRepairOfferV1,
   PendingPlanReview,
   ProposalOptionComparison,
-} from '../../agentRun/AgentRunWorkspace';
-import type { AgentSelectRectAdvisoryBindingV2 } from '../../agentRun/agentSelectRectAdvisoryBinding';
-import { AgentRepairOfferCard } from '../repair/AgentRepairOfferCard';
+} from '@/ui/automation/agentRun/AgentRunWorkspace';
+import type { AgentSelectRectAdvisoryBindingV2 } from '@/ui/automation/agentRun/agentSelectRectAdvisoryBinding';
+import { AgentRepairOfferCard } from '@/ui/automation/runWorkspace/repair/AgentRepairOfferCard';
 import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import {
@@ -41,38 +41,38 @@ import {
   ProposalReviewDetailsBody,
   RevertedAttemptShortfall,
 } from './AgentRunDecisionPresentation';
-import { deriveProposalConfidenceV1 } from '../proposal/proposalConfidence';
+import { deriveProposalConfidenceV1 } from '@/ui/automation/runWorkspace/proposal/proposalConfidence';
 import { AgentRunRegion } from './AgentRunRegion';
-import { OutcomeVerdictBadge } from '../OutcomeVerdictBadge';
-import { PlanReviewCard } from '../plan/PlanReviewCard';
-import { ProposalOutcomeMemoryNote } from '../proposal/ProposalOutcomeMemoryNote';
-import type { ProposalOutcomeMemoryPresentationV1 } from '../outcomeProjection';
+import { OutcomeVerdictBadge } from '@/ui/automation/runWorkspace/OutcomeVerdictBadge';
+import { PlanReviewCard } from '@/ui/automation/runWorkspace/plan/PlanReviewCard';
+import { ProposalOutcomeMemoryNote } from '@/ui/automation/runWorkspace/proposal/ProposalOutcomeMemoryNote';
+import type { ProposalOutcomeMemoryPresentationV1 } from '@/ui/automation/runWorkspace/outcomeProjection';
 import type { AvailableRunRollbackPlan } from './RunRollbackControl';
 import type { RunCheckpointOfferV1 } from './RunCheckpointList';
 import type { RunRollbackWorkspaceContext } from './runRollback';
-import { StepExplanationCard } from '../StepExplanationCard';
+import { StepExplanationCard } from '@/ui/automation/runWorkspace/StepExplanationCard';
 import {
   AGENT_RUN_DECISION_REGION_SUMMARY_COPY,
   statusMessage,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 import type {
   DeferredMilestoneResult,
   ProposalDecision,
   ResultDiffPresentation,
-} from '../types';
+} from '@/ui/automation/runWorkspace/types';
 import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 
 const AgentConversationThread = lazy(async () => ({
-  default: (await import('../../agentRun/AgentConversationThread')).AgentConversationThread,
+  default: (await import('@/ui/automation/agentRun/AgentConversationThread')).AgentConversationThread,
 }));
 const DeferredMilestoneReview = lazy(async () => ({
-  default: (await import('../DeferredMilestoneReview')).DeferredMilestoneReview,
+  default: (await import('@/ui/automation/runWorkspace/DeferredMilestoneReview')).DeferredMilestoneReview,
 }));
 const ProposalPreviewControls = lazy(async () => ({
-  default: (await import('../proposal/ProposalPreviewControls')).ProposalPreviewControls,
+  default: (await import('@/ui/automation/runWorkspace/proposal/ProposalPreviewControls')).ProposalPreviewControls,
 }));
 const ProposalOptionsSheet = lazy(async () => ({
-  default: (await import('../proposal/ProposalPreviewControls')).ProposalOptionsSheet,
+  default: (await import('@/ui/automation/runWorkspace/proposal/ProposalPreviewControls')).ProposalOptionsSheet,
 }));
 const RunRollbackControl = lazy(async () => ({
   default: (await import('./RunRollbackControl')).RunRollbackControl,
@@ -81,10 +81,10 @@ const RunCheckpointList = lazy(async () => ({
   default: (await import('./RunCheckpointList')).RunCheckpointList,
 }));
 const SaveRunAsProcedure = lazy(async () => ({
-  default: (await import('../reviewed/SaveRunAsProcedure')).SaveRunAsProcedure,
+  default: (await import('@/ui/automation/runWorkspace/reviewed/SaveRunAsProcedure')).SaveRunAsProcedure,
 }));
 const ApplyRunToProject = lazy(async () => ({
-  default: (await import('../ApplyRunToProject')).ApplyRunToProject,
+  default: (await import('@/ui/automation/runWorkspace/ApplyRunToProject')).ApplyRunToProject,
 }));
 
 export interface AgentRunDecisionRegionProps {

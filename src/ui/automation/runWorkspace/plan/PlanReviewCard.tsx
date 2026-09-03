@@ -5,7 +5,7 @@ import { ListChecks } from 'lucide-react';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentRunPlanViewV1 } from '@/lib/automation/agent/run/agentRunPlan';
 import { agentPlanEditSummaryV1, type AgentPlanEditV1 } from '@/lib/automation/agent/plan/agentPlanEdit';
-import { humanizeAgentOutcomeMetric } from '../../agentRun/agentProposalHumanization';
+import { humanizeAgentOutcomeMetric } from '@/ui/automation/agentRun/agentProposalHumanization';
 import {
   AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
   AGENT_PLAN_MODE_FULL_EXPLANATION_COPY,
@@ -21,7 +21,7 @@ import {
   agentPlanBudgetSentenceV1,
   agentPlanEditedScopeSentenceV1,
   agentPlanReviewTimingSentenceV1,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 import { PlanStepBoard } from './PlanStepBoard';
 
 function predictionClause(

@@ -11,17 +11,17 @@ import {
   isLocalPlanningFailureCode,
   localPlanningFailureErrorFromJsonWire,
 } from './localPlanningFailure';
-import { parseProjectIntentPlanV1, type ProjectIntentPlanV1 } from '../project/projectIntentPlan';
+import { parseProjectIntentPlanV1, type ProjectIntentPlanV1 } from '@/lib/automation/project/projectIntentPlan';
 import { GEMINI_PLANNING_PROFILES, type GeminiPlanningProfile } from './providerDefaults';
-import { snapshotPlainData } from '../core/planningGoalSafety';
+import { snapshotPlainData } from '@/lib/automation/core/planningGoalSafety';
 import {
   OUTCOME_ACTION_PROJECTIONS,
   PROVIDER_OUTCOME_PARAMETER_KEYS,
   parseOutcomeTaskProfileV1,
   type OutcomeParameterValueV1,
   type ProviderOutcomeExemplarV1,
-} from '../project/memory';
-import { AGENT_LAYER_BLEND_MODE_IDS } from '../agent/agentDocumentGraph';
+} from '@/lib/automation/project/memory';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
 
 /** A separately-scoped loopback conversation; it is never an editor bridge. */
 export const LOCAL_PROJECT_INTENT_COMPANION_PATH = '/__gimpshop/local-ai/project-intent-plan';

@@ -27,23 +27,23 @@
  * same corpus twice produces byte-identical metrics, and `labScorecard.test.ts`
  * asserts exactly that rather than trusting the claim.
  */
-import { sha256Text, type Sha256Hex } from '../../core/digest';
+import { sha256Text, type Sha256Hex } from '@/lib/automation/core/digest';
 import {
   DESIGN_EVALUATOR_IDS_V1, DESIGN_EVALUATOR_PENDING_REASONS_V1,
   type DesignEvaluatorIdV1, type DesignFindingV1, type DesignRenderSampleV1,
-} from '../evaluators/evaluatorPort';
-import { DESIGN_METRIC_CAVEATS_V1, evaluateDesignCandidateV1 } from '../evaluators/designEvaluation';
-import { createDesignResolutionContextV2 } from '../grammar/designResolutionV2';
+} from '@/lib/automation/studio/evaluators/evaluatorPort';
+import { DESIGN_METRIC_CAVEATS_V1, evaluateDesignCandidateV1 } from '@/lib/automation/studio/evaluators/designEvaluation';
+import { createDesignResolutionContextV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
 import {
   parseDesignCandidateSpecV2, type DesignCandidateSpecV2,
-} from '../grammar/designSpecV2';
+} from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   compileDesignCandidateV2,
   type DesignCompileRefusalCodeV2,
   type DesignMaterializationPlanV2,
-} from '../candidates/v2/compilerV2';
-import { assessDesignSetDistinctnessV2 } from '../candidates/v2/distinctnessV2';
-import type { StudioRgba8PixelsV1 } from '../coverCrop';
+} from '@/lib/automation/studio/candidates/v2/compilerV2';
+import { assessDesignSetDistinctnessV2 } from '@/lib/automation/studio/candidates/v2/distinctnessV2';
+import type { StudioRgba8PixelsV1 } from '@/lib/automation/studio/coverCrop';
 import { labCorpusSourceV1, type LabCandidateProvenanceV1, type LabCandidateSourceV1 } from './labCouncilSeam';
 import {
   designLabCasesV1, LAB_DELIVERABLE_RULES_V1,

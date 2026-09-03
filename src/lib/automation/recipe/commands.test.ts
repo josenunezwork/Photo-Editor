@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { automationCommandExample, parseAutomationCommand, parseAutomationCommandJson } from './commands';
-import { createAiTreatmentPlanArtifact } from '../project/aiTreatmentPlan';
+import { createAiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './agentCommandSchema';
 import { automationCreativeBriefExample } from './briefs';
 

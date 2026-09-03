@@ -21,11 +21,11 @@ import {
   TONE_ROW_CLASSES,
   terminalStatusTone,
   type TerminalStatusTone,
-} from '../runWorkspace/run/runHistoryTone';
+} from '@/ui/automation/runWorkspace/run/runHistoryTone';
 // IMP30 R0-P4 — one copy of the run-duration formatter, shared with the compare
 // dialog. The insights panel's `formatMs` is a different formatter on purpose;
 // see the note in `runDurationFormat.ts`.
-import { formatDurationMs } from '../runWorkspace/run/runDurationFormat';
+import { formatDurationMs } from '@/ui/automation/runWorkspace/run/runDurationFormat';
 // IMP30 lane E — shared LEDGER presentation: fact grids, counted disclosures,
 // and the ADR 0026 repair notice, all also used by the run surface's receipt
 // tail so a stored receipt and a fresh one read the same way.
@@ -35,8 +35,8 @@ import {
   LedgerFacts,
   RepairAccountingNotice,
   UnservedClausesNotice,
-} from '../runWorkspace/run/runLedgerPresentation';
-import { repairAccountingPresentationV1 } from '../runWorkspace/repair/repairLedgerCopy';
+} from '@/ui/automation/runWorkspace/run/runLedgerPresentation';
+import { repairAccountingPresentationV1 } from '@/ui/automation/runWorkspace/repair/repairLedgerCopy';
 import {
   agentOutcomeMetCountV1,
   type AgentOutcomeRecordV1,
@@ -48,7 +48,7 @@ import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocument
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
-import { expectationAssertionLine } from '../runWorkspace/OutcomeVerdictBadge';
+import { expectationAssertionLine } from '@/ui/automation/runWorkspace/OutcomeVerdictBadge';
 import { AgentRunInsightsDisclosure } from './AgentRunInsightsDisclosure';
 
 // IMP15 lane B

@@ -11,14 +11,14 @@ import {
 import {
   DESIGN_METRIC_UNIT_LEGEND_V1,
   type DesignFindingV1,
-} from '../evaluators/evaluatorPort';
-import { DESIGN_METRIC_CAVEATS_V1 } from '../evaluators/designEvaluation';
+} from '@/lib/automation/studio/evaluators/evaluatorPort';
+import { DESIGN_METRIC_CAVEATS_V1 } from '@/lib/automation/studio/evaluators/designEvaluation';
 import {
   DESIGN_PALETTE_TOKEN_IDS_V2,
   DESIGN_SYSTEM_COLOR_IDS_V2,
   parseDesignCandidateSpecV2,
   type DesignCandidateSpecV2,
-} from '../grammar/designSpecV2';
+} from '@/lib/automation/studio/grammar/designSpecV2';
 import { projectDesignCouncilRoleBriefV2 } from './designCouncilRoles';
 import { composeDesignCouncilSpecV2 } from './designCouncilReply';
 import {

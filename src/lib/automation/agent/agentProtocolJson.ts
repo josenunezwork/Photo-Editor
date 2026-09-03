@@ -13,8 +13,8 @@
  * `canonicalStableJson`, so no caller needs to know the function moved.
  */
 
-import { AUTOMATION_CORE_BUDGETS } from '../core/budgets';
-import { canonicalStableJson as canonicalCore } from '../core/canonicalJson';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { canonicalStableJson as canonicalCore } from '@/lib/automation/core/canonicalJson';
 
 export const encoder = new TextEncoder();
 // Capture only reflection primordials. Do not depend on mutable Array.prototype

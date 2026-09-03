@@ -1,6 +1,6 @@
 /** Metadata-only, source-bound spatial selection contracts. No pixels or provider responses. */
-import { isSourceFileWitness, sourceFileWitnessMatches, type SourceFileWitness } from '../core/sourceFileWitness';
-import { AUTOMATION_CORE_BUDGETS, canonicalStableJson, sha256Text } from '../core/index';
+import { isSourceFileWitness, sourceFileWitnessMatches, type SourceFileWitness } from '@/lib/automation/core/sourceFileWitness';
+import { AUTOMATION_CORE_BUDGETS, canonicalStableJson, sha256Text } from '@/lib/automation/core/index';
 
 export type RegionRole = 'primary-subject' | 'background' | 'person' | 'face' | 'object' | 'text' | 'custom';
 export type GridCellV1 = `${'A' | 'B' | 'C' | 'D' | 'E' | 'F'}${1 | 2 | 3 | 4 | 5 | 6}`;

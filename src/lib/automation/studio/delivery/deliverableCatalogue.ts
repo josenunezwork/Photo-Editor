@@ -32,8 +32,8 @@
  * This module is data and arithmetic. It holds no capability, opens nothing, and
  * importing it grants nothing.
  */
-import { STUDIO_PREPARATION_LIMITS_V1 } from '../preparationLimits';
-import { DESIGN_LAYOUT_UNITS_V2 } from '../grammar/designSpecV2';
+import { STUDIO_PREPARATION_LIMITS_V1 } from '@/lib/automation/studio/preparationLimits';
+import { DESIGN_LAYOUT_UNITS_V2 } from '@/lib/automation/studio/grammar/designSpecV2';
 
 export const DELIVERY_CATALOGUE_V1 = 'delivery-catalogue-v1' as const;
 

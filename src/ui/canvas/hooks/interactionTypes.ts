@@ -11,7 +11,7 @@ import type { LiquifyField } from '@/tools/paint/liquify';
 import type { SmudgeStroke } from '@/tools/paint/smudge';
 import type { PixelBuffer } from '@/lib/export/encode';
 
-import type { LocalPoint, RectDragKind, TransformCorners } from '../geometry/rectTransform';
+import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
 export interface PanState {

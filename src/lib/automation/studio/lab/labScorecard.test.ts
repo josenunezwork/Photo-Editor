@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseDesignCandidateSpecV2 } from '../grammar/designSpecV2';
-import { DESIGN_EVALUATOR_IDS_V1 } from '../evaluators/evaluatorPort';
-import { DESIGN_METRIC_CAVEATS_V1 } from '../evaluators/designEvaluation';
+import { parseDesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
+import { DESIGN_EVALUATOR_IDS_V1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
+import { DESIGN_METRIC_CAVEATS_V1 } from '@/lib/automation/studio/evaluators/designEvaluation';
 import { LAB_SUPPORTED_BLEND_MODES_V1 } from './labRaster';
 import {
   buildDesignLabCorpusV1, designLabCasesV1, LAB_AWKWARDNESS_IDS_V1,

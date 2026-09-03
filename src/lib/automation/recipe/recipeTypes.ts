@@ -7,7 +7,7 @@
  */
 
 import type { ExportFormat } from '@/lib/export/encode';
-import { type LookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
+import { type LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 
 export type AutomationLoopKind =
   | 'social-variants'

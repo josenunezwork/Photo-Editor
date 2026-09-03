@@ -14,7 +14,7 @@
  * deterministic, no GPU.
  */
 
-import { medianCut } from '../medianCut';
+import { medianCut } from '@/lib/medianCut';
 
 export interface DitherImage {
   width: number;

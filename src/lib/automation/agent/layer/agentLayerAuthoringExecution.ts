@@ -4,7 +4,7 @@ import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 
-import { automationExecutionGate } from '../../recipe/executionGate';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { parseAgentManageLayerStackV1, type AgentManageLayerStackV1 } from './agentLayerStack';
 
 export type AgentLayerAuthoringExecutionCodeV1 = 'committed' | 'cancelled' | 'document-changed' | 'invalid-input' | 'byte-admission-refused' | 'commit-failed';

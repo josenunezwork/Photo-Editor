@@ -14,7 +14,7 @@ import { RunReceiptTail } from './RunReceiptTail';
 import {
   AGENT_RUN_APPROVED_STEPS_ONLY_COPY,
   AGENT_RUN_UNSERVED_HEADING_COPY,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 import { UnservedClausesNotice } from './runLedgerPresentation';
 
 const digest = 'a'.repeat(64);

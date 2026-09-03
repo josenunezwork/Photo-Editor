@@ -12,14 +12,14 @@ import {
   type AgentTurnRequestV1,
   type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
-} from '../agent/agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   LOCAL_AI_COMPANION_NONCE_HEADER,
   localAiCompanionNonce,
 } from './aiTreatmentCompanion';
 import { readBoundedJsonResponseText } from './boundedJsonResponse';
 import { GEMINI_AGENT_RUN_MODEL } from './providerDefaults';
-import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '../core/agentTurnWireBudget';
+import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '@/lib/automation/core/agentTurnWireBudget';
 
 /** Browser-only paths for the separately enabled, local Agent Run companion. */
 export const LOCAL_AGENT_COMPANION_STATUS_PATH = '/__gimpshop/local-ai/agent/status';
@@ -53,7 +53,7 @@ const defineOwnProperty = Object.defineProperty;
  * re-exported here for the browser-side callers and tests of this boundary.
  */
 export { fingerprintAgentResponseCorrelationV2 };
-export type { AgentResponseNarrationV1 } from '../agent/agentRunProtocol';
+export type { AgentResponseNarrationV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 /**
  * Readiness is deliberately all-or-nothing: a compatible planning companion

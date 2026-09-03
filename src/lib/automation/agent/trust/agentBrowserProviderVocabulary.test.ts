@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BROWSER_PROVIDER_IDS } from '@/lib/library/providerKeyStore';
-import { AGENT_BROWSER_PROVIDERS_V1 as TRANSPORT_PROVIDERS } from '../../provider/agentBrowserProviderTurn';
+import { AGENT_BROWSER_PROVIDERS_V1 as TRANSPORT_PROVIDERS } from '@/lib/automation/provider/agentBrowserProviderTurn';
 import { AGENT_BROWSER_PROVIDERS_V1 as CONSENT_PROVIDERS } from './agentBrowserProviderConsent';
 
 /**

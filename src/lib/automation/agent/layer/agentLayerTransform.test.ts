@@ -13,7 +13,7 @@ import {
   buildAgentLayerTransformMutationPlanV1,
   parseAgentLayerTransformV1,
 } from './agentLayerTransform';
-import { buildAgentDocumentGraphV1 } from '../agentDocumentGraph';
+import { buildAgentDocumentGraphV1 } from '@/lib/automation/agent/agentDocumentGraph';
 
 function fixture() {
   const layer = createRasterLayer({ id: 'private-layer-id', name: 'Private layer', width: 20, height: 10, offset: { x: 7, y: 9 } });

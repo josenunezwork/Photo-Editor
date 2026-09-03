@@ -3,7 +3,7 @@ import {
   parseProjectTargetCriteriaCompanionRequest,
   requestProjectTargetCriteriaCompanion,
 } from './projectTargetCriteriaCompanion';
-import { compileProjectTargetCriteriaPlanningDto } from '../project/projectTargetCriteriaPlanningContract';
+import { compileProjectTargetCriteriaPlanningDto } from '@/lib/automation/project/projectTargetCriteriaPlanningContract';
 
 describe('Project target criteria companion', () => {
   it('accepts only affirmative consent and one detached criteria sentence', () => {

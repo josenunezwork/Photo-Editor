@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAX_DOCUMENT_TABS } from './documentTabs';
-import { MAX_RECOVERY_SESSION_RECORDS } from '../platform/sessionRecovery';
+import { MAX_RECOVERY_SESSION_RECORDS } from '@/lib/platform/sessionRecovery';
 import {
   MAX_SAVED_SELECTIONS_PER_DOCUMENT,
   MAX_SAVED_SELECTION_DOCUMENTS,

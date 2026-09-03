@@ -7,7 +7,7 @@ import {
   type PanelDockPanelId,
 } from './panelDock';
 import { experienceModeOption, type ExperienceMode } from './experienceMode';
-import { normalizeEffectComparisonSplit } from '../effect/effectComparison';
+import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import { workspaceResetSummary } from './workspaceReset';
 
 export interface WorkspaceSummaryInput {

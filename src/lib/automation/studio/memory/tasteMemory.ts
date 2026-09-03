@@ -31,23 +31,23 @@
  * `assetClass`, `capabilityId`, `mutationBand` — and none of those describe a
  * design choice.
  */
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { digestCanonicalJson, type Sha256Hex } from '../../core/digest';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import {
   DESIGN_LAYOUT_UNITS_V2,
   DESIGN_SYSTEM_COLORS_V2,
   type DesignCandidateSpecV2,
   type DesignFontCatalogIdV2,
-} from '../grammar/designSpecV2';
+} from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   DESIGN_FINDING_SEVERITIES_V1,
   DESIGN_METRIC_IDS_V1,
   type DesignFindingSeverityV1,
   type DesignFindingV1,
   type DesignMetricIdV1,
-} from '../evaluators/evaluatorPort';
+} from '@/lib/automation/studio/evaluators/evaluatorPort';
 
 export const STUDIO_TASTE_V1 = 'studio-taste-v1' as const;
 

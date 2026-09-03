@@ -6,7 +6,7 @@ import type { ActiveLayerOpacityCandidateSession } from '@/automationRuntime/par
 import { createActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import { CHECKPOINT_STATUS_COPY } from '../copy';
+import { CHECKPOINT_STATUS_COPY } from '@/ui/automation/runWorkspace/copy';
 import {
   useParameterCandidates,
   type ParameterCandidatesInputsV1,

@@ -3,8 +3,8 @@ import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agent
 import {
   ReviewedProcedureWorkspace,
   type ReviewedProcedureExecutionLease,
-} from '../../reviewedProcedure/ReviewedProcedureWorkspace';
-import type { AgentExecutionOwner, AgentWorkspaceMode } from '../types';
+} from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace';
+import type { AgentExecutionOwner, AgentWorkspaceMode } from '@/ui/automation/runWorkspace/types';
 
 type ReviewedProcedureWorkspaceMountProps = Readonly<{
   acquireExecutionLease: () => ReviewedProcedureExecutionLease | null;

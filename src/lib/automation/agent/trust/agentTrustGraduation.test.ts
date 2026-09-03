@@ -8,14 +8,14 @@ import {
   buildAgentDelegationTrackRecordV1,
   type AgentDelegationTrackRecordClassRowV1,
   type AgentDelegationTrackRecordV1,
-} from '../delegation/agentDelegationTrackRecord';
+} from '@/lib/automation/agent/delegation/agentDelegationTrackRecord';
 import {
   AGENT_OPERATION_CLASS_IDS_V1,
   createAgentOperationAllowlistV1,
   grantAgentOperationClassV1,
   type AgentOperationClassV1,
-} from '../operation/agentOperationAllowlist';
-import type { AgentRunHistoryEntryV1 } from '../run/agentRunHistoryStore';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import {
   AGENT_TRUST_GRADUATION_DECLINED_SUPPRESSION_MS,
   AGENT_TRUST_GRADUATION_DOCUMENT_MAX_BYTES,

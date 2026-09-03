@@ -5,10 +5,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { AGENT_TURN_STREAM_STAGES } from '@/lib/automation/agent/agentRunProtocol';
 
 import { AgentRunStatusPanel } from './AgentRunStatusPanel';
-import { STREAM_STAGE_COPY, statusMessage } from '../copy';
+import { STREAM_STAGE_COPY, statusMessage } from '@/ui/automation/runWorkspace/copy';
 import { agentRunWaitEstimateV1 } from './runWaitEstimate';
 import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
-import type { AgentRunStage, TimelineOutcome } from '../types';
+import type { AgentRunStage, TimelineOutcome } from '@/ui/automation/runWorkspace/types';
 
 afterEach(cleanup);
 

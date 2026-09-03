@@ -115,9 +115,9 @@ import {
   type LivewireRegion,
 } from '@/tools/select/livewire';
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
-import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '../boundedRegionPixelOpTransaction';
+import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/boundedRegionPixelOpTransaction';
 
-import type { OpenImageFileOptions, ToastAction, ToastTone } from '../CanvasActionsContext';
+import type { OpenImageFileOptions, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import {
   clampRectToDocument,
   cornersRotated,
@@ -139,15 +139,15 @@ import {
   type LocalPoint,
   type RectDragKind,
   type TransformCorners,
-} from '../geometry/rectTransform';
+} from '@/ui/canvas/geometry/rectTransform';
 import {
   coverageFromSelection,
   hasVisibleAlpha,
   samplePixels,
   selectionValue,
   type DrawableTarget,
-} from '../pixelOps/coverage';
-import { pickerSampleWindow } from '../pixelOps/pickerSample';
+} from '@/ui/canvas/pixelOps/coverage';
+import { pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
 import {
   coverageBytesDirtyRect,
   fullLayerHistoryBytes,
@@ -158,7 +158,7 @@ import {
   type RegionTileDiff,
   type RegionTileHistoryPlan,
   type TileCaptureRect,
-} from '../pixelOps/regionTileHistory';
+} from '@/ui/canvas/pixelOps/regionTileHistory';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,

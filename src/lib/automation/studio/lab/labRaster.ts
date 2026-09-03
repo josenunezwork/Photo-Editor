@@ -50,17 +50,17 @@
 import type { BlendMode } from '@/model/types';
 import { normalizeTextRuns, type ResolvedRunStyle, type TextContent, type TextRun } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLine } from '@/lib/text/text';
-import type { StudioRgba8PixelsV1 } from '../coverCrop';
-import type { DesignRenderSampleV1 } from '../evaluators/evaluatorPort';
+import type { StudioRgba8PixelsV1 } from '@/lib/automation/studio/coverCrop';
+import type { DesignRenderSampleV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
 import {
   type DesignMaterializationPlanV2,
   type DesignPlanColorV2,
   type DesignPlanShapeElementV2,
   type DesignPlanTextElementV2,
   type DesignPlanTextRunV2,
-} from '../candidates/v2/compilerV2';
-import { applyRoundedCornerAlphaV2, fitStudioRgba8V2 } from '../candidates/v2/imageFitV2';
-import { designColorBytesV2 } from '../candidates/v2/shapeGeometryV2';
+} from '@/lib/automation/studio/candidates/v2/compilerV2';
+import { applyRoundedCornerAlphaV2, fitStudioRgba8V2 } from '@/lib/automation/studio/candidates/v2/imageFitV2';
+import { designColorBytesV2 } from '@/lib/automation/studio/candidates/v2/shapeGeometryV2';
 import {
   LAB_FONT_METRICS_V1, createLabTextMeasurerV1, labAdvancePxV1, labFontClassForStackV1,
   labFontClassIsInferredV1, labInkBandPxV1, labStemWidthPxV1,

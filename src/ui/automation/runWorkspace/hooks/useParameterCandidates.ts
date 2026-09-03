@@ -11,7 +11,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import { CHECKPOINT_STATUS_COPY } from '../copy';
+import { CHECKPOINT_STATUS_COPY } from '@/ui/automation/runWorkspace/copy';
 
 /** The workspace state the candidate/output surfaces read and write. */
 export interface ParameterCandidatesInputsV1 {

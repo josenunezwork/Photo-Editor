@@ -4,7 +4,7 @@ import {
   PRIMARY_ACTION_OWNERS,
   expectOwnedMounts,
   sourceFor,
-} from '../../../../test/agentRunRegionMembership';
+} from '@/test/agentRunRegionMembership';
 
 /*
  * AX2 — the Intake region's membership, declared beside the region it

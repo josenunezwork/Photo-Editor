@@ -29,9 +29,9 @@
  * test makes a preset that could not execute legally impossible to ship.
  */
 
-import type { AgentAdjustmentOpV1 } from '../agentAdjustment';
-import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from '../agentEffect';
-import type { AgentLocalPlannerExpectationPredictionV1 } from '../local/agentLocalPlannerLexicon';
+import type { AgentAdjustmentOpV1 } from '@/lib/automation/agent/agentAdjustment';
+import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from '@/lib/automation/agent/agentEffect';
+import type { AgentLocalPlannerExpectationPredictionV1 } from '@/lib/automation/agent/local/agentLocalPlannerLexicon';
 
 const freeze = <T,>(value: T): T => Object.freeze(value);
 

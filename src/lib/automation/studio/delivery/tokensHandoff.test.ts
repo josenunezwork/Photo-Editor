@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileDesignCandidateV2, type DesignMaterializationPlanV2 } from '../candidates/v2/compilerV2';
+import { compileDesignCandidateV2, type DesignMaterializationPlanV2 } from '@/lib/automation/studio/candidates/v2/compilerV2';
 import {
   buildDeliveryHandoffPackageV1,
   writeDeliveryTokensCssV1,

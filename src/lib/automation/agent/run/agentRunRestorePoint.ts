@@ -1,4 +1,4 @@
-import { readExactDataRecord } from '../../core/index';
+import { readExactDataRecord } from '@/lib/automation/core/index';
 
 /**
  * AX21 — the durable Library restore point for one Interactive Agent Run.

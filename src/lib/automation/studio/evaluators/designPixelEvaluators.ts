@@ -15,8 +15,8 @@
  * be state that outlives a call and could serve one candidate's numbers for
  * another's pixels.
  */
-import { deltaE2000Srgb8 } from '../../agent/agentColorDifference';
-import type { DesignFrameV2, DesignTextElementV2 } from '../grammar/designSpecV2';
+import { deltaE2000Srgb8 } from '@/lib/automation/agent/agentColorDifference';
+import type { DesignFrameV2, DesignTextElementV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   createDesignFindingV1, type DesignEvaluatorInputV1, type DesignEvaluatorRegistrationV1,
   type DesignFindingSeverityV1, type DesignFindingV1, type DesignRenderSampleV1,

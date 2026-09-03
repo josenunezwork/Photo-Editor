@@ -23,26 +23,26 @@ import {
   type CreativeStudioLayoutFrameV1,
   type DesignCandidateSpecV1,
   type StudioDigest,
-} from '../contracts';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
-import { digestCanonicalJson } from '../../core/digest';
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
+} from '@/lib/automation/studio/contracts';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import {
   CREATIVE_STUDIO_CANDIDATE_COUNT_V1,
   CREATIVE_STUDIO_SYSTEM_PRESETS_V1,
   type CreativeStudioSystemPresetIdV1,
-} from '../presets';
-import { mapStudioFrameToPixelsV1 } from '../frameMapping';
-import { projectedCreativeLayoutV1 } from '../layoutProjection';
-import { STUDIO_PREPARATION_LIMITS_V1 } from '../preparationLimits';
+} from '@/lib/automation/studio/presets';
+import { mapStudioFrameToPixelsV1 } from '@/lib/automation/studio/frameMapping';
+import { projectedCreativeLayoutV1 } from '@/lib/automation/studio/layoutProjection';
+import { STUDIO_PREPARATION_LIMITS_V1 } from '@/lib/automation/studio/preparationLimits';
 import { assessCreativeLayoutSetDistinctnessV1 } from './distinctness';
 
-export { CREATIVE_STUDIO_CANDIDATE_COUNT_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1, CREATIVE_STUDIO_SYSTEM_PRESETS_V1 } from '../presets';
-export type { CreativeStudioPresetFrameV1, CreativeStudioSystemPresetIdV1, CreativeStudioSystemPresetV1 } from '../presets';
+export { CREATIVE_STUDIO_CANDIDATE_COUNT_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1, CREATIVE_STUDIO_SYSTEM_PRESETS_V1 } from '@/lib/automation/studio/presets';
+export type { CreativeStudioPresetFrameV1, CreativeStudioSystemPresetIdV1, CreativeStudioSystemPresetV1 } from '@/lib/automation/studio/presets';
 
 export const CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 = 'creative-studio-candidate-compiler-v1' as const;
 /** Bumped only with a reviewed Canvas-owned materializer grammar change. */
-export { CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1, CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1 } from '../contracts';
+export { CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1, CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1 } from '@/lib/automation/studio/contracts';
 /** @deprecated Use CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1. */
 export const CREATIVE_STUDIO_MATERIALIZER_VERSION_V1 = CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1;
 /** @deprecated Use CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1. */

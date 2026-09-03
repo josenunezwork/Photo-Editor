@@ -7,7 +7,7 @@ import {
   fuseExposures,
 } from './exposureFusion';
 import { MergeInputError } from './imagePyramid';
-import type { CarveImage } from '../seamCarving';
+import type { CarveImage } from '@/lib/seamCarving';
 
 const WIDTH = 64;
 const HEIGHT = 64;
