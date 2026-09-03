@@ -27,8 +27,9 @@ Tailwind + Radix, Zustand, WebGL2). Use the two-tier route below before changing
 
 Note `I15` (a PLAN improvement item) and `IMP15` / `imp15-*` (an Agent Run round) are different things.
 
-## Working agreement: Claude plans and verifies, Codex implements (as of 2026-08-21)
-- **Claude owns the plan and the proof. Codex writes the code.** The owner changes implementer by
+## Working agreement: Claude plans and verifies; the implementer is whoever the owner last named (as of 2026-09-03: Claude Opus subagents)
+- **2026-09-03 (live instruction, owner):** *"use opus for workflows and implementation here after … and on anything you can."* Implementation lanes, review workflows and fixers run as Claude **Opus** subagents (one worktree per lane, file-ownership briefs, orchestrator mutation audits, fast-forward landings) until the owner says otherwise. The Codex account hit its usage limit on 2026-09-03 (resets 2026-09-07 06:34); Codex remains the implementer of record for planning specs written that morning and returns when the owner names it again.
+- **Before that (2026-08-21 → 2026-09-03): Claude owns the plan and the proof. Codex writes the code.** The owner changes implementer by
   preference; follow the most recent instruction in the session, and if there is none, follow this
   file. The history of earlier agreements is tabulated in `PLAN.md § Working agreement`, not here.
 - **The model is whatever `~/.codex/config.toml` says — read it, never quote it from memory.**
