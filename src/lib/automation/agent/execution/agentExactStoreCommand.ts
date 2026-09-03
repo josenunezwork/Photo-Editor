@@ -1,7 +1,7 @@
 import type { Document } from '@/model/Document';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import { bindHistoryRecipeMintWitnessPlanV1, type HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
-import { normalizeLayerClipping, normalizeLayerParentage } from '@/model/LayerClipping';
+import { binaryViewKind, isCanonicalAgentDocumentAfter } from './agentCanonicalDocumentAfter';
 
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
 import { AutomationExecutionUnavailableError, automationExecutionGate, type AutomationExecutionAlreadyExclusive, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
@@ -82,22 +82,6 @@ const MAX_FINGERPRINT_NODES = 10_000;
 const MAX_FINGERPRINT_BYTES = 64 * 1024 * 1024;
 const MAX_FINGERPRINT_DEPTH = 128;
 interface FingerprintBudget { nodes: number; bytes: number; }
-function binaryViewKind(value: object): string | null | undefined {
-  try {
-    const prototype = Object.getPrototypeOf(value);
-    const kinds: readonly [object, string][] = [
-      [Uint8Array.prototype, 'u8'], [Uint8ClampedArray.prototype, 'u8c'], [Int8Array.prototype, 'i8'],
-      [Uint16Array.prototype, 'u16'], [Int16Array.prototype, 'i16'], [Uint32Array.prototype, 'u32'],
-      [Int32Array.prototype, 'i32'], [Float32Array.prototype, 'f32'], [Float64Array.prototype, 'f64'],
-      [BigInt64Array.prototype, 'bi64'], [BigUint64Array.prototype, 'bu64'], [DataView.prototype, 'dv'],
-    ];
-    const kind = kinds.find(([candidate]) => candidate === prototype)?.[1];
-    if (!kind) return undefined;
-    const view = value as ArrayBufferView;
-    const buffer = view.buffer;
-    return Object.getPrototypeOf(buffer) === ArrayBuffer.prototype && Number.isSafeInteger(view.byteOffset) && Number.isSafeInteger(view.byteLength) ? kind : null;
-  } catch { return null; }
-}
 function binaryViewFingerprint(value: object, budget: FingerprintBudget): string | null | undefined {
   try {
     const kind = binaryViewKind(value);
@@ -156,27 +140,6 @@ function fingerprint(value: unknown, seen = new Map<object, number>(), budget: F
     }
     return parts.join('|');
   } catch { return null; }
-}
-
-function isCanonicalAfter(before: Document, after: Document): boolean {
-  try {
-    if (after.id !== before.id || after.revision !== before.revision || after.width !== before.width || after.height !== before.height || after.dpi !== before.dpi) return false;
-    if (!Number.isSafeInteger(after.width) || !Number.isSafeInteger(after.height) || after.width <= 0 || after.height <= 0 || !Number.isFinite(after.dpi) || after.dpi <= 0) return false;
-    if (!Array.isArray(after.layers) || !Array.isArray(after.guides) || (after.embeddedColorProfile !== null && binaryViewKind(after.embeddedColorProfile) !== 'u8')) return false;
-    if (after.selection !== null) {
-      const selection = after.selection;
-      if (!selection || selection.width !== after.width || selection.height !== after.height || selection.data.length !== after.width * after.height || binaryViewKind(selection.data) !== 'f32') return false;
-    }
-    const ids = new Set<string>();
-    for (const layer of after.layers) {
-      if (!layer || typeof layer.id !== 'string' || layer.id.length === 0 || ids.has(layer.id) || !['raster', 'group', 'adjustment'].includes(layer.type)) return false;
-      ids.add(layer.id);
-    }
-    if (after.activeLayerId !== null && (!ids.has(after.activeLayerId) || typeof after.activeLayerId !== 'string')) return false;
-    const parentNormalized = normalizeLayerParentage(after.layers);
-    const clippingNormalized = normalizeLayerClipping(parentNormalized);
-    return clippingNormalized.length === after.layers.length && clippingNormalized.every((layer, index) => layer === after.layers[index]);
-  } catch { return false; }
 }
 
 function safeBuildResult<TReceipt extends object, TRejection extends string>(value: unknown, rejectionCodes: readonly TRejection[]): ExactAgentDocumentBuildResult<TReceipt, TRejection> | null {
@@ -277,7 +240,7 @@ function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends object,
   if (!plan) return result('plan-rejected');
   if (!plan.ok) return result(plan.code);
   if (plan.after === before) return result('no-op');
-  if (!(options.validateAfter ?? isCanonicalAfter)(before, plan.after)) return result('plan-rejected');
+  if (!(options.validateAfter ?? isCanonicalAgentDocumentAfter)(before, plan.after)) return result('plan-rejected');
   if (options.historyRecipeMintWitness && !bindHistoryRecipeMintWitnessPlanV1(options.historyRecipeMintWitness, before, plan.after)) return result('plan-rejected');
   const receipt = inertReceipt(plan.receipt, before, plan.after);
   if (!receipt) return result('plan-rejected');

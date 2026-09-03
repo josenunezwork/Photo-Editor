@@ -1,5 +1,4 @@
 import type { Document } from '@/model/Document';
-import { findLayerById, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 import {
@@ -8,6 +7,7 @@ import {
   type AgentLayerBindingV1,
   type AgentSetLayerPropertiesMutationPlanV1,
 } from '@/lib/automation/agent/agentDocumentGraph';
+import { agentLayerPropertiesAfterDocumentV1 } from '@/lib/automation/agent/layer/agentLayerPropertiesDocumentMutation';
 import { type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import { createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
@@ -64,35 +64,6 @@ function resolutionResult(value: ResolutionFailure): AgentLayerExecutionResultV1
   return result(value.reason);
 }
 
-function layerAfterPlan(layer: Layer, plan: AgentSetLayerPropertiesMutationPlanV1): Layer {
-  return {
-    ...layer,
-    ...(plan.visible !== undefined ? { visible: plan.visible } : {}),
-    ...(plan.opacity !== undefined ? { opacity: plan.opacity } : {}),
-    ...(plan.blendMode !== undefined ? { blendMode: plan.blendMode } : {}),
-  };
-}
-
-function canApplyPlan(layer: Layer, plan: AgentSetLayerPropertiesMutationPlanV1): boolean {
-  if (plan.blendMode === undefined) return true;
-  return layer.type !== 'adjustment' && !(plan.blendMode === 'pass-through' && layer.type !== 'group');
-}
-
-function buildAfterDocument(before: Document, plan: AgentSetLayerPropertiesMutationPlanV1): Document | null {
-  const layer = findLayerById(before.layers, plan.layerId);
-  if (!layer || !canApplyPlan(layer, plan)) return null;
-  const nextLayer = layerAfterPlan(layer, plan);
-  if (
-    nextLayer.visible === layer.visible
-    && nextLayer.opacity === layer.opacity
-    && nextLayer.blendMode === layer.blendMode
-  ) return before;
-
-  // These fields cannot alter hierarchy/clipping invariants.  Keep the source
-  // The exact executor publishes exactly one new revision.
-  return { ...before, layers: before.layers.map((candidate) => candidate.id === layer.id ? nextLayer : candidate) };
-}
-
 /**
  * Executes the opaque-handle `gimpshop.set_layer_properties` primitive locally.
  * The provider DTO is parsed and resolved twice; the second resolution is the
@@ -133,7 +104,7 @@ export async function executeAgentSetLayerPropertiesV1(
       const plan = buildAgentSetLayerPropertiesMutationPlanV1(before, binding, properties);
       if (plan === null) return { ok: false, code: 'invalid-properties' };
       if (!('layerId' in plan)) return { ok: false, code: plan.reason };
-      const after = buildAfterDocument(before, plan);
+      const after = agentLayerPropertiesAfterDocumentV1(before, plan);
       if (after === null) return { ok: false, code: 'semantic-constraint' };
       return { ok: true, after, receipt: { documentId: before.id, revisionBefore: before.revision, revisionAfter: before.revision + 1 } };
     },
