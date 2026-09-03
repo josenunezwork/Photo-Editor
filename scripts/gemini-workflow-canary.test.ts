@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GEMINI_WORKFLOW_CANARY_SYNTHETIC_PNG, createFixedRegionSuggestionCanaryFixture, isDirectGeminiWorkflowCanaryEntry, main, type GeminiWorkflowCanaryDependencies } from './gemini-workflow-canary';
+import type { OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
 
 const LIVE_ARGS = ['--live', '--allow-remote-content', '--max-provider-requests=4'];
 
@@ -118,6 +119,7 @@ describe('Gemini workflow canary', () => {
   });
 
   it('uses one shared capped fetcher and fresh responders for all four missing route contracts', async () => {
+    const requests: OpenAiResponsesRequest[] = [];
     const call = (name: string, argumentsValue: unknown, interaction = false) => ({
       id: 'provider-response', output: [{ arguments: JSON.stringify(argumentsValue), ...(interaction ? { id: 'provider-call' } : { call_id: 'provider-call' }), name, type: 'function_call' }], output_text: '',
     });
@@ -128,10 +130,12 @@ describe('Gemini workflow canary', () => {
       if (names.includes('gimpshop_submit_procedure_skill_assignments')) return call('gimpshop_submit_procedure_skill_assignments', { applicability: 'applicable', assignments: [{ ref: 'p1', value: 7200 }] });
       return call('submit_region_suggestions', { outcome: 'no-match' }, true);
     };
-    const makeResponder = vi.fn((options: { fetcher: typeof fetch }) => async (request: { tools?: Array<{ name?: string }> }) => {
+    const makeResponder = vi.fn((options: { fetcher: typeof fetch }) => async (request: OpenAiResponsesRequest) => {
+      requests.push(request);
       await options.fetcher('https://provider.invalid/only-counted'); return responseFor(request);
     });
-    const interactionResponder = vi.fn((options: { fetcher: typeof fetch }) => async (request: { tools?: Array<{ name?: string }> }) => {
+    const interactionResponder = vi.fn((options: { fetcher: typeof fetch }) => async (request: OpenAiResponsesRequest) => {
+      requests.push(request);
       await options.fetcher('https://provider.invalid/only-counted'); return responseFor(request);
     });
     const d = deps({ createResponder: makeResponder, createInteractionsResponder: interactionResponder }); const lines: string[] = [];
@@ -141,5 +145,16 @@ describe('Gemini workflow canary', () => {
     expect(read(lines)).toMatchObject({ classification: 'accepted', providerDispatches: 4, requestCeiling: 4, mountedEditorMutations: 0, planningMutations: 0, status: 'accepted', userFilesRead: 0, version: 1 });
     expect(read(lines).scenarios).toEqual({ 'ai-treatment': 'accepted', 'project-intent': 'accepted', 'procedure-skill': 'accepted', 'region-suggestions': 'accepted' });
     expect(d.createResponder).toHaveBeenCalledTimes(3); expect(d.createInteractionsResponder).toHaveBeenCalledTimes(1); expect(d.disposeResponder).toHaveBeenCalledTimes(3);
+    expect(requests).toHaveLength(4);
+    for (const request of requests) {
+      expect(request).toMatchObject({ parallel_tool_calls: false, store: false });
+      expect(request.tools.length).toBeGreaterThan(0);
+      expect(request.tools.every((tool) =>
+        tool.type === 'function'
+        && tool.strict === false
+        && tool.name.length > 0
+        && tool.description.length > 0,
+      )).toBe(true);
+    }
   });
 });

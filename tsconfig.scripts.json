@@ -9,7 +9,7 @@
     "paths": { "@/*": ["src/*"], "/src/*": ["src/*"] }
   },
   "include": ["scripts", "tests", "playwright.config.ts", "playwright.*.config.ts", "vitest.config.ts", "src/types", "src/vite-env.d.ts"],
-  // These live-evaluator sources are byte-pinned by the historical/current SHA tables in `scripts/check-docs.ts`; their importing specs are excluded too because TypeScript follows imports past `exclude` entries. Vitest still runs this evidence subgraph.
+  // These live-evaluator sources are byte-pinned by the historical/current SHA tables in `scripts/check-docs.ts`; their importing specs are excluded too because TypeScript follows imports past `exclude` entries. This affects only this TypeScript project; the existing Vitest and dedicated Playwright routes remain unchanged.
   "exclude": [
     "scripts/agent-run-live-admission.test.ts",
     "scripts/agent-run-live-browser-eval.test.ts",
