@@ -16,7 +16,9 @@ are that script's own tests and are not listed.
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `check-docs.ts` | `docs:check` | The documentation gate: link and path targets, the `AGENTS.md` directory tree vs the real `src/` tree, design-token mirror, registry-derived feature counts in README/manual, screenshot manifest, and the `.codex/`, ADR, and scripts indexes. CI step. |
+| `check-docs.ts` | `docs:check` | The documentation gate: link and path targets, the `AGENTS.md` directory tree vs the real `src/` tree, the `docs/ARCHITECTURE.md` contributor map, the source-pin inventory, design-token mirror, registry-derived feature counts in README/manual, screenshot manifest, and the six gated indexes. CI step. |
+| `check-architecture-map.ts` | `docs:check:architecture` (also imported by `check-docs.ts`) | Requires every directory in the `AGENTS.md` source tree to appear in `docs/ARCHITECTURE.md`, rejects invalid rooted expressions, and requires every rooted `src/` / `scripts/` path there to exist. |
+| `codemod-parent-imports.ts` | `lint:imports` | Rewrites parent-relative import/export specifiers under `src/` to the `@/` alias. Run `npx vite-node --script scripts/codemod-parent-imports.ts` for the write pass; `--check` lists offenders and exits non-zero without writing. |
 | `check-docs-indexes.ts` | *(imported by `check-docs.ts`)* | Requires `.codex/README.md`, `docs/adr/README.md`, `scripts/README.md`, `docs/README.md`, `docs/agents/README.md`, and `docs/benchmarks/README.md` to name every required entry; benchmark Markdown is checked recursively. |
 | `list-source-pins.ts` | `docs:source-pins` | Inventories chunk, SHA, boundary, documentation, and source-reader path dependencies before source moves (`-- <path>` filters, `-- --json` for machine use); `check-docs.ts` fails on any dangling pinned path. |
 | `docs-screenshot-manifest.ts` | *(imported)* | The canonical screenshot list and which manual chapter each one belongs to. |
