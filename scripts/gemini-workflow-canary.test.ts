@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GEMINI_WORKFLOW_CANARY_SYNTHETIC_PNG, createFixedRegionSuggestionCanaryFixture, isDirectGeminiWorkflowCanaryEntry, main, type GeminiWorkflowCanaryDependencies } from './gemini-workflow-canary';
-import type { OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
+import type { OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
 
 const LIVE_ARGS = ['--live', '--allow-remote-content', '--max-provider-requests=4'];
 

@@ -11,9 +11,9 @@ import {
   type AutomationTaskPackConfig,
   type AutomationTaskPackJobOverride,
   type AutomationTaskPackOutputFormat,
-} from '../src/lib/automation/recipe/taskPacks';
-import { validateAutomationCommandText } from '../src/lib/automation/recipe/validation';
-import type { AutomationRecipeVariables } from '../src/lib/automation/recipe/recipeTypes';
+} from '@/lib/automation/recipe/taskPacks';
+import { validateAutomationCommandText } from '@/lib/automation/recipe/validation';
+import type { AutomationRecipeVariables } from '@/lib/automation/recipe/recipeTypes';
 
 interface ParsedArgs {
   bundleDir?: string;

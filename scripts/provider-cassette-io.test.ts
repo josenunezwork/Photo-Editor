@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { recordProviderCassetteV1 } from '../src/lib/automation/provider/providerCassette';
+import { recordProviderCassetteV1 } from '@/lib/automation/provider/providerCassette';
 import {
   CASSETTE_RECORD_FLAG,
   CASSETTE_REPLAY_FLAG,

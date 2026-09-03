@@ -5,15 +5,15 @@ import {
   isAutomationPhotoActionId,
   runOpenAiAutomationSmoke,
   type OpenAiAutomationSmokeMode,
-} from '../src/lib/automation/provider/openaiSmoke';
-import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
-import { openAiNodeResponder } from '../src/lib/automation/provider/openaiNodeTransport';
-import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../src/lib/automation/provider/providerDefaults';
-import { assertProviderModelMatch } from '../src/lib/automation/provider/providerModelSelection';
-import type { AutomationPhotoActionId } from '../src/lib/automation/recipe/recipeTypes';
+} from '@/lib/automation/provider/openaiSmoke';
+import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '@/lib/automation/provider/geminiNodeTransport';
+import { openAiNodeResponder } from '@/lib/automation/provider/openaiNodeTransport';
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { assertProviderModelMatch } from '@/lib/automation/provider/providerModelSelection';
+import type { AutomationPhotoActionId } from '@/lib/automation/recipe/recipeTypes';
 import { createProviderImageDecoder } from './openai-automation-image';
 import { createProviderDeadline } from './provider-deadline';
-import { isRecord } from '../src/lib/guards';
+import { isRecord } from '@/lib/guards';
 
 interface ParsedArgs {
   expectedAction: AutomationPhotoActionId;

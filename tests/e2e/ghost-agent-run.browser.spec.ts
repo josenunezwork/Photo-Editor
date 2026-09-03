@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY } from '../../src/ui/automation/agentRun/workspace/copy';
+import { AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY } from '@/ui/automation/agentRun/workspace/copy';
 
 import {
   collectBrowserErrors,

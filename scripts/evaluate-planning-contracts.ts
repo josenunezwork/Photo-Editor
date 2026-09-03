@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-import { extractAiTreatmentRecipeProposal } from '../src/lib/automation/project/aiTreatmentPlan';
-import { parseAiTreatmentPlanningDto } from '../src/lib/automation/project/aiTreatmentPlanningContract';
-import { projectIntentFollowUpInstruction, projectIntentMissingFunctionCallRetryInstruction, projectIntentPlanningInstruction, projectIntentSystemInstruction } from '../src/lib/automation/project/projectIntentDisclosure';
-import { compileProjectIntentPlanningDto, parseProjectIntentPlanningDto, projectIntentCapabilityIndex, projectIntentDescribeToolResult } from '../src/lib/automation/project/projectIntentPlanningContract';
-import { resolveGeminiPlanningProfile } from '../src/lib/automation/provider/providerDefaults';
-import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
-import { aiTreatmentPlanningToolDefinitionsForRound, projectIntentPlanningToolDefinitionsForRound } from '../src/lib/automation/recipe/toolCatalog';
+import { extractAiTreatmentRecipeProposal } from '@/lib/automation/project/aiTreatmentPlan';
+import { parseAiTreatmentPlanningDto } from '@/lib/automation/project/aiTreatmentPlanningContract';
+import { projectIntentFollowUpInstruction, projectIntentMissingFunctionCallRetryInstruction, projectIntentPlanningInstruction, projectIntentSystemInstruction } from '@/lib/automation/project/projectIntentDisclosure';
+import { compileProjectIntentPlanningDto, parseProjectIntentPlanningDto, projectIntentCapabilityIndex, projectIntentDescribeToolResult } from '@/lib/automation/project/projectIntentPlanningContract';
+import { resolveGeminiPlanningProfile } from '@/lib/automation/provider/providerDefaults';
+import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
+import { aiTreatmentPlanningToolDefinitionsForRound, projectIntentPlanningToolDefinitionsForRound } from '@/lib/automation/recipe/toolCatalog';
 import { createProjectIntentPlannerHarnessOptions } from './local-planning-harness-contract';
 import { assertSingleLocalAiTreatmentFunctionCall, localAiTreatmentCompilerInstructions, localAiTreatmentPlannerHarnessOptions } from './local-ai-companion-plugin';
 

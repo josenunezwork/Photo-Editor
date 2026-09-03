@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recordProviderCassetteV1 } from '../src/lib/automation/provider/providerCassette';
+import { recordProviderCassetteV1 } from '@/lib/automation/provider/providerCassette';
 import {
   CASSETTE_CORPUS_UNGATED_NOTICE_V1,
   formatCiStatusSummaryV1,

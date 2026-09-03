@@ -7,14 +7,14 @@ import {
   compileProjectTargetCriteriaPlanningDto,
   projectTargetCriteriaPlanningInstruction,
   type ProjectTargetCriteriaPlanningResult,
-} from '../src/lib/automation/project/projectTargetCriteriaPlanningContract';
+} from '@/lib/automation/project/projectTargetCriteriaPlanningContract';
 import {
   disposeGeminiNodeResponder,
   geminiNodeResponder,
   resolveGeminiApiKey,
   type GeminiNodeResponder,
-} from '../src/lib/automation/provider/geminiNodeTransport';
-import type { OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
+} from '@/lib/automation/provider/geminiNodeTransport';
+import type { OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
 import { parseProjectTargetCriteriaProviderSubmit } from './local-ai-companion-plugin';
 import { ProviderDeadlineError, createProviderDeadline } from './provider-deadline';
 

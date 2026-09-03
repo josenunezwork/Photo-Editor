@@ -6,68 +6,68 @@
  */
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord } from '../src/lib/guards';
+import { isRecord } from '@/lib/guards';
 import {
   createProcedureSkillCompanionRequestV1,
   buildProcedureSkillCompanionProviderRequestV1,
   parseProcedureSkillCompanionProviderResponseV1,
   parseProcedureSkillCompanionResponseV1,
-} from '../src/lib/automation/provider/procedureSkillCompanion';
+} from '@/lib/automation/provider/procedureSkillCompanion';
 import {
   buildRegionSuggestionCompanionProviderRequestV1,
   parseRegionSuggestionCompanionProviderResponseV1,
   parseRegionSuggestionCompanionRequest,
   regionSuggestionCompanionEvidence,
   type RegionSuggestionCompanionRequestV1,
-} from '../src/lib/automation/provider/regionSuggestionCompanion';
+} from '@/lib/automation/provider/regionSuggestionCompanion';
 import {
   createRegionSuggestionArtifactV1,
   normalizeRegionSuggestionProviderDto,
   verifyRegionSuggestionArtifactV1,
-} from '../src/lib/automation/spatial/regionSuggestion';
+} from '@/lib/automation/spatial/regionSuggestion';
 import {
   parseAiTreatmentCompanionPlanRequest,
   type AiTreatmentCompanionPlanRequest,
-} from '../src/lib/automation/provider/aiTreatmentCompanion';
-import { parseProjectIntentCompanionPlanRequest, type ProjectIntentCompanionPlanRequest } from '../src/lib/automation/provider/projectIntentCompanion';
+} from '@/lib/automation/provider/aiTreatmentCompanion';
+import { parseProjectIntentCompanionPlanRequest, type ProjectIntentCompanionPlanRequest } from '@/lib/automation/provider/projectIntentCompanion';
 import {
   compileProjectIntentPlanningDto,
   parseProjectIntentPlanningDto,
   projectIntentCapabilityIndex,
-} from '../src/lib/automation/project/projectIntentPlanningContract';
+} from '@/lib/automation/project/projectIntentPlanningContract';
 import {
   parseProjectIntentPlanV1,
   serializeProjectIntentPlanV1,
-} from '../src/lib/automation/project/projectIntentPlan';
+} from '@/lib/automation/project/projectIntentPlan';
 import {
   projectIntentPlanningInstruction,
   projectIntentFollowUpInstruction,
   projectIntentMissingFunctionCallRetryInstruction,
   projectIntentSystemInstruction,
-} from '../src/lib/automation/project/projectIntentDisclosure';
+} from '@/lib/automation/project/projectIntentDisclosure';
 import { localAiTreatmentCompilerInstructions, localAiTreatmentPlanningInstruction } from './local-ai-companion-plugin';
 import { createProjectIntentPlannerHarnessOptions } from './local-planning-harness-contract';
-import { parseAiTreatmentPlanningDto } from '../src/lib/automation/project/aiTreatmentPlanningContract';
-import { parseAutomationRecipeJson } from '../src/lib/automation/recipe/recipeValidation';
+import { parseAiTreatmentPlanningDto } from '@/lib/automation/project/aiTreatmentPlanningContract';
+import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import {
   aiTreatmentPlanningToolDefinitionsForRound,
   projectIntentPlanningToolDefinitionsForRound,
-} from '../src/lib/automation/recipe/toolCatalog';
+} from '@/lib/automation/recipe/toolCatalog';
 import {
   disposeGeminiNodeResponder,
   geminiInteractionsNodeResponder,
   geminiNodeResponder,
   resolveGeminiApiKey,
   type GeminiNodeResponder,
-} from '../src/lib/automation/provider/geminiNodeTransport';
+} from '@/lib/automation/provider/geminiNodeTransport';
 import {
   parseOpenAiAutomationResponse,
   runOpenAiAutomationInstruction,
   type OpenAiResponsesRequest,
-} from '../src/lib/automation/provider/responsesProtocol';
-import { createOpenAiAutomationVisionGrid } from '../src/lib/automation/provider/visionGrid';
-import { projectIntentDescribeToolResult } from '../src/lib/automation/project/projectIntentPlanningContract';
-import { ProviderCassetteError } from '../src/lib/automation/provider/providerCassette';
+} from '@/lib/automation/provider/responsesProtocol';
+import { createOpenAiAutomationVisionGrid } from '@/lib/automation/provider/visionGrid';
+import { projectIntentDescribeToolResult } from '@/lib/automation/project/projectIntentPlanningContract';
+import { ProviderCassetteError } from '@/lib/automation/provider/providerCassette';
 import { ProviderDeadlineError, createProviderDeadline } from './provider-deadline';
 import { createCassetteTransport, parseCassetteModeArgs } from './provider-cassette-io';
 

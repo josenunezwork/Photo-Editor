@@ -9,13 +9,13 @@ import {
   disposeGeminiNodeResponder,
   geminiNodeResponder,
   resolveGeminiApiKey,
-} from '../src/lib/automation/provider/geminiNodeTransport';
+} from '@/lib/automation/provider/geminiNodeTransport';
 import type {
   OpenAiAutomationFunctionTool,
   OpenAiResponsesRequest,
-} from '../src/lib/automation/provider/responsesProtocol';
+} from '@/lib/automation/provider/responsesProtocol';
 import { createProviderDeadline } from './provider-deadline';
-import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
+import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 const MODEL = GEMINI_AGENT_RUN_MODEL;
 const DEADLINE_MS = 120_000;

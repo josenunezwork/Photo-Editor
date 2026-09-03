@@ -7,35 +7,35 @@ import {
   compileProjectIntentPlanningDto,
   parseProjectIntentPlanningDto,
   projectIntentCapabilityIndex,
-} from '../src/lib/automation/project/projectIntentPlanningContract';
+} from '@/lib/automation/project/projectIntentPlanningContract';
 import {
   parseProjectIntentPlanV1,
   serializeProjectIntentPlanV1,
-} from '../src/lib/automation/project/projectIntentPlan';
+} from '@/lib/automation/project/projectIntentPlan';
 import {
   projectIntentPlanningInstruction,
   projectIntentSystemInstruction,
-} from '../src/lib/automation/project/projectIntentDisclosure';
-import { projectIntentPlanningToolDefinitionsForRound } from '../src/lib/automation/recipe/toolCatalog';
+} from '@/lib/automation/project/projectIntentDisclosure';
+import { projectIntentPlanningToolDefinitionsForRound } from '@/lib/automation/recipe/toolCatalog';
 import {
   extractProjectVisualAnalysisTerminalResponse,
   projectVisualAnalysisInstruction,
   projectVisualAnalysisSystemInstruction,
   projectVisualAnalysisToolDefinition,
-} from '../src/lib/automation/project/projectVisualAnalysisPlanning';
+} from '@/lib/automation/project/projectVisualAnalysisPlanning';
 import {
   PROJECT_VISUAL_ANALYSIS_BUNDLE_KIND,
   PROJECT_VISUAL_ANALYSIS_BUNDLE_VERSION,
   createProjectVisualAnalysisBundle,
   type ProjectVisualAnalysisBundle,
-} from '../src/lib/automation/project/projectVisualAnalysis';
+} from '@/lib/automation/project/projectVisualAnalysis';
 import {
   disposeGeminiNodeResponder,
   geminiNodeResponder,
   resolveGeminiApiKey,
   type GeminiNodeResponder,
-} from '../src/lib/automation/provider/geminiNodeTransport';
-import type { OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
+} from '@/lib/automation/provider/geminiNodeTransport';
+import type { OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
 import {
   ProviderDeadlineError,
   createProviderDeadline,

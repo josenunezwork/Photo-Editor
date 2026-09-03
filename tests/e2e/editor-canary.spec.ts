@@ -348,7 +348,7 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await page.evaluate(async () => {
-    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     module.useEditorStore.getState().newDocument(320, 180, 'transparent');
     module.useEditorStore.getState().setHubOpen(false);
     module.useEditorStore.getState().addTextLayer({ content: 'Short', position: { x: 24, y: 32 }, boxWidth: 120, boxHeight: 34, overflow: 'auto-fit', fontSize: 30 });
@@ -401,8 +401,8 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
   await settleRender(page);
   await expect(page.locator('[data-inline-text-layout-preview="true"]')).toHaveCount(0);
   const committed = await page.evaluate(async () => {
-    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
-    const textModule = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('../../src/lib/text/text');
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const textModule = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('@/lib/text/text');
     const layer = module.useEditorStore.getState().document?.layers.find((candidate) => candidate.text);
     if (!layer?.text) return null;
     const pixels = textModule.renderTextToPixels(layer.text, layer.sourceSize.w, layer.sourceSize.h);
@@ -433,7 +433,7 @@ test('the mounted crop command intersects layout frames and history restores the
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await page.evaluate(async () => {
-    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     const store = module.useEditorStore.getState();
     store.newDocument(100, 50, 'transparent');
     store.setHubOpen(false);
@@ -458,14 +458,14 @@ test('the mounted crop command intersects layout frames and history restores the
   await page.getByRole('button', { name: 'Apply crop' }).click();
   await expect.poll(() => getStatus(page).then((status) => status.document)).toEqual(expect.objectContaining({ width: 40, height: 45 }));
   const cropped = await page.evaluate(async () => {
-    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     return module.useEditorStore.getState().document?.layoutFrames;
   });
   expect(cropped).toEqual([expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 35, height: 30 })]);
   await page.keyboard.press('Meta+z');
   await expect.poll(() => getStatus(page).then((status) => status.document)).toEqual(expect.objectContaining({ width: 100, height: 50 }));
   const undone = await page.evaluate(async () => {
-    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     return module.useEditorStore.getState().document?.layoutFrames;
   });
   expect(undone).toEqual([
@@ -475,7 +475,7 @@ test('the mounted crop command intersects layout frames and history restores the
   await page.keyboard.press('Meta+Shift+z');
   await expect.poll(() => getStatus(page).then((status) => status.document)).toEqual(expect.objectContaining({ width: 40, height: 45 }));
   const redone = await page.evaluate(async () => {
-    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('../../src/state/editorStore');
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     return module.useEditorStore.getState().document?.layoutFrames;
   });
   expect(redone).toEqual([expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 35, height: 30 })]);

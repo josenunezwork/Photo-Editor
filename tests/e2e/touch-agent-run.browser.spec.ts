@@ -4,12 +4,12 @@ import {
   AGENT_RUN_DEFAULT_BUDGET_V1,
   fingerprintAgentProposalV1,
   parseAgentProposalV1,
-} from '../../src/lib/automation/agent/agentRunProtocol';
-import { fingerprintAgentResponseCorrelationV2 } from '../../src/lib/automation/provider/agentCompanion';
+} from '@/lib/automation/agent/agentRunProtocol';
+import { fingerprintAgentResponseCorrelationV2 } from '@/lib/automation/provider/agentCompanion';
 import {
   agentDeferredMilestoneWaitingSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
-} from '../../src/ui/automation/agentRun/workspace/copy';
+} from '@/ui/automation/agentRun/workspace/copy';
 import {
   assertNoViewportOverflow,
   collectBrowserErrors,

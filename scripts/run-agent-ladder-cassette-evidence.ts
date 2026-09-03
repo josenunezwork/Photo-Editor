@@ -14,7 +14,7 @@
  */
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalStableJson } from '../src/lib/automation/agent/agentRunProtocol';
+import { canonicalStableJson } from '@/lib/automation/agent/agentRunProtocol';
 import { cassetteEvidenceFromReplayReportV1, evaluateAgentRunEvidenceLadder } from './agent-run-evidence-ladder';
 import {
   appendCiStatusSummary,

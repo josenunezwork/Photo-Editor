@@ -23,21 +23,21 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { encodeBmp } from '../src/lib/export/bmp';
+import { encodeBmp } from '@/lib/export/bmp';
 import {
   assessDesignLabRunV1, renderDesignLabScorecardV1, runDesignLabV1, type LabScorecardV1,
-} from '../src/lib/automation/studio/lab/labScorecard';
+} from '@/lib/automation/studio/lab/labScorecard';
 import {
   baselineFromScorecardV1, compareToLabBaselineV1, parseLabBaselineV1,
   serializeLabBaselineV1, type LabBaselineV1,
-} from '../src/lib/automation/studio/lab/labBaseline';
+} from '@/lib/automation/studio/lab/labBaseline';
 import {
   assertBlindReviewSheetV1, blindReviewResultsTemplateV1, buildBlindReviewSheetV1,
   renderBlindReviewIndexHtmlV1, BLIND_REVIEW_ADMISSIBILITY_V1, BLIND_REVIEW_PROTOCOL_V1,
   LAB_REVIEW_DIMENSIONS_V1,
-} from '../src/lib/automation/studio/lab/labBlindReview';
-import { labCorpusSourceV1 } from '../src/lib/automation/studio/lab/labCouncilSeam';
-import type { DesignCopySourceV2 } from '../src/lib/automation/studio/grammar/designResolutionV2';
+} from '@/lib/automation/studio/lab/labBlindReview';
+import { labCorpusSourceV1 } from '@/lib/automation/studio/lab/labCouncilSeam';
+import type { DesignCopySourceV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 

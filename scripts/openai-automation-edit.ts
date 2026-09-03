@@ -1,18 +1,18 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 
-import { runOpenAiAutomationEditPlan } from '../src/lib/automation/provider/openaiEditPlan';
-import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
-import { openAiNodeResponder } from '../src/lib/automation/provider/openaiNodeTransport';
-import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../src/lib/automation/provider/providerDefaults';
-import { assertProviderModelMatch } from '../src/lib/automation/provider/providerModelSelection';
-import type { OpenAiAutomationImageContext, OpenAiAutomationImageRole } from '../src/lib/automation/provider/responsesProtocol';
+import { runOpenAiAutomationEditPlan } from '@/lib/automation/provider/openaiEditPlan';
+import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '@/lib/automation/provider/geminiNodeTransport';
+import { openAiNodeResponder } from '@/lib/automation/provider/openaiNodeTransport';
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { assertProviderModelMatch } from '@/lib/automation/provider/providerModelSelection';
+import type { OpenAiAutomationImageContext, OpenAiAutomationImageRole } from '@/lib/automation/provider/responsesProtocol';
 import {
   openAiAutomationEditQueueFromUnknown,
   type OpenAiAutomationEditQueue,
   type OpenAiAutomationEditQueueJob,
-} from '../src/lib/automation/provider/openaiEditQueue';
-import { mockOpenAiAutomationEditFetcher, mockOpenAiAutomationResponder } from '../src/lib/automation/provider/openaiSmoke';
+} from '@/lib/automation/provider/openaiEditQueue';
+import { mockOpenAiAutomationEditFetcher, mockOpenAiAutomationResponder } from '@/lib/automation/provider/openaiSmoke';
 import { createProviderImageDecoder, type ProviderImageDecoder } from './openai-automation-image';
 import { createProviderDeadline } from './provider-deadline';
 

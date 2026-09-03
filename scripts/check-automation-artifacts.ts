@@ -2,8 +2,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { relative, resolve, sep } from 'node:path';
 
-import { automationAgentKit, automationManifestPayload } from '../src/lib/automation/agent/agentKit';
-import { mcpToolCatalogPayloadV1 } from '../src/lib/automation/agent/mcp/mcpToolCatalog';
+import { automationAgentKit, automationManifestPayload } from '@/lib/automation/agent/agentKit';
+import { mcpToolCatalogPayloadV1 } from '@/lib/automation/agent/mcp/mcpToolCatalog';
 
 const root = resolve(import.meta.dirname, '..');
 const agentKitRoot = resolve(root, 'automation-agent-kit');

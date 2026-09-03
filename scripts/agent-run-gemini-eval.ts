@@ -3,12 +3,12 @@
  * dependency: every observation is a fixed synthetic graph and every accepted
  * mutation is represented only by a local revision/journal transition.
  */
-import { AgentProviderTurnError, runAgentProviderTurnV1 } from '../src/lib/automation/agent/agentProviderTurn';
+import { AgentProviderTurnError, runAgentProviderTurnV1 } from '@/lib/automation/agent/agentProviderTurn';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentGoalRequiresLocalRegionReview } from '../src/lib/automation/agent/agentExecutionPolicy';
-import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
-import { ProviderCassetteError } from '../src/lib/automation/provider/providerCassette';
+import { agentGoalRequiresLocalRegionReview } from '@/lib/automation/agent/agentExecutionPolicy';
+import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { ProviderCassetteError } from '@/lib/automation/provider/providerCassette';
 import { createCassetteTransport, parseCassetteModeArgs } from './provider-cassette-io';
 import {
   AGENT_RUN_PROFILE,
@@ -16,9 +16,9 @@ import {
   type AgentJournalEntryV1,
   type AgentObservationV1,
   type AgentProposalV1,
-} from '../src/lib/automation/agent/agentRunProtocol';
-import { disposeGeminiNodeResponder, GeminiProviderTerminalError, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
-import type { OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
+import { disposeGeminiNodeResponder, GeminiProviderTerminalError, geminiNodeResponder, resolveGeminiApiKey } from '@/lib/automation/provider/geminiNodeTransport';
+import type { OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
 
 const CANARY_ID = 'agent-run-gemini-eval';
 const MODEL = GEMINI_AGENT_RUN_MODEL;

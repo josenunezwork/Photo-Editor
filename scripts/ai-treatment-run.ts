@@ -17,7 +17,7 @@ import {
   type AiTreatmentStage,
   type AiTreatmentTargetPlan,
   type AiTreatmentTargetProof,
-} from '../src/lib/automation/project/aiTreatmentRun';
+} from '@/lib/automation/project/aiTreatmentRun';
 import {
   AI_TREATMENT_RUN_APPROVAL_MAX_BYTES,
   aiTreatmentRunApprovalCanaryMatches,
@@ -28,28 +28,28 @@ import {
   type AiTreatmentApprovalEvidenceWitness,
   type AiTreatmentRunApprovalArtifact,
   type AiTreatmentRunApprovalTarget,
-} from '../src/lib/automation/project/aiTreatmentRunApproval';
-import type { AiTreatmentPlanArtifact } from '../src/lib/automation/project/aiTreatmentPlan';
-import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
-import { openAiNodeResponder } from '../src/lib/automation/provider/openaiNodeTransport';
+} from '@/lib/automation/project/aiTreatmentRunApproval';
+import type { AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
+import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '@/lib/automation/provider/geminiNodeTransport';
+import { openAiNodeResponder } from '@/lib/automation/provider/openaiNodeTransport';
 import {
   runOpenAiAutomationInstruction,
   type OpenAiAutomationFunctionTool,
   type OpenAiAutomationImageContext,
   type OpenAiAutomationToolDefinitionSelectorContext,
   type OpenAiResponsesRequest,
-} from '../src/lib/automation/provider/responsesProtocol';
+} from '@/lib/automation/provider/responsesProtocol';
 import {
   AI_TREATMENT_PROVIDER_DTO_SCHEMA,
   parseAiTreatmentPlanningDto,
-} from '../src/lib/automation/project/aiTreatmentPlanningContract';
-import { automationFullToolDefinitions } from '../src/lib/automation/recipe/toolCatalog';
-import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../src/lib/automation/provider/providerDefaults';
-import { assertProviderModelMatch, type AutomationProvider } from '../src/lib/automation/provider/providerModelSelection';
-import { visionTaskFromUnknown } from '../src/lib/automation/provider/visionTask';
-import { createOpenAiAutomationVisionGrid } from '../src/lib/automation/provider/visionGrid';
-import { aiTreatmentProviderStatus } from '../src/lib/automation/provider/aiTreatmentProviderStatus';
-import type { SourceFileContentWitness } from '../src/lib/automation/core/sourceFileWitness';
+} from '@/lib/automation/project/aiTreatmentPlanningContract';
+import { automationFullToolDefinitions } from '@/lib/automation/recipe/toolCatalog';
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { assertProviderModelMatch, type AutomationProvider } from '@/lib/automation/provider/providerModelSelection';
+import { visionTaskFromUnknown } from '@/lib/automation/provider/visionTask';
+import { createOpenAiAutomationVisionGrid } from '@/lib/automation/provider/visionGrid';
+import { aiTreatmentProviderStatus } from '@/lib/automation/provider/aiTreatmentProviderStatus';
+import type { SourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
 import {
   createProviderImageDecoder,
   readStableBoundedSnapshot,
