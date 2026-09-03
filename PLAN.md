@@ -1037,3 +1037,15 @@ and the precache-policy test), restored; 141 registration tests green; `typechec
 gate after landing: entry 283.25, boot 509.28, install-precache **1123.00**, Agent 339.45,
 non-Agent 216.42 kB gzip. Follow-up left: three remaining "300 kB" phrasings in
 `check-bundle-budget.ts:86` and its test (:295, :844) still describe the pre-ADR-0024 fence.
+
+## Canvas Reply — wave 1 gate (2026-09-03)  ✅
+
+Serial gate over the union tree at `a57bad9a` (cr1, the byte runway, cr2, cr3a, cr-roots), run
+once by the orchestrator after every lane had landed by fast-forward: full Vitest
+`--no-file-parallelism` **1,007 files / 12,892 tests passed, 1 skipped** (335 s) · Playwright
+`playwright.agent.config.ts` (every agent-run spec, `chromium-agent-run`) **94 passed** (6.6 min),
+detached from the shell time limit and never concurrent with another suite · `npm run verify`
+green per lane at landing · bundle gate green at every landing (last: entry 283.25, boot 509.28,
+install-precache 1123.00, Agent on-demand 339.45, non-Agent 216.42 kB gzip). Next in the train:
+cr2b (the plan-card canvas moment; in progress), then cr3b, cr4 Half B, cr4 Half A, the RENAME
+lane, cr6, cr7, cr5a, cr8, cr9.
