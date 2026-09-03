@@ -6517,6 +6517,24 @@ test('routes a direction-only keyless goal to a shipped preset plan', async ({
 
   // (5) At 375 × 812 the values wrap; nothing scrolls horizontally.
   await page.setViewportSize({ height: 812, width: 375 });
+  // CR1 §4.2 — the assertions above all ran on the desktop column, where the
+  // card is the review surface. This resize presents the sheet, and under CR2b
+  // the pending plan is showing its staged frame on the canvas, so the sheet
+  // collapses to the non-modal peek strip and the review column takes `inert`
+  // and `aria-hidden`. The subject here is how the card's values wrap, not the
+  // phone form (`tests/e2e/touch-agent-run.browser.spec.ts` owns that
+  // contract), so assert the documented peek entry — the strip's caller-supplied
+  // primary is the plan's own verb — and then leave through the documented
+  // exit. The sheet is still presented at 375 px afterwards, so the wrap and
+  // overflow assertions below measure exactly what they measured before CR2b.
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+  await expect(peekSheet).toHaveCount(1);
+  const peekStrip = page.locator('[data-agent-canvas-reply-controls="true"]');
+  await expect(
+    peekStrip.locator('[data-agent-canvas-reply-primary="true"]'),
+  ).toHaveText('Approve Plan');
+  await peekStrip.locator('[data-agent-canvas-reply-back="true"]').click();
+  await expect(peekSheet).toHaveCount(0);
   await expect(card).toBeVisible();
   await expect(preset).toContainText('0.18');
   const overflow = await workspace.evaluate((element) => ({
