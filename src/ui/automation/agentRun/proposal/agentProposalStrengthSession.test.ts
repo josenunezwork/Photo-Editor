@@ -51,7 +51,7 @@ function identity(
     revision: 7,
     generation: 3,
     sourceProposalFingerprint: 'a'.repeat(64),
-    operationClass: 'adjustments',
+    operationClass: 'non-destructive-effects',
     slotOwnerToken: 'canvas-reply:run-1:action-1:doc-1:7',
     plan: PLAN,
     ...overrides,
