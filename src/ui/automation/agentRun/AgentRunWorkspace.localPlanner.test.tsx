@@ -1337,9 +1337,14 @@ describe('local-planner canvas route wiring', () => {
       workspaceSource.indexOf('const awaitPlanReview = useCallback('),
     );
     expect(resolver.length, 'the plan resolver must be found').toBeGreaterThan(200);
-    expect(resolver.indexOf('clearCanvasReplyFrameRef.current()')).toBeLessThan(
-      resolver.indexOf('pending.resolve(decision)'),
-    );
+    // `indexOf` returns -1 for an absent needle, and -1 is less than every
+    // real index — so "before" must be asserted on a needle proven present,
+    // or deleting the clear outright would read as ordering it first.
+    const clearAt = resolver.indexOf('clearCanvasReplyFrameRef.current()');
+    const resolveAt = resolver.indexOf('pending.resolve(decision)');
+    expect(clearAt, 'the plan resolver must end the frame').toBeGreaterThan(-1);
+    expect(resolveAt, 'the plan resolver must still answer').toBeGreaterThan(-1);
+    expect(clearAt).toBeLessThan(resolveAt);
     // The decision itself is untouched: clearing never resolves anything.
     expect(resolver).toContain('pending.resolve(decision);');
   });

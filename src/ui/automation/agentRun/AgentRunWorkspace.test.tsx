@@ -2991,6 +2991,63 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     expect(settings.textContent).not.toContain('approved plan allowance');
   }, 30000);
 
+  // CR2b — ADR 0034 lets a PROVIDER plan step name a shipped preset id, and
+  // `admitAgentPresetPlanStepsV1` is deliberately source-independent, so this
+  // is the one provider plan that actually resolves to a concrete act. It is
+  // therefore the only case where the canvas frame's keyless gates are the
+  // thing keeping the provider seat byte-identical.
+  it('keeps a provider plan card off the canvas even when its steps name shipped presets', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const actions = canvasActions() as CanvasActions & {
+      previewTransientDocument: ReturnType<typeof vi.fn>;
+    };
+    actions.previewTransientDocument = vi.fn(() => ({
+      code: 'shown' as const,
+      leaseToken: 'provider-lease',
+    }));
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(
+          responseFor(request, {
+            kind: 'plan-proposal',
+            steps: [
+              { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+              {
+                tool: 'gimpshop.add_adjustment',
+                targetKind: 'document',
+                operation: 'color-temperature',
+                presetId: 'warm-subtle',
+              },
+            ],
+          }),
+        ),
+    );
+    renderWorkspace(actions);
+
+    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    await prepareAndApprove(user, 'Make it a little warmer.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+
+    const plan = await screen.findByTestId('agent-run-plan-review', undefined, {
+      timeout: 8000,
+    });
+    // The card still resolves the preset to its concrete shipped values …
+    expect(
+      within(plan).getByTestId('agent-run-plan-step-preset').textContent,
+    ).toContain('Warm slightly');
+    // … and the canvas is untouched: no frame, no host, no second Approve.
+    expect(actions.previewTransientDocument).not.toHaveBeenCalled();
+    expect(
+      window.document.querySelector('[data-agent-canvas-reply-controls="true"]'),
+    ).toBeNull();
+    expect(
+      screen.getAllByRole('button', { name: 'Approve Plan' }),
+    ).toHaveLength(1);
+  }, 20000);
+
   it('shows no plan warning for an ordinary proposal after a plan is declined', async () => {
     const user = userEvent.setup();
     installDocument();
