@@ -8,18 +8,20 @@ These rules bind the implementation lanes that inherit this spec.
 
 1. **READ FIRST, in order:** AGENTS.md in full, especially Directory layout, Session hygiene, and Guardrails; PLAN.md § Open work; docs/agents/spec-authoring.md in full; .codex/north-star-canvas-reply.md in full; this spec in full; the orchestrator-minted ADR described in § 2; then the post-merge .codex/cr1-canvas-reply.md and every source file named in the owned half. The implementation must use the landed CR1 canvas-preview, phone-peek, and assistive-technology contracts; it must not recreate them.
 2. **Do not edit PLAN.md or .codex/README.md.** The orchestrator owns both status surfaces. Do not edit an existing ADR in place; the orchestrator must mint the new ADR from § 2 before product code lands.
-3. **Ownership is absolute.** Half A owns the posture, restore admission, rolling child-run lifecycle, and workspace integration paths listed in § 8. Half B owns the chip, History projection, comparison checkpoint, command provenance, ledger transition, and live-rewind paths listed there. One writer owns each half. Neither half may opportunistically edit a path assigned to the other, to CR1, or to the later e2e-helper lane.
+3. **Ownership is absolute.** Half A owns the posture, restore admission, rolling child-run lifecycle, and workspace integration paths listed in § 8. Half B owns the run-history frame group registered with CR1's chip host, the History projection, comparison checkpoint, command provenance, ledger transition, and live-rewind paths listed there. One writer owns each half. Neither half may opportunistically edit a path assigned to the other, to CR1, or to the later e2e-helper lane.
 4. **Spec then falsify.** Re-read every path and line range relied on here against the rebased tree before changing code. If source disagrees, add this exact form to this file before proceeding:
 
    > **DEVIATION (implementation, YYYY-MM-DD): Assumed <…>. The rebased source at <file:line> instead <…>. The implementation therefore <…>.**
 
    A false premise is not permission to force the planned design.
-5. **Merge order is binding.** CR1 merges first. Rebase both halves on verified post-CR1 main. Within CR4, implement and verify Half B's agent-agnostic comparison/provenance/rewind substrate before Half A wires Instant to it, but stage the halves as one integration train so a dormant authority surface does not ship by itself. The orchestrator-owned e2e-helper rewrite follows both halves. CR8 follows CR4. Coordinate serial ownership with CR3 for comparison files and CR9 for Library-version files.
+5. **Merge order is binding**, and it is the orchestrator's train (north-star § 11 item 10), not a CR4-local preference: `cr1 → cr2 → cr3a → cr3b → **cr4 Half B** → **cr4 Half A** → RENAME LANE → cr6 → cr7 → cr5a → cr8a/8b/8c → cr9`. Rebase both halves on verified post-CR1, post-CR3 main. **Half B lands before Half A** — its agent-agnostic comparison/provenance/rewind substrate exists before Half A wires Instant to it — but stage the halves as one integration train so a dormant authority surface does not ship by itself. The orchestrator-owned RENAME / pin-rewrite lane follows both halves; every lane before it calls `prepareAndRunAgentGoal`, every lane after it the renamed helper. CR8 follows CR4. CR4 owns `effectComparison.ts`, `Compositor.ts` and `pushProjectDocumentVersionIfCapacityV1`; CR3 owns `agentTasteLedgerStore.ts` and lands there first; CR9 later adds only a target-explicit caller arm to the version primitive (§ 8).
 6. **Preserve unrelated work and pins.** Do not reformat large files, move source, change an existing chunk root, raise a byte fence, weaken a source pin, or use git add -A. Additive forks and narrow calls from the large workspace/canvas files are the default under ADR 0068.
 7. **Refuse rather than widen.** If Instant cannot prove the exact local source, an awaited restore point, an exact command witness, a quiescent live-rewind suffix, or the CR1 phone/AT substrate, it stays in Ask-before-each-edit. Do not turn a refusal into a warning.
 8. **Verification is serial and proportional.** During implementation run the focused tests in § 10 only. The orchestrator alone runs the serial full gate and Playwright sweep after the e2e-helper lane. Record measured bundle deltas; a root over 2 kB gzip stops for owner review under docs/agents/bundle-audit.md:89-92.
 
 ## 1. Evidence
+
+> **REVISION (review, 2026-09-03): Every .codex/north-star-canvas-reply.md line number in this spec is pinned to the 2026-09-03 amended revision, not to this lane's parent commit. Four pointers drifted when § 4.9 and § 5 grew and have been re-pinned: the AX33 ban :136-138 → :147, the cr4 lane row :167 → :189, the AT/live-region bullet :181-185 → :203-208, and the corrected bundle rule → § 4.9 at :127-142. Pointers at or below :126 (:71-74, :94, :99, :100-101, :109-113, :114-115, :118-120) still resolve and are unchanged.**
 
 ### 1.1 The program asks for a keyless fork, not a new default
 
@@ -56,7 +58,7 @@ The local standing-segment template likewise renders, at an allowance of four (s
 
 The stream renders the checkbox as an actual gate, not decoration (src/ui/automation/agentRun/run/AgentRunStreamRegion.tsx:326-345). CR4 does not delete these strings or weaken their tests. Half A suppresses the Prepare control and checkbox only after an eligible Instant gesture begins admission; Ask mode and every provider seat retain the current components and exact copy. Until restore admission succeeds, the UI has not started a run and no edit may land.
 
-Current pins include src/ui/automation/agentRun/run/AgentRunIntakeRegion.test.tsx, src/ui/automation/agentRun/AgentRunWorkspace.segmentConsent.test.tsx, src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx, src/ui/automation/agentRun/AgentRunWorkspace.hostedSource.test.tsx, src/ui/automation/agentRun/workspace/copy.checkpoint.policy.test.ts, and src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts. § 1.11 inventories the broader rewrite surface.
+Current pins include src/ui/automation/agentRun/run/AgentRunIntakeRegion.test.tsx, src/ui/automation/agentRun/AgentRunWorkspace.segmentConsent.test.tsx, src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx, src/ui/automation/agentRun/AgentRunWorkspace.hostedSource.test.tsx, src/ui/automation/agentRun/run/AgentRunStreamRegion.membership.test.ts, src/ui/automation/agentRun/workspace/copy.checkpoint.policy.test.ts, and src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts. **These are exactly the files § 10.2's regression group runs at the end of each half** — Half A edits the four components and copy module they pin, so a green CR4-only focused list proves nothing about them. § 1.14 inventories the broader rewrite surface.
 
 ### 1.3 AX21 does not presently gate the first edit
 
@@ -98,7 +100,9 @@ The current operation-policy evaluation lives at src/lib/automation/agent/operat
 
 ### 1.6 Keep currently terminates; CR4 separates settlement from conversation
 
-The workspace primary controls derive their labels at src/ui/automation/agentRun/AgentRunWorkspace.tsx:6415-6437. Explicit Keep verifies and publishes the held commit witness at :6614-6634. There are 13 calls to setStage('finished') in the current workspace, but only the two Keep branches at :6641 and :6684 belong to this change. Half A removes those two transitions only for an eligible Instant parent session. The other 11 terminal transitions retain their meanings.
+The workspace primary controls derive their labels at src/ui/automation/agentRun/AgentRunWorkspace.tsx:6415-6437. Explicit Keep re-proves the held eligibility fence at :6614-6634 — tool map, unused flag, visual evidence, exact document object, revision, publication generation, top-command identity, and no controller/execution owner — and refuses through CHECKPOINT_STATUS_COPY['keep-result-ineligible'] before settling. There are 13 calls to setStage('finished') in the current workspace, but only the two Keep branches at :6641 and :6684 belong to this change.
+
+> **REVISION (review, 2026-09-03): The earlier sentence said Keep "verifies and publishes the held commit witness at :6614-6634". Nothing is published in that range; the commit witness is published earlier at the mutation boundary (:2919-2986, cited correctly in § 1.7). The claim is now split: :6614-6634 re-proves an eligibility fence, :2919-2986 publishes.** Half A removes those two transitions only for an eligible Instant parent session. The other 11 terminal transitions retain their meanings.
 
 Keep remains an explicit settlement event: it durably records kept for unresolved agent edits, closes the current child window, and then attempts the next restore-backed window. Ask mode keeps its present finish behavior. Stop, refusal, document change, policy Block, provider/source change, and live rewind still terminate.
 
@@ -116,11 +120,11 @@ The mark stores closed provenance: parent session id, child run id, window index
 
 History visuals are bounded to 112 px and 32 MiB (src/lib/history/historyVisuals.ts:1-8). The cache records ready/pending/missing status and opportunistically captures the current visual after commands (same file:24-27,62-83,114-149); its identity key is not an image-state proof (same file:211-224). CanvasView can capture only the exact current document state for a requested History entry and coalesces requests (src/ui/canvas/CanvasView.tsx:4225-4287). HistoryPanel already requests/opens scrub previews and renders a missing placeholder (src/ui/panels/HistoryPanel.tsx:228-267,1080-1100).
 
-The filmstrip therefore filters the existing native History rows and reuses historyScrubPreview plus retained thumbnails. A missing thumbnail renders “Preview unavailable for this edit.” It never substitutes a neighboring frame, reconstructs state, or becomes rewind proof. Exact rewind is separately proven from command objects, commit witnesses, revisions, and action ids.
+The run-history frame group therefore filters the existing native History rows and reuses historyScrubPreview plus retained thumbnails. A missing thumbnail renders “Preview unavailable for this edit.” It never substitutes a neighboring frame, reconstructs state, or becomes rewind proof. Exact rewind is separately proven from command objects, commit witnesses, revisions, and action ids.
 
 The raw proposals included “Filmstrip Rehearsal,” but the critic corrected the premise: AX29 ships one composite, not N ghost frames (/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-critic.md:45-47; .codex/north-star-canvas-reply.md:94).
 
-> **DEVIATION (planning, 2026-09-03): Raw proposal material suggested deriving the filmstrip from AX29 ghost rehearsal. Source and the corrected north star prove only one isolated composite, while native History already owns bounded thumbnails. CR4 uses History's cache and does not add N-frame ghost capture or a second frame store.**
+> **DEVIATION (planning, 2026-09-03): Raw proposal material suggested deriving the run-history frames from AX29 ghost rehearsal. Source and the corrected north star prove only one isolated composite, while native History already owns bounded thumbnails. CR4 uses History's cache and does not add N-frame ghost capture or a second frame store.**
 
 ### 1.9 Comparison needs a distinct run-checkpoint before-source
 
@@ -128,25 +132,31 @@ The compositor currently owns a single effects-comparison snapshot: render inval
 
 Half B extends the agent-agnostic comparison seam with a closed before-source union: effects-bypassed or run-checkpoint(handle). A run checkpoint is a separate, persistent RGBA8 compositor resource captured immediately after the child's restore admission and before its first Instant mutation. It is not the existing effects snapshot and is never captured on canvas pointer-down. Its opaque handle binds document object/id, revision, publication generation, window id, canvas dimensions, viewport/DPR, and GL-context generation. Any mismatch refuses the peek.
 
-The on-chip hold and the Agent Run Backslash binding select the run checkpoint; Backslash outside Agent Run retains effect comparison. Pointer cancel, keyup, blur, visibility loss, document/source/resize/context change, exit to Ask, Keep boundary, or rewind clears the comparison immediately.
+The hold on CR1's host trigger and the Agent Run Backslash binding select the run checkpoint; Backslash outside Agent Run retains effect comparison. Pointer cancel, keyup, blur, visibility loss, document/source/resize/context change, exit to Ask, Keep boundary, or rewind clears the comparison immediately.
 
 ### 1.10 Shipped rewind is terminal-only, and touch cannot execute it by drag
 
-The rollback planner explicitly limits ordinary rewind to finished or stopped stages (src/lib/automation/agent/run/agentRunRollback.ts:177-191). The workspace already presents and executes terminal rewind at src/ui/automation/agentRun/AgentRunWorkspace.tsx:7836-8120. This is reusable planning vocabulary, but the current execution loop at :8012-8084 is not sufficient proof for a live run: it does not itself establish a quiescent execution owner, exact marked command suffix, empty redo stack, or a fresh shared gate on every undo.
+The rollback planner explicitly limits ordinary rewind to finished or stopped stages (src/lib/automation/agent/run/agentRunRollback.ts:177-191). The workspace already presents and executes terminal rewind at src/ui/automation/agentRun/AgentRunWorkspace.tsx:7836-8120. Two of its guarantees are shipped precedent CR4 reuses rather than invents: executeRunRewind refuses on a live controller or execution owner at :8017-8021 with the exact code execution-owner-active, and it re-plans against the live store at press time and refuses on plan divergence at :8022-8054, so "the rendered plan is display state, never execution authority" already holds.
+
+The gaps that make it insufficient proof for a live run are the remaining three: the per-step loop at :8057-8070 checks only undo-stack depth and document id, never command-object or action-id identity; the planner has no redo reference at all (grep -n redo src/lib/automation/agent/run/agentRunRollback.ts returns no match), so an empty redo stack is never proven; and the shared automation execution gate is not re-entered before each native undo.
+
+> **REVISION (review, 2026-09-03): The earlier text listed "a quiescent execution owner" as a fourth shipped gap. AgentRunWorkspace.tsx:8017-8021 already establishes exactly that and returns the same execution-owner-active code § 3.10 lists. The evidence now credits :8017-8021 and :8022-8054 as precedent and keeps only the three real gaps; the design conclusion (a module-private live proof) is unchanged.**
 
 Half B adds a distinct, module-private live Instant proof. It does not remove run-not-terminal from the ordinary planner. Live rewind is available only while the parent Instant session is paused/quiescent, no request/controller/proposal/mutation owner is active, the exact child/document/window fence still matches, redo is empty, and the top of History is the exact contiguous suffix of marked commands and witnessed action ids being removed. Execution re-plans under the shared automation execution gate before every native undo. A successful live rewind hard-terminates Instant; Redo remains native History, and another Instant session requires another restore point.
 
-The north-star lane row says “filmstrip drag-to-rewind” (.codex/north-star-canvas-reply.md:167), but its hard constraint also imports AX33's ban on ambient gestures resolving consent or destructive classes (:136-138). AX33 makes the touch rule concrete: no swipe, drag, or long press may resolve Undo; only an explicit labelled button with confirmation may do so (.codex/ax33-touch-review.md:305-325; src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts:1-22,128-185).
+The north-star lane row says “filmstrip drag-to-rewind” (.codex/north-star-canvas-reply.md:189), but its hard constraint also imports AX33's ban on ambient gestures resolving consent or destructive classes (:147). AX33 makes the touch rule concrete: no swipe, drag, or long press may resolve Undo; only an explicit labelled button with confirmation may do so (.codex/ax33-touch-review.md:305-325; src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts:1-22,128-185).
 
-> **DEVIATION (planning, 2026-09-03): A drag-release that executes rewind conflicts with AX33 and the north star's own § 4.12. CR4 makes drag/arrow interaction preview and select a target only. Rewind occurs only from the explicit “Rewind to This Point…” button and a second explicit confirmation. Hold-to-compare remains on the chip, never on the canvas.**
+> **DEVIATION (planning, 2026-09-03): A drag-release that executes rewind conflicts with AX33 and the north star's own § 4.12. CR4 makes drag/arrow interaction — and the frame group's own `onCommit` — preview and select a target only. Rewind occurs only from the explicit “Rewind to This Point…” control and a second explicit confirmation. Hold-to-compare remains on the chip, never on the canvas.**
 
 ### 1.11 Phone and live-region assumptions need CR1
 
 The current responsive threshold is encoded in src/lib/shell/agentWorkspaceLayout.ts:33-56. At phone size the workspace is presently a modal sheet: AppShell makes the editor region inert and manages the modal/backdrop at src/ui/layout/AppShell.tsx:195-215,441-452,634-637,734-740, while AgentWorkspaceShell sets dialog semantics at src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:740-755. The current 375 × 812 contract is pinned at tests/e2e/touch-agent-run.browser.spec.ts:20-32,368-413.
 
-CanvasView exposes five live regions in the current source, not four (src/ui/canvas/CanvasView.tsx:7016-7036). The north star calls them four (.codex/north-star-canvas-reply.md:181-185).
+CanvasView exposes five persistent live regions in the current source — guide, before/after comparison, look preview, effect solo, history scrub (src/ui/canvas/CanvasView.tsx:7016-7037). The north star says five as well (.codex/north-star-canvas-reply.md:203-208). There is no disagreement to record: CR4 consumes those five and adds none (§ 5.8).
 
-> **DEVIATION (planning, 2026-09-03): The north star assumes CR1 supplies a nonmodal phone “peek” state and says CanvasView exposes four live regions. Baseline source still has a modal/inert sheet and five live-region nodes (AppShell.tsx:195-215,441-452,634-637,734-740; AgentWorkspaceShell.tsx:740-755; CanvasView.tsx:7016-7036). CR4 does not weaken modal semantics itself. It rebases after CR1 and refuses phone hold/filmstrip activation unless CR1's landed nonmodal peek and routing contract is present; it adds no live region.**
+> **DEVIATION (planning, 2026-09-03): The north star assumes CR1 supplies a nonmodal phone “peek” state. Baseline source still has a modal/inert sheet (AppShell.tsx:195-215,441-452,634-637,734-740; AgentWorkspaceShell.tsx:740-755). CR4 does not weaken modal semantics itself. It rebases after CR1 and refuses phone hold/frame-group activation unless CR1's landed nonmodal peek and routing contract is present.**
+
+> **REVISION (review, 2026-09-03): The live-region half of the original deviation was wrong twice over — it pinned :181-185 (the § 6 lane-map header) and it recorded a four-versus-five disagreement the north star had already corrected to five at :203-208, matching source. That half is deleted; only the phone-modality half survives, which source still confirms.**
 
 ### 1.12 Taste storage has no production caller and is not concurrency-safe enough
 
@@ -160,9 +170,9 @@ This extra pending state is necessary because an “observed undo” is not yet 
 
 The repository's bundle audit assigns existing roots by static dependency graph and says a lane whose exact root grows by more than 2 kB gzip stops for owner review (docs/agents/bundle-audit.md:77-119, especially :89-92). Baseline chunk routing maps the agentRun UI family into agent-lazy/agent-run roots (vite.config.ts:210-315,542-546; scripts/chunk-policy.ts:28-54,103-123). HistoryPanel is statically mounted through PanelDock (src/ui/layout/PanelDock.tsx:55-57,461-465,809-810), so changing its rendering necessarily changes installed bytes.
 
-A planning-time baseline on 2026-09-03 measured:
+A planning-time baseline on 2026-09-03 measured the table below. **Unverified — taken under contended I/O while nine planning lanes ran, not an authorized measurement.** It is dated evidence of rough shape only. No § 6 headroom claim, and no owner-facing number anywhere in this spec, may stand on it: § 10.4's quiet-checkout re-measurement is a precondition for every headroom statement CR4 makes.
 
-| Budget group | Baseline gzip | Fence | Headroom |
+| Budget group | Baseline gzip (unverified) | Fence | Headroom (unverified) |
 |---|---:|---:|---:|
 | entry | 296.62 kB | 340 kB | 43.38 kB |
 | boot | 522.65 kB | 524 kB | 1.35 kB |
@@ -174,7 +184,9 @@ These are planning measurements, not permission to consume headroom. The current
 
 **Planning-process note:** a delegated bundle reader mistakenly ran npm run build while establishing this baseline, despite this planning lane's prohibition on heavy suites. The command completed and git status showed no tracked change beyond this spec. The numbers are retained as dated evidence, but they are not represented as an authorized integration gate and must be re-measured on the integrated tree.
 
-> **DEVIATION (planning, 2026-09-03): The north star requires boot/entry/precache to remain byte-identical while also requiring HistoryPanel to label agent rows (.codex/north-star-canvas-reply.md:127-133,167). HistoryPanel is statically imported by PanelDock, so any label implementation changes installed source bytes (PanelDock.tsx:55-57,461-465,809-810). There is no honest implementation satisfying both literals. This spec proposes the smallest agent-agnostic installed hook with all CR4 UI/data logic in the existing agent-lazy family, then requires an owner-approved measured installed delta. If byte identity is absolute, the History label is refused and remains a follow-on.**
+> **REVISION (review, 2026-09-03): The earlier DEVIATION here claimed the north star "requires boot/entry/precache to remain byte-identical" and concluded "there is no honest implementation satisfying both literals", then escalated the History label to a blocking owner decision. The cited lines say the opposite: north-star § 4.9 (.codex/north-star-canvas-reply.md:127-142) was amended on 2026-09-03 crediting cr1 and cr4, and already reads that literal byte identity is impossible for an eager HistoryPanel label. That deviation is deleted, not layered. The measured eager-byte rule of § 4.9 is the only byte rule CR4 obeys, and the History badge stays in scope with no owner gate.**
+
+The measured eager-byte rule therefore governs: HistoryPanel is statically imported by PanelDock (PanelDock.tsx:55-57,461-465,809-810), so labelling agent rows necessarily changes installed bytes. Per north-star § 4.9 (:127-142) that is expected and permitted, provided **every fence stays green, the boot shape guard and precache root set are unchanged, and the eager delta is measured, stated in the report, and stays under bundle-audit § 5's 2 kB gzip escalation threshold** (docs/agents/bundle-audit.md:89-92). AGENTS.md's dormant-code rule still applies: the eager hook must be mounted and reachable in this lane, never parked for a later one. CR4 keeps all UI/data logic in the existing agent-lazy family and installs the smallest agent-agnostic hook that can carry the badge.
 
 ### 1.14 The pin inventory is larger than the original estimate
 
@@ -289,6 +301,14 @@ src/ui/projects/projectSnapshotModel.test.ts
 
 The helper lane renames the current helper to prepareAndRunProviderGoal and keeps its preview/checkbox sequence provider-only. It introduces a separate runInstantLocalGoal that explicitly chooses local-planner, chooses Instant, waits for “Saving Restore Point…” to settle, and asserts no Prepare or consent checkbox appeared. Each of the 11 callers is classified by its intended source; no common helper silently branches on build defaults. It adds a dedicated CR4 browser spec for Instant and leaves existing provider assertions intact.
 
+> **REVISION (review, 2026-09-03): Ownership of this inventory is now explicit, per the orchestrator's train and integration-lane decisions (north-star § 11 items 10 and 11). The pin rewrite is the orchestrator's RENAME lane and runs *after* both CR4 halves, in the position the train names: `… → cr4 Half B → cr4 Half A → RENAME LANE → cr6 → …`. Every lane merging before that point calls the old helper name; every lane after it calls the new one. Three of the 85 source files are carved out of the orchestrator's list and belong to Half B, because § 5.9 requires Half B to extend one of them and § 11's secondary check requires Half B to mutate it — work the orchestrator lane cannot do:**
+>
+> - **src/lib/automation/agent/run/agentRunKeymap.test.ts**
+> - **src/ui/automation/agentRun/hooks/useAgentRunKeyboard.test.tsx**
+> - **src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts**
+>
+> **Half B owns those three for additive new cases. The orchestrator lane owns the remaining 82 and may only change expectations in them. No path is dual-owned.**
+
 ### 1.15 Raw proposal synthesis and critic narrowing
 
 The source readers and judged proposals converge on the same small visible moment: remove repeated local approval only when native History, a durable pre-edit version, and an immediate exit are all visible (/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:53-58). This spec incorporates the judged mechanisms from “Undo Is The Answer,” “Undo Is the Consent,” “The Filmstrip Reply,” “Filmstrip Rehearsal,” “Receipt on the Pixels,” “Rewind & Retell,” “Approve, Then Approve Again, Then Keep,” and “Consent For A Photo That Never Leaves” (fleet-proposals.md:15-57,83-165,219-244,333-357,504-530).
@@ -301,32 +321,37 @@ The critic's corrections are binding here: fail closed on restore, hold on the c
 
 | Constraint | CR4 handling |
 |---|---|
-| 4.1 Provider seats byte-identical in behavior | Instant is locked to local-planner plus absence of every provider transport. Existing provider copy, checkbox, counters, status, dispatch, and tests do not branch. Byte identity is separately qualified by the installed History conflict in § 1.13 and § 6. |
+| 4.1 Provider seats byte-identical in behavior | Instant is locked to local-planner plus absence of every provider transport. Existing provider copy, checkbox, counters, status, dispatch, and tests do not branch. This row is a copy/behaviour constraint only; bundle bytes are row 4.9's subject, not this one. |
 | 4.2 One native undo command per mutation | Every Instant edit still passes agentMutationCheckpoint.ts and agentCommitWitness.ts; provenance is attached only after a successful witness. No grouped synthetic command and no snapshot “undo.” |
 | 4.3 The model never authors a number | CR4 adds no proposal value. The four-edit window is a repository constant; rewind targets are operator-selected existing checkpoints. |
 | 4.4 Restore point before autonomy | Instant admission awaits a capacity-safe changed write and revalidates the document fence before the first edit and at every child-window boundary. Refusal returns to Ask with zero edits. |
 | 4.5 No durable record carries authority | Parent posture, child grants, provenance marks, checkpoint handles, and pending-undone transitions are in-memory only. Library versions and aggregate taste rows carry no execution grant. |
 | 4.6 Human accepts regions; no mask egress | Instant does not admit regional/destructive/local-region operations. Existing Local Region Review, 50% cap, one-use tokens, and no-mask-egress rule remain. |
-| 4.7 Critics advise only | Filmstrip thumbnails and later critic captions do not keep, undo, or move the selection. Only explicit controls do. |
+| 4.7 Critics advise only | Frame thumbnails and later critic captions do not keep, undo, or move the selection. Only explicit controls do. |
 | 4.8 No browser speech | No speech input is added. |
-| 4.9 Bundle gates | All Agent UI belongs in the existing agent-lazy family. Canvas/History seams are agent-agnostic. No new root is requested. Exact delta is measured and over-2 kB changes stop. |
+| 4.9 Bundle gates | All Agent UI belongs in the existing agent-lazy family. Canvas/History seams are agent-agnostic and carry no `Agent*` identifier (§ 3.9). No new root is requested. The measured eager-byte rule at north-star :127-142 is the only byte rule: fences stay green, the boot shape guard and precache root set are unchanged, and the eager delta from the HistoryPanel badge and the generic ports is measured, stated, and under bundle-audit § 5's 2 kB gzip threshold. No owner gate. |
 | 4.10 ADR 0068 | Changes to AgentRunWorkspace, CanvasView, Compositor, and HistoryPanel are small calls/slots; new behavior lives in focused modules. |
 | 4.11 Consent doctrine | The ordinary decision is narrowed to exact keyless source/plan/classes, counted to four unresolved edits per child, and revocable at all times. It is not deleted. |
 | 4.12 AX33 touch rule | Hold only compares; drag only scrubs/selects. A labelled button plus explicit confirmation executes rewind. |
 
 ### 2.2 North-star § 5 renegotiations
 
-Exactly three rows apply:
+Four rows apply:
 
 1. **ADR 0023 + 0061:** the explicit Run Instantly gesture replaces preview-generation consent only for the no-egress local-planner child after restore admission. Provider and Ask paths are unchanged.
 2. **ADR 0010 + 0013 + 0014:** an ephemeral Instant proof admits only the five existing plan-scoped operation classes and closed inspect reads. Persisted Block still refuses; persisted policy never expands.
 3. **ADR 0020 + 0025:** a parent Instant session may sequence fresh four-mutation child runs. Each child keeps the existing budget and receipt; wire ceilings remain caps. Keep settles a window rather than necessarily ending the parent conversation.
+4. **AX27 § 1D.3:** applies, kept at its existing bound. CR4 is the first production writer of the durable taste ledger (§ 1.12), so the row cannot be waved off. CR4 activates only the shipped kept/undone class rows: it sets no starting position, selects no commit, orders nothing, hides nothing, and writes no free text about a person. Per-mille and pairwise rows belong to CR3 and CR5.
 
-The gesture-authorship, regional-selection, canary/batch, and taste-starting-position rows do not apply. CR4 neither authors a numeric edit value nor changes command parity.
+> **REVISION (review, 2026-09-03): The earlier text said "exactly three rows apply" and listed the taste-starting-position row among those that "do not apply", while § 3.11 makes CR4 the first production caller of recordAgentTasteVerdictDurablyV1 and the north-star cr4 lane row (:189) names "ledger writes only on explicit Keep / next unrelated commit / observed undo" as in scope. The AX27 row now appears as row 4 at its existing bound. CR4 drafts no AX27 amendment of its own: the orchestrator mints **one consolidated AX27 § 1D.3 amendment** covering CR3's per-mille starting position, CR4's kept/undone verdicts and CR5's pairwise counter, and naming both storage keys `gimpshop:agentTasteLedger` and `gimpshop:agentFanTaste:v1` (north-star § 11 item 9). CR4 cites it; it does not write it.**
+
+The gesture-authorship, regional-selection and canary/batch rows do not apply. CR4 neither authors a numeric edit value nor changes command parity.
 
 ### ADR draft
 
-The orchestrator must mint the following as **ADR 0070 — Keyless Instant Sessions With Restore-Backed Review Windows** after confirming that CR3 owns 0069. If numbering changes, preserve this text and cross-links rather than reusing an occupied number.
+The orchestrator must mint the following as **ADR 0070 — Keyless Instant Sessions With Restore-Backed Review Windows**. The number is confirmed by the north-star schedule (§ 5) and by north-star § 11 item 9: CR3 owns 0069, CR4 owns 0070, and the mint order is ADR 0069 (cr3) → **ADR 0070 (cr4)** → the nine existing-ADR amendments below → 0071 (cr5). CR4 drafts no AX27 § 1D.3 amendment; that one is consolidated and orchestrator-owned (§ 2.2).
+
+> **REVISION (review, 2026-09-03): Number and ordering confirmed against north-star § 11 item 9 rather than left conditional. The nine existing-ADR amendments in this draft — 0010, 0013, 0014, 0020, 0025, 0023, 0061, 0065, 0066 — are exactly the nine that item 9 schedules after ADR 0070.**
 
 #### Status
 
@@ -344,11 +369,13 @@ The deterministic local planner has no provider egress, but it currently inherit
 4. **Count — child windows.** One in-memory Instant session may contain sequential child runs. Every child has a fresh runId, journal, receipt, checkpoint epoch, restore point, and before-source comparison checkpoint. A child may hold at most four unresolved witnessed mutations; the existing maxMutations = 4 parser budget and all wire ceilings are unchanged. No counter reset inside one run is valid.
 5. **Narrow — local consent.** The explicit Run Instantly gesture is consent for the exact keyless child window described above. Prepare and the consent checkbox may be omitted only inside that admitted branch. Provider-capable and Ask branches retain their current copy and preview-generation consent.
 6. **Revoke — visible exit.** “Ask before each edit” remains visible while Instant is active. Activating it revokes future Instant authority immediately; an already executing atomic edit may finish, but no next edit dispatches. Stop, source or document change, policy Block, unreadable policy, restore/checkpoint failure, capacity exhaustion, foreign commit, execution drift, live rewind, unmount, and reload also revoke. No timer grants or preserves Instant.
-7. **Narrow — persisted policy.** Persisted Block always wins. No durable setting, trust profile, graduation row, run history, Library version, or taste record carries Instant authority. A persisted Ask value may be temporarily narrowed by the explicit Instant gesture only if the owner approves that interpretation; the stored value is never rewritten and is restored on exit. Otherwise persisted Ask makes Instant unavailable.
+7. **Narrow — persisted policy.** Persisted Block always wins. No durable setting, trust profile, graduation row, run history, Library version, or taste record carries Instant authority. **A persisted `ask` on any of the five admissible classes makes Instant unavailable for that plan; admission refuses with `persisted-ask-not-overridable`.** The Instant gesture never rewrites, shadows, suspends or creates a policy row, and there is no interpretation under which it narrows a stored `ask`.
+
+> **REVISION (review, 2026-09-03): The earlier clause said a persisted Ask "may be temporarily narrowed by the explicit Instant gesture only if the owner approves that interpretation". That is an ADR-0014-breaking bend that north-star § 5's ADR 0010 + 0013 + 0014 row does not renegotiate — the row loosens only the per-mutation pause and guarantees persisted policy never expands (north-star:154-155). ADR 0014 makes the prohibition structural, not stylistic: `ask` "always reaches an exact human review before it executes, even when an ADR 0010 session grant would otherwise have deferred it", and "there is no value, and no code path reading the policy, that can produce less", because the evaluator's return type `'no-policy-opinion' | 'policy-forces-review' | 'policy-blocked' | 'policy-unreadable-forces-review'` has no member meaning "defer" (docs/adr/0014-tighten-only-agent-policy.md:30-58). Implementing the bend would require widening `AgentOperationPolicyEvaluationV1`. A Decision clause conditioned on "only if the owner approves that interpretation" also decides nothing, which made the ADR unmintable as drafted. Per north-star § 11 item 9 the clause is now unconditional. The safe branch was already present as the refusal code `persisted-ask-not-overridable` in § 3.1; it is now the only branch. § 14 keeps the topic only as a request for a separate future ADR.**
 8. **Count — settlement.** Explicit Keep records kept for the exact unresolved witnessed commands and settles the current child; in Instant it need not finish the parent session. The next unrelated same-document commit settles still-applied unresolved commands as kept and revokes Instant. Abandonment and timers record nothing.
 9. **Narrow — observed undo.** Undone may be attributed only after native History undoes the exact marked agent Command. While native Redo can restore it, the outcome is pending and non-durable; Redo cancels it. A later divergent command that retires that redo branch may make it durable. Taste rows contain aggregate closed classes only and never authority, names, prompts, free text, or command ids.
 10. **Narrow — live rewind proof.** Ordinary run rollback remains terminal-only. A distinct opaque Instant-live proof may rewind a selected contiguous suffix only while execution is quiescent, redo is empty, the exact document/window fence matches, every top History Command carries commit-witness provenance for that child, and a shared execution gate re-proves the plan. A successful rewind terminates Instant and preserves native Redo. Any foreign or hand command greys checkpoints beyond that boundary and refuses agent rewind; native History remains available.
-11. **Revoke — gesture semantics.** Press-and-hold on the visible chip may compare; filmstrip drag, hover, focus, and arrow keys may preview or select a target. None executes Undo. Rewind requires the labelled “Rewind to This Point…” control and a second explicit confirmation, satisfying AX33 and ADR 0066.
+11. **Revoke — gesture semantics.** Press-and-hold on the visible chip may compare; frame drag, hover, focus, arrow keys, and frame selection may preview or select a target. None executes Undo. Rewind requires the labelled “Rewind to This Point…” control and a second explicit confirmation, satisfying AX33 and ADR 0066.
 
 #### Amendments
 
@@ -356,7 +383,7 @@ The deterministic local planner has no provider egress, but it currently inherit
 
 **ADR 0013 — Agent Plan Mode.** Narrow the requirement to pause before each admissible local step only when the operator has explicitly chosen Instant for the accepted plan and durable admission has succeeded. Count authorization by exact child run, plan digest, action id, operation class, and remaining window slot. Revoke on any mismatch, refusal, foreign change, or exit; plan edits require a new admission.
 
-**ADR 0014 — tighten-only agent policy.** Persisted Block remains a permanent tightening. The Instant gesture creates no policy row and cannot survive the session. If persisted Ask is allowed to be temporarily narrowed, count it to the exact admitted child and preserve the stored Ask value; revoke restores ordinary Ask semantics. An unreadable policy fails closed.
+**ADR 0014 — tighten-only agent policy.** Persisted Block remains a permanent tightening. **A persisted `ask` also remains absolute for Instant: it makes Instant unavailable for that plan and admission refuses with `persisted-ask-not-overridable`.** The Instant gesture creates no policy row, shadows none, and cannot survive the session; the evaluator's four-member return type is unchanged and gains no "defer" member. An unreadable policy fails closed. This amendment adds no loosening to ADR 0014 — it only records that a session posture cannot reach past a stored `ask`.
 
 **ADR 0020 and ADR 0025 — mutation economics and authority budgets.** Keep maxMutations = 4 for every run. Permit a parent Instant session to start another fresh child only after settling the previous child and completing another durable restore/checkpoint admission. Count every child independently in its journal/receipt; wire and cost ceilings do not roll over. Revoke at the fifth unresolved mutation until a new child is admitted.
 
@@ -370,11 +397,13 @@ The deterministic local planner has no provider egress, but it currently inherit
 - Library capacity becomes a hard admission constraint. An operator with five versions uses Ask until they free a slot.
 - A restore point provides durable recovery by reopening a version, while native History provides immediate undo/redo in the live tab; UI copy must not conflate them.
 - Live agent rewind becomes stricter than terminal rewind, not a removal of its fence.
-- The installed History label requires a measured bundle exception or a narrower follow-on; authority does not justify a byte-fence change.
+- The installed History label changes eager bytes. That is expected under the measured eager-byte rule: fences stay green, the boot shape guard and precache root set are unchanged, and the delta is reported under the 2 kB gzip threshold. Authority never justifies a byte-fence change.
+- A stored `ask` on any admissible class simply removes Instant from that plan. Reaching past it would need a separate ADR widening the policy evaluator's return type, which this ADR does not do.
 
 #### Rejected alternatives
 
 - Persist Instant or derive it from a trust profile: rejected because a durable record would carry authority.
+- Let the Instant gesture temporarily narrow a persisted `ask`: rejected because ADR 0014 makes `ask` structurally irreducible — the policy evaluator has no member meaning "defer" — and north-star § 5 renegotiates only the per-mutation pause.
 - Treat a null provider client as local: rejected because it does not prove source.
 - Let the existing AX21 effect race dispatch: rejected because the durable precondition would be advisory.
 - Call the raw version push after a precheck: rejected because it can evict after a race.
@@ -391,7 +420,7 @@ The deterministic local planner has no provider egress, but it currently inherit
 CR4 ships as two separately owned halves and one orchestrator test-rewrite lane:
 
 - **Half A — posture:** eligible keyless source, explicit Instant selection, awaited restore admission, four-edit child windows, closed reads/classes, Always Ask exit, Keep settlement, and workspace lifecycle.
-- **Half B — chip + rewind:** witnessed command provenance, run-checkpoint comparison, native-History filmstrip, live-rewind proof, and stable taste transitions.
+- **Half B — frames + rewind:** witnessed command provenance, run-checkpoint comparison, the native-History run-history frame group inside CR1's single chip host, live-rewind proof, and stable taste transitions.
 - **Orchestrator lane — pins:** existing unit/component expectation migration plus provider-only and Instant-specific browser helpers after both halves integrate.
 
 Half B's low-level substrate is implemented first so Half A never invents a second comparison, History, or execution path. The product becomes reachable only when Half A connects it, and the orchestrator integrates both before landing.
@@ -416,6 +445,21 @@ type AgentInstantAdmissionRefusalV1 =
   | 'document-drifted'
   | 'comparison-checkpoint-refused';
 
+interface AgentInstantAdmissionInputV1 {
+  readonly version: 1;
+  readonly runSource: AgentRunSourceV1;
+  readonly providerTransportsPresent: boolean;
+  readonly policyRead: AgentOperationPolicyReadV1;
+  readonly restoreProof:
+    | { readonly status: 'minted'; readonly restorePoint: AgentRunRestorePointV1 }
+    | { readonly status: 'refused'; readonly reason: AgentInstantAdmissionRefusalV1 };
+  readonly fence: AgentInstantDocumentFenceV1;
+  readonly planDigest: string;
+  readonly comparisonProof:
+    | { readonly status: 'captured'; readonly handle: TransientComparisonCheckpointHandleV1 }
+    | { readonly status: 'refused' };
+}
+
 interface AgentInstantSessionGrantV1 {
   readonly version: 1;
   readonly parentSessionId: string;
@@ -428,7 +472,7 @@ interface AgentInstantSessionGrantV1 {
   readonly allowedClasses: readonly AgentOperationClassV1[];
   readonly remainingUnreviewedMutations: number; // 0..4
   readonly restorePoint: AgentRunRestorePointV1;
-  readonly comparisonHandle: AgentRunComparisonHandleV1;
+  readonly comparisonHandle: TransientComparisonCheckpointHandleV1;
 }
 
 interface AgentRunCommandProvenanceV1 {
@@ -449,6 +493,8 @@ type AgentInstantVerdictStateV1 =
 ~~~
 
 The grant and provenance types contain no provider data and no generic command authority. The Command reference and comparison handle are session-local opaque capabilities and must not cross a codec or postMessage boundary.
+
+> **REVISION (review, 2026-09-03): `AgentInstantAdmissionInputV1` is new. § 11's mutation script greps two literals inside admitsAgentInstantWindowV1 — `input.runSource === 'local-planner'` and `input.restoreProof.status === 'minted'` — and `grep -F … >/dev/null` under `set -eu` aborts the whole script if either spelling is absent. Neither field existed in this section, so a reasonable implementer (destructured params, or a `restore: { status: 'changed' }` shape mirroring CapacitySafeVersionResultV1) would have produced an unrunnable script. **The parameter name `input`, and the field spellings `runSource` and `restoreProof.status === 'minted'`, are load-bearing for § 11.** Changing either requires updating § 11's two substitutions in the same commit and reporting both red results.**
 
 ### 3.2 Half A — eligibility and posture control
 
@@ -532,11 +578,11 @@ The first through fourth successful witnessed mutations decrement remainingUnrev
 
 No fifth mutation enters the old journal. If the boundary admission refuses, the proposal remains unexecuted and the UI falls back to Ask. Because each saved head archives the prior head and the cap is five, Instant naturally stops creating windows when capacity is full; it never evicts to keep going.
 
-An unrelated human or other-automation History publication ends Instant immediately. It first applies the ledger transition in § 3.10, then greys the filmstrip past the boundary, clears future grant/checkpoint state, and selects Ask. The existing document-change invalidation remains authoritative; CR4 does not suppress it.
+An unrelated human or other-automation History publication ends Instant immediately. It first applies the ledger transition in § 3.11 (the ledger state machine; the earlier pointer to § 3.10, live rewind, was wrong), then greys the filmstrip past the boundary, clears future grant/checkpoint state, and selects Ask. The existing document-change invalidation remains authoritative; CR4 does not suppress it.
 
 ### 3.6 Half A — Keep and the exit
 
-The Always Ask control remains visible beside the chip whenever Instant is admitting, active, paused, or at a boundary:
+The Always Ask control remains visible beside CR1's chip host whenever Instant is admitting, active, paused, or at a boundary:
 
 > “Ask before each edit”
 
@@ -575,47 +621,67 @@ function readAgentRunHistoryCommandProvenanceV1(
 
 mark is callable only immediately after the existing mutation checkpoint and commit witness prove the exact newly published top command. It reuses agentRunHistoryCommandId for an opaque identity and refuses a conflicting second mark. read is side-effect-free and never calls the id mint. Both maps are WeakMaps and intentionally vanish on reload.
 
-HistoryPanel receives only a tiny agent-agnostic projection function from a dynamically installed Half B port. For a marked row it appends a visual “Agent” badge and accessible suffix “Agent edit”; it never parses the label or agent-history spelling. With no installed port, rendering is byte-for-byte behaviorally identical.
+HistoryPanel receives only a tiny agent-agnostic projection function from a dynamically installed Half B port. For a marked row the port returns both the badge text (“Agent”) and the accessible suffix (“Agent edit”) **as data**, so HistoryPanel appends what it is given and writes no agent word or identifier of its own (§ 3.9); it never parses the label or the agent-history spelling. With no installed port, rendering is behaviorally identical to today's.
 
-### 3.8 Half B — chip and native-History filmstrip
+### 3.8 Half B — the run-history frame group inside CR1's one chip host
 
-Create src/ui/automation/agentRun/run/AgentInstantHistoryChip.tsx in agent-lazy. It consumes a frozen view produced from native undo/redo stacks and the provenance reader; it owns no History store. The visible labels are:
+> **REVISION (review, 2026-09-03): This section previously created a second on-canvas chip (AgentInstantHistoryChip.tsx) with its own accessible name, its own listbox filmstrip, its own hold-to-peek and its own Rewind control. North-star § 11 item 2 forbids that: CR1's `AgentCanvasReplyControls` is the single on-canvas chip + listbox host and is a **composition contract** — callers register *frame groups* (a label plus an ordered list of frame descriptors `{ id, label, thumbnailUrl?, onAudition, onCommit }`) and the host renders them as option groups inside its one listbox. CR4's run-history filmstrip is a frame group inside that host, not a second chip. CR1 § 5.2 already anticipates this ("CR4 may add run-history frames … They must not change the button/listbox semantics"). The file is renamed accordingly and the second chip is deleted, not layered.**
 
-- before the first edit: “Instant is on”
-- one edit: “1 agent edit · undoable · hold to compare”
-- plural: “N agent edits · undoable · hold to compare”
+Create src/ui/automation/agentRun/run/AgentInstantRunHistoryFrames.tsx in agent-lazy. It is **not a chip**. It produces one frozen frame group from the native undo/redo stacks and the provenance reader, registers that group with the landed CR1 host, and returns the host's unregister cleanup. It owns no History store, no listbox, no trigger, and no accessible name of its own.
 
-N counts unresolved, currently applied, marked Instant commands across the active parent session, not every historical agent command.
+The registered group is:
 
-Hover or focus opens a filmstrip after the existing disclosure delay; a short click/Enter also opens it. The list contains the admitted window's before checkpoint followed by each contiguous marked History command. The before checkpoint label is “Before this window.” Each command uses its existing History label, optional bounded thumbnail, and an “Agent edit N” accessible name. The list never creates or retains a second image cache.
+- **group label**, from the same frozen view:
+  - before the first edit: “Instant is on”
+  - one edit: “1 agent edit · undoable · hold to compare”
+  - plural: “N agent edits · undoable · hold to compare”
+- **frame descriptors**, in order: the admitted window's before checkpoint labelled “Before this window”, then each contiguous marked History command using its existing History label, its optional bounded thumbnail as `thumbnailUrl`, and an “Agent edit N” accessible name.
 
-The strip stops at a foreign/hand boundary. Rows past it are disabled/grey with:
+N counts unresolved, currently applied, marked Instant commands across the active parent session, not every historical agent command. The group never creates or retains a second image cache.
+
+`onAudition` drives historyScrubPreview or the run checkpoint and only previews. **`onCommit` for these frames selects a rewind target; it never executes Undo** — the host's commit callback for this group sets selectedCheckpointIndex and nothing else, which is what keeps § 4.12 and AX33 satisfied inside a shared host whose other callers do commit on selection.
+
+The group stops at a foreign/hand boundary. Descriptors past it are registered disabled with:
 
 > “Hand edit after this — agent rewind ends here. Native History is still available.”
 
-The filmstrip may still show older frames for comparison, but it cannot offer an agent rewind across that boundary.
+Those frames may still be auditioned for comparison, but they can never offer an agent rewind across that boundary.
 
-Pressing and holding **the chip** for 250 ms captures the pointer and shows the exact run-checkpoint before-source through the Half B port. Releasing, pointercancel, lostpointercapture, blur, or visibility loss restores current pixels. Canvas pointer-down is untouched.
+Two host affordances CR4 consumes but does not own:
+
+1. **Hold to compare.** Pressing and holding the host's trigger for 250 ms captures the pointer and auditions this group's `before-this-window` descriptor, showing the exact run-checkpoint before-source through the Half B port. Releasing, pointercancel, lostpointercapture, blur, or visibility loss restores current pixels. Canvas pointer-down is untouched (north-star § 3: the hold belongs on the chip, never on the canvas).
+2. **One group-scoped action control**, rendered by the host beneath its listbox and labelled “Rewind to This Point…” (§ 3.10).
+
+If the landed CR1 host exposes neither a press-and-hold audition on its trigger nor a group-scoped action slot, **Half B stops and asks the orchestrator to add them to the host**. Changing the host's semantics is an orchestrator decision (north-star § 11 item 2); forking a second chip is not an available fallback.
 
 ### 3.9 Half B — comparison resource
 
-Extend the landed CR1 agent-agnostic transient-preview port rather than importing Agent Run from CanvasView. The proposed shared type in src/lib/effect/effectComparison.ts is:
+Extend the landed CR1 agent-agnostic transient-preview port rather than importing Agent Run from CanvasView. The shared type in src/lib/effect/effectComparison.ts is:
 
 ~~~ts
+/** Branded, agent-agnostic capability. The payload is opaque to this module. */
+type TransientComparisonCheckpointHandleV1 = string & {
+  readonly __transientComparisonCheckpoint: unique symbol;
+};
+
 type ComparisonBeforeSourceV1 =
   | { readonly kind: 'effects-bypassed' }
-  | { readonly kind: 'run-checkpoint'; readonly handle: AgentRunComparisonHandleV1 };
+  | { readonly kind: 'transient-checkpoint'; readonly handle: TransientComparisonCheckpointHandleV1 };
 ~~~
 
-CanvasActionsContext gains captureRunComparisonCheckpoint, showRunComparisonCheckpoint, and releaseRunComparisonCheckpoint using opaque handles. CanvasView forwards these to Compositor. Compositor holds one dedicated RGBA8 run checkpoint texture separate from its existing effect snapshot; replacing a handle releases the old texture.
+> **REVISION (review, 2026-09-03): The earlier draft named the payload `AgentRunComparisonHandleV1`, declared it nowhere, and placed it in src/lib/effect/effectComparison.ts — an eager module, imported statically by Compositor.ts:24 and CanvasView.tsx:42-48. That puts an `AgentRun*` identifier straight across the static-import boundary north-star § 4.9 draws (:134-136: "CanvasView gains no import from src/lib/automation/agent/\*\*, src/automationRuntime/\*\*, or Agent Run UI; its slot is agent-agnostic"), and nothing mechanical would have caught it: `npm run lint:imports` is only the parent-relative-path codemod check (package.json:31 → scripts/codemod-parent-imports.ts). The handle is now a branded opaque type declared in effectComparison.ts itself, and the union member is renamed `transient-checkpoint`. **No `Agent*` identifier — imported or declared type, value, function or prop name — and no import from src/lib/automation/agent/\*\*, src/automationRuntime/\*\* or Agent Run UI may appear in effectComparison.ts, Compositor.ts, CanvasView.tsx, CanvasActionsContext.tsx or HistoryPanel.tsx.** The rule is about identifiers and imports, not about user-visible words: HistoryPanel's “Agent” badge text and its “Agent edit” accessible suffix are **supplied by the Half B port as data**, never written as literals in the eager module, so the eager file names no agent concept at all. Agent Run holds the comparison handle as an opaque capability and never inspects it. Acceptance criterion 10.1.20 and the § 10.2 grep assertion enforce this.**
+
+CanvasActionsContext gains captureTransientComparisonCheckpoint, showTransientComparisonCheckpoint, and releaseTransientComparisonCheckpoint using those opaque handles. CanvasView forwards these to Compositor. Compositor holds one dedicated RGBA8 checkpoint texture separate from its existing effect snapshot; replacing a handle releases the old texture.
+
+This checkpoint is one occupant of the canvas's single speculative source and must be registered as such in CR1's render-precedence matrix (north-star § 11 item 5: transient proposal document (CR1), **run-checkpoint comparison (CR4)**, history scrub, and the canvas-pointer-down revocation CR8 relies on). CR4 does not invent a second precedence rule; it takes its row in CR1's matrix and refuses to display when a higher-precedence occupant holds the source.
 
 Capture occurs after restore admission and before the first child mutation. Admission refuses if exact capture is impossible. The handle is valid only for its bound document/generation/revision/window, canvas size, viewport/DPR, and GL context. Context loss, resize, document replacement, next window, Ask/Stop/Keep transition, or rewind releases it. No resource survives reload, enters autosave, or appears in a provider payload.
 
-src/automationRuntime/agentInstantSurfacePort.ts dynamically installs the current chip projection/callbacks into generic shell/History/canvas slots after agent-lazy loads. The generic side exposes no Agent type or authority and defaults to null.
+src/automationRuntime/agentInstantSurfacePort.ts dynamically installs the current frame-group projection/callbacks into generic shell/History/canvas slots after agent-lazy loads. The generic side exposes no Agent type or authority and defaults to null.
 
 ### 3.10 Half B — live rewind
 
-Create src/lib/automation/agent/run/agentRunLiveRewind.ts. It may reuse pure terminal planner helpers but must expose a separate input/status union and keep its successful proof module-private/opaque. Required refusal codes include:
+Create src/lib/automation/agent/run/agentRunLiveRewind.ts. It may reuse pure terminal planner helpers but must expose a separate input/status union and keep its successful proof module-private/opaque. Required refusal codes include the following; **`execution-owner-active` is an existing shipped refusal code being reused, not introduced — AgentRunWorkspace.tsx:8017-8021 already returns it, and the live proof reuses that precedent rather than re-deriving it (§ 1.10):**
 
 - run-not-instant
 - run-not-quiescent
@@ -629,7 +695,7 @@ Create src/lib/automation/agent/run/agentRunLiveRewind.ts. It may reuse pure ter
 - checkpoint-not-reachable
 - history-trimmed
 
-A filmstrip gesture only sets selectedCheckpointIndex and drives historyScrubPreview. Releasing a drag does not call Undo. The enabled “Rewind to This Point…” button opens a confirmation:
+A frame-group gesture only sets selectedCheckpointIndex and drives historyScrubPreview. Releasing a drag does not call Undo, and the host's `onCommit` for this group selects only (§ 3.8). The enabled “Rewind to This Point…” group action opens a confirmation:
 
 > “Rewind <N> agent edits to <checkpoint label>? This ends Instant. You can still use Redo in History.”
 
@@ -641,7 +707,7 @@ On full success it:
 2. terminates the child and parent Instant session;
 3. clears class/read authority and the comparison checkpoint;
 4. leaves native commands on Redo;
-5. restores focus to the chip/History disclosure;
+5. restores focus to CR1's host trigger;
 6. announces the count through an existing run status live region.
 
 The ordinary planAgentRunRewindV1 keeps run-not-terminal. No optional boolean weakens it. An adapter may share its closed suffix calculations only after the Instant proof establishes the stronger live preconditions.
@@ -662,9 +728,13 @@ The provenance observer owns an in-memory Map from opaque history id to AgentIns
 
 Writes call a new async serialized adapter in agentTasteLedgerStore.ts. It acquires a named Web Lock, re-reads the newest ledger inside the lock, applies one class verdict through the existing pure ledger function, writes, then releases. Lack of Web Locks, parse failure, quota error, or lock refusal produces a visible non-authority diagnostic and no write. The existing synchronous adapter remains for its current tests/callers until an owner separately retires it.
 
+> **REVISION (review, 2026-09-03): Per north-star § 11 item 10, **CR3 lands on agentTasteLedgerStore.ts before CR4**. The adapter is therefore written against CR3's V2 row type, not V1: `AgentTasteClassRowV2 { operationClass, kept, undone, strength: AgentTasteStrengthAggregateV2 }` (.codex/cr3-the-handle.md § 3.5), on the same `gimpshop:agentTasteLedger` key. CR4 writes only the `kept` and `undone` counters of that row and never touches `strength` — that aggregate is CR3's, and CR4 sets no starting position (§ 2.2). If the rebased tree does not yet carry V2, the implementer stops and asks the orchestrator whether CR3 has landed; it does not fork a V1 adapter that CR3 would then have to migrate.**
+
 ### 3.12 Final copy table
 
 All strings live in src/ui/automation/agentRun/workspace/copy.ts; render sites import constants or template functions and tests do the same.
+
+> **REVISION (review, 2026-09-03): North-star § 11 item 3 fixes four **program verbs**, one per action class, owned by CR1's copy module: commit = **Keep**; return-to-committed = **Back to Review**; cancel-and-close = **Cancel**; reopen-a-saved-version = **Put Back**. CR4 coins no synonym for any of them. Two consequences here: the phone strip's primary commit label CR4 supplies to CR1's strip is **Keep** and its secondary return control is CR1's fixed **Back to Review** (§ 4); and the proposed new string "Reopen pre-window version" is withdrawn — any *new* CR4 control in the reopen-a-saved-version class uses **Put Back**. The shipped AX21 label "Reopen pre-run version" is untouched: it is an existing string whose wording is deliberate (AgentRunHistoryPanel.tsx:310-319 documents why), CR4 does not own that file, and CR4 renames no shipped copy. The chip strings below are now the **frame-group label** CR4 registers with CR1's host (§ 3.8), not a second chip's accessible name.**
 
 | Moment | Final copy |
 |---|---|
@@ -676,18 +746,22 @@ All strings live in src/ui/automation/agentRun/workspace/copy.ts; render sites i
 | admission pending | “Saving Restore Point…” |
 | generic refusal toast | “Instant is unavailable because a restore point could not be saved. Ask before each edit is on. No edit was applied.” |
 | five-slot detail | “This project already has five saved versions.” |
-| zero-edit chip | “Instant is on” |
-| singular chip | “1 agent edit · undoable · hold to compare” |
-| plural chip | “<N> agent edits · undoable · hold to compare” |
+| zero-edit frame-group label | “Instant is on” |
+| singular frame-group label | “1 agent edit · undoable · hold to compare” |
+| plural frame-group label | “<N> agent edits · undoable · hold to compare” |
+| phone strip primary commit | “Keep” (program verb; supplied to CR1's strip) |
+| phone strip return control | “Back to Review” (CR1-fixed; CR4 supplies nothing) |
 | always-visible exit | “Ask before each edit” |
 | immediate exit | “Ask before each edit is on. Future edits will wait for your review.” |
 | in-flight exit | “Finishing the current edit. Future edits will wait for your review.” |
+| History row badge (supplied to the port as data) | “Agent” |
+| History row accessible suffix (supplied to the port as data) | “Agent edit” |
 | unavailable thumbnail | “Preview unavailable for this edit.” |
 | hand boundary | “Hand edit after this — agent rewind ends here. Native History is still available.” |
 | rewind action | “Rewind to This Point…” |
 | rewind confirmation | “Rewind <N> agent edits to <checkpoint label>? This ends Instant. You can still use Redo in History.” |
 | confirmed action | “Rewind to This Point” |
-| restore action | retain shipped “Reopen pre-run version”/use “Reopen pre-window version” for later windows; never call it Undo |
+| reopen-a-saved-version action | shipped AX21 “Reopen pre-run version” is retained unchanged and is not CR4's to rename; any new CR4 control in this class uses the program verb “Put Back”. Never call either one Undo. |
 
 ### 3.13 State and lifecycle
 
@@ -711,50 +785,58 @@ All strings live in src/ui/automation/agentRun/workspace/copy.ts; render sites i
 
 ## 4. Phone form
 
-CR4 phone behavior exists only on the post-CR1 nonmodal peek substrate. At 375 × 812:
+CR4 phone behavior exists only on the post-CR1 nonmodal peek substrate, and CR4 composes into it rather than describing its geometry.
+
+> **REVISION (review, 2026-09-03): North-star § 11 item 3 makes the phone peek strip a **composition contract**, not a fixed row: CR1 ships a caller-supplied identity/summary slot, one primary commit button whose *label the caller supplies*, one secondary return control whose label CR1 fixes as **Back to Review**, and one optional third control. There is no fixed height claim and the strip publishes its own measured inset. Item 4 makes peek non-modal: in effective peek the sheet drops `role=dialog`, `aria-modal` and the focus trap while AppShell drops backdrop and canvas isolation in the same render, and focus on peek entry lands on the peek host region, never on a commit control. The earlier text here asserted its own geometry — "a bottom strip above safe-area inset, spanning the editor area to the right of the 52 px toolbar" — and placed a second chip in it. Both are withdrawn: CR4 supplies slot contents and consumes CR1's published inset.**
+
+At 375 × 812:
 
 1. The pre-run posture fieldset remains in the existing sheet and exposes two 44 px minimum-height radio rows. Run Instantly is a 44 px labelled button. Saving Restore Point… does not collapse the sheet.
-2. After successful admission, CR1's sheet enters its nonmodal peek state. It collapses to a bottom strip above safe-area inset, spanning the editor area to the right of the 52 px toolbar. The strip holds the chip and a distinct 44 px “Ask before each edit” button; neither is hidden in an overflow menu.
-3. With zero edits the chip says “Instant is on.” After the first witnessed edit it uses the singular/plural copy. Text truncates only after the full accessible name is supplied.
-4. A 250 ms hold on the chip peeks the run checkpoint. Pointer capture belongs to the chip. Moving onto the canvas does not transfer ownership to a paint/tool gesture. pointercancel, lost capture, sheet expansion, OS interruption, or visibility loss restores current pixels.
-5. A tap opens a bottom-sheet filmstrip without making the canvas inert. Frames are 44 px minimum targets in a horizontal listbox. Horizontal drag scrubs historyScrubPreview with requestAnimationFrame coalescing; release selects the nearest frame only.
-6. Rewind is a full-width 44 px “Rewind to This Point…” button below the strip. Its first press opens/expands the explicit confirmation; its second labelled press executes. No swipe, fling, long press, drag release, or double tap can execute native Undo.
-7. The Always Ask exit stays reachable while the filmstrip or confirmation is open. It closes overlays, releases comparison, and revokes future edits.
-8. A foreign hand edit ends Instant, closes comparison, and leaves the strip viewable with disabled rows past the disclosed boundary. Native History remains reachable.
+2. After successful admission, CR1's sheet enters its nonmodal peek state. CR4 fills CR1's strip slots and nothing else: the **identity/summary slot** carries the run-history frame-group label (“Instant is on” / “N agent edits · undoable · hold to compare”); the **primary commit button** takes the caller-supplied label **Keep**; the **secondary return control** is CR1's fixed **Back to Review**; and the **optional third control** is a distinct 44 px **“Ask before each edit”** button. None of the four is hidden in an overflow menu. CR4 makes no height, inset or toolbar-offset claim of its own — it reads the inset CR1's strip publishes.
+3. With zero edits the summary slot says “Instant is on.” After the first witnessed edit it uses the singular/plural copy. Text truncates only after the full accessible name is supplied.
+4. A 250 ms hold on CR1's host trigger peeks the run checkpoint. Pointer capture belongs to that trigger. Moving onto the canvas does not transfer ownership to a paint/tool gesture. pointercancel, lost capture, sheet expansion, OS interruption, or visibility loss restores current pixels.
+5. A tap opens CR1's one listbox, in which CR4's frames appear as the “Run history” option group, without making the canvas inert. Frames are 44 px minimum targets. Horizontal drag scrubs historyScrubPreview with requestAnimationFrame coalescing; release selects the nearest frame only.
+6. Rewind is the group-scoped 44 px “Rewind to This Point…” action the host renders beneath its listbox. Its first press opens/expands the explicit confirmation; its second labelled press executes. No swipe, fling, long press, drag release, or double tap can execute native Undo.
+7. The Always Ask exit stays reachable while the listbox or confirmation is open. It closes overlays, releases comparison, and revokes future edits.
+8. A foreign hand edit ends Instant, closes comparison, and leaves the group viewable with disabled frames past the disclosed boundary. Native History remains reachable.
 
-If CR1 lands a phone form that still uses aria-modal/inert while peeking, Half B stops. It must not locally remove inert or fork the shared sheet model.
+If CR1 lands a phone form that still uses aria-modal/inert while peeking, Half B stops. It must not locally remove inert or fork the shared sheet model. Equally, if CR1's strip lands without a caller-supplied commit label or the optional third control, Half B stops and asks the orchestrator; it does not mount its own strip.
 
 ## 5. Keyboard and screen-reader form
 
 1. The posture is a named radiogroup. Arrow keys change the selected posture; selection alone never runs. Tab reaches Run Instantly.
-2. The chip is a button with aria-haspopup="listbox", aria-expanded, and the full singular/plural text as its accessible name. Focus is a twin of hover. A short Enter/Space opens the filmstrip.
+2. **CR4 adds no button and no listbox.** The trigger, its `aria-haspopup="listbox"` / `aria-expanded`, and its accessible name are CR1's and are not changed by CR4 (north-star § 11 item 2; CR1 § 5.2). CR4's frames appear inside CR1's one listbox as an option group whose group label is the singular/plural summary text, so a screen reader reads the group name before each frame. Focus is a twin of hover on every CR4 frame.
 3. Within Agent Run, Backslash keydown shows the exact run checkpoint and keyup restores current pixels. Repeat keydown is ignored. Blur, visibility loss, route/source change, or unmount releases it. Outside Agent Run, shipped effects-bypass behavior is unchanged.
-4. The filmstrip is a labelled listbox. Left/Right moves active descendant and previews, Home/End chooses bounds, Enter/Space selects only, and Escape closes/restores focus to the chip. None of these keys executes Undo.
-5. Tab reaches “Rewind to This Point…”. Enter/Space opens confirmation; focus moves to the confirm heading/action. A second explicit Enter/Space on “Rewind to This Point” executes. Escape cancels and returns to the selected filmstrip option.
+4. Inside CR1's listbox, Left/Right (or Up/Down, whichever CR1 landed) moves active descendant across CR4's group and previews, Home/End chooses bounds, Enter/Space **selects only**, and Escape closes and restores focus to CR1's trigger. None of these keys executes Undo — the group's `onCommit` sets a rewind target and stops (§ 3.8).
+5. Tab reaches the group-scoped “Rewind to This Point…” action. Enter/Space opens confirmation; focus moves to the confirm heading/action. A second explicit Enter/Space on “Rewind to This Point” executes. Escape cancels and returns to the selected frame.
 6. “Ask before each edit” precedes rewind in focus order and remains reachable in all active states.
 7. History rows expose “Agent edit” without replacing their existing command label. Disabled boundary rows include the boundary explanation in their accessible description.
-8. CR4 reuses the landed CR1 comparison/history/run-status announcements. It adds no aria-live node. Repeated scrub previews are coalesced and do not announce every pointer pixel; announce only the selected checkpoint and final compare state.
-9. The static AX33 invariant expands to scan AgentInstantHistoryChip and any phone wrapper for pointerup/touchend/long-press paths that directly call undo/rewind/commit.
+8. CR4 reuses the landed CR1 comparison/history/run-status announcements and the **five** persistent live regions CanvasView already exposes (CanvasView.tsx:7016-7037; north-star:203-208). **It adds no sixth aria-live node.** Repeated scrub previews are coalesced and do not announce every pointer pixel; announce only the selected checkpoint and final compare state.
+9. The static AX33 invariant expands to scan AgentInstantRunHistoryFrames and any phone wrapper for pointerup/touchend/long-press paths that directly call undo/rewind/commit.
 
 ## 6. Byte contract
 
+> **REVISION (review, 2026-09-03): This section previously ended in an owner adjudication between "a measured installed delta" and "literal install byte identity", with the History badge as the thing to be refused if identity won. North-star § 4.9 (.codex/north-star-canvas-reply.md:127-142) and § 11 item 1 settle it: the measured eager-byte rule is the only byte rule, and every lane cites § 4.9 and deletes any private zero-byte landing gate. CR4 has none left. The History badge is in scope with no owner gate.**
+
+### The rule
+
+**Fences green + boot shape guard and precache root set unchanged + measured eager delta stated in the report and under bundle-audit § 5's 2 kB gzip escalation threshold** (docs/agents/bundle-audit.md:89-92). Nothing else. There is no zero-byte requirement for eager modules and CR4 asserts none. AGENTS.md's dormant-code rule still applies: nothing eager may be dead — the badge hook and the generic ports are mounted and reachable in this lane.
+
 ### Root
 
-All new React posture/chip/filmstrip code and their coordinators belong to the existing **agent-lazy / Agent on-demand family**, selected by the current src/ui/automation/agentRun prefix routing in vite.config.ts. UI-neutral automation modules remain caller-owned by that root. No new lazy root is requested.
+All new React posture code, the run-history frame group, and their coordinators belong to the existing **agent-lazy / Agent on-demand family**, selected by the current src/ui/automation/agentRun prefix routing in vite.config.ts. UI-neutral automation modules remain caller-owned by that root. No new lazy root is requested.
 
-Compositor, CanvasView, CanvasActionsContext, HistoryPanel, libraryDb, and libraryStore are already in installed/eager families. Their edits must be tiny generic seams; they must not statically import src/ui/automation/agentRun or any Agent-only implementation. src/automationRuntime/agentInstantSurfacePort.ts is installed dynamically by agent-lazy and defaults to no surface.
+Compositor, CanvasView, CanvasActionsContext, HistoryPanel, libraryDb, and libraryStore are already in installed/eager families. Their edits must be tiny generic seams; they must not statically import src/ui/automation/agentRun, src/lib/automation/agent/\*\*, src/automationRuntime/\*\*, or any Agent-only implementation, and **no `Agent*` identifier may appear in them** (§ 3.9). src/automationRuntime/agentInstantSurfacePort.ts is installed dynamically by agent-lazy and defaults to no surface.
 
 ### Estimate and stop rule
 
 - Half A estimate: 2.0–3.5 kB gzip Agent on-demand.
-- Half B estimate: 2.5–4.5 kB gzip Agent on-demand, plus a measured installed delta for generic ports and the History badge slot.
+- Half B estimate: 2.5–4.5 kB gzip Agent on-demand, plus a measured eager delta for the generic ports and the History badge slot.
 - New icons: none. Reuse existing lucide icons already present in the relevant root or render text/status dot.
-- Precache hazard: HistoryPanel/Canvas/Compositor/library changes affect installed modules. Literal byte identity is impossible if History rows are labelled. Do not hide this with a new chunk root or move eager modules.
+- Eager delta: HistoryPanel/Canvas/Compositor/library changes move installed bytes, as § 4.9 expects. Measure and state the number; do not hide it with a new chunk root and do not move eager modules to make a root look smaller.
 - Service-worker hazard: none expected because no new root/URL is registered. If implementation discovers a distinct root is necessary, stop and request it; the orchestrator would own vite.config.ts, scripts/chunk-policy.ts, scripts/sw-build.ts, scripts/check-bundle-budget.ts, and their four registration tests per docs/agents/bundle-audit.md § 5.
 
-Both planning estimates reach or exceed the 2 kB per-lane threshold; neither is pre-approved merely because the aggregate family has headroom. Measure baseline and after with the same Node/npm state. Verify the emitted importer, exact chunk name, and budget family for agentInstantSurfacePort.ts rather than assuming its filename controls routing. Report each group and exact root delta. Any root over 2 kB gzip, any entry/boot/install fence failure, or any new boot-reachable Agent import stops for owner review. Never raise a fence to pass.
-
-The recommended owner decision is a narrowly documented measured installed delta for the agent-agnostic History badge/port if all hard fences remain green. If literal install byte identity wins, omit the History badge and record that refusal; the chip may still filter marked native commands inside agent-lazy.
+Both planning estimates reach or exceed the 2 kB per-lane threshold; neither is pre-approved merely because the aggregate family has headroom, and **no headroom claim in this spec may rest on § 1.13's unverified table** — § 10.4's quiet-checkout measurement is the only authority for headroom. Measure baseline and after with the same Node/npm state. Verify the emitted importer, exact chunk name, and budget family for agentInstantSurfacePort.ts rather than assuming its filename controls routing. Report each group and exact root delta. Any root or eager delta over 2 kB gzip, any entry/boot/install fence failure, any boot-shape-guard or precache-root-set change, or any new boot-reachable Agent import stops for owner review. Never raise a fence to pass.
 
 ## 7. Parity
 
@@ -763,6 +845,19 @@ None. CR4 adds no editor command, removes no command, changes no command id, and
 If implementation discovers it needs a new command id or tool member, it must stop and return to spec/ADR review. It may not use a generic command-string bridge to avoid a parity row.
 
 ## 8. Scope — file ownership
+
+### Mount rows (added at review)
+
+> **REVISION (review, 2026-09-03): No file in either half's positive list could previously render the surface § 4 requires, and neither AppShell.tsx nor AgentWorkspaceShell.tsx appeared in any list — positive or negative. That gap is closed here, and closed by composition rather than by handing CR4 a shell file.**
+
+| Surface | Mount | Owner |
+|---|---|---|
+| Posture fieldset + Run Instantly (pre-run) | src/ui/automation/agentRun/AgentRunWorkspace.tsx | Half A |
+| Always Ask exit (desktop and phone strip's optional third control) | AgentRunWorkspace.tsx, supplied into CR1's strip slot | Half A |
+| Run-history frame group + hold-to-compare + Rewind action | Registered with CR1's `AgentCanvasReplyControls` host; rendered by that host on desktop and, in peek, through CR1's peek-host portal | Half B |
+| Phone strip contents (summary, **Keep**, **Back to Review**, third control) | CR1's peek-strip slots; CR4 supplies contents only | Half A supplies; CR1 renders |
+
+**CR4 edits neither src/ui/layout/AppShell.tsx nor src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx.** Both are on the negative list below. If the landed CR1 host and strip do not expose the registration surfaces named above — a frame-group registration, a group-scoped action slot, a press-and-hold audition on the trigger, a caller-supplied commit label, and an optional third control — **the implementer stops and gets the path from the orchestrator.** Choosing a mount, editing a shell file, or forking a second chip is not an available fallback (north-star § 11 items 2 and 3).
 
 ### Half A — posture owner may create
 
@@ -789,17 +884,17 @@ If implementation discovers it needs a new command id or tool member, it must st
 
 These edits may call Half B's landed port but must not edit Half B files. Existing tests for the edited components belong to the later orchestrator pin lane unless the orchestrator explicitly transfers a path before work begins.
 
-### Half B — chip + rewind owner may create
+### Half B — frames + rewind owner may create
 
 - src/lib/automation/agent/run/agentRunLiveRewind.ts
 - src/lib/automation/agent/run/agentRunLiveRewind.test.ts
 - src/automationRuntime/agentInstantSurfacePort.ts
 - src/automationRuntime/agentInstantSurfacePort.test.ts
-- src/ui/automation/agentRun/run/AgentInstantHistoryChip.tsx
-- src/ui/automation/agentRun/run/AgentInstantHistoryChip.test.tsx
+- src/ui/automation/agentRun/run/AgentInstantRunHistoryFrames.tsx
+- src/ui/automation/agentRun/run/AgentInstantRunHistoryFrames.test.tsx
 - src/engine/Compositor.runComparison.test.ts
 
-### Half B — chip + rewind owner may edit
+### Half B — frames + rewind owner may edit
 
 - src/automationRuntime/agentRunDocumentWitness.ts
 - src/automationRuntime/agentRunDocumentWitness.test.ts
@@ -818,13 +913,24 @@ These edits may call Half B's landed port but must not edit Half B files. Existi
 - src/ui/panels/HistoryPanel.test.tsx
 - src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
 
-Half B edits the post-CR1 canvas/phone seams only after rebase. If CR3 has already changed effectComparison/Compositor, rebase and extend its public scale/preview channel; do not overwrite it.
+Half B edits the post-CR1 canvas/phone seams only after rebase.
 
-### Orchestrator pin-rewrite lane owns
+> **REVISION (review, 2026-09-03): Two ownership rules replace two hedges the lane could not execute alone.**
+>
+> **1. Transfer sentence (mirrors Half A's).** Existing tests for the components Half B edits belong to the later orchestrator pin lane, **except** the three files § 1.14 carves out and transfers to Half B for additive new cases: agentRunKeymap.test.ts, useAgentRunKeyboard.test.tsx and touchConsentInvariant.test.ts. Half B must extend the last of those (§ 5.9) and mutate it (§ 11 secondary check 2) — work the orchestrator lane cannot do. No path is dual-owned.
+>
+> **2. effectComparison.ts and Compositor.ts.** North-star § 11 item 10 assigns both files, and `pushProjectDocumentVersionIfCapacityV1`, to **CR4 for this program**; CR9 later adds only a target-explicit caller arm to the primitive. The earlier phrasing "coordinate on effectComparison/Compositor only after CR3 releases them" named no mechanism and no signaller. The executable rule is: **Half B owns effectComparison.ts and Compositor.ts.** If CR3 has already landed on main, rebase and extend its public scale/preview channel additively; if CR3 is unlanded, proceed and leave the extension point additive so CR3 rebases onto it. The orchestrator serialises the train; the lane does not wait for a signal that has no sender.
+>
+> **3. agentTasteLedgerStore.ts is the one exception in the other direction.** Item 10 puts CR3 **before** CR4 on that file. Half B extends CR3's landed V2 row type (§ 3.11); it does not overwrite or pre-empt it.
+
+### Orchestrator RENAME / pin-rewrite lane owns
+
+This is the orchestrator's integration lane (north-star § 11 items 10 and 11), positioned in the train as `… → cr4 Half B → cr4 Half A → RENAME LANE → cr6 → …`.
 
 - the 14 tests/e2e files enumerated in § 1.14;
-- tests/e2e/agent-run.browser.spec.ts: rename prepareAndRunAgentGoal to prepareAndRunProviderGoal, classify its 11 calls, and add/use runInstantLocalGoal;
-- expectation-only changes in the 85 existing unit/component test files enumerated in § 1.14;
+- tests/e2e/agent-run.browser.spec.ts: rename prepareAndRunAgentGoal to prepareAndRunProviderGoal, classify its 11 calls, and add/use runInstantLocalGoal. Every lane merging before this point calls the old helper name; every lane after it calls the new one;
+- expectation-only changes in **82** of the 85 existing unit/component test files enumerated in § 1.14 — not the three transferred to Half B;
+- every vite.config.ts exact source pin for CR4's new modules, from the path list § 13 hands up;
 - new tests/e2e/agent-run.instant-local.browser.spec.ts, or the exact routing-suffixed name approved under docs/agents/e2e-discipline.md;
 - CHANGELOG.md;
 - .codex/README.md and PLAN.md at final integration;
@@ -835,12 +941,13 @@ This lane runs after both halves compile and before the serial integration gate.
 ### Negative ownership — all CR4 lanes must not touch
 
 - .codex/README.md, PLAN.md, CLAUDE.md, AGENTS.md, or any existing docs/adr file;
-- .codex/cr1-canvas-reply.md or CR1's implementation while CR1 is active; CR1 owns the generic transient canvas slot, phone peek, and shared AT contract;
+- .codex/cr1-canvas-reply.md or CR1's implementation at any time; CR1 owns the generic transient canvas slot, the single `AgentCanvasReplyControls` chip + listbox host, the phone peek strip, and the shared AT contract. CR4 registers into them and changes none of their semantics;
+- **src/ui/layout/AppShell.tsx and src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx** — CR1 owns the sheet/modality model; CR4 supplies slot contents only (see Mount rows);
 - CR2 intent/preset files;
-- CR3 handle/scale UI and ledger-strength files; coordinate on effectComparison/Compositor only after CR3 releases them;
+- CR3 handle/scale UI and ledger-strength files, and src/lib/automation/agent/operation/agentTasteLedger.ts's V2 codec — CR3 lands first there and CR4 extends its row type. **effectComparison.ts and Compositor.ts are CR4's, not CR3's** (north-star § 11 item 10);
 - CR5 fan, CR6 finding/mark, and CR7 region/mask files;
 - CR8 critic captions/cache; CR8 consumes CR4 frames later and must not be folded into this lane;
-- CR9 batch/Library output files while CR9 is active; serially coordinate libraryDb/libraryStore and reuse the capacity-safe primitive later;
+- CR9 batch/Library output files while CR9 is active. **`pushProjectDocumentVersionIfCapacityV1` is CR4's primitive** (north-star § 11 item 10); CR9 later adds only a target-explicit caller arm to it and must never replace it with the raw evicting push;
 - tests/e2e/** during Half A or Half B;
 - vite.config.ts, scripts/chunk-policy.ts, scripts/sw-build.ts, scripts/check-bundle-budget.ts, or their registration tests;
 - src/lib/automation/recipe/commandManifest.ts, agentRunProtocol budget constants, provider transports, hosted control-plane code, service-worker manifests, command parity tables, or durable trust codecs.
@@ -859,7 +966,9 @@ This lane runs after both halves compile and before the serial integration gate.
 - **Drag-release rewind.** AX33 requires an explicit labelled action and confirmation.
 - **Automatic eviction of Library versions.** A recovery precondition cannot destroy an operator's earlier recovery point.
 - **New lazy chunk root or icon package.** Existing agent-lazy is the correct root; registration is orchestrator-owned if evidence later disproves that.
-- **Critic captions and taste-based starting positions.** CR8 consumes the filmstrip later; CR4 records only settled kept/undone class outcomes.
+- **A second on-canvas chip or listbox.** CR1's `AgentCanvasReplyControls` is the one host; CR4 registers a frame group inside it (north-star § 11 item 2).
+- **Reaching past a persisted `ask` policy.** ADR 0014 makes `ask` structurally irreducible; a persisted `ask` simply removes Instant from that plan. Widening the policy evaluator is a separate ADR and a separate lane.
+- **Critic captions and taste-based starting positions.** CR8 consumes CR4's frames later; CR4 records only settled kept/undone class outcomes and sets no starting position (CR3 owns that).
 - **Batch Instant/canary propagation.** CR9 owns counted multi-project grants and must use the capacity-safe version primitive.
 - **Broad e2e migration inside feature halves.** The separate orchestrator lane prevents mixed provider/keyless assumptions from being rewritten ad hoc.
 
@@ -875,17 +984,20 @@ This lane runs after both halves compile and before the serial integration gate.
 6. Only the five closed classes and accepted-plan inspect reads auto-approve. Export, spatial/destructive, UI, file, network, generic command, and out-of-plan reads pause/refuse.
 7. Each mutation creates exactly one native Command, checkpoint, commit witness, and explicit provenance mark. A hand command can never gain a mark by History rendering.
 8. No child journal exceeds four current or peak mutations. A fifth mutation waits for a fresh child id, receipt, restore, comparison checkpoint, and fence; refusal leaves it unexecuted.
-9. “Ask before each edit” is visible and keyboard reachable in all active/admitting/filmstrip states. It synchronously blocks future dispatch.
+9. “Ask before each edit” is visible and keyboard reachable in all active/admitting/frame-listbox states. It synchronously blocks future dispatch.
 10. Keep settles exact unresolved marks. In Instant the two Keep-specific finished transitions are bypassed; other terminal transitions are unchanged.
-11. Chip N matches the contiguous applied marked commands. History rows show Agent only from read-only provenance, never label/id inference.
-12. Hold on chip and Agent Run Backslash show the exact child before-source; all cancel/lifecycle paths restore current pixels and release GPU resources. Canvas pointer-down is unchanged.
-13. Filmstrip reuses History thumbnails/status. Missing frames say so. Hover/focus/tap/drag/keys only preview/select.
+11. The frame-group label's N matches the contiguous applied marked commands. History rows show Agent only from read-only provenance, never label/id inference.
+12. Hold on CR1's host trigger and Agent Run Backslash show the exact child before-source; all cancel/lifecycle paths restore current pixels and release GPU resources. Canvas pointer-down is unchanged.
+13. The frame group reuses History thumbnails/status. Missing frames say so. Hover/focus/tap/drag/keys and the group's own `onCommit` only preview or select.
 14. Live rewind is refused for active execution, nonempty redo, document/window drift, trimmed History, foreign top commands, unmarked commands, action mismatch, or unavailable checkpoint. Ordinary nonterminal rollback remains refused.
 15. Explicit rewind confirmation removes only the freshly re-proven contiguous suffix under the shared gate, terminates Instant, and leaves native Redo.
 16. A hand edit settles still-applied unresolved marks as kept, revokes Instant, greys the agent rewind boundary, and leaves native History available.
 17. Explicit Keep writes kept once. Undo alone creates no durable row; Redo cancels pending undone; a divergent commit after exact Undo writes undone once. Timers/Stop/unmount/reload write nothing.
-18. At 375 × 812, CR1's nonmodal peek keeps chip and 44 px Ask exit visible. Hold compares; drag selects; only the two-press labelled rewind path undoes.
-19. No new aria-live region exists. Keyboard/focus restoration and boundary descriptions meet § 5.
+18. At 375 × 812, CR1's nonmodal peek keeps the host trigger and the 44 px Ask exit visible, with **Keep** as the caller-supplied primary commit label and CR1's **Back to Review** as the return control. Hold compares; drag selects; only the two-press labelled rewind path undoes.
+19. No new aria-live region exists — the count stays at exactly five (CanvasView.tsx:7016-7037). Keyboard/focus restoration and boundary descriptions meet § 5.
+20. **Eager modules stay agent-agnostic.** No `Agent*` identifier — imported or declared type, value, function or prop name — appears in src/lib/effect/effectComparison.ts, src/engine/Compositor.ts, src/ui/canvas/CanvasView.tsx, src/ui/canvas/CanvasActionsContext.tsx or src/ui/panels/HistoryPanel.tsx, and none of them statically imports src/lib/automation/agent/\*\*, src/automationRuntime/\*\* or Agent Run UI. The comparison handle is the branded opaque `TransientComparisonCheckpointHandleV1` declared in effectComparison.ts, and the History badge/suffix words arrive from the port as data.
+21. **A persisted `ask` on any of the five admissible classes refuses admission** with `persisted-ask-not-overridable`, applies zero edits, and leaves the stored policy row byte-identical. No code path produces less review than the stored value; the policy evaluator's return union is unchanged.
+22. **There is exactly one on-canvas chip and one listbox.** CR4 renders no trigger, no listbox and no accessible name of its own; its frames appear as an option group inside CR1's host, and the host's button/listbox semantics are unchanged by CR4.
 
 ### 10.2 Focused tests during the feature halves
 
@@ -902,7 +1014,7 @@ npx vitest run src/lib/automation/agent/run/agentRunLiveRewind.test.ts
 npx vitest run src/lib/automation/agent/operation/agentTasteLedgerStore.test.ts
 npx vitest run src/automationRuntime/agentInstantSurfacePort.test.ts
 npx vitest run src/engine/Compositor.runComparison.test.ts src/lib/effect/effectComparison.test.ts
-npx vitest run src/ui/automation/agentRun/run/AgentInstantHistoryChip.test.tsx
+npx vitest run src/ui/automation/agentRun/run/AgentInstantRunHistoryFrames.test.tsx
 npx vitest run src/ui/panels/HistoryPanel.test.tsx
 npx vitest run src/lib/automation/agent/run/agentRunKeymap.test.ts
 npx vitest run src/ui/automation/agentRun/hooks/useAgentRunKeyboard.test.tsx
@@ -911,6 +1023,38 @@ npx vitest run src/ui/automation/agentRun/AgentRunWorkspace.instant.test.tsx
 ~~~
 
 Expected: every named file passes with no warning; admission tests prove both source and durability fail closed; live-rewind tests prove each refusal; the touch invariant proves no gesture executes Undo.
+
+#### Regression group — the pins the halves actually disturb
+
+> **REVISION (review, 2026-09-03): The focused list above ran only CR4's own sixteen files, while Half A edits AgentRunWorkspace.tsx, AgentRunIntakeRegion.tsx, AgentRunStreamRegion.tsx and workspace/copy.ts — and § 1.2 names the suites that pin exactly those strings and controls. A half could therefore report "all focused tests pass" while leaving the tree red until integration, and § 13 asked only for focused counts, so the breakage was never disclosed. This group closes that hole. It is a *disclosure* obligation, not a licence to edit: the files below stay owned by the orchestrator pin lane.**
+
+Run this group at the end of each half, serially:
+
+~~~sh
+npx vitest run src/ui/automation/agentRun/run/AgentRunIntakeRegion.test.tsx
+npx vitest run src/ui/automation/agentRun/AgentRunWorkspace.segmentConsent.test.tsx
+npx vitest run src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx
+npx vitest run src/ui/automation/agentRun/AgentRunWorkspace.hostedSource.test.tsx
+npx vitest run src/ui/automation/agentRun/workspace/copy.checkpoint.policy.test.ts
+npx vitest run src/ui/automation/agentRun/run/AgentRunStreamRegion.membership.test.ts
+~~~
+
+Expected: **green** for every provider and Ask path — those are the byte-identity guarantee of § 2.1 row 4.1 and a red there is a real defect, not a pin to migrate. Any failure that Instant *caused* (a hidden Prepare control or checkbox on an admitted Instant child, a new copy constant, a changed control tree) is **enumerated by exact test name in § 13** and handed to the orchestrator pin lane. A half that leaves this group red without enumerating the failures by name has not completed.
+
+#### Eager-boundary assertion
+
+Also run, and paste the output in § 13:
+
+~~~sh
+grep -nE 'Agent[A-Z]|agentRun|automationRuntime|automation/agent' \
+  src/lib/effect/effectComparison.ts \
+  src/engine/Compositor.ts \
+  src/ui/canvas/CanvasView.tsx \
+  src/ui/canvas/CanvasActionsContext.tsx \
+  src/ui/panels/HistoryPanel.tsx
+~~~
+
+Expected: no CR4-introduced match (acceptance 10.1.20). Pre-existing unrelated matches are listed and explained; a new one stops the half.
 
 Before handoff, run:
 
@@ -938,23 +1082,23 @@ Expected:
 - provider helper always performs Prepare plus the current consent checkbox;
 - Instant helper explicitly selects local-planner and Instant, waits for durable admission, sees neither provider Prepare nor checkbox, and observes a witnessed History command;
 - refusal-at-five produces no edit;
-- chip hold/release compares and restores;
+- host-trigger hold/release compares and restores;
 - drag release performs no Undo;
 - explicit confirmed rewind works and exposes Redo;
 - provider/agentic/shipped privacy and sharing assertions remain unchanged.
 
-The lane also runs the 85 source pins it changed in bounded groups, not a full suite beside other work.
+The lane also runs the 82 source pins it changed in bounded groups, not a full suite beside other work; the three files transferred to Half B (§ 1.14) were already run and reported by that half.
 
 ### 10.4 Bundle proof and one serial integration gate
 
-At a quiet integration checkout, measure the baseline commit and final commit using the repository's bundle-audit workflow:
+**This measurement, taken at a quiet checkout, is the only authoritative one. § 1.13's table is unverified and may not be quoted as a baseline or as headroom anywhere.** Measure the baseline commit and final commit using the repository's bundle-audit workflow:
 
 ~~~sh
 npm run build
 npx vite-node scripts/check-bundle-budget.ts
 ~~~
 
-Record exact entry, boot, install-precache, Agent on-demand, non-Agent on-demand, and changed root gzip bytes for both commits. Stop on any fence failure, boot-reachable Agent import, or >2 kB root delta without the owner's explicit decision. Do not raise budgets.
+Record exact entry, boot, install-precache, Agent on-demand, non-Agent on-demand, and changed root gzip bytes for both commits, **plus the measured eager delta and the boot shape-guard line**. Under north-star § 4.9 an eager delta is expected and permitted; it is reported, not approved. Stop on any fence failure, any change to the boot shape guard or the precache root set, any boot-reachable Agent import, any `Agent*` identifier introduced into the five eager modules (§ 3.9), or any root or eager delta above 2 kB gzip without the owner's explicit decision. Do not raise budgets.
 
 Then the orchestrator runs exactly one serial closure:
 
@@ -968,10 +1112,11 @@ Only after all three pass on the same rebased tree may CR4 be called complete. H
 
 ## 11. Verification — the mutation script
 
-The most load-bearing new guard is admitsAgentInstantWindowV1 in src/lib/automation/agent/trust/agentInstantSession.ts. It is layered: **local-source/no-transport** and **durable-current restore proof** must each independently fail closed. The implementation must keep the predicate text directly testable, and agentInstantSession.test.ts must include named cases:
+The most load-bearing new guard is admitsAgentInstantWindowV1 in src/lib/automation/agent/trust/agentInstantSession.ts. It takes one `input: AgentInstantAdmissionInputV1` (§ 3.1) — **that parameter name and the field spellings `input.runSource` and `input.restoreProof.status === 'minted'` are load-bearing for the script below**, which greps them under `set -eu` and aborts if either is absent. It is layered: **local-source/no-transport** and **durable-current restore proof** must each independently fail closed. The implementation must keep the predicate text directly testable, and agentInstantSession.test.ts must include named cases:
 
 - “refuses Gemini even with a minted restore”
 - “refuses a refused restore even for exact local-planner”
+- “refuses a persisted ask on any admissible class” (acceptance 10.1.21)
 
 After implementation, run this mutation script from the repository root. It backs up exactly two files, records SHA-256, mutates one arm at a time, requires the focused test to go red, and restores/verifies the original bytes:
 
@@ -1019,18 +1164,18 @@ The implementation may adjust the two literal substitutions only if the final re
 Two secondary falsification checks are required in the report even though they are not the primary script:
 
 1. Temporarily remove redo-not-empty from the live-rewind planner; the named live-rewind refusal test must go red.
-2. Temporarily wire filmstrip pointerup directly to execute rewind; touchConsentInvariant.test.ts must go red.
+2. Temporarily wire the run-history frame group's pointerup (or its `onCommit`) directly to execute rewind; touchConsentInvariant.test.ts must go red.
 
 Restore both by their pre-mutation SHA-256 before any other verification.
 
 ## 12. Risks / known failure modes
 
-1. **Byte-contract contradiction.** The required History label touches an installed module, so literal precache byte identity and the complete visible request cannot both hold. Owner choice is required before that part lands.
+1. **Eager delta on the History badge.** The badge touches an installed module (PanelDock → HistoryPanel), so it moves eager bytes. Under north-star § 4.9 that is expected, not a contradiction: measure it, state it, keep fences green and the boot shape guard and precache root set unchanged, and escalate only above 2 kB gzip. **No owner choice gates this.** The residual risk is a delta that exceeds 2 kB or a red fence — either stops the half.
 2. **Restore race/slot pressure.** One saved version per four-edit child can exhaust five slots quickly. That is an intentional safe stop, not a reason to evict or reuse stale recovery.
 3. **Captured orphan.** Capacity can change after GPU capture but before the atomic write. A refused tile must remain unreferenced and be reclaimed by existing integrity cleanup; do not delete another writer's tile.
 4. **Stale authority after async work.** Source, document, plan, policy, or generation can change during capture. Every await needs epoch/fence revalidation.
 5. **In-flight Ask exit.** Revoking mid-command must stop future dispatch without interrupting a native command between mutation and witness publication.
-6. **History coalescing.** A coalesced command can obscure one-agent-edit-per-row. Instant must use command classes/paths that already publish one witnessed command or refuse/coalescing-disable narrowly; it must not fabricate rows.
+6. **History coalescing.** A coalesced command can obscure one-agent-edit-per-row (`coalesceKey` is part of the shipped Command shape — src/state/history.ts:238-265). **The rule is § 9's, not a licence:** Instant admits only command classes/paths that already publish one witnessed command; if a proposal's class would coalesce with a neighbouring command, **Instant refuses that proposal and falls back to Ask.** It never disables or narrows coalescing and never fabricates rows. Changing native History coalescing is a separate lane. *(The earlier phrase "or coalescing-disable narrowly" is deleted — it contradicted § 9 on a north-star § 4.2 load-bearing point.)*
 7. **History retention.** Trimmed or foreign command suffixes make live rewind unavailable. Copy must say native History/Library recovery truthfully.
 8. **Redo makes “undone” provisional.** Immediate durable attribution can become false. The pending transition requires owner confirmation because the lane brief's phrase “observed undo” is less precise.
 9. **Cross-tab taste lost update.** The existing localStorage read-modify-write is unsafe for concurrent first production use. A lock/refusal path is required; do not silently best-effort.
@@ -1038,11 +1183,13 @@ Restore both by their pre-mutation SHA-256 before any other verification.
 11. **Backslash conflict.** Global effects compare and Agent Run checkpoint compare share a key. Focus routing must choose exactly one owner and release on blur.
 12. **Touch gesture collision.** Long-press and horizontal scrub can collide with browser scrolling or tools. Pointer capture, thresholds, cancel handling, and explicit non-execution are load-bearing.
 13. **CR1 dependency drift.** A modal/inert phone sheet cannot support live canvas comparison. CR4 phone behavior blocks until the landed CR1 contract is truly nonmodal.
-14. **CR3 file collision.** Both lanes may extend comparison state. Serial rebase and one owner at a time are required.
-15. **CR9 Library collision.** The new capacity-safe primitive is useful to CR9, but CR9 must not replace it with raw evicting push.
+14. **CR3 file collision.** Resolved by ownership, not by negotiation: CR4 owns effectComparison.ts and Compositor.ts; CR3 owns agentTasteLedgerStore.ts's V2 codec and lands there first (§ 8). The residual risk is a lane that ignores the split — the orchestrator serialises the train.
+15. **CR9 Library collision.** `pushProjectDocumentVersionIfCapacityV1` is CR4's; CR9 adds only a target-explicit caller arm and must not replace it with the raw evicting push.
 16. **Test migration can erase provider guarantees.** Splitting helpers by intent is mandatory; a default-sensitive shared helper would hide regressions.
 17. **Large-workspace temptation.** Editing all 13 finished transitions or folding logic into AgentRunWorkspace would widen semantics and violate ADR 0068.
 18. **Restore-language confusion.** Library “reopen” and native Undo are different recovery paths. Copy/tests must never promise same-tab restoration.
+19. **Shared-host dependency.** CR4's whole visible surface now lives inside CR1's one chip host and peek strip. If the landed host has no frame-group registration, no group-scoped action slot, or no press-and-hold audition on its trigger, Half B has no fallback that does not violate north-star § 11 item 2 — it stops and asks the orchestrator. Budget for that conversation, not for a second chip.
+20. **Regression-group silence.** Half A's edits to the four workspace/copy files can redden the § 1.2 pins without any focused test noticing. The § 10.2 regression group and the § 13 by-name enumeration exist to make that visible; skipping them is how the tree reaches integration red.
 
 ## 13. Report
 
@@ -1052,12 +1199,15 @@ Each implementation half reports:
 - exact files changed, grouped by its ownership list;
 - source deviations added to this spec;
 - focused commands run and pass/fail counts;
+- **the § 10.2 regression group's result, with every Instant-caused failure named by exact test name** and handed to the orchestrator pin lane; a bare pass/fail count does not satisfy this;
+- **the § 10.2 eager-boundary grep output**, proving no CR4-introduced `Agent*` identifier or agent import in the five eager modules;
+- **the list of new module paths this half created**, handed up for the orchestrator's one post-merge `vite.config.ts` exact-pin commit (north-star § 11 item 7 — from cr2 onward the orchestrator owns that file);
 - mutation arm(s), red test name, pre/post SHA-256, and restored green result;
-- exact bundle baseline/after bytes for its affected roots, or a clear statement that integration owns the final measurement;
+- exact bundle baseline/after bytes for its affected roots **and the measured eager delta**, or a clear statement that integration owns the final measurement; § 1.13's table is never quoted as the baseline;
 - manual desktop, 375 × 812, keyboard, screen-reader, comparison-release, History/Redo, and context-loss checks performed;
 - remaining blockers/owner calls, without claiming the later helper or integration gate is green.
 
-The orchestrator's closing report additionally includes the 14 e2e/85 source pin disposition, provider-byte behavior proof, ADR number/commit, final serial-gate evidence, and any browser infrastructure limitation.
+The orchestrator's closing report additionally includes the 14 e2e / 82 + 3 source pin disposition, provider-byte behavior proof, ADR 0070's commit plus the nine amendment commits, the consolidated AX27 § 1D.3 amendment commit, final serial-gate evidence, and any browser infrastructure limitation.
 
 ### README row
 
@@ -1073,12 +1223,14 @@ Under this heading:
 
 Paste 3–6 sentences in this shape:
 
-> <Status marker> CR4 landed in <commit(s)> after CR1: a session-only, exact-local-planner Instant posture now waits for a capacity-safe Library restore point before each four-edit child window, while provider and Ask consent remain unchanged. <Measured result> witnessed native edits surface through the History-backed “N agent edits · undoable · hold to compare” chip, with an always-visible Ask exit and explicit-confirmation live rewind. The implementation recorded <deviations/none>, and the ADR <number/title> was minted at <commit>. Focused tests <result>, bundle deltas were <numbers/decision>, and the serial verify/Vitest/Playwright gate <result or honest infrastructure limitation>. Follow-ons remain <items/none>.
+> <Status marker> CR4 landed in <commit(s)> after CR1 (Half B, then Half A, then the orchestrator RENAME lane): a session-only, exact-local-planner Instant posture now waits for a capacity-safe Library restore point before each four-edit child window, while provider and Ask consent — and any persisted `ask` policy, which makes Instant unavailable outright — remain unchanged. <Measured result> witnessed native edits surface as a “Run history” frame group inside CR1's single `AgentCanvasReplyControls` chip host, labelled “N agent edits · undoable · hold to compare”, with an always-visible Ask exit and a two-press explicit-confirmation live rewind; History rows carry an agent-agnostic “Agent edit” badge. The implementation recorded <deviations/none>; ADR 0070 was minted at <commit> alongside its nine existing-ADR amendments and the orchestrator's consolidated AX27 § 1D.3 amendment. Focused tests and the § 10.2 regression group <result>, the measured eager delta was <number> kB gzip against green fences and an unchanged boot shape guard and precache root set, and the serial verify/Vitest/Playwright gate <result or honest infrastructure limitation>. Follow-ons remain <items/none>.
 
 ## 14. Open questions for the owner
 
-1. **Mint ADR 0070?** Confirm the draft and number (assuming CR3 takes 0069) before either implementation half gains reachable authority.
-2. **Persisted Ask interpretation.** May an explicit Run Instantly gesture temporarily narrow a stored Ask policy for that exact child, leaving the stored value untouched, or must stored Ask hide/disable Instant until changed elsewhere? Persisted Block remains absolute either way.
-3. **Installed-byte conflict.** Approve a measured, minimal installed delta for the agent-agnostic History badge/port if all hard fences remain green, or enforce literal byte identity and defer/refuse History row labels?
+> **REVISION (review, 2026-09-03): Two of the five questions were withdrawn because the program had already answered them. Q1's number is settled by north-star § 11 item 9 (0070 is CR4's; CR3 owns 0069) and survives only as the ordinary owner sign-off every ADR needs. Q3 asked the owner to adjudicate a byte conflict that north-star § 4.9 resolved on 2026-09-03 crediting this very lane; it is now a reporting obligation, not a decision. Q2 no longer proposes a bend — § 2's Decision 7 is unconditional — and asks only whether a *separate future ADR* is wanted.**
+
+1. **Mint ADR 0070.** The number and order are settled (north-star § 11 item 9: CR3 → 0069, CR4 → 0070, then CR4's nine existing-ADR amendments). Confirm the drafted text before either implementation half gains reachable authority.
+2. **A separate future ADR for persisted `ask`?** CR4 now refuses admission on a persisted `ask` (`persisted-ask-not-overridable`), because ADR 0014 makes `ask` structurally irreducible — its evaluator return union has no "defer" member. Reaching past a stored `ask` for an exact admitted child would require widening `AgentOperationPolicyEvaluationV1`, which is its own ADR and its own lane. Is that worth scheduling, or does refusal stand permanently?
+3. **Report only, no decision.** The eager delta from the agent-agnostic History badge and generic ports is measured at integration and stated in the report. It escalates only if it exceeds bundle-audit § 5's 2 kB gzip threshold, a fence goes red, or the boot shape guard or precache root set changes. No approval is sought here.
 4. **Undone settlement.** Approve the safer pending-undone → Redo-cancel/divergent-commit-durable state machine, or require durable undone immediately on observed Undo despite the possibility of Redo making the record false?
-5. **Taste-store serialization.** Is a fail-closed Web Lock adapter acceptable for the first production caller, or should ledger persistence move to a dedicated IndexedDB transaction in a separately scoped data lane?
+5. **Taste-store serialization.** Is a fail-closed Web Lock adapter acceptable for the first production caller — written against CR3's landed V2 row type — or should ledger persistence move to a dedicated IndexedDB transaction in a separately scoped data lane?

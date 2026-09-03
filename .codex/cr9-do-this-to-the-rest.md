@@ -24,7 +24,11 @@ an unsure-first review in the Cull lightbox the person already knows.
    bundle code. A needed file outside that list is a reported blocker, not implied permission.
 4. **Spec-then-falsify.** Every path, line, API, count, sibling shape, and bundle expectation here
    is a hypothesis re-read on `cr9-plan` at `1d0926f35fba7e72a741b933efe586dbd60437d0` on
-   2026-09-03. When one dies after rebase, add this exact form in §1 before changing design:
+   2026-09-03, then re-verified against `main` during the 2026-09-03 spec review (every
+   `> **REVISION (review, 2026-09-03): …**` note below records a claim that changed). Sibling-spec
+   line numbers are the most volatile citations here: all nine CR specs were under revision the same
+   day, so this spec cites siblings by section, never by line. When a hypothesis dies after rebase,
+   add this exact form in §1 before changing design:
 
    > **DEVIATION (implementation, YYYY-MM-DD): Assumed … at `file:line`; source now does … at
    > `file:line`; built/refused … instead because ….**
@@ -35,17 +39,47 @@ an unsure-first review in the Cull lightbox the person already knows.
 6. **Never call `pushProjectDocumentVersion` from the CR9 sink, executor, controller, or UI.** It
    evicts at the cap. The only CR9 preparation route is the awaited, target-explicit arm added to
    the AX21 wrapper in `agentRunRestorePointMint.ts`, dependency-injected into UI-neutral Jobs code.
+
+   > **REVISION (review, 2026-09-03): CR4 owns the capacity-safe Library primitive; CR9 owns only
+   > the caller arm.** `pushProjectDocumentVersionIfCapacityV1` in `src/lib/library/libraryDb.ts` is
+   > CR4's (`.codex/cr4-undo-is-the-consent.md` §3.3 *Half A — awaited restore admission*;
+   > north-star §11 item 10). CR9 adds **no second primitive**: Phase A extends
+   > CR4's landed operation with the head-preserving append and expected-head CAS it lacks, and adds
+   > the awaited target-explicit caller arm beside `mintAgentRunRestorePointV1`. If CR4's landed
+   > semantics cannot carry the head-preserving append, that is an orchestrator stop, not a parallel
+   > primitive. See §1L.
 7. **No public recipe authors the sink.** `library-version` is an internal terminal output step in
    the CR9 executable snapshot. It remains absent from provider schemas, imported/custom recipes,
    Agent tools, procedures, and the normal `AutomationRecipeStep` union. A new ingestion path that
    accepts it is a stop condition.
 8. **Rebase and merge order.** CR1 owns the proposal-to-derived-document seam; CR4 owns the canary
-   Keep/chip posture; CR8 owns the critic receipt and decoder. Rebase each phase on the landed
-   siblings and preserve their tests. **Phase A may start after CR4**; its Canvas exact-hydration
-   adapter waits for CR1. Phase C also waits for CR1. For green intermediate commits merge
-   **A → C → B → D**. Phase B mounts C and requires CR4. Phase D requires CR8 and owns final
-   source pins/e2e/docs. Rebase the complete CR9 stack on post-CR8 `main`, run the one serial
-   integration gate, and merge CR9 last.
+   Keep/chip posture **and the capacity-safe Library primitive**; CR8 owns the critic receipt, its
+   decoder, and every shared Jobs file. Rebase each phase on the landed siblings and preserve their
+   tests.
+
+   > **REVISION (review, 2026-09-03): CR9 is four train slots against three different
+   > prerequisites, not one.** North-star §11 item 10
+   > places CR9 as `cr9 A (after cr4) / C (after cr1) / B (after A+C) / D (after cr8)`. Restated as
+   > this lane's contract: **Phase A after CR4** (it extends CR4's `libraryDb.ts` primitive and its
+   > `agentRunRestorePointMint.ts` deps); **Phase C after CR1** (it adapts CR1's landed derivation);
+   > **Phase B after A and C**; **Phase D after CR8**. CR8 lands before CR9 on *every* shared Jobs
+   > file (`jobs/types.ts`, `jobs/database.ts`, `jobs/coordinator.ts`, `jobs/projectBatchExecutor.ts`,
+   > `recipe/runtime.ts`, `automationJobsViewModel.ts`, `AutomationJobsDialog.tsx` —
+   > `.codex/cr8-the-critics-speak.md` §8.2, *Jobs contract/execution/persistence*), so every CR9
+   > Jobs edit appends to CR8's landed shapes; Phase A rebases onto them even though its own
+   > dependency is CR4.
+
+   > **REVISION (review, 2026-09-03): the four phases ship as one stack; no phase lands on `main`
+   > alone.** Merge the phases in commit order **A → C → B → D**, each commit green, then rebase the
+   > complete CR9 stack on post-CR8 `main`, run the one serial integration gate, and merge CR9 last.
+   > This is the answer to the eager-byte hazard in §6: `libraryDb.ts`, `projectDocuments.ts`, and
+   > `libraryStore.ts` are reachable from the eager entry chunk, so Phase A's reservation/CAS bytes
+   > would be dormant eager code if A shipped without its Phase B consumer — the exact trade
+   > AGENTS.md:588-596 and north-star §4 constraint 9 (`.codex/north-star-canvas-reply.md:127-142`)
+   > forbid. Shipping the stack together makes the eager delta reachable on the same merge; §6's
+   > eager-hazard row still requires it to be measured, stated, and capped at 2 kB.
+
+   Phase D no longer owns bundle pins or the orchestrator-owned manual pages (§6, §8).
 9. **Do not invent provider, mask, filesystem, or generic command authority.** This path exists only
    for `runSource === 'local-planner'`, exact Assignment project scope, and the closed whole-image
    recipe subset in §3B. Provider seats keep their existing consent and ADR 0028 bridge verbatim.
@@ -62,13 +96,22 @@ an unsure-first review in the Cull lightbox the person already knows.
 
 The binding lane row names an XL, four-phase change: AX21-backed `library-version`, a counted grant
 after the canary's Keep, a ≤192 px hidden-canvas rehearsal, a Cull review source, and outcome
-matching only as a follow-on (`.codex/north-star-canvas-reply.md:157-172`). Its shared contracts
+matching only as a follow-on (`.codex/north-star-canvas-reply.md:194`). Its shared contracts
 require a 375 × 812 phone form, keyboard/AT form, measured bundle root, explicit parity decision,
-and serial integration (`.codex/north-star-canvas-reply.md:174-204`). The only invariant-
+and serial integration (`.codex/north-star-canvas-reply.md:196-218`). The only invariant-
 renegotiation row this lane directly invokes is the ADR 0060 D3 + ADR 0058 row: keyless,
 recipe-expressible looks may receive a counted post-canary grant if every target gets a Library
-version first (`.codex/north-star-canvas-reply.md:140-150`). The owner deliberately left the
-version-slot policy open (`.codex/north-star-canvas-reply.md:219-233`).
+version first (`.codex/north-star-canvas-reply.md:158`). The owner deliberately left the
+version-slot policy open (`.codex/north-star-canvas-reply.md` §10, *“Library-version sink:
+refuse-with-reason at the cap, or one restore point per batch?”*).
+
+> **REVISION (review, 2026-09-03): north-star citations repointed.** The four line ranges above were
+> written against a pre-§11 numbering of `.codex/north-star-canvas-reply.md` and each landed in the
+> wrong paragraph (`:157` is the ADR 0004 §spatial row; `:174-204` spans the ADR schedule and lane
+> map; `:140-150` is the tail of constraint 9 plus the §5 heading; `:219-233` is §8/§9). Re-read on
+> 2026-09-03: lane row `:194`; shared contracts `:196-218`; ADR 0060 D3 + 0058 row `:158`; owner's
+> version-slot decision `:330`. Binding rule 4 still makes every one of them a hypothesis to re-read
+> after rebase.
 
 The raw synthesis makes the same dependency explicit: without a new durable Library producer the
 Morning Sheet has nothing to show
@@ -100,6 +143,14 @@ The eight judged inputs narrow as follows:
 > Canvas adapter and Phase C wait for CR1, and Phase D waits for CR8. Each phase must rebase, cite
 > the sibling's actual API, preserve its tests, and refuse an overlap that its landed ownership does
 > not permit.
+
+> **REVISION (review, 2026-09-03): the three sibling specs now exist; their code does not.**
+> `.codex/cr1-canvas-reply.md`, `.codex/cr4-undo-is-the-consent.md` and
+> `.codex/cr8-the-critics-speak.md` are committed and were read for this revision, so their
+> **ownership** is now fact and is reconciled in §1L and §8's shared-file table. Their
+> **implementations** have not landed: `pushProjectDocumentVersionIfCapacityV1` returns zero hits
+> under `src/` on 2026-09-03. Every sibling symbol below is therefore still a hypothesis whose real
+> `file:line` the phase records after rebase; only the file ownership is settled.
 
 ### 1B — The recipe runtime has an export output, but no Library output
 
@@ -146,13 +197,22 @@ outgoing head, preserving both tiles (`libraryDb.ts:853-900`); the store current
 mutation result and generates the replacement id internally (`libraryStore.ts:520-525`).
 
 > **DEVIATION (planning, 2026-09-03):** The north-star says the batch sink must “use the AX21
-> wrapper” (`.codex/north-star-canvas-reply.md:100-101,208-210`), but the current wrapper is a
+> wrapper” (`.codex/north-star-canvas-reply.md:100-101`), but the current wrapper is a
 > non-blocking, live-tab helper requiring `CanvasActions`, `ProjectDocumentLink`, and UI cache
 > callbacks (`agentRunRestorePointMint.ts:49-72,78-154`). Calling it unchanged from Jobs is neither
 > type-correct nor race-safe, and calling raw `pushProjectDocumentVersion` would evict. Phase A adds
 > an **awaited, target-explicit arm in the same AX21 module**, injected from automation runtime. It
 > reserves the current head at the cap without eviction, then installs the prepared new head
 > without archiving the old head a second time. The existing interactive arm remains unchanged.
+
+> **REVISION (review, 2026-09-03): the atomic operation under that arm is CR4's, not CR9's.** The
+> paragraph above was written before `.codex/cr4-undo-is-the-consent.md` was readable. CR4 §3.3
+> *Half A — awaited restore admission* already introduces `pushProjectDocumentVersionIfCapacityV1` in `libraryDb.ts` — a
+> five-slot check plus head/version mutation in one tile-reference transaction that “must never slice
+> or evict” — with a matching `libraryStore.ts` method, and CR4 Half A owns all six files CR9 Phase A
+> also claims (`.codex/cr4-undo-is-the-consent.md` §8 *Half A — posture owner may edit*). §1L states the single reconciliation
+> rule; the arm CR9 adds is the *caller*, plus the head-preserving append and expected-head CAS that
+> CR4's primitive does not carry.
 
 ### 1D — Exact Library snapshots exist; the current Jobs materializer flattens them
 
@@ -233,16 +293,30 @@ branch copy CR9 conditionally replaces; they remain verbatim on provider/ineligi
 
 | Current string | Current source | Pin that must be updated/preserved |
 |---|---|---|
-| `Apply this result to more images` | `ApplyRunToProject.tsx:135-139` | `ApplyRunToProject.test.tsx:84-130` |
-| `Apply This Result to More Images` | `ApplyRunToProject.tsx:141-143` | same component suite |
-| `Apply in a local project` | `ApplyRunToProject.tsx:169-176` | `ApplyRunToProject.test.tsx:181-264` |
-| `Choose a project` | `ApplyRunToProject.tsx:183-186` | same component suite |
-| `Saving Recipe & Opening Automate Project…` | `ApplyRunToProject.tsx:196-211` | same component suite |
-| `Save Recipe & Open Automate Project` | `ApplyRunToProject.tsx:207-211` | same component suite |
-| `Save Recipe & Create Batch Project` | `ApplyRunToProject.tsx:207-211` | same component suite |
-| `Recipe saved to this device and Automate Project opened. Nothing is queued until you review targets, test one photo, and queue it there.` | `ApplyRunToProject.tsx:120-123` | `ApplyRunToProject.test.tsx:156-179` |
-| `Saving and opening ends here: nothing is queued. The Automate Project workspace still requires its own project review, target selection, test photo, and queue action.` | `workspace/copy.ts:1112-1116` | `ApplyRunToProject.test.tsx:113-130` |
-| `This brief names <N> images in “<project>”. This card only preselects the project; it does not queue the recipe or limit the batch to those images. Review targets in Automate Project before queueing anything.` | `workspace/copy.ts:1117-1122` | `ApplyRunToProject.test.tsx:181-204` |
+| `Apply this result to more images` | `ApplyRunToProject.tsx:137` (section `aria-label`) | **NOT currently pinned** — Phase B must add one |
+| `Apply This Result to More Images` | `ApplyRunToProject.tsx:142` | **NOT currently pinned** — Phase B must add one |
+| `Apply in a local project` | `ApplyRunToProject.tsx:175` | `ApplyRunToProject.test.tsx:196,221,246,256` (`getByLabelText`) |
+| `Choose a project` | `ApplyRunToProject.tsx:185` (`<option>` label) | **NOT currently pinned** — Phase B must add one |
+| `Saving Recipe & Opening Automate Project…` | `ApplyRunToProject.tsx:208` | **NOT currently pinned** — Phase B must add one |
+| `Save Recipe & Open Automate Project` | `ApplyRunToProject.tsx:210` | **NOT currently pinned** — Phase B must add one |
+| `Save Recipe & Create Batch Project` | `ApplyRunToProject.tsx:211` | **NOT currently pinned** — Phase B must add one |
+| `Recipe saved to this device and Automate Project opened. Nothing is queued until you review targets, test one photo, and queue it there.` | `ApplyRunToProject.tsx:120-123` | `ApplyRunToProject.test.tsx:176-178` — **prefix only** (`/Recipe saved to this device/`) |
+| `Saving and opening ends here: nothing is queued. The Automate Project workspace still requires its own project review, target selection, test photo, and queue action.` | `workspace/copy.ts:1112-1116` | `ApplyRunToProject.test.tsx:123-128` — **substring only** (`/nothing is queued/i`) |
+| `This brief names <N> images in “<project>”. This card only preselects the project; it does not queue the recipe or limit the batch to those images. Review targets in Automate Project before queueing anything.` | `workspace/copy.ts:1117-1122` | `ApplyRunToProject.test.tsx:199-201` — verbatim `toBe` |
+
+> **REVISION (review, 2026-09-03): six of these strings have no test behind them.** The first draft
+> of this table credited `ApplyRunToProject.test.tsx:84-130` and “same component suite” with pinning
+> the section label, heading, `<option>` label and three button labels. Re-read on 2026-09-03: that
+> range contains exactly three assertions — `expect(container.innerHTML).toBe('')` twice (`:96`,
+> `:110`), `getByTestId('agent-run-jobs-bridge-offer')` (`:123`), and `getByText(/nothing is
+> queued/i)` (`:127`) — and a repo-wide grep finds the six strings only in `ApplyRunToProject.tsx`
+> itself (plus ADR 0028's prose at `docs/adr/0028-settled-run-to-jobs-bridge.md:26`). Acceptance
+> criterion 10's “verbatim” guarantee therefore had nothing enforcing it.
+>
+> **Phase B deliverable, ordered before the eligible branch is written:** add assertions to
+> `ApplyRunToProject.test.tsx` pinning all six strings verbatim on the ineligible/provider render,
+> land that commit, and only then add the CR9 branch. A green targeted suite that would survive
+> renaming one of the six is not acceptable evidence.
 
 Unserved clauses already live in the parent Decision region as
 `planUnservedClausesRef` (`src/ui/automation/agentRun/run/AgentRunDecisionRegion.tsx:127-130`), but
@@ -365,18 +439,41 @@ Bundle policy chooses a root by the fetcher, mandates exact source pins, and sto
 2 kB gzip (`docs/agents/bundle-audit.md:77-125`). `agent-project-lazy/` and `cull-lazy/` are already
 registered (`scripts/check-bundle-budget.ts:625-699`); `CullMode.tsx` is already pinned to
 `cull-mode` (`vite.config.ts:239`), while `agent-project` has a dispatch arm awaiting exact pins
-(`vite.config.ts:491-506`). No new root is necessary.
+(`vite.config.ts:487-506`). No new root is necessary.
+
+`src/lib/library/libraryDb.ts` declares in its own source that it “is reachable from the eager entry
+chunk” (`:101-108`), and `projectDocuments.ts` and `libraryStore.ts` are statically imported by the
+eager `src/ui/canvas/CanvasView.tsx` and `src/ui/canvas/CanvasActionsContext.tsx`. Phase A therefore
+spends entry bytes, which §6 makes a measured first-class gate.
+
+> **REVISION (review, 2026-09-03): the pins themselves are not CR9's to write.** North-star §11
+> item 7 gives `vite.config.ts` to the orchestrator from cr2 onward: “lanes hand up their
+> new-module path list in §13 and the orchestrator adds the
+> exact pins in one post-merge commit per wave. cr2, cr3 and cr9 drop `vite.config.ts` from their
+> positive lists.” That also settles the review finding that Phases C and B would otherwise land
+> pinned-root modules before any `MANUAL_CHUNK_SOURCE_PINS` entry existed and fall through to an
+> unmeasured install-precached `assets/` chunk (`vite.config.ts:487-505`): **no CR9 phase pins
+> anything, no intermediate CR9 commit is asserted against the bundle gate, and the gate is asserted
+> once at the integration commit after the orchestrator's pin commit lands.** §6, §8 and §13 are
+> corrected accordingly.
 
 The north-star's 331.42/355 kB Agent family number is a dated IMP31R observation
 (`.codex/north-star-canvas-reply.md:127-133`), not a measurement from this lane. The owner forbade a
 concurrent build, so §6 gives estimates and makes fresh before/after measurement an implementation
 gate.
 
-> **DEVIATION (planning, 2026-09-03):** The north-star says CanvasView exposes four live regions at
-> `:7016-7032` (`.codex/north-star-canvas-reply.md:181-185`). Current source has **five** persistent
-> regions at `src/ui/canvas/CanvasView.tsx:7016-7036` (guide, comparison, Look preview, effect solo,
-> history scrub). CR9 adds none. It must use CR1's landed agent-agnostic announcement seam or extend
-> an existing shared channel, never mount a sixth `aria-live` region.
+North-star §7 (`.codex/north-star-canvas-reply.md:206-208`) requires the **five** existing CanvasView
+live regions at `src/ui/canvas/CanvasView.tsx:7016-7037` (guide, before/after comparison, Look
+preview, effect solo, history scrub) and forbids a sixth; CR9 adds none and consumes CR1's
+agent-agnostic announcer for anything spoken while the editor canvas is mounted. Morning Review
+speaks through Cull's own overlay-scoped region instead (§5.5).
+
+> **REVISION (review, 2026-09-03): the four-live-regions DEVIATION was withdrawn.** It claimed the
+> north-star said “four”; §7 already says five and already records that the first draft said four
+> (`.codex/north-star-canvas-reply.md:206-208`). The cited `:181-185` is the §6 lane-map header, not
+> the a11y contract. Spending a DEVIATION blockquote on a correction the binding doc already carries
+> teaches the implementation lane to distrust §1's fourteen remaining deviations, so it is replaced by
+> the plain evidence sentence above.
 
 The planning grep also reconfirmed **12** e2e specs containing `consent`, **8** containing
 `Prepare Exact Preview`, and **83** `src/**/*.test.ts(x)` files containing `consent`; CR9 does not
@@ -390,6 +487,50 @@ looks.” Eligibility is semantic, not a count assertion.
 > `docs/manual/ai-and-automation.md:450-459`). CR9 deletes no current download-confirmation copy. It
 > adds a distinct Library-result job whose receipt truthfully names head/version commits and makes
 > zero browser download requests.
+
+### 1L — CR4 owns the capacity-safe Library primitive (added at review, 2026-09-03)
+
+> **REVISION (review, 2026-09-03): the one reconciliation rule for the CR4 collision.** This
+> sub-section did not exist in the first draft, because `.codex/cr4-undo-is-the-consent.md` was
+> unreadable at the planning checkout. Without it the implementer had to invent whether CR9 extends,
+> parallels or supersedes CR4's primitive — a load-bearing design decision the spec must make.
+
+CR4 §3.3 *Half A — awaited restore admission* (`.codex/cr4-undo-is-the-consent.md`) creates
+`agentInstantRestoreCoordinator.ts`, which calls the existing `mintAgentRunRestorePointV1` shape
+while injecting a **new atomic store operation** — proposed `pushProjectDocumentVersionIfCapacityV1`
+in `src/lib/library/libraryDb.ts` — that performs the five-slot check and the head/version mutation
+in one tile-reference transaction, returns
+`{ status: 'changed' | 'refused' ('version-slots-full' | 'ref-not-snapshot') | 'unchanged' }`, and
+“must never slice or evict”. A matching `src/state/libraryStore.ts` method exposes only that result;
+the ordinary `pushProjectDocumentVersion` and the existing AX21 React trigger stay behaviourally
+unchanged. CR4 Half A's positive list (§8 *Half A — posture owner may edit*) claims `libraryDb.ts`, `libraryDb.test.ts`,
+`libraryStore.ts`, `libraryStore.test.ts`, `agentRunRestorePointMint.ts` and
+`agentRunRestorePointMint.test.ts` — all six also in CR9 Phase A's list. North-star §11 item 10
+settles the tie: **cr4 owns
+`pushProjectDocumentVersionIfCapacityV1`.**
+
+**The rule, binding on Phase A:**
+
+1. **CR9 adds no second primitive.** Phase A builds on CR4's landed operation and extends it in
+   place with the two things CR9 needs and CR4 does not: the **head-preserving append** (a version
+   record pointing at the *existing* head tile, without replacing the head) and the
+   **expected-head/expected-version-count CAS**. CR4's `'changed' | 'refused' | 'unchanged'` result
+   shape and its existing refusal reasons stay valid; CR9 may only add reason members.
+2. **CR9 adds the caller.** The awaited, target-explicit arm
+   (`mintAgentRunLibraryTargetRestorePointV1`) sits beside `mintAgentRunRestorePointV1`
+   (`agentRunRestorePointMint.ts:78`) and does not disturb `MintAgentRunRestorePointDepsV1`
+   (`:49-72`) or the live-tab arm. It is dependency-injected into UI-neutral Jobs code.
+3. **Every CR4 test stays green byte-identically.** Phase A adds CR9 cases to
+   `libraryDb.test.ts`, `libraryStore.test.ts` and `agentRunRestorePointMint.test.ts`; it edits no
+   CR4 assertion.
+4. **If the landed semantics cannot carry the head-preserving append, stop.** That is an
+   orchestrator reconciliation, not a licence to add a parallel primitive or to fork the module.
+5. **Re-read before building.** CR4's implementation has not landed (`pushProjectDocumentVersionIfCapacityV1`
+   returns zero hits under `src/` on 2026-09-03). Phase A records the real `file:line`, the real
+   result type, and any divergence from the above as a dated DEVIATION before writing code.
+
+This also re-targets the mutation script: §11 Arm M2 must break a guard CR9 owns, not a CR4
+assertion.
 
 ---
 
@@ -407,15 +548,22 @@ looks.” Eligibility is semantic, not a count assertion.
 | 6. Human regions / no mask egress (`:122-123`) | CR9 admits whole-image node-derived looks only. No mask, selection, region, or provider payload exists. |
 | 7. Critics advise (`:124-125`) | CR8 receipt changes ordering/copy only. It cannot keep, restore, include, exclude, or queue. |
 | 8. No speech (`:126`) | No microphone or recognizer. |
-| 9. Bundle gates (`:127-133`) | Existing `agent-project-lazy` and `cull-lazy` roots, exact pins, dynamic imports, all five measurements, >2 kB escalation. No new root. |
-| 10. ADR 0068 large-file rule (`:134-135`) | Additive modules; only minimal wiring in large files. No line-count-driven decomposition. |
-| 11. Narrow/count/revoke (`:136-137`) | The ADR draft below says exactly what is narrowed, counted, and revoked. |
-| 12. No gesture decision (`:138`) | Exclusion is a labelled narrowing control. Keep/Put Back are labelled buttons; phone has no swipe decision; P/X focus rather than resolve. |
+| 9. Bundle gates (`:127-142`) | §4.9's measured rule is the only byte rule here. Existing `agent-project-lazy` and `cull-lazy` roots, dynamic imports, all five measurements, >2 kB escalation. No new root; **pins are the orchestrator's** (§11 item 7). The eager delta in `libraryDb.ts` / `projectDocuments.ts` / `libraryStore.ts` is measured and stated (§6), and the four phases ship as one stack so nothing eager is dormant (rule 8). |
+| 10. ADR 0068 large-file rule (`:143-144`) | Additive modules; only minimal wiring in large files. No line-count-driven decomposition. |
+| 11. Narrow/count/revoke (`:145-146`) | The ADR draft below says exactly what is narrowed, counted, and revoked. |
+| 12. No gesture decision (`:147`) | Exclusion is a labelled narrowing control. Keep/Put Back are labelled buttons; phone has no swipe decision; P/X focus rather than resolve. |
+
+> **REVISION (review, 2026-09-03): rows 9–12 repointed and row 9 rewritten.** Constraint 9 grew when
+> the north-star recorded cr1/cr4's measured-eager-byte correction, pushing constraints 10–12 down;
+> the old citations (`:134-135`, `:136-137`, `:138`) landed inside constraint 9's body. Re-read
+> 2026-09-03: constraint 9 is `:127-142`, 10 is `:143-144`, 11 is `:145-146`, 12 is `:147`. Rows 1–8
+> re-verified unchanged. Row 9's treatment now cites §4.9's measured rule rather than implying a
+> byte-identity landing, drops the pin claim, and names the eager modules.
 
 ### Renegotiation rows
 
 North-star §5's ADR 0060 D3 + ADR 0058 row is the only direct program row
-(`.codex/north-star-canvas-reply.md:149`). Its safety substitution is fully retained: exact keyless
+(`.codex/north-star-canvas-reply.md:158`). Its safety substitution is fully retained: exact keyless
 recipe subset, one explicit counted grant after a kept canary, and a non-evicting Library version
 before every admitted target. Source review adds narrow supersession text for ADR 0008, ADR 0028,
 and ADR 0030 because those accepted records currently prohibit a Library writer or direct enqueue
@@ -428,10 +576,18 @@ remains untouched: nothing writes through a File System Access handle
 
 ### ADR draft
 
-The orchestrator must mint the following as the next available ADR **0069 or later** before Phase B
-becomes reachable. This is proposed text, not permission to edit an existing ADR:
+The orchestrator must mint the following as **ADR 0075** before Phase B becomes reachable. This is
+proposed text, not permission to edit an existing ADR.
 
-> # ADR 00XX: Counted Keyless Project-Look Rollout After a Kept Canary
+> **REVISION (review, 2026-09-03): the number is assigned, not "next available".** The north-star
+> schedule row (`.codex/north-star-canvas-reply.md:174`) reads: `| 0075 | cr9 | Project look rollout
+> with per-target Library versions (narrowly supersedes ADR 0028 §"No auto-enqueue" and ADR 0030's
+> batch-lane sentence; amends 0060 D3 / 0058) |`, and §11 item 9 repeats `0075 (cr9)`.
+> 0069 belongs to cr3 and 0070–0074 to cr4–cr8, so the first draft's “the next available ADR 0069 or
+> later” invited exactly the collision that schedule exists to prevent. Decision 4's ban on
+> `pushProjectDocumentVersion` on this path must survive minting verbatim.
+
+> # ADR 0075: Counted Keyless Project-Look Rollout After a Kept Canary
 >
 > **Status:** Proposed; owner confirmation required before reachability.
 >
@@ -502,9 +658,16 @@ becomes reachable. This is proposed text, not permission to edit an existing ADR
 > - **ADR 0030:** the minted values and exact executors are unchanged. The internal output is appended
 >   by trusted local code after mint, cannot enter a saved custom recipe, and does not widen provider
 >   authorship.
-> - **ADR 0008:** its Adaptive Batch V1 export-only statement is unchanged. A distinct
->   `project-look-rollout-v1` local job may replace Library heads under the version-first contract;
->   it is not general Project L or a new provider writer.
+> - **ADR 0008 — beyond the identity the program assigned to 0075, and gated on the owner.** Its
+>   Adaptive Batch V1 export-only statement is unchanged, but ADR 0008 is also the record that admits
+>   “no … project-file/Library write” (`docs/adr/0008-graduated-agent-authority.md:63-67`), so a
+>   distinct `project-look-rollout-v1` local job replacing Library heads under the version-first
+>   contract is a real bend of it — narrowly phrased, not a deletion, and not general Project L or a
+>   new provider writer. The north-star schedule row assigns 0075 only the ADR 0028/0030
+>   supersessions and the 0060 D3 / 0058 amendments
+>   (`.codex/north-star-canvas-reply.md:174`); this clause exceeds that identity and must be
+>   approved, narrowed, or struck by the owner under §14.3 before 0075 is minted. If it is struck,
+>   Phase B stays unreachable and every run keeps the ADR 0028 bridge.
 >
 > ## Rejection and rollback
 >
@@ -512,6 +675,14 @@ becomes reachable. This is proposed text, not permission to edit an existing ADR
 > silently evicting a version, flattening an editable source, or continuing after reload are
 > rejected. Disable the CR9 admission flag and every run falls back to ADR 0028; retained Library
 > heads and versions remain ordinary local data.
+
+> **REVISION (review, 2026-09-03): the ADR 0008 supersession is flagged as out-of-identity rather
+> than deleted.** The program assigned 0075 the ADR 0028 §"No auto-enqueue" and ADR 0030 batch-lane
+> supersessions plus the 0060 D3 / 0058 amendments; ADR 0008's Library-write prohibition
+> (`docs/adr/0008-graduated-agent-authority.md:63-67`) is genuinely in CR9's way and cannot be
+> silently ignored, so the clause stays in the draft, is now marked as exceeding the assigned
+> identity, and §14.3 remains the owner gate for exactly that widening. A spec proposes; it does not
+> decide (`.codex/north-star-canvas-reply.md` §10's own heading).
 
 ---
 
@@ -571,9 +742,17 @@ result. It never calls `exportComposite`, never produces `AutomationExportArtifa
 
 #### Non-evicting AX21 preparation
 
-Add a target-explicit arm beside — not underneath and not replacing —
-`mintAgentRunRestorePointForRunV1` in
-`src/ui/automation/agentRun/run/agentRunRestorePointMint.ts`:
+Add a target-explicit arm beside — not underneath and not replacing — `mintAgentRunRestorePointV1`
+(`src/ui/automation/agentRun/run/agentRunRestorePointMint.ts:78`, whose five-slot
+`version-slots-full` refusal at `:78-105` fires before any capture or write). The arm must leave
+`MintAgentRunRestorePointDepsV1` (`:49-72`) untouched, so it is provably additive:
+
+> **REVISION (review, 2026-09-03): the symbol was wrong.** The first draft told the lane to sit
+> beside `mintAgentRunRestorePointForRunV1`, which does not exist anywhere under `src/`; the
+> module's only export of that shape is `mintAgentRunRestorePointV1` (`:78`). §1C described the same
+> function correctly by behaviour but never named it, so §3A was the only place the implementer was
+> given a symbol, and it was unfindable. (`mintAgentRunLibraryTargetRestorePointV1` in §11 Arm M1 is
+> the proposed new arm and is correct.)
 
 ```ts
 type ProjectLookVersionPreparationV1 = Readonly<{
@@ -590,17 +769,21 @@ type ProjectLookVersionPreparationV1 = Readonly<{
 
 The new awaited function receives explicit ids/currentness, an exact snapshot ref, a caller-minted
 version id, capacity result, and dependency-injected Library operations. It rechecks five slots and
-capacity at call time, then uses a new atomic Library operation that appends a version record
-pointing at the **existing head tile** while requiring the expected ref/head/version count/project
-chain. It does not copy the tile, replace the head, prune, or call `pushProjectDocumentVersion`.
-That append is the pre-run AX21 mint. The current live-tab AX21 function and copy stay unchanged.
+capacity at call time, then calls **CR4's `pushProjectDocumentVersionIfCapacityV1`, extended in place
+by Phase A** (§1L) with a head-preserving append mode that writes a version record pointing at the
+**existing head tile** while requiring the expected ref/head/version count/project chain. It does not
+copy the tile, replace the head, prune, or call `pushProjectDocumentVersion`. That append is the
+pre-run AX21 mint. CR4's existing `'changed' | 'refused' | 'unchanged'` result shape, the current
+live-tab AX21 function, and all existing copy stay unchanged.
 
 After the exact transient recipe has changed the document, detailed editable capture provisions one
-new tile. The terminal capability invokes a second atomic Library operation that requires: same
-project/ref, head still `priorTileId`, reserved `versionId` still points to `priorTileId`, no extra
-version appeared, exact project-update chain, and provisioned after tile. It installs that tile as
-head **without archiving the old head again and without eviction**. A mismatch refuses and leaves
-the provisioned tile for existing reconciliation.
+new tile. The terminal capability invokes the head-installing mode of that same extended operation,
+which requires: same project/ref, head still `priorTileId`, reserved `versionId` still points to
+`priorTileId`, no extra version appeared, exact project-update chain, and provisioned after tile. It
+installs that tile as head **without archiving the old head again and without eviction**. A mismatch
+refuses and leaves the provisioned tile for existing reconciliation. Neither mode is a second
+primitive: both are modes of CR4's operation, and CR9 may add refusal reasons but not replace its
+contract.
 
 For an execution error before head commit, keep the reserved pre-run version and record the partial
 state; do not automatically delete a user-visible safety point. A retry reuses the exact reservation
@@ -799,16 +982,30 @@ never shows a partial look.
 
 ### 3D — Phase D: Morning Review as a distinct Cull source
 
-Extend `cullRequest` to a discriminated union while preserving the current form:
+Extend `cullRequest` (`src/state/libraryStore.ts:142`) to a discriminated union that keeps every
+field the current shape carries, so existing readers compile and behave unchanged:
 
 ```ts
 type CullRequest =
   | Readonly<{ source: 'library'; projectId: string; initialIndex: number }>
-  | Readonly<{ source: 'review'; projectId: string; jobId: string; initialOrdinal: number }>;
+  | Readonly<{ source: 'review'; projectId: string; jobId: string; initialIndex: number }>;
 ```
 
-`openCull(projectId, initialIndex)` continues to produce the normal branch. Add human-only
-`openCullReview(projectId, jobId, initialOrdinal)`; it conveys navigation intent, not restore
+> **REVISION (review, 2026-09-03): both arms carry `initialIndex`, or Phase A cannot typecheck.**
+> The first draft gave the `review` arm `initialOrdinal` instead. `CullMode.tsx` reads
+> `cullRequest?.initialIndex ?? 0` directly (`src/ui/projects/CullMode.tsx:109`), and that read is a
+> TypeScript error the moment a union member lacks the property — so Phase A, which owns the type
+> (`src/state/libraryStore.ts:142`), would have broken a file only Phase D may edit and killed the
+> green-intermediate-commit promise in rule 8. Keeping `initialIndex` on both arms leaves
+> `CullMode.tsx` compiling and behaving byte-identically until Phase D adds the review branch. In the
+> `review` arm `initialIndex` is the starting row of the **review projection**, not a project-order
+> index; the ordinal shown to the person is derived from the job item, never from this field. The
+> other two readers were re-checked and are safe either way: `CanvasView.tsx:1343,7444` use
+> truthiness only, and `ProjectDetail.tsx:1018` calls the unchanged `openCull(project.id, 0)`.
+
+`openCull(projectId, initialIndex)` continues to produce the normal branch and now stamps
+`source: 'library'` (`src/state/libraryStore.ts:672-674`, otherwise unchanged). Add human-only
+`openCullReview(projectId, jobId, initialIndex)`; it conveys navigation intent, not restore
 authority. The Jobs card exposes **Review <N> Results** (or **Review <N> Unsure Results** when CR8
 has unsure items) only when decoded committed version receipts exist.
 
@@ -831,22 +1028,36 @@ Decision behavior:
   refusal immediately before calling the safe restore CAS. The CAS requires the receipt's current
   head and alternate version, swaps them, returns the newly generated alternate-version id and
   updated head, and writes `reviewDecision: 'put-back'` plus that pointer. It then advances.
-- The outgoing batch head remains a Library version. A later labelled **Restore Batch Result** can
+- The outgoing batch head remains a Library version. A later labelled **Put Back Batch Result** can
   use the returned pointer under the same checks; no special hidden undo stack is claimed.
 - An open tab, stale head, missing tile/version, corrupt receipt, failed CAS, or failed Jobs receipt
   leaves the row unresolved and focused with an error. It never advances on failure.
 
 Final review copy lives in `cullReviewCopy.ts`:
 
+> **REVISION (review, 2026-09-03): "Restore" is not a program string.** North-star §11 item 3
+> fixes one verb per action class across the whole
+> program: approve what the canvas is showing (pre-commit) = **Approve**; post-commit verdict
+> on an already-applied edit = **Keep**, never a pre-commit control — Morning Review's
+> **Keep Result** is exactly that post-commit verdict; return-to-committed =
+> **Back to Review**; cancel-and-close =
+> **Cancel**; reopen-a-saved-version = **Put Back** — and states plainly that “‘Restore’ is not a
+> string”. The reverse action was drafted as **Restore Batch Result**; it reopens a saved version, so
+> it is now **Put Back Batch Result** wherever it appears (§3D, §5.7). The internal names
+> (`restoreProjectDocumentVersion`, the safe-restore CAS wrapper) are code, not copy, and keep their
+> current names.
+
+> **REVISION (verb pass, 2026-09-03): the program verb for a pre-commit act is Approve, not Keep.** An earlier north-star draft said "commit = Keep" and this spec copied it. North-star § 11 item 3 was corrected on 2026-09-03, and cr1 § 3.6 now carries two rows: **Approve** is the pre-commit act of applying what the canvas is showing, and **Keep** is only a verdict on an edit that has already been applied. Pre-commit occurrences of Keep in this spec now read Approve; post-commit Keep is unchanged, and no existing Approve control is relabelled. CR9 has no pre-commit Keep of its own: Morning Review's **Keep Result**, the canary Keep and **Put Back** all judge work that has already been applied, so every string below is unchanged.
+
 - Heading: **Morning Review**
 - Banner: `Keep changes nothing. Put Back restores the saved Library version, and the batch result stays available in Versions.`
-- Buttons: **Keep Result**, **Put Back Saved Version**, **Restore Batch Result**
+- Buttons: **Keep Result**, **Put Back Saved Version**, **Put Back Batch Result**
 - Review legend: `← → navigate · P focus Keep · X focus Put Back · Enter choose · Esc close`
 - Open refusal: `Close “<name>” in every editor tab before putting it back.`
 - Stale refusal: `“<name>” changed after this batch. Review its current Versions instead.`
 - Wipe unavailable: `Before-and-after comparison is unavailable for “<name>”. No decision was made.`
 - Keep announcement: `Kept “<name>”. <N> results remain.`
-- Restore announcement: `Put back the saved version of “<name>”. The batch result remains in Versions.`
+- Put-back announcement: `Put back the saved version of “<name>”. The batch result remains in Versions.`
 - Complete: `Morning Review complete. <kept> kept, <putBack> put back, <skipped> skipped.`
 
 Normal Cull continues to import `cullKeyAction`; review mode imports a separate
@@ -885,16 +1096,31 @@ recall, “Like This,” and multi-metric coordinate descent remain later work.
 
 ## 4. Phone form
 
-At **375 × 812**, CR9 inherits CR1's phone workspace/peek contract; it does not create a second
-mobile shell. The canvas remains behind the Agent Run sheet, and the kept-canary chip remains
-visible while the rollout sheet is open.
+At **375 × 812**, CR9 inherits CR1's phone workspace contract; it does not create a second mobile
+shell **and it introduces no third posture**. The rollout is presented **inside the ordinary
+full-height review sheet** — CR1's `review` mode — as one more disclosure in that sheet's scrolling
+body.
+
+> **REVISION (review, 2026-09-03): the ≤72dvh rollout sheet is deleted.** North-star §11 item 13
+> rules: “cr9's rollout sheet is presented inside the
+> ordinary review sheet; no third phone posture.” CR1's `AgentWorkspaceSheetMode` union is exactly
+> `'review' | 'peek'` (`.codex/cr1-canvas-reply.md` §4, `type AgentWorkspaceSheetMode = 'review' | 'peek'`), AppShell holds one
+> `{ mode, insetPx }` state and applies it in a single commit, and CR1's tests reject a modal dialog
+> over an operable background — so a 72dvh sheet with the canvas live behind it and the CR4 chip
+> visible is a posture the isolation snapshot does not model. CR9 requests no addition to that union.
+> The consequence is concrete: on phone the canvas is **not** visible behind the rollout, the
+> kept-canary chip is reachable by closing the sheet or through the sheet's own summary line, and the
+> rehearsal grid scrolls inside the review sheet's existing body.
 
 1. **Entry.** After Keep, the eligible **Do This to the Rest** disclosure appears immediately below
-   the CR4 chip as one full-width, 44 px minimum labelled button. It never opens from hover. Opening
-   it moves focus to the heading; closing returns focus to that button.
-2. **Layout.** The sheet occupies at most 72dvh, has one independently scrolling body, safe-area
-   bottom padding, and a sticky footer containing the exact current count and **Do this to the other
-   N**. No horizontal page scroll and no canvas resize/layout shift.
+   the CR4 chip as one full-width, 44 px minimum labelled button inside the review sheet. It never
+   opens from hover. Expanding it moves focus to the disclosure heading; collapsing returns focus to
+   that button. It expands in place — it neither opens a sheet nor requests a sheet-mode change.
+2. **Layout.** The rollout renders in the review sheet's existing scrolling body under its own
+   heading; CR9 adds no sheet, no height rule, no backdrop and no isolation change. Its footer row —
+   the exact current count and **Do this to the other N** — sticks to the bottom of that body inside
+   the sheet's existing safe-area padding, never as a second fixed layer over the app. No horizontal
+   page scroll and no canvas resize/layout shift.
 3. **Preflight first.** Unserved clauses and ineligible target reasons precede the grid. The primary
    button remains disabled while currentness/capacity is being checked and whenever zero runnable
    targets remain. A disabled control has adjacent explanatory text; colour alone carries no state.
@@ -902,7 +1128,7 @@ visible while the rollout sheet is open.
    raster remains at most 192 px. Pending, ready, excluded, and unavailable states keep the same tile
    dimensions. There is no hover dependency: each ready tile has labelled **Preview Before** and
    **Exclude “name”** buttons. Preview is reversible presentation only; exclusion narrows the count.
-5. **Grant.** The sticky button repeats the live count after every exclusion. Its single press is the
+5. **Grant.** The footer button repeats the live count after every exclusion. Its single press is the
    grant/submit gesture. It does not also close the sheet or claim completion; focus moves to the
    queued acknowledgement/Jobs link. The phone must stay awake/open just like current local Jobs.
 6. **Morning Review.** It remains Cull's full-screen overlay. The wipe stage uses all available space
@@ -911,8 +1137,9 @@ visible while the rollout sheet is open.
    double-tap, or long-press decision. After a successful button press, focus moves to the equivalent
    button for the next row; on refusal it stays on the failed button.
 7. **Reduced motion/data.** Respect `prefers-reduced-motion`: tiles appear without ripple/fade and
-   the wipe does not animate after restore. The scheduler still serializes work. Rehearsal object
-   URLs and next-two review pairs are released when the sheet/lightbox closes.
+   the wipe does not animate after a put-back. The scheduler still serializes work. Rehearsal object
+   URLs and next-two review pairs are released when the disclosure collapses, the sheet closes, or
+   the lightbox closes.
 8. **Rotation/resizing.** Orientation change may change columns but never rerun a completed
    rehearsal tile. The item id + recipe digest keys the cache; a digest/currentness change clears it.
 
@@ -923,30 +1150,50 @@ real coarse-pointer 375 × 812 browser path in the CR9 e2e and retain the existi
 ## 5. Keyboard and screen-reader form
 
 1. **Focus order.** Kept-canary chip → rollout disclosure → unserved/exclusion list → rehearsal tiles
-   in project order → sticky grant button. No roving focus is required for the small grid; native Tab
+   in project order → the grant button in the disclosure's footer row. No roving focus is required for the small grid; native Tab
    order is stable as asynchronous tiles settle.
 2. **Rehearsal controls.** Tile figures are named `Rehearsal for “<name>”`. **Preview Before** is a
    pressed toggle; focus is the exact twin of pointer hover. **Exclude/Include** is a labelled
    `type="button"` with `aria-pressed`; it updates the count but never starts work.
-3. **Progress announcements.** Do not announce every tile. Feed the existing/CR1 agent-agnostic
-   CanvasView announcement channel only at settled batches (first tile, then every four, completion,
-   unavailable) using `Rehearsed <done> of <total> photos.` A generation change cancels stale text.
-   No sixth live region is added.
+3. **Progress announcements.** Do not announce every tile. Announce only at settled batches (first
+   tile, then every four, completion, unavailable) using `Rehearsed <done> of <total> photos.` A
+   generation change cancels stale text. **Which channel depends on where the sheet is mounted:** the
+   rehearsal sheet inside Agent Run speaks through CR1's landed agent-agnostic CanvasView announcer,
+   because the editor canvas is mounted there; a rehearsal rendered inside Cull speaks through Cull's
+   own region (§5.5). No sixth persistent CanvasView live region is added — `CanvasView.tsx:7016-7037`
+   keeps exactly five.
+
+   > **REVISION (review, 2026-09-03): announcements are routed per surface.** The first draft sent
+   > both rehearsal progress and Morning Review row changes through the CR1 CanvasView channel while
+   > §4.6 kept Morning Review inside Cull's own full-screen modal. North-star §11 item 13 settles
+   > it: Cull's own live region for Morning Review, the CR1 channel only while the editor canvas is
+   > mounted.
 4. **Grant.** The primary button's accessible name contains the exact count. Its description names
    Library version first, local-only execution, and the tab-open requirement. Disabled reasons use
    `aria-describedby`; loading uses `aria-busy`, not a changing button name alone.
-5. **Morning Review region.** The Cull root keeps its modal dialog/focus trap. Its accessible name is
-   **Morning Review for “<project>”**. On row change, the shared announcement channel says:
+5. **Morning Review region.** The Cull root keeps its modal dialog/focus trap
+   (`src/ui/projects/CullMode.tsx:448-460`). Its accessible name is **Morning Review for
+   “<project>”**. Phase D adds **one polite `aria-live` region owned by the Cull overlay**, rendered
+   inside the Cull dialog and unmounted with it, and every Morning Review announcement goes through
+   it. That is not a sixth CanvasView region: CanvasView's five persistent regions
+   (`CanvasView.tsx:7016-7037`) are untouched, and the Cull region exists only while the overlay is
+   open. Normal `source: 'library'` Cull renders no live region and is unchanged. On row change it
+   says:
    `Result <ordinal> of <total>, “<name>”, <critic summary or “no critic concern”>. Wipe at <percent> percent.`
+
+   > **REVISION (review, 2026-09-03):** Cull ships no `aria-live` region today (grep over
+   > `src/ui/projects/CullMode.tsx` returns none), so this is an addition Phase D owns, not a channel
+   > to consume. It is mandated by north-star §11 item 13 and is scoped to the review source.
 6. **Wipe.** Reuse `AgentDiffViewer`'s `role="slider"`, Arrow/Home/End controls, value text, and 44 px
    coarse-pointer divider. Focus/keyboard on the wipe never resolves Keep or Put Back.
 7. **Review keys.** Left/Right navigate. P focuses **Keep Result**. X focuses **Put Back Saved
-   Version** (or **Restore Batch Result** after a swap). Enter/Space activates only the focused
+   Version** (or **Put Back Batch Result** after a swap). Enter/Space activates only the focused
    labelled button. Escape closes. Tab/Shift+Tab remain in the focus trap. Text-entry targets and
    stacked Radix dialogs retain their current exemptions.
 8. **Decision announcements.** After the Library and Jobs receipts both settle, use the final copy in
-   §3D. Never announce success after only the Library CAS or only the Jobs write. A refusal is
-   `role="alert"`/existing assertive channel as appropriate and leaves focus in place.
+   §3D, through the Cull-owned region in §5.5. Never announce success after only the Library CAS or
+   only the Jobs write. A refusal is a `role="alert"` inside the Cull overlay and leaves focus in
+   place.
 9. **Normal Cull.** `cullKeyAction`, `CULL_SHORTCUT_HINTS`, Pick/Reject aria labels, rating keys, and
    auto-advance stay unchanged. The source discriminator chooses the key map before installing the
    listener; review code never intercepts a normal Cull event.
@@ -957,27 +1204,49 @@ real coarse-pointer 375 × 812 browser path in the CR9 e2e and retain the existi
 
 ## 6. Byte contract
 
-The root decision follows `docs/agents/bundle-audit.md:77-125`:
+The root decision follows `docs/agents/bundle-audit.md:77-125`, and the byte **rule** is north-star
+§4.9's measured rule (`.codex/north-star-canvas-reply.md:127-142`): every fence stays green, the boot
+shape guard and precache root set are unchanged, and any eager delta is measured, stated, and capped
+by bundle-audit §5's 2 kB escalation threshold. CR9 asserts no private byte-identity gate.
 
 | Slice | Fetcher/root | Planning estimate (gzip) | Contract |
 |---|---|---:|---|
-| A: tiny runtime/type/decoder switches | Existing Jobs/recipe callers; heavy target sink dynamically imported | +5–9 kB | Entry/boot/install-precache may not move materially; move target-specific implementation behind the direct-rollout gesture if it does |
-| B: grant/compiler/controller/copy | `agent-project-lazy/` | +5–8 kB | Exact `agent-project` pins; loaded only after eligible terminal run opens the disclosure |
-| C: rehearsal derivation/host/sheet | `agent-project-lazy/` | +7–12 kB | Same family root; `Compositor` is reused, not duplicated; first rehearsal gesture/import owns fetch |
-| D: review projection/adapters/copy | `cull-lazy/` | +6–10 kB | Exact `cull-mode` pins; `AgentDiffViewer` stays a dynamic import and must not merge into cull until review opens |
-| Total | Agent family + non-Agent Cull | **+23–39 kB estimated** | This is an XL warning, not permission. Measure each phase; any >2 kB lane delta stops for orchestrator review |
+| **A-eager: the Library reservation/CAS and its types** | **Entry-eager** — `src/lib/library/libraryDb.ts` declares itself “reachable from the eager entry chunk” (`:101-108`); `projectDocuments.ts` and `libraryStore.ts` are statically imported by the eager `CanvasView.tsx` / `CanvasActionsContext.tsx` | +0.5–1.5 kB, **eager** | **First-class gate, not “may not move materially”.** Measure entry and boot before/after and print both. Keep this slice to the transaction primitive alone — every CR9 caller, type guard, decoder, controller and copy string lives in an on-demand module. Over 2 kB eager stops the lane for orchestrator review. Nothing here may be dormant on `main`: the four phases ship as one stack (rule 8) so Phase B's consumer lands on the same merge |
+| A-lazy: runtime/type/decoder switches | Existing Jobs/recipe callers; heavy target sink dynamically imported | +5–9 kB | `src/lib/automation/project/jobs/**` carries **no** pin today and no source declaration of its chunk; the lane must attribute it with bundle-audit before landing and report which root actually absorbed it |
+| B: grant/compiler/controller/copy | `agent-project-lazy/` | +5–8 kB | Loaded only after an eligible terminal run opens the disclosure. Pins are handed up in §13, not written here |
+| C: rehearsal derivation/host/sheet | `agent-project-lazy/` | +7–12 kB | Same family root; `Compositor` is reused, not duplicated; first rehearsal gesture/import owns fetch. Pins handed up in §13 |
+| D: review projection/adapters/copy | `cull-lazy/` | +6–10 kB | `AgentDiffViewer` stays a dynamic import and must not merge into cull until review opens. Pins handed up in §13 |
+| Total | Eager Library primitive + Agent family + non-Agent Cull | **+23–39 kB estimated, of which ≤1.5 kB eager** | This is an XL warning, not permission. Measure each phase; any >2 kB lane delta stops for orchestrator review |
+
+> **REVISION (review, 2026-09-03): the eager hazard is now named, and the pins are gone.** The first
+> draft charged all of Phase A to “existing Jobs/recipe callers” with the contract
+> “Entry/boot/install-precache may not move materially”, which hid two facts. First, `libraryDb.ts`
+> says in its own source that it is entry-eager (`src/lib/library/libraryDb.ts:101-108`), so Phase A's
+> reservation and CAS are eager bytes with no reachable consumer until Phase B — the dormant-code
+> trade `AGENTS.md:588-596` calls the worst in the repo and north-star §4.9 explicitly forbids. Rule 8
+> answers it by shipping the four phases as one stack; this row answers the rest by making the
+> measured entry/boot delta a gate and confining the eager surface to the primitive. Second, “exact
+> `agent-project` pins” and “exact `cull-mode` pins” were CR9's to write, which under the A → C → B → D
+> order would have landed Phases C and B unpinned — `manualChunkForPinnedSource` returns null for an
+> unpinned source, so those modules fall through to an unmeasured install-precached `assets/` chunk,
+> the exact failure documented at `vite.config.ts:487-505`. North-star §11 item 7 removes the problem
+> by removing the authority: **no CR9 phase edits `vite.config.ts`**, no intermediate CR9 commit is
+> asserted against the bundle gate, and the gate runs once at integration after the orchestrator's
+> pin commit.
 
 No build was run in planning because concurrent heavy suites were forbidden. Implementation records
 all five before/after figures: entry, boot, install-precache, Agent on-demand family, non-Agent
 on-demand; it also reports `agent-project-lazy/` and `cull-lazy/` individually. Start with the dated
 331.42/355 kB Agent figure only as comparison history, never as the “before” measurement.
 
-**No new root requested.** `agent-project-lazy/` and `cull-lazy/` already exist. Phase D may add exact
-`MANUAL_CHUNK_SOURCE_PINS` for files that now exist in `vite.config.ts`; it does not edit
-`scripts/chunk-policy.ts`, `scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`, or their exact-list
-tests. If any source cannot reside in those roots without crossing a precache static-import boundary,
-stop and request a new root by name plus the five registration files; do not let Rollup mint an
-unmeasured `assets/` chunk.
+**No new root requested, and no pin written here.** `agent-project-lazy/` and `cull-lazy/` already
+exist (`scripts/check-bundle-budget.ts:625-699`) and `CullMode.tsx` is already pinned to `cull-mode`
+(`vite.config.ts:239`). CR9 edits neither `vite.config.ts` nor `scripts/chunk-policy.ts`,
+`scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`, or their exact-list tests. Every phase lists
+the exact paths of the modules it creates, and §13 hands that list up; the orchestrator adds the
+`MANUAL_CHUNK_SOURCE_PINS` entries in one post-merge commit per wave. If any source cannot reside in
+those roots without crossing a precache static-import boundary, stop and request a new root by name
+plus the five registration files; do not let Rollup mint an unmeasured `assets/` chunk.
 
 **Hazards:**
 
@@ -986,7 +1255,12 @@ unmeasured `assets/` chunk.
 - A precached module may `await import()` an on-demand target controller; it may not statically import
   one (`docs/agents/bundle-audit.md:107-115`).
 - `AgentDiffViewer` remains loaded by an explicit dynamic import only after Morning Review opens.
-- Exact pin existence must be tested after files land; dead pins are forbidden.
+- Pin existence is the orchestrator's post-merge commit to verify; CR9 must simply not move or rename
+  a file after handing up its path list, because a pin naming a path that does not exist fails
+  `evaluateSourcePathPinExistence`.
+- Dormant eager bytes are the hazard this lane is most likely to create. Before landing, answer
+  AGENTS.md's test out loud for the A-eager row: **can a user reach the bytes we just charged them
+  for?** On the CR9 stack the answer is yes only because Phase B ships with it.
 - A split chunk does not erase aggregate bytes. If the measured total exceeds 2 kB, apply the fixed
   order: gesture-gate, deduplicate, then escalate. Never raise a budget fence in this lane.
 
@@ -1050,6 +1324,14 @@ May create:
 Phase A also owns the `cullRequest` discriminated type and `openCullReview` store action in
 `libraryStore.ts` so Phase D does not overlap that file. It must leave the new review action inert.
 
+> **REVISION (review, 2026-09-03): Phase A still may not touch `CullMode.tsx`, so the union carries
+> `initialIndex` on both arms.** With the first draft's `initialOrdinal`-only review arm, Phase A's
+> type change alone broke `CullMode.tsx:109` (`cullRequest?.initialIndex ?? 0`) — a Phase D file —
+> and no intermediate A commit could typecheck. §3D now defines both arms with `initialIndex`;
+> `CullMode.tsx` compiles untouched until Phase D. If a later rebase makes that impossible, the
+> fallback is explicit and narrow: Phase A may make **one** edit in `src/ui/projects/CullMode.tsx`,
+> narrowing the read on `source === 'library'`, and nothing else in that file.
+
 ### Phase C owner — unmounted rehearsal foundation
 
 May create only:
@@ -1098,17 +1380,20 @@ May edit existing:
 - `src/ui/automation/jobs/automationJobsViewModel.test.ts`
 - `src/ui/automation/jobs/AutomationJobsDialog.tsx`
 - `src/ui/automation/jobs/AutomationJobsDialog.test.ts`
-- `vite.config.ts` — exact existing-root pins only
 - `tests/e2e/agent-run.browser.spec.ts`
 - `tests/e2e/touch-agent-run.browser.spec.ts`
 - `tests/e2e/automation-jobs.home-library.spec.ts`
 - `tests/e2e/projects-culling.home-library.spec.ts`
 - `tests/e2e/projects-responsive.home-library.spec.ts`
-- `docs/AUTOMATION.md`
-- `docs/manual/agent-run.md`
-- `docs/manual/automation-recipes.md`
 - `docs/manual/project-hub.md`
 - `CHANGELOG.md`
+
+> **REVISION (review, 2026-09-03): three files left Phase D's list.** `vite.config.ts` is the
+> orchestrator's from cr2 onward (north-star §11 item 7; §6 and §13). `docs/AUTOMATION.md`,
+> `docs/manual/agent-run.md` and `docs/manual/automation-recipes.md` belong to the program's
+> end-of-train docs lane (§11 item 11); CR9 hands up its paragraph in §13 instead of
+> editing them. `docs/manual/project-hub.md` and `CHANGELOG.md` are not on either orchestrator list
+> and stay with Phase D.
 
 May create:
 
@@ -1120,15 +1405,51 @@ May create:
 - `src/ui/projects/cullReviewComposite.test.ts`
 - `src/ui/projects/cullReviewCopy.ts`
 - `src/ui/projects/cullReviewCopy.policy.test.ts`
+- `src/ui/projects/CullMode.review.test.tsx`
 - `tests/e2e/canvas-reply-project-rollout.home-library.spec.ts`
+
+> **REVISION (review, 2026-09-03): `CullMode.tsx` has no test, so Phase D writes its first one.** A
+> grep across `src/` and `tests/` finds `CullMode` only in `CullMode.tsx`,
+> `src/ui/canvas/optionalSurfaceLoader.test.ts`, `CanvasView.tsx`, `nudgeListenerPhase.test.ts`,
+> `useCanvasInteraction.ts`, `libraryStore.ts`, `cullKeys.ts` and
+> `tests/e2e/projects-responsive.home-library.spec.ts` — no component test anywhere. Without one,
+> acceptance items 21–22 and 24 (source discriminator picks the key map, the review legend replaces Cull's,
+> normal Cull unchanged) are provable only in extracted helpers plus Playwright at the serial gate,
+> leaving the component branch unguarded for the whole lane. `CullMode.review.test.tsx` must assert
+> the source discriminator, the review legend and action bar, the Cull-owned live region, and that
+> `source: 'library'` still renders the current legend and Pick/Reject byte-identically.
+> `src/ui/canvas/optionalSurfaceLoader.test.ts` is an exact source reader of `CullMode.tsx`
+> (`optionalSurfaceLoader.test.ts:20`) and must be reviewed after any edit to that file.
 
 ### Negative ownership — do not touch
 
 - `PLAN.md`, `.codex/README.md`, all `docs/adr/**`, and every other `.codex/**`: orchestrator owns
   status/index/ADR minting; sibling specs own their own historical record.
-- The positive files of CR1, CR4, and CR8 except the explicit integration overlaps above. In
-  particular, do not rewrite CR1's derived-preview primitive, CR4's Keep/chip grant semantics, or
-  CR8's critic evaluator/receipt/decoder. Consume their landed APIs after rebase.
+- The positive files of CR1, CR4, and CR8 except the explicit integration overlaps in the table
+  below. In particular, do not rewrite CR1's derived-preview primitive, CR4's Keep/chip grant
+  semantics, or CR8's critic evaluator/receipt/decoder. Consume their landed APIs after rebase.
+
+> **REVISION (review, 2026-09-03): the blanket sentence is replaced by an explicit shared-file
+> table.** With the sibling specs now readable, at least fifteen paths sit in CR9's positive list
+> **and** a sibling's, and “rebase and preserve their tests” never said who wins a semantic conflict.
+
+**Shared-file table (CR9 lands last on every row; the sibling's semantics win).** The permitted CR9
+edit is stated per row. Anything beyond it — changing a sibling's exported shape, its copy, its
+lifecycle, or one of its assertions — is an **orchestrator stop**, not a local resolution.
+
+| Path | Owning sibling | CR9 phase | Permitted CR9 edit |
+|---|---|---|---|
+| `src/lib/library/libraryDb.ts` (+ `.test.ts`) | CR4 (§8 Half A) | A | Add the head-preserving append mode and expected-head CAS **to CR4's `pushProjectDocumentVersionIfCapacityV1`** (§1L); add refusal-reason members; add new test cases. No second primitive, no edited CR4 assertion |
+| `src/state/libraryStore.ts` (+ `.test.ts`) | CR4 (§8 Half A) | A | Append the `cullRequest` union discriminant, `openCullReview`, and a pass-through for the extended primitive's result. No change to CR4's exposed result shape |
+| `src/ui/automation/agentRun/run/agentRunRestorePointMint.ts` (+ `.test.ts`) | CR4 (§8 Half A) | A | Add `mintAgentRunLibraryTargetRestorePointV1` beside `mintAgentRunRestorePointV1`; leave `MintAgentRunRestorePointDepsV1` and the live-tab arm untouched |
+| `src/lib/automation/project/jobs/types.ts`, `database.ts`, `coordinator.ts`, `projectBatchExecutor.ts` (+ their tests) | CR8 (§8.2, *Jobs contract/execution/persistence*) | A | Append the `project-look-rollout-v1` kind, its receipt, its decoder arms and its grant-gated observation to CR8's landed shapes. Never re-open CR8's critic receipt or its decoder |
+| `src/lib/automation/recipe/runtime.ts` (+ `.test.ts`) | CR8 (§8.2, *Jobs contract/execution/persistence*) | A | Add the narrow executable-step overload and injected capability. No change to the `export` arm or CR8's additions |
+| `src/ui/automation/jobs/automationJobsViewModel.ts`, `AutomationJobsDialog.tsx` (+ tests) | CR8 (§8.2, *Jobs contract/execution/persistence*) | D | Add the review CTA and its gating. Consume CR8's decoded receipt; never recompute a verdict |
+| `src/ui/canvas/CanvasView.tsx`, `src/ui/canvas/CanvasActionsContext.tsx` | CR1, then CR8 (CR1 §8, *Agent Run lifecycle…*; CR8 §8.2, *Guard integration*) | A | **One additive seam only** — the optional exact-transient action wiring. No import from `src/lib/automation/agent/**` or Agent Run UI; no lifecycle rewrite |
+| `src/ui/automation/agentRun/AgentRunWorkspace.tsx` | CR1 (§8), then CR4 (§8 Half A) | B | One new conditional mount of the lazily loaded rollout controller. No change to lease/source-gate/peek registration or Instant admission |
+| `src/ui/automation/agentRun/run/AgentRunDecisionRegion.tsx` (+ `.membership.test.ts`) | CR1 (§8) | B | Pass `planUnservedClausesRef` down and add the CR9 branch at the existing `ApplyRunToProject` mount; update the membership pin only if CR9's component becomes a pinned region member |
+| `src/ui/automation/agentRun/workspace/copy.ts` | CR1 (§8), CR4 (§8 Half A), CR8 (§8.2) | B | **Append-only new constants.** No edit to an existing sentence. The final `copy.policy.test.ts` pass belongs to the orchestrator integration lane (§11 item 11); CR9 may add cases but must expect that lane to own the file at integration |
+| `src/ui/automation/agentRun/workspace/ApplyRunToProject.tsx` (+ `.test.tsx`) | CR9 Phase B | B | Full ownership, with the §1F string-pinning commit landing **before** the eligible branch |
 - `src/lib/automation/agent/agentEditCritic.ts` and its tests: CR8 owns evaluation; CR9 consumes the
   decoded receipt only.
 - `src/ui/automation/agentRun/AgentDiffViewer.tsx` and tests: reuse by dynamic import; no fork.
@@ -1141,8 +1462,13 @@ May create:
   `useAutomationRuntime.ts`, and `src/engine/ops/registry.ts`: the one-metric V2 is follow-on.
 - `src/lib/hosted/syncEngine.ts`, Cloud-backup codecs/functions, and control-plane code: V1 refuses
   sync-enabled projects rather than guessing at remote-head semantics.
-- `scripts/chunk-policy.ts`, `scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`, their tests, and
-  service-worker lists: existing roots suffice. A newly needed root is an orchestrator transaction.
+- `vite.config.ts`, `scripts/chunk-policy.ts`, `scripts/sw-build.ts`,
+  `scripts/check-bundle-budget.ts`, their tests, and service-worker lists: existing roots suffice, and
+  from cr2 onward every exact pin is the orchestrator's post-merge commit (north-star §11 item 7).
+  A newly needed root is an orchestrator transaction.
+- `docs/AUTOMATION.md`, `docs/manual/agent-run.md`, `docs/manual/automation-recipes.md`, and
+  `docs/manual/accessibility.md`: the program's end-of-train docs lane owns them (§11 item 11). CR9
+  hands up its paragraph in §13.
 - Project ingest, Assignment stores, AX17 fan-out conductor/ledger, Project Hub landing cards, normal
   AI Treatment/Batch Treatment, and filesystem write-back: reuse/read only.
 
@@ -1216,6 +1542,13 @@ May create:
 10. Any provider source, unserved clause, unsupported/mixed/layer recipe, missing Assignment, drift,
     empty eligibility, or absent ADR feature flag retains the current ADR 0028 bridge strings and
     behavior verbatim. Unserved clauses render before the fallback.
+10b. **“Verbatim” is enforced, not asserted.** A Phase B commit landing *before* the eligible branch
+    adds assertions to `ApplyRunToProject.test.tsx` pinning the six strings that §1F re-read as
+    unpinned — `Apply this result to more images`, `Apply This Result to More Images`,
+    `Choose a project`, `Saving Recipe & Opening Automate Project…`,
+    `Save Recipe & Open Automate Project`, `Save Recipe & Create Batch Project`. Proof of enforcement
+    is a mutation: rename one of the six in `ApplyRunToProject.tsx`, watch that suite go red, restore
+    by sha256. A green suite that survives the rename does not satisfy criterion 10.
 11. Ask Before Each, Stop, canary undo/rewind, drift, uncertainty, expiry, unmount, and reload each
     prevent the next target claim. The grant is absent from localStorage, IndexedDB, job/Assignment
     JSON, receipts, and exports.
@@ -1248,9 +1581,17 @@ May create:
     durable facts settle.
 22. In review mode P/X focus labelled buttons and Enter/Space activates. There is no swipe or image-
     stage click decision. Normal Cull P/X pick/reject, Space, ratings, legend, and auto-advance remain
-    unchanged.
-23. At 375 × 812, both sheets fit without horizontal overflow, controls are ≥44 px, focus returns,
-    reduced motion is honored, and all hover affordances have tap/focus twins.
+    unchanged. `CullMode.review.test.tsx` proves the source discriminator, the review legend and
+    action bar, and that `source: 'library'` renders the current legend and Pick/Reject
+    byte-identically.
+23. Announcements route by surface: Morning Review speaks through the Cull-owned live region that
+    mounts and unmounts with the overlay; the rehearsal sheet inside Agent Run speaks through CR1's
+    announcer; `CanvasView.tsx` still exposes exactly five persistent live regions and normal
+    `source: 'library'` Cull renders none.
+24. At 375 × 812 the rollout renders inside the ordinary review sheet — no new sheet, no
+    `AgentWorkspaceSheetMode` member, no backdrop or isolation change — fits without horizontal
+    overflow, controls are ≥44 px, focus returns, reduced motion is honored, and every hover
+    affordance has a tap/focus twin.
 
 ### Targeted commands per phase
 
@@ -1295,6 +1636,8 @@ npx vitest run --no-file-parallelism \
   src/ui/projects/cullReviewKeys.test.ts \
   src/ui/projects/cullReviewComposite.test.ts \
   src/ui/projects/cullReviewCopy.policy.test.ts \
+  src/ui/projects/CullMode.review.test.tsx \
+  src/ui/canvas/optionalSurfaceLoader.test.ts \
   src/ui/automation/jobs/automationJobsViewModel.test.ts \
   src/ui/automation/jobs/AutomationJobsDialog.test.ts \
   src/lib/shell/cullKeys.test.ts \
@@ -1307,9 +1650,10 @@ npm run docs:source-pins -- src/ui/projects/CullMode.tsx
 ```
 
 Expected: every named file passes; no new lint warning; parity unchanged; each source-reader
-inventory has been reviewed for affected exact pins/readers after rebase. CR9 moves no existing
-file, and every new manual-chunk pin names a file that now exists. Add the dedicated CR9 e2e, but do
-not run Playwright until integration.
+inventory has been reviewed for affected exact pins/readers after rebase — in particular
+`src/ui/canvas/optionalSurfaceLoader.test.ts`, the exact source reader of `CullMode.tsx`. CR9 moves
+and renames no existing file, so the orchestrator's post-merge pin commit (§13) can name every new
+path. Add the dedicated CR9 e2e, but do not run Playwright until integration.
 
 ### E2E pins touched
 
@@ -1352,8 +1696,10 @@ landing for orchestrator/owner review; never raise a fence.
 ## 11. Verification — the mutation script
 
 The load-bearing proposition is layered: **a target cannot mutate unless the AX21 route has first
-created one non-evicting version, and no CR9 route can bypass that wrapper with the evicting raw
-primitive.** Both arms must be killed separately. A passing test after only one mutation is not proof.
+created one non-evicting version that preserves the pre-run head, and no CR9 route can bypass that
+wrapper with the evicting raw primitive.** Every arm must be killed separately — M1, M2a, M2b, M3 —
+and each must red in a test CR9 owns. A passing test after only one mutation is not proof, and a red
+that lands only in a CR4 assertion is not CR9's proof at all.
 
 Before each mutation, copy the exact target to a `mktemp -d`, record
 `shasum -a 256 <target>`, and install a trap that copies it back. After the expected red, restore the
@@ -1378,20 +1724,38 @@ until it counts the real callbacks.
 
 ### Arm M2 — neutralise non-eviction
 
-In the new atomic reservation in `libraryDb.ts`, temporarily replace the `>=
-MAX_DOCUMENT_VERSIONS` refusal with an append-and-slice behavior, or remove the expected-count CAS.
-Run:
+> **REVISION (review, 2026-09-03): M2 was aimed at a guard CR9 does not own.** The `>=
+> MAX_DOCUMENT_VERSIONS` refusal inside the capacity-safe operation is CR4's (§1L), so breaking it
+> would go red in a CR4 assertion in `libraryDb.test.ts` and prove nothing about CR9. M2 now mutates
+> the two things Phase A actually adds — the **head-preserving append** (it must not replace or
+> archive the head) and the **expected-head / expected-version-count CAS** — and the required red is
+> named in a CR9-owned test. If breaking the CR9 mutation also reds a CR4 assertion, that is a signal
+> the arm was implemented as a fork rather than an extension: stop and reconcile with the
+> orchestrator.
+
+Mutate **one CR9-owned guard at a time** in the head-preserving append mode Phase A adds to
+`pushProjectDocumentVersionIfCapacityV1` (`libraryDb.ts`):
+
+- **M2a:** make the append mode install the new record as head (or archive the outgoing head a second
+  time) instead of pointing the version at the existing head tile.
+- **M2b:** drop the expected-head / expected-version-count / expected-project-chain comparison from
+  the commit mode, so a stale concurrent head or count is accepted.
+
+Run after each, separately:
 
 ```sh
 npx vitest run --no-file-parallelism \
-  src/lib/library/libraryDb.test.ts \
-  src/lib/automation/project/jobs/libraryVersionOutput.contract.test.ts
+  src/lib/automation/project/jobs/libraryVersionOutput.contract.test.ts \
+  src/lib/library/libraryDb.test.ts
 ```
 
-Required red: at five slots the oldest version id disappears or a stale concurrent head/count is
-accepted. The test must assert all original version ids, head tile id, project `updatedAt`, and tile
-reference counts remain unchanged on refusal. This kills both “silent eviction” and check/use race
-equivalents.
+Required red, in `libraryVersionOutput.contract.test.ts` (the CR9-owned file) and not only in
+`libraryDb.test.ts`: M2a shows the reserved version pointing at a tile that is no longer the pre-run
+head, or the pre-run head archived twice; M2b shows a commit accepted against a head or version count
+that moved under it. Both cases must assert that on refusal all original version ids, the head tile
+id, project `updatedAt`, and tile reference counts are unchanged. CR4's own five-slot assertions must
+stay green throughout — if they go red, the mutation hit the wrong guard. This kills “silent
+eviction”, “silent head replacement”, and check/use race equivalents.
 
 ### Arm M3 — bypass the AX21 route
 
@@ -1456,10 +1820,18 @@ count.
     direct cross-document authority on Gemini seats. Test companion/hosted/BYO fallback explicitly.
 16. **Partial recipe temptation.** Showing supported steps while quietly omitting an unserved clause
     makes the rehearsal lie. Direct eligibility is all-or-nothing.
-17. **Bundle size.** The honest estimate far exceeds 2 kB. Gesture gates and reuse may shrink it, but
-    only measurements decide. The owner may decline the full four-phase cost.
-18. **Sibling shape drift.** CR1/CR4/CR8 are absent here. Their actual public APIs and ownership may
-    make a proposed integration file illegal; rebase, record, and narrow rather than duplicating.
+17. **Bundle size, and the eager slice inside it.** The honest estimate far exceeds 2 kB. Gesture
+    gates and reuse may shrink the lazy slices, but the Library reservation/CAS lands in the eager
+    entry chunk (`libraryDb.ts` declares itself entry-reachable at `:101-108`) and cannot be gated at
+    all — it can only be kept small, measured, and shipped in the same stack as the Phase B consumer
+    that makes it reachable. Only measurements decide. The owner may decline the full four-phase
+    cost.
+18. **Sibling shape drift, and the CR4 primitive in particular.** The sibling specs now exist but
+    their code does not, and all nine specs are under concurrent revision, so every sibling symbol
+    and every sibling `file:line` in this spec is a hypothesis. The named collision is CR4's
+    `pushProjectDocumentVersionIfCapacityV1` (§1L): the temptation under time pressure is a second
+    parallel primitive, which would leave two eviction stories in one eager module and split the
+    mutation script across two owners. Rebase, record, and narrow rather than duplicating.
 19. **Restore receipt split.** Library swap success followed by Jobs receipt failure must not show
     “unresolved” while inviting a duplicate restore. Reconcile exact alternate id before any retry.
 20. **Concurrent target work.** One shared compositor and project/head chain assume serial execution.
@@ -1482,26 +1854,59 @@ The implementation lane's final message must contain, in this order:
    exclusions, queued acknowledgement, unsure-first Morning Review, open-tab refusal, and completed
    review; keyboard/SR announcements and focus return.
 6. **Verification:** every targeted command, the serial integration gate, test file/test counts,
-   e2e results, lint errors/warnings, M1–M3 mutation table with sha256 restore, and known baseline
-   failures attributed rather than hidden.
+   e2e results, lint errors/warnings, the **M1 / M2a / M2b / M3** mutation table with sha256 restore
+   (each red named in a CR9-owned test, with CR4's five-slot assertions confirmed still green), the
+   §1F six-string rename mutation, and known baseline failures attributed rather than hidden.
 7. **Bytes:** all five before→after gate figures, per-root `agent-project-lazy/` and `cull-lazy/`,
-   exact pin paths, >2 kB escalation outcome, and confirmation no new asset/precache/root appeared.
+   the **eager entry/boot delta for the `libraryDb.ts` slice reported separately**, the >2 kB
+   escalation outcome, and confirmation no new asset/precache/root appeared.
 8. **Parity:** “No editor command or Agent reachability changed; the parity table gained no row,” or
    the owner-approved contrary decision.
-9. **Owner calls/follow-ons:** version-slot decision, any Cloud/cross-window path, and the deferred
-   one-metric V2.
-10. **Orchestrator handback:** this exact README row and a completed 3–6 sentence PLAN paragraph.
+9. **Owner calls/follow-ons:** version-slot decision, the ADR 0008 widening in §14.3, any
+   Cloud/cross-window path, and the deferred one-metric V2.
+10. **Orchestrator handback:** the README row below, a completed 3–6 sentence PLAN paragraph, the
+    docs paragraph for the end-of-train docs lane, and the new-module path list for the pin commit.
+
+**New-module paths for the orchestrator's `vite.config.ts` pin commit** (north-star §11 item 7; CR9
+edits no pin itself). Hand up this list, updated with anything actually created, and state the root
+each belongs to:
+
+| Path | Intended root |
+|---|---|
+| `src/lib/automation/recipe/libraryVersionOutput.ts` | measure — Jobs/recipe callers, `agent-project` if it lands there |
+| `src/lib/automation/project/jobs/projectLookRolloutPlan.ts` | measure — as above |
+| `src/lib/automation/agent/project/agentProjectLookGrant.ts` | `agent-project` |
+| `src/automationRuntime/agentProjectLookRolloutController.ts` | `agent-project` |
+| `src/ui/automation/agentRun/workspace/projectLookRolloutCopy.ts` | `agent-project` |
+| `src/lib/automation/agent/project/agentProjectRehearsal.ts` | `agent-project` |
+| `src/ui/automation/agentRun/project/agentProjectRehearsalHost.ts` | `agent-project` |
+| `src/ui/automation/agentRun/project/RehearsalSheet.tsx` | `agent-project` |
+| `src/lib/automation/project/jobs/morningReview.ts` | `cull-mode` |
+| `src/ui/projects/cullReviewKeys.ts` | `cull-mode` |
+| `src/ui/projects/cullReviewComposite.ts` | `cull-mode` |
+| `src/ui/projects/cullReviewCopy.ts` | `cull-mode` |
+
+**Docs paragraph** for the orchestrator's end-of-train docs lane (`docs/AUTOMATION.md`,
+`docs/manual/agent-run.md`, `docs/manual/automation-recipes.md`): CR9 hands up one paragraph naming
+the keyless post-canary rollout, the per-target Library version before every change, the ≤192 px
+advisory rehearsal, Morning Review's Keep / Put Back Saved Version / Put Back Batch Result controls,
+and the fact that a reload parks the rollout. CR9 edits those three files itself in no phase.
 
 README row:
 
 ```md
-| [`cr9-do-this-to-the-rest.md`](cr9-do-this-to-the-rest.md) | One Kept Look, Safely Across the Set |
+| [`cr9-do-this-to-the-rest.md`](cr9-do-this-to-the-rest.md) | CR9 — Do this to the rest: one kept look, safely across the set |
 ```
+
+> **REVISION (review, 2026-09-03): the README row now matches the landed form.** Every other CR row
+> in `.codex/README.md:232-240` reads `CR<N> — <title>`; the handed-back row dropped the `CR9 — `
+> prefix, so a lane pasting it verbatim would have reintroduced an inconsistent row the orchestrator
+> had already corrected by hand.
 
 PLAN paragraph template, under `## Canvas Reply — cr9-do-this-to-the-rest — One Kept Look, Safely Across the Set (<date>) <emoji>`:
 
 ```md
-CR9 landed the keyless, recipe-expressible “Do this to the other <N>” path after an explicitly kept canary, with a counted session-only grant bound to <assignment/project/recipe witnesses> and <revocation summary>. Each admitted target now reserves a non-evicting AX21 Library version before mutation and commits an exact editable Library head through the internal `library-version` output; <completed>/<skipped>/<uncertain> targets were observed, with no downloads, provider turns, durable authority, or raster bytes in Jobs. The ≤192 px Rehearsal Sheet rendered <count> bounded local previews through one shared hidden compositor, and Morning Review consumed CR8 receipts unsure-first with labelled Keep/Put Back controls and reversible version swaps. Verification was <targeted results>; the one serial integration gate was <results>; mutation M1–M3 each went red for <guard-specific reason> and restored by matching sha256. Bundle figures moved entry <before→after>, boot <before→after>, install-precache <before→after>, Agent on-demand <before→after>, and non-Agent on-demand <before→after>; <owner escalation/acceptance>, with outcome-matching V2 and <other follow-ons> deliberately deferred.
+CR9 landed the keyless, recipe-expressible “Do this to the other <N>” path after an explicitly kept canary, under **ADR 0075**, with a counted session-only grant bound to <assignment/project/recipe witnesses> and <revocation summary>; the four phases shipped as one stack (A → C → B → D) so no eager Library byte was ever dormant on `main`. Each admitted target reserves a non-evicting Library version before mutation through CR4's `pushProjectDocumentVersionIfCapacityV1` — extended by CR9 with a head-preserving append and an expected-head CAS, never a second primitive — and commits an exact editable head through the internal `library-version` output; <completed>/<skipped>/<uncertain> targets were observed, with no downloads, provider turns, durable authority, or raster bytes in Jobs. The ≤192 px Rehearsal Sheet rendered <count> bounded local previews through one shared hidden compositor inside the ordinary review sheet (no third phone posture), and Morning Review consumed CR8 receipts unsure-first through Cull's own live region with labelled Keep Result / Put Back Saved Version / Put Back Batch Result controls. Verification was <targeted results>; the one serial integration gate was <results>; mutations M1 / M2a / M2b / M3 each went red in a CR9-owned test for <guard-specific reason> with CR4's five-slot assertions still green, and each restored by matching sha256. Bundle figures moved entry <before→after> (of which <eager delta> is the `libraryDb.ts` slice), boot <before→after>, install-precache <before→after>, Agent on-demand <before→after>, and non-Agent on-demand <before→after>; pins were added by the orchestrator's post-merge commit, and <owner escalation/acceptance> settled the >2 kB question, with the ADR 0008 widening in §14.3, outcome-matching V2, and <other follow-ons> deliberately deferred.
 ```
 
 ## 14. Open questions for the owner
@@ -1515,11 +1920,19 @@ These are decisions this spec may not silently make:
 2. **Count interpretation:** this spec conservatively counts the canary inside ADR 0060's 24, so the
    button tops out at 23 others. Does the owner want 24 **additional** targets? If yes, the new ADR
    must print that widening and its performance/tab rationale.
-3. **ADR approval:** approve, reject, or narrow the §2 draft, including its explicit supersession of
-   ADR 0008/0028/0030. Phase B cannot become reachable on an unminted authority exception.
-4. **Measured byte cost:** does the owner accept the implementation's measured >2 kB aggregate after
-   gesture-gating/deduplication, or should CR9 stop after Phase A/B, defer Rehearsal/Morning, or remove
-   another equal-cost surface? The implementation may not raise a fence.
+3. **ADR approval, and one clause that exceeds the assigned identity:** approve, reject, or narrow
+   the §2 draft, which is now titled **ADR 0075** per the program schedule. The schedule assigns 0075
+   the ADR 0028 §“No auto-enqueue” and ADR 0030 batch-lane supersessions plus the ADR 0060 D3 / 0058
+   amendments. The draft's **ADR 0008** clause is beyond that identity: ADR 0008 is the record that
+   admits “no … project-file/Library write”
+   (`docs/adr/0008-graduated-agent-authority.md:63-67`), and CR9 needs exactly that write. Approve
+   that clause, narrow it, or strike it — if it is struck, Phase B stays unreachable and every run
+   keeps the ADR 0028 bridge. Phase B cannot become reachable on an unminted authority exception.
+4. **Measured byte cost, reported as two numbers:** the lazy aggregate and, separately, the **eager
+   entry/boot delta** for the Library reservation/CAS, which no gesture can defer. Does the owner
+   accept the measured >2 kB aggregate after gesture-gating/deduplication, or should CR9 stop after
+   Phase A/B, defer Rehearsal/Morning, or remove another equal-cost surface? The implementation may
+   not raise a fence.
 
 Cloud-backup projects, handle/placeholder refs, direct P/X, cross-window arbitration, and outcome
 matching are not owner questions blocking V1 because this spec chooses the safe refusal/defer path.

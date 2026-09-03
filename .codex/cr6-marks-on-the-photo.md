@@ -12,15 +12,18 @@ These rules bind the implementation lane that inherits this spec.
    3. docs/agents/spec-authoring.md in full.
    4. .codex/north-star-canvas-reply.md in full.
    5. .codex/cr1-canvas-reply.md in full after CR1 lands, then this spec in full.
-   6. docs/agents/bundle-audit.md § 5, docs/adr/0066-centaur-turn-human-step.md, docs/adr/0067-numeric-verification-evidence.md, and the orchestrator-minted ADR 0070 drafted in § 2 below.
+   6. docs/agents/bundle-audit.md § 5, docs/adr/0066-centaur-turn-human-step.md, docs/adr/0067-numeric-verification-evidence.md, and the orchestrator-minted ADR 0072 drafted in § 2 below.
 2. **Do not edit PLAN.md or .codex/README.md.** Return the paste-ready PLAN paragraph and README row from § 13 in the implementation report. Do not edit AGENTS.md, CLAUDE.md, this spec, another CR spec, or an ADR.
 3. **Ownership is absolute.** Edit only the positive paths in § 8. If current source makes another path necessary, stop, add the dated deviation to the implementation report, and ask the orchestrator to re-scope ownership.
 4. **Spec-then-falsify.** Every file:line below is a planning hypothesis dated 2026-09-03. Re-read each relied-on line against the rebased implementation tree. If it moved or disagrees, add this exact form to the implementation report before changing code:
 
    > **DEVIATION (implementation, <date>):** <what this spec assumed>; <what the rebased source proves>; <the narrower design or refusal implemented instead>.
 
-5. **Rebase and merge order.** CR6 merges after CR1 and consumes CR1's single agent-agnostic transient-document preview and phone-peek contracts; it never creates a competing compositor preview. CR6 is behaviorally independent of CR2–CR5, but must rebase over any of their already-landed shared-file edits. CR8 retains ownership of production wiring for agentEditCritic.ts and must rebase after CR6 if its AgentRunWorkspace call sites overlap. Fast-forward only after the rebased tree is gate-swept.
-6. **The lazy-root reservation is an orchestrator prerequisite.** CR6 requests agent-look / agent-look-lazy in § 6. The implementation lane does not edit the central registration files. Do not create a source pin until the pinned source exists.
+5. **Rebase and merge order.** CR6's position in the program train is fixed by north-star § 11 item 10: CR6 lands after CR1, CR2, CR3a/3b, CR4 Half B, CR4 Half A and the orchestrator's RENAME LANE, and before CR7, CR5a and CR8. It consumes CR1's single agent-agnostic transient-document preview and phone-peek contracts and never creates a competing compositor preview. CR6 is behaviorally independent of CR2–CR5, but must rebase over their already-landed shared-file edits. CR8 retains ownership of production wiring for agentEditCritic.ts and rebases after CR6 on AgentRunWorkspace.tsx and CanvasView.tsx. Fast-forward only after the rebased tree is gate-swept.
+
+   > **REVISION (review, 2026-09-03): CR6 lands after the RENAME LANE, so every E2E call site in this spec uses the NEW helper names — `prepareAndRunProviderGoal` and `runInstantLocalGoal` — never the retired `prepareAndRunAgentGoal`. If the rebased tree still exposes only the old name, the rename has not landed and CR6 is out of train order: stop and tell the orchestrator (north-star § 11 item 10).**
+
+6. **The lazy-root reservation is an orchestrator prerequisite.** The orchestrator reserves **agent-look** (emitted agent-look-lazy/) for CR6 in one commit, alongside editor-coach for CR8 (north-star § 11 item 8). The implementation lane does not edit the central registration files. Do not create a source pin until the pinned source exists.
 7. **Preserve local work and verify narrowly while building.** Inspect git status before each patch; never discard unrelated changes. Run only the focused tests in § 10 until integration. The full serial gate belongs to the orchestrator.
 8. **No silent authority widening.** A finding always carries executionAuthority: 'none'. Opening Look, loading, measuring, hover, focus, and the first phone tap are read/presentation operations. Only a later explicit activation may request the one staged reviewed-local command. Any design that auto-selects and lands a correction, exposes a provider tool, creates a region, or lets a pin influence Keep, Undo, repair, or the execution fence is refused until separately authorized.
 
@@ -28,21 +31,25 @@ These rules bind the implementation lane that inherits this spec.
 
 ### 1.1 The inherited promise is a composition, not a shipped feature
 
-The Canvas Reply map assigns CR6 a gesture-only Look, a 3×3 pre-edit table, no annotationSlice state, post-edit top-three heatmap hotspots, and pixel provenance; it depends only on CR1 (.codex/north-star-canvas-reply.md:157, .codex/north-star-canvas-reply.md:169). The same north star requires phone tap twins, focusable pins in a “Look findings” region, reuse of existing canvas announcements, a named lazy root, parity decisions for re-tiered commands, and one serial integration gate (.codex/north-star-canvas-reply.md:174, .codex/north-star-canvas-reply.md:195).
+The Canvas Reply map assigns CR6 a gesture-only Look, a 3×3 pre-edit table, no annotationSlice state, post-edit top-three heatmap hotspots, and pixel provenance; it depends only on CR1 (.codex/north-star-canvas-reply.md:191). The same north star requires phone tap twins, focusable pins in a “Look findings” region, reuse of existing canvas announcements, a named lazy root, parity decisions for re-tiered commands, and one serial integration gate (.codex/north-star-canvas-reply.md:196-218, .codex/north-star-canvas-reply.md:220-229). Its § 11 “Orchestrator decisions after the spec review” (:244-315) binds this spec and overrides it wherever they disagree.
 
-The current tree has no CR1 or CR6 implementation spec yet: the CR series inventory contains only the north star on this branch. Therefore every CR1 path and API name below is a required behavior, not evidence that a sibling implementation already exists. The implementation lane must rebase and falsify it.
+> **REVISION (review, 2026-09-03): the north-star pins in this paragraph were read from a stale worktree copy. Against the reconciled main copy the CR6 lane-map row is at :191, § 7 shared contracts at :196-218, § 8 verification rules at :220-229, and the binding § 11 orchestrator decisions at :244-315.**
+
+All nine CR planning specs now exist under .codex/, but no CR1 or CR6 **implementation** has landed: src/lib/automation/agent/review/agentProposalPreviewDocument.ts and src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.tsx are absent on this branch. Therefore every CR1 path and API name below is a required behavior, not evidence that a sibling implementation already exists. The implementation lane must rebase and falsify it.
 
 ### 1.2 The current inspection seam is usable, but its budget is per call
 
-The image inspector is local numeric output only, uses basis-point integers, admits rect as a distinct scope, and caps metric sampling at 65,536 positions (src/lib/automation/agent/agentImageInspection.ts:1, src/lib/automation/agent/agentImageInspection.ts:9, src/lib/automation/agent/agentImageInspection.ts:12). Rect is deliberately excluded from the V1 parser and admitted only by the V2 rect parser (src/lib/automation/agent/agentImageInspection.ts:194, src/lib/automation/agent/agentImageInspection.ts:199).
+The image inspector is local numeric output only, uses basis-point integers, admits rect as a distinct scope, and caps metric sampling at 65,536 positions (src/lib/automation/agent/agentImageInspection.ts:1, src/lib/automation/agent/agentImageInspection.ts:10, src/lib/automation/agent/agentImageInspection.ts:12). Rect is deliberately excluded from the V1 parser and admitted only by the V2 rect parser (src/lib/automation/agent/agentImageInspection.ts:194, src/lib/automation/agent/agentImageInspection.ts:199).
+
+> **REVISION (review, 2026-09-03): four citations in this section were 1-20 lines off. Repinned: the 65,536 sample cap is AGENT_IMAGE_INSPECTION_MAX_SAMPLES at :10 (:9 is the version string); alpha weighting is :317-323; the ≤78 / ≥9,922 encoded-clipping thresholds are :324-325; contrast.p01ToP99 is emitted at :433. § 3.7's finding policy is built on the last two, so they are the pins the lane must re-read first.**
 
 The current math:
 
-- weights color and tone measurements by alpha (src/lib/automation/agent/agentImageInspection.ts:291);
-- defines encoded shadow and highlight clipping at luminance ≤78 bp and ≥9,922 bp (src/lib/automation/agent/agentImageInspection.ts:313);
-- divides zone-stats into tonal thirds, not spatial cells (src/lib/automation/agent/agentImageInspection.ts:299);
+- weights color and tone measurements by alpha (src/lib/automation/agent/agentImageInspection.ts:317-323);
+- defines encoded shadow and highlight clipping at luminance ≤78 bp and ≥9,922 bp (src/lib/automation/agent/agentImageInspection.ts:324-325);
+- divides zone-stats into tonal thirds, not spatial cells (src/lib/automation/agent/agentImageInspection.ts:299-302 declaration, :326-330 accumulation);
 - encodes gray-world red/green and blue/green ratios with 5,000 bp as balanced (src/lib/automation/agent/agentImageInspection.ts:407); and
-- emits contrast.p01ToP99 and the bounded white-balance fields (src/lib/automation/agent/agentImageInspection.ts:430).
+- emits contrast.p01ToP99 and the bounded white-balance fields (src/lib/automation/agent/agentImageInspection.ts:433).
 
 CanvasView already fences an inspection to the exact installed Document object, ID, and committed revision before and after its asynchronous module/readback work (src/ui/canvas/CanvasView.tsx:4337, src/ui/canvas/CanvasView.tsx:4345, src/ui/canvas/CanvasView.tsx:4367). A trusted rect reaches Compositor.captureCompositeRectSample at src/ui/canvas/CanvasView.tsx:4393. The compositor directly resamples that rect and enforces the caller's maxPixels argument at src/engine/Compositor.ts:2152.
 
@@ -50,7 +57,7 @@ The existing readback helper states a 65,536-pixel / 256 KiB ceiling (src/ui/can
 
 > **DEVIATION (planning, 2026-09-03):** The north-star/raw brief treated one 3×3 Look as the existing ≤256 KiB inspection. The current ceiling is per call, and CanvasView hard-codes 65,536 pixels for each rect at src/ui/canvas/CanvasView.tsx:4396. CR6 adds a local-only downward maxReadbackSamples request: nine rects use at most 3,640 pixels each, and one whole-document expectation baseline uses at most 32,768. The ten sequential reads total at most 65,528 RGBA pixels, or 262,112 bytes, without changing the provider parser or schema.
 
-> **DEVIATION (planning, 2026-09-03):** “Zone stats” are shadows/midtones/highlights of one sample, not a spatial partition (src/lib/automation/agent/agentImageInspection.ts:299). CR6 creates nine non-overlapping document rects and uses contrast.p01ToP99 for low local contrast. It does not infer spatial zones from zone-stats.
+> **DEVIATION (planning, 2026-09-03):** “Zone stats” are shadows/midtones/highlights of one sample, not a spatial partition (src/lib/automation/agent/agentImageInspection.ts:299-302, :326-330). CR6 creates nine non-overlapping document rects and uses contrast.p01ToP99 for low local contrast. It does not infer spatial zones from zone-stats.
 
 ### 1.3 agentEditCritic is evidence for separation, not a reusable pre-edit classifier
 
@@ -64,11 +71,15 @@ Its eight codes describe introduced or changed conditions (src/lib/automation/ag
 
 autoEnhance.ts derives editable, non-destructive Levels and Channel Mixer parameters from a layer histogram (src/lib/autoEnhance.ts:5). The shipped functions are autoLevelsMap, autoContrastMap, and autoWhiteBalanceGains (src/lib/autoEnhance.ts:62, src/lib/autoEnhance.ts:78, src/lib/autoEnhance.ts:84). The store captures the active layer's post-effect histogram, refuses unavailable/empty evidence, creates a node, and publishes it through ordinary history (src/state/editorStore.ts:1979, src/state/editorStore.ts:2005, src/state/editorStore.ts:2013). The public commands are at src/state/editorStore.ts:4285, src/state/editorStore.ts:4299, and src/state/editorStore.ts:4306.
 
-The semantic command catalog pins Auto Contrast, Auto Levels, and Auto White Balance as reversible edits (src/lib/automation/recipe/editorCommandCatalogPin.ts:148). Parity deliberately classifies all three as reviewed-local one-shot store commands with no typed tool (src/lib/automation/agent/agentCommandParityDecisions.ts:482). The closed 25-item photo-action table contains none of them (src/lib/automation/recipe/recipeTypes.ts:59). The provider declaration still exposes one closed apply_photo_action tool, not these commands (src/lib/automation/agent/agentProviderTurn.ts:470).
+The semantic command catalog pins Auto Contrast, Auto Levels, and Auto White Balance as reversible edits (src/lib/automation/recipe/editorCommandCatalogPin.ts:148). Parity deliberately classifies all three as reviewed-local one-shot store commands with no typed tool (src/lib/automation/agent/agentCommandParityDecisions.ts:483-485). The closed 25-item photo-action table contains none of them (src/lib/automation/recipe/recipeTypes.ts:59). The provider declaration still exposes one closed apply_photo_action tool, not these commands (src/lib/automation/agent/agentProviderTurn.ts:470).
+
+> **REVISION (review, 2026-09-03): the parity citation was :482, which is `editor.image.auto-color` — a fourth reviewed-local auto command CR6 never binds. The three rows CR6 relies on are :483 (auto-contrast), :484 (auto-levels) and :485 (auto-white-balance). Repinned here and in § 7. `editor.image.auto-color` stays out of CR6's closed action set: autoColorMap is per-channel and its own finding grammar has not been designed.**
 
 Generic manage_effect is not byte-equivalent. autoLevelsMap may produce highInput above 1 through its lowInput + 0.01 floor (src/lib/autoEnhance.ts:47), and white-balance gains clamp to [0.4, 2.5] (src/lib/autoEnhance.ts:84); the generic Channel Mixer registry tops out at 2. Preview and commit also cannot independently create nodes because node IDs are generated at construction.
 
-> **DEVIATION (planning, 2026-09-03):** .codex/north-star-canvas-reply.md:103 correctly names shipped auto-enhance math and menu commands but incorrectly calls them photo-action recipe steps. They remain reviewed-local and absent from AUTOMATION_PHOTO_ACTIONS. CR6 uses a private, human-activated exact adapter over the shipped math; it does not add a recipe action, plan preset, provider tool, generic command escape hatch, or parity re-tier.
+> **DEVIATION (planning, 2026-09-03; resolved upstream 2026-09-03):** the north star's “Auto fixes” row once called the shipped auto-enhance math photo-action recipe steps. That row was corrected on 2026-09-03 by cr6/cr8 and now records the opposite: the three maps ship as editor/store commands tiered reviewed-local and are **not** in the closed photo-action recipe vocabulary (.codex/north-star-canvas-reply.md:103). CR6's design follows that corrected row: a private, human-activated exact adapter over the shipped math, with no recipe action, plan preset, provider tool, generic command escape hatch, or parity re-tier.
+
+> **REVISION (review, 2026-09-03): the deviation above claimed north-star:103 still called these photo actions. It does not — the correction is already in the binding row, credited to this lane. Restated as resolved upstream so binding rule 4 does not send the implementer to falsify a disagreement that no longer exists; the substantive adapter rule is unchanged.**
 
 ### 1.5 Composite diagnosis and active-layer correction are different populations
 
@@ -84,7 +95,9 @@ Auto Levels stretches a histogram; it does not reconstruct clipped detail. Its c
 
 The closed expectation vocabulary includes clipping, contrast, zone means, and the two white-balance ratios (src/lib/automation/agent/agentOutcomeAssertion.ts:71). Expectations are whole-image only (src/lib/automation/agent/agentOutcomeAssertion.ts:112), and the parser rejects any other scope (src/lib/automation/agent/agentOutcomeAssertion.ts:248). The evaluator requires whole-document receipts, gives absent evidence precedence as unverifiable, and returns a powerless verdict (src/lib/automation/agent/agentOutcomeAssertion.ts:325, src/lib/automation/agent/agentOutcomeAssertion.ts:391).
 
-ADR 0067 permits a tightly bound harness measurement record, but explicitly says a harness-authored expectation cannot discharge the fence, drive repair, or appear as the model's prediction (docs/adr/0067-numeric-verification-evidence.md:70, docs/adr/0067-numeric-verification-evidence.md:90). The current badge truthfully renders “Not verifiable” for missing evidence and says the result is advisory (src/ui/automation/agentRun/workspace/OutcomeVerdictBadge.tsx:113, src/ui/automation/agentRun/workspace/OutcomeVerdictBadge.tsx:123). Those strings are pinned by src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:1794.
+ADR 0067 permits a tightly bound harness measurement record, but explicitly says a harness-authored expectation cannot discharge the fence, drive repair, or appear as the model's prediction (docs/adr/0067-numeric-verification-evidence.md:70, docs/adr/0067-numeric-verification-evidence.md:90). The current badge truthfully renders “Not verifiable” for missing evidence (src/ui/automation/agentRun/workspace/OutcomeVerdictBadge.tsx:128) and says the result is advisory, rendering AGENT_OUTCOME_ADVISORY_COPY at src/ui/automation/agentRun/workspace/OutcomeVerdictBadge.tsx:145. Those strings are pinned by src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:1794.
+
+> **REVISION (review, 2026-09-03): the badge citations were :113 (the component docblock) and :123 (`const verdict = evaluation.verdict;`). Neither holds the claimed string. Repinned to :128 for the “Not verifiable” literal and :145 for the advisory sentence, whose constant is defined at src/ui/automation/agentRun/workspace/copy.ts:1101.**
 
 > **DEVIATION (planning, 2026-09-03):** The north star says the finding makes keyless steps stop reading “Not verifiable.” Source and ADR 0067 do not permit a global rewrite or a fabricated pass. CR6's own human-invoked Look step always carries a harness-authored whole-image expectation and is labelled “Look check,” never “Agent predicts.” If the pre-edit baseline is absent, CR6 refuses before mutation; if post-commit evidence is lost, it says the edit landed but the Look check was unavailable. Other Agent Run steps retain “Not verifiable.”
 
@@ -116,7 +129,7 @@ Pixel Provenance caps an explicit human inspection at 64 render stages (src/lib/
 
 ### 1.10 The safe front door is inside the already-on-demand keyless workspace
 
-The current keyless intake says, verbatim, “Say what you want. The exact preview and planning stay on this device.” (src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx:193). Its primary action is a full-width 44 px control at src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx:360. Attachments and helpers deliberately sit after the primary action so the goal and current next action remain on the first screen (src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx:475, src/ui/automation/agentRun/workspace/GoalComposer.tsx:862).
+The current keyless intake says, verbatim, “Say what you want. The exact preview and planning stay on this device.” (src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx:197). Its primary action is a full-width 44 px control at src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx:360. Attachments and helpers deliberately sit after the primary action so the goal and current next action remain on the first screen (src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx:475, src/ui/automation/agentRun/workspace/GoalComposer.tsx:862).
 
 The alternative canvas-edge host is eager AppShell territory (src/ui/layout/AppShell.tsx:686), while bundle policy says root ownership follows who fetches it and a precached surface must dynamically import an optional surface (docs/agents/bundle-audit.md:93). A canvas-edge button would add an eager importer and reclassify the root into the nearly full non-Agent family. The current closed Agent Run shortcut is only an “Open Agent Run” topbar button (src/ui/layout/LocalAgentRunShortcut.tsx:5); there is no collapsed workspace header outside the on-demand shell.
 
@@ -134,12 +147,14 @@ CR6 cannot make canvas pins reachable behind that modal. It consumes CR1's phone
 
 Current strings the synthesis proposed replacing are:
 
-- “Describe the outcome, then review the exact preview and every edit.” (src/ui/automation/agentRun/workspace/copy.ts:1098);
-- “Agent Run goal” and “Describe the outcome you want” (src/ui/automation/agentRun/workspace/GoalComposer.tsx:597, src/ui/automation/agentRun/workspace/GoalComposer.tsx:620);
-- “Goal starters and recent goals” / “Starters & Recent Goals” (src/ui/automation/agentRun/workspace/GoalComposer.tsx:991);
-- “Improve Tone and Color” and its reviewed-edit disclosure (src/lib/automation/agent/capability/agentCapabilityStarters.ts:66);
+- “Describe an outcome, then review the exact preview and every edit.” (AGENT_RUN_HEADER_SUMMARY_COPY, src/ui/automation/agentRun/workspace/copy.ts:1099);
+- “Agent Run goal” and “Describe the outcome you want” (src/ui/automation/agentRun/workspace/GoalComposer.tsx:603, src/ui/automation/agentRun/workspace/GoalComposer.tsx:638);
+- “Goal starters and recent goals” / “Starters & Recent Goals” (src/ui/automation/agentRun/workspace/GoalComposer.tsx:996, src/ui/automation/agentRun/workspace/GoalComposer.tsx:1006);
+- “Improve Tone and Color” and its reviewed-edit disclosure (src/lib/automation/agent/capability/agentCapabilityStarters.ts:71);
 - “Before local edit,” “After local edit,” and “Change heatmap” (src/ui/automation/agentRun/AgentDiffViewer.tsx:58);
-- “Not verifiable” and “This check is advisory. It never keeps or reverts an edit by itself.” (src/ui/automation/agentRun/workspace/OutcomeVerdictBadge.tsx:123, src/ui/automation/agentRun/workspace/copy.ts:1100).
+- “Not verifiable” and “This check is advisory. It never keeps or reverts an edit by itself.” (src/ui/automation/agentRun/workspace/OutcomeVerdictBadge.tsx:128, AGENT_OUTCOME_ADVISORY_COPY at src/ui/automation/agentRun/workspace/copy.ts:1101).
+
+> **REVISION (review, 2026-09-03): this is the list the lane must preserve byte-for-byte, so its drift mattered most. The header summary reads “Describe *an* outcome…”, not “the outcome”, and lives at copy.ts:1099 (:1098 is the identifier). The composer, starter and badge pins were 4-18 lines off and are repinned above against current source.**
 
 They are pinned by src/ui/automation/agentRun/workspace/GoalComposer.test.tsx:453, src/ui/automation/agentRun/AgentRunWorkspace.goalComposer.test.tsx:228, src/ui/automation/agentRun/AgentDiffViewer.test.tsx, src/ui/automation/agentRun/AgentConversationThread.test.tsx:121, src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:1794, src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:2037, tests/e2e/agent-run.browser.spec.ts:3740, and tests/e2e/touch-agent-run.browser.spec.ts:498.
 
@@ -149,11 +164,15 @@ Current copy strings CR6 replaces: **none**.
 
 ### 1.13 Bundle facts and measured planning checks
 
-The bundle contract requires before/after five-axis measurement, stops any lane over 2 kB, chooses a root by its fetcher, and forbids a precached static import into an on-demand root (docs/agents/bundle-audit.md:77). Current enforced source budgets are 340 kB entry, 524 kB boot, 1,126 kB install-precache, 355 kB Agent on-demand, and 220 kB non-Agent on-demand (scripts/check-bundle-budget.ts:125, scripts/check-bundle-budget.ts:240, scripts/check-bundle-budget.ts:284, scripts/check-bundle-budget.ts:334, scripts/check-bundle-budget.ts:343). dist/ is absent in this planning worktree, so no current artifact was measured.
+The bundle contract requires before/after five-axis measurement, stops any lane over 2 kB, chooses a root by its fetcher, and forbids a precached static import into an on-demand root (docs/agents/bundle-audit.md:77). Current enforced source budgets are 340 kB entry, 524 kB boot, 1,126 kB install-precache, 355 kB Agent on-demand, and 220 kB non-Agent on-demand (scripts/check-bundle-budget.ts:126, scripts/check-bundle-budget.ts:240, scripts/check-bundle-budget.ts:284, scripts/check-bundle-budget.ts:334, scripts/check-bundle-budget.ts:343). dist/ is absent in this planning worktree, so no current artifact was measured.
 
-The most recent complete recorded line—not current proof—is 296.61 / 522.65 / 1124.79 / 332.95 / 214.87 kB (PLAN.md:750). A later partial line records 296.61 / 522.64 / 1124.69 / 332.94 kB but omits non-Agent (PLAN.md:857).
+The most recent complete recorded line—not current proof—is 296.61 / 522.65 / 1124.79 / 332.95 / 214.87 kB (PLAN.md:752). A later partial line records 296.61 / 522.64 / 1124.69 / 332.94 kB but omits non-Agent (PLAN.md:857).
 
-> **DEVIATION (planning, 2026-09-03):** docs/agents/bundle-audit.md:89 still says about 19.6 kB of headroom and a 300 kB Agent fence; the executable fence is 355 kB. Its “four test files” wording at line 118 also does not match the existing AX reservation history: the central exact-list coverage lives in scripts/chunk-policy.test.ts, scripts/sw-build.test.ts, and scripts/check-bundle-budget.test.ts. CR6 asks the orchestrator to update those three and counts a CR6 feature-boundary contract as the fourth proof; it does not invent a fourth central test.
+> **REVISION (review, 2026-09-03): repinned the entry-budget constant to scripts/check-bundle-budget.ts:126 (:125 is `const KB = 1000;`) and the recorded bundle line to PLAN.md:752. The other four budget pins and all five values verify unchanged.**
+
+> **DEVIATION (planning, 2026-09-03):** docs/agents/bundle-audit.md:89 still states about 19.6 kB of Agent on-demand headroom, and :98 still calls the fence 300 kB; the executable fence is 355 kB. Its “four test files” wording at :118 predates the current registration set: the central exact-list coverage today lives in scripts/chunk-policy.test.ts, scripts/sw-build.test.ts, and scripts/check-bundle-budget.test.ts, and no test asserts the vite.config.ts manual-chunk map.
+
+> **REVISION (review, 2026-09-03): the deviation above previously ended by counting a CR6 feature-boundary contract test as the fourth registration proof and declining to ask for a fourth central test. North-star § 4.9 and § 11 item 8 decide otherwise and bind: the orchestrator's reservation commit adds a fourth central test, `scripts/vite.config.chunk-policy.test.ts` (chunk-name → emitted-root mapping), alongside the three existing ones. CR6 does not supply it, does not edit it, and keeps agentLookBoundary.contract.test.ts as its own feature-boundary proof rather than a substitute. The bundle-audit prose fixes at :89, :98 and :118 are the orchestrator's, not this lane's.**
 
 Targeted planning probes on 2026-09-03, run without a build or browser suite, produced:
 
@@ -171,7 +190,7 @@ These are baseline evidence only. They do not prove CR6, browser layout, current
 
 | Constraint | CR6 disposition |
 |---|---|
-| 1 · Provider seats byte-identical | Pre-edit Look exists only for runSource === 'local-planner'. Post-edit marks may present already-local evidence after any witnessed Agent commit, but no provider transport, declaration, instruction, request field, preview part, consent sentence, arming state, counter, or Stop chip changes. |
+| 1 · Provider seats byte-identical | **Both cuts** are gated on runSource === 'local-planner'. Cut A's Look door and Cut B's hotspot overlay, captions and provenance sidecar are absent on companion, hosted-proxy and BYO-key seats: those seats keep the current post-commit surface unchanged, as well as unchanged provider transport, declaration, instruction, request field, preview part, consent sentence, arming state, counter, and Stop chip. |
 | 2 · One native undo + checkpoint + witness | Every applied suggestion publishes exactly one command through the exact-command path, proves isExactAgentCommitWitnessV1, then captures one AgentMutationCheckpoint before success is reported. |
 | 3 · Model never authors a number | There is no model turn. Thresholds are versioned repository constants; action parameters come only from autoLevelsMap, autoContrastMap, or autoWhiteBalanceGains over an exact current histogram. Preview and commit share one fingerprinted model. |
 | 4 · Restore before autonomy | Not invoked: no edit lands unreviewed. Hover/focus/first tap only auditions; a later explicit command activation commits. The one-gesture auto-apply variant is refused. |
@@ -179,10 +198,14 @@ These are baseline evidence only. They do not prove CR6, browser layout, current
 | 6 · Human owns regions | Grid rects and hotspot bounds are read/presentation geometry only. They cannot create Selection, masks, crops, region briefs, or treatments. |
 | 7 · Critics/verdicts advise | A finding names a closed suggestion but has executionAuthority: 'none'. A Look check and hotspot never keep, undo, repair, re-scrub, or discharge the fence. |
 | 8 · No browser speech | No speech surface. |
-| 9 · Bundle | agent-look is exact-named, gesture/commit-idle loaded, absent from the document-open graph, and separately measured. The implementation stops above 2 kB or on any entry/boot/precache movement. |
+| 9 · Bundle | agent-look is exact-named, gesture/commit-idle loaded, absent from the document-open graph, and separately measured. CanvasView gains no static import from src/lib/automation/agent/\*\*, src/automationRuntime/\*\* or Agent Run UI; the marks overlay is agent-agnostic and its data arrives through CR1's slot. Per north-star § 4.9 the byte rule is measured, not zero: every fence stays green, the boot shape guard and precache root set are unchanged, and any eager delta is measured, stated and capped by bundle-audit § 5's 2 kB escalation threshold. |
 | 10 · ADR 0068 | Additive helpers and narrow call sites only; no line-count refactor of CanvasView, AgentRunWorkspace, or other large files. |
 | 11 · Narrow/count/revoke | ADR draft below states all three explicitly. |
 | 12 · No swipe authority | No swipe or drag commits. A phone's second tap on the same already-auditioned finding is the explicit activation. |
+
+> **REVISION (review, 2026-09-03): row 1 previously let Cut B present hotspots “after any witnessed Agent commit”. Constraint 1 is keyless-first for every change, not only for changes touching transport, so that reading gave companion, hosted-proxy and BYO-key seats a new post-commit canvas surface. Both cuts are now gated on runSource === 'local-planner' for v1, § 10 criterion 13 pins the provider seat's post-commit surface unchanged with the gate off, and extending Cut B to provider seats is raised as an owner question in § 14.**
+
+> **REVISION (review, 2026-09-03): row 9 previously required “no entry/boot/precache movement”. North-star § 11 item 1 deletes every private 0.00 kB landing gate: § 4.9's measured rule is the only byte rule, and CR6 edits the eager CanvasView, so literal byte identity there is not achievable. The row now states the measured rule and the static-import boundary it actually has to hold.**
 
 The exact publication primitives already prove planned model and one fresh history command (src/lib/automation/agent/execution/agentCommitWitness.ts:5). The checked executor and mutation checkpoint are at src/lib/automation/agent/execution/agentExactStoreCommand.ts:237 and src/lib/automation/agent/run/agentMutationCheckpoint.ts:114. Publication uncertainty never retries; native checkpoint undo is the only automated reversal path.
 
@@ -202,7 +225,9 @@ The local micro-flow still merits a new containment ADR because it composes a di
 
 ### ADR draft
 
-**ADR 0070 — Gesture-Bound Local Look Suggestions**
+**ADR 0072 — Gesture-Bound Local Look Suggestions**
+
+> **REVISION (review, 2026-09-03): this draft was numbered 0070 throughout the spec. The north star's ADR schedule assigns 0070 to cr4 (keyless Instant sessions) and 0072 to cr6, precisely because every planning lane asked for 0070 (.codex/north-star-canvas-reply.md:166-174; § 11 item 9). Renumbered here and at every other reference in this spec — binding rule 1.6, § 9 item 3, § 13, and § 14 item 2. The title matches the schedule's identity string.**
 
 **Status:** Proposed; the owner must confirm the Look placement and the orchestrator must mint this ADR before implementation.
 
@@ -217,7 +242,7 @@ The local micro-flow still merits a new containment ADR because it composes a di
 5. **Separate human command.** Desktop click or Enter/Space after focus/hover audition, or a second phone tap on the same still-current finding, may request exactly one reviewed-local command. The executor revalidates every binding under the automation execution lock, recaptures the active-layer histogram, requires its canonical parameters to equal the preview fingerprint, publishes the exact staged after-model as one native History command, proves the exact commit witness, and captures one mutation checkpoint. A first phone tap, swipe, drag, pin focus, verdict, caption, timeout, or idle callback can never commit.
 6. **Failure.** Drift or refusal before publication changes nothing. A publication whose witness/checkpoint cannot be proven is commit-state-uncertain: it is never retried or automatically undone, and the user is told to review the current document. Missing post-edit measurement makes the Look check unavailable; it never fabricates a pass.
 7. **Expectation boundary.** A Look finding may author one whole-image AgentOutcomeExpectationV1 solely for a surface labelled “Look check.” It is never presented as model prediction, never becomes repairTargetKey, never discharges the inspect→act→verify fence, and never controls Keep, Undo, revert, retry, or another mutation. ADR 0067 decision 3 remains unchanged.
-8. **Post-edit marks.** One exact witnessed mutation may publish at most three local hotspots bound to its action ID, revisions, checkpoint digest, and publication generation. A hotspot can focus its caption or open the existing human-only Pixel Provenance inspector. It cannot alter the document or run. Provider multipart roles, declaration order, saved-selection ordinals, and request bytes remain unchanged.
+8. **Post-edit marks.** On the keyless seat only (runSource === 'local-planner'), one exact witnessed mutation may publish at most three local hotspots bound to its action ID, revisions, checkpoint digest, and publication generation. A hotspot can focus its caption or open the existing human-only Pixel Provenance inspector. It cannot alter the document or run. Companion, hosted-proxy and BYO-key seats keep their current post-commit surface; provider multipart roles, declaration order, saved-selection ordinals, and request bytes remain unchanged on every seat.
 9. **Revoke.** The diagnostic, audition, findings, hotspots, and provenance sidecar are revoked on Escape/dismissal, workspace close/unmount, Stop, retry, rollback, Keep/Undo completion, document/history/active-layer change, active tab or replacement-epoch change, Hub/Creative Studio/Zen entry, busy/transition/isolation/quarantine, renderer/context generation change, window hidden/blur while auditioning, or any later unrelated commit. A stale cleanup is owner-token scoped and cannot clear a newer presentation.
 10. **No ambient variant.** On-open inspection, automatic correction choice, one-press “Look and Apply,” cross-tab scanning, pin drag/re-measure, and automatic segmentation are refused by this ADR. Any one of them needs a separately reviewed amendment.
 
@@ -225,13 +250,15 @@ The local micro-flow still merits a new containment ADR because it composes a di
 
 ## 3. The decision
 
-### 3.1 Ship two cuts behind one root
+### 3.1 Ship two cuts; Cut A's UI sits behind one new root
 
-**Cut A — Before: Look findings.** The blank idle keyless intake offers Look. One gesture schedules the agent-look import at idle priority, takes a fixed current-document batch, renders at most three transient findings, stages one CR1 canvas preview at a time, and commits one exact reviewed-local correction only after a separate activation.
+**Cut A — Before: Look findings.** The blank idle keyless intake offers Look. One gesture schedules the agent-look import at idle priority, takes a fixed current-document batch, renders at most three transient findings, stages one CR1 canvas preview at a time, and commits one exact reviewed-local correction only after a separate activation. Cut A's UI modules are the ones behind the new **agent-look** root.
 
-**Cut B — After: change hotspots.** The existing checkpoint-diff pass additionally returns at most three deterministic components. Canvas marks and captions are transient. Activating a post-edit pin can open human-only Pixel Provenance with one exact agent-step marker.
+**Cut B — After: change hotspots.** On the keyless seat, the existing checkpoint-diff pass additionally returns at most three deterministic components. Canvas marks and captions are transient. Activating a post-edit pin can open human-only Pixel Provenance with one exact agent-step marker. Cut B's compute module is **not** behind the new root: it is reached only from CanvasView's existing dynamic checkpoint-diff group, so it stays in the `agent-run` chunk (emitted `agent-lazy/`). See § 6.
 
-Both cuts must land together for CR6. If Cut B cannot meet the byte fence, Cut A may land only as a separately reported orchestrator decision; the spec does not silently call half the visible moment complete.
+**Cut A is the shippable unit.** Cut B lands in the same lane only if the measured Agent-family delta stays within the owner's approved spend; otherwise it is reported as **CR6b**, a declared follow-on with § 8's ownership unchanged, and Cut A lands alone with that split stated in the implementation report. The spec does not silently call half the visible moment complete, and it does not pretend a 7.5 kB plan can pass a 2 kB stop rule by wishing.
+
+> **REVISION (review, 2026-09-03): “Both cuts must land together” plus a 7.5 kB planning estimate against a 2.00 kB stop rule planned the lane to trip its own gate by ~3.75× with no fallback shape. Cut B is behaviourally independent, already has its own modules, tests and four acceptance criteria, and is now a named follow-on instead of a co-landing requirement. § 14 item 3 carries the split as the pre-approved fallback so the owner chooses between two named shapes rather than facing a stop. The heading's “behind one root” claim is also corrected: only Cut A's UI is behind agent-look.**
 
 ### 3.2 Reused primitives
 
@@ -349,6 +376,8 @@ Only a click, Enter/Space on Look, or an explicitly selected human-only alias ma
 
 The Canvas-owned admission check refuses before import when there is no document; Hub/Creative Studio/Zen or a modal owner is active; tabs are busy/transitioning; raster paint, a draft, direct manipulation, isolation, or quarantine is active; revision is transient; WebGL is lost; or CR1's preview slot is owned by a higher-priority surface.
 
+> **REVISION (review, 2026-09-03): north-star § 11 item 5 settles which half of CR6 competes for the canvas. The *audition* publishes a staged document and therefore uses CR1's transient-proposal-document occupant of the canvas's one speculative source — it yields to a higher-priority occupant, which is what the last admission clause above means. CR6's *marks* (pins, captions, tint) are a *non-exclusive overlay layer* and are named in CR1 § 3.2's precedence matrix as such, not as an occupant: they never claim the speculative source, never block another occupant, and are not listed among run-checkpoint comparison, history scrub or the canvas-pointer-down revocation. § 3.11 carries the drawing consequence.**
+
 At each import, cell, histogram, fingerprint, preview, publication, and after-inspection boundary, require:
 
 - current operation/publication generation;
@@ -433,6 +462,16 @@ Mapping:
 - low local contrast → autoContrastMap;
 - gray-world cast estimate → autoWhiteBalanceGains.
 
+**The staged transform, written down.** The shipped construction is two non-exported closures inside the store — `buildAutoNode` (src/state/editorStore.ts:2005-2031) and `appendConfiguredNode` (src/state/editorStore.ts:1979-1996) — so there is no exported primitive to reuse and editorStore.ts is read-only reference for this lane (§ 8). agentLookExecution reproduces the same three steps against the exact bound source, in this order:
+
+1. **Histogram.** `resourceBridge.captureHistogram(activeLayer)`. A null histogram or `sampleCount === 0` refuses before any node exists, exactly as editorStore.ts:2013-2029 refuses; CR6's refusal renders § 3.12's ineligible/unavailable copy instead of the store's admission-warning toast, and performs no document or History work.
+2. **Node.** Built byte-for-byte as src/state/editorStore.ts:4285-4310 builds it — Auto Levels and Auto Contrast: `createAdjustmentNode('levels')` with `params.levels` from `autoLevelsMap(histogram)` / `autoContrastMap(histogram)`; Auto White Balance: `createAdjustmentNode('channel-mixer')` with `params.rr/gg/bb` from `autoWhiteBalanceGains(histogram)`. The node is created **once** and its generated ID is retained in AgentLookStagedFixV1.
+3. **Document.** `updateLayer(before, activeLayer.id, (current) => ({ ...current, effects: [...current.effects, node] }))`, mirroring editorStore.ts:1987-1990. `updateLayer` is the exported model helper at src/model/Document.ts:168, so CR6 imports it directly rather than reaching into the store. That value is the staged afterDocument for both the CR1 audition and the exact publication; no second derivation exists.
+
+CR6 publishes that staged model through executeExactAgentDocumentCommand rather than calling `applyAutoLevels` / `applyAutoContrast` / `applyAutoWhiteBalance`, because the store commands publish their own history command with no exact witness or mutation checkpoint. Equivalence with the shipped commands is therefore an assertion, not an assumption: § 10 criterion 6 pins the staged afterDocument deep-equal (modulo the retained node ID) to the document the corresponding store command produces from the same histogram.
+
+> **REVISION (review, 2026-09-03): § 3.8 previously said “capture the same exact target histogram used by the shipped command, derive the shipped parameters, create its node once” and named no primitive for the document transform — while the shipped construction is two non-exported editorStore closures and editorStore.ts appeared in neither ownership list. A divergent staged model would have passed every named test, since criterion 6 pinned one-node/one-revision/one-witness but no equivalence. The transform, the refusal, editorStore.ts's read-only status and the equivalence assertion are all now explicit.**
+
 Hover or focus publishes the staged afterDocument through CR1. Pointer leave, focus leaving the row/pin pair, pointer cancel, or Escape clears only that owner's preview. Mouse/pen hover requires buttons === 0. Touch never synthesizes hover.
 
 Activation reacquires the automation execution lock, recaptures the histogram, rederives parameters, and compares the canonical fingerprint. Drift clears the audition and asks for a fresh Look; it never commits a different correction than the one shown. Then agentLookExecution calls executeExactAgentDocumentCommand with the already-staged revision-neutral model, exact labels “Auto Levels,” “Auto Contrast,” or “Auto White Balance,” and an onExactPublication callback. Success requires:
@@ -456,19 +495,29 @@ For Auto Levels and Auto Contrast, derive:
 
 ~~~ts
 {
-  metric: 'contrast-p01-to-p99',
-  comparator: 'increase',
-  rangeBp: [1, 10_000 - baselineContrast]
+  version: AGENT_OUTCOME_EXPECTATION_V1,
+  scope: 'whole-image',
+  assertions: [
+    {
+      metric: 'contrast-p01-to-p99',
+      comparator: 'increase',
+      rangeBp: [1, 10_000 - baselineContrast],
+    },
+  ],
 }
 ~~~
 
-For Auto White Balance, include each whole-image axis whose baseline is outside [4,750, 5,250]. Above 5,250 uses decrease; below 4,750 uses increase; the upper bound is the maximum possible movement from that baseline. The cell and whole-image cast signs must agree for at least one axis or that cast candidate is discarded; every published finding stays actionable.
+For Auto White Balance, append one assertion to the same `assertions` array per whole-image axis whose baseline is outside [4,750, 5,250]. Above 5,250 uses decrease; below 4,750 uses increase; the upper bound is the maximum possible movement from that baseline. The cell and whole-image cast signs must agree for at least one axis or that cast candidate is discarded; every published finding stays actionable.
+
+> **REVISION (review, 2026-09-03): the sketch was an AgentOutcomeAssertionV1, not the AgentOutcomeExpectationV1 that § 3.4 types the finding field as and that the evaluator consumes. The shipped expectation additionally requires `version` and `scope: 'whole-image'` and wraps assertions in an array (src/lib/automation/agent/agentOutcomeAssertion.ts:106-116; AGENT_OUTCOME_EXPECTATION_V1 at :51). As written it did not type-check, and the multi-axis white-balance case could not fit in a single-object literal.**
 
 The expectation is fingerprinted before preview and rechecked before commit. After witnessed publication, capture the same groups on the exact successor and evaluate with evaluateAgentOutcomeExpectationV1. Render “Look check,” “Matched Look check,” or “Did not match Look check.” A check failure does not auto-undo. Missing after evidence renders the explicit unavailable sentence; it does not reuse the Agent prediction badge or feed repair/fence state.
 
 ### 3.10 Post-edit hotspots
 
 agentCheckpointDiffHotspots.ts runs from the same exact bounded before/after samples and geometry used by computeAgentCheckpointDiffImage, before PNG encoding and buffer release. It performs no compositor render or readback.
+
+Cut B runs only on the keyless seat. The caller passes a hotspot request alongside the existing rasters request only when runSource === 'local-planner'; on every other seat the component pass is not requested, no overlay or provenance sidecar is published, and the post-commit surface is byte-for-byte the pre-CR6 one. The compute module itself stays seat-agnostic and pure so its tests need no run context.
 
 Algorithm:
 
@@ -517,7 +566,14 @@ The existing AgentDiffViewer and result-review card stay present. Hotspots are a
 
 TransientCanvasMarksOverlay receives neutral DTOs and callbacks. Its wrapper is pointer-events-none; only focusable 44×44 pin buttons are pointer-events-auto. It sits above the pointer-transparent overlay canvas and below durable annotations. Pin events stop propagation and never capture/drag, so empty canvas continues to paint/select.
 
-The painter receives a context, viewport projection, bounded hotspot/finding data, and active ID. It follows quickMaskOverlay's capped screen-resolution raster and nearest-sampled blit, but does not construct a Selection or allocate a document-sized raster. Draw active CR6 tint after quick mask and before selection ants/tool handles; if Quick Mask, history scrub, comparison, direct manipulation, or another higher-priority CR1 owner is active, CR6 tint is suppressed rather than composited ambiguously.
+The painter receives a context, viewport projection, bounded hotspot/finding data, and active ID. It follows quickMaskOverlay's capped screen-resolution raster and nearest-sampled blit, but does not construct a Selection or allocate a document-sized raster. Draw active CR6 tint after quick mask and before selection ants/tool handles.
+
+Marks are a non-exclusive overlay layer (north-star § 11 item 5): they never claim CR1's speculative-source occupant slot and are never hidden merely because another occupant holds it. CR6 hides its own tint in exactly two narrower cases, and both are honesty rules rather than exclusivity claims:
+
+- another painter owns the same pixels and would composite ambiguously — Quick Mask or direct manipulation;
+- the canvas is currently showing a document other than the one the marks were measured on — a history scrub or a run-checkpoint comparison — because a mark drawn over unmeasured pixels is a false statement. Pins and captions stay screen-reader reachable in that case; only the tint and the pin anchors are withheld until the committed frame returns.
+
+> **REVISION (review, 2026-09-03): this paragraph previously suppressed CR6 tint whenever “another higher-priority CR1 owner is active,” which treats the marks as an occupant competing for the canvas's one speculative source. Orchestrator decision § 11 item 5 makes the marks a non-exclusive overlay layer instead, so suppression is now scoped to visual ambiguity and to frames showing pixels the marks did not measure.**
 
 Pre-edit pin activation follows § 4/§ 5. Post-edit pin activation only focuses its caption or starts the existing human-only Pixel Provenance inspection at the anchor.
 
@@ -544,29 +600,38 @@ When, and only when, the user opens Pixel Provenance from a current hotspot, pas
 
 All strings live in src/ui/automation/agentRun/look/agentLookCopy.ts; tests import constants/templates and never quote them.
 
+**Program verbs.** North-star § 11 item 3 fixes one verb per action class, owned by CR1's copy module: approve what the canvas is showing (pre-commit) = **Approve**; post-commit verdict on an applied edit = **Keep**, never a pre-commit control; return-to-committed = **Back to Review**; cancel-and-close = **Cancel**; reopen-a-saved-version = **Put Back**. CR6's mapping is: the commit control (desktop button, Enter/Space, second phone tap, and the label CR6 supplies to CR1's peek-strip primary button) is **Approve**; clearing an audition and returning the canvas to the committed photo is CR1's fixed **Back to Review**; dismissing Look entirely is **Cancel**; CR6 has no reopen-a-saved-version action, so Put Back is unused. “Preview” stays available as CR6's audition verb because auditioning is not one of the four action classes. “Restore” and “Cancel Preview” are not strings.
+
+> **REVISION (review, 2026-09-03): the copy table used “apply”/“applied” for the commit class and “Escape to restore” for return-to-committed. Both collide with the program verbs § 11 item 3 makes binding — “Restore” is explicitly not a string. The affected rows below now read Approve and Back to Review; the measured finding sentences, which say “Preview Auto Levels …”, are unchanged because Preview is the audition, not a commit.**
+
+> **REVISION (verb pass, 2026-09-03): the program verb for a pre-commit act is Approve, not Keep.** An earlier north-star draft said "commit = Keep" and this spec copied it. North-star § 11 item 3 was corrected on 2026-09-03, and cr1 § 3.6 now carries two rows: **Approve** is the pre-commit act of applying what the canvas is showing, and **Keep** is only a verdict on an edit that has already been applied. Pre-commit occurrences of Keep in this spec now read Approve; post-commit Keep is unchanged, and no existing Approve control is relabelled. Look's commit control, its peek-strip label and its audition caption therefore read Approve; the post-commit `Kept` and `The edit was kept` rows are unchanged because they report an edit that has already landed.
+
 | Use | Final copy |
 |---|---|
 | Button | Look |
+| Commit control (desktop button, peek-strip primary, keyboard) | Approve |
+| Clear the audition and return the committed photo | Back to Review (CR1's fixed label; CR6 supplies no alternative) |
+| Dismiss Look entirely | Cancel |
 | Tooltip | Check this photo locally for clipping, color cast, and low contrast |
 | No-document accessible reason | Open or create a document to check its look |
-| Explainer | Look checks this photo locally for clipping, color cast, and low contrast. Nothing changes until you apply a suggestion. |
+| Explainer | Look checks this photo locally for clipping, color cast, and low contrast. Nothing changes until you approve a suggestion. |
 | Loading | Checking this photo locally. No changes yet. |
 | Ready, singular | One Look finding is ready. Focus it to preview the suggestion. |
 | Ready, plural | {N} Look findings are ready. Focus a finding to preview its suggestion. |
 | Empty | No automatic tone or white-balance suggestion crossed the Look thresholds. |
 | Unavailable | Look could not complete a current local measurement. The photo is unchanged. |
-| Ineligible | Look can apply suggestions when one unlocked, full-canvas photo layer is active. The photo is unchanged. |
+| Ineligible | Look can suggest a correction when one unlocked, full-canvas photo layer is active. The photo is unchanged. |
 | Stale | The document changed, so the Look findings were dismissed. |
 | Region name | Look findings |
 | Highlight finding | Highlights are clipped {N}% in the {location}. Preview Auto Levels for the whole active photo layer. |
 | Shadow finding | Shadows are clipped {N}% in the {location}. Preview Auto Levels for the whole active photo layer. |
 | Cast finding | Gray-world color cast is estimated here: red/green {R}, blue/green {B}. Preview Auto White Balance for the whole active photo layer. |
 | Contrast finding | Local tone spread measures {N}% in the {location}. Preview Auto Contrast for the whole active photo layer. |
-| Audition | Previewing {action} on the whole active photo layer. No document or History change. Press Enter or Space to apply, or Escape to restore. |
-| Applied | {Action} applied as one undoable step. |
+| Audition | Previewing {action} on the whole active photo layer. No document or History change. Press Enter or Space to Approve, or Escape for Back to Review. |
+| Kept | {Action} kept as one undoable step. |
 | Check pass | Matched Look check |
 | Check fail | Did not match Look check |
-| Check unavailable | The edit was applied, but Look could not measure the result. |
+| Check unavailable | The edit was kept, but Look could not measure the result. |
 | Post-edit pin | Change hotspot {rank} of {count}. {delta}. Activate to inspect what contributed. |
 | Provenance marker | Agent step {N} · checkpoint {generation} |
 
@@ -584,7 +649,7 @@ At 375×812:
 
 1. The blank keyless intake shows the existing goal and primary action first, then a full-width minimum-44 px Look button. It does not auto-run, prefetch the CR6 root, or hide the normal goal path.
 2. Activating Look keeps focus on the initiating control while queued/loading and announces Loading through CR1's existing channel.
-3. When findings publish, the full modal sheet transitions through CR1's peek contract into a non-modal bottom strip. The canvas is not inert, the 44 px pins are reachable, and the strip shows the active finding sentence plus Escape.
+3. When findings publish, the full modal sheet transitions through CR1's peek contract into a non-modal bottom strip. Per north-star § 11 item 4 that strip is genuinely non-modal — the sheet drops role=dialog, aria-modal and the focus trap, and AppShell drops backdrop and canvas isolation in the same render — so the canvas is not inert and the 44 px pins are reachable. CR6 fills CR1's composition slots: the identity/summary slot carries the active finding sentence, the primary commit button carries CR6's supplied label **Approve**, and the secondary return control is CR1's fixed **Back to Review**. CR6 claims no fixed strip height and reads CR1's published measured inset.
 4. First tap on a pre-edit pin auditions it and records that exact finding as touchActive. It does not mutate. A second tap on the same still-current pin commits. A tap on a different pin changes the audition and becomes that pin's first tap.
 5. After commit, post-edit pins are display-only. One tap focuses the caption; a deliberate Activate/Inspect action opens Pixel Provenance. No double-tap on a hotspot mutates.
 6. Tapping outside, Escape, sheet expansion, Stop, tab/document change, or tool takeover clears the audition. It does not undo a committed edit.
@@ -597,25 +662,39 @@ If CR1's rebased phone host remains aria-modal while the canvas is meant to be a
 
 1. Look is a native button. Enter/Space starts the operation; disabled reasons use the exact copy in § 3.12.
 2. Pins are native buttons in one region labelled “Look findings,” ordered by deterministic rank. Each button's accessible name includes ordinal, measured sentence, whole-layer scope, and current verb.
-3. Focus is the keyboard twin of hover and auditions immediately. Enter/Space from that focused audition commits the pre-edit suggestion. Escape first clears an audition; a second Escape dismisses Look and returns focus to the Look button.
+3. Focus is the keyboard twin of hover and auditions immediately. Enter/Space from that focused audition Approves the pre-edit suggestion. Escape first clears an audition (Back to Review); a second Escape Cancels Look and returns focus to the Look button.
 4. Post-edit pins never use Enter/Space as a mutation. Activation opens/focuses explanatory copy or Pixel Provenance.
 5. The non-interactive finding table remains associated through aria-describedby; it does not create a second set of tab stops. Offscreen pins disappear visually, but the ordered findings remain screen-reader reachable.
 6. Pointer/focus movement between one pin and its matching row/caption uses a shared focus-within boundary so it does not flash-clear the preview.
-7. Reuse CR1's generalized Look-preview live channel. Announce loading once, ready once, audition after settle, applied once, and stale/unavailable once. Add no aria-live node to CanvasView's current five.
+7. Reuse CR1's generalized Look-preview live channel. Announce loading once, ready once, audition after settle, kept once, and stale/unavailable once. Add no aria-live node to CanvasView's current five.
 8. The portalled canvas marks host carries data-automation-workspace-host="true" so the global keymap recognizes it as part of the automation workspace. Focus rings remain visible, state hue is not label text, and motion-reduce removes settling animation.
 
 ## 6. Byte contract
 
 ### Root decision
 
-Requested manual chunk: **agent-look**.
+Requested manual chunk: **agent-look** — reserved by the orchestrator per north-star § 11 item 8, alongside editor-coach for CR8.
 
 - emitted directory: agent-look-lazy/;
 - optional-root key: agentLook;
-- exact predicate: isOnDemandAgentLookAssetPath;
-- budget family: Agent on-demand, because only the already-open Agent Run workspace or its post-commit path fetches it;
-- load events: a human Look gesture, or an actual committed Agent result that needs post-edit marks;
+- exact predicate: **isAgentLookOnDemandChunkName(name: string)**, matching the shipped chunk-**name** convention at scripts/chunk-policy.ts:129-172 (isAgentRunOnDemandChunkName, isLutPickerOnDemandChunkName, isPixelProvenanceOnDemandChunkName, isLocalSegmentationOnDemandChunkName, …);
+- budget family: Agent on-demand, because only the already-open Agent Run workspace fetches it;
+- load events: a human Look gesture on the keyless seat;
 - no document-open, AppShell, Project Hub, MenuBar, or service-worker install fetch.
+
+> **REVISION (review, 2026-09-03): the requested predicate was `isOnDemandAgentLookAssetPath`, a shape no registration file uses — every shipped predicate matches a chunk name, not an asset path (scripts/chunk-policy.ts:129-172). Handing the orchestrator a name in a non-existent convention invites a registration the three exact-list tests cannot pin. Renamed to `isAgentLookOnDemandChunkName`, which is also the name north-star § 11 item 8 uses.**
+
+**What is behind this root, and what is not.** Cut B's compute does not live here:
+
+| New module | Owning chunk | Why |
+|---|---|---|
+| src/ui/automation/agentRun/look/AgentLookController.tsx, AgentLookFindings.tsx, agentLookCopy.ts | agent-look (new) | fetched only by a human Look gesture, through the agent-lazy bridge below |
+| src/lib/automation/agent/agentLookFinding.ts, execution/agentLookExecution.ts | agent-look (new) | reached only from the controller; both need exact pins ahead of any generic prefix |
+| src/ui/automation/agentRun/run/agentLookEntry.ts | agent-run → agent-lazy/ (existing, via the vite.config.ts:282 `src/ui/automation/agentRun/` prefix pin) | it is the bridge: the only value import into the new root, and that import is dynamic |
+| src/lib/automation/agent/agentCheckpointDiffHotspots.ts | agent-run → agent-lazy/ (existing, via the vite.config.ts:286 `src/lib/automation/agent/agentCheckpointDiff` prefix pin) | its only caller is CanvasView's checkpoint-diff path, reached through the existing dynamic stores group at src/ui/canvas/CanvasView.tsx:4435-4438, where the raw rasters live (:4501-4513) |
+| src/ui/canvas/overlay/transientCanvasMarkPainters.ts, TransientCanvasMarksOverlay.tsx | CanvasView's own graph | agent-agnostic presentation primitives with no agent, annotation or store import; if CanvasView reaches them statically their delta is eager and is measured and stated under north-star § 4.9, and the lane escalates rather than landing silently if that delta crosses bundle-audit § 5's 2 kB threshold |
+
+> **REVISION (review, 2026-09-03): agentCheckpointDiffHotspots.ts had no named owning chunk, and either answer broke a stated rule — inside agent-look it forces a CanvasView specifier into the root the boundary test forbids; inside agent-lazy the “both cuts behind one root” claim and the per-root estimate are wrong. The existing agentCheckpointDiff prefix pin at vite.config.ts:286 already routes it to agent-run/agent-lazy, so agent-lazy is both the only boundary-satisfying answer and the zero-registration one. § 3.1 and the estimate below are restated per root.**
 
 This root choice follows docs/agents/bundle-audit.md:93. If the owner selects a global canvas-edge or Command Palette door available before Agent Run opens, this root decision is invalid: stop, rename/reclassify the root, and repeat the byte design rather than hiding it in the Agent family.
 
@@ -627,24 +706,36 @@ Before CR6 implementation, the orchestrator reserves the root in:
 - vite.config.ts:7, vite.config.ts:151, vite.config.ts:373, vite.config.ts:478 — import, optional root, emitted directory, manualChunks dispatch, and source pins after files exist;
 - scripts/sw-build.ts:64, scripts/sw-build.ts:190, scripts/sw-build.ts:224 — precache exclusion and optional-root accounting;
 - scripts/check-bundle-budget.ts:574, scripts/check-bundle-budget.ts:625, scripts/check-bundle-budget.ts:670 — boot-forbidden, precache-excluded, Agent-family lists;
-- docs/agents/bundle-audit.md:77 — exact root contract and stale fence prose;
-- scripts/chunk-policy.test.ts, scripts/sw-build.test.ts, and scripts/check-bundle-budget.test.ts.
+- docs/agents/bundle-audit.md:77 — exact root contract, plus the stale prose at :89 (~19.6 kB headroom), :98 (300 kB fence) and :118 (“four test files”);
+- the **three** existing registration tests — scripts/chunk-policy.test.ts, scripts/sw-build.test.ts, scripts/check-bundle-budget.test.ts;
+- **plus the new fourth central test, scripts/vite.config.chunk-policy.test.ts** (chunk-name → emitted-root mapping over vite.config.ts's manualChunks dispatch and source-pin map) — the gap cr5/cr6/cr8 found missing, required by north-star § 4.9 and named in § 11 item 8. CR6 does not supply, edit or substitute for it.
 
-The fourth proof is src/ui/automation/agentRun/look/agentLookBoundary.contract.test.ts, created with the feature. It proves dynamic-only loading, no document-open import, post-gesture idle scheduling, contained failure, no annotationSlice import, and no value import from CanvasView/AppShell into the root.
+> **REVISION (review, 2026-09-03): this section previously listed only the three registration tests and offered CR6's feature-boundary contract test as “the fourth proof”, declining to ask for a fourth central test. That reading was correct against a stale north-star copy and is now superseded: constraint § 4.9 and § 11 item 8 require the orchestrator's own fourth test over the Vite manual-chunk map, which a feature-local test in src/ cannot cover. Verified missing in the tree: scripts/ holds exactly the three test files, and no test asserts the manualChunks map.**
 
-Exact source pins for every new root-owned production module must precede the generic agent-run prefix. Existing agentCheckpointDiff files stay in agent-lazy, Pixel Provenance stays in provenance-lazy, and autoEnhance.ts stays in its current caller-owned graph. Do not repin shared modules merely to make the new root look larger or smaller.
+Separately, and not as a registration proof, CR6 creates src/ui/automation/agentRun/look/agentLookBoundary.contract.test.ts with the feature. It proves dynamic-only loading, no document-open import, post-gesture idle scheduling, contained failure, no annotationSlice import, and no **static** value import from CanvasView/AppShell into the root.
+
+Exact source pins for every new root-owned production module must precede the generic agent-run prefix at vite.config.ts:282. Existing agentCheckpointDiff files — and the new agentCheckpointDiffHotspots.ts sibling, which the vite.config.ts:286 prefix pin already covers — stay in agent-lazy; Pixel Provenance stays in provenance-lazy; autoEnhance.ts stays in its current caller-owned graph. Do not repin shared modules merely to make the new root look larger or smaller.
 
 ### Estimate and stop rule
 
-Planning estimate: **7.5 kB gzip total new reachable JavaScript**—about 4.5 kB for Cut A and 3.0 kB for Cut B—plus content-hash noise and possible small movement in agent-lazy/provenance-lazy. This is deliberately an escalation-class estimate, not a promise. There is no current dist.
+Planning estimate: **7.5 kB gzip total new reachable JavaScript**, per root:
+
+- **agent-look (new):** ~4.5 kB — Cut A's controller, findings table, copy module, finding policy and execution adapter;
+- **agent-run → agent-lazy/ (existing):** ~3.0 kB — Cut B's agentCheckpointDiffHotspots.ts plus the agentLookEntry.ts bridge;
+- **CanvasView's own graph:** the two transient-mark presentation modules, whose delta is eager if CanvasView reaches them statically;
+- plus content-hash noise and possible small movement in agent-lazy/provenance-lazy.
+
+This is deliberately an escalation-class estimate, not a promise. There is no current dist.
 
 Implementation procedure:
 
 1. Before editing, run npm run build then npx vite-node scripts/check-bundle-budget.ts and quote all five numbers.
 2. After implementation, repeat at the same build identity where practical.
-3. Report the full agent-look first-fetch size and the aggregate Agent-family before→after delta, including shared-root movement.
-4. Require entry, boot, and install-precache to be 0.00 kB delta at gate precision and all shape/static-import checks green.
-5. If the lane exceeds 2.00 kB, stop before landing. Investigate genuine de-duplication/eviction, then obtain the orchestrator's measured owner decision. Never raise a fence in this lane.
+3. Report the full agent-look first-fetch size, the agent-lazy before→after delta, the aggregate Agent-family before→after delta, and the eager (entry/boot) delta, each separately.
+4. Per north-star § 4.9 the byte rule is measured, not zero: every fence stays green, the boot shape guard and precache root set are unchanged, and every eager delta is measured and stated. CR6 edits the eager CanvasView, so byte identity on entry and boot is not the gate and is not claimed.
+5. If any measured delta exceeds 2.00 kB, stop before landing. Investigate genuine de-duplication/eviction, then obtain the orchestrator's measured owner decision — or fall back to the Cut A / CR6b split in § 3.1. Never raise a fence in this lane.
+
+> **REVISION (review, 2026-09-03): step 4 previously required “entry, boot, and install-precache to be 0.00 kB delta at gate precision”. North-star § 11 item 1 deletes every private 0.00 kB landing gate in favour of § 4.9's measured rule, which is the only byte rule; a lane that edits CanvasView cannot honour literal identity anyway. The estimate is restated per root now that Cut B is not behind agent-look.**
 
 No new icon, Radix package, bitmap, model, font, or precached asset is allowed. Use CSS-numbered pins and existing primitives. A new Lucide symbol can grow icons-lazy and install-precache even when the surface root is correct, so it is forbidden for v1.
 
@@ -652,7 +743,7 @@ No new icon, Radix package, bitmap, model, font, or precached asset is allowed. 
 
 **None.**
 
-CR6 registers no editor command and changes no Agent reachability. editor.image.auto-levels, editor.image.auto-contrast, and editor.image.auto-white-balance remain reviewed-local at src/lib/automation/agent/agentCommandParityDecisions.ts:482. The finding activation is a direct human-reviewed local control, not an AgentProposal or tool.
+CR6 registers no editor command and changes no Agent reachability. editor.image.auto-contrast, editor.image.auto-levels, and editor.image.auto-white-balance remain reviewed-local at src/lib/automation/agent/agentCommandParityDecisions.ts:483-485 (:482 is editor.image.auto-color, which CR6 does not bind). The finding activation is a direct human-reviewed local control, not an AgentProposal or tool.
 
 Do not edit:
 
@@ -711,7 +802,11 @@ The implementation lane may create or edit only:
 - docs/manual/accessibility.md
 - CHANGELOG.md, only one CR6 entry under Unreleased
 
-CanvasView.tsx may be edited only after rebasing on CR1, and only additively around CR1's slot. CR1-owned files are not positive CR6 ownership. If its landed contract cannot accept the staged document or coexist with neutral marks without a second compositor-preview slot, stop and return the needed CR1 amendment; do not edit CR1's files or fork the architecture.
+**Shared files.** CanvasView.tsx, CanvasActionsContext.tsx and AgentRunWorkspace.tsx are shared with CR1, CR4 and CR8. North-star § 11 item 10 allows each lane **one additive seam** in each of them and no lifecycle rewrite. CR6 may edit them only after rebasing on CR1, only additively at CR1's landed slot, and CR8 rebases onto CR6's seam afterwards. If CR1's landed contract cannot accept the staged document or coexist with non-exclusive marks without a second compositor-preview slot, stop and return the needed CR1 amendment; do not edit CR1's files or fork the architecture.
+
+CR1's own new modules are negative ownership for this lane: src/lib/automation/agent/review/agentProposalPreviewDocument.ts (and its three tests), src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.tsx, src/ui/automation/agentRun/workspace/AgentWorkspacePeekContext.tsx, and CR1's edits to AgentWorkspaceShell.tsx, ProposalPreviewControls.tsx, AgentRunDecisionRegion.tsx, src/automationRuntime/proposalPreviewCoordinator.ts and src/ui/layout/AppShell.tsx.
+
+> **REVISION (review, 2026-09-03): the previous sentence “CR1-owned files are not positive CR6 ownership” contradicted the positive list, which contains CanvasView.tsx and CanvasActionsContext.tsx — files the north star hands CR1 a slot in. An implementer hitting a merge conflict had no rule. The shared-file rule and CR1's actual module paths are now stated, together with the cr6 → cr8 ordering edge binding rule 5 implies.**
 
 ### Negative ownership
 
@@ -719,11 +814,12 @@ The implementation lane must not edit:
 
 - PLAN.md, .codex/README.md, AGENTS.md, CLAUDE.md, this spec, or docs/adr/**;
 - .codex/cr1-canvas-reply.md or any sibling spec;
-- scripts/chunk-policy.ts, vite.config.ts, scripts/sw-build.ts, scripts/check-bundle-budget.ts, docs/agents/bundle-audit.md, or their three central tests—the orchestrator owns root reservation;
+- scripts/chunk-policy.ts, vite.config.ts, scripts/sw-build.ts, scripts/check-bundle-budget.ts, docs/agents/bundle-audit.md, or their registration tests — the three existing ones and the orchestrator's new scripts/vite.config.chunk-policy.test.ts; the orchestrator owns root reservation;
+- src/state/editorStore.ts — **read-only reference**. § 3.8 reproduces its non-exported buildAutoNode / appendConfiguredNode transform against the exact bound source; CR6 neither extracts a shared helper from it nor changes the shipped Auto commands;
 - src/lib/automation/agent/agentEditCritic.ts and its test—CR8 owns production critic wiring;
 - src/state/slices/annotationSlice.ts, src/ui/canvas/overlay/AnnotationOverlay.tsx, project/session codecs, autosave, Library, Jobs, run-history persistence, taste-ledger, or Document annotation types;
 - src/lib/automation/recipe/recipeTypes.ts, src/lib/automation/agent/plan/agentPlanPresets.ts, src/lib/automation/agent/agentCommandParityDecisions.ts, src/lib/automation/agent/agentProviderTurn.ts, src/lib/automation/agent/agentRunProtocol.ts, generated provider artifacts, or command-catalog pins;
-- CR4's consent/Prepare/Keep/Undo/rolling-window implementation and its canonical prepareAndRunAgentGoal E2E helper;
+- CR4's consent/Prepare/Keep/Undo/rolling-window implementation and the canonical E2E helpers the orchestrator's RENAME LANE leaves behind — **prepareAndRunProviderGoal** and **runInstantLocalGoal** (the retired name was prepareAndRunAgentGoal). CR6 lands after that lane, calls the new names, and does not change them;
 - CR7's segmentation runtime, candidate/selection authority, and spatial parity files;
 - CR8's coach/critic voice and history-index caches;
 - HistoryPanel or taste-memory behavior; and
@@ -733,9 +829,9 @@ The implementation lane must not edit:
 
 1. **Automatic/on-open Look.** Violates the binding gesture-only and document-open bundle contracts.
 2. **Canvas-edge or Command Palette primary door.** Owner decision; it changes importer/root classification and is not smuggled into this Agent-root spec.
-3. **One-press automatic correction choice.** New treatment-selection authority, restore-point obligation, and ADR amendment; refused by ADR 0070.
+3. **One-press automatic correction choice.** New treatment-selection authority, restore-point obligation, and ADR amendment; refused by ADR 0072.
 4. **Multilayer, transformed, masked, styled, clipped, text/vector, or selected targets.** Composite diagnosis and active-layer histogram are not equivalent.
-5. **Provider Look, provider hotspot coordinates, or visible ordinal wire slots.** Provider seats stay byte-identical; local ordinals are not saved-selection slots.
+5. **Provider Look, provider-seat post-edit marks, provider hotspot coordinates, or visible ordinal wire slots.** Both cuts are keyless-only in v1: companion, hosted-proxy and BYO-key seats gain no Look door, no hotspot pins, no captions and no provenance sidecar, and their post-commit surface is unchanged. Local ordinals are not saved-selection slots. Extending Cut B to provider seats is § 14 item 4, not this lane.
 6. **Global removal of “Not verifiable,” AgentDiffViewer, verdict/advisory copy, Starters, Prepare, Approve, Keep, or Undo.** They remain truthful fallbacks and are owned by other lanes.
 7. **Critic production wiring or voice.** CR8 owns it; CR6's pre-edit detector is a separate grammar.
 8. **Pin drag/re-measure, freehand regions, Selection, masks, or regional treatments.** A display mark carries no spatial authority.
@@ -761,8 +857,9 @@ The implementation lane must not edit:
    - same test plus src/ui/automation/agentRun/look/AgentLookController.test.tsx
 5. **Audition is revision-neutral.** Hover/focus/first phone tap changes no Document object, revision, History, selection, autosave input, checkpoint, or run budget; owner-token cleanup cannot clear a newer preview.
    - npx vitest run src/ui/automation/agentRun/look/AgentLookController.test.tsx src/ui/canvas/CanvasView.agentLook.test.tsx
-6. **Commit is exact and once.** Click/Enter after audition or second same phone tap publishes one node, one N→N+1 revision, one matching History command, one exact witness, and one checkpoint. Repeated events, stale source, active-target drift, histogram drift, lock refusal, and empty histogram do not double-commit; uncertain publication never retries.
+6. **Commit is exact, once, and equal to the shipped command.** Click/Enter after audition or second same phone tap publishes one node, one N→N+1 revision, one matching History command, one exact witness, and one checkpoint. Repeated events, stale source, active-target drift, histogram drift, lock refusal, and empty histogram do not double-commit; uncertain publication never retries. **Equivalence:** for each of the three actions the § 3.8 staged afterDocument is deep-equal — modulo the one retained generated node ID — to the document the corresponding store command (applyAutoLevels / applyAutoContrast / applyAutoWhiteBalance) produces from the same histogram, and an unavailable or zero-sampleCount histogram refuses before any node exists, matching src/state/editorStore.ts:2013-2029.
    - npx vitest run src/lib/automation/agent/execution/agentLookExecution.test.ts
+   - **REVISION (review, 2026-09-03):** the equivalence sentence is new. This criterion pinned one-node/one-revision/one-witness but nothing against the shipped math, so a divergent staged model would have passed every named test while § 3.8's central claim went unproven.
 7. **Look check is real.** Every committed Look action has the correct whole-image baseline and after group. Missing baseline refuses before mutation; after loss renders check-unavailable. Harness expectation never reaches repair, fence, or model-prediction presentation.
    - npx vitest run src/lib/automation/agent/agentLookFinding.test.ts src/ui/automation/agentRun/look/AgentLookController.test.tsx
 
@@ -781,23 +878,35 @@ The implementation lane must not edit:
 
 12. **Copy is centralized and old copy stays.** New tests import agentLookCopy; existing strings/tests in § 1.12 remain unchanged.
     - npx vitest run src/ui/automation/agentRun/look/AgentLookFindings.test.tsx src/ui/automation/agentRun/run/AgentRunIntakeRegion.test.tsx src/ui/automation/agentRun/workspace/GoalComposer.test.tsx
-13. **Provider and parity are byte/row-identical.**
+13. **Provider seats are unchanged in bytes, rows and surface.**
     - npm run agent:parity:check
-    - npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts src/lib/automation/agent/agentRunProtocol.test.ts
-    - Expected: three auto commands remain reviewed-local; declaration count/order, instructions, request serialization, preview roles, and saved-selection ordinals do not change.
+    - npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts src/lib/automation/agent/agentRunProtocol.test.ts src/ui/automation/agentRun/AgentRunWorkspace.test.tsx
+    - Expected: the three auto commands remain reviewed-local at agentCommandParityDecisions.ts:483-485; declaration count/order, instructions, request serialization, preview roles, and saved-selection ordinals do not change.
+    - Expected, additionally: with runSource !== 'local-planner', a witnessed commit renders **no** Look door, no hotspot pins, no captions and no provenance sidecar, and the post-commit surface is identical to the pre-CR6 render. Pin one provider-seat case per cut.
+    - **REVISION (review, 2026-09-03):** the surface expectation is new. The criterion checked provider bytes and parity rows only, so Cut B could have added a post-commit canvas surface to companion, hosted-proxy and BYO-key seats without failing anything.
 14. **Bundle contract holds.**
     - npm run build
     - npx vite-node scripts/check-bundle-budget.ts
-    - Expected: agent-look-lazy exists only after feature source exists; no static precache import; entry/boot/precache delta 0.00 kB at gate precision; all five figures reported; >2.00 kB stops for owner disposition.
+    - Expected: agent-look-lazy exists only after feature source exists; no static precache import; every fence green; the boot shape guard and precache root set unchanged; all five figures reported, plus the per-root deltas of § 6; any eager delta measured and stated per north-star § 4.9; >2.00 kB on any of them stops for owner disposition.
+    - **REVISION (review, 2026-09-03):** the “entry/boot/precache delta 0.00 kB at gate precision” expectation is deleted per north-star § 11 item 1 — § 4.9's measured rule is the only byte rule, and this lane edits the eager CanvasView.
 15. **Desktop E2E pins the visible moment.**
-    - npx playwright test --project=chromium-desktop tests/e2e/agent-run.browser.spec.ts
-    - Extend, do not rewrite, the current before/after/heatmap assertions. Prove click → findings, hover/focus preview, one commit, post-edit hotspot, zoom/pan alignment, and no provider request.
+    - npx playwright test --config=playwright.agent.config.ts --project=chromium-agent-run tests/e2e/agent-run.browser.spec.ts
+    - Collection proof first, so a zero-test run cannot read as green: `npx playwright test --config=playwright.agent.config.ts --project=chromium-agent-run tests/e2e/agent-run.browser.spec.ts --list` must list the new cases by name before the run is trusted.
+    - Extend, do not rewrite, the current before/after/heatmap assertions. Prove click → findings, hover/focus preview, one commit, post-edit hotspot, zoom/pan alignment, and no provider request. Call the post-RENAME helpers (`prepareAndRunProviderGoal`, `runInstantLocalGoal`).
 16. **Phone E2E pins real touch.**
-    - npx playwright test --project=chromium-desktop tests/e2e/touch-agent-run.browser.spec.ts
+    - npx playwright test --config=playwright.agent.config.ts --project=chromium-agent-run tests/e2e/touch-agent-run.browser.spec.ts
+    - Same `--list` collection proof before the run.
     - At 375×812 prove CR1 peek, canvas/pin reachability, first tap no mutation, second same tap one mutation, different tap switches, no swipe/drag commit, post-edit pin display-only, 44 px targets, and focus return.
-17. **Documentation pins remain current.**
-    - npm run docs:source-pins -- .codex/cr6-marks-on-the-photo.md
+
+17. **Source pins for the paths this lane touches remain live.**
+    - npm run docs:source-pins -- src/ui/canvas/CanvasView.tsx
+    - npm run docs:source-pins -- src/ui/automation/agentRun/
+    - Expected: every chunk pin, docs-check literal, sha pin and source-reader test that depends on those paths is listed and still resolves; nothing this lane adds or moves leaves a dangling entry.
+    - This spec's own file:line pins are re-read as binding rule 4's spec-then-falsify step, recorded as dated DEVIATION lines in the implementation report — not by this command.
     - Update docs/manual/agent-run.md, docs/manual/accessibility.md, and CHANGELOG.md only as owned.
+    - **REVISION (review, 2026-09-03):** the criterion previously ran `npm run docs:source-pins -- .codex/cr6-marks-on-the-photo.md`. That tool filters an inventory of *source* paths by a path prefix (scripts/list-source-pins.ts:972-987, :1037-1050); a `.codex` markdown path matches zero entries and exits 0, so the step could not fail and validated nothing about this spec's pins. Documented usage is a source path (docs/agents/moving-files.md:12-13).
+
+> **REVISION (review, 2026-09-03): criteria 15 and 16 (and the integration gate below) used `--project=chromium-desktop`, whose testMatch collects neither agent-run spec — all three commands would have selected zero tests and exited 0, reporting green desktop and phone evidence having run nothing. Both specs are collected only by playwright.agent.config.ts / project chromium-agent-run (playwright.config.ts:15-16 and its comment at :32-35; playwright.agent.config.ts:11-13; package.json:22 `test:e2e:agent-run`), which also brings the dev-only local-AI endpoints, WebGL flags and the serial port-4193 server the ordinary projects must never gain. The `--list` collection proof is added per docs/agents/e2e-discipline.md:80 so a silent skip cannot pass as evidence.**
 
 ### One serial integration gate
 
@@ -806,7 +915,8 @@ After rebase and root/ADR integration, the orchestrator runs exactly one sequenc
 ~~~sh
 npm run verify &&
 npx vitest run --no-file-parallelism &&
-npx playwright test --project=chromium-desktop tests/e2e/agent-run.browser.spec.ts tests/e2e/touch-agent-run.browser.spec.ts
+npx playwright test --config=playwright.agent.config.ts --project=chromium-agent-run \
+  tests/e2e/agent-run.browser.spec.ts tests/e2e/touch-agent-run.browser.spec.ts
 ~~~
 
 The fast-forward candidate is the tree that passes this sequence and the after bundle measurement.
@@ -881,22 +991,23 @@ This mutation proof does not establish threshold quality, browser alignment, bun
 13. **Focus flicker.** Moving focus between pin and caption can clear and immediately recreate a GPU preview; one shared focus-within boundary is required.
 14. **Provenance cost/identity.** Serial stage IDs are unstable and one inspection can render 64 variants. Sidecar match is exact and invocation human-only.
 15. **Root failure/offline cold use.** A rejected optional import must become local unavailable copy, not the app error boundary. Retry may still require a reload after connectivity returns because browsers can cache module-load failure.
-16. **Byte headroom.** The 7.5 kB estimate exceeds the lane stop threshold and may consume much of recorded Agent headroom. Root reservation is not spending approval.
+16. **Byte headroom.** The 7.5 kB estimate exceeds the lane stop threshold and may consume much of recorded Agent headroom. Root reservation is not spending approval. The declared fallback is the § 3.1 split — Cut A lands, Cut B is reported as CR6b — not a fence raise and not a silent partial landing.
 17. **Shared-file collisions.** CR1/CR4/CR8 can touch CanvasView, AgentRunWorkspace, intake, phone sheet, or E2E helpers. Rebase order and absolute ownership prevent parallel overwrite.
 18. **A canvas-edge owner decision changes architecture.** It changes the importer, budget family, accessibility mount, and possibly boot bytes; implementation must not “just move the button.”
+19. **Silent E2E skips.** Both browser specs are collected only by playwright.agent.config.ts. Any command that omits `--config` selects zero tests and exits 0. Treat a run without a matching `--list` as no evidence at all.
 
 ## 13. Report
 
 The implementation lane's final message contains, in order:
 
-1. **Outcome and commit(s).** State both cuts, the root-reservation/ADR prerequisites used, and exact implementation commit SHA(s).
+1. **Outcome and commit(s).** State which cuts landed — Cut A alone, or Cut A plus Cut B — the root-reservation/ADR 0072 prerequisites used, and exact implementation commit SHA(s). If Cut B was deferred, say so as CR6b with the measured delta that caused it.
 2. **PLAN.md paragraph** under this heading:
 
    ## Canvas Reply — cr6-marks-on-the-photo (<date>) <status>
 
    Paste this 4-sentence template after replacing every placeholder:
 
-   > CR6 added a gesture-only Look at <confirmed placement>, loading <root and measured first-fetch kB> only after <gesture/commit event>; document-open, entry, boot, and install-precache behavior <measured result>. Before an edit, <nine-cell/sample-budget result> produces at most three local findings, auditions through CR1, and applies <closed commands> only after a separate gesture with one witness and checkpoint. After <eligible commits>, <hotspot algorithm/count> projects transient change pins and the human-opened provenance inspector labels <agent-step/checkpoint identity>; no mark persists or gains authority. Verification passed <targeted counts>, <desktop/phone evidence>, <serial integration gate>, and the five bundle axes moved <before→after numbers and owner disposition>.
+   > CR6 added a gesture-only Look at <confirmed placement>, keyless-seat only, loading the reserved `agent-look` root at <measured first-fetch kB> only after a human Look gesture; document-open issued no fetch, every fence stayed green, and the measured eager delta was <entry/boot numbers> under north-star § 4.9. Before an edit, <nine-cell/sample-budget result> produces at most three local findings, auditions through CR1's one transient-document slot, and approves <closed commands> only after a separate gesture with one exact witness and one mutation checkpoint. <Cut B disposition: landed / deferred as CR6b>: <hotspot algorithm/count> projects transient non-exclusive change marks from the existing agent-lazy diff readback and the human-opened provenance inspector labels <agent-step/checkpoint identity>; no mark persists or gains authority, and provider seats gained no surface. Verification passed <targeted counts>, <desktop/phone evidence from `--config=playwright.agent.config.ts --project=chromium-agent-run`, with the `--list` collection proof>, <serial integration gate>, and the five bundle axes moved <before→after numbers, per-root deltas and owner disposition>.
 
 3. **README row:**
 
@@ -907,8 +1018,8 @@ The implementation lane's final message contains, in order:
 6. **Focused verification.** Every command, file/test count, assertion count, and failure attribution.
 7. **Mutation table.** Both arms from § 11 with observed red, SHA before/after, and restored green.
 8. **Browser evidence.** Desktop plus 375×812 and 390×420; focus return, tap-twin behavior, no swipe/drag resolution, zoom/pan alignment, and whether the screen reader announcements were manually heard.
-9. **Bundle evidence.** All five before/after numbers, deltas, agent-look full first-fetch size, movement in agent-lazy/provenance-lazy, static-import/shape status, and the explicit >2 kB owner disposition or evidence that it did not trigger.
-10. **Authority/parity evidence.** Exact witness/checkpoint result, provider snapshot result, unchanged declaration/preview-role/ordinal bytes, and the statement that the three auto commands remain reviewed-local.
+9. **Bundle evidence.** All five before/after numbers, deltas, agent-look full first-fetch size, the agent-lazy and provenance-lazy movement, the measured eager (entry/boot) delta stated per north-star § 4.9 rather than claimed as zero, static-import/shape status, and the explicit >2 kB owner disposition or evidence that it did not trigger.
+10. **Authority/parity evidence.** Exact witness/checkpoint result, the § 10 criterion 6 equivalence result against the shipped store commands, provider snapshot result, unchanged declaration/preview-role/ordinal bytes, the provider-seat post-commit surface proof from criterion 13, and the statement that the three auto commands remain reviewed-local at agentCommandParityDecisions.ts:483-485.
 11. **Remaining risks/follow-ons.** Threshold calibration, multilayer accuracy, v2 segmentation timing, and any owner call not resolved.
 
 The implementation lane does not paste these into PLAN.md or .codex/README.md itself.
@@ -916,7 +1027,10 @@ The implementation lane does not paste these into PLAN.md or .codex/README.md it
 ## 14. Open questions for the owner
 
 1. **Confirm the primary Look door.** Recommendation: the blank idle keyless Agent Run intake, immediately after the existing primary action and before Plan Mode. It preserves the Agent-root and boot/precache contract. Choosing canvas-edge, Cmd+K-first, or a new collapsed header requires a revised importer/root/byte spec before implementation.
-2. **Confirm ADR 0070.** The proposed ADR adds no provider or autonomous authority; it contains the new local micro-flow. If the owner wants one-press automatic treatment choice instead, reject this implementation and commission a separate authority amendment with restore-point-first behavior.
-3. **Resolve the >2 kB disposition after real measurement.** The planning estimate is 7.5 kB. The implementation cannot land merely because the 355 kB aggregate fence has headroom; the owner/orchestrator must approve a measured spend after de-duplication/eviction work or cut scope explicitly.
+2. **Confirm ADR 0072.** The proposed ADR adds no provider or autonomous authority; it contains the new local micro-flow. If the owner wants one-press automatic treatment choice instead, reject this implementation and commission a separate authority amendment with restore-point-first behavior.
+3. **Resolve the >2 kB disposition after real measurement, between two named shapes.** The planning estimate is 7.5 kB against a 2.00 kB stop rule. The implementation cannot land merely because the 355 kB aggregate fence has headroom. Shape 1: approve the measured spend after de-duplication/eviction work and land both cuts. Shape 2 (pre-approved fallback): land Cut A and report Cut B as **CR6b**, a declared follow-on with § 8's ownership unchanged. The owner picks a shape; the lane does not stop dead.
+4. **Extending Cut B to provider seats — later, or never?** V1 gates both cuts on runSource === 'local-planner' because north-star constraint 1 is keyless-first for every change, not only for changes touching transport. Post-edit marks are already-local evidence and carry no egress, so a later lane could offer them on companion, hosted-proxy and BYO-key seats. That is a separate owner decision with its own provider-surface pins; CR6 does not take it.
 
-Implementation is otherwise unblocked once CR1, the exact lazy-root reservation, and ADR 0070 land. Multilayer support and semantic segmentation are follow-ons, not hidden blockers.
+   > **REVISION (review, 2026-09-03): item 3 was a stop, not a choice, and item 4 is new — the constraint-1 reading behind Cut B's provider reach had never been put to the owner.**
+
+Implementation is otherwise unblocked once CR1, the exact lazy-root reservation, and ADR 0072 land. Multilayer support and semantic segmentation are follow-ons, not hidden blockers.

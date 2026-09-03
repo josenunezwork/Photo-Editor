@@ -1,12 +1,12 @@
 # cr7-circle-it — Circle It: reviewed regions become masked local adjustments
 
-Circle It makes a plain-language local adjustment feel spatial without giving the agent a paintbrush: the person first draws or accepts an exact region, GIMPshop Web previews that same region in the shared Canvas Reply slot, and one explicit approval produces a masked duplicate with the requested non-destructive adjustment as three ordinary, independently undoable History steps. The first cut works with the Lasso, Wand, and shipped local Subject/Background selection flow; later cuts add an optional ring-to-local-mask assist and honest subject, background, and sky-estimate nouns, while face remains a refusal until the product has a real face candidate.
+Circle It makes a plain-language local adjustment feel spatial without giving the agent a paintbrush: the person first draws or accepts an exact region, GIMPshop Web previews that same region in the shared Canvas Reply slot — which CR7 itself first teaches to carry transient mask bytes — and one explicit approval produces a masked duplicate with the requested non-destructive adjustment as three ordinary, independently undoable History steps. Cut 0 adds that lease-keyed transient resource plane to CanvasView as CR7's one additive seam; Cut 1 works with the Lasso, Wand, and shipped local Subject/Background selection flow; later cuts add an optional ring-to-local-mask assist and honest subject, background, and sky-estimate nouns, while face remains a refusal until the product has a real face candidate.
 
 ## Binding lane rules
 
 These rules bind every implementation lane inheriting this spec.
 
-1. **READ FIRST, in this order:** `AGENTS.md` (Directory layout, Session hygiene, Guardrails, copy conventions, and Verification), `PLAN.md` § Open work, `docs/agents/spec-authoring.md` in full, `.codex/north-star-canvas-reply.md` in full, this spec in full, then the merged CR1 and CR2 specs and implementations. Read `docs/adr/0004-agent-runs.md`, `docs/adr/0008-graduated-agent-authority.md`, `docs/adr/0018-agent-layer-mask-authoring.md`, `docs/adr/0027-local-planner-clause-synthesis.md`, `docs/adr/0032-stable-goal-independent-tool-declarations.md`, `docs/adr/0034-shipped-preset-plan-steps.md`, and `docs/adr/0066-centaur-turn-human-step.md` before changing authority-bearing code. The orchestrator must mint the amendment in § 2 before implementation starts.
+1. **READ FIRST, in this order:** `AGENTS.md` (Directory layout, Session hygiene, Guardrails, copy conventions, and Verification), `PLAN.md` § Open work, `docs/agents/spec-authoring.md` in full, `.codex/north-star-canvas-reply.md` in full — **including § 11 "Orchestrator decisions after the spec review", which binds every lane and overrides this spec wherever they disagree** — this spec in full, then the merged CR1 and CR2 specs and implementations. Read `docs/adr/0004-agent-runs.md`, `docs/adr/0008-graduated-agent-authority.md`, `docs/adr/0018-agent-layer-mask-authoring.md`, `docs/adr/0027-local-planner-clause-synthesis.md`, `docs/adr/0032-stable-goal-independent-tool-declarations.md`, `docs/adr/0034-shipped-preset-plan-steps.md`, and `docs/adr/0066-centaur-turn-human-step.md` before changing authority-bearing code. The orchestrator must mint **ADR 0073** (§ 2) before implementation starts.
 2. **Do not edit planning indexes.** Implementation lanes must not edit `PLAN.md`, `.codex/README.md`, this spec, the Canvas Reply north-star, or an ADR. Return the README row and PLAN paragraph from § 13 to the orchestrator.
 3. **Ownership is absolute.** A cut may edit only the files assigned to it in § 8. One implementation lane owns each existing shared file at a time. If the required behavior cannot be built inside that list, stop and report the missing file; do not widen the diff by convenience.
 4. **Spec-then-falsify.** Every source pointer below is a 2026-09-03 planning hypothesis. Re-read every pointer used by the implementation against its rebased tree before editing. If source disagrees, record the correction in the implementation report in this exact form:
@@ -14,25 +14,37 @@ These rules bind every implementation lane inheriting this spec.
    > **DEVIATION (implementation, 2026-09-03): assumed …; source now shows … at `file:line`; implemented/refused … instead.**
 
    Never weaken an authority fence to make a stale design pass.
-5. **Rebase and merge order:** CR1 owns the shared non-modal Canvas Reply slot and phone peek; CR2 owns preset-born values. Rebase Cut 1 after both CR1 and CR2 have landed, with CR1 first and CR2 second when resolving semantic conflicts. Cut 1 then lands before Cut 2, and Cut 2 before Cut 3. If CR1 exposes only a document-only ghost and no transient resource-mask plane, stop at the blocker in § 3.2; do not fake a masked preview. If CR2 changes the value/preset contract, adapt the compiler to its public contract rather than copying its tables.
+5. **Rebase and merge order:** CR1 owns the shared non-modal Canvas Reply slot and phone peek; CR2 owns preset-born values.
+
+   > **REVISION (review, 2026-09-03): CR1 stays Document-only by orchestrator decision 6 (`.codex/north-star-canvas-reply.md:272-275`). CR7 no longer waits for a CR1 amendment: it adds the lease-keyed transient resource (mask) plane to `CanvasView` as its own additive seam — Cut 0, § 3.0 — and then builds Cut 1 against it. The former "stop at the blocker" instruction is deleted.**
+
+   CR7 takes its slot in the program train after cr6 and before cr5a and cr8 (`.codex/north-star-canvas-reply.md:295-305`). It therefore lands **after** the orchestrator's RENAME lane and calls the **new** e2e helper names (`prepareAndRunProviderGoal`, `runInstantLocalGoal`) — never `prepareAndRunAgentGoal`. Rebase Cut 0 after CR1, CR2, cr3a/cr3b, cr4 Half B, cr4 Half A, the RENAME lane, and cr6 have landed, with CR1 first and CR2 second when resolving semantic conflicts. Cut 0 lands as its own commit before any Cut 1 module; Cut 1 then lands before Cut 2, and Cut 2 before Cut 3. If CR2 changes the value/preset contract, adapt the compiler to its public contract rather than copying its tables.
 6. **Keep the three commands literal and counted.** The approved sequence is duplicate active raster layer → add a pixel-backed mask from the reviewed selection → add the adjustment to that duplicate. Each is one native History command, revision, checkpoint, and witness. No compound command, history discount, silent cleanup, or ambient approval is allowed.
 7. **Keep provider seats byte-identical.** Circle It is a keyless local-planner capability. Do not add a provider tool, provider schema field, browser-provider request, command-manifest entry, generic `duplicate` transport verb, or durable authority grant. Existing provider payload snapshots must remain byte-identical.
 8. **Human region, human acceptance.** Pointer-up may stage a ring; it may not accept it. Local segmentation may propose an outline; it may not mutate the selection or document. A labelled button or equivalent explicit keyboard activation accepts the exact candidate. There is no speech input.
 9. **Measure before promising latency.** Run the protocol in § 3.8 before using “a beat,” “instant,” or an automatic pre-warm policy in product copy. The raw ring is the immediate fallback; model inference is not presumed fast.
 10. **Targeted work only until integration.** Run the single-file tests and static checks in § 10 while developing. The orchestrator alone runs the serial integration gate. Never run concurrent heavy suites beside sibling lanes.
-11. **Bundle registration remains orchestrator-owned.** Cut 2 enters the already registered `segmentation-lazy` root through its existing exact-pinned host. It may update the segmentation boundary allowlist/test for its new source members, but it must not edit `vite.config.ts`, `scripts/chunk-policy.ts`, `scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`, or their root-registration tests. If emitted output proves another exact Vite membership pin is necessary, stop and hand that one-file request to the orchestrator.
+11. **Bundle registration remains orchestrator-owned.** CR7 requests **no** new lazy root (`.codex/north-star-canvas-reply.md:285`). Cut 2 enters the already registered `segmentation-lazy` root through its existing exact-pinned host. It may update the segmentation boundary allowlist/test for its new source members, but no cut may edit `vite.config.ts`, `scripts/chunk-policy.ts`, `scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`, or their root-registration tests.
+
+    > **REVISION (review, 2026-09-03): Cut 1 creates a module under `src/ui/canvas/agent/`, where every existing member carries its own per-module manual-chunk row (`vite.config.ts:284-285`) and the surrounding AX5/AX30 comments record that a lane cannot pre-reserve a pin because the budget gate fails a dead pin (`vite.config.ts:287-300`). An unpinned dynamically-imported module there would form its own chunk off the eager `CanvasView` import — the exact failure those rows prevent. Per orchestrator decision 7 (`.codex/north-star-canvas-reply.md:276-279`), lanes from cr2 onward hand their new-module path list up in § 13 and the orchestrator writes the exact pins in one post-merge commit per wave. § 6 and § 13 now carry that hand-up list, including `{ chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionInspectionPair' }`.**
+
+    If emitted output proves any further exact Vite membership pin is necessary, stop and hand that one-file request to the orchestrator.
 
 ## 1. Evidence
 
 ### 1.1 The program boundary is narrower than “AI masking”
 
-The product moment in the Canvas Reply north-star is “a ring plus a word becomes a masked adjustment layer” (`.codex/north-star-canvas-reply.md:83`); §§ 1.4–1.5 preserve the visible moment while correcting the source-level noun and resource semantics. The north-star requires provider artifacts to remain byte-identical, each mutation to be a native undo/checkpoint/witness unit, all values to come from a human or a repository preset, a restore point before mutation, no durable authority, human-drawn or human-accepted regions, no speech, explicit bundle accounting, narrow/count/revoke authority, and no ambient consent (`.codex/north-star-canvas-reply.md:109-138`). Its CR7 renegotiation row permits only a non-destructive adjustment class and names the literal duplicate → mask → adjustment composite as three undo units; it explicitly leaves the destructive mask cap in place (`.codex/north-star-canvas-reply.md:140-150`). The same document assigns CR7 after CR1 and CR2 and states all three CR7 cuts, parity, and latency measurement in one row (`.codex/north-star-canvas-reply.md:164-170`), defines phone, assistive-technology, byte, parity, and e2e obligations (`.codex/north-star-canvas-reply.md:174-193`), and requires a mutation proof plus targeted-before-serial verification (`.codex/north-star-canvas-reply.md:195-204`). Those are acceptance constraints, not suggestions.
+The product moment in the Canvas Reply north-star is “a ring plus a word becomes a masked adjustment layer” (`.codex/north-star-canvas-reply.md:84`); §§ 1.4–1.5 preserve the visible moment while correcting the source-level noun and resource semantics. The north-star requires provider artifacts to remain byte-identical, each mutation to be a native undo/checkpoint/witness unit, all values to come from a human or a repository preset, a restore point before autonomy, no durable authority, human-drawn or human-accepted regions, no speech, explicit bundle accounting, narrow/count/revoke authority, and no ambient consent (`.codex/north-star-canvas-reply.md:109-147`). Its CR7 renegotiation row permits only a non-destructive adjustment class and names the literal duplicate → mask → adjustment composite as three undo units; it explicitly leaves the destructive mask cap in place (`.codex/north-star-canvas-reply.md:157`). The same document assigns CR7 after CR1 and CR2 and states all three CR7 cuts, parity, and latency measurement in one row (`.codex/north-star-canvas-reply.md:192`), defines phone, assistive-technology, byte, parity, and e2e obligations (`.codex/north-star-canvas-reply.md:196-219`), and requires a mutation proof plus targeted-before-serial verification (`.codex/north-star-canvas-reply.md:220-230`). Its § 11 orchestrator decisions (`.codex/north-star-canvas-reply.md:244-315`) bind every lane and override this spec where they disagree. Those are acceptance constraints, not suggestions.
+
+> **REVISION (review, 2026-09-03): all six north-star citations in this paragraph were re-read against the reconciled document on `main`. Four pointed into unrelated ranges (the renegotiation row, the lane-map row, § 7 and § 8) and one was off by a line; they are repointed above, and the § 11 decisions — which did not exist when this spec was drafted — are now cited as binding.**
 
 ADR 0004 admits only closed, typed, bounded mutation surfaces, requires proof after each mutation, and diverts spatial ambiguity rather than inventing geometry (`docs/adr/0004-agent-runs.md:67-80`, `docs/adr/0004-agent-runs.md:87-107`, `docs/adr/0004-agent-runs.md:145-190`). ADR 0018 already permits adding a mask from an existing selection as a reversible operation, but it grants no pixel-targeting authority (`docs/adr/0018-agent-layer-mask-authoring.md:7-15`). ADR 0008's destructive authority remains limited to its approved Regional Blur path and its coverage cap (`docs/adr/0008-graduated-agent-authority.md:63-75`). ADR 0032 separates declaring a capability from admitting a command and freezes provider negotiation (`docs/adr/0032-stable-goal-independent-tool-declarations.md:20-48`, `docs/adr/0032-stable-goal-independent-tool-declarations.md:62-73`, `docs/adr/0032-stable-goal-independent-tool-declarations.md:90-98`). ADR 0066 requires every widening to be narrow, counted, and revocable (`docs/adr/0066-centaur-turn-human-step.md:74-110`, `docs/adr/0066-centaur-turn-human-step.md:145-174`).
 
 ### 1.2 The existing “composite” is not the requested composite
 
-The local planner's current visual-treatment composite selects a color range, adds that selection as a mask, clears the selection, and adds a document vignette (`src/lib/automation/agent/local/agentLocalPlannerLexicon.ts:470-503`). Its tests pin that recipe id and order (`src/lib/automation/agent/local/agentLocalPlannerLexicon.test.ts:164-180`, `src/lib/automation/agent/local/agentLocalPlannerLexicon.test.ts:192-195`, `src/lib/automation/agent/local/agentLocalPlannerLexicon.test.ts:286-301`). There is no duplicate action in the local planner's tool union (`src/lib/automation/agent/local/agentLocalPlannerLexicon.ts:67-70`) or composite-step shape (`src/lib/automation/agent/local/agentLocalPlannerLexicon.ts:92-117`). The shared layer-stack grammar likewise exposes add-group, reorder, move, and remove—but no duplicate (`src/lib/automation/agent/layer/agentLayerStack.ts:14-18`, `src/lib/automation/agent/layer/agentLayerStack.ts:57-75`).
+The local planner's current visual-treatment composite selects a color range, adds that selection as a mask, clears the selection, and adds a document vignette (`src/lib/automation/agent/local/agentLocalPlannerLexicon.ts:470-503`). Its tests pin that recipe id and order (`src/lib/automation/agent/local/agentLocalPlannerLexicon.test.ts:164-180`, `src/lib/automation/agent/local/agentLocalPlannerLexicon.test.ts:192-195`, `src/lib/automation/agent/local/agentLocalPlannerLexicon.test.ts:286-301`). There is no duplicate action in the local planner's tool union (`src/lib/automation/agent/local/agentLocalPlannerLexicon.ts:67-70`) or composite-step shape (`src/lib/automation/agent/local/agentLocalPlannerLexicon.ts:92-117`). The shared layer-stack grammar likewise exposes rename, the lock/colour-label/clipping/mask-enabled/adjustment-scope properties, move, group, ungroup, add-group, apply-style-preset, add-layer, and add-adjustment-layer—but no duplicate (`src/lib/automation/agent/layer/agentLayerStack.ts:14-18`, `src/lib/automation/agent/layer/agentLayerStack.ts:57-75`).
+
+> **REVISION (review, 2026-09-03): the earlier enumeration named `reorder` and `remove`; `AGENT_LAYER_STACK_ACTIONS_V1` contains neither (`src/lib/automation/agent/layer/agentLayerStack.ts:14-18`). The load-bearing half — no `duplicate` verb — is confirmed at the same lines and at the parser, `:57-75`.**
 
 > **DEVIATION (planning, 2026-09-03): the north-star and raw synthesis assumed the shipped isolate-and-adjust-background composite already chains duplicate → mask → adjustment; source shows select-color-range → add-mask-from-selection → clear-selection → document-vignette at `src/lib/automation/agent/local/agentLocalPlannerLexicon.ts:470-503`. This spec designs a new keyless-only, typed three-stage local composite and does not reuse or rename the existing recipe.**
 
@@ -40,9 +52,13 @@ The local planner accepts editor status and a goal (`src/lib/automation/agent/lo
 
 ### 1.3 The current policy deliberately rejects the requested case
 
-The deny-only spatial qualifier treats subjects, backgrounds, selections, faces, objects, areas, corners, edges, and “only” as reasons for Local Region Review (`src/lib/automation/agent/agentExecutionPolicy.ts:385-404`). The direct adjustment gate refuses every live selection because an ordinary effect has no immutable selection scope (`src/lib/automation/agent/agentExecutionPolicy.ts:825-836`). The effect gate independently refuses an active selection (`src/lib/automation/agent/agentExecutionPolicy.ts:1110-1119`). Layer-mask proposals are diverted before normal plan-proof admission (`src/lib/automation/agent/agentExecutionPolicy.ts:1485-1502`). Existing policy tests intentionally pin regional mutation refusals (`src/lib/automation/agent/agentExecutionPolicy.test.ts:122-195`, `src/lib/automation/agent/agentExecutionPolicy.test.ts:971-1006`).
+The two gates that actually divert the `add_adjustment` call Cut 1 must unblock live inside `classifyAddAdjustmentCall` (`src/lib/automation/agent/agentExecutionPolicy.ts:1513-1536`): `goalRequiresLocalRegionReview(options)` at `:1515`, and `goalRequestsVisualTreatmentReview(...)` at `:1520` and again at `:1528`. `goalRequiresLocalRegionReview` (`:361`) delegates to the local spatial preflight (`:357-358` → `src/lib/automation/spatial/localSpatialGoalPreflight.ts:349`). The deny-only spatial qualifier `goalHasSpatialTreatmentQualifier` (`:391-399`) — which treats subjects, backgrounds, selections, faces, objects, areas, corners, edges, and “only” as reasons for Local Region Review — reaches the adjustment path only through `visualTreatmentRequiresLocalRegionReview` (`:401-404`), whose consumers are the effect, layer-style and preset classifiers (`:1433`, `:1597`, `:1634`), not this one.
 
-The exact adjustment executor repeats the live-selection fence after acquisition, so changing only the parser would still be unsafe (`src/lib/automation/agent/layer/agentAdjustmentExecution.ts:177-207`). Its test covers both document and layer targets (`src/lib/automation/agent/layer/agentAdjustmentExecution.test.ts:65-78`). Circle It must therefore add one opaque reviewed-region proof that is required at policy admission **and** at the new local stage-3 acquired fence. The generic executor and its no-proof refusal stay byte- and behavior-unchanged.
+> **REVISION (review, 2026-09-03): the first draft cited `:385-404` as the gate for Cut 1's call path and told the implementation to condition "the spatial-divert and `goalExplicitlyAllowsAdjustment` branches". Source shows `classifyAddAdjustmentCall` diverts at `:1515` and `:1520`/`:1528`, and that `goalExplicitlyAllowsAdjustment` (`:825-836`) is unreachable once the CR7 plan proves the step — `:1527` reads `if (!planProvesAdjustment && !goalExplicitlyAllowsAdjustment(...))`. Cut 1 therefore conditions `:1515` and `:1520`/`:1528` only, and `src/lib/automation/spatial/localSpatialGoalPreflight.ts` stays untouched by every cut. A lane that finds the bypass cannot be expressed at those two sites must stop and report rather than widen into the preflight module.**
+
+`goalExplicitlyAllowsAdjustment` still refuses every live selection because an ordinary effect has no immutable selection scope (`src/lib/automation/agent/agentExecutionPolicy.ts:825-836`); it is retained unchanged as the refusal that governs unplanned goals. The effect gate independently refuses an active selection (`src/lib/automation/agent/agentExecutionPolicy.ts:1110-1119`). Layer-mask proposals are diverted before normal plan-proof admission (`src/lib/automation/agent/agentExecutionPolicy.ts:1485-1502`). Existing policy tests intentionally pin regional mutation refusals (`src/lib/automation/agent/agentExecutionPolicy.test.ts:122-195`, `src/lib/automation/agent/agentExecutionPolicy.test.ts:971-1006`).
+
+The **real** live-selection block on a plan-proved step is the exact adjustment executor's own fence, repeated after acquisition, so changing only the parser or the policy would still be unsafe: `if (before.selection !== null) return { ok: false, code: 'selection-active' };` at `src/lib/automation/agent/layer/agentAdjustmentExecution.ts:192`, inside the `build` callback of `executeExactAgentDocumentCommand` (`:177-205`) and declared in its `rejectionCodes` at `:185`. Its test covers both document and layer targets (`src/lib/automation/agent/layer/agentAdjustmentExecution.test.ts:65-78`). Circle It must therefore add one opaque reviewed-region proof that is required at policy admission **and** at the new local stage-3 acquired fence. The generic executor and its no-proof refusal stay byte- and behavior-unchanged.
 
 ### 1.4 A metadata mask is not a rendered mask
 
@@ -50,7 +66,11 @@ The current agent layer-mask executor passes no resource hooks and updates only 
 
 > **DEVIATION (planning, 2026-09-03): the raw material treated `gimpshop.manage_layer_mask add-mask-from-selection` as sufficient to render the selection; source shows its agent executor is metadata-only at `src/lib/automation/agent/layer/agentLayerMaskExecution.ts:19-35`, while the compositor needs a ResourceManager mask. This spec requires a reviewed-selection executor with create/upload/readback plus undo/redo resource hooks; a metadata-only green test is a release failure.**
 
-The manual duplicate path also does more than clone JSON: it performs byte admission, duplicates selected resources, and cleans them up on undo (`src/state/editorStore.ts:3338-3413`). Its reusable clone helper can clone one selected root without descendants when configured that way (`src/state/layerStateHelpers.ts:146-204`). CR7 needs an equivalent exact, resource-aware **active-layer-only** duplicate; it must not duplicate a selected forest by accident.
+The manual duplicate path also does more than clone JSON: it performs byte admission, duplicates selected resources, and cleans them up on undo (`src/state/editorStore.ts:3338-3413`).
+
+> **REVISION (review, 2026-09-03): the first draft said the reusable clone helper "can clone one selected root without descendants when configured that way." `cloneLayerForest(document, rootIds, renamedLayerId?, requestedName?)` has no such option: it unconditionally calls `expandedLayerTreeIds(document, rootIds)` (`src/state/layerStateHelpers.ts:146-160`), which adds every descendant of every root (`:404-414`). The root-set-versus-forest choice lives one level up, in `duplicateActiveLayer`'s `includeSelection` argument feeding `operationLayerIdsForRequestedLayer` (`src/state/editorStore.ts:3347-3358`).**
+
+CR7 needs an equivalent exact, resource-aware **active-layer-only** duplicate; it must not duplicate a selected forest by accident. Its executor therefore passes a single-raster root set (`[activeLayer.id]`, never the selected-layer set) and asserts that the returned clone count is exactly 1 before any mutation; a clone count above 1 is a refusal, not a trim. The resource primitive is the shipped `LayerResourceBridge.duplicateLayer(sourceId, target)` (`src/state/editorStore.ts`, `LayerResourceBridge`), not a hand-rolled texture copy.
 
 ### 1.5 The result is a masked raster effect copy, not an adjustment layer
 
@@ -64,9 +84,13 @@ Lasso interaction already owns pointer start, move, and finish (`src/ui/canvas/h
 
 The Canvas inspector supports a selection-clipped read-only sample (`src/ui/canvas/CanvasView.tsx:4337-4415`), and the provider schema already names the ordinary `selection` scope (`src/lib/automation/agent/agentToolSurface.ts:112-115`). There is no inverted-selection scope. CR7 must derive the selected and complement samples locally from one bounded read, behind a UI-neutral helper, without adding a provider field or a second provider call. Existing local inspection coverage lives at `src/lib/automation/agent/local/agentLocalToolExecution.test.ts:385-460`; browser receipt coverage lives at `tests/e2e/agent-run.browser.spec.ts:2094-2168`.
 
-CR1 is expected to supply the shared ghost slot. The present narrow workspace is still a modal, full-height sheet with backdrop and focus behavior (`src/ui/layout/AppShell.tsx:441-452`, `src/ui/layout/AppShell.tsx:734-776`, `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:511-524`, `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:740-766`). Existing e2e pins that behavior (`tests/e2e/agent-run.browser.spec.ts:577-860`). CR7 cannot honestly show a pixel-masked ghost through a Document-only clone because the compositor resolves mask bytes through the ResourceManager.
+CR1 supplies the shared ghost slot, and it is **Document-only**: `TransientDocumentPreviewRequest` / `TransientDocumentPreview` carry `sourceDocument` and `previewDocument` and nothing else, and `createTransientDocumentPreview` is pure and imports no store (`.codex/cr1-canvas-reply.md:158-214`). The present narrow workspace is still a modal, full-height sheet with backdrop and focus behavior (`src/ui/layout/AppShell.tsx:441-452`, `src/ui/layout/AppShell.tsx:734-776`, `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:511-524`, `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:740-766`) until CR1's non-modal peek lands. Existing e2e pins that behavior (`tests/e2e/agent-run.browser.spec.ts:577-860`).
 
-> **DEVIATION (planning, 2026-09-03): the north-star describes CR1's slot as sufficient for CR7, but no CR1 implementation is present in this branch and the current compositor cannot render a newly invented mask from Document metadata alone. Cut 1 requires CR1's public preview contract to accept an agent-agnostic transient mask/resource plane (or a verified equivalent). If CR1 lands Document-only, the orchestrator must amend CR1 before CR7 implementation.**
+A Document-only clone cannot honestly show a pixel-masked ghost: the compositor resolves mask bytes only through the ResourceManager (`this.resources.getMask(layer.id)` at `src/engine/Compositor.ts:2649`, and `readMaskPixelsSrgb` returns null without a mask texture at `src/engine/Compositor.ts:2090-2099`). A preview Document carrying a freshly invented `hasMask: true` duplicate renders with **no** mask, i.e. the adjustment over the whole duplicate — the opposite of the reviewed region. The duplicate's own raster is missing for the same reason: its new layer id has no texture in the ResourceManager.
+
+> **DEVIATION (planning, 2026-09-03): the north-star described CR1's slot as sufficient for CR7; the compositor cannot render a newly invented mask, or a newly invented layer's raster, from Document metadata alone.**
+
+> **REVISION (review, 2026-09-03): the first draft turned that deviation into a cross-lane blocker — "the orchestrator must amend CR1 before CR7 implementation." Orchestrator decision 6 settles it the other way (`.codex/north-star-canvas-reply.md:272-275`): CR1 stays Document-only and is not amended post hoc; **CR7 itself adds the lease-keyed transient resource plane to `CanvasView` as its own additive seam** when its slot in the canvas sequence arrives, then builds Cut 1 against it. That seam is now specified as Cut 0 in § 3.0, with ownership in § 8, bytes in § 6, and tests in § 10.1. CR7 is no longer blocked on a sibling, and the § 12 risk and § 14 question that recorded the blocker are rewritten accordingly.**
 
 ### 1.7 Local segmentation is real, large, lazy, and not a face detector
 
@@ -108,9 +132,11 @@ Canvas currently has five polite status regions—not four—covering guide, com
 
 The segmentation boundary has an exact allowlist and scans emitted source for eager crossings (`scripts/check-segmentation-lazy-boundary.ts:15-21`, `scripts/check-segmentation-lazy-boundary.ts:36-97`). Vite already names the `segmentation-lazy` root (`vite.config.ts:270-274`, `vite.config.ts:405-406`). Bundle audit policy requires before/after builds, five reported numbers, a 2 kB gzip stop-and-investigate threshold, fetcher-owned roots, one-way static imports, and exact registration when a root changes (`docs/agents/bundle-audit.md:77-125`). Cut 2 belongs in the existing `segmentation-lazy` root; no new root is requested.
 
-The parity table accepts only `agent-run`, `reviewed-local`, and `manual-only` (`src/lib/automation/agent/agentCommandParityDecisions.ts:69-80`). Subject and background are currently `manual-only` (`src/lib/automation/agent/agentCommandParityDecisions.ts:705-718`); sky is also manual-only on the adjacent row. The requested phrase “reviewed-candidate” is not a valid tier.
+The parity table accepts only `agent-run`, `reviewed-local`, and `manual-only` (`src/lib/automation/agent/agentCommandParityDecisions.ts:74-76`, whose `satisfies` clause pins the union to the capability catalog). Subject and background are currently `manual-only` (`src/lib/automation/agent/agentCommandParityDecisions.ts:705-718`); sky is also manual-only on the adjacent row. The requested phrase “reviewed-candidate” is not a valid tier.
 
-> **DEVIATION (planning, 2026-09-03): the lane brief asks for a `reviewed-candidate` parity tier; source defines no such tier. Subject and background move to the existing `reviewed-local` tier for this human-accepted, adjustment-only path. Sky remains `manual-only`; no reachability row or provider tool is added.**
+> **DEVIATION (planning, 2026-09-03; source corrected in review, 2026-09-03): the north-star's cr7 lane-map row asks for a `reviewed-candidate` parity tier (`.codex/north-star-canvas-reply.md:192`); source defines no such tier. Subject and background move to the existing `reviewed-local` tier for this human-accepted, adjustment-only path. Sky remains `manual-only`; no reachability row or provider tool is added.**
+
+> **REVISION (review, 2026-09-03): the deviation above previously attributed “reviewed-candidate” to the lane brief; the phrase does not occur there. It comes from the binding program document, so the orchestrator — not a lane brief — is what the correction is addressed to.**
 
 ### 1.11 There is no measured segmentation-latency promise
 
@@ -135,31 +161,40 @@ The synthesized CR7 brief combines those cuts and explicitly records the missing
 | Constraint | CR7 treatment |
 | --- | --- |
 | Provider surfaces byte-identical | All compilation, capability minting, preview, inspection, and execution are keyless-local. Provider tool names, schemas, payloads, requests, snapshots, hosted code, and declaration negotiation do not change. |
-| Every mutation is native undo + checkpoint + witness | Duplicate, mask, and adjustment are exactly three separate exact-store executions. Each consumes a fresh stage capability only after its predecessor's revision/checkpoint/resource witness. |
+| Every mutation is native undo + checkpoint + witness | Duplicate, mask, and adjustment are exactly three separate exact-store executions. Each consumes a fresh stage capability only after its predecessor's revision/checkpoint/resource witness. The checkpoint is **not** a by-product of `executeExactAgentDocumentCommand`; the coordinator captures one per stage itself (§ 3.2, `src/lib/automation/agent/run/agentMutationCheckpoint.ts:119`). |
 | Values are human or repository-born | A numeric/sign-bearing clause comes from the goal; a preset-born clause comes only through CR2's compile-locked public contract. Missing or ambiguous values refuse before preview. |
-| Restore point before first mutation | Cut 1 mints the run restore/checkpoint before duplicate. Preview is transient and does not enter History. |
+| A restore point before autonomy | North-star constraint 4 governs postures that let an edit land **unreviewed**. Circle It lets nothing land unreviewed — the person approves an exact preview before stage 1 — so CR7 mints **no** AX21 restore point, calls nothing in `agentRunRestorePointMint.ts`, and never reaches its five-slot refusal or the fall-back-to-Approve rule. If the surrounding run has already minted one, CR7 neither consumes nor re-mints it. Preview is transient and does not enter History. |
 | No durable authority | Reviewed-region capabilities live in module-private `WeakMap`s, are non-serializable, one-use, exact-binding, and die on consumption, rejection, cancellation, source switch, revision/generation change, run end, or reload. |
 | Human draws or accepts the region | Lasso/Wand are direct human gestures; local candidates require an explicit labelled acceptance. “Apply to Selection” binds and approves the exact selection digest again before mutation. |
 | No speech | No `SpeechRecognition`, microphone permission, waveform, voice shortcut, or spoken transcript. “Say” in the raw proposal is intentionally dropped. |
-| Bundle discipline | Cut 1 stays in the existing agent-lazy graph; Cut 2 stays in `segmentation-lazy`; Cut 3 adds only compiler/copy code. Each cut measures and reports before/after bytes. |
+| Bundle discipline | Cut 0's seam is necessarily eager (CanvasView consumes it) and is governed by north-star § 4.9's measured rule: fences green, boot shape guard and precache root set unchanged, eager delta measured, stated, and capped by bundle-audit § 5's 2 kB escalation threshold. Cut 1 stays in the existing agent-lazy graph; Cut 2 stays in `segmentation-lazy`; Cut 3 adds only compiler/copy code. Each cut measures and reports before/after bytes. |
 | Narrow / count / revoke | The new exception is selection-scoped adjustment only; it counts three mutations with no discount; capabilities revoke at every binding change and after every stage. |
 | No ambient consent | A live selection or typed noun is not consent. The exact preview plus labelled apply action is the consent boundary. Pointer-up only stages. |
 
+> **REVISION (review, 2026-09-03): two rows above asserted protections the design did not deliver. The checkpoint row claimed three checkpoints with no mechanism — `executeExactAgentDocumentCommand` mints a commit witness and imports no checkpoint module (`src/lib/automation/agent/execution/agentExactStoreCommand.ts:284-300`), and the only agent-side capture takes exactly one per local tool execution, keyed to one `actionDigest` and one `expectedCommand` (`src/lib/automation/agent/local/agentLocalToolExecution.ts:687-706`). § 3.2 now names the per-stage capture. The restore-point row claimed a mint that no § 8 file could implement and no § 10 criterion covered; it is rewritten to state the truth — CR7 is outside constraint 4 because nothing lands unreviewed.**
+
 ### 2.2 North-star § 5 renegotiation rows
 
-The CR7 row applies directly: the exception is only for a non-destructive adjustment on an exact, reviewed selection; the implementation produces duplicate → mask → adjustment; History count is three; destructive fill and the ADR 0008 cap remain unchanged (`.codex/north-star-canvas-reply.md:140-150`). CR1's shared slot and CR2's preset-born values are dependencies, not permissions to edit sibling-owned code. The program's reserved numbering means the orchestrator allocates the next free ADR at 0070 or later; ADR 0069 stays reserved (`.codex/north-star-canvas-reply.md:152-155`).
+The CR7 row applies directly: the exception is only for a non-destructive adjustment on an exact, reviewed selection; the implementation produces duplicate → mask → adjustment; History count is three; destructive fill and the ADR 0008 cap remain unchanged (`.codex/north-star-canvas-reply.md:157`). CR1's shared slot and CR2's preset-born values are dependencies, not permissions to edit sibling-owned code.
+
+**The ADR number is assigned, not chosen.** The north-star's ADR schedule gives CR7 **ADR 0073** (`.codex/north-star-canvas-reply.md:172`); 0069–0072 belong to cr3, cr4, cr5 and cr6, none of which has minted its file yet, so `docs/adr/` still stopping at `0068-deliberate-largeness.md` is not evidence that 0070 is free.
+
+> **REVISION (review, 2026-09-03): the first draft told the orchestrator to "allocate the next free ADR at 0070 or later … after checking the ADR index," citing `.codex/north-star-canvas-reply.md:152-155` — which are § 5 renegotiation rows, not a schedule. Following that literally would have collided with cr4, cr5 or cr6. The number is fixed at 0073 here and in the ADR draft heading, the `<NNNN>` placeholder is deleted, and § 14 Q1 is corrected.**
+
+> **REVISION (review, 2026-09-03): the north-star's schedule row (`:172`) and § 5 row 5 (`:157`) both describe CR7's ADR as narrowing "ADR 0004 §spatial / 0008". This spec narrows only ADR 0004 §spatial and ADR 0018 and leaves ADR 0008 byte-unchanged, because 0008's ≤50% rule is scoped to the `ApprovedMaskAuthority` / Regional Blur envelope (`docs/adr/0008-graduated-agent-authority.md:70-75`, cap constant `src/lib/automation/spatial/spatialMaskStore.ts:20`), a capability CR7 never mints. Orchestrator decision 9 has already ruled for this reading — "0073 (cr7 — it narrows ADR 0004 §spatial and **0018**, leaves 0008's cap intact; § 5 row 5 is corrected accordingly)" (`.codex/north-star-canvas-reply.md:290-292`) — so the ADR-draft header below is the binding scope statement and the older § 5 row 5 wording is superseded, not contradicted. § 3.4's permission for a ring-only Skin Estimate candidate above 50% rests on that same scoping.**
 
 This is not an ADR 0066 centaur window. The human region is complete before the first agent mutation, so the three-stage sequence remains ordinary counted automation. Treating the initial Lasso/Wand action as a discounted “human edit inside a run” would be both unnecessary and lossy.
 
 ### ADR draft
 
-The orchestrator must mint the following text, using the next free number at or above 0070 and replacing `<NNNN>` only after checking the ADR index.
+The orchestrator must mint the following text as **ADR 0073**, the number the north-star schedule assigns to cr7 (`.codex/north-star-canvas-reply.md:172`). Do not re-derive the number from the ADR index.
 
-> # ADR `<NNNN>`: Reviewed Region Capability for Keyless Selection-Scoped Adjustments
+> # ADR 0073: Reviewed Region Capability for Keyless Selection-Scoped Adjustments
 >
 > **Status:** Provisional until owner approval.  
-> **Amends narrowly:** ADR 0004 and ADR 0018.  
-> **Does not amend:** ADR 0008, ADR 0032, or ADR 0066.
+> **Amends narrowly:** ADR 0004 §spatial and ADR 0018.  
+> **Clarifies without widening:** ADR 0008 — its ≤50% coverage cap is scoped to `ApprovedMaskAuthority`'s Regional Blur envelope (`docs/adr/0008-graduated-agent-authority.md:70-75`), which this ADR never mints, so a reviewed non-destructive selection above 50% is outside that cap rather than an exception to it.  
+> **Does not amend:** ADR 0008's destructive envelope, ADR 0032, or ADR 0066.
 >
 > ## Decision
 >
@@ -171,9 +206,9 @@ The orchestrator must mint the following text, using the next free number at or 
 >
 > **Capability.** Preview approval mints an opaque, non-serializable, one-use capability held in a module-private `WeakMap`. It binds run/source, exact Document identity and id, document revision, canvas generation, active layer handle, selection dimensions and digest, adjustment operation/parameters, and current stage. It cannot be reconstructed from JSON or accepted from a provider.
 >
-> **Count.** Execution contains exactly three native mutation units: (1) duplicate the active raster and its resources, (2) add and upload a mask whose readback digest equals the approved selection, and (3) append the approved adjustment to that duplicate. Each unit consumes its stage token before awaiting work and must produce a revision change, History entry, checkpoint, command witness, and any required resource witness before the next stage capability is minted. The sequence has History cost three and no compound-command discount.
+> **Count.** Execution contains exactly three native mutation units: (1) duplicate the active raster and its resources, (2) add and upload a mask whose readback digest equals the approved selection, and (3) append the approved adjustment to that duplicate. Each unit consumes its stage token before awaiting work and must produce a revision change, History entry, its **own** mutation checkpoint whose revert range covers that stage alone, a command witness, and any required resource witness before the next stage capability is minted. The sequence has History cost three, checkpoint cost three, and no compound-command discount.
 >
-> **Revoke.** Reject, Cancel Preview, run end, source change, document replacement, revision change, canvas-generation change, active-layer change, selection digest change, adjustment change, preview replacement, stage failure, capability consumption, or reload revokes the current capability. A stale result may be displayed only as stale; it cannot be accepted or executed. Later stages are never pre-minted.
+> **Revoke.** Reject, Cancel, run end, source change, document replacement, revision change, canvas-generation change, active-layer change, selection digest change, adjustment change, preview replacement, transient-resource-lease loss, stage failure, capability consumption, or reload revokes the current capability. A stale result may be displayed only as stale; it cannot be accepted or executed. Later stages are never pre-minted.
 >
 > **Failure.** All knowable preconditions are checked before stage 1. If a later resource or witness check fails, execution stops. Already committed stages remain truthful, individually undoable History entries; the product must not claim atomic rollback or silently erase them.
 >
@@ -181,22 +216,80 @@ The orchestrator must mint the following text, using the next free number at or 
 >
 > **Local candidates.** Segmentation can only propose an ordinary selection. Pointer-up stages; a labelled action accepts. Abort detaches a caller but does not prove inference stopped, so stale document/revision/generation/source bindings must be rechecked before presentation and acceptance.
 >
-> **Compatibility and rollback.** With no valid reviewed-region capability, ADR 0004's spatial diversion and the existing live-selection refusals remain unchanged. Removing the local compiler branch, capability registry, and preview controls restores prior behavior without migrating documents because the final document uses existing raster layer, mask, effect, History, and checkpoint structures.
+> **Transient resources are presentation, not authority.** The exact preview is rendered by a lease-keyed transient resource plane on the canvas: GPU-side duplicate and mask entries that exist only for the life of one preview lease, are never written to the Document, ResourceManager-of-record, History, a receipt, a checkpoint, or any durable store, and are released when the lease clears. Holding a lease authorises nothing; approval is the labelled action, and every stage re-checks its own bindings.
+>
+> **Compatibility and rollback.** With no valid reviewed-region capability, ADR 0004's spatial diversion and the existing live-selection refusals remain unchanged. Removing the local compiler branch, capability registry, transient resource plane, and preview controls restores prior behavior without migrating documents because the final document uses existing raster layer, mask, effect, History, and checkpoint structures.
 
 ## 3. The decision
+
+### 3.0 Cut 0 — the lease-keyed transient resource plane (CR7's one additive CanvasView seam)
+
+> **REVISION (review, 2026-09-03): new section. Orchestrator decision 6 (`.codex/north-star-canvas-reply.md:272-275`) makes this seam CR7's own work rather than a CR1 amendment. It lands as its own commit, at CR7's slot in the canvas sequence (after cr6), before any Cut 1 module.**
+
+CR1's lease is Document-only. Cut 0 adds the missing half — the **resources** a speculative Document needs — as one additive seam beside it, agent-agnostic and keyed to the very lease CR1 already mints.
+
+**Shape.** Create `src/lib/shell/transientResourcePlane.ts`, a UI-neutral pure module beside CR1's `src/lib/shell/transientDocumentPreview.ts`. It contains no store import, no agent import, and no WebGL call. It describes what a preview needs and validates it:
+
+```ts
+export type TransientLayerResourceRequestV1 =
+  | Readonly<{ kind: 'duplicate-raster'; layerId: string; sourceLayerId: string }>
+  | Readonly<{ kind: 'mask'; layerId: string; width: number; height: number; data: Float32Array }>;
+
+export interface TransientResourcePlaneRequestV1 {
+  readonly ownerToken: string;
+  readonly leaseToken: string;
+  readonly resources: readonly TransientLayerResourceRequestV1[];
+}
+
+export type TransientResourcePlaneResultV1 =
+  | Readonly<{ code: 'installed'; installedLayerIds: readonly string[] }>
+  | Readonly<{ code: 'released' | 'stale' | 'unavailable' | 'rejected' }>;
+
+export function planTransientResources(
+  previewDocument: Document,
+  sourceDocument: Document,
+  request: TransientResourcePlaneRequestV1,
+): readonly TransientLayerResourceRequestV1[] | null;
+```
+
+`planTransientResources` returns null — and the action returns `rejected` — unless every one of these holds: each `duplicate-raster` `layerId` exists in `previewDocument` and **not** in `sourceDocument`; each `sourceLayerId` exists in `sourceDocument` and is a raster; each `mask` `layerId` exists in `previewDocument` with `hasMask` and `maskEnabled` true; each mask's `width`/`height` equal that layer's source-grid dimensions; `data.length === width * height`; every `layerId` appears at most once per kind; and the resource list is non-empty. Uniform white/black masks are not expressible — a mask request must carry bytes.
+
+**Action.** `CanvasActionsContext.tsx` gains one agent-agnostic action:
+
+```ts
+previewTransientResources: (
+  request: TransientResourcePlaneRequestV1 | Readonly<{ kind: 'release'; ownerToken: string; leaseToken: string }>,
+) => TransientResourcePlaneResultV1;
+```
+
+It is callable **only between** a successful `previewTransientDocument({kind:'show'})` and the matching clear: it takes the exact `leaseToken` CR1 returned, and returns `stale` when that lease is not the currently installed one — the same owner-plus-lease rule CR1 uses for StrictMode churn (`.codex/cr1-canvas-reply.md:226`). It returns `unavailable` with no partial install when `resourceBridge` is absent or changes identity mid-install.
+
+**CanvasView implementation.** One ref, `transientResourcePlaneRef`, declared immediately after CR1's `transientDocumentPreviewRef`. Install order is: resolve `useEditorStore.getState().resourceBridge` once and hold its identity; for each `duplicate-raster`, call `duplicateLayer(sourceLayerId, previewLayer)`; for each `mask`, call `createMask(previewLayer, 0)` then `uploadMask(layerId, width, height, data)` (`LayerResourceBridge` in `src/state/editorStore.ts`; the same primitives `addLayerMask` uses at `src/state/editorStore.ts:5173-5249`). Re-check bridge identity after every call and fail closed. Release is the exact inverse in reverse order — `deleteMask(layerId)` then `disposeLayer(layerId)` for every id the plane installed, and only those ids — followed by a dirty mark. Release runs on: an explicit `release` request with a matching owner and lease; CR1's `onCleared` for that lease, for **every** clear reason; document object/ID/revision drift; canvas generation change; bridge identity change; renderer loss; and unmount. A release that finds a bridge it did not install against still drops its id list and marks dirty rather than deleting a stranger's resource.
+
+Three properties are non-negotiable and are what the § 11 mutation arms and § 10.1 criteria check:
+
+1. **Never the store.** No `set`, no `executeCommand`, no `setDocumentFromCommand`, no History entry, no checkpoint, no receipt. The plane touches only the `LayerResourceBridge` and its own ref.
+2. **Never a committed id.** Every id the plane installs must be absent from the committed document. The predicate is named `transientLayerIdIsUncommitted` and carries the `// CR7_MUTATION_GUARD_TRANSIENT_LAYER_ID` marker § 11 arm C mutates. Installing over a committed layer's texture or mask is the failure this rule exists to prevent, and it is refused before the first bridge call, not detected after.
+3. **Never outlives its lease.** Exactly one plane may exist, and only while its lease is the installed one. A second install without an intervening release is `stale`.
+
+**Static-import boundary.** `src/lib/shell/transientResourcePlane.ts` is eager because CanvasView consumes it, exactly like CR1's neutral module (`.codex/cr1-canvas-reply.md:506`). It imports nothing from `src/lib/automation/agent/**`, `src/automationRuntime/**`, or Agent Run UI, and its name contains no “agent,” “circle,” or “mask-authority.” Cut 1 feeds it through the Canvas action only.
+
+**Why not the alternatives.** A Document-only ghost renders the adjustment over the whole duplicate (§ 1.6) and is not an exact preview. `previewSelectionOverlay` (`src/ui/canvas/CanvasView.tsx:6205-6208`) draws a selection marquee, not a masked composite, so it cannot show what the adjustment does inside the region. Executing to obtain the frame is forbidden by ADR 0004 and by CR1's own no-ADR determination (`.codex/cr1-canvas-reply.md:152`).
 
 ### 3.1 Shared invariants across all cuts
 
 Circle It is a **local reviewed-region compiler**, not a new universal command. The ordinary policy remains deny-only. The narrow path begins only when all of these facts are true:
 
-1. source is the keyless local planner;
+1. source is the keyless local planner — precondition 1 is literally `runSource === 'local-planner'`, read from the **live** run source (`runSourceLive`, typed `AgentRunSourceV1`, at `src/ui/automation/agentRun/AgentRunWorkspace.tsx:712-714`), never from the build default, which is `'gemini'` wherever the dev companion is compiled in;
 2. exactly one document is current and its revision/canvas generation are known;
 3. one active, visible, unlocked, root raster layer is selected, with normal blend, opacity 1, no clipping relationship, and no existing layer mask;
 4. one live selection has non-zero, non-full coverage and can be captured as exact alpha8 plus digest;
 5. the goal contains one supported non-destructive adjustment with either an explicit numeric/sign-bearing value or a CR2 preset-born value;
 6. there is no second spatial noun, conflicting value, destructive verb, provider run, batch/fan-out, group, adjustment-layer target, or ambiguous layer target;
-7. CR1 can render the exact would-be duplicate/mask/effect through its transient resource-aware preview contract;
+7. CR1's Document lease is admitted **and** Cut 0's resource plane installs the duplicate raster and the exact mask bytes against that same lease, so the canvas shows the real would-be duplicate/mask/effect;
 8. the person explicitly approves that exact preview.
+
+> **REVISION (review, 2026-09-03): precondition 1 previously said only "source is the keyless local planner," and the plan object's `source: 'local-planner'` literal was the only expression of it — a self-declaration, not a read. The north-star's most explicitly recorded trap is that the companion default is `'gemini'`, so a keyless fork must key on the live `runSource` (`.codex/north-star-canvas-reply.md:71-74`). § 3.2 now states how that value reaches the policy, and § 10.1 pins it. Precondition 7 previously deferred the whole preview to CR1; it now names CR1's Document lease and Cut 0's resource plane as the two halves.**
 
 The strict layer envelope is intentional. It prevents the first release from making unproven claims about clipping runs, masks-on-masks, group isolation, blend/opacity double application, or adjustment-layer semantics. A later ADR may broaden one property at a time after compositor fixtures exist. Refusal is zero mutation and keeps the current selection intact.
 
@@ -248,17 +341,27 @@ The serializable plan carries correlation facts and a digest, never selection by
 
 The plan module also keeps a module-private `WeakSet` of plan objects it minted from the keyless parser. That marker is routing provenance, not execution authority: it only lets `agentExecutionPolicy.ts` distinguish this exact composite from arbitrary spatial text while preparing the preview. It is not serialized, cannot be reconstructed by a provider, and cannot mutate. Preview approval later consumes the still-current minted plan plus exact mask bytes to mint the separate stage-1 capability.
 
-Proposed modules (the `src/lib` entries are UI-neutral; the final two are Canvas/workspace presentation seams only):
+Proposed Cut 1 modules (the `src/lib` entries are UI-neutral; the final two are Canvas/workspace presentation seams only; Cut 0's `src/lib/shell/transientResourcePlane.ts` and its Canvas action have already landed per § 3.0):
 
 - `src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts` — parse/build the inert plan, with no executor import.
 - `src/lib/automation/agent/local/agentReviewedRegionAdjustmentCapability.ts` — module-private `WeakMap`, exact binding checks, one-use stage transitions, and revocation.
 - `src/lib/automation/agent/local/agentSelectionScopedAdjustmentExecution.ts` — preflight plus the three-stage coordinator; it cannot dispatch any unlisted operation.
 - `src/lib/automation/agent/layer/agentLayerDuplicateExecution.ts` — resource-aware active-layer-only duplicate and exact inverse.
 - `src/lib/automation/agent/layer/agentReviewedSelectionMaskExecution.ts` — create/upload/readback the exact approved mask and supply resource undo/redo.
-- `src/ui/canvas/agent/agentSelectionInspectionPair.ts` — one bounded read split into selected/complement samples; UI-local, provider-free, and byte-ephemeral.
+- `src/ui/canvas/agent/agentSelectionInspectionPair.ts` — one bounded read split into selected/complement samples; UI-local, provider-free, and byte-ephemeral. It needs an orchestrator-written chunk pin (§ 6, § 13).
 - `src/ui/automation/agentRun/workspace/CircleItReviewStrip.tsx` and `circleItReviewCopy.ts` — CR1-slot consumer and copy only; it does not own the slot.
 
-The policy change is conditional, not a deletion. The spatial-divert and `goalExplicitlyAllowsAdjustment` branches bypass their blanket live-selection refusal only while classifying the exact WeakSet-minted keyless plan. The direct `manage_effect` live-selection branch loses its unconditional expression only so a qualifying add-style effect clause can be canonicalized by the compiler into this `add_adjustment` plan; it never admits the generic effect call itself. A standalone `manage_effect`, generic effect toggle, provider proposal, or effect without the minted local plan still refuses. The generic `executeAgentAddAdjustmentV1` acquired fence remains unchanged; stage 3 uses the new keyless local coordinator's own `executeExactAgentDocumentCommand` build, which repeats adjustment parsing/target checks and then adds the node only after the stricter duplicate + mask-resource + selection capability passes.
+**Where the keyless fence lives.** `agentExecutionPolicy.ts` takes no run-source input today — the identifier `runSource` does not occur in the file, and its only `source` identifiers are colour-range and selection-source strings. Cut 1 therefore widens `AgentExecutionPolicyOptions` with one optional `readonly runSource?: AgentRunSourceV1` field, threaded from the same live `runSourceLive` state the workspace already holds (`AgentRunWorkspace.tsx:712-714`). Both new conditional branches require `options.runSource === 'local-planner'` **and** the WeakSet-minted plan; absent or any other value refuses exactly as today. The WeakSet marker alone is never the fence: it is routing provenance, it happens to be keyless-only, and a future provider path could otherwise inherit the bypass by accident. § 10.1 criterion 11 pins a `runSource: 'gemini'` call carrying an otherwise-valid minted plan and requires the unchanged divert.
+
+**Which gates change.** The two conditioned sites are inside `classifyAddAdjustmentCall`: `goalRequiresLocalRegionReview(options)` at `agentExecutionPolicy.ts:1515`, and `goalRequestsVisualTreatmentReview(...)` at `:1520` and `:1528`. Each grows the same two-part guard and nothing else. `goalExplicitlyAllowsAdjustment` (`:825-836`) is **not** edited — `:1527` only consults it when `planProvesAdjustment` is false, so it is unreachable on a plan-proved CR7 step and its blanket live-selection refusal stays intact for every unplanned goal. `visualTreatmentRequiresLocalRegionReview` (`:401-404`) and its effect/layer-style/preset consumers (`:1433`, `:1597`, `:1634`) are untouched, and `src/lib/automation/spatial/localSpatialGoalPreflight.ts` is untouched by every cut. If the bypass cannot be expressed at `:1515` and `:1520`/`:1528` alone, stop and report; do not widen into the preflight module.
+
+> **REVISION (review, 2026-09-03): the previous paragraph told the lane to condition "the spatial-divert and `goalExplicitlyAllowsAdjustment` branches," which are the wrong two sites for this call path (§ 1.3), and it expressed the keyless fork only as a plan-object literal. Both are replaced above.**
+
+The policy change is conditional, not a deletion. The direct `manage_effect` live-selection branch loses its unconditional expression only so a qualifying add-style effect clause can be canonicalized by the compiler into this `add_adjustment` plan; it never admits the generic effect call itself. A standalone `manage_effect`, generic effect toggle, provider proposal, or effect without the minted local plan still refuses. The generic `executeAgentAddAdjustmentV1` acquired fence remains unchanged — including its `if (before.selection !== null)` refusal at `src/lib/automation/agent/layer/agentAdjustmentExecution.ts:192` — and stage 3 uses the new keyless local coordinator's own `executeExactAgentDocumentCommand` build, which repeats adjustment parsing/target checks and then adds the node only after the stricter duplicate + mask-resource + selection capability passes.
+
+**Where the three checkpoints come from.** `executeExactAgentDocumentCommand` mints a commit witness and imports no checkpoint module at all (`src/lib/automation/agent/execution/agentExactStoreCommand.ts:284-300`); the only agent-side capture is one per local tool execution, keyed to a single `input.actionDigest` and a single `expectedCommand`, and it refuses unless the last undo-stack entry is that command (`src/lib/automation/agent/local/agentLocalToolExecution.ts:687-706`). A three-command composite dispatched as one local tool call would therefore yield **one** checkpoint spanning all three, or fail that guard outright. The coordinator in `agentSelectionScopedAdjustmentExecution.ts` instead calls `captureAgentMutationCheckpoint` (`src/lib/automation/agent/run/agentMutationCheckpoint.ts:119`) itself, **once per stage**, each with that stage's own `actionDigest`, its own `beforeDocument` (the document as published by the previous stage, not the run's original observation), its own `beforeHistory`, and its own `expectedCommand` read back from the just-published command. Stage N's checkpoint therefore reverts stage N and only stage N, and the three revert ranges do not overlap. A stage whose capture returns `!ok` is a stage failure under § 3.2's partial-failure rule: it mints no successor and reports truthfully. `agentLocalToolExecution.ts`'s single-capture path is not generalised, re-keyed, or made to span the composite.
+
+> **REVISION (review, 2026-09-03): new paragraph. § 2.1 and § 10.1 criterion 4 asserted three checkpoints that no mechanism in the design produced; `agentMutationCheckpoint.ts` was never named in 801 lines. The module is now named, the per-stage call is specified, and § 8 Cut 1 and § 10.1 are updated to match.**
 
 The new duplicate executor follows the manual resource semantics but clones **only** the exact active raster, inserts the clone directly above it, assigns fresh layer/resource ids, preserves its existing non-destructive effects, and makes the clone active. It performs byte admission before mutation. Stage 1's witness records original handle, duplicate handle, placement, source resource digest, duplicate resource digest, and one History/revision delta.
 
@@ -266,9 +369,13 @@ Stage 2 captures the already approved alpha8, creates a mask resource at documen
 
 Stage 3 reproduces the existing adjustment-node construction semantics against the duplicate inside the keyless-only exact command; it does not call or weaken the generic executor. It rechecks the live selection digest, duplicate handle/resource witness, mask resource digest, exact adjustment params, revision, and generation at the acquired fence. It appends one effect and produces the third History/checkpoint/witness.
 
-Before mutation, CR1's slot renders the duplicate + exact alpha8 mask + effect with no History entry. The primary action is “Apply to Selection”; Escape or “Cancel Preview” revokes without mutation and returns focus to the composer. If CR1 cannot preview the real mask bytes, Cut 1 refuses to ship. A CSS-blue polygon or metadata-only ghost is not an exact preview.
+Before mutation, the preview is admitted in two ordered steps against one lease: CR1's `previewTransientDocument({kind:'show'})` returns a lease token for the speculative Document, and Cut 0's `previewTransientResources` then installs the duplicate raster and the exact approved alpha8 mask under that same token (§ 3.0). Only `{code:'shown'}` followed by `{code:'installed'}` counts as an exact preview; either failing clears the other and refuses, with no History entry and no mutation. The primary action is “Apply to Selection”; Escape or “Cancel” releases the plane, clears the lease, and returns focus to the composer without mutation. A CSS-blue polygon, a metadata-only ghost, or a duplicate rendered without its mask is not an exact preview and must not be shipped as one.
 
-After preview and after stage 3, `agentSelectionInspectionPair.ts` accepts the existing Canvas `sampleMergedPixels()` buffer plus the captured selection alpha8, chooses the same bounded sample indices for both arms, and runs the existing pure inspection math once with alpha and once with `255 - alpha`. It computes two read-only summaries: the selected mask and its complement. Acceptance requires the selected sample to change consistently with the preview and the complement to remain within the existing inspection tolerance. This is the required inverted-selection twin. It performs no selection inversion command and adds no History entry. No `inverted-selection` provider enum, request, receipt, or persisted thumbnail is added.
+> **REVISION (review, 2026-09-03): this paragraph previously ended "If CR1 cannot preview the real mask bytes, Cut 1 refuses to ship," which — with CR1 Document-only by decision — meant the lane's first cut ended in a stop. The two-step admission against CR7's own Cut 0 plane replaces it. The control formerly labelled “Cancel Preview” is now “Cancel”: orchestrator decision 3 fixes the program verbs and states that "Cancel Preview" is not a string (`.codex/north-star-canvas-reply.md:258-264`).**
+
+After preview and after stage 3, `agentSelectionInspectionPair.ts` accepts the existing Canvas `sampleMergedPixels()` buffer plus the captured selection alpha8 and computes two read-only summaries — the selected mask and its complement — from **one** bounded read. It does not re-implement sampling or bounds: it imports `agentImageInspectionReadbackIsBounded` and `maskAgentImageInspectionSelectionSample` from `src/ui/canvas/agent/agentImageInspectionSample.ts` (`:28`, `:44`, with the 65,536-pixel readback ceiling at `:12`) and, where coverage is needed, `computeAgentSelectionCoverageV1` from `src/ui/canvas/agent/agentSelectionCoverageCompute.ts:45`. The complement arm is the **same** function called with an inverted `Selection` value built once from the approved alpha8, not a hand-rolled `255 - alpha` loop, so both arms provably share one sampling path, one bounds check and one grid. Acceptance requires the selected sample to change consistently with the preview and the complement to remain within the existing inspection tolerance. This is the required inverted-selection twin. It performs no selection inversion command and adds no History entry. No `inverted-selection` provider enum, request, receipt, or persisted thumbnail is added.
+
+> **REVISION (review, 2026-09-03): "the existing pure inspection math" was never named, and the two shipped modules that already implement exactly this sit in the directory the new file lands in — a lane that missed them would have duplicated the mask loop and the readback ceiling inside a chunk this spec caps at 1.8 kB. Both are now named as required imports, and the complement arm is specified as the same call with an inverted selection.**
 
 Partial failure is explicit. All knowable capacity, target, selection, effect, and preview checks happen before stage 1. If stage 2 or 3 fails anyway, the UI reports exactly which History steps succeeded and offers ordinary Undo; it does not claim a transactional rollback. A failed stage never mints its successor.
 
@@ -279,8 +386,9 @@ Final copy constants:
 - title: `Circle It`
 - plan chip: `` `${adjustmentLabel} on current selection · 3 History steps` ``
 - preview body: `` `Previewing ${adjustmentLabel} on the accepted selection.` ``
-- apply button: `Apply to Selection`
-- cancel button: `Cancel Preview`
+- apply button (the caller-supplied primary commit label decision 3 permits): `Apply to Selection`
+- cancel-and-close button: `Cancel`
+- return-to-committed control (label fixed by CR1, not by CR7): `Back to Review`
 - precondition toast: `Open or create a document before circling a region.`
 - unsupported target: `Circle It currently needs one unlocked raster layer without an existing mask or clipping relationship.`
 - value refusal: `Choose one adjustment value or a shipped preset before applying it to the selection.`
@@ -289,6 +397,10 @@ Final copy constants:
 - completion toast: `` `${adjustmentLabel} was applied to a masked duplicate in 3 History steps.` ``
 
 The state color appears on border/icon/fill, never on label text. Complete toasts end in a period; controls and tooltips do not.
+
+> **REVISION (review, 2026-09-03): `Cancel Preview` is deleted everywhere it appeared (copy table, § 3.2, § 4, the ADR draft). Orchestrator decision 3 owns the program verbs in CR1's copy module — approve what the canvas is showing (pre-commit) = `Approve`; post-commit verdict on an already-applied edit = `Keep`, never a pre-commit control; return-to-committed = `Back to Review`; cancel-and-close = `Cancel`; reopen-a-saved-version = `Put Back` — and states outright that "Cancel Preview" is not a string. CR7's primary commit label stays `Apply to Selection` because the same decision makes the peek strip's primary commit label caller-supplied; `Back to Review` is CR1's fixed secondary control, which CR7 renders but does not name.**
+
+> **REVISION (verb pass, 2026-09-03): the program verb for a pre-commit act is Approve, not Keep.** An earlier north-star draft said "commit = Keep" and this spec copied it. North-star § 11 item 3 was corrected on 2026-09-03, and cr1 § 3.6 now carries two rows: **Approve** is the pre-commit act of applying what the canvas is showing, and **Keep** is only a verdict on an edit that has already been applied. Pre-commit occurrences of Keep in this spec now read Approve; post-commit Keep is unchanged, and no existing Approve control is relabelled. CR7's caller-supplied primary label `Apply to Selection` stands unchanged because it carries the target, and `Keep Ring Selection` is a selection-retention control, not a commit verdict, so it is untouched.
 
 ### 3.4 Cut 2 — explicit ring assist in the existing Lasso interaction
 
@@ -313,9 +425,13 @@ Candidate ranking uses hard, unfeathered masks and deterministic integer arithme
 The previewed selection is:
 
 ```ts
-const intersected = combineSelections(rawRing, candidateMask, 'intersect');
+// combineSelections(current, addOn, mode, width, height): Selection | null
+const intersected = combineSelections(rawRing, candidateMask, 'intersect', document.width, document.height);
+if (!intersected) return keepRingSelection(rawRing); // empty intersection: refuse the candidate
 const preview = applyFeatherRadius(intersected, reviewedFeatherPx);
 ```
+
+> **REVISION (review, 2026-09-03): the first sketch passed three arguments and ignored the null return. `combineSelections` takes five — `(current: Selection | null, addOn: Selection, mode: SelectionCombineMode, width: number, height: number): Selection | null` (`src/model/Selection.ts:168-174`) — and `applyFeatherRadius(selection: Selection, radius: number, edgeLock = true)` (`:408`) takes a non-nullable `Selection`, so the old sketch would not typecheck. The width/height come from the bound document, and a null intersection is a candidate refusal that falls back to `Keep Ring Selection`, never a silent empty preview.**
 
 For `Keep Ring Selection`, feather the raw ring directly. Feather is applied **after** hard-mask scoring so soft edges do not bias the candidate choice. The candidate panel shows outline, candidate name, ring-overlap percentage, and the experimental label where applicable. Pointer-up only stages. `Use Selected Region` mints the existing exact local-segmentation acceptance, publishes one ordinary live selection, and hands it to Cut 1; `Draw Again`, `Cancel`, Escape, second touch, document change, or source change clear the transient candidate with zero mutation.
 
@@ -400,13 +516,15 @@ Cold load is never part of an “instant” or “a beat” claim. If WebGPU and
 
 ## 4. Phone form
 
-At 375 × 812, Circle It uses CR1's non-modal bottom peek rather than opening today's full-height modal sheet. The canvas remains visible, pannable, and not inert; no backdrop or focus trap covers the ring. CR7 consumes the slot and does not reimplement its breakpoint or shell.
+At 375 × 812, Circle It uses CR1's non-modal bottom peek rather than opening today's full-height modal sheet. Peek is non-modal in the strict sense orchestrator decision 4 fixes (`.codex/north-star-canvas-reply.md:265-267`): in effective peek the sheet drops `role=dialog`, `aria-modal` and the focus trap, and AppShell drops the backdrop and canvas isolation in the same render. The canvas remains visible, pannable, and not inert; no backdrop or focus trap covers the ring. CR7 consumes the slot and does not reimplement its breakpoint or shell.
+
+The peek strip is CR1's composition contract, not a fixed row (decision 3): CR7 supplies the identity/summary slot and the primary commit label, CR1 fixes the secondary return control's label, and the strip publishes its own measured inset — CR7 asserts no height. CR7's registration is: summary = “`<Adjustment>` on current selection · 3 History steps”; primary commit = `Apply to Selection`; secondary return = `Back to Review`; optional third = `Cancel`.
 
 Cut 1 phone sequence:
 
 1. The user creates a selection with Lasso/Wand or accepts a shipped local candidate.
-2. The CR1 peek shows one-line summary, “`<Adjustment>` on current selection · 3 History steps,” plus exact masked preview toggle.
-3. The 44 px minimum controls are `Apply to Selection` and `Cancel Preview`; neither depends on swipe, long-press, or pointer precision.
+2. The CR1 peek shows the one-line summary plus the exact masked preview toggle; the mask bytes come from Cut 0's plane, so what the strip calls exact is exact.
+3. The 44 px minimum controls are `Apply to Selection`, `Back to Review`, and `Cancel`; none depends on swipe, long-press, or pointer precision.
 4. After apply, the peek reports “3 History steps” and exposes ordinary Undo through existing shell controls.
 
 Cut 2 phone sequence:
@@ -426,7 +544,7 @@ Canvas ring drawing has no invented keyboard equivalent. The equivalent workflow
 Required focus behavior:
 
 - opening the CR1 peek moves no focus unless the user invoked it from a keyboard control;
-- a keyboard invocation focuses the preview heading, then the radio group/primary action in DOM order;
+- a keyboard invocation lands focus on the peek host region — never on Approve (orchestrator decision 4) — and the preview heading, radio group and primary action follow in DOM order;
 - Escape cancels the current transient preview and returns focus to the invoking composer/tool control;
 - after `Use Selected Region`, focus moves to `Apply to Selection`;
 - after success or refusal, focus remains in a stable control, never the removed candidate button;
@@ -447,13 +565,24 @@ Root choice follows the fetcher-owned rule in `docs/agents/bundle-audit.md:77-12
 
 | Cut | Root | Estimated gzip delta | Contract |
 | --- | --- | ---: | --- |
+| 0 | **eager** (entry/boot, with CanvasView) | ≤ 1.0 kB | `src/lib/shell/transientResourcePlane.ts` plus the Canvas action/ref are necessarily eager, exactly as CR1's neutral module is. Governed by north-star § 4.9's measured rule, not by a byte-identity claim: every fence stays green, the boot shape guard and precache root set are unchanged, and the eager delta is measured, stated, and capped by bundle-audit § 5's 2 kB escalation threshold. The module imports nothing from `src/lib/automation/agent/**`, `src/automationRuntime/**`, or Agent Run UI. AGENTS.md's dormant-code rule is satisfied because Cut 1 mounts the plane in the same wave. |
 | 1 | existing Agent lazy/workspace root | ≤ 1.8 kB | Local plan/capability/execution modules are reachable only after the Agent workspace. No segmentation import. If >2 kB, stop and deduplicate before review. |
 | 2 | existing `segmentation-lazy` root | ≤ 1.8 kB | Candidate host/model/copy remain behind the eager canvas's dynamic import. No model or LiteRT bytes enter install precache. Exact pins only. |
 | 3 | existing Agent lazy/workspace root | ≤ 1.0 kB | Noun tables and settled-preflight glue reuse CR2 values and existing copy primitives. No duplicate preset registry. |
 
 These are planning estimates, not baselines. The implementation reports, before and after each cut: install-precache gzip, Agent-route gzip, non-Agent-route gzip, largest emitted chunk gzip, and total fetched gzip for the exact interaction. It also reports root-level deltas and the chunk names containing every proposed module. A delta above 2 kB for any lane stops review until explained and reduced or the owner explicitly accepts it.
 
-No new lazy root is requested. Cut 2 routes through the already exact-pinned `LocalSegmentationSelectionHost.tsx` and adds exact entries only to `scripts/check-segmentation-lazy-boundary.ts` plus its boundary test. It does not touch bundle registration. If emitted output shows that an additional exact member is required in the existing Vite root, Cut 2 reports the source path and measured artifact to the orchestrator. If the implementation instead discovers a real need for a new root, it stops and asks the orchestrator to register the proposed `circle-it-segmentation` root in `vite.config.ts`, `scripts/chunk-policy.ts`, `scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`, and their root-registration tests; it must not create that root silently.
+No new lazy root is requested, and orchestrator decision 8 reserves none for cr7 (`.codex/north-star-canvas-reply.md:285`). Cut 2 routes through the already exact-pinned `LocalSegmentationSelectionHost.tsx` and adds exact entries only to `scripts/check-segmentation-lazy-boundary.ts` plus its boundary test. If emitted output shows that an additional exact member is required in the existing Vite root, Cut 2 reports the source path and measured artifact to the orchestrator. If the implementation instead discovers a real need for a new root, it stops and asks the orchestrator to register the proposed `circle-it-segmentation` root in `vite.config.ts`, `scripts/chunk-policy.ts`, `scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`, and their root-registration tests; it must not create that root silently.
+
+**One pin must exist before Cut 1 can meet its byte contract, and CR7 does not write it.** Every current member of `src/ui/canvas/agent/` carries its own per-module manual-chunk row — `{ chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' }` and the `agentImageInspectionSample` row beside it (`vite.config.ts:284-285`) — and the AX5/AX30 comments immediately below record why a lane cannot pre-reserve one: "the budget gate fails a dead pin, and this file did not exist until this lane" (`vite.config.ts:287-300`). The directory is reached only by dynamic import from the eager `CanvasView` (`src/ui/canvas/CanvasView.tsx:207`, `:4331-4333`), so a new unpinned module there forms its own chunk off that eager importer instead of routing to `agent-run` — the exact failure those rows exist to prevent. Per orchestrator decision 7, Cut 1 hands the pin up in § 13 rather than writing it:
+
+```ts
+{ chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionInspectionPair' },
+```
+
+If the orchestrator's post-merge pin commit has not landed when Cut 1 measures, Cut 1 **stops and reports** rather than moving the helper or editing `vite.config.ts` itself — the same stop-and-hand-off discipline Cut 2 uses for the segmentation root.
+
+> **REVISION (review, 2026-09-03): § 6 previously said the cuts touch no bundle registration while Cut 1 created a `src/ui/canvas/agent/` module, and only Cut 2 had a stop-and-request clause. Cut 1 now has one, and the pin request is carried in § 13 for the orchestrator's per-wave pin commit.**
 
 Reuse existing `lucide-react` icons already present in the owning chunk or use text. Do not add an icon package, barrel import, bitmap, font, model, or eager segmentation import. The 16,371,837-byte model remains runtime-cached and excluded from install precache. “Skin Estimate” and “Sky Estimate” are data/copy only, not new model assets.
 
@@ -462,16 +591,32 @@ Reuse existing `lucide-react` icons already present in the owning chunk or use t
 | Command/capability | Current tier | CR7 tier | Reachability | Reason |
 | --- | --- | --- | --- | --- |
 | `editor.select.subject` | `manual-only` | `reviewed-local` | no provider/transport row | The local model only proposes; a person explicitly accepts an exact candidate before the adjustment-only composite can use it. |
-| `editor.select.background` | `manual-only` | `reviewed-local` | no provider/transport row | Same bounded reviewed-candidate semantics as Subject. |
+| `editor.select.background` | `manual-only` | `reviewed-local` | no provider/transport row | Same bounded human-accepted-candidate semantics as Subject. |
 | `editor.select.sky` | `manual-only` | `manual-only` | unchanged | It is a heuristic estimate, not a model class; CR7 may show it locally but does not promote command parity. |
 | active-layer duplicate | `reviewed-local` | `reviewed-local` | unchanged | CR7 adds a keyless-only internal executor behind the three-stage capability, not a shared/provider layer-stack verb. |
 | destructive fill / erase / mask authority | existing tiers | unchanged | unchanged | ADR 0008 and `ApprovedMaskAuthority` remain intact, including the ≤50% destructive cap. |
 
-Do not invent `reviewed-candidate`. Update the subject/background decision rationales and parity tests only. The total decision count is allowed to stay constant; a tier-count shift of two from manual-only to reviewed-local is expected and must be reported. Provider tool counts and provider payload snapshots must not change.
+Do not invent `reviewed-candidate`, whatever the north-star's cr7 lane-map row says (`.codex/north-star-canvas-reply.md:192`); the tier union is fixed at `agent-run | reviewed-local | manual-only` by a `satisfies` clause against the capability catalog (`src/lib/automation/agent/agentCommandParityDecisions.ts:74-76`). Update the subject/background decision rationales and parity tests only. The total decision count is allowed to stay constant; a tier-count shift of two from manual-only to reviewed-local is expected and must be reported. Provider tool counts and provider payload snapshots must not change.
 
 ## 8. Scope — file ownership
 
-The three cuts are separate implementation ownership packages. They land serially. Within each cut, the named lane is the sole writer of its list.
+Cut 0 plus the three cuts are separate implementation ownership packages. They land serially. Within each package, the named lane is the sole writer of its list.
+
+### Cut 0 owner — the lease-keyed transient resource plane (§ 3.0)
+
+> **REVISION (review, 2026-09-03): new ownership package. Cut 0 is owned by the Cut 1 lane and lands as its own commit before any Cut 1 module, so CR7 still contributes exactly one additive seam to `CanvasView.tsx` / `CanvasActionsContext.tsx` (orchestrator decision 10).**
+
+May create:
+
+- `src/lib/shell/transientResourcePlane.ts`
+- `src/lib/shell/transientResourcePlane.test.ts`
+- `src/lib/shell/transientResourcePlane.authority.test.ts` — neutral import-graph guard: no `src/lib/automation/agent/**`, `src/automationRuntime/**`, Agent Run UI, or store import
+- `src/ui/canvas/transientResourcePlaneWiring.contract.test.ts` — static action/ref/lease-pairing/release-on-clear guard
+
+May edit, narrowly:
+
+- `src/ui/canvas/CanvasActionsContext.tsx` only to add the agent-agnostic `previewTransientResources` action and its closed types
+- `src/ui/canvas/CanvasView.tsx` only to declare `transientResourcePlaneRef` after CR1's `transientDocumentPreviewRef`, implement the action over the existing `resourceBridge`, and release on CR1's `onCleared` and on the drift/teardown conditions in § 3.0
 
 ### Cut 1 owner — local plan, exact three-stage execution, and CR1-slot consumption
 
@@ -496,11 +641,12 @@ May create:
 May edit, narrowly:
 
 - `src/lib/automation/agent/local/agentLocalPlanner.ts` and `src/lib/automation/agent/local/agentLocalPlanner.test.ts`
-- `src/lib/automation/agent/agentExecutionPolicy.ts` and `src/lib/automation/agent/agentExecutionPolicy.test.ts`
-- `src/lib/automation/agent/local/agentLocalToolExecution.ts` and `src/lib/automation/agent/local/agentLocalToolExecution.test.ts`
-- `src/ui/automation/agentRun/AgentRunWorkspace.tsx` and `src/ui/automation/agentRun/AgentRunWorkspace.test.tsx` only to mount `CircleItReviewStrip` through CR1's merged public slot contract and pass existing Canvas actions/current-document facts
+- `src/lib/automation/agent/agentExecutionPolicy.ts` and `src/lib/automation/agent/agentExecutionPolicy.test.ts` — the two conditioned sites at `:1515` and `:1520`/`:1528`, plus one optional `runSource` field on `AgentExecutionPolicyOptions`
+- `src/lib/automation/agent/local/agentLocalToolExecution.ts` and `src/lib/automation/agent/local/agentLocalToolExecution.test.ts` — only to route the composite to the new coordinator; its existing one-capture-per-execution path is not generalised
+- `src/lib/automation/agent/run/agentMutationCheckpoint.ts` and `src/lib/automation/agent/run/agentMutationCheckpoint.test.ts` — **only** if the per-stage capture in § 3.2 needs a typed seam; the preferred outcome is that the new coordinator calls the existing `captureAgentMutationCheckpoint` unchanged and this file is not edited at all
+- `src/ui/automation/agentRun/AgentRunWorkspace.tsx` and `src/ui/automation/agentRun/AgentRunWorkspace.test.tsx` only to mount `CircleItReviewStrip` through CR1's merged public slot contract, thread the live `runSourceLive` value into the policy options, and pass existing Canvas actions/current-document facts
 - `src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts` only to add the new review strip to its labelled-press scan
-- `tests/e2e/agent-run.browser.spec.ts` only for resource-backed mask and three-History regression coverage, if CR1 has not assigned a dedicated CR7 spec
+- `tests/e2e/agent-run.browser.spec.ts` only for resource-backed mask and three-History regression coverage, if CR1 has not assigned a dedicated CR7 spec — using the post-RENAME helper names only
 
 ### Cut 2 owner — ring interaction and existing segmentation-lazy root
 
@@ -512,7 +658,7 @@ May create:
 - `src/ui/canvas/segmentation-lazy/circleItCandidateModel.test.ts`
 - `src/ui/canvas/segmentation-lazy/circleItCopy.ts`
 - `src/ui/canvas/segmentation-lazy/circleItConsent.contract.test.ts`
-- `src/ui/canvas/segmentation-lazy/localSegmentationRuntime.test.ts`
+- `src/ui/canvas/segmentation-lazy/circleItSegmentationSeam.test.ts`
 - `src/ui/canvas/hooks/useCanvasInteraction.circleIt.test.ts`
 - `tests/e2e/circle-it.agent-run.browser.spec.ts`
 
@@ -525,7 +671,10 @@ May edit, narrowly:
 - `src/lib/automation/spatial/localSegmentation.ts` and `src/lib/automation/spatial/localSegmentation.test.ts` only to expose an honestly named ring-only skin estimate from already shipped class bits
 - `src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx` and `src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.test.tsx` only to route the Circle It request into the new statically owned candidate host
 - `src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts` only if one-inference candidate derivation needs a typed result seam
+- `src/lib/automation/spatial/localSegmentationRuntime.test.ts` — the runtime's **existing** test, which lives under `src/lib/automation/spatial/` and imports the runtime by alias (`:3`), only to keep it green if the typed result seam above is taken
 - `scripts/check-segmentation-lazy-boundary.ts` and `src/ui/canvas/segmentation-lazy/segmentationLazyBoundary.test.ts` only to add the exact new source members to the existing-root boundary
+
+> **REVISION (review, 2026-09-03): the runtime's existing test is `src/lib/automation/spatial/localSegmentationRuntime.test.ts`; no test of that name exists under `src/ui/canvas/segmentation-lazy/`. It was in no ownership list, so a lane taking the permitted "typed result seam" edit would have had to break it and then stop. It is now owned and listed in § 10.2, and the proposed new same-basename file is renamed `circleItSegmentationSeam.test.ts` so greps and failure triage stay unambiguous.**
 
 ### Cut 3 owner — nouns, settled preflight, parity, final copy, and changelog
 
@@ -549,8 +698,11 @@ May edit, narrowly:
 Must not edit:
 
 - `PLAN.md`, `.codex/README.md`, `.codex/north-star-canvas-reply.md`, this spec, or any ADR; the orchestrator owns them.
-- CR1's slot/phone-peek implementation, shared announcer internals, breakpoint/layout, or preview mapping; CR1 owns them. CR7 may consume only the merged public interface.
+- CR1's slot/phone-peek implementation, shared announcer internals, breakpoint/layout, preview mapping, or the `AgentCanvasReplyControls` chip/listbox host's semantics; CR1 owns them. CR7 may consume only the merged public interface and register a frame group inside the one host.
 - CR2's preset registry, intent × sign table, or value resolver; CR2 owns them. CR7 may consume only exported values/ids.
+- The parts of `src/ui/canvas/CanvasView.tsx` and `src/ui/canvas/CanvasActionsContext.tsx` that siblings own. CR7 is **not** the only later editor of those two files: cr3 extends the same `CanvasActionsContext` contract with the displayed-frame readback token, cr5 owns the Look-preview render path, cr6 owns the marks overlay mount and the inspection readback ceiling, cr8 owns the Guard loader and the canvas-pointer-down revocation, and cr9 has its own additive work. The program's canvas sequence is `cr1 → cr3 → cr4 → cr6 → cr7 → cr5a → cr8 → cr9` (`.codex/north-star-canvas-reply.md:295-305`); CR7 rebases behind everything ahead of it in that order and never rewrites a sibling's seam or the file's lifecycle. **CR7's total contribution to those two files is two additive seams and nothing else: Cut 0's `previewTransientResources` action/ref, and Cut 2's dynamic segmentation candidate host mount plus `requestLocalSelectionCandidatePreview`.**
+
+> **REVISION (review, 2026-09-03): the negative list named only CR1 for the Canvas files, leaving Cut 2 with no rebase order against the four siblings that also edit them — including cr3, which extends the very `CanvasActionsContext` contract Cut 2 adds to.**
 - `src/lib/automation/agent/agentProviderTurn.ts`, `src/lib/automation/agent/agentToolSurface.ts`, provider transports, provider schemas, provider snapshot fixtures, hosted artifacts, or consent-copy tables.
 - `src/lib/automation/agent/layer/agentAdjustmentExecution.ts`; its generic live-selection refusal remains unchanged and is exercised as a regression test only.
 - `src/lib/automation/recipe/commandManifest.ts` or the generic automation command surface.
@@ -573,28 +725,47 @@ Must not edit:
 - **Batch, project fan-out, procedures, recipes, scheduled shifts, and hosted sync.** CR7 is a current-document local interaction only.
 - **Changing the shipped Select Subject dialog copy or behavior.** Circle It reuses its runtime and acceptance contract but owns a separate review surface.
 - **Model retraining, new labels, remote segmentation, or network telemetry.** The fixed local artifact remains unchanged.
-- **New lazy root.** Existing roots are sufficient; any contrary measurement becomes an orchestrator decision.
+- **New lazy root.** Existing roots are sufficient; any contrary measurement becomes an orchestrator decision, and orchestrator decision 8 reserves none for cr7.
+- **A general derived-document or resource snapshot API.** Cut 0's plane is the narrow, lease-keyed pair of resource kinds CR7's preview needs — a duplicate raster and a mask with bytes. It exposes no snapshot, readback, export, or arbitrary-texture-install surface, and adding one is a separate project. CR1's own refusal of a generic derived-document snapshot API stands.
 - **Solving keyboard canvas drawing.** The accessible equivalent uses a current selection and labelled candidate controls.
 - **Atomic rollback fiction.** Three native History commands can partially complete; the product reports truthfully and offers Undo.
 
 ## 10. Acceptance criteria
 
-### 10.1 Cut 1 functional and authority criteria
+### 10.1 Cut 0 and Cut 1 functional and authority criteria
+
+Cut 0 criteria (all must pass before any Cut 1 module is written):
+
+- A. `planTransientResources` returns null — and the action returns `rejected`, before any bridge call — for each of: a `duplicate-raster` id already present in the source document; a mask id absent from the preview document; a mask id whose layer lacks `hasMask`/`maskEnabled`; mask dimensions unequal to the layer's source grid; `data.length !== width * height`; a duplicated id within one request; and an empty resource list.
+- B. A valid install returns `{code:'installed'}` and calls exactly `duplicateLayer` once per duplicate and `createMask` + `uploadMask` once per mask, in that order, on **one** bridge identity. A bridge identity change at any point aborts with `unavailable` and releases everything already installed.
+- C. Release deletes exactly the ids the plane installed, in reverse order, and marks dirty. It runs for every CR1 clear reason, for document/revision/generation drift, for renderer loss, and on unmount. A release against a different bridge drops the id list without deleting a stranger's resource.
+- D. A second install without an intervening release returns `stale`; a release carrying a superseded lease returns `stale` and leaves the installed plane intact (the CR1 StrictMode rule).
+- E. Across every path, `useEditorStore` records zero `set`, zero command, zero History entry, zero revision change, and zero checkpoint. The document object is identical before and after a full show/install/release cycle.
+- F. `src/lib/shell/transientResourcePlane.ts` has no import from `src/lib/automation/agent/**`, `src/automationRuntime/**`, Agent Run UI, or the store (asserted statically, not by inspection).
+
+Cut 1 criteria:
 
 1. With one qualifying raster, a live Lasso/Wand/accepted-local selection, and one explicit or CR2 preset-born adjustment value, the local planner returns the typed three-step plan and `historyCost: 3`.
 2. Missing value, conflicting values, unsupported effect, provider source, destructive verb, ambiguous region, group, existing mask, clipping relation, locked/hidden layer, or changed binding refuses before preview and causes zero revision/History/resource change.
-3. The CR1 slot renders the exact duplicate/mask/effect ghost from actual transient mask bytes. No preview action mutates Document, ResourceManager, History, checkpoint log, or provider state.
-4. `Apply to Selection` yields exactly three History entries and three revision/checkpoint/command witnesses in the documented order. The duplicate is immediately above the original and owns an independent raster resource.
+3. The CR1 slot plus Cut 0's plane render the exact duplicate/mask/effect ghost from actual transient mask bytes; a `{code:'shown'}` without a following `{code:'installed'}` shows nothing and refuses. No preview action mutates Document, the committed ResourceManager entries, History, the checkpoint log, or provider state.
+4. `Apply to Selection` yields exactly three History entries, three commit witnesses, and **three distinct mutation checkpoints** in the documented order. Each checkpoint's revert range covers exactly one stage and none overlaps another: reverting the stage-2 checkpoint removes the mask and leaves the duplicate; reverting the stage-1 checkpoint removes the duplicate. A single checkpoint spanning the composite is a failure, not an optimisation. The duplicate is immediately above the original and owns an independent raster resource.
 5. The mask resource readback digest exactly equals the approved selection alpha8 digest; undo/redo destroys/restores the correct resource bytes without aliasing the original.
 6. The adjustment exists only on the duplicate. The original remains byte- and graph-identical. The live selection remains active.
 7. Selected-scope inspection changes consistently with preview; complement-scope inspection remains within the established adjustment-verdict tolerance. In the opaque e2e sentinel fixture, every pixel whose approved alpha8 is 0 is byte-identical before/after (outside changed-pixel basis points = 0), while at least one fully selected sentinel changes in the expected direction. Both summaries derive locally from one bounded read; provider request count remains zero.
 8. Cancel, Escape, stale selection, stale document/revision/generation, source switch, run end, and reload revoke capability and cause zero new mutation. Reusing any stage token refuses.
 9. Forced stage-2 or stage-3 failure reports the exact completed count and leaves only ordinary, undoable prior commands; it never claims all-or-nothing rollback.
 10. A reviewed Background selection above 50% may pass this non-destructive CR7 envelope, while the same coverage still fails the unchanged destructive `ApprovedMaskAuthority` path. Neither authority token can be consumed by the other executor.
+11. **The keyless fence is a live read, not a literal.** A call carrying an otherwise-valid WeakSet-minted plan with `runSource: 'gemini'` — the companion build's default — is diverted exactly as today at `agentExecutionPolicy.ts:1515`/`:1520`. Omitting `runSource` also diverts. Only `runSource === 'local-planner'` reaches the conditioned branch, and the test asserts that the plan marker alone never suffices.
+12. `goalExplicitlyAllowsAdjustment` (`:825-836`), `visualTreatmentRequiresLocalRegionReview` (`:401-404`), and `src/lib/automation/spatial/localSpatialGoalPreflight.ts` are byte-unchanged, and the existing effect/layer-style/preset diverts at `:1433`, `:1597` and `:1634` stay green.
+
+> **REVISION (review, 2026-09-03): criterion 4 previously asserted three checkpoints that the design could not produce; it now states the per-stage, non-overlapping requirement that § 3.2's mechanism earns. Criteria 11–12 are new: they pin the live-`runSource` fence and fence off the predicates § 1.3 corrected.**
 
 Run, one file per invocation while iterating:
 
 ```sh
+npx vitest run src/lib/shell/transientResourcePlane.test.ts
+npx vitest run src/lib/shell/transientResourcePlane.authority.test.ts
+npx vitest run src/ui/canvas/transientResourcePlaneWiring.contract.test.ts
 npx vitest run src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.test.ts
 npx vitest run src/lib/automation/agent/local/agentReviewedRegionAdjustmentCapability.test.ts
 npx vitest run src/lib/automation/agent/layer/agentLayerDuplicateExecution.test.ts
@@ -625,15 +796,19 @@ Run:
 npx vitest run src/ui/canvas/segmentation-lazy/circleItCandidateModel.test.ts
 npx vitest run src/ui/canvas/segmentation-lazy/CircleItCandidateHost.test.tsx
 npx vitest run src/ui/canvas/segmentation-lazy/circleItConsent.contract.test.ts
-npx vitest run src/ui/canvas/segmentation-lazy/localSegmentationRuntime.test.ts
+npx vitest run src/ui/canvas/segmentation-lazy/circleItSegmentationSeam.test.ts
+npx vitest run src/lib/automation/spatial/localSegmentationRuntime.test.ts
 npx vitest run src/ui/canvas/hooks/useCanvasInteraction.circleIt.test.ts
 npx vitest run src/lib/automation/spatial/localSegmentation.test.ts
 npx vitest run src/ui/canvas/segmentation-lazy/segmentationLazyBoundary.test.ts
 npx vitest run src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
-npm run docs:source-pins -- scripts/check-segmentation-lazy-boundary.ts src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx
+npm run docs:source-pins -- scripts/check-segmentation-lazy-boundary.ts
+npm run docs:source-pins -- src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx
 ```
 
-Expected: all pass; boundary output names `segmentation-lazy`; no new root or eager edge is reported.
+Expected: every vitest command passes. `segmentationLazyBoundary.test.ts` is what proves the boundary names `segmentation-lazy` and reports no new root and no eager edge; the post-build `scripts/check-segmentation-lazy-boundary.ts` run inside the serial gate is its emitted-artifact twin. The two `docs:source-pins` runs only confirm that the boundary script and the host still appear in the source-pin inventory with their expected dependents.
+
+> **REVISION (review, 2026-09-03): the previous single invocation passed two paths to a CLI that accepts one — `list-source-pins.ts:1031` throws `Source-pin inventory accepts at most one path filter.`, so it exited non-zero regardless of the implementation — and it attributed boundary output to `docs:source-pins` (`package.json:28`), which prints a source-pin inventory and cannot report an eager edge. The invocation is split, and the boundary expectation moves to the boundary test and the boundary script (`scripts/check-segmentation-lazy-boundary.ts:36-45`).**
 
 ### 10.3 Cut 3, parity, copy, phone, and accessibility criteria
 
@@ -664,14 +839,18 @@ Expected: targeted tests, parity, typecheck, and lint pass with zero warnings/er
 
 ### 10.4 Browser pins and the one serial integration gate
 
+CR7 lands after the orchestrator's RENAME lane, so every CR7 spec and every CR7 edit to an existing spec calls the **new** helper names — `prepareAndRunProviderGoal` for provider seats and `runInstantLocalGoal` for the keyless seat. `prepareAndRunAgentGoal` no longer exists by the time CR7 rebases; a lane that finds it has rebased on the wrong point and must stop.
+
+> **REVISION (review, 2026-09-03): added. Orchestrator decision 10 places the RENAME lane before cr6 and cr7 (`.codex/north-star-canvas-reply.md:295-305`), and rules that every lane after it calls the new helper.**
+
 Browser tests touched or added:
 
-- `tests/e2e/circle-it.agent-run.browser.spec.ts` — exact preview, three History steps, inside/complement evidence, stale revocation, slow fallback, phone, keyboard, and screen reader labels.
+- `tests/e2e/circle-it.agent-run.browser.spec.ts` — exact preview, three History steps, three non-overlapping checkpoints, inside/complement evidence, stale revocation, slow fallback, phone, keyboard, and screen reader labels.
 - `tests/e2e/agent-run.browser.spec.ts` — existing inspect receipt and layer-mask regressions remain green; resource pixels are added only if the dedicated spec cannot own them.
 - `tests/e2e/touch-agent-run.browser.spec.ts` — existing consent behavior remains green; CR7 adds no gesture acceptance.
 - provider wire/payload snapshot tests — run unchanged and assert zero CR7 provider deltas.
 
-After all three cuts are integrated and no sibling suite is running, the orchestrator alone runs, serially:
+After Cut 0 and all three cuts are integrated and no sibling suite is running, the orchestrator alone runs, serially:
 
 ```sh
 npm run verify
@@ -683,12 +862,15 @@ Expected: every command exits 0. If managed Chromium or localhost fails before a
 
 ## 11. Verification — the mutation script
 
-The load-bearing defense is layered: arm A binds stage 3 to the exact reviewed selection; arm B proves the persisted mask resource equals those bytes. The implementation must give the two predicates stable marker comments exactly as shown below so the mutation proof is mechanical:
+The load-bearing defense is layered: arm A binds stage 3 to the exact reviewed selection; arm B proves the persisted mask resource equals those bytes; **arm C proves the transient plane can never install over a committed layer's resources.** The implementation must give the three predicates stable marker comments exactly as shown below so the mutation proof is mechanical:
 
 - `// CR7_MUTATION_GUARD_SELECTION_DIGEST`
 - `// CR7_MUTATION_GUARD_MASK_RESOURCE_DIGEST`
+- `// CR7_MUTATION_GUARD_TRANSIENT_LAYER_ID`
 
-The first marker precedes the stage-capability selection digest comparison in `agentReviewedRegionAdjustmentCapability.ts`. The second precedes the upload/readback digest comparison in `agentReviewedSelectionMaskExecution.ts`. Each test must include a positive case and a wrong-same-dimensions digest case.
+The first marker precedes the stage-capability selection digest comparison in `agentReviewedRegionAdjustmentCapability.ts`. The second precedes the upload/readback digest comparison in `agentReviewedSelectionMaskExecution.ts`. The third precedes the “absent from the committed source document” check in `planTransientResources` (`src/lib/shell/transientResourcePlane.ts`). Each test must include a positive case and a negative case that differs only in the guarded fact — a wrong-same-dimensions digest for arms A and B, and a `duplicate-raster` id that already exists in `sourceDocument` for arm C.
+
+> **REVISION (review, 2026-09-03): arm C is new. Cut 0 lands as its own commit and is the seam every later cut renders through, so its most load-bearing guard needs its own mechanical proof rather than inheriting Cut 1's.**
 
 Run this from the repository root after the normal targeted tests are green. It saves exact files, mutates one arm at a time, requires the named test to go red, restores, and verifies SHA-256 identity:
 
@@ -697,16 +879,21 @@ set -eu
 tmp_dir="$(mktemp -d)"
 cap_file="src/lib/automation/agent/local/agentReviewedRegionAdjustmentCapability.ts"
 mask_file="src/lib/automation/agent/layer/agentReviewedSelectionMaskExecution.ts"
+plane_file="src/lib/shell/transientResourcePlane.ts"
 cap_test="src/lib/automation/agent/local/agentReviewedRegionAdjustmentCapability.test.ts"
 mask_test="src/lib/automation/agent/layer/agentReviewedSelectionMaskExecution.test.ts"
+plane_test="src/lib/shell/transientResourcePlane.test.ts"
 
 cp "$cap_file" "$tmp_dir/cap.ts"
 cp "$mask_file" "$tmp_dir/mask.ts"
+cp "$plane_file" "$tmp_dir/plane.ts"
 cap_sha="$(shasum -a 256 "$cap_file" | awk '{print $1}')"
 mask_sha="$(shasum -a 256 "$mask_file" | awk '{print $1}')"
+plane_sha="$(shasum -a 256 "$plane_file" | awk '{print $1}')"
 restore() {
   cp "$tmp_dir/cap.ts" "$cap_file"
   cp "$tmp_dir/mask.ts" "$mask_file"
+  cp "$tmp_dir/plane.ts" "$plane_file"
 }
 trap restore EXIT INT TERM
 
@@ -726,8 +913,17 @@ fi
 cp "$tmp_dir/mask.ts" "$mask_file"
 npx vitest run "$mask_test"
 
+perl -0pi -e 's/(\/\/ CR7_MUTATION_GUARD_TRANSIENT_LAYER_ID\n\s*)if \(!transientLayerIdIsUncommitted\(/$1if (false \&\& !transientLayerIdIsUncommitted(/' "$plane_file"
+if npx vitest run "$plane_test"; then
+  echo "ERROR: transient-layer-id mutation stayed green" >&2
+  exit 1
+fi
+cp "$tmp_dir/plane.ts" "$plane_file"
+npx vitest run "$plane_test"
+
 test "$(shasum -a 256 "$cap_file" | awk '{print $1}')" = "$cap_sha"
 test "$(shasum -a 256 "$mask_file" | awk '{print $1}')" = "$mask_sha"
+test "$(shasum -a 256 "$plane_file" | awk '{print $1}')" = "$plane_sha"
 trap - EXIT INT TERM
 rm -rf "$tmp_dir"
 ```
@@ -735,13 +931,16 @@ rm -rf "$tmp_dir"
 Required red assertions:
 
 - neutralizing arm A makes the wrong reviewed-selection digest reach/mint stage 3, so `agentReviewedRegionAdjustmentCapability.test.ts` fails;
-- neutralizing arm B lets wrong uploaded bytes receive a resource witness, so `agentReviewedSelectionMaskExecution.test.ts` fails.
+- neutralizing arm B lets wrong uploaded bytes receive a resource witness, so `agentReviewedSelectionMaskExecution.test.ts` fails;
+- neutralizing arm C lets `planTransientResources` admit a `duplicate-raster` whose id already exists in the committed source document, so `transientResourcePlane.test.ts` fails.
 
-If either substitution does not match exactly once, the mutation run is invalid and must stop; update the script and report why the guard's source shape changed. The browser inside/complement test is the third, behavioral layer, but it does not replace either deterministic arm.
+If any substitution does not match exactly once, the mutation run is invalid and must stop; update the script and report why the guard's source shape changed. Arm C may be run alone against the Cut 0 commit before Cut 1 exists; arms A and B require Cut 1. The browser inside/complement test is the behavioral layer, but it does not replace any deterministic arm.
 
 ## 12. Risks / known failure modes
 
-1. **CR1 preview impedance.** A Document-only ghost cannot prove mask bytes. Shipping a decorative outline as the “exact preview” would violate the program. This is a start blocker, not a polish task.
+1. **Transient resources leaking into the committed document.** Cut 0 writes real GPU resources through the same `LayerResourceBridge` the store uses. An id collision with a committed layer, a missed release, or a release against a rotated bridge corrupts or strands a real layer's texture or mask. The refusals in § 3.0 (never a committed id, never outlive the lease, never the store) and Cut 0 criteria A–F are the defence; they are release gates, not polish.
+
+   > **REVISION (review, 2026-09-03): this slot previously held "CR1 preview impedance … a start blocker." CR7 now owns the plane (§ 3.0), so the cross-lane blocker is gone and the residual risk is the one the seam itself introduces. A Document-only ghost still cannot prove mask bytes — shipping a decorative outline as the "exact preview" would still violate the program — but that is now a rule Cut 1 enforces against its own seam, not a dependency on a sibling.**
 2. **Partial three-step execution.** Resource allocation can fail after duplicate. Preflight minimizes it, but truthful partial History and ordinary Undo remain required.
 3. **Resource aliasing.** Reusing the source texture or mask buffer makes edits/undo corrupt both layers. Digest and identity tests must prove independence.
 4. **Selection drift.** The live selection can change between preview and stage 3. Every stage binds the digest; it must not rely only on `selection.active` or dimensions.
@@ -752,20 +951,22 @@ If either substitution does not match exactly once, the mutation run is invalid 
 9. **Semantic overclaim.** Subject means all non-background classes, skin is an estimate, sky is a heuristic, and face is unavailable. Labels must stay honest.
 10. **Boundary regression.** A convenient static import from Canvas can pull segmentation into eager/install-precache output. The source and emitted boundary checks are release gates.
 11. **Provider drift by shared enum.** Adding duplicate or inverted selection to shared tool types can silently change provider payloads. CR7 keeps both local-only.
-12. **Phone regression.** Reusing today's modal sheet would inert the canvas and make iterative circling impossible. Wait for CR1 rather than duplicating a second peek.
+12. **Phone regression.** Reusing today's modal sheet would inert the canvas and make iterative circling impossible. Consume CR1's non-modal peek rather than duplicating a second peek or a second chip host.
 13. **Announcement spam.** Pointer moves, IoU changes, or debounce churn in live regions will make the feature unusable with a screen reader. Announce only transitions.
 14. **Preset conflict.** Reimplementing CR2 value tables can disagree on signs or values. Consume CR2's exact exported result.
-15. **Large-file collision.** `CanvasView.tsx`, `agentLocalPlanner.ts`, and workspace files are active integration surfaces. Land cuts serially and hand ownership off explicitly.
+15. **Large-file collision.** `CanvasView.tsx`, `CanvasActionsContext.tsx`, `agentLocalPlanner.ts`, and workspace files are active integration surfaces shared with cr3, cr5, cr6, cr8 and cr9 (§ 8, negative ownership). Land cuts serially, rebase behind everything ahead of CR7 in the canvas sequence, and hand ownership off explicitly.
 16. **Raw fallback semantics.** Accepting the raw ring is safe only as an ordinary selection followed by the same non-destructive reviewed composite; it never authorizes a destructive action.
 17. **Threshold bias.** IoU can favor small masks; intersection/ring can favor large masks. Both thresholds, tie fallback, and displayed overlap keep the choice reviewable.
 18. **Terminology drift.** Calling the output an “adjustment layer” creates a false compositor promise and future migration ambiguity. Tests and copy use “masked duplicate.”
+19. **Checkpoint under-count.** If the coordinator dispatches the composite through the ordinary one-capture-per-execution local-tool path, the run records one checkpoint spanning three commands — or fails `agentLocalToolExecution.ts`'s `undoStack[last] !== expectedCommand` guard outright. § 3.2's per-stage capture and § 10.1 criterion 4's non-overlap assertion are what keep the north-star's per-mutation checkpoint rule true.
+20. **Fence by literal.** A plan object that declares `source: 'local-planner'` proves nothing. If the live `runSource` is not read and threaded into the policy, a companion build — whose default is `'gemini'` — can reach the conditioned branch. § 10.1 criterion 11 is the guard.
 
 ## 13. Report
 
 The implementation lane's final message must contain:
 
-1. outcome per cut, including refusals retained;
-2. exact files changed, grouped by Cut 1/2/3 ownership;
+1. outcome per package, including refusals retained;
+2. exact files changed, grouped by Cut 0/1/2/3 ownership;
 3. source deviations in the required blockquote form;
 4. targeted commands and outcomes, plus the serial integration outcome separately;
 5. proof of exactly three History/revision/checkpoint/witness units and resource-backed mask digest/undo/redo;
@@ -776,7 +977,18 @@ The implementation lane's final message must contain:
 10. mutation-script red/green/restore evidence for both arms;
 11. phone, keyboard, screen-reader, focus, cancellation, and stale-result evidence;
 12. remaining risks, blockers, and owner calls;
-13. no claim that a unit/build gate proves browser, provider, hosted, or release behavior.
+13. Cut 0's evidence: the eager gzip delta against north-star § 4.9's measured rule, the unchanged boot shape guard and precache root set, and proof that a full show/install/release cycle leaves the document object and History identical;
+14. no claim that a unit/build gate proves browser, provider, hosted, or release behavior.
+
+**New-module path list for the orchestrator's per-wave `vite.config.ts` pin commit** (orchestrator decision 7; no lane writes these):
+
+```ts
+{ chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionInspectionPair' },
+```
+
+Every other CR7 module rides an already-pinned prefix: the `src/lib/automation/agent/local/**` and `src/lib/automation/agent/layer/**` Cut 1 modules ride their importer's chunk; `src/ui/automation/agentRun/**` is covered by the existing `agent-run` directory prefix (`vite.config.ts:282`); Cut 2's files sit inside the already registered `segmentation-lazy` root; and Cut 0's `src/lib/shell/transientResourcePlane.ts` is deliberately eager and needs no pin. If the emitted artifact shows any of those routing elsewhere, the lane stops and reports the measured evidence rather than editing the file.
+
+**Documentation paragraphs to hand up** (orchestrator-owned docs lane): one paragraph each for `docs/manual/agent-run.md` (what Circle It does and its three History steps), `docs/manual/accessibility.md` (the keyboard equivalent — existing selection, `Match Current Selection Locally`, radio group, `Use Selected Region`, `Apply to Selection`), and `docs/AUTOMATION.md` (the reviewed-region capability's narrow/count/revoke shape and its keyless-only reach).
 
 README row to return verbatim:
 
@@ -789,13 +1001,16 @@ PLAN paragraph template to return for orchestrator paste (replace every `<…>`)
 ```md
 ## Canvas Reply — cr7-circle-it <status/date>
 
-Circle It now turns an explicitly reviewed live selection into a masked duplicate carrying a non-destructive `<adjustment/preset>` through exactly three native History, checkpoint, and witness units. Cut 1 consumes CR1's resource-aware shared preview slot and CR2's preset-born values; Cut 2 adds the optional local ring matcher inside the existing `segmentation-lazy` root; Cut 3 adds honest Subject/Background/Sky Estimate noun preflight while Face remains a refusal. Verification covered `<targeted gates>`, selected/complement visual evidence, provider byte parity, two-arm mutation proof, `<phone/AT evidence>`, and the serial integration gate `<result or exact environment blocker>`. Segmentation measured `<backend/device; cold; warm p50/p95>` and therefore ships with `<explicit-only/auto-after-debounce/pre-warm>` timing; bundle deltas were `<five-number summary>`.
+Circle It now turns an explicitly reviewed live selection into a masked duplicate carrying a non-destructive `<adjustment/preset>` through exactly three native History, witness, and non-overlapping mutation-checkpoint units, gated on the live `runSource === 'local-planner'`. Cut 0 added CR7's one additive CanvasView seam — a lease-keyed transient resource plane that carries the duplicate raster and exact mask bytes under CR1's Document lease, so the preview is the real masked composite rather than a decorative outline; CR1 stayed Document-only, per orchestrator decision 6. Cut 1 built the three-stage compile on that seam and on CR2's preset-born values; Cut 2 added the optional local ring matcher inside the existing `segmentation-lazy` root; Cut 3 added honest Subject/Background/Sky Estimate noun preflight while Face remains a refusal. ADR 0073 records the reviewed-region capability: it narrows ADR 0004 §spatial and ADR 0018 and leaves ADR 0008's ≤50% destructive cap and `ApprovedMaskAuthority` byte-unchanged. Verification covered `<targeted gates>`, selected/complement visual evidence, provider byte parity, two-arm mutation proof, `<phone/AT evidence>`, and the serial integration gate `<result or exact environment blocker>`. Segmentation measured `<backend/device; cold; warm p50/p95>` and therefore ships with `<explicit-only/auto-after-debounce/pre-warm>` timing; bundle deltas were `<five-number summary>`, including Cut 0's measured eager delta of `<n>` kB against north-star § 4.9.
 ```
 
 ## 14. Open questions for the owner
 
-1. **ADR:** approve the provisional ADR in § 2 and its allocated number before implementation. Without it, the ADR 0004 spatial divert and live-selection fences remain authoritative and Cut 1 must not start.
-2. **CR1 preview contract:** approve an amendment requiring CR1's shared slot to accept a transient, agent-agnostic ResourceManager mask plane (or name an already verified equivalent). If CR1 remains Document-only, CR7 is blocked rather than allowed to show an inexact ghost.
+1. **ADR:** approve the provisional **ADR 0073** in § 2 before implementation. Without it, the ADR 0004 spatial divert and live-selection fences remain authoritative and Cut 0 may land but Cut 1 must not start.
+2. **Transient resource plane:** confirm that CR7 may add the lease-keyed transient resource plane (§ 3.0) to `CanvasView` as its own additive seam. Orchestrator decision 6 has already ruled that it may and that CR1 stays Document-only; this question survives only so the owner can see what CR7 is putting on the eager path and can say no.
+
+   > **REVISION (review, 2026-09-03): Q2 previously asked the owner to approve an amendment to CR1's contract and declared CR7 blocked if CR1 stayed Document-only. That question is settled by orchestrator decision 6 and is replaced by the narrower one above.**
+
 3. **Raw-ring fallback:** approve `Keep Ring Selection` as a shippable ordinary-selection fallback when the model is cold, slow, unavailable, or below threshold. This spec recommends yes because it remains human-drawn, explicitly accepted, and non-destructive.
 4. **Pre-warm:** after seeing the § 3.8 measurements, choose explicit-only initialization (recommended default) or the narrow idle pre-warm policy in § 3.7. No implementation may infer this from “a beat.”
 5. **Face language:** confirm that automatic Face remains a refusal and that `Skin Estimate` may appear only as an honestly labelled ring candidate. Shipping a control named Face requires a new model/candidate decision outside CR7.

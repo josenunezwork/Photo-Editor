@@ -11,14 +11,18 @@ When the local planner has a valid, non-destructive proposal, GIMPshop Web shoul
 
    > **DEVIATION (implementation, `<YYYY-MM-DD>`):** The spec assumed `<claim>` at `<file:line>`. The rebased source instead does `<fact>` at `<file:line>`. The implementation therefore `<replacement or refusal>`.
 
-5. **Merge order:** CR1 has no sibling dependency and lands first. Rebase onto the orchestrator’s current Canvas Reply integration tip immediately before implementation and again before handoff. CR2, CR3, CR4, CR5, CR6, CR7, CR8, and CR9 must rebase onto the landed CR1 seam; do not cherry-pick their competing edits into this lane. If one has already touched `CanvasView.tsx`, `AgentRunWorkspace.tsx`, `AgentWorkspaceShell.tsx`, `AppShell.tsx`, or the proposal-preview contracts, stop for orchestrator reconciliation rather than resolving the semantic conflict locally.
-6. Implement **Cut 1**, run its focused tests, then implement **Cut 2** and run the full focused matrix. There is no permanent `cut: 1 | 2` runtime switch: Cut 1 is an implementation checkpoint, and the shipped CR1 state is Cut 2.
+5. **Merge order:** CR1 has no sibling dependency and lands first (north-star §11.10 puts it at the head of the serial train). Rebase onto the orchestrator’s current Canvas Reply integration tip immediately before implementation and again before handoff. CR2, CR3, CR4, CR5, CR6, CR7, CR8, and CR9 must rebase onto the landed CR1 seam; do not cherry-pick their competing edits into this lane. If one has already touched `CanvasView.tsx`, `AgentRunWorkspace.tsx`, `AgentWorkspaceShell.tsx`, `AppShell.tsx`, `vite.config.ts`, or the proposal-preview contracts, stop for orchestrator reconciliation rather than resolving the semantic conflict locally.
+
+   > **REVISION (review, 2026-09-03):** `vite.config.ts` was missing from this list, and it is the file most likely to collide during the integration wave — the orchestrator commit that reserves `agent-look` (CR6) and `editor-coach` (CR8) edits it (north-star §11.8). CR1 may still add exact pins for its own new modules under north-star §11.7; it stops for reconciliation if a sibling or the root-reservation commit has already touched the file.
+6. Implement **Cut 1**, run its focused tests, then implement **Cut 2** and run the full focused matrix. There is no permanent `cut: 1 | 2` runtime switch: Cut 1 is an implementation checkpoint, and the shipped CR1 state is Cut 2. Cuts 1 and 2 are the *derivation* axis; the phone-peek/AT half is the second axis and is separately owned per §8’s sizing deviation. If the orchestrator runs the two sub-lanes separately, **1a** (derivation seam) lands before **1b** (phone peek + AT); neither may edit the other’s files.
 7. Provider-backed sources are a frozen comparison arm. Gate the new route on the actual `runSource === 'local-planner'`; do not infer it from build flags or defaults. Do not change provider consent, Preview/Compare behavior, wire objects, budgets, declarations, execution, Approve, checkpoints, witnesses, receipts, or post-commit review.
 8. A preview derivation is not execution. It must not import `editorStore`, an executor, an execution gate, a Web Lock, the transient-branch coordinator, receipt code, or publication code. A semantic rejection never falls back into an executor merely to obtain a picture.
-9. Use existing bundle families. Do not reserve a new lazy root and do not raise a byte fence. Run the import-owner audit before pinning any new Agent-lib module. The north-star’s entry/boot/install-precache byte identity is a hard landing gate: each of those three deltas must round to **0.00 kB gzip**. A non-zero eager delta stops implementation handoff; it may proceed only after the owner amends the north-star or authorizes a separate, reviewed byte-neutral consolidation. Green headroom is not permission to spend it.
+9. Use existing bundle families. Do not reserve a new lazy root and do not raise a byte fence. Run the import-owner audit before pinning any new Agent-lib module. The byte rule is north-star §4.9 exactly as it now stands (`.codex/north-star-canvas-reply.md:127-142`): measure all five families before and after, keep **every fence green**, keep the boot shape guard and the install-precache root set **unchanged**, state the measured eager delta in the report, and escalate to the orchestrator only when a family delta exceeds `docs/agents/bundle-audit.md` §5’s **2 kB gzip** threshold. `AGENTS.md`’s dormant-code rule still applies: the eager seam this lane adds is mounted and reachable inside this lane, never parked for a later one. Green headroom is not permission to spend it on anything this spec does not name.
+
+   > **REVISION (review, 2026-09-03):** this rule previously made “each of entry, boot and install-precache must round to **0.00 kB gzip**” a landing gate and ordered the lane to stop on any non-zero eager delta — a condition §6.2’s own +0.4–1.2 kB estimate guarantees, so CR1 was instructed to refuse its own design and block every sibling that rebases onto it. North-star §4.9 was corrected the same day under CR1’s and CR4’s own names (`north-star-canvas-reply.md:128-133`), and north-star §11.1 makes that measured rule the only byte rule and requires every lane to delete its private 0.00 kB gate. The gate is deleted here and in the Goal paragraph, §1.10, §6.2, §12.16 and §14.
 10. Run only the focused commands in §10 while implementing. The orchestrator owns the one serial integration sequence: build/bundle measurement, `npm run verify`, the serialized Vitest pass, then the named Playwright project. Do not overlap heavy suites with sibling lanes.
 
-**Goal.** Make every valid local-planner request in the existing three-family previewable union render its exact prospective document on the live canvas before approval, or as close as the current graph and the zero-byte eager contract honestly allow; report the exact family matrix, byte deltas, and any refused portion actually reached.
+**Goal.** Make every valid local-planner request in the existing three-family previewable union render its exact prospective document on the live canvas before approval, or as close as the current graph and north-star §4.9’s measured eager-byte rule honestly allow; report the exact family matrix, byte deltas, and any refused portion actually reached.
 
 **Suggested design — deviate with justification.** Sections 3–7 are the reviewed implementation shape, not permission to force a false source assumption. An implementation may choose a safer equivalent inside §8 ownership, but it must append the rule-4 deviation to this spec and repeat the justification in its report before building on the replacement.
 
@@ -42,8 +46,10 @@ When the local planner has a valid, non-destructive proposal, GIMPshop Web shoul
 1. The existing substrate is a ref belt: `layerBlendPreviewRef`, `lookPresetPreviewRef`, and `effectSoloPreviewRef` are adjacent at `src/ui/canvas/CanvasView.tsx:1084-1086`; `transientRenderRevisionRef` is at `:1089`.
 2. Look preview show/clear allocates a transient render revision, invalidates created node caches, never publishes a document, and marks the compositor dirty (`src/ui/canvas/CanvasView.tsx:1529-1546,1676-1707`). The shared predicate reserves `-1` and accepts safe integers below it (`src/lib/layer/layerBlendPreview.ts:21-29`). The stale effect clears on document id or committed revision drift (`CanvasView.tsx:1710-1744`).
 3. The rAF render path chooses a derived `Document` for effect solo, look preset, or layer blend and passes that object to the compositor; the store document stays unchanged (`src/ui/canvas/CanvasView.tsx:2112-2144`). `documentForLookPresetPreview` preserves the source and changes only the targeted layer plus the transient render revision (`src/lib/shell/lookPresetPreview.ts:105-133`).
-4. `CanvasActions` exposes the established imperative preview pattern (`previewLayerBlend`, `previewLookPreset`, `previewEffectSolo`) at `src/ui/canvas/CanvasActionsContext.tsx:311-313`, and CanvasView registers those functions at `src/ui/canvas/CanvasView.tsx:6735-6760`.
+4. `CanvasActions` exposes the established imperative preview pattern (`previewLayerBlendMode`, `previewLookPreset`, `previewEffectSolo`) at `src/ui/canvas/CanvasActionsContext.tsx:311-313`, and CanvasView registers those functions at `src/ui/canvas/CanvasView.tsx:6745-6747` (inside the registration object at `:6735-6760`).
 5. The exact CR1 names are **`previewTransientDocument`** for the action and **`transientDocumentPreviewRef`** for the ref. The ref is declared immediately after `lookPresetPreviewRef`; neither name contains “agent.”
+
+> **REVISION (review, 2026-09-03):** item 4 said `previewLayerBlend`. The shipped member is `previewLayerBlendMode` (`CanvasActionsContext.tsx:311`; defined at `CanvasView.tsx:1626`, registered at `:6745`). §3.2’s collision policy and §5.1’s “clear competing look/effect/blend announcements” both act on that member, so the wrong name would have sent the implementer grepping for a symbol that does not exist.
 
 ### 1.4 The executor after-shapes are reusable, but “pure” needs a precise meaning
 
@@ -59,7 +65,9 @@ When the local planner has a valid, non-destructive proposal, GIMPshop Web shoul
 
 1. The coordinator’s closed previewable set has **3** families and its rejected set has **9** families (`src/automationRuntime/proposalPreviewCoordinator.ts:55-84`). Its current base preview runs the checked executor in `withRevertedDocumentState`, snapshots the temporary store document to a bounded image, then proves exact document/history/generation restoration (`src/automationRuntime/proposalPreviewCoordinator.ts:669-700,766-875`).
 2. Base captures are capped at **512 px** and **350,000 bytes**; Compare Options retains at most **1,000,000 bytes** across three captures (`src/automationRuntime/proposalPreviewCoordinator.ts:48-53`). Compare Options calls that same isolated render serially for each strength variant (`:938-1015`).
-3. `snapshotComposite` can snapshot the current Canvas/store document, not an arbitrary caller-supplied speculative `Document` (`src/lib/automation/agent/canvasPort.ts:100-117`; Canvas implementation at `src/ui/canvas/CanvasView.tsx:4141-4188`). CR1 therefore cannot honestly move Compare Options to the canvas-derived path without inventing a second capture port; CR3 owns its retirement.
+3. `snapshotComposite` can snapshot the current Canvas/store document, not an arbitrary caller-supplied speculative `Document`: the port method is declared at `src/lib/automation/agent/canvasPort.ts:236` and its request shape `CompositeSnapshotRequest` at `:109-131` carries `documentId` / `expectedDocument` / `rect` / `scope` — identifiers and expectations about the *live* document, never a document to render (Canvas implementation at `src/ui/canvas/CanvasView.tsx:4141-4188`). CR1 therefore cannot honestly move Compare Options to the canvas-derived path without inventing a second capture port; CR3 owns its retirement.
+
+> **REVISION (review, 2026-09-03):** the citation was `canvasPort.ts:100-117`, which is the tail of a different result union. Because §1.5.3 is the fact that stops CR1 from retiring Compare Options, the reader must land on the two exact anchors above.
 4. Final Cut 2 routing is exact:
    - ordinary **keyless base preview**: none of the three previewable families keeps the isolated branch;
    - **provider-backed base preview**: all three families keep the current branch and UI unchanged;
@@ -104,9 +112,11 @@ The local UI must not say “above,” “thumbnail,” “branch,” or “rest
 2. The visible look/effect preview HUDs are `pointer-events-none` and `aria-hidden`, an appropriate visual-only precedent but not an interactive chip (`CanvasView.tsx:7156-7177`). CR1 keeps the eager Canvas chip visual-only and supplies its focusable twin from the Agent Run lazy tree.
 3. The sheet’s portaled ledger carries `data-automation-workspace-host` because keyboard ownership is DOM-based, not React-tree-based (`AgentWorkspaceShell.tsx:702-720`). The CR1 focus twin/peek strip must carry the same marker wherever its DOM lands.
 
-> **DEVIATION (planning, 2026-09-03):** North-star §7 says CanvasView exposes four live regions (`.codex/north-star-canvas-reply.md:181-185`). The current source exposes five persistent regions (`CanvasView.tsx:7016-7037`). CR1 generalizes the third/look-preview region into a transient-canvas-preview channel and keeps the persistent count at exactly five; it does not add a sixth.
+4. North-star §7 (`.codex/north-star-canvas-reply.md:203-210`) and source (`CanvasView.tsx:7016-7037`) agree on **five** persistent live regions — guide, before/after comparison, look preview, effect solo, history scrub. CR1 generalizes the third (look-preview) channel into the transient-canvas-preview announcer the later lanes consume and keeps the persistent count at exactly five; it adds no sixth.
 
-### 1.10 Import readers, size, and the eager-byte contradiction
+> **REVISION (review, 2026-09-03):** a planning DEVIATION stood here claiming north-star §7 said “four” live regions, cited to `north-star-canvas-reply.md:181-185`. That deviation is retired: it was true against the pre-reconciliation north-star, but the binding text now reads “the **five** persistent live regions CanvasView already exposes … corrected 2026-09-03 by every planning lane; the first draft said four,” and `:181-185` is now §6’s lane map. Recording a false deviation against the binding document invites the implementation lane to distrust §7’s other numbers. The **line numbers in this spec were re-verified against the current tree and are correct as written** — the three preview refs at `CanvasView.tsx:1084-1086`, `transientRenderRevisionRef` at `:1089`, the five persistent regions at `:7016-7037`, look preview at `:7026-7031` — so the review’s “two-line drift” claim is rejected, not applied.
+
+### 1.10 Import readers, size, and the eager-byte rule
 
 1. Fresh `wc -l` on 2026-09-03 measured `CanvasView.tsx` **7,884** lines, `AgentRunWorkspace.tsx` **8,534**, `AgentWorkspaceShell.tsx` **768**, and `proposalPreviewCoordinator.ts` **1,067**. These numbers describe review cost, not a reason to split them; ADR 0068 rejects line count as a goal and names shared closure/order/source readers as load-bearing (`docs/adr/0068-deliberate-largeness.md:15-43,64-81,130-143`).
 2. `docs:source-pins` reports **8 exact source readers** for `CanvasView.tsx`: `documentByteAdmissionWiring.test.ts`, `optionalSurfaceLoader.test.ts`, `inlineTextEditorBoundary.test.ts`, `notificationCenterMount.test.ts`, `pixelProvenanceBoundary.test.ts`, `spatialContentAwareFill.test.ts`, `recoverySessionDismissal.test.ts`, and `segmentationLazyBoundary.test.ts`. CR1 deliberately adds `transientDocumentPreviewWiring.contract.test.ts` as a ninth exact reader and must report that +1 rather than claiming an unchanged inventory. The command reports the agent-run chunk-prefix pin plus **2 exact source readers** for `AgentRunWorkspace.tsx`: `copy.checkpoint.policy.test.ts` and `qr1ExhaustiveDeps.behavior.test.ts`.
@@ -114,9 +124,13 @@ The local UI must not say “above,” “thumbnail,” “branch,” or “rest
 4. New Agent UI files under `src/ui/automation/agentRun/` already route to `agent-run` by the exact prefix pin (`vite.config.ts:276-286`). New `src/lib/automation/agent/...` files do **not** automatically belong to that family: the moved after-shape helpers are also reachable from existing local/procedure/ghost execution graphs, so §6 requires an import-owner audit and exact placement by the caller that fetches each module (`docs/agents/bundle-audit.md:111-115`). No new root is required.
 5. The binding directory map has `agent/review/` but no `agent/preview/` (`AGENTS.md:152`; the full topic map at `:134-155`). The proposal mapper therefore belongs at `src/lib/automation/agent/review/agentProposalPreviewDocument.ts`, not in an invented prefix that would require an out-of-scope `AGENTS.md` edit.
 
-> **DEVIATION (planning, 2026-09-03):** North-star §4.9 requires boot/entry/precache to be byte-identical while also requiring a new action/ref/render branch inside eager `CanvasView` and the phone modal switch in eager `AppShell` (`.codex/north-star-canvas-reply.md:127-133`). Source confirms those files sit on the live stage (`AppShell.tsx:647-775`; `CanvasView.tsx:6735-6760,6960-7044`). Literal 0-byte growth cannot be promised before a build. CR1 specifies the nearest feasible seam and a planning estimate, but the north-star wins: **0.00 kB gzip** is the landing gate for entry, boot, and install-precache. If implementation measures any non-zero eager delta, it stops; only an explicit owner amendment or a separately reviewed byte-neutral consolidation can resume it (§6 and §14.1).
+6. **Compliance note (not a deviation): the eager-byte rule.** CR1’s seam is necessarily eager — a new action/ref/render branch inside `CanvasView` and the phone modality mirror inside `AppShell`, both on the live stage (`AppShell.tsx:647-775`; `CanvasView.tsx:6735-6760,6960-7044`) — so literal zero growth cannot be promised before a build. North-star §4.9 already says exactly that under CR1’s and CR4’s names: “literal boot/entry/precache byte identity is impossible for a change that adds a slot to `CanvasView`, a modality to `AppShell` … The rule is therefore: every fence stays green, the boot shape guard and precache root set are unchanged, and an eager delta is **measured, stated, and capped by bundle-audit §5’s 2 kB escalation threshold**” (`.codex/north-star-canvas-reply.md:128-142`). CR1 complies with that rule as written; §6.2 states the measurement and stop procedure.
 
-> **DEVIATION (planning, 2026-09-03):** North-star §4.9 describes a static-import boundary that “keeps CanvasView free of agent imports” (`north-star-canvas-reply.md:127-130`). Current CanvasView already has runtime imports from canvas-local agent modules (`CanvasView.tsx:124,196-206`) and agent resource types near its engine imports. CR1 applies the intended narrower rule: CanvasView gains no import from `src/lib/automation/agent/**`, `src/automationRuntime/**`, or Agent Run UI. Its new static import is only the neutral `src/lib/shell/transientDocumentPreview.ts`; the proposal mapper remains in the on-demand Agent graph.
+> **REVISION (review, 2026-09-03):** a planning DEVIATION stood here asserting that north-star §4.9 “requires boot/entry/precache to be byte-identical” and imposing **0.00 kB gzip** as CR1’s landing gate. The cited lines say the opposite, and the correction was folded into the binding document under this lane’s own name; north-star §11.1 makes §4.9’s measured rule the only byte rule and orders every lane to delete its private 0.00 kB gate. The deviation is deleted and replaced by the compliance note above.
+
+7. **Compliance note (not a deviation): the static-import boundary.** North-star §4.9 already states the narrower rule and attributes it to this lane — “The static-import boundary is the narrower rule cr1 states: CanvasView gains no import from `src/lib/automation/agent/**`, `src/automationRuntime/**`, or Agent Run UI; its slot is agent-agnostic and fed by dynamic import” (`north-star-canvas-reply.md:133-136`). The factual basis stays on the record: CanvasView already has runtime imports from canvas-local agent modules (`CanvasView.tsx:124,196-206`) and agent resource types near its engine imports, so the boundary is “**no new import** from those three trees,” not “no agent import anywhere.” CR1’s only new static import is the neutral `src/lib/shell/transientDocumentPreview.ts`; the proposal mapper stays in the on-demand Agent graph and is reached by dynamic import.
+
+> **REVISION (review, 2026-09-03):** this was filed as a DEVIATION against a broader phrasing (“keeps CanvasView free of agent imports”) that does not appear in the binding document at the cited lines. It is a compliance statement and is recorded as one.
 
 ## 2. Authority
 
@@ -135,7 +149,7 @@ The local UI must not say “above,” “thumbnail,” “branch,” or “rest
 | 9. Bundle gates/static boundary | Neutral eager contract; agent mapper stays Agent-lazy; existing root only; measurement and stop rules in §6. |
 | 10. ADR 0068 | Additive ref/action in the existing Canvas transaction boundary; helper extraction is module-scope and justified by shared exactness, not line count. |
 | 11. Narrow/count/revoke | Preview is narrow (local planner + 3 families), counted (one active lease/frame), and revocable (Escape, committed-frame choice, proposal resolution, drift, replacement, unmount). This is lifecycle hygiene, **not** activation of ADR 0066 and not a consent grant; ADR 0066’s doctrine remains descriptive at `docs/adr/0066-centaur-turn-human-step.md:72-77`. It deletes no decision. |
-| 12. No swipe/ambient consent | No swipe. Hover never approves. The phone strip uses labelled buttons; Enter is native only on its focused Approve button, and Escape only returns to review/clears preview. |
+| 12. No swipe/ambient consent | No swipe. Hover never approves. The phone strip uses labelled buttons; Enter is native only on its focused primary commit control (`Approve`, §3.6), and Escape only returns to review/clears preview. |
 
 ADR 0004 keeps the browser in charge of exact preview, consent, execution, History, and recovery (`docs/adr/0004-agent-runs.md:15-27`) and requires exact-object plus ID/revision checks before execution (`:102-111`). CR1 strengthens preview presentation with the same object/ID/revision fence but does not present its render as execution evidence.
 
@@ -207,6 +221,8 @@ export function createTransientDocumentPreview(
 ): TransientDocumentPreview | null;
 ```
 
+> **REVISION (review, 2026-09-03, north-star §11.6):** the `show` payload is **Document-only and stays that way**. CR7 Cut 1 needs rendered mask pixels — the compositor resolves a layer’s mask only through `this.resources.getMask(layer.id)` (`src/engine/Compositor.ts:2649`), so a speculative `Document` carrying `hasMask: true` would render the adjustment over the *whole* duplicate — but CR1 adds no transient resource plane for it and no optional resource payload on this request. When CR7 reaches its slot in the canvas sequence it adds the transient resource plane (a lease-keyed mask upload) as **its own additive seam** in `CanvasView`, and CR7 Cut 1 is designed against that seam and lands after it. CR1 is not amended post hoc, and no sibling may widen this request type. This is a decision, not a deferral: the answer is “CR1 is Document-only.”
+
 `createTransientDocumentPreview` is pure and imports no store. The CanvasView action reads `useEditorStore.getState().document` once and passes that live object as `currentDocument`. The helper admits `show` only when all are true: `currentDocument` is the exact `sourceDocument` object; source/preview IDs are equal; source/preview committed revisions are equal; widths/heights/DPI are equal; the preview is a different object; `leaseToken` is a non-empty, per-admission value; and `affectedEffectNodeIds` are unique strings. CanvasView—not the mapper—mints that lease token, allocates the next unique transient render revision with the existing allocator, and tests `isTransientRenderRevision(renderRevision)` (a safe integer `< -1`, never reserved `-1`), not merely “negative.” The helper produces the compositor-only object `{...previewDocument, revision: renderRevision}`.
 
 Add to `CanvasActions`:
@@ -247,13 +263,30 @@ That attribute means the exact fenced speculative document is the compositor inp
 
 ### 3.2 Render precedence and collision policy
 
-CR1 keeps one visible speculative source, not layered guesses:
+CR1 keeps one visible speculative source, not layered guesses.
+
+> **REVISION (review, 2026-09-03, north-star §11.5):** this section named only history scrub and Before/After comparison as competitors, while CR4 adds a run-checkpoint comparison, CR8 stages a Guard candidate and depends by name on a canvas pointer-down revocation CR1 never specified, and CR6 adds an overlay. §3.2 is now the program’s **render-precedence matrix**: it names every occupant of the canvas’s one speculative source and the outcome for each pair, and later lanes cite this table instead of inventing their own precedence.
+
+| Occupant of the one speculative source | Owner | What a *starting* occupant does to an active CR1 lease | What `show` does while that occupant is active |
+|---|---|---|---|
+| Transient proposal document | CR1 | replaces its own prior lease as `replaced`, new lease token | re-admits against the still-current fence |
+| Effect solo preview (`previewEffectSolo`) | shipped | clears the lease as `replaced` | admission clears effect solo first |
+| Look preset preview (`previewLookPreset`) | shipped | clears the lease as `replaced` | admission clears look preset first |
+| Layer blend preview (`previewLayerBlendMode`) | shipped | clears the lease as `replaced` | admission clears layer blend first |
+| History scrub (`previewHistorySnapshot`) | shipped | clears the lease before any non-null scrub installs | refuses `occupied`; nothing is announced |
+| Before/After effect comparison | shipped | clears the lease before its next render | refuses `occupied` |
+| Run-checkpoint comparison | CR4 Half B (owns `Compositor` / `effectComparison`) | clears the lease before it installs | refuses `occupied` |
+| Staged Guard candidate | CR8 | clears the lease as `replaced` | refuses `occupied` |
+| Marks / findings overlay | CR6 | **not an occupant** — a non-exclusive overlay layer drawn over whatever the slot holds | unaffected; neither refuses nor clears |
+
+The rule the matrix encodes: a **human-owned view** (history scrub, Before/After, CR4’s checkpoint comparison, CR8’s staged candidate) wins the race — the agent frame refuses with `occupied` and announces nothing — while an **automated audition** (effect solo, look preset, layer blend, an older proposal frame) yields with `replaced`.
 
 1. A successful `previewTransientDocument(show)` clears effect-solo, look-preset, and layer-blend preview refs through their existing cleanup paths, including cache invalidation. If History scrub or Before/After comparison is already active, admission refuses as `occupied` instead of claiming exact proposal pixels.
 2. The render selection becomes transient document → effect solo → look preset → layer blend → committed document. `previewHistorySnapshot` (`CanvasView.tsx:4289-4295`) clears an active transient lease before installing any non-null history scrub. Enabling either comparison flag (`CanvasView.tsx:2135-2141`) does the same before its next render. Tests cover both directions: occupied-before-admission refuses; started-after-admission clears before different pixels render.
 3. Any later manual preview action clears the transient lease as `replaced` before taking its own slot. The `onCleared` callback lets Agent Run exit phone peek and show `Show on Canvas` again; it never auto-reasserts over the user’s explicit audition.
 4. Document object change, ID/revision drift, active tab/document replacement, Canvas teardown, or renderer/context unavailability clears the lease. An ABA object with the old ID/revision but a different identity is stale.
 5. No viewport, selection, active-layer, layer-panel, or History state changes just because a speculative document renders. The Layers panel intentionally continues to show the committed graph.
+6. **Canvas pointer-down revocation (CR1 owns it; CR8 depends on it by name).** A pointer-down on the canvas outside the peek strip and outside the marked controls synchronously clears the active lease as `replaced` **before** the event is handed to the canvas tool, so no tool ever begins work against speculative pixels and no stale `data-transient-document-preview-active` survives the gesture. The `onCleared` callback returns the workspace to review with `Show on Canvas`; the pointer-down never approves, rejects, or resolves anything. Pointer-down inside the marked controls or the peek strip is theirs and clears nothing.
 
 ### 3.3 Byte-identical after-shape extraction
 
@@ -354,6 +387,18 @@ The exact local copy is:
 
 `{title}` and `{target}` come only from the existing closed local humanization at `proposalReview.ts:111-177` (`proposalReviewDetails` begins at :111; `target` is built at :124-131, `title` at :175); provider prose is never echoed. Copy lives in `workspace/copy.ts` and is imported by tests.
 
+> **REVISION (review, 2026-09-03, north-star §11.3):** CR1’s copy module also owns the **program verb table** — one string per action class for every Canvas Reply lane, because seven siblings had proposed five verbs for one commit slot and four for one return slot:
+>
+> | Action class | The one string | Notes |
+> |---|---|---|
+> | approve what the canvas is showing (pre-commit) | `Approve` | the shipped verb; CR3’s `Apply <N>%`, CR5’s `Apply "<label>"`, CR7’s `Apply to Selection` and CR8’s `Apply` all collapse to this verb |
+> | post-commit verdict on an applied edit | `Keep` | unchanged: `Keep Result` / `Keep Edit` today; never used for a pre-commit control |
+> | return to the committed canvas, keeping the run and the proposal | `Back to Review` | fixed by CR1; a caller may not override it |
+> | cancel and close the surface | `Cancel` | **`Cancel Preview` is not a string** |
+> | reopen a saved version | `Put Back` | **`Restore` is not a string** |
+>
+> Only the commit verb is caller-supplied (§4.3); the other three are fixed constants. CR1’s own caller supplies `Approve` for the peek strip’s primary control — the same shipped string as the desktop review body’s `Approve` button — and it calls exactly today’s `resolvePendingProposalReview('approve')`; no existing Approve control, copy or pin changes. `Keep` stays the post-commit verdict verb. (Orchestrator decision 2026-09-03, correcting an earlier draft of north-star §11.3 that said "commit = Keep".)
+
 ### 3.7 Approval and teardown lifecycle
 
 The active lease is set only by a successful Canvas admission and clears synchronously, guarded by the stable owner token **and the exact returned lease token**, on:
@@ -434,7 +479,7 @@ The child registers one owner-and-lease-tokened presentation and returns an unre
 
 - Ordinary `presentation === 'sheet'` remains the current full-height modal dialog.
 - On phone, successful derivation sets `peekRequested`; the speculative Canvas action does **not** run while text input, IME composition, an open listbox, or a foreign modal owns interaction. “Foreign modal” excludes the owning Agent sheet. Shell rechecks on `focusout`, `compositionend`, the registered listbox-close callback, and foreign-dialog close; unregister/proposal replacement cancels the request. There is no indefinite “until settled” promise without an event.
-- Shell mounts the dormant peek host, measures it, remembers the exact review/focus trigger, and asks AppShell for the one atomic `{mode:'peek', insetPx}` transition. After that effective snapshot commits and the canvas is reachable, the workspace layout effect calls `previewTransientDocument(show)`. Only `{code:'shown'}` moves focus — to the peek host `role="region"` (`tabIndex={-1}`, `{preventScroll:true}`), **never to Approve**, so a key still being pressed to dismiss the keyboard cannot resolve consent; Approve stays one Tab away and §4.4's native-activation rule stands — and publishes the entry narration. A test asserts `document.activeElement` is the peek host, not Approve, after entry. `occupied`, `stale`, or `unavailable` rolls AppShell back to review and exposes the exact failure state; it never announces inaccessible pixels.
+- Shell mounts the dormant peek host, measures it, remembers the exact review/focus trigger, and asks AppShell for the one atomic `{mode:'peek', insetPx}` transition. After that effective snapshot commits and the canvas is reachable, the workspace layout effect calls `previewTransientDocument(show)`. Only `{code:'shown'}` moves focus — to the peek host `role="region"` (`tabIndex={-1}`, `{preventScroll:true}`), **never to the primary commit control**, so a key still being pressed to dismiss the keyboard cannot resolve consent; that control stays one Tab away and §4.4's native-activation rule stands — and publishes the entry narration. A test asserts `document.activeElement` is the peek host, not the commit control, after entry. `occupied`, `stale`, or `unavailable` rolls AppShell back to review and exposes the exact failure state; it never announces inaccessible pixels.
 - In effective peek, AppShell removes backdrop and canvas isolation in the same render that Shell removes `role="dialog"`, `aria-modal`, and modal focus containment. The peek host is `role="region" aria-label="Agent Preview Controls"`.
 - The **entire current review column**—header with Ledger/Close plus body—and the separate ledger subtree remain mounted but receive both `inert` and `aria-hidden="true"` and are visually hidden. The peek host is their sibling, never their descendant. Tests prove Ledger and Close disappear from the accessibility tree and tab order.
 - Exit is ordered: close any frames popup; clear the exact owner+lease; atomically restore `{mode:'review', insetPx:0}`; wait for the review subtree to lose inert/`aria-hidden`; then focus the proposal heading, remembered trigger, or `Show on Canvas`. `Committed canvas`, `Back to Review`, and strip-owned Escape use this same restoration path. They preserve the run/proposal and never call reject/Stop/close/Undo.
@@ -444,22 +489,33 @@ The child registers one owner-and-lease-tokened presentation and returns an unre
 ### 4.3 Geometry at 375 × 812
 
 - Root remains `right: 0`, width `min(520px, 100vw - --toolbar-w)` = **323 px** at 375 px. Peek explicitly replaces the current `fixed inset-y-0` geometry with `top:auto`, `bottom:var(--statusbar-h)`, `height:auto`, and a bounded `max-height`; no top/bottom overconstraint is allowed.
-- Layout is one truncating frame-picker chip plus native `type="button"` `Approve` and `Back to Review` controls. It is one **72 px** non-wrapping row at 375×812 and every target is at least 44×44 px. At compact height or 200% page zoom it may wrap, but no control may clip.
+- Layout is a **composition contract**, not a fixed row. The strip has exactly four slots and every later lane fills them rather than redesigning the strip:
+
+  1. **identity/summary slot** — caller-supplied; CR1 supplies the truncating frame-picker chip (§5.2). A caller may put a sentence here instead (CR6’s finding) as long as the chip stays reachable.
+  2. **primary commit control** — one native `type="button"`; the caller supplies its label from §3.6’s program verb table (CR1 supplies `Approve`).
+  3. **secondary return control** — label fixed by CR1 as `Back to Review`; a caller may not rename it.
+  4. **one optional third control** — caller-supplied (CR4’s `Ask before each edit`, CR7’s `Keep Ring Selection`); at most one, and it may never be a second commit.
+
+  No slot beyond the fourth, no second chip (§5.2), and no fixed height: **the measured block size is the published inset** (next bullet). At 375×812 with CR1’s own three controls it happens to render as one non-wrapping row of roughly 72 px — an observation, not a contract.
+
+  > **REVISION (review, 2026-09-03, north-star §11.3):** the strip was previously fixed as “one truncating frame-picker chip plus native `Approve` and `Back to Review` controls … one **72 px** non-wrapping row,” while CR3, CR4, CR5, CR6, CR7 and CR8 each redefine its contents — five verbs for one commit slot and four for one return slot. The fixed row, the fixed height and the caller-fixed commit label are deleted in favour of the four slots above and §3.6’s verb table.
+
+- Every target is at least 44×44 px. At compact height, 200% page zoom, or a caller that fills all four slots, the strip may wrap; no control may clip.
 - A `ResizeObserver` on the strip reports its real border-box block size. Shell measures before entering effective peek and AppShell publishes that exact pixel value as `--agent-canvas-reply-peek-inset`; later wraps/padding changes update it. The avoidance inset is never hard-coded to 72 px. Clear it to `0px` outside peek.
 - CanvasView offsets its bottom zoom/view and selection controls by that variable (`CanvasView.tsx:7583-7670`). `NotificationCenter` offsets its separately owned history trigger/panel at `src/ui/canvas/overlay/NotificationCenter.tsx:111-120`. The test asserts strip, status bar, zoom, selection, and notification rectangles do not intersect.
-- At 375×812, usable canvas must retain at least **96×96 CSS px**. Repeat at 390×420 and 200% page zoom with a **64×64 CSS px** minimum; all three controls remain visible, no horizontal or vertical document overflow appears, and the observed inset equals the strip’s measured block size.
+- At 375×812, usable canvas must retain at least **96×96 CSS px**. Repeat at 390×420 and 200% page zoom with a **64×64 CSS px** minimum; every filled slot remains visible, no horizontal or vertical document overflow appears, and the observed inset equals the strip’s measured block size.
 - The current document does not opt into a nonzero iOS safe-area viewport. CR1 does not silently widen scope to `index.html`; measuring the complete rendered strip means any existing/future padding is included, but real notch insets remain explicit integration debt in §12.
 
 ### 4.4 Keyboard labels on phone
 
-The strip visibly pairs `Approve` with `Enter` and `Back to Review` with `Esc`, but these are not global shortcuts:
+The strip visibly pairs the primary commit control (`Approve`, §3.6) with `Enter` and `Back to Review` with `Esc`, but these are not global shortcuts:
 
-- plain Enter approves **only** through browser-native activation of the focused, labelled `type="button"` Approve control. CR1 adds no plain-Enter keymap and no mapped-root relay;
+- plain Enter commits **only** through browser-native activation of the focused, labelled `type="button"` primary commit control, which calls the unchanged `resolvePendingProposalReview('approve')`. CR1 adds no plain-Enter keymap and no mapped-root relay;
 - the frame-picker chip keeps native Enter/Space button behavior and opens its listbox, so Enter must not approve while that chip is focused;
 - Cmd/Ctrl+Enter retains the current workspace approval behavior;
 - Escape is owned only by the marked strip or its portals. Priority there is open frames listbox → open Compare UI → preview return-to-review → existing shell close; Canvas-focused Escape remains editor-owned.
 
-Touch has labelled taps for all three actions. No hover, swipe, long-press, or ambient gesture resolves anything.
+Touch has a labelled tap for every filled slot. No hover, swipe, long-press, or ambient gesture resolves anything.
 
 ## 5. Keyboard and screen-reader form
 
@@ -487,12 +543,32 @@ Create `src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.tsx` as the
 - choosing committed uses §4.2’s ordered restore path and preserves review; choosing current proposal re-derives/re-admits against the still-current fence and receives a new lease;
 - DOM root carries `data-automation-workspace-host="true"` and `data-agent-canvas-reply-controls="true"` so editor shortcuts yield even when portaled into the peek host.
 
-CR3 may add strength frames, CR4 may add run-history frames, and CR5 may add fan frames to this closed presentation model. They must not change the button/listbox semantics or make focus/hover select a commit.
+> **REVISION (review, 2026-09-03, north-star §11.2):** `AgentCanvasReplyControls` is **the single on-canvas chip + listbox host for the whole program**, and it is a **composition contract**, not a closed list of CR1 options. The old sentence (“CR3 may add strength frames, CR4 may add run-history frames, and CR5 may add fan frames … They must not change the button/listbox semantics”) named no extension point, so CR4 designed a second chip (`AgentInstantHistoryChip.tsx`) and CR8 asked the orchestrator for two renderers that do not exist. The contract is:
+>
+> ```ts
+> export interface AgentCanvasReplyFrameV1 {
+>   readonly id: string;                 // unique within the host
+>   readonly label: string;              // the option's visible text
+>   readonly thumbnailUrl?: string;      // optional; the listbox stays text-first
+>   readonly onAudition: () => void;     // display this frame; never commits
+>   readonly onCommit: () => void;       // the caller's own commit path
+> }
+>
+> export interface AgentCanvasReplyFrameGroupV1 {
+>   readonly id: string;                 // one per registering lane/surface
+>   readonly label: string;              // rendered as the option-group label
+>   readonly frames: readonly AgentCanvasReplyFrameV1[];  // ordered
+> }
+>
+> registerFrameGroup: (group: AgentCanvasReplyFrameGroupV1) => () => void;
+> ```
+>
+> Callers register **frame groups**; the host renders each as an option group inside its **one** listbox, in registration order, with CR1’s own group (`Current proposal — not applied`, `Committed canvas`) always first. `onAudition` fires on selection and never commits; `onCommit` is reached only through the strip’s primary commit control or the caller’s own surface. CR4’s run-history filmstrip is a frame group inside this host, **not a second chip**; CR3’s rail and CR5’s fan publish frame descriptors into it; CR8’s two “exact mount paths” collapse to this one host. No sibling changes the host’s button/listbox semantics, mounts a second chip, or lets focus or hover select a commit. Unregistering a group while one of its frames is displayed clears the transient lease through §3.2’s policy and returns the selection to `Committed canvas`.
 
 ### 5.3 Focus behavior
 
 - Desktop proposal arrival does not steal focus; the current pending-proposal heading/focus policy remains. The canvas change is announced politely.
-- Phone collapse deliberately moves focus out of the soon-inert **review subtree** to the portaled peek host region (never directly to Approve) as §4.2 describes.
+- Phone collapse deliberately moves focus out of the soon-inert **review subtree** to the portaled peek host region (never directly to the primary commit control) as §4.2 describes.
 - Every future hover audition using this seam must expose the same behavior on focus, plus a labelled tap. Blur/pointer leave may change only the displayed frame, never approve it.
 - Within the marked controls only, Escape priority is: close an open frames listbox → close Compare Options if open → clear active canvas preview/return to review → current shell close behavior. Each layer handles and stops the event it owns. Canvas-focused Escape never enters this chain.
 - Focus never moves to the Canvas visual chip. `aria-controls="canvas-workspace"` may be added to the frame option/trigger only if it references the existing focusable canvas root; it does not imply the canvas is a dialog.
@@ -502,13 +578,18 @@ CR3 may add strength frames, CR4 may add run-history frames, and CR5 may add fan
 ### 6.1 Root and placement
 
 - `AgentCanvasReplyControls.tsx`, `AgentWorkspacePeekContext.tsx`, and other files under `src/ui/automation/agentRun/` use the existing `agent-run` / emitted `agent-lazy/` family (`vite.config.ts:282`).
+- The new files under `src/ui/automation/agentRun/**` (`AgentCanvasReplyControls.tsx`, `AgentWorkspacePeekContext.tsx`) need **no pin at all**: the existing `agent-run` prefix pin at `vite.config.ts:282` already covers that directory.
 - Before editing `vite.config.ts`, run the §10 import-owner audit for every new Agent-lib module. The review mapper is expected to be fetched by Agent Run and may need an exact `agent-run` pin. The three after-shape helpers and canonical validator already feed execution/local/procedure/ghost callers; pin each to the **existing family of the import owner that fetches it**, or leave it in the caller-owned shared graph if the emitted report proves that is the current policy. Prefix spelling is not evidence of ownership (`docs/agents/bundle-audit.md:101-115`).
+
+  > **REVISION (review, 2026-09-03, north-star §11.7):** the review asked for `vite.config.ts` to move to the negative list. North-star §11.7 overrides that for this lane: **“cr1 may add exact source pins for its own new modules (it is first in the train). From cr2 onward the orchestrator owns the file.”** So CR1 keeps the file on its positive list, but only for **exact pins naming its own new modules to existing roots** — never a root, a prefix, or a sibling’s module. Every such pin is also listed in the §13 report as a one-line path list, so the orchestrator can fold it into the wave’s pin commit if the lane is rebased or split; and Binding rule 5 now stops this lane for reconciliation if a sibling or the root-reservation commit (`agent-look`, `editor-coach` — north-star §11.8) has already touched the file.
 - `src/lib/shell/transientDocumentPreview.ts`, the Canvas action/ref, and the small AppShell modality mirror are necessarily eager because CanvasView/AppShell consume them. They must import no Agent module.
 - **No new root is requested.** Therefore there are no `chunk-policy.ts`, `sw-build.ts`, `check-bundle-budget.ts`, or root-registration test edits.
 
 ### 6.2 Estimate and stop rules
 
-Planning estimate before any byte-neutral offset: eager code would add **+0.4–1.2 kB gzip** and Agent on-demand **+0.5–1.5 kB gzip** after removal of local thumbnail controls; non-Agent on-demand should remain **0.00 kB**. That estimate predicts a likely north-star conflict, not a spending allowance. The landed result must measure entry **0.00**, boot **0.00**, and install-precache **0.00 kB gzip delta**. No image asset, model, font, or WASM is added. Reuse an icon already present in the owning emitted chunk; a new `lucide-react` member that grows shared `icons` is a stop-and-reconsider hazard. Service-worker precache gains no new root.
+Planning estimate: eager code adds **+0.4–1.2 kB gzip** and Agent on-demand **+0.5–1.5 kB gzip** after removal of local thumbnail controls; non-Agent on-demand should remain **0.00 kB**. That is a prediction to measure against, not a spending allowance. No image asset, model, font, or WASM is added. Reuse an icon already present in the owning emitted chunk; a new `lucide-react` member that grows shared `icons` is a stop-and-reconsider hazard. Service-worker precache gains no new root.
+
+> **REVISION (review, 2026-09-03, north-star §4.9 + §11.1):** the sentence “the landed result must measure entry **0.00**, boot **0.00**, and install-precache **0.00 kB gzip delta**” is deleted. It contradicted the binding byte rule and this section’s own estimate, and north-star §11.1 requires every lane to delete its private 0.00 kB landing gate. The measured rule below is the whole rule.
 
 Implementation must capture before and after with:
 
@@ -517,7 +598,9 @@ npm run build
 npx vite-node scripts/check-bundle-budget.ts
 ```
 
-Report entry / boot / install-precached / on-demand Agent Run / non-Agent on-demand, each before→after and delta, plus the shape-guard line. Any family delta above **2 kB** stops. Any red fence stops. Never raise a budget. > **ORCHESTRATOR DECISION (2026-09-03, answers §14 Q1):** the north-star §4.9 was amended the same day. Literal zero-byte identity is not required for the eager CanvasView action/ref/render branch and the AppShell modality mirror. The binding rule is: every fence stays green, the boot shape guard and the precache root set are unchanged, and the measured eager delta is stated in the report and stays within this spec's own estimate (+0.4–1.2 kB gzip) and under bundle-audit §5's 2 kB escalation threshold. AGENTS.md's dormant-code rule still applies: the eager seam must be mounted and reachable in this lane, never parked for a later one. Any delta above the estimate stops the lane for review; a red fence stops it outright; nobody raises a budget.
+Report entry / boot / install-precached / on-demand Agent Run / non-Agent on-demand, each before→after and delta, plus the shape-guard line and the install-precache root set. The stop rules, in full: **any red fence stops the lane outright**; **any family delta above `docs/agents/bundle-audit.md` §5’s 2 kB gzip threshold stops it for orchestrator escalation**; a changed boot shape guard or precache root set stops it; a measured eager delta above this section’s +0.4–1.2 kB estimate stops it for review even while green. A green fence with a stated sub-estimate eager delta is a landing, not a violation. Never raise a budget.
+
+> **ORCHESTRATOR DECISION (2026-09-03, answers §14 Q1):** the north-star §4.9 was amended the same day. Literal zero-byte identity is not required for the eager CanvasView action/ref/render branch and the AppShell modality mirror. The binding rule is: every fence stays green, the boot shape guard and the precache root set are unchanged, and the measured eager delta is stated in the report and stays within this spec's own estimate (+0.4–1.2 kB gzip) and under bundle-audit §5's 2 kB escalation threshold. AGENTS.md's dormant-code rule still applies: the eager seam must be mounted and reachable in this lane, never parked for a later one. Any delta above the estimate stops the lane for review; a red fence stops it outright; nobody raises a budget.
 
 ## 7. Parity
 
@@ -526,6 +609,15 @@ Report entry / boot / install-precached / on-demand Agent Run / non-Agent on-dem
 The required parity here is after-shape parity, not command authority: the shared-helper proof in §3.8 must show the derived canvas `Document` equals the checked executor’s unbumped `after` object, with only the Canvas’s negative render revision differing at presentation time.
 
 ## 8. Scope — file ownership
+
+> **REVISION (review, 2026-09-03, north-star §11.12): CR1 is XL, not “M (+ cut 2)”, and the recommended shape is two sub-lanes.** Recorded as this spec’s dated sizing deviation. The named work is ~45 owned paths: edits to two files of 7,884 and 8,534 lines, an `AppShell` modality change that flips backdrop/inertness/focus-trap semantics, a new React context plus portal host, a measured `ResizeObserver` inset consumed by `CanvasView` and `NotificationCenter`, three byte-identical helper extractions plus a fourth from `agentExactStoreCommand.ts`, a 12-reason mapper, a parity suite that controls the UUID/`Math.random` stream per family, ~14 new or edited unit/component test files, and two e2e specs. The two halves have almost disjoint failure modes:
+>
+> | Sub-lane | Scope | Owns |
+> |---|---|---|
+> | **1a — derivation seam** | the three after-shape extractions, `agentCanonicalDocumentAfter.ts`, the mapper and its three test files, `transientDocumentPreview.ts` (+ tests), the `CanvasView` ref/action/render choice/data attribute/visual chip/live channel, `CanvasActionsContext.tsx`, the coordinator re-export, desktop `AgentCanvasReplyControls` and its frame-group host, Cut 1 + Cut 2, the parity and both mutation arms | `CanvasView.tsx`, `CanvasActionsContext.tsx`, `AgentRunWorkspace.tsx` (lease lifecycle), `proposalPreviewCoordinator.ts`, `ProposalPreviewControls.tsx`, `AgentRunDecisionRegion.tsx`, `AgentCanvasReplyControls.tsx`, `agent-run.browser.spec.ts`, `vite.config.ts` |
+> | **1b — phone peek + AT** | `AgentWorkspacePeekContext.tsx`, `AgentWorkspaceShell` review/peek state and inert/focus/Escape, the `AppShell` isolation mirror and inset publication, `NotificationCenter` inset consumption, the four-slot peek strip and its portal, `touchConsentInvariant` additions, touch e2e | `AgentWorkspaceShell.tsx`, `AppShell.tsx`, `AgentWorkspacePeekContext.tsx`, `NotificationCenter.tsx`, `touch-agent-run.browser.spec.ts`, `AgentRunWorkspace.tsx` (peek registration only) |
+>
+> **1a lands before 1b and 1b rebases onto it; they are never in flight at the same time.** `AppShell.tsx`, `AgentWorkspaceShell.tsx`, `AgentWorkspacePeekContext.tsx`, `NotificationCenter.tsx` and `touch-agent-run.browser.spec.ts` are 1b’s alone and 1a never touches them; `CanvasView.tsx`, `CanvasActionsContext.tsx`, the derivation modules and `agent-run.browser.spec.ts` are 1a’s alone. The single file both need is `AgentRunWorkspace.tsx`: 1a lands the derive/admit/clear lease and the source gate, and 1b adds only the peek registration and the peek-gated narration timing on top of 1a’s landed code. 1b consumes 1a’s `onCleared` callback and action result codes; until 1b lands, phone review keeps today’s full-height modal sheet and the seam is desktop-only — the eager code is still mounted and reachable, so the dormant-code rule holds in both orders. If the orchestrator runs CR1 as a single lane, the file groups below apply unchanged and Binding rule 6’s Cut 1 → Cut 2 order governs.
 
 ### Positive list — implementation lane may create or edit
 
@@ -558,7 +650,7 @@ The required parity here is after-shape parity, not command authority: the share
 - `src/lib/automation/agent/review/agentProposalPreviewDocument.authority.test.ts` — create; mapper and transitive import boundary.
 - `src/automationRuntime/proposalPreviewCoordinator.ts` — import/re-export moved types and keep branch routing for provider/variants.
 - `src/automationRuntime/proposalPreviewCoordinator.test.ts` — provider/Compare branch, variant serialization, restore, queue, and capture assertions; it does not own `runSource` routing.
-- `vite.config.ts` — exact existing-root pins only when the import-owner audit requires them; no root changes.
+- `vite.config.ts` — exact existing-root pins for **CR1’s own new modules only**, and only when the import-owner audit requires them; no root, prefix, or sibling changes. North-star §11.7 grants this to CR1 because it is first in the train; every pin added is also reported in §13 as a path list, and Binding rule 5 stops the lane if a sibling or the root-reservation commit has already touched the file. CR1’s `src/ui/automation/agentRun/**` files need no pin (§6.1).
 
 **Agent Run lifecycle, copy, phone, and AT**
 
@@ -570,7 +662,7 @@ The required parity here is after-shape parity, not command authority: the share
 - `src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.tsx` — create.
 - `src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.test.tsx` — create.
 - `src/ui/automation/agentRun/proposal/ProposalPreviewControls.tsx` — retain provider branch; split local presentation.
-- `src/ui/automation/agentRun/proposal/ProposalPreviewControls.test.tsx` — provider invariance and local absence.
+- `src/ui/automation/agentRun/proposal/ProposalPreviewControls.test.tsx` — provider invariance and local absence, **plus a new provider-side `busy={true}` assertion pinning the retained `Rendering local preview…` copy**, which §1.6 records as currently unpinned.
 - `src/ui/automation/agentRun/workspace/AgentWorkspacePeekContext.tsx` — create.
 - `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx` — own review/peek state, inert/focus/Escape/strip host.
 - `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.test.tsx` — modality, identity, focus, Escape.
@@ -609,7 +701,7 @@ The required parity here is after-shape parity, not command authority: the share
 5. **No fallback executor preview for local failures.** It would preserve exactly the isolation/inert/PNG behavior CR1 is retiring and could turn a semantic refusal into execution.
 6. **No post-commit UI change.** Applied-result review, Keep/Undo, receipts, evidence, and run ending are CR4 or later.
 7. **No Layers-panel ghost rows.** The panel intentionally reflects committed state; a speculative fake layer would misstate the model and create a second lifecycle.
-8. **No generic derived-document snapshot API.** Only Compare/CR3 presently needs it; adding it here widens Canvas authority and bytes without serving the first visible moment.
+8. **No generic derived-document snapshot API, and no transient resource (mask) plane.** Only Compare/CR3 presently needs arbitrary readback; adding it here widens Canvas authority and bytes without serving the first visible moment. Per north-star §11.6 the lease is **Document-only**: CR7’s masked adjustment needs uploaded mask pixels (`Compositor.ts:2649` resolves a mask only through `resources.getMask(layer.id)`), and CR7 adds that lease-keyed resource plane as its own additive seam in `CanvasView` when it reaches its slot in the train, designed against §3.1’s contract. CR1 is not amended after the fact, and no sibling widens the `show` payload.
 9. **No new global/Zustand preview slice or persistence.** One owner-tokened ref and lazy component state match the transient lifetime.
 10. **No swipe, hold-on-canvas, agent cursor, or animation theatre.** They collide with tools or imply work that did not occur.
 11. **No large-file decomposition.** ADR 0068 says these files are transaction/authority boundaries; CR1 extracts only reusable module-scope after-shapes.
@@ -623,7 +715,7 @@ The required parity here is after-shape parity, not command authority: the share
 2. The actual Canvas pixels are rendered from the shared after-shape with a unique revision satisfying `isTransientRenderRevision` (`< -1`; never reserved `-1`). The Layers panel remains unchanged.
 3. Approve synchronously clears the transient lease, calls the existing approval resolver once, and produces the existing one checked command/receipt path.
 4. Source object/ID/revision drift, active selection, invalid binding, renderer unavailable, Escape, revise, Stop, replacement, and unmount all fail/clear as specified.
-5. Provider base Preview and all Compare Options outputs/copy are unchanged.
+5. Provider base Preview and all Compare Options outputs/copy are unchanged, and the retained provider busy copy `Rendering local preview…` gains its first explicit `busy={true}` assertion (§1.6 records it as previously unpinned, so a silent deletion would go unnoticed).
 
 Focused Cut 1 command:
 
@@ -633,7 +725,10 @@ npx vitest run --no-file-parallelism \
   src/lib/automation/agent/layer/agentAdjustmentExecution.test.ts \
   src/lib/automation/agent/review/agentProposalPreviewDocument.test.ts \
   src/lib/automation/agent/review/agentProposalPreviewDocument.parity.test.ts \
+  src/lib/automation/agent/review/agentProposalPreviewDocument.authority.test.ts \
+  src/lib/automation/agent/execution/agentCanonicalDocumentAfter.test.ts \
   src/lib/shell/transientDocumentPreview.test.ts \
+  src/lib/shell/transientDocumentPreview.authority.test.ts \
   src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts \
   src/automationRuntime/proposalPreviewCoordinator.test.ts \
   src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx \
@@ -642,6 +737,8 @@ npx vitest run --no-file-parallelism \
 ```
 
 Expected: all pass; the three pre-existing executor test files have no diff.
+
+> **REVISION (review, 2026-09-03):** four test files the §8 positive list requires the lane to create were executed by neither focused command, so “all pass” proved nothing about them and the lane could have handed off with them unwritten — including the **two authority tests that are the only proof of §3.1’s and §3.4’s static-import boundaries**. `agentProposalPreviewDocument.authority.test.ts`, `agentCanonicalDocumentAfter.test.ts` and `transientDocumentPreview.authority.test.ts` are added to Cut 1 above; those three plus `NotificationCenter.test.tsx` are added to Cut 2 below.
 
 ### 10.2 Cut 2 acceptance
 
@@ -660,8 +757,12 @@ npx vitest run --no-file-parallelism \
   src/lib/automation/agent/layer/agentLayerExecution.test.ts \
   src/lib/automation/agent/review/agentProposalPreviewDocument.test.ts \
   src/lib/automation/agent/review/agentProposalPreviewDocument.parity.test.ts \
+  src/lib/automation/agent/review/agentProposalPreviewDocument.authority.test.ts \
+  src/lib/automation/agent/execution/agentCanonicalDocumentAfter.test.ts \
   src/lib/shell/transientDocumentPreview.test.ts \
+  src/lib/shell/transientDocumentPreview.authority.test.ts \
   src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts \
+  src/ui/canvas/overlay/NotificationCenter.test.tsx \
   src/automationRuntime/proposalPreviewCoordinator.test.ts \
   src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx \
   src/ui/automation/agentRun/AgentRunWorkspace.test.tsx \
@@ -671,16 +772,17 @@ npx vitest run --no-file-parallelism \
   src/ui/layout/AppShell.test.tsx
 ```
 
-Expected: all pass with zero warnings/unhandled rejections.
+Expected: all pass with zero warnings/unhandled rejections. If §8’s sizing deviation is taken and the lane runs as 1a + 1b, sub-lane 1a runs this list without `NotificationCenter.test.tsx`, `AgentWorkspaceShell.test.tsx` and `AppShell.test.tsx`, and 1b runs the whole list.
 
 ### 10.3 Phone and AT acceptance
 
-1. Ordinary 375×812 sheet remains a modal with backdrop. A successfully shown local proposal becomes a 323×72-ish non-modal strip above status, with no backdrop or canvas inertness, no overflow, all targets ≥44 px, and no overlap with zoom/selection/notifications.
-2. Review body and ledger stay mounted but are inert and aria-hidden only in peek. Focus never remains inside them. Back/Escape restores full review without closing or resolving; Approve runs exactly once.
+1. Ordinary 375×812 sheet remains a modal with backdrop. A successfully shown local proposal becomes a **323 px-wide** non-modal strip above status whose height is whatever its filled slots measure (CR1’s own three controls render as one ~72 px row, asserted as the *measured* value, never as a constant), with no backdrop or canvas inertness, no overflow, all targets ≥44 px, and no overlap with zoom/selection/notifications.
+2. Review body and ledger stay mounted but are inert and aria-hidden only in peek. Focus never remains inside them. `Back to Review`/Escape restores full review without closing or resolving; the primary commit control runs exactly once.
 3. At 899→900→899 px, the same goal, proposal, action ID, run, and preview lease survive.
 4. At 390×420 and 200% zoom, controls remain reachable and canvas has non-zero usable area.
 5. Exactly five **always-mounted `sr-only` Canvas announcement channels** remain; the guard scopes to the persistent block at today’s `CanvasView.tsx:7016-7037`, not every conditional loading/status node elsewhere in the component. Entry/clear sentences are exact, transient narration adds no sixth persistent channel, competing preview narration is absent, the visual Canvas chip is hidden from AT, and the focus twin is a labelled button/listbox.
-6. Plain Enter never globally steals crop/transform/lasso/Pen commits; it approves only by native focused Approve semantics inside the marked strip. Escape priority matches §5.3.
+6. Plain Enter never globally steals crop/transform/lasso/Pen commits; it commits only by native focused-button semantics on the strip’s primary commit control. Escape priority matches §5.3.
+7. The chip host renders **one** listbox: CR1’s own frame group plus any registered group appears as option groups inside it, and no test may find a second on-canvas chip (§5.2). A canvas pointer-down outside the strip and controls clears the lease before any tool handler runs (§3.2.6).
 
 ### 10.4 E2E pins touched
 
@@ -798,16 +900,18 @@ Run that command from the repository root, the same directory in which §11.1 re
 8. **Two speculative sources claim the canvas.** All show paths must use the collision policy and callback; no stale data attribute or contradictory live sentence.
 9. **Focus trapped in inert content.** Peek must move focus after its strip exists and clear inert before return. CSS collapse alone is a blocker.
 10. **Phone canvas remains inert.** AppShell owns background isolation today; Shell must notify its mode. Removing only `aria-modal` is insufficient.
-11. **Strip covers Canvas controls.** Publish/clear the 72 px inset and test zoom, selection, notification, safe area, compact height, and breakpoint crossings.
+11. **Strip covers Canvas controls.** Publish/clear the *measured* inset — never a 72 px constant — and test zoom, selection, notification, safe area, compact height, wrapped strips, and breakpoint crossings.
 12. **Enter steals editor tools.** Plain Enter is never global. The frame-picker’s native Enter must open/select, not approve.
 13. **Escape closes the run.** Preview Escape is handled before Compare/shell close only when the preview/listbox layer owns it; tests assert `onClose` remains untouched.
 14. **Announcement storm.** Do not bind live text to rAF or repeatedly set the same sentence. Five persistent regions remain five.
 15. **Source-reader breakage.** CanvasView has eight exact readers and Workspace has two. Moving code or changing pinned anchor strings without inspecting them can red unrelated structural gates.
-16. **Eager byte fence.** The required seam and modal mirror add boot code where comments report little headroom. Measure; never reprice locally.
+16. **Eager byte fence.** The required seam and modal mirror add boot code where comments report little headroom. Measure all five families, state the eager delta, and never reprice locally; a red fence, a changed shape guard or precache root set, or a delta above bundle-audit §5's 2 kB threshold stops the lane (§6.2). A green fence with a stated sub-estimate delta is a landing, not a violation — no 0.00 kB gate exists.
 17. **StrictMode effect churn.** Owner-token clear must be idempotent and must not let the first mount cleanup clear the second mount’s lease.
 18. **Context loss.** Never announce “showing” unless Canvas returns `shown`; loss exits peek and displays the exact failure sentence without branch fallback.
 19. **Layers-panel mismatch mistaken for a bug.** It intentionally shows committed state. Copy must not imply the speculative adjustment layer already exists.
 20. **Manual audition replacement surprises the user.** The on-clear callback returns the workspace to review with `Show on Canvas`; it must not silently reassert the agent frame over the manual choice.
+21. **A program contract is implemented as CR1-private.** Three of CR1’s surfaces are now composition contracts other lanes build against — the chip host’s frame groups (§5.2), the peek strip’s four slots and verb table (§3.6, §4.3), and the precedence matrix (§3.2). Shipping any of them hard-coded to CR1’s own two options, three controls or two competitors forces a sibling to fork the host, which north-star §11.2–§11.5 forbids. Each ships with at least one test that registers a *second*, synthetic group/slot/occupant.
+22. **The Document-only line is crossed by accident.** Adding an optional resource/mask field to the `show` request “because CR7 will need it” breaks north-star §11.6 and puts an unmounted eager field in `CanvasView`. The authority test pins the request shape.
 
 ## 13. Report
 
@@ -821,22 +925,28 @@ The implementation lane’s final message must contain:
 6. Provider base Preview and Compare Options unchanged proof; which isolated consumers remain.
 7. Phone geometry/focus/modality and five-live-region results, including 375×812 and 390×420.
 8. Every focused command and result, plus browser-environment caveats distinct from assertion failures.
-9. Before→after entry / boot / install-precache / Agent on-demand / non-Agent on-demand gzip numbers and shape-guard status; whether owner accepted any eager delta.
+9. Before→after entry / boot / install-precache / Agent on-demand / non-Agent on-demand gzip numbers, the **measured eager delta stated against §6.2's +0.4–1.2 kB estimate**, the shape-guard line, and the unchanged install-precache root set. No 0.00 kB claim is expected or accepted as a substitute for the five measurements.
 10. Both mutation arms: original SHA-256 values, expected red tests, restored green tests, and matching restored hashes.
 11. Deviations and remaining risks.
-12. This README row:
+12. **The `vite.config.ts` hand-up:** the exact list of new module paths CR1 pinned (or the sentence "no pin was required"), so the orchestrator can carry it into the wave's pin commit. From CR2 onward this list is handed up instead of committed (north-star §11.7).
+13. **The three program contracts as shipped**, for the siblings that inherit them: the frame-group descriptor type actually exported by `AgentCanvasReplyControls` (§5.2), the peek strip's four slots and the verb-table constants in `workspace/copy.ts` (§3.6, §4.3), and the render-precedence matrix as implemented (§3.2), including the canvas pointer-down revocation CR8 depends on.
+14. This README row, which matches the row already present in `.codex/README.md`:
 
-   `| [\`cr1-canvas-reply.md\`](cr1-canvas-reply.md) | CR1 — Show the exact proposal where the work lives |`
+   `| [\`cr1-canvas-reply.md\`](cr1-canvas-reply.md) | CR1 — The canvas is the reply: show the exact proposal where the work lives |`
 
-13. This paste-ready PLAN paragraph, replacing every placeholder with measured facts:
+15. This paste-ready PLAN paragraph, replacing every placeholder with measured facts:
 
-> Canvas Reply — CR1 landed the agent-agnostic transient `Document` seam: local-planner proposals for `<family/target matrix>` now render on the live canvas before approval without touching the store, History, isolation, or receipts. The shared after-shape parity matrix passed `<N>` cases, the three existing executor suites remained unchanged, and Approve still produced exactly `<revision/history evidence>`. Phone review now enters a non-modal peek at `<measured geometry>` while the five-region AT contract announces the exact shown/cleared state; provider base Preview and Compare Options remain `<unchanged evidence>`. Focused verification was `<commands/results>` and the serial integration gate was `<result or explicitly pending owner integration>`. Bundle deltas were entry `<before→after>`, boot `<before→after>`, install-precache `<before→after>`, Agent on-demand `<before→after>`, and non-Agent on-demand `<before→after>` gzip with `<shape-guard/owner disposition>`.
+> Canvas Reply — CR1 landed the agent-agnostic transient `Document` seam: local-planner proposals for `<family/target matrix>` now render on the live canvas before approval without touching the store, History, isolation, or receipts. The shared after-shape parity matrix passed `<N>` cases, the three existing executor suites remained unchanged, and Approve still produced exactly `<revision/history evidence>`. Phone review now enters a non-modal peek whose measured strip inset was `<measured geometry>` while the five-region AT contract announces the exact shown/cleared state; provider base Preview and Compare Options remain `<unchanged evidence>`. The lane also froze the three contracts every sibling inherits — one chip host with registerable frame groups, the four-slot peek strip with the program verb table (`Approve` pre-commit / `Keep` post-commit / `Back to Review` / `Cancel` / `Put Back`), and the render-precedence matrix including canvas pointer-down revocation — and stayed Document-only, leaving CR7 to add the mask-plane seam. **CR1 minted no ADR:** it is a presentation seam under existing ADR 0004 exact-preview discipline (north-star §11.9). Sized XL against the north-star's "M (+ cut 2)" and delivered as `<one lane | sub-lanes 1a then 1b>`. Focused verification was `<commands/results>` and the serial integration gate was `<result or explicitly pending owner integration>`. Bundle deltas were entry `<before→after>`, boot `<before→after>`, install-precache `<before→after>`, Agent on-demand `<before→after>`, and non-Agent on-demand `<before→after>` gzip, a measured eager delta of `<n>` kB against north-star §4.9's rule, with `<shape-guard/root-set status>`.
 
 ## 14. Open questions for the owner
 
-1. **Eager byte identity (landing-blocking if non-zero).** The north-star demands literal boot/entry/precache identity, but the mandated CanvasView action/ref/render branch and AppShell modal switch are eager. Does the owner accept a measured green eager delta up to the lane estimate, or require a separate reviewed consolidation to offset it to 0.00 kB before CR1 lands? The implementation may build and measure, but must not silently decide this by spending fence headroom.
-2. **Identity meaning.** This spec proves byte-for-byte algorithmic after-shape equality under controlled UUID/seed streams, while a later Approve invocation mints different committed node/layer IDs. Does “equals except revision” require those independently timed production identities to match too? If yes, CR1 must stop: that needs an identity-plan contract passed from review into locked execution, with collision, one-use, source-revision, and provenance validation, and it is not a byte-identical helper move.
+**Nothing here blocks the lane.** Both former questions are answered; what remains are confirmations the implementer reports rather than waits on.
+
+1. **Measured eager delta (report, do not stop).** CR1's seam is eager by construction, so the report states the measured entry/boot/install-precache deltas against §6.2's +0.4–1.2 kB estimate. Escalate only above bundle-audit §5's 2 kB threshold, on a red fence, or on a changed shape guard or precache root set.
+2. **Identity meaning (decided; flag only if the owner disagrees).** §3.8 already decides it: “equals except revision” is algorithmic equality under controlled UUID/seed streams, and cross-time identity equality is explicitly refused because it would turn presentation state into execution input. §1.4's deviation records the same. No identity-plan contract is in scope.
+
+> **REVISION (review, 2026-09-03):** Q1 previously read “Eager byte identity (landing-blocking if non-zero)” and Q2 said “If yes, CR1 must stop.” Both were already answered — Q1 by north-star §4.9's measured rule and the orchestrator decision below, Q2 by this spec's own §3.8 — so leaving them as stop conditions told the implementer the lane might not be startable. They are demoted to reporting confirmations.
 
 > **ORCHESTRATOR DECISION (2026-09-03):** Q1 — accepted as a measured delta; see the decision blockquote in §6.2. Q2 — "equals except revision" means algorithmic equality under controlled UUID/seed streams, exactly as §3.8 proves it; production identities minted by the later Approve need not match the preview's, because Approve re-runs the checked executor and the preview is never a witness. No identity-plan contract is in scope. Both questions are closed; the implementation lane may start.
 
-Everything else is decided here: local semantic/Canvas failure does not fall back to isolation; provider and Compare keep isolation; no ADR is minted; plain Enter is focus-scoped/native; CR1 lands before every sibling.
+Everything else is decided here: local semantic/Canvas failure does not fall back to isolation; provider and Compare keep isolation; no ADR is minted; plain Enter is focus-scoped/native; CR1 lands before every sibling; the lease is **Document-only** and CR7 owns the mask plane (§3.1, §9.8); there is **one** chip host and callers register frame groups into it (§5.2); the peek strip is a **four-slot composition contract** with CR1’s fixed program verbs (§3.6, §4.3); and §3.2’s render-precedence matrix, including canvas pointer-down revocation, is the program’s, not this lane’s.

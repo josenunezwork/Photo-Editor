@@ -631,3 +631,15 @@ using the `## Agent-experience AX27 — <title> (2026-08-27) <emoji>` heading fo
 > original stays on disk byte for byte). An out-of-vocabulary class or scale refuses as
 > `taste-verdict-ignored` rather than silently succeeding — fail-closed-and-visible applies to the
 > drop path too.
+
+## Amendment — consolidated §1D.3 narrowing for the Canvas Reply program (2026-09-03, orchestrator-owned)
+
+> **What §1D.3 said:** the taste ledger may only *withhold* an endorsement it can no longer honestly make; it never reorders, pre-selects, re-defaults, or annotates Compare Options, because a wrong prior that reorders options costs a wrong edit.
+>
+> **What is narrowed, and why once:** under the canvas-reply (`.codex/north-star-canvas-reply.md` §5 last row, §11.9) the cost of a wrong prior is one *visible, undoable position* the operator sees before releasing, so the ledger may now set a **starting position** and record two new closed row kinds. Three lanes exercise this and none drafts its own text; this blockquote is the single authority for all three:
+>
+> 1. **cr3 (per-mille strength).** The ledger may record an integer per-mille strength aggregate per operation class (`strength: { samples, sumPermille }`, versioned as ledger V2) and, after **five** valid samples, set the strength rail's visible starting position. It may never choose, approve, execute, reorder, hide, or persist authority; the base proposal is unchanged; the release gesture is never suppressed or simulated; malformed storage falls back to 100% and surfaces as `taste-ledger-malformed`.
+> 2. **cr4 (kept / undone verdicts).** The ledger records `kept` only on an explicit Keep or the next unrelated commit, and `undone` only on an observed undo of the agent's own history entry — never by timer or silence — written through a serialized adapter against the V2 row type. These verdicts inform the endorsement note and starting positions only.
+> 3. **cr5 (pairwise counter).** A separate, exact, versioned row of **closed attribute counters** (for example `cooler 5/7`) may seed the Fan's starting cursor and nowhere else. It never alters eligibility, chooses a winner, commits, or produces free text about a person (ADR 0042 stands).
+>
+> **Counted and revocable:** every row is an integer tally with the existing halve-at-255 decay; a class reset clears it; **both** storage keys — `gimpshop:agentTasteLedger` and `gimpshop:agentFanTaste:v1` — are covered by the existing reset path and by Erase Local Data, so neither can outlive the other. **Unchanged:** the ledger never selects a commit, never sends anything to a provider, and the AX7 refusal of a per-class kept/undone *rate* as a trust signal stands.

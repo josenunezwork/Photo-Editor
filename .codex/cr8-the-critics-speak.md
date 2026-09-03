@@ -6,7 +6,7 @@ GIMPshop Web should volunteer where a proposed or completed edit moved the pixel
 
 These rules bind the implementation lane and override convenience, inferred scope, and stale line references.
 
-1. **READ FIRST, in this order:** `AGENTS.md` (Directory layout, Session hygiene, Guardrails, copy conventions, and verification); `PLAN.md` § Open work; `docs/agents/spec-authoring.md` in full; `.codex/north-star-canvas-reply.md` in full; this spec in full; the landed `.codex/cr1-canvas-reply.md`, `.codex/cr3-the-handle.md`, and `.codex/cr4-undo-is-the-consent.md` in merge order; `.codex/cr9-do-this-to-the-rest.md` if it has landed; `docs/agents/bundle-audit.md` § 5; ADRs 0009, 0042, 0058, 0065, 0066, 0067, and the orchestrator-minted CR8 amendment. Then re-read every current source and test path named in § 1 before editing.
+1. **READ FIRST, in this order:** `AGENTS.md` (Directory layout, Session hygiene, Guardrails, copy conventions, and verification); `PLAN.md` § Open work; `docs/agents/spec-authoring.md` in full; `.codex/north-star-canvas-reply.md` in full — its **§ 11 orchestrator decisions bind and override this spec wherever they disagree**; this spec in full; the landed `.codex/cr1-canvas-reply.md`, `.codex/cr2-numbers-are-our-job.md`, `.codex/cr3-the-handle.md`, `.codex/cr4-undo-is-the-consent.md`, `.codex/cr6-marks-on-the-photo.md`, `.codex/cr7-circle-it.md`, and `.codex/cr5-the-fan.md` in merge order; `.codex/cr9-do-this-to-the-rest.md` (it consumes this spec's job types and decoder); `.codex/ax33-touch-review.md` § 3.5; `docs/agents/bundle-audit.md` § 5; ADRs 0009, 0034, 0042, 0058, 0065, 0066, 0067, and the orchestrator-minted **ADR 0074**. Then re-read every current source and test path named in § 1 before editing.
 2. **Do not edit planning authority.** The implementation lane must not edit `PLAN.md`, `.codex/README.md`, this spec, any sibling spec, or any ADR. It returns the README row and the PLAN paragraph from § 13 to the orchestrator. The orchestrator alone mints the ADR amendment and reserves the new lazy root.
 3. **Ownership is absolute.** Edit or create only the files positively listed in § 8, after every prerequisite owner has landed. Do not opportunistically reorganise `CanvasView.tsx`, `editorStore.ts`, Jobs, Review Inbox, or Agent Run. If a landed sibling uses a different integration file, stop, append the required planning-deviation text in the implementation report, and ask the orchestrator to revise ownership before touching it.
 4. **Spec then falsify.** Treat every `file:line` here as a hypothesis dated 2026-09-03. Re-read it against the implementation checkout. When source disagrees, record this exact form in the implementation report before designing around the truth:
@@ -14,18 +14,26 @@ These rules bind the implementation lane and override convenience, inferred scop
    > **DEVIATION (implementation, <date>): <assumption>; current source is <fact at file:line>; implementation therefore <decision>.**
 
    Never silently preserve a stale premise.
-5. **Rebase and merge order are part of correctness.** Rebase onto CR1, then CR3, then CR4; CR8 merges after CR4. The frame/chip half may not begin until CR3 and CR4 expose the exact frame identity, measurement, selection, revocation, and commit contracts in § 3. Guard and Jobs contracts are logically independent, but their final UI wiring still lands in the CR8 merge after CR4. CR9 consumes the final CR8 receipt and ordering contract; CR8 never takes CR9's version, Cull, Keep, or Put Back ownership.
+5. **Rebase and merge order are part of correctness.** CR8 lands **after CR7 and CR5a and before CR9**, in three sub-lanes (§ 8.0): `cr8a` (shared projection + frame voices), `cr8b` (Jobs receipt + digest), `cr8c` (Guard root). Rebase onto the train in order — CR1, CR2, CR3a/CR3b, CR4 Half B, CR4 Half A, the orchestrator RENAME LANE, CR6, CR7, CR5a — then start. Because the rename lane precedes CR8, **this spec calls the new e2e helper names** (`prepareAndRunProviderGoal`, `runInstantLocalGoal`), never the retired `prepareAndRunAgentGoal`. The frame half may not begin until CR1's frame-group host and CR3/CR4's frame identity, measurement, selection, revocation, and commit contracts exist in source. CR9 consumes the final CR8 receipt, decoder, and ordering contract; CR8 never takes CR9's version, Cull, Keep, or Put Back ownership.
+
+   > **REVISION (review, 2026-09-03): merge order restated from north-star § 11 item 10.** The first draft rebased onto CR1/CR3/CR4 only and told the lane to leave `prepareAndRunAgentGoal` alone. The train places CR8 after the orchestrator rename lane and after CR6, CR7 and CR5a, and splits it into 8a/8b/8c.
 6. **The critic evaluator is dynamic-import-only.** `src/lib/automation/agent/agentEditCritic.ts` stays pinned to `agent-learn-lazy`. Every production consumer must use a literal `await import('@/lib/automation/agent/agentEditCritic')` (or an equivalent memoised promise containing that literal). A static value import from the boot, Canvas, editor-coach, Jobs, Hub, or Review Inbox graph is a stop condition because it repeats AX30's M8 failure. `import type` is allowed only when the emitted JavaScript is proven empty.
 7. **One preview arbiter, one gesture owner, one announcement channel.** Consume CR1's agent-agnostic canvas slot, CR3's displayed-frame evidence, CR4's chip/history contract, CR1/CR3's pointer-activity signal, and CR1's accessibility announcement channel. Do not add a fourth Canvas preview ref, a document/window keyboard listener, or another `aria-live` node.
-8. **Critics advise; operators resolve.** A finding can select or audition an existing shipped scale/preset/frame id. It cannot create a value, call Keep, Undo, repair, retry, trust graduation, finish a job, or Put Back. Hover, focus, frame arrival, cache completion, speech, swipe, and pointer release never resolve a decision. For an actionable CR3 frame or Guard candidate, click, Enter/Space, the second touch on the same still-current target, and the visible Apply button are equivalent explicit commit gestures through the same checked callback. CR4 history critics are the exception: activation selects a history preview only; Rewind remains CR4's separate action.
-9. **Guard corrections are evidence-gated, not promised fixes.** The three closed candidate mappings in § 3 are deterministic suggestions. Stage and re-inspect them. If the implicated metric does not improve, another clipping critic appears, evidence is missing, the frame drifts, or any mutation proof is unavailable, show diagnosis only and refuse the shortcut. Do not label Auto Levels, Auto White Balance, or a shipped preset as a guaranteed restoration.
+8. **Critics advise; operators resolve.** A finding can select or audition an existing frame id, an existing shipped scale, or a candidate compiled from the shipped auto-enhance math. It cannot create a value, call Keep, Undo, repair, retry, trust graduation, finish a job, or Put Back. Hover, focus, frame arrival, cache completion, speech, swipe, and pointer release never resolve a decision. For an actionable frame or Guard candidate, click, Enter/Space, the second touch on the same still-current target, and the visible **Approve** button are equivalent explicit commit gestures through the same checked callback. CR4 history critics are the exception: activation selects a history preview only; Rewind remains CR4's separate action.
+
+   The second touch is the **tap twin** north-star § 7 (`.codex/north-star-canvas-reply.md:200-201`: "tap once = audition, tap again = commit") sanctions for every hover this program adds; it is a labelled, still-current, revalidated target press, which is the narrow reading AX33 § 3.5 permits — no swipe, fling, drag, or long press resolves anything. CR8 does not edit `src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts`; the lane hands its two new review surfaces (the Guard composite and the `Frame suggestions` region) to the orchestrator integration lane that owns the exhaustive AX33 scan list (north-star § 11 item 11).
+
+   > **REVISION (review, 2026-09-03): the touch contract is stated once, as the tap twin.** The first draft made a second touch a commit here and in § 4 but a selection-only gesture in § 2.1's constraint-12 row, and § 10.6 pinned the weaker reading. § 2.1 and § 10.6 now match this rule, and AX33 § 3.5 is cited rather than left implicit.
+9. **Guard corrections are evidence-gated, not promised fixes.** The two closed candidate mappings in § 3.5 are deterministic suggestions compiled from the shipped auto-enhance math. Stage and re-inspect them. If the implicated metric does not improve, another clipping critic appears, evidence is missing, the frame drifts, or any mutation proof is unavailable, show diagnosis only and refuse the shortcut. Do not label Auto Contrast or Auto White Balance as a guaranteed restoration, and never offer a candidate for a critic code § 3.5 leaves diagnosis-only.
 10. **Targeted verification first.** Run the named unit/component tests and source guards while implementing. Measure bundle budgets before and after. The one full `npm run verify` belongs to the serial integration gate after all CR lanes are rebased; never run concurrent heavy suites. Do not run a billed live-provider suite for this local feature.
 
 ## 1. Evidence
 
 ### 1.1 The requested moment is a synthesis of four judged proposals, narrowed by their judges
 
-The current program assigns CR8 dynamic-only critic wiring on handle and chip frames, an editor Guard lazy root with history-cached inspection, and a Jobs critic receipt/digest (`.codex/north-star-canvas-reply.md:157-172`). It explicitly keeps critics advisory, requires shipped or human-authored values, and requires new surfaces to live behind exact lazy roots (`.codex/north-star-canvas-reply.md:109-138`). Phone, keyboard, byte, parity, and E2E obligations are program-wide (`.codex/north-star-canvas-reply.md:174-203`).
+The current program assigns CR8 dynamic-only critic wiring on handle and chip frames, an editor Guard lazy root with history-cached inspection, and a Jobs critic receipt/digest (`.codex/north-star-canvas-reply.md:193`). It explicitly keeps critics advisory, requires shipped or human-authored values, and requires new surfaces to live behind exact lazy roots (`.codex/north-star-canvas-reply.md:109-147`). Phone, keyboard, byte, parity, and E2E obligations are program-wide (`.codex/north-star-canvas-reply.md:196-218`). The orchestrator's post-review decisions (`:244-315`) bind over both.
+
+> **REVISION (review, 2026-09-03): north-star citations repointed.** The lane read the north-star at `1d0926f3`; commit `ffc3041f` reconciled it and moved § 6/§ 7 down. The three ranges above now resolve to the sections they name in the tree the implementation lane will read.
 
 The source brief merges “The Critics' Table,” “Ambient Coach,” “The Unsure Pile,” and only the measured-clause remainder of “The Second Shooter” (`/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:81-86`). Their judge/refine lines narrow the product to two critics per already-rendered frame, a quiet editor-side Guard, a dedicated optional Jobs receipt, and no free first-person narration (`fleet-proposals.md:208-217`, `:368-377`, `:447-456`, `:550-559`). This spec follows those refinements rather than the unbounded showcase prose.
 
@@ -66,11 +74,15 @@ The exact source pin is `vite.config.ts:293-300`, where `agentEditCritic` is rou
 
 > **DEVIATION (planning, 2026-09-03):** The raw brief cites `vite.config.ts:279-293`; the live pin is `vite.config.ts:293-300`. The design binds to the live exact pin and keeps all new edges dynamic.
 
-### 1.5 CR3 and CR4 do not yet exist in this planning checkout
+### 1.5 The sibling specs exist; the sibling code does not
 
-At planning time, `cr1-plan` through `cr9-plan` all point to `1d0926f3`; neither `.codex/cr3-the-handle.md` nor `.codex/cr4-undo-is-the-consent.md` exists here. The only current candidate-frame implementation is Compare Options: `PROPOSAL_PREVIEWABLE_FAMILIES` at `src/automationRuntime/proposalPreviewCoordinator.ts:56` and fixed scales `[50, 100, 150]` at `:233-243`; each entry carries exact proposal/request/revision/fingerprint data at `:245-328`. Canvas already has mutually exclusive Look/effect-solo/blend previews (`src/ui/canvas/CanvasView.tsx:1548-1708`, speculative render at `:2118-2143`), but no generic CR1 slot and no CR3 displayed-frame receipt.
+All nine CR specs are now committed, so the mount is no longer a guess: CR1 creates `src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.tsx` as the single on-canvas chip + listbox host, with listbox id `agent-canvas-reply-frames`, listbox label `Canvas preview frames`, and an explicit invitation for siblings to add frames to that closed presentation model without changing its button/listbox semantics (`.codex/cr1-canvas-reply.md:478-491`). North-star § 11 item 2 makes that host a **composition contract**: callers register frame groups (a label plus an ordered list of frame descriptors `{ id, label, thumbnailUrl?, onAudition, onCommit }`) and the host renders them as option groups in its one listbox. CR3's rail frames and CR4's filmstrip frames both arrive there. **No sibling code has landed yet**, so every shape in § 3 is still a contract to falsify, not source.
 
-> **DEVIATION (planning, 2026-09-03):** The north-star describes CR3 handle frames, CR4 chip frames, and CR1's slot as dependencies, not current source. They are absent on this branch. CR8 specifies the exact consumer contract in § 3, blocks frame/chip implementation until both sibling specs and code land, and does not recreate their preview, selection, or commit semantics.
+The only current candidate-frame implementation is Compare Options: `PROPOSAL_PREVIEWABLE_FAMILIES` at `src/automationRuntime/proposalPreviewCoordinator.ts:56` and fixed scales `[50, 100, 150]` at `:233-243`; each entry carries exact proposal/request/revision/fingerprint data at `:245-328`. Canvas already has mutually exclusive Look/effect-solo/blend previews (`src/ui/canvas/CanvasView.tsx:1548-1708`, speculative render at `:2118-2143`), but no generic CR1 slot and no CR3 displayed-frame receipt.
+
+> **DEVIATION (planning, 2026-09-03):** The north-star describes CR3 handle frames, CR4 chip frames, and CR1's slot as dependencies, not current source. They are absent on this branch. CR8 specifies the exact consumer contract in § 3, blocks frame implementation until the sibling code lands, and does not recreate their preview, selection, or commit semantics.
+
+> **REVISION (review, 2026-09-03): one mount, not two.** North-star § 11 item 2 collapses this spec's two "exact mount paths" into CR1's single frame-group host. § 3.2/§ 3.3 are rewritten around "whichever single frame the host currently displays", and § 8.2's unauthorised placeholder is replaced with that one path.
 
 ### 1.6 A safe Guard cache is command-identity keyed, not index keyed
 
@@ -80,13 +92,17 @@ However, history indices derive from current stack length; new commands clear re
 
 > **DEVIATION (planning, 2026-09-03):** The raw material says “cached per history index at the `historyRecipeMintWitness` commit site.” The witness is not a universal post-commit observation hook, and a numeric index is unstable. CR8 listens at the existing post-render history-target seam, keys evidence by document session plus command object identity, retains `entryIndex` only as presentation metadata, and handles branch/coalesce/trim explicitly.
 
-### 1.7 The three deterministic Guard candidates exist, but none may be described as an inverse
+### 1.7 The Guard candidates are the shipped auto-enhance maps — and a shipped plan preset is not available to them
 
-The repository ships deterministic `autoLevelsMap`, `autoContrastMap`, and `autoWhiteBalanceGains` at `src/lib/autoEnhance.ts:47-97`. Auto Levels clips/stretch endpoints; Auto Contrast stretches luminance; Auto White Balance is a clamped grey-world neutraliser. The editor exposes Auto Levels, Auto Contrast, and Auto White Balance as ordinary reviewed-local commands at `src/state/editorStore.ts:4285-4313` and pins them in `src/lib/automation/recipe/editorCommandCatalogPin.ts:148-150`. That path captures an active-layer histogram and appends an effect to that layer (`editorStore.ts:1979-2033`); it is not the required one-command document `add_adjustment` path. The shipped plan presets include `brighten-subtle`, `darken-subtle`, `warm-subtle`, and `cool-subtle`, with exact permitted adjustment values at `src/lib/automation/agent/plan/agentPlanPresets.ts:140-205`.
+The repository ships deterministic `autoLevelsMap` (`src/lib/autoEnhance.ts:62`), `autoContrastMap` (`:78`), and `autoWhiteBalanceGains` (`:84`). Auto Levels stretches per-channel endpoints; Auto Contrast stretches luminance; Auto White Balance is a clamped grey-world neutraliser. The editor exposes them as ordinary reviewed-local commands at `src/state/editorStore.ts:4285-4313` and pins them at `src/lib/automation/recipe/editorCommandCatalogPin.ts:148-150`. That path captures an active-layer histogram (`editorStore.ts:2013`) and appends one `levels` or `channel-mixer` node to that layer through `appendConfiguredNode` (`:1979-2003`, `:2005-2033`); it carries no agent mutation checkpoint or commit witness, and provider `add_adjustment` excludes those map-shaped nodes (`src/lib/automation/agent/agentAdjustment.ts:9-15`).
 
-Auto Levels/Contrast are not inverse operators for introduced clipping, and the white-balance **report** records maximum axis movement without retaining the sign/axis needed to choose `warm-subtle` versus `cool-subtle` (`agentEditCritic.ts:210-224`). The before/after inspection pair still retains both red/green and blue/green axes, so a local compiler can choose the opposite shipped diagonal direction and refuse an orthogonal/tint-only drift. The current one-shot editor auto path also lacks the agent mutation checkpoint wrapper, and provider `add_adjustment` excludes the map-shaped `levels` and `channel-mixer` nodes (`src/lib/automation/agent/agentAdjustment.ts:4-15`, `:80-133`). CR8 therefore maps highlight clipping to `darken-subtle`, shadow clipping to `brighten-subtle`, and white-balance drift to the measured opposite of `warm-subtle`/`cool-subtle`; it offers any candidate only after a staged re-inspection proves the implicated finding improved and no new clipping finding appeared.
+The four shipped plan presets `brighten-subtle`, `darken-subtle`, `warm-subtle` and `cool-subtle` exist (`src/lib/automation/agent/plan/agentPlanPresets.ts:143`, `:171`, `:186`, `:199`) but **CR8 may not execute one**. ADR 0034 § 4 confines a preset-born value to the ADR 0021 approved-plan channel (`docs/adr/0034-shipped-preset-plan-steps.md:107-118`), north-star § 5 row 1 admits exactly three value channels — typed, a shipped preset *selected by the operator's words* and shown before commit, or a handle release under the 0069 gesture ADR — and north-star § 3's auto-fix row (`:103`) says findings bind to the auto-enhance maps “through a human-activated exact adapter over the shipped math; **no recipe action, plan preset, provider tool or parity re-tier**”. A preset chosen by a *measurement*, outside any plan or run, is none of the three channels.
 
-> **DEVIATION (planning, 2026-09-03):** The north-star says the auto-enhance maps ship “as menu items and photo-action recipe steps” (`.codex/north-star-canvas-reply.md:103`). Current source exposes them as editor/store commands, marks them `reviewed-local`, and omits them from the closed automation photo-action vocabulary (`src/lib/automation/agent/agentCommandParityDecisions.ts:481-485`, `src/lib/automation/recipe/recipeTypes.ts:59-85`). CR8 does not widen provider or recipe authority; it compiles a local staged adjustment and uses the inherited checked commit path.
+Neither remaining map is an inverse operator. Endpoint and luminance stretches generally *add* clipping rather than remove it, so introduced-clipping codes get no candidate at all in v1. The white-balance **report** records maximum axis movement without retaining the sign/axis (`agentEditCritic.ts:210-224`), but the before/after inspection pair still carries both red/green and blue/green axes, so the compiler can require a real chromatic drift before offering the grey-world neutraliser and refuse an orthogonal or tint-only vector. CR8 therefore maps `white-balance-drifted` → Auto White Balance and `zone-contrast-collapsed` → Auto Contrast, offers either only after a staged re-inspection proves the implicated finding improved with no new clipping finding, and leaves every other code diagnosis-only.
+
+> **REVISION (review, 2026-09-03): the Guard candidate vocabulary is the shipped auto-enhance math, not shipped plan presets.** The first draft staged `darken-subtle` / `brighten-subtle` / `warm-subtle` / `cool-subtle` while § 2.2 claimed “no new renegotiation row” and § 7 claimed no parity contact. Executing a preset outside ADR 0034 § 4's approved-plan channel is a renegotiation this spec is not scheduled to draft (north-star § 11 item 9 mints exactly one ADR for CR8), so the candidates are now compiled from `autoContrastMap` / `autoWhiteBalanceGains`, which is the channel north-star `:103` already prescribes. § 2.2's “deterministic pixel-derived auto-enhance params” row and § 3.5 now describe the same value source.
+
+> **CONFIRMED (review, 2026-09-03):** the north-star's own auto-fix row now records the tiering correction this lane made — the maps ship as editor/store commands tiered `reviewed-local` (`src/lib/automation/agent/agentCommandParityDecisions.ts:481-485`) and are absent from the closed photo-action recipe vocabulary (`src/lib/automation/recipe/recipeTypes.ts:59-85`), “corrected 2026-09-03 by cr6/cr8”. No deviation remains to record. CR8 widens neither provider nor recipe authority.
 
 ### 1.8 Jobs has the right transient-document boundary, not the claimed image evidence
 
@@ -116,11 +132,13 @@ CR8 adds the critic digest after the Jobs outcome summary. It does not replace e
 
 > This check is advisory. It never keeps or reverts an edit by itself.
 
-The labels and authority sentence are pinned by `src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:1738-1755`, `tests/e2e/agent-run.browser.spec.ts:4903-4915`, and related History tests. Individual critic absence already says “not measured” in `agentEditCritic.ts:392-418`.
+The exact strings sit at `OutcomeVerdictBadge.tsx:125` (`Matched expectation`), `:128` (`Not verifiable`), and `:145` (the advisory paragraph). They are pinned by `src/ui/automation/agentRun/AgentRunWorkspace.test.tsx:1738-1740` (the pass/fail label table) and `:1794-1810` (`Not verifiable`), and by `tests/e2e/agent-run.browser.spec.ts:4903-4913` (the label table) and `:4963` (`AGENT_OUTCOME_ADVISORY_COPY`), plus related History tests. Individual critic absence already says “not measured” in `agentEditCritic.ts:392-418`.
+
+> **REVISION (review, 2026-09-03): outcome-copy pins corrected.** The first draft cited `OutcomeVerdictBadge.tsx:125` for `Not verifiable` (that line is `Matched expectation`) and cited two test ranges that pin only the pass/fail labels. The retention argument below is unchanged; its evidence now points at the lines that hold the strings.
 
 **Current-copy replacement inventory: none.** CR8 adds new copy constants and sibling projections. It does not replace any current source string. The four raw-material deletion candidates are quoted in §§ 1.9–1.10, with their owning tests, and explicitly retained.
 
-> **DEVIATION (planning, 2026-09-03):** The raw material says to remove `Not verifiable` and move the advisory sentence. ADR 0067 and the lane brief require `OutcomeVerdictBadge.tsx:125` to remain verbatim. CR8 reserves “Not verifiable” for outcome expectations, says “not measured” for critic evidence, and adds critic presentation as a sibling without moving or rewriting the existing badge.
+> **DEVIATION (planning, 2026-09-03):** The raw material says to remove `Not verifiable` and move the advisory sentence. ADR 0067 and the lane brief require `OutcomeVerdictBadge.tsx:128` and `:145` to remain verbatim. CR8 reserves “Not verifiable” for outcome expectations, says “not measured” for critic evidence, and adds critic presentation as a sibling without moving or rewriting the existing badge.
 
 ### 1.11 Review Inbox currently means a decision is waiting
 
@@ -132,23 +150,25 @@ CR8 therefore introduces `job-critic` only as a session notification emitted whe
 
 ### 1.12 Phone and screen-reader prerequisites are not current source
 
-Below 900 px, current state has a full-height modal sheet, not CR1's proposed peek: `src/lib/shell/agentWorkspaceLayout.ts:33`, `src/ui/layout/AppShell.tsx:441`, `:634`, `:734-776`, and `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:511`, `:583-615`, `:740-766`. The 375 × 812 behavior is pinned at `tests/e2e/touch-agent-run.browser.spec.ts:368`, `:402-413`.
+Below 900 px, current state has a full-height modal sheet, not CR1's peek: the breakpoint constant `AGENT_WORKSPACE_NARROW_MAX_WIDTH = 899` at `src/lib/shell/agentWorkspaceLayout.ts:39`, then `src/ui/layout/AppShell.tsx:441`, `:634`, `:734-776`, and `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:511`, `:583-615`, `:740-766`. The 375 × 812 behavior is pinned at `tests/e2e/touch-agent-run.browser.spec.ts:368`, `:402-413`.
 
-Canvas currently has **five**, not four, persistent polite live regions: guide, effect comparison, Look preview, effect solo, and history scrub (`src/ui/canvas/CanvasView.tsx:7016-7037`). Loading-only regions also exist at `:7351` and `:7453`. Useful keyboard patterns already ship: proposal radios (`src/ui/automation/agentRun/AgentCandidateContactSheet.tsx:217`), the diff slider (`AgentDiffViewer.tsx:302`), replay frame roving focus (`AgentRunReplayDialog.tsx:304`, `:326-369`), a custom listbox (`src/ui/panels/FontBrowser.tsx:195`), and global keymap yielding inside listboxes (`src/lib/shell/keymap.ts:367`).
+Canvas has **five** persistent polite live regions — guide, effect comparison, Look preview, effect solo, and history scrub (`src/ui/canvas/CanvasView.tsx:7016-7037`) — matching north-star § 7's corrected count (`.codex/north-star-canvas-reply.md:206-208`). CR8 adds none and consumes the single CR1-owned preview announcement channel, which CR1 generalises out of the look-preview node at `CanvasView.tsx:7026-7031` (`.codex/cr1-canvas-reply.md:468-472`). Loading-only regions also exist at `:7351` and `:7453`. Useful keyboard patterns already ship: proposal radios (`src/ui/automation/agentRun/AgentCandidateContactSheet.tsx:86`, inputs at `:92`), the diff slider (`AgentDiffViewer.tsx:302`), replay frame roving focus (`AgentRunReplayDialog.tsx:304`, `:326-369`), a custom listbox (`src/ui/panels/FontBrowser.tsx:200`, options at `:243`), and global keymap yielding inside listboxes (`src/lib/shell/keymap.ts:367`).
 
-> **DEVIATION (planning, 2026-09-03):** North-star § 7 says CanvasView has four live regions. Current source has five persistent regions. CR8 adds none and consumes the single CR1-owned preview announcement channel after CR1 reconciles the count.
+> **REVISION (review, 2026-09-03): the four-live-regions deviation is deleted and three pins are repointed.** The north-star already says five, so there was nothing to deviate from. `agentWorkspaceLayout.ts:33` is a mid-comment line, `AgentCandidateContactSheet.tsx:217` is a fieldset above the radio pattern, and `FontBrowser.tsx:195` is the wrapper above the listbox; § 5.1 must copy patterns from the lines that actually carry `role="radiogroup"`, `role="listbox"` and `role="option"`.
 
 ### 1.13 The new Guard root requires an orchestrator registration transaction
 
-`docs/agents/bundle-audit.md:77-125` requires before/after measurement, root choice by fetcher, dynamic edges from precached code, exact source pins, and escalation above 2 kB gzip. No `editor-coach-lazy` root exists. The four registration sources named by the contract are `scripts/chunk-policy.ts`, `vite.config.ts`, `scripts/sw-build.ts`, and `scripts/check-bundle-budget.ts`.
+`docs/agents/bundle-audit.md:77-125` requires before/after measurement, root choice by fetcher, dynamic edges from precached code, exact source pins, and escalation above 2 kB gzip. No `editor-coach` root exists yet. The four registration sources named by the contract are `scripts/chunk-policy.ts`, `vite.config.ts`, `scripts/sw-build.ts`, and `scripts/check-bundle-budget.ts`.
 
-The current tree has only three generic registration tests: `scripts/chunk-policy.test.ts:243-293`, `scripts/sw-build.test.ts:156-176`, `:236-238`, `:321`, and `scripts/check-bundle-budget.test.ts:832-892`. The fourth must be created as `scripts/vite.config.chunk-policy.test.ts` to pin the Vite manual-source-pin and emitted-root mapping.
+The current tree has three generic registration tests: `scripts/chunk-policy.test.ts:243-293`, `scripts/sw-build.test.ts:156-176`, `:236-238`, `:321`, and `scripts/check-bundle-budget.test.ts:832-892`. `scripts/vite.config.chunk-policy.test.ts` is the fourth, and its subject is narrower than the first draft claimed: **source-pin existence is already covered**, because `scripts/check-bundle-budget.ts:6` imports `MANUAL_CHUNK_SOURCE_PINS` from `vite.config.ts`, exports `evaluateSourcePathPinExistence` at `:546`, and `scripts/check-bundle-budget.test.ts:46-95` already asserts every real pin resolves on disk. The genuinely untested surface is the `manualChunks` chunk-name → emitted-root mapping: no test file imports `vite.config`.
 
-> **DEVIATION (planning, 2026-09-03):** The north-star says root registration touches “four tests” (`.codex/north-star-canvas-reply.md:127-133`), but only three generic registration tests exist. The orchestrator registration commit must add `scripts/vite.config.chunk-policy.test.ts` as the fourth rather than pretending a feature-specific boundary test is generic coverage.
+> **CONFIRMED (review, 2026-09-03):** north-star § 4 constraint 9 already reads "the **three** existing registration tests, plus a new fourth test for the Vite manual-chunk map that cr5/cr6/cr8 found missing" (`.codex/north-star-canvas-reply.md:136-139`), and § 11 item 8 names `scripts/vite.config.chunk-policy.test.ts` and reserves `editor-coach`. The first draft recorded a DEVIATION against a "four tests" claim the program document does not make, and pinned it to a range (`:127-133`) that does not contain the sentence. Deleted; § 6.2 now scopes the new test to the chunk-name → emitted-root mapping only.
 
 ### 1.14 What was actually measured in this planning lane
 
 - Exactly 8 critic codes, 5 inspection groups, and an 18,607-byte raw evaluator module were confirmed.
+- **Seven of eight thresholds are exported; the eighth cannot be derived by an importer.** `TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER = 3` is exported at `agentEditCritic.ts:133`, but the bin span it must be multiplied by, `LUMINANCE_HISTOGRAM_BIN_SPAN_BP = 625`, is declared without `export` at `:136`. 1,875 bp is a derived product, not a shipped constant (review, 2026-09-03).
+- **A run-less checked commit is buildable from shipped primitives.** `executeExactAgentDocumentCommand` (`src/lib/automation/agent/execution/agentExactStoreCommand.ts:237`) takes an expected document, a label and a pure `build`, verifies publication with `isExactAgentCommitWitnessV1` (`agentCommitWitness.ts:11`), and hands the caller the exact before/after/published documents and history through `onExactPublication`; `captureAgentMutationCheckpoint` (`agentMutationCheckpoint.ts:119`) consumes exactly that. All three are run-agnostic — no `runId`, and every fence option is optional. `executeAgentAddAdjustmentV1` (`agentAdjustmentExecution.ts:158`) is **not** usable for Guard: it admits only `AGENT_ADJUSTMENT_OPS_V1` (`agentAdjustment.ts:9-15`), which excludes the map-shaped `levels` and `channel-mixer` nodes the auto-enhance math produces (review, 2026-09-03).
 - `inspectImage` caps local compositor sampling at 65,536 pixels (`CanvasView.tsx:4358-4407`; `src/ui/canvas/agent/agentImageInspectionSample.ts:6-34`).
 - Canvas has 5 persistent polite live regions, not 4.
 - Current Compare Options has 3 scales: 50, 100, and 150 percent.
@@ -163,25 +183,27 @@ The current tree has only three generic registration tests: `scripts/chunk-polic
 | § 4 constraint | CR8 contact | Binding implementation rule |
 |---|---|---|
 | 1. Provider seats byte-identical | Frame voices and Guard are keyless-first; Jobs evidence is local | Interactive CR8 mounts only while the current session retains an explicitly selected literal `runSource === 'local-planner'`, including when no run is live. Never infer keyless from a missing key, absent companion, transport failure, or default. Unknown, cleared, companion, hosted-proxy, and BYO-key states do not qualify; changing source synchronously restores and removes CR8. Provider consent, arming, segment counters, request/response DTOs, and “Sharing previews · Stop” remain byte-identical. |
-| 2. One native undo + checkpoint + witness | Guard may commit one staged correction | The UI calls the inherited CR1/CR3/CR4 checked exact-frame commit coordinator. It never calls a Zustand mutation or `executeAgentAddAdjustmentV1` directly. The coordinator must prove the exact displayed params, one `add_adjustment` History command, one mutation checkpoint, and one commit witness. Failure after publication uses the existing uncertain-mutation state; no retry prompt. |
-| 3. Model never authors a number | Voices and correction selection | Finding numbers come only from local inspection. A tap selects an existing CR3 scale/frame, CR4 history frame, shipped preset id, or deterministic auto-enhance map. No model/provider string or critic prose is parsed into a value. All selected values re-enter the existing clamps and fingerprint check. |
+| 2. One native undo + checkpoint + witness | Guard may commit one staged correction | **Cut A** calls the inherited CR1/CR3/CR4 checked exact-frame commit callback and adds no commit path of its own. **Cut B** has no sibling coordinator, because a Guard correction follows a *hand edit outside any run*: it uses CR8's own `editorGuardCommit.ts` (§ 8.1), a thin local wrapper over `executeExactAgentDocumentCommand` (`agentExactStoreCommand.ts:237`) whose `build` returns the exact staged node, with `captureAgentMutationCheckpoint` (`agentMutationCheckpoint.ts:119`) taken in `onExactPublication` and the publication proven by `isExactAgentCommitWitnessV1` (`agentCommitWitness.ts:11`). Neither cut calls a Zustand mutation, an editor auto-enhance action, or `executeAgentAddAdjustmentV1` directly. One History command, one checkpoint, one witness, one native Undo row. Failure after publication uses the existing uncertain-mutation state; no retry prompt. |
+| 3. Model never authors a number | Voices and correction selection | Finding numbers come only from local inspection. A tap selects an existing CR3 scale, an existing CR3/CR4 frame, or a candidate whose params are computed by the shipped auto-enhance math from a locally captured histogram and displayed before commit. **No shipped plan preset id executes** (§ 1.7). No model/provider string or critic prose is parsed into a value. All committed values re-enter the existing clamps and the fingerprint check. |
 | 4. Restore point before autonomy | No direct bend | CR8 adds no autonomous posture. A critic never invokes CR4 Instant or substitutes for its restore-point proof. |
 | 5. No durable authority | Jobs receipt and Guard suppression persist | Both shapes contain or imply only `executionAuthority: 'none'`. Receipt data cannot rehydrate a choice. Suppression can only withhold one local offer and expires; it cannot grant, accept, arm, keep, or commit. |
 | 6. Human owns regions/masks | No contact | CR8 evaluates document-scope frames only in v1. It neither receives nor transmits masks. CR7 owns regional semantics. |
 | 7. Critics/verdicts/predictions advise | Central | No keep, revert, re-scrub, repair, retry, policy, trust, settlement, or Put Back branch reads critic output. A tap changes only the currently previewed/selected existing frame. |
 | 8. No browser speech | Direct refusal | “Speak” is visual product language only. No recognizer, microphone, dictation API, or speech egress is added. |
-| 9. Bundle gates | Direct | Evaluator edges are dynamic into existing `agent-learn-lazy`. Guard enters new `editor-coach-lazy` through a first-use dynamic import. Entry, boot, and install-precache must remain byte-identical. More than 2 kB gzip in any measured lane delta stops for orchestrator review. |
+| 9. Bundle gates | Direct | Evaluator edges are dynamic into existing `agent-learn-lazy`. Guard enters the new `editor-coach` root (emitted `editor-coach-lazy/`) through a first-use dynamic import. Per north-star § 4.9 as corrected 2026-09-03: **every fence stays green, the boot shape guard and precache root set are unchanged, and the eager delta from the `CanvasView.tsx` / `editorStore.ts` edits is measured and stated**, escalating for orchestrator review above bundle-audit § 5's 2 kB gzip threshold. That eager delta must not be dead code — the Guard loader mounts in this lane (AGENTS.md dormant-code rule). |
 | 10. ADR 0068 | Direct | New behavior lives in focused additive modules. No extraction is justified by `CanvasView.tsx` or `editorStore.ts` line count, and no unrelated large-file reorganisation occurs. |
 | 11. ADR 0066 narrow/count/revoke | Direct | An existing choice is narrowed to one exact displayed frame, counted as one explicit selection/commit gesture, and revoked on every identity or lifecycle change listed in § 3. Nothing ambient deletes a decision. |
-| 12. No ambient gesture resolves | Direct | Hover/focus only auditions. First touch auditions. Second touch selects an existing frame, not an edit. Enter/explicit Apply commits only an already-selected exact correction. Swipe and pointer release never consent or commit. |
+| 12. No ambient gesture resolves | Direct | Hover/focus only auditions. First touch auditions. **A second touch on the same still-current target is one explicit commit gesture through the same checked callback as click, Enter/Space and the visible Approve button** — the tap twin north-star § 7 (`:200-201`) sanctions, which is the narrow reading AX33 § 3.5 permits for a labelled, revalidated target. Swipe, fling, drag, long press, pointer release, frame arrival, cache hydration and speech never consent or commit. A drifted or replaced target starts again at audition. |
+
+> **REVISION (review, 2026-09-03): constraint-12 row rewritten to the tap twin.** It previously said a second touch "selects an existing frame, not an edit", contradicting binding rule 8, § 4 and § 10.6. One reading now stands across the spec.
 
 ### 2.2 North-star § 5 renegotiation rows
 
-CR8 introduces no new renegotiation row. It consumes the following rows without widening them:
+CR8 introduces no new renegotiation row, and § 1.7's correction is what makes that claim true: a critic-selected shipped plan preset would have been a fourth value channel, so the Guard candidates were moved onto the auto-enhance adapter north-star § 3 already prescribes. CR8 consumes the following rows without widening them:
 
 | § 5 row | CR8 posture |
 |---|---|
-| Value authorship | The only executable values are typed values inherited from the frame, shipped preset/scale ids, a human handle release already admitted by CR3, or deterministic pixel-derived auto-enhance params shown before commit. Critic text is never a value channel. |
+| Value authorship | The only executable values are typed values inherited from an already-authored frame, a shipped scale id CR3 already admits, a human handle release already admitted by CR3, or deterministic pixel-derived auto-enhance params computed by the shipped math and shown before commit. A shipped **plan preset id is not among them** (§ 1.7): ADR 0034 § 4's approved-plan channel is untouched and none of north-star § 5 row 1's three channels is widened. Critic text is never a value channel. |
 | Keyless consent | CR8 neither removes nor recreates consent. CR4 owns the keyless ask-as-consent bend; provider seats remain unchanged. |
 | Instant posture | A finding cannot mint, extend, spend, or revoke the session allowlist. Guard uses the current posture's checked commit callback; it does not bypass it. |
 | Rolling window | Evaluation consumes zero authority units. A Guard commit, if admitted by CR4, is counted exactly like the underlying native edit; the critic does not reset or extend the window. |
@@ -193,17 +215,20 @@ CR8 introduces no new renegotiation row. It consumes the following rows without 
 
 ADR 0067 separates an exact local record from its advisory verdict and forbids verdicts from approving, keeping, undoing, repairing, or granting (`docs/adr/0067-numeric-verification-evidence.md:68-105`). ADR 0058 requires durable non-authority records to make that property type-level (`docs/adr/0058-agent-assignment-record.md:58-79`). ADR 0065 permits durable track records to make an offer visible but never a grant live, with explicit expiry/revocation (`docs/adr/0065-durable-trust-graduation.md:52-83`). ADR 0066 requires narrow/count/revoke and forbids silent deletion (`docs/adr/0066-centaur-turn-human-step.md:72-115`). ADR 0042 allows closed local preference facts but rejects synthesised free text about the person (`docs/adr/0042-brand-kit-and-reference-board-assets.md:43-55`).
 
-> **DEVIATION (planning, 2026-09-03):** The raw brief calls ADR 0009 a “no-persona doctrine.” ADR 0009 contains no literal persona ban; it governs bounded model narration, closed local status, provider correlation, feedback consent, and receipt exclusion (`docs/adr/0009-legible-agent-runs.md:20-55`, `:136-157`). Because CR8 deliberately adds named local voices adjacent to that narration boundary, the orchestrator should mint the narrow clarification below rather than claim it is already written.
+> **DEVIATION (planning, 2026-09-03):** The raw brief calls ADR 0009 a “no-persona doctrine.” ADR 0009 contains no literal persona ban; it governs bounded model narration, closed local status, provider correlation, feedback consent, and receipt exclusion (`docs/adr/0009-legible-agent-runs.md:20-55`, `:136-157`). Because CR8 deliberately adds named local voices adjacent to that narration boundary, the orchestrator mints the narrow clarification below.
 
-### ADR draft
+### ADR draft — ADR 0074
 
-The orchestrator must append the following amendment to ADR 0009 (or mint it verbatim as a narrowly scoped 0070+ clarification if ADR history is append-only). It grants no mutation authority.
+North-star § 5 and § 11 item 9 assign CR8 exactly one ADR: **0074, “Critic voices as closed local copy, clarifying ADR 0009's narration boundary.”** It is a **new ADR**, not an amendment to ADR 0009; the orchestrator appends only a one-line pointer to ADR 0009 and mints the text below as `docs/adr/0074-*.md`. CR8 drafts no second ADR. It grants no mutation authority.
+
+> **REVISION (review, 2026-09-03): the ADR number and form are settled, not open.** The first draft asked for an ADR 0009 amendment "or a 0070+ clarification" in three places and closed with "a new authority ADR numbered 0070 or later" — the exact collision the north-star's schedule resolved (0070 belongs to CR4). The number is 0074, the form is a new ADR, and the closing escape clause names no number at all. § 14's question 2 is reduced accordingly.
 
 ```md
-## Amendment — closed local critic voices (Canvas Reply CR8)
+# ADR 0074 — Critic voices as closed local copy
 
-This amendment permits one local presentation exception beside, but never inside,
-bounded model narration: a repository-authored critic voice table over the eight
+Clarifies the narration boundary drawn by ADR 0009. It permits one local
+presentation exception beside, but never inside, bounded model narration:
+a repository-authored critic voice table over the eight
 `AgentEditCriticCodeV1` codes and deterministic integer evidence. It does not permit
 model prose, a free-text persona, or a new provider field.
 
@@ -227,8 +252,10 @@ or a parameter.
 ### Count
 
 One explicit click, tap, or keyboard activation may select one already-authored frame,
-shipped scale, or shipped preset id. One explicit Enter/Apply gesture may then commit
-the exact displayed correction through the ordinary checked one-command path. Hover,
+one shipped scale, or one candidate compiled from the shipped auto-enhance math. One
+explicit Approve gesture — click, Enter/Space, the visible Approve control, or a second touch
+on the same still-current target — may then commit the exact displayed correction
+through the ordinary checked one-command path. Hover,
 focus, inspection completion, frame arrival, pointer release, cache hydration, speech,
 and swipe count as zero decisions and zero authority units. Jobs critic rows count as
 zero decisions: they are labels over completed local measurements.
@@ -242,9 +269,9 @@ branch, trim, stale evidence, lost pointer ownership, and successful commit revo
 A consumed selection cannot commit twice.
 
 Guard suppression is the only persistent interactive state. It is local, expiring,
-keyed by a closed critic code, and suppression-only: it can hide a correction offer but
-cannot hide the underlying History record, select a value, grant a command, or revive
-state after expiry. The operator can clear it, and Erase Local Data removes it through
+keyed by a closed critic code, and suppression-only: it can hide one Guard line and any
+offer attached to it, but cannot hide the underlying History record, select a value,
+grant a command, or revive state after expiry. The operator can clear it, and Erase Local Data removes it through
 the existing `gimpshop:` prefix rule.
 
 `AutomationJobCriticReceipt` is bounded local evidence with literal
@@ -259,7 +286,7 @@ or reverts an edit by itself.” Critics use “not measured” for missing crit
 Any future design in which a critic synthesises a number, chooses without a human
 gesture, auto-commits, auto-keeps, auto-reverts, auto-repairs, auto-retries, auto-puts-
 back, changes a provider turn, or lets a durable record recreate a live choice is not
-covered. It requires a new authority ADR numbered 0070 or later.
+covered. It requires a new authority ADR.
 ```
 
 ## 3. The decision
@@ -291,23 +318,48 @@ type AgentCriticRuntimeAdapterV1 = Readonly<{
 }>;
 ```
 
+`AgentCriticCalibrationStateV1` has exactly one owner: new `src/lib/automation/agent/review/agentCriticCalibrationV1.ts` (§ 8.1), a frozen build-time constant with no runtime read, no storage, no config file, and no provider input. Its shipped v1 value is:
+
+```ts
+export const AGENT_CRITIC_CALIBRATION_V1: AgentCriticCalibrationStateV1 = Object.freeze({
+  clipping: 'approved',
+  nonClipping: 'bench-only',
+  corpusVersion: null,
+});
+
+/** Guard candidate offers are enabled only by a dated, owner-approved corpus. */
+export const AGENT_CRITIC_GUARD_OFFERS_ENABLED_V1 = false;
+/** Minimum measured chromatic vector before the grey-world candidate may be offered. */
+export const GUARD_WHITE_BALANCE_DIRECTIONAL_FLOOR_BP = 250;
+/** Minimum proven decrease in the implicated magnitude before an offer is actionable. */
+export const GUARD_CANDIDATE_IMPROVEMENT_FLOOR_BP = 100;
+```
+
+A later approved corpus changes exposure by editing this one module — set `nonClipping: 'approved'`, set `corpusVersion` to the dated corpus id, flip `AGENT_CRITIC_GUARD_OFFERS_ENABLED_V1` — in a one-line commit, never at runtime. Both floors carry § 3.11's threshold − 1 / threshold / threshold + 1 test obligation and are chosen to match shipped triggers: the directional floor equals `WHITE_BALANCE_DRIFT_TRIGGER_BP` (`agentEditCritic.ts:120`), so the compiler never claims a direction the evaluator would not call a drift, and the improvement floor equals the clipping trigger (`:115`), the smallest movement any critic in this tree calls real. Both are proposals for the owner (§ 14 question 4), not policy this lane assumes.
+
+> **REVISION (review, 2026-09-03): the calibration gate now has an owner, a shipped value and numbers.** The first draft declared `AgentCriticCalibrationStateV1` and then used it to decide whether six of eight voices and every Guard offer render, while no module created it and the two "calibrated floors" had no values or source. Nothing that decides visibility may be left to the implementer to invent.
+
 Projection rules:
 
 1. Findings only; `unverifiable` never becomes clean and never receives a persona stance.
 2. `highlight-clipping-introduced` and `shadow-clipping-introduced` sort before every other code.
 3. Non-clipping findings are display-eligible only when `nonClipping === 'approved'`; before then they remain available in the expanded measurement detail and Jobs receipt but not in the two-voice frame row.
-4. The consumer constructs `thresholdBpByCode` from the constants on the literal dynamically imported module (tone-banding converts its three-bin threshold to the shipped 1,875 bp). For an ordinary threshold, `salienceBp = clamp(round(10_000 * max(0, magnitudeBp - thresholdBp) / thresholdBp), 0, 10_000)`. For `perceptual-change-negligible`, reverse the distance: `max(0, 100 - magnitudeBp)` over its 100-bp boundary. The formula is presentation-only; no threshold copy lives outside the dynamically loaded authority module.
+4. The consumer constructs `thresholdBpByCode` from the constants on the literal dynamically imported module. For an ordinary threshold, `salienceBp = clamp(round(10_000 * max(0, magnitudeBp - thresholdBp) / thresholdBp), 0, 10_000)`. For `perceptual-change-negligible`, reverse the distance with the same shape: `salienceBp = clamp(round(10_000 * max(0, PERCEPTUAL_NEGLIGIBLE_CEILING_BP - magnitudeBp) / PERCEPTUAL_NEGLIGIBLE_CEILING_BP), 0, 10_000)`. The formula is presentation-only; no threshold copy lives outside the dynamically loaded authority module.
+
+   **Tone banding is the one code whose threshold no importer can build today.** `TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER = 3` is exported (`agentEditCritic.ts:133`), but its bin span `LUMINANCE_HISTOGRAM_BIN_SPAN_BP = 625` is module-private (`:136`), so 1,875 bp is a **derived product, not a shipped constant**, and hard-coding either factor in `agentCriticProjectionV1.ts` would break this same rule. The resolution is the single narrow edit § 8.2 authorises on the evaluator: add `export const TONE_BANDING_TRIGGER_BP = TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER * LUMINANCE_HISTOGRAM_BIN_SPAN_BP;` (or add `export` to the existing bin-span constant) — no value, code, order, severity, description or scope-sentence change, and the evaluator's own tests must stay green byte-for-byte. If the orchestrator refuses that edit, the fallback is fixed: `tone-banding-suspected` leaves salience ranking entirely and renders only in expanded measurement detail and the Jobs receipt, and § 10.2's per-code threshold pinning excludes it.
+
+   > **REVISION (review, 2026-09-03): the tone-banding threshold had no compliant derivation.** The first draft said the consumer "converts its three-bin threshold to the shipped 1,875 bp"; no such constant ships, the bin span is not exported, and both workarounds were forbidden by this spec's own rules. One narrow export is now authorised, with a stated fallback.
 5. Ties use the source-declared code order, never object enumeration or locale order.
 6. The top two eligible rows render. A missing second row renders nothing in its place.
 
-The production dynamic-consumer allowlist is exact: `CriticFrameVoices.tsx`, `useEditorGuardController.ts`, `projectBatchExecutor.ts`, and `AutomationJobCriticDisclosure.tsx`. Each owns a memoised literal dynamic import; no barrel re-export hides it. The first three evaluate; the disclosure imports only the description/threshold adapter for expanded copy and ordering. Any fifth consumer, any missing literal, or any runtime `import`/`require` declaration is a contract-test failure.
+The production dynamic-consumer allowlist is exact: `CriticFrameVoices.tsx`, `useEditorGuardController.ts`, `projectBatchExecutor.ts`, and `AutomationJobCriticDisclosure.tsx`. Each owns a memoised literal dynamic import; no barrel re-export hides it. The first three evaluate; the disclosure imports only the description/threshold adapter for expanded copy and ordering. Any fifth consumer, any missing literal, or any runtime `import`/`require` declaration is a contract-test failure — `editorGuardCommit.ts` in particular commits and proves, and must never touch the evaluator.
 
 The closed voice table lives with user-facing copy in `src/ui/automation/agentRun/workspace/copy.ts`, with a pure formatter in new `criticVoiceCopy.ts` and tests importing the constants. The lookup is literally `(code, magnitudeBp)`: it validates an integer `magnitudeBp` in that code's source-supported range, creates the existing measured clause from that exact integer, and looks up only the fixed label/stance pair below. It introduces no second threshold or qualitative magnitude adjective:
 
 ```ts
 type CriticVoiceCopyV1 = Readonly<{
   label: 'Printer' | 'Colourist' | 'Kid' | 'Minimalist' | 'Archivist';
-  stance: 'Protect.' | 'Neutralise.' | 'Push.' | 'Ease.' | 'Restore.' | 'Contain.' | 'Smooth.';
+  stance: 'Protect.' | 'Neutralise.' | 'Push.' | 'Ease.' | 'Separate.' | 'Contain.' | 'Smooth.';
 }>;
 
 declare const CRITIC_VOICE_COPY_V1:
@@ -329,21 +381,27 @@ declare function formatCriticVoiceV1(
 | `white-balance-drifted` | Colourist | `Neutralise.` |
 | `perceptual-change-negligible` | Kid | `Push.` |
 | `perceptual-change-large` | Minimalist | `Ease.` |
-| `zone-contrast-collapsed` | Archivist | `Restore.` |
+| `zone-contrast-collapsed` | Archivist | `Separate.` |
 | `chroma-gamut-clipped` | Colourist | `Contain.` |
 | `tone-banding-suspected` | Printer | `Smooth.` |
 
 Rendered form is `<Label> — <measured clause> <stance word>`, for example:
 
 - `Printer — Highlight clipping increased 2.4%. Protect.`
-- `Minimalist — Mean perceptual change measured 14.00 ΔE00. Ease.`
+- `Minimalist — Mean perceptual change measured 14.00 ΔE00 across the image. Ease.`
 - `Printer — Highlight clipping: not measured (no before/after inspection).` only in expanded generic detail, without a stance word.
+
+Every clause above is **rendered** by `describeAgentEditCriticFindingV1` / `describeAgentEditCriticUnverifiableV1` (`agentEditCritic.ts:376-423`) and never retyped; the examples are illustrations, not strings to paste into a snapshot test.
+
+> **REVISION (review, 2026-09-03): the perceptual example silently truncated the shipped clause.** `perceptual-change-large` ends "ΔE00 **across the image**." (`agentEditCritic.ts:387`); a lane copying the old example would have pinned a string the evaluator never emits. The stance word for `zone-contrast-collapsed` also changed from `Restore.` to `Separate.`: north-star § 11 item 3 makes "Restore" a retired program string, and a stance word that collides with a program verb reads as an offered action.
 
 The taste-free lexicon test expands to the voice table, and the table may not use `safe`, `pass`, `all clear`, `better`, `worse`, `good`, `bad`, `quality`, or an adjective about the operator/photo. “Printer,” “Colourist,” “Kid,” “Minimalist,” and “Archivist” are fixed interface labels, not model-authored characters and not stored.
 
-### 3.2 Cut A — critics on CR3 handle frames
+### 3.2 Cut A — critics on whichever frame the one host displays
 
-CR3 must expose a read-only descriptor before CR8 mounts:
+There is **one mount**, not two. CR1's `AgentCanvasReplyControls` is the single on-canvas chip + listbox host and a composition contract: callers register frame groups and it renders them as option groups in its one listbox (north-star § 11 item 2). CR3's rail frames and CR4's filmstrip frames arrive there as frame descriptors, so CR8 mounts `CriticFrameVoices` **once**, inside that host, and speaks about **whichever single frame the host currently displays** — never two frames, never two hosts, never a second listbox. Actionable suggestions live outside the listbox in CR8's own named `Frame suggestions` region (§ 5.1). CR8 changes none of the host's semantics: not the button/listbox roles, not the frame-group registration shape, not `onAudition`/`onCommit`.
+
+The evidence a voice needs is per frame, and the lane that owns a frame group owns supplying it: CR3 for rail frames, CR4 for filmstrip/history frames. Both must expose the same read-only descriptor keyed by the host's `frameId` before CR8 mounts:
 
 ```ts
 interface CanvasReplyMeasuredFrameV1 {
@@ -363,27 +421,29 @@ interface CanvasReplyMeasuredFrameV1 {
 }
 ```
 
-CR8 must not capture the committed canvas and call it frame evidence: current `inspectImage` inspects the exact installed document, not a transient CR3 frame. CR3 supplies frame-local before/after/diff evidence from the displayed speculative document and revokes it with the frame.
+CR8 must not capture the committed canvas and call it frame evidence: current `inspectImage` inspects the exact installed document, not a transient frame. The owning lane supplies frame-local before/after/diff evidence from the displayed speculative document and revokes it with the frame.
 
-New `CriticFrameVoices.tsx` consumes the currently displayed frame plus the bounded sibling alternatives. It memoises the evaluator dynamic import and computes up to two rows. For each row it identifies an alternative already present in the frame set:
+New `CriticFrameVoices.tsx` consumes the host's currently displayed frame plus the bounded alternatives already registered in the **same frame group**. It memoises the evaluator dynamic import and computes up to two rows. For each row it identifies an alternative already present in that group:
 
 1. same document/revision/generation and proposal fingerprint;
 2. `choice.kind` is `shipped-scale` or `shipped-preset` (never a newly synthesised scale);
 3. the implicated code is absent or has lower `salienceBp`;
 4. no new clipping finding is introduced;
-5. nearest choice in CR3's existing deterministic ordering; stable `frameId` tie-break.
+5. nearest choice in the owning lane's existing deterministic ordering; stable `frameId` tie-break.
 
-If no such alternative exists, the critic remains readable but is not tappable. Hover/focus/first touch auditions the exact alternative through CR1's single slot. A mouse click after hover, Enter/Space after focus, a second touch on the same still-current target, or the visible Apply button is CR3's explicit checked commit gesture for that exact existing frame. Those gestures share one revalidation/consumption callback; none may commit twice. The current audition is revoked on any descriptor field change, missing report, dynamic-import failure, Escape, close, source/posture change, or selection consumption.
+If no such alternative exists, the critic remains readable but is not tappable. Hover/focus/first touch auditions the exact alternative through the host's own `onAudition`, which reaches CR1's single canvas slot. A mouse click after hover, Enter/Space after focus, a second touch on the same still-current target, or the visible **Approve** button calls that frame's own `onCommit` — the owning lane's explicit checked commit gesture for that exact existing frame. Those gestures share one revalidation/consumption callback; none may commit twice. The current audition is revoked on any descriptor field change, missing report, dynamic-import failure, Escape, close, source/posture change, or selection consumption.
 
-### 3.3 Cut A — critics on CR4 chip/history frames
+### 3.3 Cut A — the history frame group is the one non-committing exception
 
-CR4 supplies a predecessor-bound critic evidence descriptor for each chip/history frame. The comparison is always frame-after versus that frame's real predecessor; it is never recomputed against whichever frame happens to be selected later. CR8 renders up to two noninteractive description rows linked from the listbox option with `aria-describedby`; any actionable preview button lives outside the option in the separate `Frame suggestions` region.
+Frames registered by CR4's run-history filmstrip group carry a predecessor-bound critic evidence descriptor: the comparison is always frame-after versus that frame's real predecessor, never recomputed against whichever frame happens to be selected later. CR8 renders up to two noninteractive description rows linked from the host's listbox option with `aria-describedby`; no button is nested inside an option, and any actionable control lives in the `Frame suggestions` region outside the listbox.
 
-A critic tap on a CR4 history frame selects/auditions that **history frame** only. It never calls rewind, Undo, Keep, or re-scrub, and it never turns a history preview into a new edit. CR4 retains sole ownership of its explicit rewind gesture and live-run proof. If predecessor evidence is missing, the option says `<N> checks not measured` and preserves ordinary frame navigation.
+A critic activation on a history frame selects and auditions that **history frame** only. It never calls rewind, Undo, Keep, or re-scrub, and it never turns a history preview into a new edit — the frame group's `onCommit` is absent for history frames, so there is no commit path to reach. CR4 retains sole ownership of its explicit rewind gesture and live-run proof. If predecessor evidence is missing, the option says `<N> checks not measured` and preserves ordinary frame navigation.
+
+> **REVISION (review, 2026-09-03): §§ 3.2–3.3 rewritten around one host.** They previously described two separate mounts (a CR3 frame renderer and a CR4 chip/history renderer) whose exact paths § 8.2 could not name. Voices now attach to whichever single frame CR1's frame-group host displays, and the CR3/CR4 difference is a property of the frame group, not of a second surface.
 
 ### 3.4 Cut B — the editor-side Guard evidence cache
 
-Create the exact source root `src/ui/canvas/editor-coach-lazy/`, emitted as `editor-coach-lazy/` by the orchestrator's root registration. Guard mounts only while the session retains an explicitly selected `runSource === 'local-planner'`; in v1, “outside any run” means a hand edit made while that eligible local-planner session selection remains, even though no run is live. Clearing/changing the source synchronously restores any preview and removes the line before provider UI mounts. `CanvasView` (or CR1's landed canvas host) reaches its controller only through a memoised literal dynamic import after an eligible committed history target is published. The controller then dynamically imports the evaluator from `agent-learn-lazy`; there is no static value edge between the roots.
+Create the exact source root `src/ui/canvas/editor-coach-lazy/`. The orchestrator's registration pins that prefix to chunk id **`editor-coach`**, which emits as the `editor-coach-lazy/` family — the same convention `agent-learn` → `agent-learn-lazy/` already uses (`vite.config.ts:300`, `scripts/sw-build.ts:205-208`). One name per layer, used consistently in §§ 6.1–6.3. Guard mounts only while the session retains an explicitly selected `runSource === 'local-planner'`; in v1, “outside any run” means a hand edit made while that eligible local-planner session selection remains, even though no run is live. Clearing/changing the source synchronously restores any preview and removes the line before provider UI mounts. `CanvasView` (or CR1's landed canvas host) reaches its controller only through a memoised literal dynamic import after an eligible committed history target is published. The controller then dynamically imports the evaluator from `agent-learn-lazy`; there is no static value edge between the roots.
 
 The pure cache lives in `src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.ts`:
 
@@ -413,52 +473,60 @@ The map key is the actual `Command` object plus the current document-session ide
 - older history that predates the lazy root is “not measured”; Guard never replays old commands merely to inspect them;
 - if a pointer/gesture is active, do no readback. Wait for the shared pointer arbiter's idle edge; if a newer command supersedes the pending target, drop the older line rather than queue it.
 
-The controller selects at most one line per committed command: highlight clipping, then shadow clipping, then white-balance drift. Other codes remain in expanded measurement detail. Suppressed codes do not produce an offer.
+The controller selects at most one line per committed command, in this fixed order: highlight clipping, then shadow clipping, then white-balance drift, then zone-contrast collapse. The first two are diagnosis-only in v1 (§ 3.5); the last two are the only codes that can carry a candidate. Other codes remain in expanded measurement detail. A suppressed code produces neither a line nor an offer, and non-clipping lines render only while `AGENT_CRITIC_CALIBRATION_V1.nonClipping === 'approved'` (§ 3.1).
 
-### 3.5 Cut B — three deterministic correction candidates, each verified before it is offered
+### 3.5 Cut B — two deterministic correction candidates over the shipped auto-enhance math, each verified before it is offered
 
-Create a closed local compiler in `editorGuardCorrectionV1.ts`:
+Create a closed local compiler in `editorGuardCorrectionV1.ts`. Its whole vocabulary is the shipped auto-enhance math (§ 1.7); it never resolves a plan preset id:
 
 ```ts
 type EditorGuardCorrectionIdV1 =
-  | 'darken-subtle-for-highlights'
-  | 'brighten-subtle-for-shadows'
-  | 'warm-subtle-for-cool-drift'
-  | 'cool-subtle-for-warm-drift';
+  | 'auto-white-balance-for-drift'
+  | 'auto-contrast-for-zone-collapse';
 
 type EditorGuardCorrectionV1 = Readonly<{
   id: EditorGuardCorrectionIdV1;
-  criticCode:
-    | 'highlight-clipping-introduced'
-    | 'shadow-clipping-introduced'
-    | 'white-balance-drifted';
+  criticCode: 'white-balance-drifted' | 'zone-contrast-collapsed';
   source: {
-    kind: 'shipped-preset';
-    presetId: 'darken-subtle' | 'brighten-subtle' | 'warm-subtle' | 'cool-subtle';
+    kind: 'shipped-auto-enhance-map';
+    map: 'autoWhiteBalanceGains' | 'autoContrastMap';
+    /** The shipped editor command label this node is byte-identical to. */
+    commandLabel: 'Auto White Balance' | 'Auto Contrast';
   };
   node: AdjustmentNode;
   nodeFingerprint: string;
 }>;
 ```
 
-- Highlight clipping deterministically stages `darken-subtle`.
-- Shadow clipping deterministically stages `brighten-subtle`.
-- White-balance drift compares the before/after `redGreen` and `blueGreen` axes, selects the opposite diagonal shipped `warm-subtle` or `cool-subtle` preset, and refuses if the vector is tied, orthogonal, or below its calibrated directional floor.
+- **White-balance drift** stages the grey-world neutraliser: capture the active layer's histogram exactly as the shipped path does (`useEditorStore.getState().resourceBridge?.captureHistogram(layer)`, `editorStore.ts:2013`), build a `channel-mixer` node from `autoWhiteBalanceGains` (`src/lib/autoEnhance.ts:84`) with the same `rr`/`gg`/`bb` assignment the shipped command uses (`editorStore.ts:4306-4313`). Refuse unless the before/after `redGreen` and `blueGreen` axes agree on a real chromatic vector at or above `GUARD_WHITE_BALANCE_DIRECTIONAL_FLOOR_BP`; a tied, orthogonal or tint-only vector is diagnosis-only.
+- **Zone-contrast collapse** stages a `levels` node from `autoContrastMap` (`src/lib/autoEnhance.ts:78`), matching `editorStore.ts:4299-4305`.
+- **Every other code, including both clipping codes, is diagnosis-only.** `autoLevelsMap` and `autoContrastMap` stretch endpoints and generally *add* clipping; no shipped map is an inverse for introduced clipping, so CR8 offers nothing there rather than dressing a plausible action in measurement language.
+- A histogram that is unavailable or empty is diagnosis-only. Guard never surfaces the store's own auto-enhance refusal toast (`editorStore.ts:2016-2032`), because Guard performed no command.
 
-The mapping never claims these are mathematical inverses. Before the Guard line becomes actionable, stage the exact node through CR1's slot, inspect it, and require: the implicated magnitude strictly decreases; the implicated finding clears or crosses its calibrated improvement floor; no new highlight/shadow clipping appears; the exact document/layer/revision/fingerprint remains current; and all normal target/selection/lock checks pass. If not, render the diagnosis without an action: `Guard · <measured clause>` followed by `Available suggestions did not reduce this measurement without introducing new clipping.` If identity/evidence went stale instead, say `A correction preview is unavailable because the document or measurement changed.`
+The mapping never claims these are mathematical inverses. Before a Guard line becomes actionable, stage the exact node through CR1's slot, inspect it, and require: the implicated magnitude strictly decreases by at least `GUARD_CANDIDATE_IMPROVEMENT_FLOOR_BP`; the implicated finding clears or crosses that floor; no new highlight/shadow clipping appears; the exact document/layer/revision/fingerprint remains current; `AGENT_CRITIC_GUARD_OFFERS_ENABLED_V1` is true (§ 3.1, § 3.11); and all normal target/selection/lock checks pass. If not, render the diagnosis without an action: `Guard · <measured clause>` followed by `Available suggestions did not reduce this measurement without introducing new clipping.` If identity/evidence went stale instead, say `A correction preview is unavailable because the document or measurement changed.`
 
-Final Guard copy is centralized in `EditorGuardLine.copy.ts`:
+The commit is CR8's own, because no sibling coordinator covers a hand edit outside any run. `editorGuardCommit.ts` (§ 8.1) reaches `executeExactAgentDocumentCommand` (`agentExactStoreCommand.ts:237`), `captureAgentMutationCheckpoint` (`agentMutationCheckpoint.ts:119`) and `isExactAgentCommitWitnessV1` (`agentCommitWitness.ts:11`) through memoised literal dynamic imports, so no static value edge crosses from `editor-coach` into the agent family; types come from `import type` only. It passes `expectedDocument` (the exact document the staged preview was derived from), the shipped `commandLabel`, and a pure `build` that appends the identical staged node to the same active layer the shipped command would target — the transformation `appendConfiguredNode` performs (`editorStore.ts:1979-2003`). It captures the checkpoint inside `onExactPublication`, refuses any result code other than `committed`, and returns the existing uncertain-mutation state on `commit-state-uncertain` without a retry prompt. The History row therefore reads exactly like the hand-invoked menu command, and the staged pixels and committed pixels are the same node.
 
-- status: `Guard · Highlight clipping increased 2.4%.`; button: `Preview Darken Slightly`
-- status: `Guard · Shadow clipping increased 1.8%.`; button: `Preview Brighten Slightly`
-- status: `Guard · The gray-world white-balance ratio moved 3.2% of its scale.`; button: `Preview Cool Slightly` (or the measured opposite `Preview Warm Slightly`)
-- staged: `Guard preview · <label>. Enter applies one adjustment; Escape restores.`
+Final Guard copy is centralized in `EditorGuardLine.copy.ts`. Control labels use cr1's program verbs (north-star § 11 item 3: approve what the canvas is showing (pre-commit) = **Approve**; post-commit verdict on an applied edit = **Keep**, never a pre-commit control; return-to-committed = **Back to Review**), and every candidate label segment is read from the shipped command label, never retyped:
+
+- status: `Guard · Highlight clipping increased 2.4%.` — no control
+- status: `Guard · Shadow clipping increased 1.8%.` — no control
+- status: `Guard · The gray-world white-balance ratio moved 3.2% of its scale.`; commit control: `Approve Auto White Balance`
+- status: `Guard · The highlight-to-shadow zone spread narrowed 12.0%.`; commit control: `Approve Auto Contrast`
+- staged: `Guard preview · <command label>. Approve applies one adjustment; Back to Review returns the committed canvas.`
+- return control: `Back to Review`
+
+There is exactly **one** actionable control per candidate, and its accessible name is the commit, never the audition: focus or hover on `Approve <command label>` stages the preview, and activating it commits. No control is labelled "Preview", because AX33 § 3.5 requires the press that resolves a decision to carry the action in its accessible name.
 - no-improvement: `Available suggestions did not reduce this measurement without introducing new clipping.`
 - stale: `A correction preview is unavailable because the document or measurement changed.`
 - authority disclosure: `These checks measure how pixels moved between committed states. They do not measure the photograph. A preview does not commit an edit.`
 - missing evidence: `Guard · This edit was not measured.`
 
-Hover/focus/first touch stages. Treat status, offer, Apply, Restore, and suppression controls as one focus-within/pointer-within composite; moving among its children does not restore. A mouse click after hover, Enter/Space after focus, a second touch on the same still-current offer, or explicit `Apply <label>` commits only while the exact staged frame remains current. It calls the inherited checked frame commit coordinator, which creates exactly one `add_adjustment` command, a mutation checkpoint, a commit witness, and a native Undo row. Escape or leaving the whole composite restores. Before successful commit/suppression/failure removes a focused child, focus returns to the stable invoking History row/chip. Successful commit consumes and clears the offer before the callback can run again.
+Hover/focus/first touch stages. Treat the status line, `Approve <command label>`, `Back to Review`, and the suppression control as one focus-within/pointer-within composite; moving among its children does not return to the committed canvas. A mouse click after hover, Enter/Space after focus, or a second touch on the same still-current control commits only while the exact staged node remains current, through `editorGuardCommit.ts`: exactly one History command, one mutation checkpoint, one commit witness, one native Undo row. Escape or leaving the whole composite returns the committed canvas. Before successful commit/suppression/failure removes a focused child, focus returns to the stable invoking History row/chip. Successful commit consumes and clears the offer before the callback can run again.
+
+> **REVISION (review, 2026-09-03): the candidate vocabulary, the commit owner and the control verbs all changed.** Plan presets are out (§ 1.7); the commit path is a named CR8-owned module instead of an "inherited coordinator" no sibling was contracted to provide; `Apply`/`Restore` are replaced by the program verbs `Approve` and `Back to Review` ("Restore" is not a string); and the button labels no longer retype shipped labels in the wrong case (`Preview Darken Slightly` for a command labelled `Darken slightly`).
+
+> **REVISION (verb pass, 2026-09-03): the program verb for a pre-commit act is Approve, not Keep.** An earlier north-star draft said "commit = Keep" and this spec copied it. North-star § 11 item 3 was corrected on 2026-09-03, and cr1 § 3.6 now carries two rows: **Approve** is the pre-commit act of applying what the canvas is showing, and **Keep** is only a verdict on an edit that has already been applied. Pre-commit occurrences of Keep in this spec now read Approve; post-commit Keep is unchanged, and no existing Approve control is relabelled. Every CR8 pre-commit control therefore reads Approve (`Approve Auto White Balance`, `Approve Auto Contrast`, `Approve <command label>`, `Approve frame 2 of 4`); the sentences that forbid a critic from calling Keep, Undo, repair or Put Back still name the shipped post-commit verbs and are unchanged.
 
 ### 3.6 Cut B — suppression is keyless, tightening-only, expiring, and revocable
 
@@ -471,13 +539,16 @@ interface EditorGuardSuppressionDocumentV1 {
     code:
       | 'highlight-clipping-introduced'
       | 'shadow-clipping-introduced'
-      | 'white-balance-drifted';
+      | 'white-balance-drifted'
+      | 'zone-contrast-collapsed';
     suppressedUntil: number;
-  }>[]; // unique, canonical order, at most 3
+  }>[]; // unique, canonical order, at most 4
 }
 ```
 
-Storage key: `gimpshop:editor-guard-suppressions-v1`. `Hide <condition> offers for 7 days` writes only the implicated code with a seven-day expiry. `Show All Guard Offers` clears the key. Malformed/unreadable storage fails toward **no actionable offer** while leaving ordinary editing and non-actionable measured History detail available. Reads never repair/write. Never persist acceptance, frame id, params, report, run source, posture, grant, or authority. Provider-seat code must neither read nor write this key.
+Storage key: `gimpshop:editor-guard-suppressions-v1`. `Hide <condition> notices for 7 days` writes only the implicated code with a seven-day expiry. `Show All Guard Notices` clears the key. Malformed/unreadable storage fails toward **no Guard line and no offer** while leaving ordinary editing and the ordinary History record untouched.
+
+> **REVISION (review, 2026-09-03): four codes, and the copy says "notices".** The line set gained `zone-contrast-collapsed` with § 3.5's candidate mapping, and the clipping lines are diagnosis-only, so a control labelled "offers" would name something those lines never show. Reads never repair/write. Never persist acceptance, frame id, params, report, run source, posture, grant, or authority. Provider-seat code must neither read nor write this key.
 
 ### 3.7 Cut C — compact Jobs receipt
 
@@ -619,10 +690,14 @@ For each critic code, collect at least 30 positive and 30 negative hand-slider m
 
 Rollout order is fixed:
 
-1. clipping codes may ship first after their calibration report is owner-approved;
-2. all other codes stay bench-only until separately approved;
-3. Guard candidate offers stay hidden until candidate-improvement measurements are included in the same corpus;
+1. the two clipping codes ship enabled (`clipping: 'approved'` in § 3.1's constant): their literal condition — a pixel is clipped or it is not — is the one class whose synthetic boundary tests match the physical event, and their corpus report lands as a follow-on that may only tighten thresholds, never widen them;
+2. all other codes stay `bench-only` until a dated corpus is separately approved;
+3. Guard candidate offers stay hidden (`AGENT_CRITIC_GUARD_OFFERS_ENABLED_V1 = false`) until candidate-improvement measurements are included in the same corpus, so v1 Guard is a diagnosis line;
 4. threshold changes require mutation tests at threshold − 1 / threshold / threshold + 1 and a dated corpus version; no ad hoc tuning from screenshots.
+
+**Build completion and exposure are separate gates.** The implementation lane lands the *whole* behaviour of §§ 3.1–3.10 behind § 3.1's frozen constant at the shipped v1 value; it is not asked to produce a corpus, blinded reviewers, or owner approval, and its inability to produce them never makes the lane incomplete. Every visible case § 10.3 and § 10.6 demand is proven with the constant overridden to `{ clipping: 'approved', nonClipping: 'approved', corpusVersion: '<test corpus id>' }` and offers forced on **in tests only** — injected through the component/controller props the tests already construct, never by a runtime read, storage flag, query parameter, or dev-only global. Owner approval later flips the shipped constant in a one-line commit with no other code change.
+
+> **REVISION (review, 2026-09-03): § 3.11 and § 10 no longer disagree about "complete".** The first draft kept every voice and every offer hidden until an owner-approved corpus that no implementation lane can produce, while § 10 said a build without the visible cases is not completion. Completion is now the landed behaviour plus forced-constant proofs; exposure is an owner switch.
 
 Proposed acceptance targets for owner decision, not policy assumed here: clipping false-negative rate ≤ 2% and false-positive rate ≤ 5%; each other code ≤ 10% for both. No billed provider call is part of calibration.
 
@@ -630,44 +705,48 @@ Proposed acceptance targets for owner decision, not policy assumed here: clippin
 
 CR1's landed nonmodal `peek` state is a hard prerequisite. CR8 does not shrink the current modal sheet by itself: at 375 × 812 that would leave the canvas inert, backdrop-covered, and focus-trapped. While a CR8 frame or Guard candidate is being auditioned:
 
-- the Agent workspace uses CR1's bottom peek strip, with the canvas pointer-accessible above it;
-- the strip retains the selected frame chip/critic label plus explicit `Apply` and `Restore` buttons; Apply is an equivalent discoverable commit path, not a required third touch; labels may show `Enter`/`Esc` as keyboard hints but touch never depends on a keyboard;
+- the Agent workspace uses CR1's bottom peek strip, with the canvas pointer-accessible above it. That strip is CR1's composition contract, not a fixed row: CR8 supplies the identity/summary slot (the selected frame or Guard candidate plus its critic label) and the primary commit label; the secondary return control is CR1's fixed **Back to Review**; the optional third control is Guard's suppression button. CR8 asserts no strip height and reads the strip's published measured inset;
+- the primary commit control uses the program verb **Approve** (`Approve Auto White Balance`, `Approve frame 2 of 4`); it is an equivalent discoverable commit path, not a required third touch. Labels may show `Enter`/`Esc` as keyboard hints but touch never depends on a keyboard;
 - every target is at least the existing 44 px house size, text wraps without horizontal page scroll, and safe-area inset is respected;
-- for an actionable CR3 critic or Guard offer, first tap auditions and second tap on that same still-current target commits the exact displayed candidate through the checked callback; a changed/stale target starts again at audition;
-- a tap on a CR4 history critic selects the history preview only and never rewinds;
-- on canvas pointer-down outside the peek, CR1 synchronously revokes the transient preview before handing the event to a canvas tool; if synchronous restoration cannot be proved, consume that dismissal gesture and require a new canvas gesture. It never Keep, Undo, commit, or write suppression;
-- `Hide <condition> offers for 7 days` is a labelled button inside the expanded Guard line, never a swipe/dismiss inference;
+- for an actionable frame or Guard offer, first tap auditions and second tap on that same still-current target commits the exact displayed candidate through the checked callback; a changed/stale target starts again at audition;
+- a tap on a history-group critic selects the history preview only and never rewinds;
+- canvas pointer-down outside the peek is **not CR8's behaviour to define**: it is a named row in CR1's § 3.2 render-precedence matrix (north-star § 11 item 5), and CR8 only consumes it — the transient proposal document is revoked before the event reaches a canvas tool, and CR8 treats the revocation as it treats any other frame drift. It never keeps, undoes, commits, or writes suppression;
+- `Hide <condition> notices for 7 days` is a labelled button inside the expanded Guard line, never a swipe/dismiss inference;
 - the Jobs digest is a normal disclosure in the Jobs sheet: summary first, at most eight target rows that may wrap, exact overflow, and no thumbnail dependency;
 - the `job-critic` notification opens the named Jobs detail and is consumed for the session; it never opens CR9 Cull.
 
-Touch acceptance at 375 × 812 must prove: the photo remains visible and operable; the sheet is nonmodal only in peek; first tap auditions without mutation; second tap or visible Apply produces exactly one checked command for an actionable CR3/Guard candidate; a CR4 history activation produces no command; Escape/Restore returns the committed canvas; no horizontal overflow; focus returns to the invoking chip/History row when the list/disclosure closes. At 900 px, the current desktop presentation resumes without a layout shift.
+In effective peek the sheet is genuinely nonmodal — CR1 drops `role=dialog`, `aria-modal` and the focus trap, and AppShell drops the backdrop and canvas isolation in the same render (north-star § 11 item 4) — and focus on peek entry lands on CR1's peek host region, never on a commit control.
+
+Touch acceptance at 375 × 812 must prove: the photo remains visible and operable; the sheet is nonmodal only in peek; first tap auditions without mutation; second tap or the visible **Approve** control produces exactly one checked command for an actionable frame or Guard candidate; a history-frame activation produces no command; Escape or **Back to Review** returns the committed canvas; no horizontal overflow; focus returns to the invoking chip/History row when the list/disclosure closes. At 900 px, the current desktop presentation resumes without a layout shift.
+
+> **REVISION (review, 2026-09-03): § 4 restated against CR1's landed contracts.** The peek strip is a composition contract with caller-supplied labels rather than a fixed row of `Apply`/`Restore` buttons; the canvas-pointer-down revocation is CR1's precedence-matrix row, not a behaviour CR8 negotiates; and the verbs are the program's (`Approve`, `Back to Review`).
 
 ## 5. Keyboard and screen-reader form
 
 ### 5.1 Frames and critics
 
-- The frame chip is a `button` with `aria-haspopup="listbox"`, `aria-expanded`, and `aria-controls`.
-- The popup is a named `role="listbox"`; each exact frame is a roving-focus `role="option"` with `aria-selected`. An option contains only its frame label and noninteractive critic description linked with `aria-describedby`; no button is nested inside an option.
-- Arrow keys move/audition among existing frames. Home/End move to bounds. For CR4 history, Enter/Space selects the focused preview only. Escape restores the prior selected frame, closes, and returns focus to the chip.
-- Actionable critic buttons render outside the listbox in a separately named `Frame suggestions` region. A CR3 suggestion's accessible name states the commit, for example: `Apply frame 2 of 4: Highlight clipping increased 2.4%.` Focus auditions; Enter/Space/click commits the same exact frame. A CR4 critic button instead says `Preview history frame 2 of 4…` and can only select the preview.
+- The frame chip, the listbox and their roles are **CR1's**, not CR8's: the existing `button` with `aria-haspopup="listbox"`, `aria-expanded` and `aria-controls="agent-canvas-reply-frames"`, and the listbox labelled `Canvas preview frames` (`.codex/cr1-canvas-reply.md:478-491`). CR8 adds no chip, no second listbox, and no new roles to them.
+- Each exact frame remains a roving-focus `role="option"` with `aria-selected`, grouped by its registering lane. CR8 contributes only a noninteractive critic description linked with `aria-describedby`; no button is nested inside an option.
+- Arrow keys move/audition among existing frames. Home/End move to bounds. For a history-group frame, Enter/Space selects the focused preview only. Escape returns to the prior selected frame, closes, and returns focus to the chip.
+- Actionable critic buttons render outside the listbox in CR8's own separately named `Frame suggestions` region. A committing suggestion's accessible name states the commit, for example: `Approve frame 2 of 4: Highlight clipping increased 2.4%.` Focus auditions; Enter/Space/click commits the same exact frame. A history-frame button instead says `Preview history frame 2 of 4…` and can only select the preview.
 - A measurement-only critic with no target frame is text, not a disabled mystery button.
 - Hover and focus have identical preview behavior. `aria-invalid` is never used for an advisory finding. `aria-pressed` is used only if the critic remains a persistent selection; otherwise the frame option owns `aria-selected`.
 
 ### 5.2 Guard
 
-- Guard is a labelled focus-within composite containing one status line plus Apply, Restore, and suppression buttons. It does not use `role="alert"`.
-- Focus/hover stages the same candidate. Enter/Space/click on the actionable offer or Apply commits the exact staged candidate; Escape restores only that preview. Moving focus among children does not restore; restore occurs only when focus and pointer both leave the entire composite or Escape is handled.
+- Guard is a labelled focus-within composite containing one status line plus, when a candidate is actionable, exactly one `Approve <command label>` button with `Back to Review` and the suppression button. It does not use `role="alert"`.
+- Focus/hover stages the candidate; the button's accessible name still states the commit. Enter/Space/click on `Approve <command label>` commits the exact staged candidate; Escape or `Back to Review` returns the committed canvas for that preview only. Moving focus among children does not return; the return occurs only when focus and pointer both leave the entire composite or Escape is handled.
 - The handler is scoped to the Guard/CR1 surface and ignores IME composition, key repeat, editable controls, modal-owned targets, and any active canvas gesture. It calls `preventDefault`/`stopPropagation` only after resolving an actual Guard action.
 - Do not add a document/window listener. The current Canvas tool key owner remains authoritative.
-- Before Apply, suppression, import failure, or successful commit removes a focused control, return focus to the stable invoking chip/History row and then announce the result.
-- Suppression uses the condition, never persona label: `Hide highlight clipping offers for 7 days` announces `Highlight clipping Guard offers are hidden for seven days.` The restore control is `Show All Guard Offers` and announces `Guard offers are available again.`
+- Before a commit, suppression, import failure, or successful publication removes a focused control, return focus to the stable invoking chip/History row and then announce the result.
+- Suppression uses the condition, never a persona label: `Hide highlight clipping notices for 7 days` announces `Highlight clipping Guard notices are hidden for seven days.` The clearing control is `Show All Guard Notices` and announces `Guard notices are available again.`
 
 ### 5.3 Announcements
 
-CR8 writes into CR1's single agent-agnostic preview announcement value and adds no live region. Settle/debounce frame movement using CR1/CR3's cadence; announce only when the active frame/critic changes, not for every pointer sample, readback, cached report, or voice-table render. Suggested complete announcements:
+CR8 writes into CR1's single agent-agnostic preview announcement value — the channel CR1 generalises out of the existing look-preview node at `CanvasView.tsx:7026-7031` — and adds no live region; the persistent count stays at five. Settle/debounce frame movement using CR1/CR3's cadence; announce only when the active frame/critic changes, not for every pointer sample, readback, cached report, or voice-table render. Suggested complete announcements:
 
-- `Previewing frame 2 of 4. Printer: Highlight clipping increased 2.4%. Protect. Enter applies this exact frame; Escape restores.`
-- `Guard preview: Darken slightly. Highlight clipping decreased from 2.4% to 0.8%. Enter applies one adjustment; Escape restores.`
+- `Previewing frame 2 of 4. Printer: Highlight clipping increased 2.4%. Protect. Approve applies this exact frame; Escape returns to the committed canvas.`
+- `Guard preview: Auto White Balance. The gray-world white-balance ratio moved 3.2% of its scale before, 0.8% after. Approve applies one adjustment; Escape returns to the committed canvas.`
 - `Guard: this edit was not measured.`
 
 Jobs appends its aggregate only to the existing one-time terminal/status-change narration. Expanded target movement is navigable text; it does not speak eight rows automatically. Individual missing critic evidence says “not measured”; only the existing outcome badge says “Not verifiable.”
@@ -678,14 +757,16 @@ Jobs appends its aggregate only to the existing one-time terminal/status-change 
 
 ### 6.1 Root choice
 
-- `agentEditCritic.ts` remains in existing `agent-learn-lazy/`; every CR8 evaluator consumer dynamically imports it.
-- Request one new non-Agent on-demand root named **`editor-coach-lazy`**, fetched only after an eligible committed edit or explicit Guard interaction. Proposed source modules live under the exact `src/ui/canvas/editor-coach-lazy/` prefix and receive exact source pins to emitted chunk `editor-coach`.
+- `agentEditCritic.ts` remains in existing `agent-learn-lazy/` (pinned at `vite.config.ts:293-300`); every CR8 evaluator consumer dynamically imports it.
+- One new non-Agent on-demand root, named once and used at every layer: **chunk id `editor-coach`**, **emitted family `editor-coach-lazy/`**, **source prefix `src/ui/canvas/editor-coach-lazy/`**. It is fetched only after an eligible committed edit or an explicit Guard interaction. North-star § 11 item 8 confirms the orchestrator reserves it.
+
+  > **REVISION (review, 2026-09-03): one root, one name per layer.** The first draft called it `editor-coach-lazy` in § 6.1/§ 6.2 and `editor-coach` in its pin sentence; an ambiguous name in the reservation commit produces a dead pin, which the budget gate fails.
 - Frame voice UI stays inside the already-open Agent Run family, but the evaluator is a separate dynamic edge to `agent-learn-lazy`.
 - Jobs disclosure modules load from the existing Jobs first-use surface. Hub/Review Inbox receives only the tiny closed `job-critic` session row; item-ledger and evaluator code never become install-precache dependencies.
 
 ### 6.2 New-root registration request — orchestrator owned
 
-Reserve `editor-coach-lazy` in one serial orchestrator commit touching exactly:
+Reserve chunk id **`editor-coach`** (emitted `editor-coach-lazy/`) in one serial orchestrator commit touching exactly:
 
 1. `scripts/chunk-policy.ts`
 2. `vite.config.ts`
@@ -696,11 +777,11 @@ Reserve `editor-coach-lazy` in one serial orchestrator commit touching exactly:
 7. `scripts/check-bundle-budget.test.ts`
 8. new `scripts/vite.config.chunk-policy.test.ts`
 
-The registration must add the emitted root to optional/on-demand roots, exclude it from install precache, add an exact path mapper and source-pin existence checks, and make precached → `editor-coach-lazy` static imports red. The CR8 implementation lane must not edit these files.
+The registration must add the emitted root to optional/on-demand roots, exclude it from install precache, add the exact path mapper, and make precached → `editor-coach-lazy/` static imports red. The new fourth test's subject is narrow: **source-pin existence is already covered** by `scripts/check-bundle-budget.test.ts:46-95` over `evaluateSourcePathPinExistence` (`scripts/check-bundle-budget.ts:546`), so `scripts/vite.config.chunk-policy.test.ts` covers only the untested `manualChunks` chunk-name → emitted-root mapping. The CR8 implementation lane must not edit any of these files (§ 11 states the one temporary exception, inside a disposable mutation worktree).
 
 ### 6.3 Estimate and stop rule
 
-The evaluator is 18,607 raw bytes but already charged to `agent-learn-lazy`. A focused Guard controller/cache/copy/suppression UI comparable in complexity is estimated at **4–7 kB gzip plus Rollup framing**, with an 8 kB planning ceiling; this is an estimate, not permission. It already exceeds the program's 2 kB escalation threshold, so the orchestrator must approve the measured root before feature enablement. First try deletion/duplication removal and a true first-use boundary; never raise a fence.
+The evaluator is 18,607 raw bytes but already charged to `agent-learn-lazy`. A focused Guard controller/cache/commit/copy/suppression UI comparable in complexity is estimated at **4–7 kB gzip plus Rollup framing**, with an 8 kB planning ceiling; this is an estimate, not permission. The root itself is reserved by the orchestrator (north-star § 11 item 8), but the estimate already exceeds the program's 2 kB escalation threshold, so the **measured** delta must be approved before Guard is enabled. First try deletion/duplication removal and a true first-use boundary; never raise a fence.
 
 Before first CR8 edit and after final CR8 edit, run:
 
@@ -709,7 +790,9 @@ npm run build
 npx vite-node scripts/check-bundle-budget.ts
 ```
 
-Report all five before → after values: entry, boot, install-precache, on-demand Agent Run family, and non-Agent on-demand. Required result: entry/boot/install-precache byte-identical for CR8; evaluator only in `agent-learn-lazy`; Guard only in `editor-coach-lazy`; no static edge from Canvas/Jobs/Hub; no unclassified `assets/` JavaScript. Any delta over 2 kB gzip pauses landing for the orchestrator.
+Report all five before → after values: entry, boot, install-precache, on-demand Agent Run family, and non-Agent on-demand. Required result, per north-star § 4.9 as corrected 2026-09-03: **every fence stays green; the boot shape guard and precache root set are unchanged; the eager delta from the `CanvasView.tsx` and `editorStore.ts` edits is measured and stated**; the evaluator appears only in `agent-learn-lazy/`; Guard only in `editor-coach-lazy/`; no static edge from Canvas/Jobs/Hub; no unclassified `assets/` JavaScript. Any measured delta over 2 kB gzip pauses landing for the orchestrator; no fence is ever raised. Nothing eager may be dead: the Guard loader mounts in this lane.
+
+> **REVISION (review, 2026-09-03): the byte contract was unsatisfiable as written.** "Entry/boot/install-precache byte-identical" appeared in § 2.1 row 9, here, and in § 10.5 while § 8.2 authorises editing two eager files — the exact impossibility north-star § 4.9 was corrected to retire. All three occurrences now state the measured rule.
 
 ### 6.4 Icon and precache hazards
 
@@ -717,13 +800,27 @@ Use text initials or a lucide icon already present in the loaded surface; do not
 
 ## 7. Parity
 
-**None.** CR8 does not re-tier an agent command, widen `AGENT_ADJUSTMENT_OPS_V1`, add an automation photo action, or change `agentCommandParityDecisions.ts`. The shipped `darken-subtle`/`brighten-subtle` preset ids and reviewed-local Auto White Balance implementation are reused only as local staged candidates. A Guard commit uses the same checked `add_adjustment` authority tier already owned by CR1/CR3/CR4; critic selection itself is presentation state, not a command.
+**None.** CR8 does not re-tier an agent command, widen `AGENT_ADJUSTMENT_OPS_V1`, add an automation photo action, add a plan preset step, or change `agentCommandParityDecisions.ts`. The shipped `autoContrastMap` / `autoWhiteBalanceGains` math is reused only to compile a local staged candidate that a human explicitly commits — exactly the `reviewed-local` tier those commands already carry (`agentCommandParityDecisions.ts:481-485`), reached by a human gesture, never by a provider or a plan. The ordinary Image ▸ Auto ▸ … menu path is untouched. Critic selection itself is presentation state, not a command.
 
-If implementation discovers it must expose Auto White Balance as a new provider/recipe command or change any parity tier, stop. That is a new parity decision row and likely a broader ADR amendment, not a CR8 deviation.
+If implementation discovers it must expose Auto White Balance as a new provider/recipe command, execute a shipped plan preset outside ADR 0034 § 4's approved-plan channel, or change any parity tier, stop. That is a new parity decision row and a broader ADR amendment, not a CR8 deviation.
 
 ## 8. Scope — file ownership
 
 Ownership is split into sequential packages. One implementation owner at a time owns each existing file; no parallel writer may overlap it.
+
+### 8.0 Three lanes, in this order
+
+North-star § 11 item 12 sizes CR8 **XL** and splits it, and § 11 item 10 places the halves in the train as `cr8a/8b/8c`:
+
+| Lane | Scope | Depends on | Owns |
+|---|---|---|---|
+| **8a** | Shared projection, calibration constant, voice copy, frame voices (Cut A) | CR1's frame-group host, CR3 and CR4 frame descriptors in source | `agentCriticProjectionV1.ts`, `agentCriticCalibrationV1.ts`, `criticVoiceCopy.ts`, `CriticFrameVoices.tsx`, the one narrow `agentEditCritic.ts` export, `agentEditCritic.test.ts`, `copy.ts` + `copy.policy.test.ts`, `AgentCanvasReplyControls.tsx` mount |
+| **8b** | Jobs receipt, in-transient capture, digest, session inbox row (Cut C) | Nothing outside CR8; may run concurrently with 8a (disjoint file sets) | the Jobs contract/execution/persistence and Review Inbox lists in § 8.2, plus the Jobs creates in § 8.1 |
+| **8c** | Guard root, commit module, CanvasView/editorStore integration (Cut B) | 8a's projection; the orchestrator's `editor-coach` registration | everything under `src/ui/canvas/editor-coach-lazy/`, `CanvasView.tsx`, `editorStore.ts`, `CanvasActionsContext.tsx` |
+
+Merge order is `8a → 8b → 8c`, all after CR5a and before CR9. 8a and 8b touch disjoint files and may run concurrently; 8c is serial because it edits two eager files the rest of the train also touches. CR9 consumes 8b's `AutomationJobCriticReceipt` type and decoder and 8b's digest ordering — neither may change after 8b lands without telling CR9.
+
+> **REVISION (review, 2026-09-03): "sequential packages" is now three named lanes.** The delivered design is 20 new files and ~33 edited files across four subsystems plus a root-registration transaction, five e2e specs and a calibration programme — XL, not the north-star's original M. § 11 item 12 records the resize; this table records the split and merge order so the work can be staged against a moving base.
 
 ### 8.1 Positive list — CR8 may create
 
@@ -731,6 +828,8 @@ Shared projection and frame voices:
 
 - `src/lib/automation/agent/review/agentCriticProjectionV1.ts`
 - `src/lib/automation/agent/review/agentCriticProjectionV1.test.ts`
+- `src/lib/automation/agent/review/agentCriticCalibrationV1.ts` — the frozen build-time calibration constant and the two Guard floors (§ 3.1).
+- `src/lib/automation/agent/review/agentCriticCalibrationV1.test.ts`
 - `src/ui/automation/agentRun/workspace/criticVoiceCopy.ts`
 - `src/ui/automation/agentRun/workspace/criticVoiceCopy.test.ts`
 - `src/ui/automation/agentRun/workspace/CriticFrameVoices.tsx`
@@ -743,6 +842,8 @@ Editor Guard root:
 - `src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.test.ts`
 - `src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.ts`
 - `src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.test.ts`
+- `src/ui/canvas/editor-coach-lazy/editorGuardCommit.ts` — the out-of-run checked commit (§ 3.5): memoised literal dynamic imports of `executeExactAgentDocumentCommand`, `captureAgentMutationCheckpoint` and `isExactAgentCommitWitnessV1`; no other module in this root may commit.
+- `src/ui/canvas/editor-coach-lazy/editorGuardCommit.test.ts`
 - `src/ui/canvas/editor-coach-lazy/editorGuardSuppressionStore.ts`
 - `src/ui/canvas/editor-coach-lazy/editorGuardSuppressionStore.test.ts`
 - `src/ui/canvas/editor-coach-lazy/EditorGuardLine.copy.ts`
@@ -762,15 +863,18 @@ Jobs:
 
 Shared evaluator/copy and sibling integration:
 
-- `src/lib/automation/agent/agentEditCritic.test.ts` — dynamic-consumer allowlist, static-import/authority guards, voice-table lexicon coverage only; not threshold logic.
-- `src/ui/automation/agentRun/workspace/copy.ts` and its existing focused copy policy test — closed voice constants only.
-- The one CR3 frame renderer and one CR4 chip/history renderer explicitly named by their landed specs — only to mount `CriticFrameVoices`; the orchestrator must replace this sentence with exact paths before implementation. Until then those two edits are **not authorised**.
+- `src/lib/automation/agent/agentEditCritic.ts` — **one narrow edit only**: add `export const TONE_BANDING_TRIGGER_BP = TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER * LUMINANCE_HISTOGRAM_BIN_SPAN_BP;` (or add `export` to the existing bin-span constant), so § 3.1 rule 4 has a compliant derivation. No code, value, order, severity, description, report shape or scope-sentence change, and the module's own tests must stay green byte-for-byte. If the orchestrator refuses, take § 3.1's stated fallback instead; everything else about this file stays on the § 8.4 negative list.
+- `src/lib/automation/agent/agentEditCritic.test.ts` — dynamic-consumer allowlist, static-import/authority guards, voice-table lexicon coverage, and one assertion pinning the added export's derived value; not threshold logic.
+- `src/ui/automation/agentRun/workspace/copy.ts` and **`src/ui/automation/agentRun/workspace/copy.policy.test.ts`** — closed voice constants only. The other four sibling policy tests (`copy.byoKey.policy.test.ts`, `copy.centaur.policy.test.ts`, `copy.checkpoint.policy.test.ts`, `copy.repair.policy.test.ts`) stay untouched; the orchestrator's integration lane owns the final `copy.policy.test.ts` pass (north-star § 11 item 11).
+- `src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.tsx` and its test — the **single** Cut A mount (§ 3.2): render `CriticFrameVoices` for whichever frame the host currently displays and the sibling `Frame suggestions` region. No change to the host's button/listbox semantics, frame-group registration shape, `onAudition`/`onCommit` contracts, or CR1 copy.
+
+> **REVISION (review, 2026-09-03): the two unauthorised placeholders are gone.** The first draft left "the one CR3 frame renderer and one CR4 chip/history renderer … the orchestrator must replace this sentence with exact paths", which meant a lane handed this document could not build Cut A at all. North-star § 11 item 2 collapses both into CR1's one host, named above. The evaluator's one-line export and the exact copy-policy test are likewise named rather than implied.
 
 Guard integration:
 
 - `src/state/editorStore.ts` and its focused history-thumbnail/command tests — add command identity/generation to the ephemeral post-render target and no other store behavior.
 - `src/ui/canvas/CanvasView.tsx` and the narrowest existing Canvas test — memoised dynamic Guard loader, exact history target forwarding, and consumption of CR1/CR3 pointer/announcement/preview contracts only.
-- `src/ui/canvas/CanvasActionsContext.tsx` only if the landed CR1 contract has not already exposed the exact agent-agnostic stage/inspect/commit port. Any edit must remain type/contract-only; no evaluator import.
+- `src/ui/canvas/CanvasActionsContext.tsx` only if the landed CR1 contract has not already exposed the exact agent-agnostic stage/inspect port. Any edit must remain type/contract-only, with no evaluator import and no commit path — Guard's commit lives in `editorGuardCommit.ts` (§ 3.5).
 
 Jobs contract/execution/persistence:
 
@@ -814,12 +918,13 @@ Documentation and user-visible record:
 
 ### 8.3 Orchestrator-owned prerequisite files — named but forbidden to CR8
 
-The eight root-registration files in § 6.2 are orchestrator-owned and must land before the Guard integration. The orchestrator also owns replacing the two unresolved CR3/CR4 integration placeholders above with the exact paths after those specs land. CR8 may not proceed by grabbing those files early.
+The eight root-registration files in § 6.2 are orchestrator-owned and must land before lane 8c. The orchestrator also owns `src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts` (the exhaustive AX33 scan list, north-star § 11 item 11), every `vite.config.ts` exact source pin for CR8's new modules (§ 11 item 7 — the lane hands its module paths up in § 13), and minting ADR 0074. CR8 may not proceed by grabbing those files early. § 11 states the single temporary exception: a mutation edit inside a disposable worktree, restored by sha256, never staged.
 
 ### 8.4 Negative list — CR8 must not touch
 
 - `PLAN.md`, `.codex/README.md`, this file, any sibling `.codex/cr*.md`, `CLAUDE.md`, `AGENTS.md`, or `docs/adr/**`.
-- `src/lib/automation/agent/agentEditCritic.ts`: codes, thresholds, descriptions, order, report shape, and scope sentence remain source authority. Calibration changes need their own approved evidence change.
+- `src/lib/automation/agent/agentEditCritic.ts`: codes, thresholds, descriptions, order, severity, report shape, and scope sentence remain source authority — the **only** permitted change is the one derived-threshold export § 8.2 names. Calibration changes need their own approved evidence change.
+- Shipped plan presets and their execution channel: `src/lib/automation/agent/plan/agentPlanPresets.ts`, the ADR 0021 approved-plan path, and `agentPresetPlanActMatchesV1`. CR8 resolves no preset id (§ 1.7).
 - `src/ui/automation/agentRun/workspace/OutcomeVerdictBadge.tsx`, `AGENT_OUTCOME_ADVISORY_COPY`, outcome/history verdict copy, and `src/ui/automation/agentRun/run/runAwayDigest.ts` plus test.
 - Provider transports/protocols, `agentProviderTurn.ts`, `agentRunProtocol.ts`, `agentOutcomeAssertion.ts`, `agentPolicyFeedback*`, repair modules, trust graduation, operation allowlists, taste ledgers, and command-manifest/parity files.
 - CR1's proposal semantics, CR3's handle math/value authorship, CR4's Instant/restore/rolling-window/rewind semantics, and CR7's region/mask semantics except through their public landed contracts.
@@ -832,7 +937,8 @@ If an implementation requires a file on the negative list, stop and report the n
 ## 9. Out of scope — with reasons
 
 - **Free-form agent personality or first-person narration.** The dropped “Second Shooter” outran evidence and would mix local measurements with provider voice. CR8 permits only closed label/stance copy.
-- **A critic-authored numeric counterproposal.** The model and critic never synthesize values. Only already-authored frames, shipped ids, and deterministic local maps may be auditioned.
+- **A critic-authored numeric counterproposal.** The model and critic never synthesize values. Only already-authored frames, shipped scale ids, and the deterministic shipped auto-enhance maps may be auditioned.
+- **Executing a shipped plan preset.** ADR 0034 § 4 confines a preset-born value to the ADR 0021 approved-plan channel, and north-star § 5 row 1 admits no critic-selected preset. Widening that channel is a renegotiation CR8 is not scheduled to draft (§ 1.7).
 - **Automatic Keep, Undo, repair, retry, re-scrub, trust graduation, job settlement, or Put Back.** ADR 0067 and the evaluator contract forbid turning advice into authority; CR9 owns Put Back.
 - **Replacing `OutcomeVerdictBadge`, its labels, or its advisory sentence.** Those are a distinct expectation verdict and remain byte-identical.
 - **Replacing Agent Run's away digest or truthful Jobs download-request summary.** They report different facts and are not made obsolete by critic evidence.
@@ -851,13 +957,19 @@ Acceptance is behavioral and evidence-backed. A green build without the visible/
 
 ### 10.1 Prerequisite and contract acceptance
 
-- CR1 provides one agent-agnostic preview slot, one named announcement channel, a real nonmodal phone peek state, and an exact clear/revoke contract.
-- CR3 provides displayed-frame before/after inspection plus checkpoint diff, exact document/revision/generation/fingerprint, pointer activity, the bounded alternative frame set, and one checked commit callback.
-- CR4 provides chip/history-frame identity and selection/rewind separation. A critic selection cannot call rewind.
-- The orchestrator has minted the § 2 ADR amendment and registered `editor-coach-lazy` in the eight files from § 6.2.
-- The implementation report names the exact landed CR3 and CR4 mount files; no placeholder ownership remains.
+- CR1 provides one agent-agnostic preview slot, one named announcement channel, a real nonmodal phone peek state, the frame-group host with its `{ id, label, thumbnailUrl?, onAudition, onCommit }` descriptors, the render-precedence matrix row for canvas pointer-down, and an exact clear/revoke contract.
+- CR3 provides displayed-frame before/after inspection plus checkpoint diff, exact document/revision/generation/fingerprint, pointer activity, the bounded alternative frame set within its group, and one checked commit callback per frame.
+- CR4 provides history-frame identity, predecessor-bound evidence, and selection/rewind separation. A critic selection cannot call rewind.
+- The orchestrator has minted **ADR 0074** and registered chunk id `editor-coach` in the eight files from § 6.2.
+- The implementation report names the exact host mount it edited; no placeholder ownership remains.
 
-Expected negative outcome: if any prerequisite is absent or weaker, the dependent Cut A/B UI does not mount. Pure projection, suppression, and Jobs contract work may land, but CR8 is not called complete.
+Expected negative outcomes, stated so the lane never invents a mechanism:
+
+- if a sibling contract is absent or weaker, the dependent Cut A UI does not mount, and lanes 8b/8c still land;
+- **if `editorGuardCommit.ts` is refused, or no run-less checked commit can be proven, Guard ships diagnosis-only** — lines and expanded measurement detail with no actionable control — rather than reaching for a Zustand mutation, an editor auto-enhance action, or `executeAgentAddAdjustmentV1`;
+- if the orchestrator refuses the evaluator's one derived-threshold export, `tone-banding-suspected` leaves salience ranking (§ 3.1 rule 4).
+
+Pure projection, calibration, suppression, and Jobs contract work may land in any of those cases, but CR8 is not called complete until the report says which outcome applied.
 
 ### 10.2 Shared projection and voice tests
 
@@ -867,6 +979,7 @@ Run:
 npx vitest run \
   src/lib/automation/agent/agentEditCritic.test.ts \
   src/lib/automation/agent/review/agentCriticProjectionV1.test.ts \
+  src/lib/automation/agent/review/agentCriticCalibrationV1.test.ts \
   src/ui/automation/agentRun/workspace/criticVoiceCopy.test.ts \
   src/ui/automation/agentRun/workspace/CriticFrameVoices.test.tsx \
   --no-file-parallelism
@@ -875,12 +988,13 @@ npx vitest run \
 Expected:
 
 - all eight code keys have exactly one closed voice entry and no extra key;
-- threshold − 1 / threshold / threshold + 1 is pinned for every code;
+- threshold − 1 / threshold / threshold + 1 is pinned for every code (excluding `tone-banding-suspected` if § 3.1's fallback applies);
+- the shipped calibration constant is exactly `{ clipping: 'approved', nonClipping: 'bench-only', corpusVersion: null }` with offers disabled, is frozen, and is read from no storage, config or environment;
 - clipping always precedes non-clipping; heterogeneous raw deltas do not override that rule;
-- non-clipping is absent from the two-voice row until a non-null approved corpus version exists;
+- non-clipping is absent from the two-voice row at the shipped constant, and present when the constant is overridden to approved in the test;
 - no finding/unverifiable code is misclassified as clean;
 - at most two rows render; stable source order breaks ties;
-- every actionable row selects only a frame supplied by CR3/CR4 whose choice is a shipped id;
+- every actionable row selects only a frame already registered in the host's current frame group, whose choice is a shipped scale/frame id;
 - no alternative means readable, non-actionable copy—not a synthesised value;
 - the expanded taste-free lexicon remains green;
 - production evaluator consumers exactly equal the reviewed dynamic-import allowlist, and each contains a literal dynamic import with no static value import.
@@ -893,6 +1007,7 @@ Run:
 npx vitest run \
   src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.test.ts \
   src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.test.ts \
+  src/ui/canvas/editor-coach-lazy/editorGuardCommit.test.ts \
   src/ui/canvas/editor-coach-lazy/editorGuardSuppressionStore.test.ts \
   src/ui/canvas/editor-coach-lazy/EditorGuardLine.test.tsx \
   src/ui/canvas/editor-coach-lazy/useEditorGuardController.test.tsx \
@@ -908,12 +1023,14 @@ Expected:
 - cache identity follows `Command`, not reused numeric index;
 - one committed command produces at most one Guard line;
 - active pointer/gesture produces no readback or line; the newest still-current commit may inspect after the idle edge;
-- highlight/shadow/WB mappings use only the three closed correction ids;
-- a candidate that does not improve the implicated measurement, introduces clipping, has ambiguous white-balance direction, or drifts identity is diagnosis-only;
-- hover/focus/first tap stage with zero History/revision change; Escape restores;
-- handled Enter/Apply produces exactly one `add_adjustment` History row, revision +1, one commit witness, one active mutation checkpoint, and one ordinary Undo; double Enter produces no second mutation;
+- only the two closed correction ids exist; both clipping codes and every other code produce a diagnosis-only line with no control, at any magnitude;
+- a candidate that does not improve the implicated measurement by the improvement floor, introduces clipping, has ambiguous or sub-floor white-balance direction, finds no usable histogram, or drifts identity is diagnosis-only;
+- the staged node is byte-identical to the node the shipped editor command would build from the same histogram, and the committed node is byte-identical to the staged one;
+- hover/focus/first tap stage with zero History/revision change; Escape or `Back to Review` returns the committed canvas;
+- a handled commit gesture produces exactly one History row carrying the shipped command label, revision +1, one commit witness, one active mutation checkpoint, and one ordinary Undo; double Enter produces no second mutation; a `commit-state-uncertain` result reaches the existing uncertain-mutation state with no retry prompt;
+- offers are absent at the shipped calibration constant and present only when the test forces it;
 - editable/IME/repeat/modal/tool-owned input and provider-seat eligibility do nothing;
-- malformed storage causes no offer and no write; suppression is unique, ≤3, seven-day, clearable, and contains no grant-shaped field;
+- malformed storage causes no line, no offer and no write; suppression is unique, ≤4, seven-day, clearable, and contains no grant-shaped field;
 - successful commit, Escape, source change, frame drift, history drift, close, clear, and document replacement synchronously revoke before callback.
 
 ### 10.4 Jobs contract/execution/persistence tests
@@ -985,23 +1102,25 @@ npm run build
 npx vite-node scripts/check-bundle-budget.ts
 ```
 
-Expected: no lint warning/error, no type error, all spec source pins resolve, no copy/tailwind contract regression, evaluator in `agent-learn-lazy`, Guard in `editor-coach-lazy`, entry/boot/install-precache byte-identical, no forbidden static edge, no dead pin, and no unclassified JavaScript. A measured delta over 2 kB gzip is a stop/escalation, not a fence increase.
+Expected: no lint warning/error, no type error, all spec source pins resolve, no copy/tailwind contract regression, evaluator in `agent-learn-lazy/`, Guard in `editor-coach-lazy/`, every fence green with the boot shape guard and precache root set unchanged, the eager `CanvasView.tsx` / `editorStore.ts` delta measured and stated, no forbidden static edge, no dead pin, and no unclassified JavaScript. A measured delta over 2 kB gzip is a stop/escalation, not a fence increase.
 
 ### 10.6 Browser/E2E pins
 
 Extend only these existing specs, preserving their routing suffixes and canonical helpers:
 
-- `tests/e2e/touch-agent-run.browser.spec.ts`: 375 × 812 peek, canvas operability, 44 px targets, first-tap audition, second-tap selection, explicit Apply, Escape/focus return, no swipe consent, no overflow.
-- `tests/e2e/agent-run.browser.spec.ts`: frame voice selection, exact existing outcome/advisory copy, dynamic import unavailable, stale frame refusal, one native command, provider seats unchanged. Do not edit the CR4-owned canonical `prepareAndRunAgentGoal` migration except through CR4.
+- `tests/e2e/touch-agent-run.browser.spec.ts`: 375 × 812 peek, canvas operability, 44 px targets, first-tap audition, **second-tap commit through the checked callback** (the tap twin), the visible `Approve` control, Escape/`Back to Review` and focus return, no swipe consent, no overflow.
+- `tests/e2e/agent-run.browser.spec.ts`: frame voice selection, exact existing outcome/advisory copy, dynamic import unavailable, stale frame refusal, one native command, provider seats unchanged. CR8 lands **after** the orchestrator rename lane, so new and edited cases call `prepareAndRunProviderGoal` / `runInstantLocalGoal`; the retired `prepareAndRunAgentGoal` name must not reappear.
 - `tests/e2e/automation-jobs.home-library.spec.ts`: in-transient receipt, lazy disclosure, eight-row pile, unsure-first order, legacy/corrupt copy, existing truthful outcome sentence, session-only `job-critic`, no Needs Attention/Put Back.
 - `tests/e2e/ai-treatment.home-library.spec.ts`: retain the two existing Jobs outcome/download-request assertions if shared copy/render order moves.
-- new `tests/e2e/cr8-critic-calibration.editor-canary.spec.ts`: provider-free real pointer/keyboard movements and evidence export for the versioned calibration corpus; do not use store mutation as input.
+- new `tests/e2e/cr8-critic-calibration.editor-canary.spec.ts`: provider-free real pointer/keyboard movements and evidence export for the versioned calibration corpus; do not use store mutation as input. The `editor-canary` suffix routes it to the `chromium-desktop` project (`playwright.config.ts:15-16`), which § 10.7 must therefore name.
+
+Every visible case above runs with the § 3.1 calibration constant overridden to approved and Guard offers forced on through test-only injection (§ 3.11); the shipped-constant behaviour — clipping voices only, no Guard offer — is pinned as its own case.
 
 Run the relevant project only after focused unit/component gates are green and no sibling lane is running a browser suite. Expected visual/manual checks: desktop and 375 × 812; mouse, keyboard, and coarse pointer; reduced motion; 200% zoom; evaluator chunk offline; pointer cancel/lost capture; document/tab switch; light/dark is not applicable because this is the fixed pro-dark product theme.
 
 ### 10.7 The one serial integration gate
 
-After CR1 → CR3 → CR4 → CR8 are rebased and fast-forwarded, no concurrent test/build process exists, and the byte-measured tree is the exact tree to ship, the orchestrator runs serially:
+After the train through CR5a plus 8a/8b/8c is rebased and fast-forwarded, no concurrent test/build process exists, and the byte-measured tree is the exact tree to ship, the orchestrator runs serially:
 
 ```sh
 npm run verify
@@ -1009,11 +1128,19 @@ npx vitest run --no-file-parallelism
 npm run test:e2e:agent-run
 ```
 
-Then run the relevant Home/Library Playwright project containing `automation-jobs.home-library.spec.ts` and `ai-treatment.home-library.spec.ts` once, serially. A focused green suite does not establish full integration; a full green suite does not waive byte, mutation, phone, or manual evidence.
+Then, once each and serially: the `chromium-desktop` project (it contains both the Home/Library specs `automation-jobs.home-library.spec.ts` and `ai-treatment.home-library.spec.ts` and the new `cr8-critic-calibration.editor-canary.spec.ts`):
+
+```sh
+npx playwright test --project=chromium-desktop
+```
+
+> **REVISION (review, 2026-09-03): the new calibration spec would never have run.** `editor-canary` routes to `chromium-desktop`, which the first draft's serial gate never named. A focused green suite does not establish full integration; a full green suite does not waive byte, mutation, phone, or manual evidence.
 
 ## 11. Verification — the mutation script
 
 The most load-bearing new invariant is **dynamic-only, advisory-only critic consumption**. It has two import/bundle arms and one authority arm. Perform the mutations in a clean disposable implementation worktree, never on a dirty user checkout.
+
+Mutation edits to orchestrator-owned registration files (Arm B touches `scripts/sw-build.ts`) are permitted **only inside that disposable mutation worktree** and must be restored by sha256 before any commit; they are never staged, and they do not transfer ownership of those files to the lane (§ 8.3).
 
 ### 11.1 Snapshot and restore discipline
 
@@ -1083,12 +1210,12 @@ Required red: named tests prove success/status/ordinal storage is byte-equivalen
 
 1. **Upstream contracts are absent today.** CR1/CR3/CR4 may land different shapes or files. Consuming stale imagined contracts would duplicate preview/gesture/commit authority; re-falsification and exact path assignment are mandatory.
 2. **“Outside any run” has no current trustworthy local-planner fact.** Showing Guard globally could violate provider-seat byte identity; hiding it always misses the product moment. Fail closed pending owner decision.
-3. **Correction candidates can worsen the photograph or merely move a metric.** Darken/brighten may introduce opposite clipping; grey-world balance is not prior-state restoration. Stage, re-inspect, disclose, and refuse when no improvement is proven.
+3. **Correction candidates can worsen the photograph or merely move a metric.** Grey-world balance is not prior-state restoration, and a luminance stretch can trade zone spread for new clipping. Stage, re-inspect, disclose, and refuse when no improvement is proven. The clipping codes deliberately carry no candidate at all: no shipped map inverts introduced clipping, and a plausible-looking action there would be the most persuasive wrong offer in the product.
 4. **History index reuse can misbind evidence.** Branching, coalescing, trimming, and document replacement make index-only caches wrong. Command identity, predecessor binding, abort, and purge tests are load-bearing.
 5. **Pointer ownership is fragmented in current source.** Canvas tools, compare divider, handle, touch, and pinch can race Guard readback. CR8 depends on one CR1/CR3 arbiter covering `pointerup`, `pointercancel`, `lostpointercapture`, unmount, and document switch.
 6. **Checkpoint-diff capability is one-use and may be overwritten.** Jobs/Agent Run concurrency must be fenced by the existing automation lock or a dedicated capability instance; missing diff degrades only the two perceptual critics to not measured.
 7. **Dynamic chunks may be unavailable offline before first use.** Frame voices/Guard must disappear or say not measured without blocking editing; Jobs still succeeds with all codes not measured.
-8. **New-root cost likely exceeds 2 kB gzip.** The estimate is 4–7 kB. Root approval and real five-number measurement are prerequisites; no fence increase is allowed.
+8. **New-root cost likely exceeds 2 kB gzip, and two eager files move too.** The root estimate is 4–7 kB, and the `CanvasView.tsx` / `editorStore.ts` edits are eager by definition. Measure and state the eager delta, escalate above 2 kB, keep every fence green and the boot shape guard and precache root set unchanged, and never let the eager addition be dead code.
 9. **Install-precache creep can hide in tiny Inbox copy.** A static import from Hub/Review Inbox into the digest/evaluator would violate both bytes and first-use data loading. The session notification carries only closed ids/copy.
 10. **Heterogeneous bp fields invite false rankings.** Raw magnitudes must remain evidence, not a universal score. Projection tests pin class/normalised ordering.
 11. **Critic language can sound like quality judgment or authority.** Closed clauses, one stance word, standing advisory copy, “not measured,” and the taste-free lexicon prevent “safe/pass/better” drift.
@@ -1099,41 +1226,42 @@ Required red: named tests prove success/status/ordinal storage is byte-equivalen
 16. **Stale AT assumptions can add competing speech.** Current Canvas has five persistent live regions, and CR1 may consolidate them. CR8 targets the named channel, never a numeric count or a new node.
 17. **Phone peek can remain visually small but semantically modal.** Tests must verify backdrop, inert/background isolation, focus trap, and canvas pointer behavior—not merely sheet height.
 18. **`job-critic` can accidentally become execution pressure.** It must never set Needs Attention, block success, change retry/resume, or route to Cull/Put Back. Authority mutation tests guard this.
+19. **The Guard commit is CR8's own and has no sibling to blame.** `editorGuardCommit.ts` is the only module in the product that commits a document command outside a run. Its checkpoint/witness proof is the whole safety argument for Cut B: if the proof cannot be written, § 10.1's negative outcome (diagnosis-only Guard) is the correct landing, not a looser commit path.
 
 ## 13. Report
 
 The implementation lane's final message must contain, in this order:
 
-1. `IMPLEMENTED: cr8-the-critics-speak` with commit SHA(s), exact merge base, and whether the ADR/root prerequisite commits were present.
-2. `FILES:` every created/edited file grouped by frame voices, Guard, Jobs, Review Inbox, tests, docs; explicitly say no negative-list file changed.
+1. `IMPLEMENTED: cr8-the-critics-speak` with commit SHA(s) per lane (8a/8b/8c), exact merge base, and whether the **ADR 0074** and `editor-coach` registration commits were present.
+2. `FILES:` every created/edited file grouped by projection/calibration, frame voices, Guard (including `editorGuardCommit.ts`), Jobs, Review Inbox, tests, docs; explicitly say no negative-list file changed, and hand the orchestrator the **new-module path list for `vite.config.ts` exact source pins** (north-star § 11 item 7) plus the two new review surfaces for the AX33 `touchConsentInvariant` scan list (§ 11 item 11).
 3. `BEHAVIOR:` one paragraph each for desktop, 375 × 812, keyboard/screen reader, dynamic-import failure, and Jobs failure/legacy behavior.
 4. `AUTHORITY:` evidence that provider seats/copy are byte-identical; every commit is one checked command/checkpoint/witness; critics never keep/revert/repair/retry/reorder/put-back; durable shapes carry no authority.
 5. `TESTS:` exact commands and pass counts, e2e cases, browser/manual evidence, and the one serial integration result. Distinguish source/unit/build proof from real browser proof.
-6. `BYTES:` quote the five gate values before → after and deltas; name `agent-learn-lazy` and `editor-coach-lazy`; say whether the >2 kB stop required approval.
+6. `BYTES:` quote the five gate values before → after and deltas; name `agent-learn-lazy/` and `editor-coach-lazy/`; state the measured eager `CanvasView.tsx`/`editorStore.ts` delta and confirm the boot shape guard and precache root set are unchanged; say whether the >2 kB stop required approval.
 7. `MUTATION:` Arm A, Arm B, and authority-arm red results plus successful SHA-256 restoration.
 8. `DEVIATIONS:` every implementation deviation in the binding blockquote form, or `none`.
 9. `BLOCKERS / OWNER CALLS:` unresolved decisions; do not call the lane complete while one gates enabled behavior.
-10. `SIBLING NOTES:` exact CR3/CR4 interface consumption and exact CR9 receipt/ordering handoff.
+10. `SIBLING NOTES:` exact CR1 frame-group host consumption (and proof its semantics are unchanged), exact CR3/CR4 frame-descriptor consumption, and the exact CR9 receipt/decoder/ordering handoff.
 
-Return this README row verbatim for the orchestrator:
+Return this README row verbatim for the orchestrator. It matches the row already landed at `.codex/README.md:239`, so the index needs no edit:
 
 ```md
-| [`cr8-the-critics-speak.md`](cr8-the-critics-speak.md) | CR8 — The Critics Speak: measured dissent on frames, Guard, and Jobs |
+| [`cr8-the-critics-speak.md`](cr8-the-critics-speak.md) | CR8 — The critics speak: measured dissent on frames, Guard, and Jobs |
 ```
 
 Return this 4-sentence PLAN paragraph with every placeholder replaced by evidence:
 
 ```md
-CR8 <landed/partially landed/refused> the dynamic-import-only eight-critic projection on <exact CR3 frame surface> and <exact CR4 chip/history surface>, showing at most two clipping-first measured voices without synthesising a value or changing the existing outcome verdict. The editor Guard <status> through the `editor-coach-lazy` root, caches predecessor-bound evidence by command identity, and offers only staged corrections that improve the implicated measurement before one checked `add_adjustment` command. Jobs <status> the optional `AutomationJobCriticReceipt`, in-transient capture, unsure-first eight-row disclosure, and session-only `job-critic` notification; findings never changed settlement, ledger order, Needs Attention, or Put Back. Verification was <focused result>, <browser result>, and <serial integration result>; bundle movement was <five before-to-after values>, with <approval/refusal> for the measured >2 kB rule and remaining owner calls <list or none>.
+CR8 <landed/partially landed/refused> in lanes 8a/8b/8c after CR5a: the dynamic-import-only eight-critic projection speaks on whichever frame CR1's one `AgentCanvasReplyControls` frame-group host displays, showing at most two clipping-first measured voices — non-clipping voices bench-only behind the frozen `AGENT_CRITIC_CALIBRATION_V1` constant — without synthesising a value or changing the existing outcome verdict. The editor Guard <status> through the `editor-coach` root (emitted `editor-coach-lazy/`), caches predecessor-bound evidence by command identity, offers only the two shipped auto-enhance candidates and only after a staged re-inspection proves the implicated measurement improved, and commits through CR8's own out-of-run `editorGuardCommit.ts` as one History command with one mutation checkpoint and one commit witness; no shipped plan preset executes. Jobs <status> the optional `AutomationJobCriticReceipt`, in-transient capture, unsure-first eight-row disclosure, and session-only `job-critic` notification; findings never changed settlement, ledger order, Needs Attention, or Put Back. Verification was <focused result>, <browser result>, and <serial integration result>; bundle movement was <five before-to-after values> with the eager CanvasView/editorStore delta at <value> and every fence green, plus <approval/refusal> for the measured >2 kB rule, and remaining owner calls <list or none>.
 ```
 
 ## 14. Open questions for the owner
 
 1. **Any later editor-wide Guard widening:** v1 binds “outside any run” to a retained, explicit, session-only `runSource === 'local-planner'` choice and hides Guard when that fact is absent. Does the owner want a later editor-wide local eligibility fact in every artifact? That widening is not required for CR8 and must not be inferred from missing provider configuration.
-2. **ADR form:** approve the § 2 text as an ADR 0009 amendment, or require the orchestrator to mint it as 0070+ because ADR files are append-only policy history? The semantic text must remain narrow/count/revoke either way.
-3. **Correction mapping:** approve the evidence-gated mappings highlight → `darken-subtle`, shadow → `brighten-subtle`, and white-balance vector → the opposite `warm-subtle`/`cool-subtle`, with diagnosis-only fallback. If “pull them back” or “neutralise” must guarantee restoration, current source cannot provide it; a new reversible recovery operator/preset is a separate design.
+2. **ADR text, not number:** the number and form are settled — north-star § 5 assigns **ADR 0074**, minted as a new ADR clarifying ADR 0009's narration boundary (§ 11 item 9). Only the § 2 draft's wording is open for owner comment; it must stay narrow/count/revoke.
+3. **Correction mapping:** approve the evidence-gated mappings white-balance drift → **Auto White Balance** and zone-contrast collapse → **Auto Contrast**, compiled from the shipped auto-enhance math, with every other code — both clipping codes included — diagnosis-only. If the owner wants a clipping candidate, current source cannot provide one honestly: a reversible recovery operator is a separate design, and a shipped plan preset is closed to this surface by ADR 0034 § 4 (§ 1.7).
 4. **Calibration acceptance:** approve or replace the proposed clipping FNR ≤ 2% / FPR ≤ 5% and non-clipping ≤ 10% targets, corpus minimums, and staged rollout. No non-clipping voice or Guard offer should be enabled before this decision.
 5. **Jobs compatibility:** approve reader-first/writer-second rollout and the reader release as rollback floor. If arbitrary rollback to a pre-reader build is mandatory, CR8 must stop and redesign storage rather than write `criticReceipt` on existing items.
 6. **Review Inbox lifetime:** approve the session-only `job-critic` notification. A durable row requires a job-level aggregate plus explicit durable acknowledgement and should be a separately owned follow-on.
-7. **Bundle spend:** approve reserving `editor-coach-lazy` and the measured delta only after the implementation reports the five budgets. The current 4–7 kB gzip estimate is above the automatic 2 kB stop.
-8. **Sibling contract/path ownership:** after CR3 and CR4 specs land, the orchestrator must name the exact two mount files and confirm their frame identity/inspection/selection/commit contracts satisfy § 3 before the implementation lane begins Cut A.
+7. **Bundle spend:** the `editor-coach` root is reserved (§ 11 item 8); what remains is approving the **measured** delta after the implementation reports the five budgets and the eager CanvasView/editorStore movement. The 4–7 kB gzip estimate is above the automatic 2 kB stop.
+8. **Calibration exposure:** confirm that v1 ships clipping voices enabled and everything else — non-clipping voices and every Guard offer — behind the frozen constant, so the first release is measurement without suggestion (§ 3.11).

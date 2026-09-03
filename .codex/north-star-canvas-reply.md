@@ -259,9 +259,12 @@ that disagrees with this section is wrong and is corrected, not argued with.
    identity/summary slot, one primary commit button whose *label the caller supplies*, one secondary
    return control whose label cr1 fixes as **Back to Review**, and one optional third control. No
    fixed 72 px height claim; the strip publishes its measured inset. Program verbs (one per action
-   class, owned by cr1's copy module): commit = **Keep**; return-to-committed = **Back to Review**;
-   cancel-and-close = **Cancel**; reopen-a-saved-version = **Put Back**. "Cancel Preview" is not a
-   string; "Restore" is not a string.
+   class, owned by cr1's copy module): pre-commit approval of a proposal = **Approve** (the existing
+   verb; no existing Approve control is relabelled, and the strip's caller-supplied primary label for
+   a proposal is Approve); post-commit verdict = **Keep** (as today: Keep Result / Keep Edit);
+   return-to-committed = **Back to Review**; cancel-and-close = **Cancel**; reopen-a-saved-version =
+   **Put Back**. "Cancel Preview" is not a string; "Restore" is not a string. (Corrected 2026-09-03
+   after the cr1 revision: an earlier draft of this row said "commit = Keep".)
 4. **Peek is non-modal.** In effective peek the sheet drops `role=dialog`, `aria-modal` and the focus
    trap, and AppShell drops backdrop and canvas isolation in the same render. cr3 §4 is corrected.
    Focus on peek entry lands on the peek host region, never on Approve.
