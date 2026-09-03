@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 
 import { automationAgentKit } from '@/lib/automation/agent/agentKit';
@@ -17,6 +17,8 @@ const RETIRED_AGENT_KIT_FILES = [
   'browser/openai-run-ai-edit.js',
   'examples/openai-edit-agent-command.json',
 ] as const;
+
+const AUTOMATION_MANIFEST_RELATIVE_PATH = 'manifest/gimpshop-automation-tools.json';
 
 function usage(): string {
   return [
@@ -62,8 +64,35 @@ function writeText(path: string, text: string): void {
   writeFileSync(path, text + (text.endsWith('\n') ? '' : '\n'), 'utf8');
 }
 
+function canonicalManifestGeneratedAt(text: string): string {
+  const payload: unknown = JSON.parse(text);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('docs/generated/gimpshop-automation-tools.json must contain a JSON object.');
+  }
+  const generatedAt = (payload as { generatedAt?: unknown }).generatedAt;
+  if (typeof generatedAt !== 'string' || generatedAt.length === 0) {
+    throw new Error('docs/generated/gimpshop-automation-tools.json is missing generatedAt.');
+  }
+  return generatedAt;
+}
+
 function writeAgentKit(outDir: string | undefined): void {
-  const kit = automationAgentKit();
+  const canonicalManifestPath = resolve(
+    process.cwd(),
+    'docs/generated/gimpshop-automation-tools.json',
+  );
+  const canonicalManifest = readFileSync(canonicalManifestPath, 'utf8');
+  const kit = automationAgentKit(canonicalManifestGeneratedAt(canonicalManifest));
+  const generatedManifest = kit.files.find(
+    (file) => file.path === AUTOMATION_MANIFEST_RELATIVE_PATH,
+  );
+  if (!generatedManifest
+    || generatedManifest.content + (generatedManifest.content.endsWith('\n') ? '' : '\n')
+      !== canonicalManifest) {
+    throw new Error(
+      'docs/generated/gimpshop-automation-tools.json is stale; run npm run automation:manifest first.',
+    );
+  }
   const root = resolve(process.cwd(), outDir ?? './automation-agent-kit');
 
   mkdirSync(root, { recursive: true });
@@ -74,7 +103,11 @@ function writeAgentKit(outDir: string | undefined): void {
     const filePath = resolveInside(root, file.path);
 
     mkdirSync(dirname(filePath), { recursive: true });
-    writeText(filePath, file.content);
+    if (file.path === AUTOMATION_MANIFEST_RELATIVE_PATH) {
+      writeFileSync(filePath, canonicalManifest, 'utf8');
+    } else {
+      writeText(filePath, file.content);
+    }
   });
 
   console.log(JSON.stringify({
