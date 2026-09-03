@@ -43,7 +43,7 @@ function isCheckedSourcePath(path: string): boolean {
   const basename = segments.at(-1) ?? '';
   return !segments.includes('__snapshots__')
     && /\.tsx?$/u.test(basename)
-    && !/\.test\.tsx?$/u.test(basename)
+    && !basename.includes('.test.')
     && !/\.golden\.ts$/u.test(basename)
     && !/\.d\.ts$/u.test(basename);
 }

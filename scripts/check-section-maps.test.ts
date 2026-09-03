@@ -86,6 +86,7 @@ describe('section map source inventory', () => {
     await Promise.all([
       writeFixture('src/large.test.ts', unmapped),
       writeFixture('src/large.test.tsx', unmapped),
+      writeFixture('src/large.test.fixture.ts', unmapped),
       writeFixture('src/large.golden.ts', unmapped),
       writeFixture('src/large.d.ts', unmapped),
       writeFixture('src/__snapshots__/large.ts', unmapped),
