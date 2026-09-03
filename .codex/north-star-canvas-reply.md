@@ -1,0 +1,234 @@
+# North star — the Canvas Reply program (CR1–CR9)
+
+**Opened 2026-09-03.** Owner-directed: *"be creative; look at how the agentic harness works and its
+capability. We are not married to how it functions and it was created by LLMs so we can change.
+Think of giving the user a magical experience."* This is a product-experience program that sits
+beside `north-star-agent-experience.md` (what it is like to hand work over) and
+`north-star-agent-perception.md` (what the agent can see). CR changes **what it is like to ask**.
+
+Everything below was produced on 2026-09-03 by a 69-agent pass (seven source readers, ten
+designers, fifty judged proposals, one synthesis, one adversarial critic) and one live run driven
+through `window.gimpshopAutomation` on the shipped keyless planner. The full material is the
+owner's artifact "The Canvas Is the Reply"; this file is the binding distillation. Every
+`file:line` here was read on 2026-09-03 and is a **hypothesis** for the lane that inherits it
+(`docs/agents/spec-authoring.md` §2).
+
+---
+
+## 1. The diagnosis
+
+**We built a courtroom around a slider.** Measured live, keyless, goal "Give this a warm vintage
+look." (two effect nodes, one inspect read):
+
+| # | Gesture | Note |
+|---|---|---|
+| 1 | Open Agent Run | 460 px column; lazy chunk spinner |
+| 2 | Click the goal field | |
+| 3 | Type the sentence | preflight badge settles ~250 ms later |
+| 4 | Prepare Exact Preview (Cmd+Enter) | a 768 × 480 PNG of the image already on screen |
+| 5 | Tick consent | 44-word sentence that itself says "Nothing leaves the browser" |
+| 6 | Ask Local Planner (Cmd+Enter) | plan card arrives as text rows: tool · operation · target · "Agent predicts" |
+| 7 | Approve Plan | "This approval authorizes 2 listed edits" |
+| 8 | Approve the read step | `inspect_image` pauses for its own Approve inside an approved plan |
+| 9 | Keep Edit | colour temperature lands ~75 s in; "Applied — Review Result" |
+| 10 | Tick consent **again** | the box unchecked itself between edits |
+| 11 | Review & Continue | disabled until the box is ticked; "Run budget is getting low." |
+| 12 | Keep All Passed (1) | vignette lands; undo depth 2 |
+
+Twelve gestures, two consent ticks, ≈700 words of chrome, ≈100 s, for two nodes the Looks panel
+applies in one click. The proposal card is a paragraph; the canvas beside it never moves until the
+edit is committed. The opt-in Preview button renders a ≤176 px thumbnail after locking the whole
+app `inert` (`withRevertedDocumentState` → `acquireDocumentIsolation`).
+
+Other measured facts the lanes stand on (readers' evidence, verified by the orchestrator where marked ✔):
+
+- The keyless lexicon is 15 single intents + 5 composites; every number must be typed; ~40
+  "unsafe" words (remove, blur, crop, text, noise, mask, select, scale…) refuse the whole goal.
+  "Make it warmer" → `no-safe-action`: *"State the operation, target, and every value explicitly."*
+  (`agentLocalPlanner.ts:209-210`; the typed failure reason `incomplete-command` at
+  `agentLocalPlannerLexicon.ts:760` ✔).
+- A 23-entry shipped preset table exists (`agentPlanPresets.ts`, ✔ 23 ids) and is reachable only
+  through a provider plan card (ADR 0034).
+- CanvasView composes a speculative Document every frame for hover previews with no store write,
+  no history, no isolation: `documentForEffectSoloPreview` / `documentForLookPresetPreview` /
+  `documentForLayerBlendPreview` at `src/ui/canvas/CanvasView.tsx:2124-2127` ✔, action
+  `previewLookPreset` at `src/ui/canvas/CanvasActionsContext.tsx:312` ✔, revision fence
+  `withTransientRevision` at `src/state/effectStateHelpers.ts:53` ✔. **The agent path never uses it.**
+- The executors already build a pure "after" Document: `afterDocument` at
+  `src/lib/automation/agent/layer/agentEffectExecution.ts:49` ✔ and `buildAfterDocument` at
+  `src/lib/automation/agent/layer/agentAdjustmentExecution.ts:130` ✔.
+- `PROPOSAL_PREVIEWABLE_FAMILIES` at `src/automationRuntime/proposalPreviewCoordinator.ts:56` ✔;
+  Compare Options is pinned to `[50, 100, 150]` at `:239` ✔ over `deriveProposalStrengthVariants`,
+  which already re-validates any scale through the parser clamps.
+- The AX30 critic bench (`src/lib/automation/agent/agentEditCritic.ts`, eight codes with
+  thresholds and copy) has **zero non-test importers** ✔. The AX31 centaur turn is unwired ✔.
+- A full recomposite is ~0.8 ms on the 7-layer 1600 × 1000 sample; segmentation (LiteRT,
+  WebGPU then WASM, 256 px letterbox, six classes + a top-edge `sky-estimate` heuristic) is
+  reachable only from Select ▸ Subject/Background/Sky and is parity-tiered manual-only. **No
+  segmentation latency figure exists anywhere in the repo.**
+- Twelve front doors and ~60 automation nouns; four disconnected histories; "brief" and "plan"
+  each mean three things.
+- The default run source is `'gemini'` wherever the dev companion is compiled in
+  (`AgentRunWorkspace.tsx:712-714`, `agentGoalPreflight.ts:154`); keyless is the default only in
+  builds without the companion. **Any keyless fork keys on `runSource === 'local-planner'`, never on
+  the default.**
+
+## 2. The organising idea
+
+**The canvas is the reply.** When you ask for something, the answer is the pixels changing on the
+real canvas, not a card describing what the pixels would do. Everything else follows from taking
+that literally: a value-less word picks a shipped preset and the photo already shows it; a handle
+on the canvas edge replaces the three-thumbnail Compare Options; on the keyless seat undo plus a
+restore point replaces consent, Approve and the second review; the agent draws what it measures on
+the image; a ring plus a word becomes a masked adjustment layer; forty photos get a rehearsal grid
+and a morning review in Cull mode.
+
+Why only we can: millisecond WebGL recomposite, native undo as a proven rollback, on-device
+segmentation and measurement, a fully described command catalog, and a 100% local privacy story.
+
+## 3. What already ships — do NOT rebuild (build on it, name the delta)
+
+| Assumed missing | Reality (verify at lane time) | The real delta |
+|---|---|---|
+| Live on-canvas preview | Shipped for Looks / effect solo / layer blend hover (CanvasView.tsx:2118-2143) | An agent proposal has never been fed into that slot |
+| Ghost preview of a plan | AX29: free storyboard while typing + a gestured **single** composite in an isolated branch (`agentGhostStage.ts:6-7`, `:330-334` — one composite only) | N frames need new capture points inside the branch; not a reuse |
+| Strength variants | Compare Options: three fixed scales, three serial isolation cycles | Continuous scale, on-canvas rail, and an execution channel for a gesture-born value |
+| Preset magnitudes | 23 shipped presets, provider-plan-only (ADR 0034:33-44 admits the keyless seat ships them) | Keyless single-intent, direction-only routing |
+| "Warm this up" keyless | The warm-vintage **composite** already answers it with a plan card | The tie between "warm" (composite trigger) and "warmer" (intent term) must be re-pinned deliberately |
+| Rewind | Per-checkpoint rewind ships in the Decide region **after** a run ends (`agentRunRollback.ts:188-191` TERMINAL_STAGES) | Live-run availability (a stricter proof, not a removal of the fence) |
+| Agent rows in History | Witness-minted `agent-history-<n>` ids exist (`agentRunDocumentWitness.ts`) | HistoryPanel renders them identically to hand edits; label them |
+| Restore point | AX21 mints one Library version at stage `requesting` and refuses at 5 slots (`agentRunRestorePointMint.ts:94`) | Re-mint at window boundaries; batch sink must use the wrapper |
+| Library versions | `pushProjectDocumentVersion` **evicts** the oldest beyond five (`libraryDb.ts:833`) | Never call the raw primitive from a batch sink |
+| Sky region | `'sky-estimate'` candidate kind ships as a top-edge heuristic (`localSegmentation.ts:15,:56,:187`) | Label it an estimate; no model class |
+| Auto fixes | `autoLevelsMap`, `autoContrastMap`, `autoWhiteBalanceGains` ship (`src/lib/autoEnhance.ts`) as menu items and photo-action recipe steps | Bind Look findings to them, not to fixed presets |
+| Hold-to-peek | `\` "Hold to peek before effects" ships (`keymap.ts:97,:263`; `compareEffectsPeek`) | Put the agent's hold on the **chip**, never on the canvas (pointer-down belongs to tools) |
+| Taste memory | AX27 class-keyed kept/undone ledger; Creative Studio has a pairwise ledger with a no-free-text rule | Per-mille strength rows, pairwise counters; starting positions only |
+| Critic bench | AX30's eight critics, thresholds, describe copy | Zero consumers; a static import from boot or jobs graphs repeats the AX30 M8 gate failure — dynamic import only |
+| Batch | AX17/18 fan-out (≤24 tabs, per-target review), Jobs pump with AX20 shift ceilings, Cull mode with prefetch | Library-version output step, rehearsal grid, review source for Cull |
+
+## 4. Hard constraints (every lane)
+
+1. **Provider seats are byte-identical.** Every change is keyless-first (`runSource === 'local-planner'`,
+   no provider transport). The consent sentence, arming checkbox, segment counter and
+   "Sharing previews · Stop" chip stay unchanged on companion, hosted-proxy and BYO-key seats.
+2. **Every mutation is one native undo command with a mutation checkpoint and a commit witness.**
+   No change bypasses `agentMutationCheckpoint.ts` / `agentCommitWitness.ts`.
+3. **The model never authors a number.** Every value that runs is typed, a shipped constant, or a
+   human's release on a handle, re-validated through the same parser clamps and fingerprinted.
+4. **A restore point before autonomy.** Undo dies on reload; autosave writes on a 2.5 s debounce
+   (`useDocumentIO.ts:1037`). Any posture that lets an edit land unreviewed mints an AX21 restore
+   point first and falls back to Approve when the mint is refused.
+5. **No durable record carries authority** (ADR 0058, 0065). Instant is session-only in v1.
+6. **The human draws or accepts the region; no provider ever receives a mask.** Destructive
+   regional work keeps Local Region Review, the ≤50% cap and the one-use token.
+7. **Critics, verdicts and predictions advise** (ADR 0067). A pin or caption never keeps, reverts
+   or re-scrubs; tapping a critic selects a shipped id.
+8. **No browser speech input.** Recognisers transit vendor servers — an undisclosed egress channel.
+9. **Bundle gates.** Agent on-demand family `331.42`/355 kB gzip at IMP31R (re-measure at lane
+   time); boot/entry/precache byte-identical; the static-import boundary keeps CanvasView free of
+   agent imports (a CanvasView slot must be agent-agnostic and fed by dynamic import). New surfaces
+   land in their own exact-named lazy roots; **reserving a root is an orchestrator commit** (it
+   touches `chunk-policy.ts`, `vite.config.ts`, `sw-build.ts`, `check-bundle-budget.ts` + four
+   tests, per `docs/agents/bundle-audit.md` §5.6) — a spec names the root it needs and does not
+   edit the registration files.
+10. **ADR 0068.** No line-count argument against the seven large files; changes are additive forks
+    and new lazy modules.
+11. **ADR 0066's consent doctrine:** a decision may be narrowed, counted and made revocable; it may
+    not be deleted. Every bend below is phrased that way.
+12. **AX33 §3.5:** no swipe or ambient gesture resolves consent, egress or a destructive class.
+
+## 5. Invariant renegotiations (the ADR text a lane must draft, never edit in place)
+
+| Rule | From | To | Why it protected the process |
+|---|---|---|---|
+| ADR 0027 §3 + ADR 0034 | A value the operator never typed can never execute; a value-less clause refuses; presets are provider-plan-only | A value executes if typed, **or** a shipped preset selected by the operator's words and shown before commit, **or** (new gesture-authorship ADR) released by the operator's hand on a handle over an admissible proposal | All three are human/repository-authored, deterministic, displayed, one checkpointed undo |
+| ADR 0023 + 0061 (keyless) | Consent checkbox per preview generation | On the keyless seat the ask gesture is the consent; provider seats unchanged | The consent guards egress; the keyless sentence says nothing leaves |
+| ADR 0010 + 0013 + 0014 (keyless) | Per-mutation pause; reads pause; grants die in 30 min; persisted policy only adds review | Session-only "Instant" posture auto-defers the five ADR 0010 classes and auto-approves reads; revocable from the chip; restore point first; persisted Block honoured | The pause added a decision point, not safety; durability is kept by constraint 4 |
+| ADR 0020 + 0025 | Four mutations; Keep ends the run | Rolling window of four unreviewed edits; wire ceilings (`agentRunLimits.ts:17-22`) stay the caps | Reach is bounded by native undo, not by ending the conversation |
+| ADR 0004 §spatial + 0008 + parity 705/718 | Any part word diverts; segmentation manual-only; ≤50% cap; adjustments refuse while a selection is live | For the non-destructive adjustment class only: ring or accepted candidate → duplicate → mask-from-selection → adjustment (baked mask, three undo commands); cap stays for fill | Venue changes, protection does not |
+| ADR 0060 D3 + 0058 | Canary covers only the canary; resume re-consents | Keyless recipe-expressible looks: counted grant after the canary's Keep, Library version per target first | ADR 0060 records the rule is enforced nowhere at runtime |
+| AX27 §1D.3 | Ledger only withholds | Ledger may set a starting position and record per-mille / pairwise rows; never selects a commit; no free text about the person | The cost of a wrong prior is one visible, undoable position |
+
+**ADR numbering:** the IMP36 hold names "ADR 0028" for gesture-authored values, but 0028 is the
+settled-run-to-Jobs bridge. The next free number is **0069**; further ADRs this program needs take
+0070+. A spec drafts its ADR text inside the spec (a `## ADR draft` section) for the orchestrator to
+mint; it does not create `docs/adr/*.md`.
+
+## 6. The lane map — nine specs
+
+Planning lanes run in parallel and each writes exactly one spec. Implementation is staged in waves
+by dependency; every spec states its merge order against siblings.
+
+| Spec | Change | Size | Depends on | One-line scope |
+|---|---|---|---|---|
+| `cr1-canvas-reply.md` | 1 · The canvas is the reply | M (+ cut 2) | — | Pure proposal → Document mapper; one agent-agnostic transient-preview slot in CanvasView; chip + aria-live; cut 1 document-target `manage-effect` / `add-adjustment`; **cut 2 layer-target** so the isolated branch retires for all three previewable families; **the phone "peek" sheet state and the AT contract every later lane inherits** |
+| `cr2-numbers-are-our-job.md` | 2 · Numbers are our job | S | cr1 (for the on-canvas moment; executes without it) | `incomplete-command` → one-step keyless plan carrying `presetId` from a pinned intent × sign-word table; card shows preset label and values; re-pin the warm/warmer tie; ADR 0034 amendment text |
+| `cr3-the-handle.md` | 3 · The handle | L | cr1, cr2 | Caller-supplied scale over `deriveProposalStrengthVariants`; on-canvas rail in a lazy overlay; readback of the displayed frame; release → approve with the scaled proposal; per-mille ledger row; v1 inside approved plan steps (ADR 0021 clamp floor), then the gesture-authorship ADR (0069 draft) for unplanned proposals; retires Compare Options |
+| `cr4-undo-is-the-consent.md` | 4 · Undo is the consent | L (two halves) | cr1 | Keyless "Instant" posture keyed on run source: restore-point-first, skip Prepare/consent, auto-mint the five-class allowlist, auto-approve reads, rolling window, Keep no longer ends the run; the "N agent edits · undoable" chip with an always-visible "Ask before each edit" exit, hold-on-chip peek, filmstrip drag-to-rewind via a live-run proof; agent rows labelled in HistoryPanel; ledger writes only on explicit Keep / next unrelated commit / observed undo |
+| `cr5-the-fan.md` | 5 · The fan | M | cr1, cr2 | Refusal carries deterministic `fanCandidates`; hover-to-canvas strip through the Looks hover path; tap commits; reel (never bare Space); seven-tap bracket over a snapshot-from-derived-document compositor method; "Make N of these" exit to a variant queue |
+| `cr6-marks-on-the-photo.md` | 6 · Marks on the photo | L | cr1 | Gesture-only Look in its own idle-triggered lazy root; pre-edit finding table beside the critic bench over a 3×3 rect grid; findings bind to auto-levels / auto-white-balance photo actions; ephemeral overlay state (never `annotationSlice`); post-edit top-3 hotspot pins from the existing heatmap raster; provenance stage per agent step |
+| `cr7-circle-it.md` | 7 · Circle it | L (three cuts) | cr1, cr2 | Cut 1: selection-scoped adjustment compile (duplicate → mask-from-selection → adjustment) replacing the live-selection refusal; cut 2: ring lasso variant snapping to the best-overlap segmentation class with an accept tap; cut 3: nouns face/subject/background in the lexicon, sky as the shipped estimate; parity rows for `select.subject/background` (reviewed-candidate for the adjustment class); measure segmentation latency first |
+| `cr8-the-critics-speak.md` | 8 · The critics speak | M | cr3, cr4 | Dynamic-import-only wiring of the eight critics: voice table keyed by code + bp on the handle's and chip's frames; editor-side Guard line in its own lazy root with per-history-index cached inspection; Jobs `AutomationJobCriticReceipt` with its own decoder; unsure-first digest |
+| `cr9-do-this-to-the-rest.md` | 9 · Do this to the rest | XL (four phases) | cr4, cr8 | `library-version` recipe output step through the AX21 mint wrapper (never the raw primitive); counted in-session grant on the canary's Keep; hidden-canvas rehearsal compositor at ≤192 px; Cull-mode review source over the job ledger with P keep / X put-back; single-metric outcome matching as a follow-on |
+
+## 7. Shared contracts every spec must carry
+
+- **§ Phone form.** Below 900 px the workspace is a sheet over the canvas (pinned by
+  `tests/e2e/touch-agent-run.browser.spec.ts`). cr1 defines the "peek" state (sheet shrinks to a
+  bottom strip holding the chip and Enter/Esc while a proposal is on the canvas); every hover in
+  cr5/cr6/cr8 gets a tap twin (tap once = audition, tap again = commit). Each spec says what its
+  surface does at 375 × 812.
+- **§ Keyboard and screen-reader form.** Fan = radiogroup with arrow keys + measured live
+  caption; chip = button opening a listbox of frames; pins = focusable buttons in a "Look
+  findings" region; handle = `role=slider` with the existing 0.01 / 0.1 steps; every hover has a
+  focus twin; announcements extend the four live regions CanvasView already exposes
+  (`CanvasView.tsx:7016-7032`), never add new ones.
+- **§ Byte contract.** Measure before and after per `docs/agents/bundle-audit.md` §5; name the
+  root; a lane over 2 kB escalates; a new root is requested, not registered.
+- **§ Parity.** Any command re-tiered gets a decision row citing
+  `agentCommandParityDecisions.ts` (`docs/agents/spec-authoring.md` §4).
+- **§ E2E discipline.** `prepareAndRunAgentGoal` (`tests/e2e/agent-run.browser.spec.ts:441-451`)
+  becomes provider-only under cr4; 12 e2e specs and ~83 unit/component test files pin consent or
+  Prepare. cr4's spec budgets that rewrite as one orchestrator-owned lane; other specs list the
+  pins they touch and leave the canonical helper alone.
+
+## 8. Verification rules (orchestrator-owned; specs must make them possible)
+
+- Every spec ships a **mutation script** (`## Verification`): the one most load-bearing guard,
+  how to neutralise it, which test goes red, restore by sha256.
+- **Spec-then-falsify.** Every `file:line` above is a hypothesis; the spec's `## Evidence` section
+  re-reads each and records `> **DEVIATION (planning, 2026-09-03): …**` where source disagrees.
+- Targeted tests only in lanes; one serial full gate at integration (`npm run verify`, then
+  `npx vitest run --no-file-parallelism`, then the relevant Playwright project). Never two suites
+  at once.
+- Land by fast-forward after rebase; the gate-swept tree is the tree that ships.
+
+## 9. What the adversarial critic corrected on the first synthesis (carry forward)
+
+1. ADR 0028 is taken; use 0069+.
+2. `pushProjectDocumentVersion` evicts beyond five — only the AX21 wrapper refuses.
+3. The Approve gate also guarded durability (undo dies on reload, autosave writes in seconds) →
+   constraint 4.
+4. The default source is Gemini in companion builds → key on `runSource`.
+5. Undercounted shipped pieces: post-run rewind UI, `sky-estimate`, `autoEnhance` maps, the
+   warm-vintage composite path.
+6. Persisting Instant is three ADR amendments plus a graduation-store codec change → session-only.
+7. Test pins: 12 e2e specs + ~83 unit/component files, not 21.
+8. Missing modalities: the phone sheet and the keyboard/AT contract → §7.
+
+## 10. Open decisions for the owner (a spec proposes; it does not decide)
+
+- Gesture-authorship ADR scope: previewable families only, keyless first; extend to unplanned
+  provider proposals?
+- Persisting Instant across reloads (later ADR + codec) — worth it?
+- Implicit Keep: "kept" only on explicit Keep or next unrelated commit; a walked-away session
+  records nothing.
+- ADR 0020/0025: rolling window as one short amendment to both.
+- Segmentation pre-warm policy (composer focus / Alt-drag start / never until cached) and whether
+  the raw feathered ring is an acceptable v1.
+- Compositor single-slot cache thrash during a continuous scrub: reuse the ghost stage's
+  24 MP / 4,000 ms slow-device rule or measure a new threshold.
+- Critic threshold calibration against real hand-slider moves before the coach ships.
+- Library-version sink: refuse-with-reason at the cap, or one restore point per batch?
+- Where the single Look gesture lives (canvas-edge button, Cmd+K, collapsed header) given the
+  PM-first shell and the landing-contract e2e pins.

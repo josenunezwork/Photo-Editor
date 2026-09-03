@@ -1,7 +1,7 @@
 # `.codex/` — milestone specs
 
 Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index lists
-all 202 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
+all 203 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
 when you add a spec. Deviations from a spec are recorded inside the spec file itself
 (`docs/agents/spec-authoring.md`). Status lives in `PLAN.md` and its archive under `docs/plan/`,
 not here.
@@ -17,8 +17,9 @@ not here.
 | `dt<N>`, `cs<N>` | Designer Team, Creative Studio | `docs/plan/08-…` |
 | `fa<N>` | Frontier agency | `docs/plan/09-…` |
 | `qr<N>`, one-offs | Quality rounds and single repairs | `PLAN.md` |
+| `cr<N>` | Canvas Reply program (the asking experience) | `PLAN.md` |
 
-## North-star program plans (9)
+## North-star program plans (10)
 
 `north-star-<program>.md` — the standing description of a multi-milestone program (agent experience, agent perception, Creative Studio, Designer Team, frontier agency, outcome editor, UX/agent sweep). Read one before any lane in its program.
 
@@ -26,6 +27,7 @@ not here.
 |---|---|
 | [`north-star-agent-experience.md`](north-star-agent-experience.md) | North star — the Agent Experience program (AX) |
 | [`north-star-agent-perception.md`](north-star-agent-perception.md) | North star: the Sighted Agent (IMP43–47) |
+| [`north-star-canvas-reply.md`](north-star-canvas-reply.md) | North star — the Canvas Reply program (CR1–CR9) |
 | [`north-star-creative-studio.md`](north-star-creative-studio.md) | North star: Creative Studio (written retroactively 2026-08-17) |
 | [`north-star-cycle2-daily-driver.md`](north-star-cycle2-daily-driver.md) | North star, cycle 2: the Daily Driver (IMP48–53) |
 | [`north-star-designer-team.md`](north-star-designer-team.md) | North star: the Designer Team (DT0–DT8) — DRAFT for owner review, 2026-08-17 |
