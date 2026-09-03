@@ -1,27 +1,31 @@
 # GIMPshop Web — Claude session guide
 
 Browser-based, 100% client-side GIMP/Photoshop-class photo editor (Vite + React 18 + TS strict,
-Tailwind + Radix, Zustand, WebGL2). Read the binding docs below before doing any work.
+Tailwind + Radix, Zustand, WebGL2). Use the two-tier route below before changing the tree.
 
 ## Read first (binding contract)
-- **`AGENTS.md`** — the contract: stack, architecture, directory layout, design tokens, and guardrails.
-- **`PLAN.md`** — the live plan: open work plus the rounds since 2026-08-31, newest at the bottom.
-  Everything older is archived verbatim under `docs/plan/` (index at the top of `PLAN.md`).
-- **`.codex/README.md`** — index of all milestone specs and the prefix glossary (`m`, `imp`, `ax`, `dt`…).
-  Note `I15` (a PLAN improvement item) and `IMP15` / `imp15-*` (an Agent Run round) are different things.
-- **`GIMP_ALGORITHMS.md`** — authoritative math reference for blend modes / tone / color / filters.
-  Match its formulas exactly.
-- **`README.md`** — project onboarding, repository map, run commands, and doc index.
-- **`docs/ARCHITECTURE.md`** — contributor map of the model, state, rendering, UI, and file IO.
-- **`docs/manual/README.md`** — the user manual index: 26 task-shaped chapters, a five-chapter
-  "Start here" path, and the routing table. `docs/USER_GUIDE.md` is only a redirect stub now.
-- **`docs/README.md`** — the routing table for everything under `docs/` (which of the four automation
-  docs and four hosting docs to read for what). **`docs/GLOSSARY.md`** defines the automation vocabulary
-  side by side with owning source directory and manual chapter; both are gated by `npm run docs:check`.
-- **`docs/adr/README.md`, `docs/agents/README.md`, `docs/benchmarks/README.md`, and `scripts/README.md`** —
-  the decision-record index (with why the numbering has gaps), the agent-playbook index, the benchmark-document
-  index, and the script-to-alias index. With `.codex/README.md` and `docs/README.md`, `npm run docs:check` keeps
-  all six indexes complete. **`docs/agents/moving-files.md`** is the checklist before any source move.
+
+### Before any change
+
+- **`AGENTS.md`** — read § Directory layout, § Session hygiene, and § Guardrails.
+- **`PLAN.md`** — read § Open work.
+- **Before any source move or rename:** read `docs/agents/moving-files.md`.
+
+### When touching …
+
+| Area | Read |
+|---|---|
+| Engine or ops | `GIMP_ALGORITHMS.md` and `docs/agents/gpu-op-recipe.md` |
+| Anything under `src/lib/automation`, `src/ui/automation`, or `src/automationRuntime` | `docs/AUTOMATION.md`, `docs/agents/automation-contracts.md`, `docs/CAPABILITY_MATRIX.md`, and `docs/GLOSSARY.md` |
+| Hosted or Supabase | `docs/DATABASE_ARCHITECTURE.md` and `docs/HOSTED_DEPLOYMENT.md` |
+| E2E | `docs/agents/e2e-discipline.md` |
+| A `.codex/` spec | `.codex/README.md` and `docs/agents/spec-authoring.md` |
+| Any document under `docs/` | `docs/README.md` |
+| Bundle bytes | `docs/agents/bundle-audit.md` |
+| A failing test | `docs/agents/verify-baseline.md` |
+| Everything else | The owning section of `docs/ARCHITECTURE.md` |
+
+Note `I15` (a PLAN improvement item) and `IMP15` / `imp15-*` (an Agent Run round) are different things.
 
 ## Working agreement: Claude plans and verifies, Codex implements (as of 2026-08-21)
 - **Claude owns the plan and the proof. Codex writes the code.** The owner changes implementer by
@@ -51,16 +55,18 @@ Tailwind + Radix, Zustand, WebGL2). Read the binding docs below before doing any
 - Still **one milestone at a time, serial**: finish and verify milestone N before starting N+1.
 
 ## Verify after each milestone
+
 ```
-npm install      # if deps changed
-npm run lint     # eslint . — must be zero errors AND zero warnings (backlog retired 2026-09-01)
-npm run build    # tsc -b && vite build — must be zero errors
-npm run dev      # must boot at the printed localhost URL
-npm run typecheck
+npm run verify
 ```
-`npm run lint` is the idiom gate added in IMP56; `typecheck` proves the code is well-typed, lint
-proves it is written the way the rest of the repo is. Never delete an `eslint-disable` comment to
-make a run clean — several carry hand-written justifications. See `AGENTS.md` for the binding rules.
+
+It runs, in order: `typecheck`, `typecheck:scripts`, `lint`, `lint:imports`, `docs:check`,
+`ui:contract:check`, `agent:parity:check`, `automation:check`, `automation:artifacts:check`,
+`hosted:check`, and `build`.
+
+Vitest is run separately, once, serially (`npx vitest run --no-file-parallelism`); `npm run dev` must boot.
+Never delete an `eslint-disable` comment to make a run clean — several carry hand-written justifications.
+See `AGENTS.md` for the binding rules.
 Then update the relevant entry in `PLAN.md` (⬜ todo · 🔵 in progress · ✅ done · ⚠️ needs rework · ⚪ closed here).
 Append new entries at the bottom of "Recent rounds"; to close an earlier entry, change its marker there and add a dated *Status note*.
 
