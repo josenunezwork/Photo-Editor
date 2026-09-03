@@ -11,7 +11,7 @@
  */
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { Document as EditorDocument } from '@/model/Document';
-import { readAgentSelectionCoverageV1 } from '@/ui/canvas/agentSelectionCoverageCompute';
+import { readAgentSelectionCoverageV1 } from '@/ui/canvas/agent/agentSelectionCoverageCompute';
 
 export function withAgentSelectionCoverageV1(
   status: AutomationEditorStatus,

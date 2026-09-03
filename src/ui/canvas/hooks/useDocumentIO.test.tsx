@@ -8,7 +8,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createHistoryState } from '@/state/history';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 import { recentAssetId } from '@/lib/library/libraryDb';
-import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/recentCaptureTokens';
+import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';

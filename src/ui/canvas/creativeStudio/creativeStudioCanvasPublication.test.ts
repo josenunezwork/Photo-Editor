@@ -664,7 +664,7 @@ describe('Creative Studio Canvas publication', () => {
    */
   it('keeps the whole first-mutation callee closure synchronous, and out of automation authority surfaces', async () => {
     const ts = (await import('typescript')).default;
-    const src = resolve(import.meta.dirname, '../..');
+    const src = resolve(import.meta.dirname, '../../..');
     const parsed = new Map<string, TS.SourceFile>();
     const parse = (file: string) => {
       const cached = parsed.get(file);
@@ -757,13 +757,13 @@ describe('Creative Studio Canvas publication', () => {
     // silently stopped resolving.
     expect(visited.size).toBeGreaterThan(35);
     for (const required of [
-      'src/ui/canvas/creativeStudioCanvasPublication.ts#captureBaseline',
-      'src/ui/canvas/creativeStudioCanvasPublication.ts#rollbackPublication',
-      'src/ui/canvas/creativeStudioCanvasPublication.ts#exactDataWitnessMatches',
-      'src/ui/canvas/creativeStudioCanvasPublication.ts#tabStateMatches',
-      'src/ui/canvas/creativeStudioCanvasExactWitness.ts#exactDataWitnessMatches',
-      'src/ui/canvas/creativeStudioCanvasArtifactHost.ts#sealCreativeStudioCanvasPublicationV1',
-      'src/ui/canvas/creativeStudioCanvasArtifactHost.ts#completeCreativeStudioCanvasPublicationV1',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#captureBaseline',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#rollbackPublication',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#exactDataWitnessMatches',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#tabStateMatches',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts#exactDataWitnessMatches',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts#sealCreativeStudioCanvasPublicationV1',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts#completeCreativeStudioCanvasPublicationV1',
       'src/lib/automation/studio/creativeStudioLayout.ts#requireCreativeStudioPublicationRecovery',
       'src/state/editorStore.ts#editorDocumentSessionsEqual',
     ]) expect(visited).toContain(required);
@@ -790,7 +790,7 @@ describe('Creative Studio Canvas publication', () => {
     };
     // Derived, not hand-copied: whatever the environment picks off `Compositor`
     // is what the tail can reach, so a newly picked member is covered on sight.
-    const environment = readFileSync(resolve(src, 'ui/canvas/creativeStudioCanvasArtifactHost.ts'), 'utf8');
+    const environment = readFileSync(resolve(src, 'ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts'), 'utf8');
     const picked = /readonly compositor:\s*Pick<Compositor,\s*([^>]+)>/u.exec(environment)?.[1];
     const compositorMembers = [...(picked ?? '').matchAll(/'([A-Za-z]+)'/gu)].map((match) => match[1]!);
     expect(compositorMembers.length).toBeGreaterThan(8);
@@ -800,11 +800,11 @@ describe('Creative Studio Canvas publication', () => {
       'acquireDocumentTransition', 'releaseDocumentTransition', 'quarantineStudioPublicationTransition',
       'captureDocumentSession', 'restoreDocumentSession', 'setDocument',
     ]) expect([member, memberSuspends('state/editorStore.ts', 'EditorState', member)]).toEqual([member, false]);
-    expect(memberSuspends('ui/canvas/creativeStudioCanvasArtifactHost.ts', 'CreativeStudioCanvasArtifactDependenciesV1', 'readEnvironment')).toBe(false);
+    expect(memberSuspends('ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts', 'CreativeStudioCanvasArtifactDependenciesV1', 'readEnvironment')).toBe(false);
 
     for (const relative of [
-      '../../lib/automation/agent/canvasPort.ts',
-      '../../lib/automation/recipe/commandManifest.ts',
+      '../../../lib/automation/agent/canvasPort.ts',
+      '../../../lib/automation/recipe/commandManifest.ts',
     ]) {
       expect(readFileSync(resolve(import.meta.dirname, relative), 'utf8')).not.toContain('publishCreativeStudioSelection');
     }

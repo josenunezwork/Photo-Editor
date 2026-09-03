@@ -115,7 +115,7 @@ import {
   type LivewireRegion,
 } from '@/tools/select/livewire';
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
-import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/boundedRegionPixelOpTransaction';
+import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 
 import type { OpenImageFileOptions, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import {

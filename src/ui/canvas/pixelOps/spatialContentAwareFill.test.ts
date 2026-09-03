@@ -239,7 +239,7 @@ describe('reviewed spatial Content-Aware Fill masks', () => {
   });
 
   it('routes Creative Studio capture through the same complete source-edit fence', () => {
-    const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../CanvasView.tsx', import.meta.url), 'utf8');
     const start = source.indexOf('const readCreativeStudioEnvironment');
     const end = source.indexOf('const createCreativeStudioReview', start);
     expect(start).toBeGreaterThan(-1);

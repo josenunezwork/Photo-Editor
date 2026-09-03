@@ -83,7 +83,7 @@ import type { RecentFileKind } from '@/lib/recent/recent';
 import {
   isCurrentRecentCapture,
   retireRecentCapture,
-} from './recentCaptureTokens';
+} from './snapshot/recentCaptureTokens';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import {
@@ -131,13 +131,13 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { strokeDirtyRect } from '@/tools/paint/brush';
-import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './quickMaskOverlay';
+import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
   type RemoveBackgroundReviewBinding,
-} from './localSegmentationRemoveBackground';
+} from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { MAX_RGBA8_BUFFER_BYTES, checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
@@ -204,13 +204,13 @@ import type { AgentCheckpointDeltaESamplerV1, AgentCheckpointDiffBaselineStoreV1
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';
-// `./agentImageInspectionSample` is deliberately NOT statically imported: its
+// `./agent/agentImageInspectionSample` is deliberately NOT statically imported: its
 // bounded-readback and selection-masking loops are agent-run traffic only, so
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
-// `agentSelectionCoverageCompute` and `agentColorDifference` already use.
+// `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
 import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
-import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './boundedCompositeSnapshot';
+import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
   spatialContentAwareFillMutationIsAllowed,
@@ -220,13 +220,13 @@ import {
   selectionFromSpatialContentAwareFillMask,
   snapshotSpatialContentAwareFillRequest,
   type SpatialContentAwareFillRequest,
-} from './spatialContentAwareFill';
+} from './pixelOps/spatialContentAwareFill';
 import {
   commitSpatialOpaqueCoverResourceTransaction,
   opaqueCoverReviewedMask as applyOpaqueCoverReviewedMask,
   SpatialOpaqueCoverIntegrityError,
   type SpatialOpaqueCoverRequest,
-} from './spatialOpaqueCover';
+} from './pixelOps/spatialOpaqueCover';
 import {
   commitSpatialRegionalGaussianBlurResourceTransaction,
   regionalGaussianBlurOutsideMaskBytesMatch,
@@ -235,16 +235,16 @@ import {
   SpatialRegionalGaussianBlurIntegrityError,
   validateRegionalGaussianBlurMask,
   type SpatialRegionalGaussianBlurRequest,
-} from './spatialRegionalGaussianBlur';
+} from './pixelOps/spatialRegionalGaussianBlur';
 import { consumeApprovedMaskCapabilityV1, consumeApprovedMaskCapabilityV2 } from '@/lib/automation/spatial/approvedMaskAuthority';
 import {
   commitWholeLayerPixelOpTransaction,
   wholeLayerPixelOpPublicationIsExact,
   WholeLayerPixelOpIntegrityError,
-} from './wholeLayerPixelOpTransaction';
+} from './pixelOps/wholeLayerPixelOpTransaction';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { shouldEvaluatePixelProvenance } from './pixelProvenancePlacement';
-import { shouldMountNotificationCenter } from './notificationCenterMount';
+import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
+import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import {
   clampRectToDocument,
   CropGeometryInput,
@@ -272,8 +272,8 @@ import {
   type RegionTileDiff,
   type RegionTileHistoryPlan,
 } from './pixelOps/regionTileHistory';
-import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
-import { scopedExportPixels, scopedExportPixels16, selectedLayerPixelsToClipboardBuffer } from './exportRegions';
+import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
+import { scopedExportPixels, scopedExportPixels16, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
   blobToDataUrl,
@@ -284,7 +284,7 @@ import {
   recoveryRgbaToMask,
   resourceCheckpointSignature,
   snapshotRgbaToMask,
-} from './snapshotEncode';
+} from './snapshot/snapshotEncode';
 import {
   CANVAS_GUIDE_DRAFT_ID,
   drawMarchingAnts,
@@ -311,7 +311,7 @@ import {
 //   5. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
 //   6. Mutation and agent-transform fences      — Cancellation, live-runtime, and snapshot checks fail closed before raster work begins.
 //   7. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX.
-// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, inlineTextEditorBoundary.test.ts, notificationCenterMount.test.ts, optionalSurfaceLoader.test.ts, pixelProvenanceBoundary.test.ts, recoverySessionDismissal.test.ts, segmentationLazyBoundary.test.ts, spatialContentAwareFill.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, overlay/inlineTextEditorBoundary.test.ts, overlay/notificationCenterMount.test.ts, optionalSurfaceLoader.test.ts, overlay/pixelProvenanceBoundary.test.ts, recoverySessionDismissal.test.ts, segmentation-lazy/segmentationLazyBoundary.test.ts, pixelOps/spatialContentAwareFill.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. First-use surface boundaries ──────────────────────────────────────────
@@ -390,11 +390,11 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 // Canonical text geometry remains eager so raster and inline WYSIWYG agree.
 // This React editing surface is deferred until a person opens a text layer,
 // but remains in normal assets/ precache for cold offline document editing.
-const InlineTextEditorLazy = lazy(() => import('./InlineTextEditor').then((module) => ({ default: module.InlineTextEditor })));
+const InlineTextEditorLazy = lazy(() => import('./overlay/InlineTextEditor').then((module) => ({ default: module.InlineTextEditor })));
 const ProjectArchiveResultDialogLazy = lazy(() => import('@/ui/projects/ProjectArchiveResultDialog').then((module) => ({ default: module.ProjectArchiveResultDialog })));
-const AnnotationOverlayLazy = lazy(() => import('./AnnotationOverlay').then((module) => ({ default: module.AnnotationOverlay })));
-const NotificationCenterLazy = lazy(() => import('./NotificationCenter').then((module) => ({ default: module.NotificationCenter })));
-const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudioCanvasArtifacts');
+const AnnotationOverlayLazy = lazy(() => import('./overlay/AnnotationOverlay').then((module) => ({ default: module.AnnotationOverlay })));
+const NotificationCenterLazy = lazy(() => import('./overlay/NotificationCenter').then((module) => ({ default: module.NotificationCenter })));
+const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -1333,7 +1333,7 @@ export function CanvasView() {
   useEffect(() => {
     if (!showPerfHud || perfHud || perfHudUnavailable) return;
     let active = true;
-    void import('./PerfHud').then(
+    void import('./overlay/PerfHud').then(
       (module) => { if (active) setPerfHud(() => module.PerfHud); },
       () => { if (active) setPerfHudUnavailable(true); },
     );
@@ -3349,7 +3349,7 @@ export function CanvasView() {
   useEffect(() => {
     if (!pixelProvenanceResult || pixelProvenanceInspector || pixelProvenanceInspectorUnavailable) return;
     let current = true;
-    void import('./PixelProvenanceInspector')
+    void import('./overlay/PixelProvenanceInspector')
       .then((module) => {
         if (current) setPixelProvenanceInspector(() => module.PixelProvenanceInspector);
       })
@@ -4328,9 +4328,9 @@ export function CanvasView() {
   // one memoized dynamic import keeps the module out of the precached entry;
   // an import failure reads as an absent capture seam and every inspection
   // path below fails closed to null, exactly like the coverage module.
-  const agentInspectionSampleModuleRef = useRef<Promise<typeof import('./agentImageInspectionSample') | null> | null>(null);
+  const agentInspectionSampleModuleRef = useRef<Promise<typeof import('./agent/agentImageInspectionSample') | null> | null>(null);
   const resolveAgentInspectionSampleModule = useCallback(
-    () => agentInspectionSampleModuleRef.current ??= import('./agentImageInspectionSample').catch(() => null),
+    () => agentInspectionSampleModuleRef.current ??= import('./agent/agentImageInspectionSample').catch(() => null),
     [],
   );
 
@@ -4363,7 +4363,7 @@ export function CanvasView() {
         // ADR 0031: coverage math is agent-run traffic — resolved lazily so it
         // stays out of the precached entry; an unavailable module reads as an
         // absent seam and the metric fails closed inside the inspector.
-        const coverageModule = await import('./agentSelectionCoverageCompute').catch(() => null);
+        const coverageModule = await import('./agent/agentSelectionCoverageCompute').catch(() => null);
         return await (scope === 'rect' ? captureAgentRectInspectionV2 : captureAgentImageInspectionV1)(
           { metrics, scope, ...(trustedRect ? { rect: trustedRect } : {}) },
           {
@@ -5394,7 +5394,7 @@ export function CanvasView() {
 
   const regionalGaussianBlurReviewedMask = useCallback(async (
     request: SpatialRegionalGaussianBlurRequest,
-    approvedMaskAuthority?: import('./spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedAuthority,
+    approvedMaskAuthority?: import('./pixelOps/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedAuthority,
   ): Promise<CanvasActionOutcome> => {
     const initialState = useEditorStore.getState();
     const initialDocument = initialState.document;
@@ -5523,9 +5523,9 @@ export function CanvasView() {
   }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const regionalGaussianBlurApprovedMask = useCallback(async (
-    request: import('./spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedRequest,
+    request: import('./pixelOps/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedRequest,
   ): Promise<CanvasActionOutcome> => {
-    const parsed = (await import('./spatialRegionalGaussianBlur')).parseSpatialRegionalGaussianBlurApprovedRequest(request);
+    const parsed = (await import('./pixelOps/spatialRegionalGaussianBlur')).parseSpatialRegionalGaussianBlurApprovedRequest(request);
     if (!parsed) {
       const revision = useEditorStore.getState().document?.revision ?? null;
       return canvasActionNoOp('An approved Regional Blur capability is required.', revision);

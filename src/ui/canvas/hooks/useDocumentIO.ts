@@ -71,7 +71,7 @@ import { recentAssetId } from '@/lib/library/libraryDb';
 import {
   admitRecentCapture,
   retireFailedRecentAdmission,
-} from '@/ui/canvas/recentCaptureTokens';
+} from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
@@ -86,10 +86,10 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshotLayerHydration';
+import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import {
   liveSessionIsTransientDocument,
-} from '@/ui/canvas/spatialContentAwareFill';
+} from '@/ui/canvas/pixelOps/spatialContentAwareFill';
 import {
   transientRecoveryCheckpointDisposition,
   transientSourceRestorationHolds,

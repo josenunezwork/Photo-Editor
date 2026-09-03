@@ -230,7 +230,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
   { chunk: 'lut-picker', match: 'exact', path: 'src/lib/pixelOps/lutCube.ts' },
   { chunk: 'pixel-provenance', match: 'exact', path: 'src/lib/pixelOps/pixelProvenance.ts' },
-  { chunk: 'performance-hud', match: 'exact', path: 'src/ui/canvas/PerfHud.tsx' },
+  { chunk: 'performance-hud', match: 'exact', path: 'src/ui/canvas/overlay/PerfHud.tsx' },
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff.ts' },
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff16.ts' },
@@ -248,10 +248,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/svgHandoff.ts' },
   { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/tokensHandoff.ts' },
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/CreativeStudioRoot.tsx' },
-  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudioCanvasArtifacts.ts' },
-  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudioCanvasArtifactHost.ts' },
-  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudioCanvasExactWitness.ts' },
-  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudioCanvasPublication.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudio/creativeStudioCanvasArtifacts.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/automationRuntime/creativeStudioArtifactController.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/automationRuntime/creativeStudioAgentRunHandoff.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/contracts.ts' },
@@ -272,7 +272,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
-  { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/PixelProvenanceInspector.tsx' },
+  { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/PixelProvenanceInspector.tsx' },
   // AX29: GoalComposer reaches this provider-free planning and reversible
   // preview surface only through its settled-goal dynamic import. Exact pins
   // must precede the generic runWorkspace prefix below.
@@ -282,8 +282,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/runWorkspace/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
-  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agentSelectionCoverageCompute' },
-  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agentImageInspectionSample' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentImageInspectionSample' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentCheckpointDiff' },
   // AX5: the whole `agentBrief*` sibling family (record, inbox, pump, copy —
   // and any later Round-3 sibling) binds to the `agent-brief` root AX3
