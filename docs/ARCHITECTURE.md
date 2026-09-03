@@ -449,6 +449,15 @@ src/automationRuntime/                         coordinators, bridges, runtime co
 src/ui/automation/                             review, consent, previews, operator controls
 src/ui/automation/agentBrief/                  Agent Brief attachments and handoffs
 src/ui/automation/agentRun/                    run orchestration, review, history, trust
+src/ui/automation/agentRun/workspace/          extracted shell, composer, cards, copy, types, focus
+src/ui/automation/agentRun/run/                run regions, controls, receipts, rollback UI
+src/ui/automation/agentRun/plan/               reviewed plans, scorecards, tighten-only edits
+src/ui/automation/agentRun/proposal/           proposal review and outcome presentation
+src/ui/automation/agentRun/repair/             repair offers, outlook, and ledger copy
+src/ui/automation/agentRun/reviewed/           procedure mounts, recovery, procedure export
+src/ui/automation/agentRun/provider/           browser-provider controls and transports
+src/ui/automation/agentRun/ghost/              first-use on-device Ghost storyboard
+src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
 src/ui/automation/jobs/                        durable-job and current-run presentation
@@ -456,7 +465,6 @@ src/ui/automation/localRegion/                 local cleanup, suggestions, segme
 src/ui/automation/projectFanOut/               reviewed project fan-out controls
 src/ui/automation/projectMission/              mission, intent, and full-request workspaces
 src/ui/automation/reviewedProcedure/           reviewed procedure setup and provenance
-src/ui/automation/runWorkspace/                extracted run regions, hooks, provider surfaces
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/lib/automation/                            UI-neutral contracts and execution boundaries
 src/lib/automation/agent/                      bounded agent contracts and canvas port
@@ -499,8 +507,11 @@ capabilities declared by that port.
 
 The UI directories group operator journeys, not new authority: Agent Brief and Agent Run own
 handoff/review surfaces; Agent Shift, AI Treatment, and jobs own scheduled, planned, and durable
-status; and the local-region, project, procedure, run-workspace, and shared directories hold their
-named review flows and reusable presentation seams. `src/ui/creativeStudio/` is separately lazy and
+status; and the local-region, project, procedure, and shared directories hold their named review
+flows and reusable presentation seams. Within Agent Run, `workspace/` owns the extracted shell,
+composer, cards, copy, types, and focus pieces; `run/`, `plan/`, `proposal/`, `repair/`,
+`reviewed/`, `provider/`, `ghost/`, and `hooks/` group the run-loop topics. These directories are
+residency labels rather than dependency layers. `src/ui/creativeStudio/` is separately lazy and
 remains a zero-authority planning surface over the Studio grammar.
 
 Within the agent contract, brief/capability/delegation/ghost/local/plan directories prepare bounded
@@ -581,7 +592,7 @@ consolidation forbids:
   `isExactDataRecord` admits, but is
   built from primordials captured at module load and walks keys with an index loop — it refuses to
   depend on a mutable `Array.prototype.every` while canonicalizing an untrusted procedure.
-- `src/ui/automation/runWorkspace/provider/hostedProviderTransport.ts`'s guard lets **arrays** pass,
+- `src/ui/automation/agentRun/provider/hostedProviderTransport.ts`'s guard lets **arrays** pass,
   deliberately, because it
   duck-checks an opaque SDK object. It is named `isObjectLike` so the difference is visible.
 

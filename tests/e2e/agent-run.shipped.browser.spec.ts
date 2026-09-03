@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '../../src/ui/automation/runWorkspace/copy';
+import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '../../src/ui/automation/agentRun/workspace/copy';
 
 const R2_BACKGROUND_GOAL = 'Select the background, mask it, and add a vignette.';
 

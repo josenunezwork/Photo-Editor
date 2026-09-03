@@ -8,16 +8,15 @@ import { expect } from 'vitest';
  *
  * The invariant this module owns: region membership is declared beside the
  * region it describes, while the scanned universe stays whole. Each
- * `runWorkspace/<Region>.membership.test.ts` file declares only its own
+ * `agentRun/<topic>/<Region>.membership.test.ts` file declares only its own
  * marker strings and calls `expectOwnedMounts` here; the walker, the source
  * map, and the ownership assertion live in exactly one place, so two lanes
  * adding mounts to different regions edit different files without either one
  * shrinking what the other's guard can see.
  *
  * This module is test-only and must never be imported by production code —
- * and it deliberately contains no region marker string, because everything
- * under `runWorkspace/` that is not a test file is inside its own walked
- * universe.
+ * and it deliberately contains no region marker string, because every
+ * extracted workspace/topic module is inside its own walked universe.
  */
 
 const AUTOMATION_ROOT = join(import.meta.dirname, '..', 'ui', 'automation');
@@ -26,7 +25,18 @@ const WORKSPACE_PATH = join(
   'agentRun',
   'AgentRunWorkspace.tsx',
 );
-const REGION_ROOT = join(AUTOMATION_ROOT, 'runWorkspace');
+const AGENT_RUN_ROOT = join(AUTOMATION_ROOT, 'agentRun');
+const REGION_ROOTS = [
+  'workspace',
+  'ghost',
+  'hooks',
+  'plan',
+  'proposal',
+  'provider',
+  'repair',
+  'reviewed',
+  'run',
+].map((directory) => join(AGENT_RUN_ROOT, directory));
 
 // IMP61D: extractions from the workspace land as `.ts` hooks and pure modules,
 // not only `.tsx` regions. Admit both so a marker moved into a `.ts` file
@@ -46,13 +56,14 @@ function productionSourceFiles(root: string): string[] {
 export const workspaceSource = readFileSync(WORKSPACE_PATH, 'utf8');
 
 /**
- * Every production source in the membership universe — `runWorkspace/**`
- * plus the parent — keyed by path relative to `src/ui/automation/`.
- * Keep the now-thin parent in the ownership universe too: a marker moved
- * directly above the extracted intake module must fail just as it did before.
+ * Every production source in the extracted workspace/topic membership
+ * universe, keyed by path relative to `src/ui/automation/`. Keep the now-thin
+ * parent in the ownership universe too: a marker moved directly above the
+ * extracted intake module must fail just as it did before. The other stable
+ * root surfaces are outside this region-mount invariant.
  */
 export const productionSources = new Map(
-  productionSourceFiles(REGION_ROOT).map((path) => [
+  REGION_ROOTS.flatMap((root) => productionSourceFiles(root)).map((path) => [
     relative(AUTOMATION_ROOT, path).split(sep).join('/'),
     readFileSync(path, 'utf8'),
   ]),
@@ -91,9 +102,9 @@ const blankedSources = new Map(
  * pre-intake or auxiliary occurrence cannot become the first action.
  */
 export const PRIMARY_ACTION_OWNERS = [
-  'runWorkspace/AgentWorkspaceShell.tsx',
-  'runWorkspace/run/AgentRunIntakeRegion.tsx',
-  'runWorkspace/run/AgentRunStreamRegion.tsx',
+  'agentRun/workspace/AgentWorkspaceShell.tsx',
+  'agentRun/run/AgentRunIntakeRegion.tsx',
+  'agentRun/run/AgentRunStreamRegion.tsx',
 ] as const;
 
 /** Raw production source for `path`, failing loudly when the module is gone. */

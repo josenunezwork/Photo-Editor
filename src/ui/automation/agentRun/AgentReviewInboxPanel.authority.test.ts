@@ -55,12 +55,27 @@ describe('AgentReviewInboxPanel authority boundary', () => {
     }
   });
 
-  it('does not cross the runWorkspace or AgentRunWorkspace value boundary', () => {
+  it('does not cross the Agent Run internals or AgentRunWorkspace value boundary', () => {
+    const internalDirectories = [
+      'workspace',
+      'ghost',
+      'hooks',
+      'plan',
+      'proposal',
+      'provider',
+      'repair',
+      'reviewed',
+      'run',
+    ] as const;
     expect(
       importSpecifiers.some(
-        (specifier) =>
-          specifier.startsWith('../runWorkspace/') ||
-          specifier.startsWith('@/ui/automation/runWorkspace/'),
+        (specifier) => internalDirectories.some(
+          (directory) =>
+            specifier.startsWith(`./${directory}/`) ||
+            specifier.startsWith(
+              `@/ui/automation/agentRun/${directory}/`,
+            ),
+        ),
       ),
     ).toBe(false);
     expect(

@@ -68,7 +68,7 @@ import {
   AgentRunWorkspace,
   resetAgentRunPrepareTeachingSessionState,
 } from './AgentRunWorkspace';
-import { STATUS_COPY } from '@/ui/automation/runWorkspace/copy';
+import { STATUS_COPY } from '@/ui/automation/agentRun/workspace/copy';
 
 const PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';

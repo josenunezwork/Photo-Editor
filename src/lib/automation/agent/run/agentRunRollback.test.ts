@@ -674,10 +674,10 @@ describe('human-gesture isolation', () => {
     const allowed = new Set([
       'src/lib/automation/agent/run/agentRunRollback.ts',
       'src/lib/automation/agent/run/agentRunRollback.test.ts',
-      'src/ui/automation/runWorkspace/run/runRollback.ts',
-      'src/ui/automation/runWorkspace/run/runRollback.test.ts',
-      'src/ui/automation/runWorkspace/run/RunRollbackControl.tsx',
-      'src/ui/automation/runWorkspace/run/RunRollbackControl.test.tsx',
+      'src/ui/automation/agentRun/run/runRollback.ts',
+      'src/ui/automation/agentRun/run/runRollback.test.ts',
+      'src/ui/automation/agentRun/run/RunRollbackControl.tsx',
+      'src/ui/automation/agentRun/run/RunRollbackControl.test.tsx',
       'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
       // The workspace's own rewind-wiring suite: it renders the workspace and
       // presses the same two human gestures a person would. It adds no port,
@@ -694,21 +694,21 @@ describe('human-gesture isolation', () => {
       // IMP18 lane D — step-level rewind rides the same isolated surface.
       'src/lib/automation/agent/run/agentRunRewindLedger.ts',
       'src/lib/automation/agent/run/agentRunRewindLedger.test.ts',
-      'src/ui/automation/runWorkspace/run/RunCheckpointList.tsx',
-      'src/ui/automation/runWorkspace/run/RunCheckpointList.test.tsx',
+      'src/ui/automation/agentRun/run/RunCheckpointList.tsx',
+      'src/ui/automation/agentRun/run/RunCheckpointList.test.tsx',
       // IMP59 lane R3 — the hook-free Decision-region renderer moved the two
       // existing human-gesture controls out of AgentRunWorkspace.tsx. It owns
       // no port, exports no provider tool, and receives the workspace's one
       // rollback/rewind pair only as explicit props at the original mount.
-      'src/ui/automation/runWorkspace/run/AgentRunDecisionRegion.tsx',
+      'src/ui/automation/agentRun/run/AgentRunDecisionRegion.tsx',
       // IMP61D — the rewind cluster's authorised extraction target. The hook
       // holds the single `executeRunRewind` port definition and its
       // checkpoint-0 adapter after extraction; it owns no second port, exports
       // no provider tool, and the cross-file occurrence sum below keeps
       // proving no second entry path exists in the parent or here. Its
       // sibling test exercises the hook through the same single port.
-      'src/ui/automation/runWorkspace/hooks/useRunRewind.ts',
-      'src/ui/automation/runWorkspace/hooks/useRunRewind.test.ts',
+      'src/ui/automation/agentRun/hooks/useRunRewind.ts',
+      'src/ui/automation/agentRun/hooks/useRunRewind.test.ts',
       // The local-only history DB persists the rewind ledger. It imports the
       // codec's TYPE and its opaque-shape guard; it holds no execution port,
       // presses nothing, and cannot reach the workspace's single rewind port.
@@ -720,11 +720,11 @@ describe('human-gesture isolation', () => {
       // never mounts it, and holds no port. Naming the two rollback controls
       // is the whole point: it is what pins them to the DECISION region
       // rather than somewhere a person could hit one without meaning to.
-      'src/ui/automation/runWorkspace/run/AgentRunDecisionRegion.membership.test.ts',
+      'src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts',
     ]);
     const referencing = sourceFiles(SRC_ROOT)
       .filter((path) =>
-        /agentRunRollback|agentRunRewindLedger|RunRollbackControl|RunCheckpointList|runWorkspace\/runRollback|planAgentRunRewindV1|executeRunRewind/.test(
+        /agentRunRollback|agentRunRewindLedger|RunRollbackControl|RunCheckpointList|agentRun\/run\/runRollback|planAgentRunRewindV1|executeRunRewind/.test(
           readFileSync(path, 'utf8'),
         ),
       )
@@ -745,7 +745,7 @@ describe('human-gesture isolation', () => {
 
   it('wires the port to the control alone inside the workspace', () => {
     // IMP61D: the rewind cluster is authorised to extract into
-    // `runWorkspace/hooks/useRunRewind.ts`, so the counts below are a *sum* over the
+    // `agentRun/hooks/useRunRewind.ts`, so the counts below are a *sum* over the
     // parent plus that one named module. Retargeting them at a single file
     // would prove only that the names appear somewhere; the exact sum is what
     // keeps a second entry path from reappearing in either file. A missing
@@ -753,7 +753,7 @@ describe('human-gesture isolation', () => {
     // fails the sum.
     const PORT_UNIVERSE = [
       'ui/automation/agentRun/AgentRunWorkspace.tsx',
-      'ui/automation/runWorkspace/hooks/useRunRewind.ts',
+      'ui/automation/agentRun/hooks/useRunRewind.ts',
     ];
     const sources = PORT_UNIVERSE.map((path) => {
       try {

@@ -62,7 +62,7 @@ vi.mock('@/ui/layout/ToolOptionsBar', () => ({
 vi.mock('@/ui/layout/DocumentTabStrip', () => ({
   DocumentTabStrip: () => <div />,
 }));
-vi.mock('@/ui/automation/runWorkspace/AgentWorkspaceShell', () => ({
+vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
   AgentWorkspaceShell: ({
     active = true,
     presentation,

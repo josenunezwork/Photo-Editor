@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '../../src/ui/automation/runWorkspace/copy';
+import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '../../src/ui/automation/agentRun/workspace/copy';
 
 /* -------------------------------------------------------------------------- *
  * FA1 stage F — the `agentic` artifact (ADR 0046).

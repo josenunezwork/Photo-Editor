@@ -45,7 +45,7 @@ const CONTACT_SHEET = withoutComments(
 // inside the same 380–640px column (or the ~323px sheet at a 375px viewport),
 // so the defect class in the header applied to them verbatim.
 const DEFERRED_REVIEW = withoutComments(
-  readFileSync(join(HERE, '../runWorkspace/DeferredMilestoneReview.tsx'), 'utf8'),
+  readFileSync(join(HERE, '../agentRun/workspace/DeferredMilestoneReview.tsx'), 'utf8'),
 );
 const CONVERSATION_THREAD = withoutComments(
   readFileSync(join(HERE, '../agentRun/AgentConversationThread.tsx'), 'utf8'),
@@ -103,7 +103,7 @@ describe('the fixed components stay container-driven', () => {
   it.each([
     ['AgentDiffViewer.tsx', DIFF_VIEWER],
     ['AgentCandidateContactSheet.tsx', CONTACT_SHEET],
-    ['runWorkspace/DeferredMilestoneReview.tsx', DEFERRED_REVIEW],
+    ['agentRun/workspace/DeferredMilestoneReview.tsx', DEFERRED_REVIEW],
     ['AgentConversationThread.tsx', CONVERSATION_THREAD],
   ])('%s never reintroduces a viewport-breakpoint column grid', (_name, source) => {
     expect(source).not.toMatch(/(?:sm|md|lg|xl|2xl):grid-cols/);

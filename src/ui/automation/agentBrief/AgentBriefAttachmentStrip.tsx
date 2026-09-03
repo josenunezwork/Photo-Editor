@@ -13,7 +13,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import type { AgentRunWorkspaceHistoryStore } from '@/ui/automation/agentRun/AgentRunWorkspace';
-import type { PreparedPreview } from '@/ui/automation/runWorkspace/types';
+import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 import {
   AGENT_BRIEF_ATTACHMENT_CAPTION_CHAR_CAP_V1,
   AGENT_BRIEF_IMAGE_ROLES_V1,
