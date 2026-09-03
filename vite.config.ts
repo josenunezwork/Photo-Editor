@@ -287,6 +287,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // must precede the generic agentRun prefix below.
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostPlan.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostStage.ts' },
+  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentSpeculativeRenderLimits.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/agentRun/ghost/AgentGhostStoryboard.tsx' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalPlannerPresetRouting.ts' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },
