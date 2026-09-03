@@ -316,6 +316,27 @@ that disagrees with this section is wrong and is corrected, not argued with.
 13. **cr9 announcements** use Cull's own live region for Morning Review; the cr1 channel only while
     the editor canvas is mounted. cr9's rollout sheet is presented inside the ordinary review sheet;
     no third phone posture.
+14. **The byte runway (measured after cr1 landed, 2026-09-03).** cr1's seam cost entry +1.16,
+    boot +1.17, install-precache +1.25, Agent on-demand +3.87 kB gzip; every fence green. Post-cr1
+    headroom: **boot 0.19 kB**, install-precache 0.06 kB, Agent 18.18 kB, non-Agent 5.14 kB. The
+    binding fence for this program is **boot**, not precache: `CanvasView.tsx`,
+    `CanvasActionsContext.tsx` and `AppShell.tsx` sit in the boot chunk, so every later eager seam
+    charges boot, and no precache eviction helps boot. Sourcemap attribution found **no module
+    duplication** and no dead precached code. Therefore an orchestrator **byte-runway lane** lands
+    before cr2 with no fence change: (B1) make `useDocumentIO.ts:55-68`'s static imports of the
+    GIMPshop / OpenRaster codecs (`src/lib/project/gimpshop.ts`, `openRaster.ts`, ≈11.9 kB gzip
+    in boot) dynamic on the same pattern the PSD path already uses at `:808` / `:2344`, keeping
+    only the small predicates static; (B2) split `src/lib/seamCarving.ts` so boot keeps only
+    `resampleBilinear` (≈2 kB freed); (B3) pin `agentRunLimits.ts` + `agentToolNames.ts` to
+    `agent-run` and the four `studio/**` modules of `designRenderSampling` to
+    `creative-studio-artifacts` (2.58 kB precache, no code change); (B4) cut the two precached
+    static edges into `agentExactStoreCommand` (`useAutomationRuntime.ts:4`, `mintedSteps.ts:28`,
+    both inside async functions) and let Rollup re-place it (≈2.3 kB precache). Expected: boot
+    headroom ≈ 14 kB, precache ≈ 5 kB. **Owner decision, not taken by the orchestrator:** the only
+    further clean precache unlock is reserving a `whole-layer-filters-lazy/` root for the 14.84 kB
+    CPU-filter registry (reached through exactly one dynamic door) and repricing the non-Agent
+    on-demand fence 220 → 232 kB — a relocation from install cost to first-use cost, not a size
+    win. Nothing here raises boot or precache.
 
 ## 10. Open decisions for the owner (a spec proposes; it does not decide)
 
