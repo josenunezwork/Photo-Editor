@@ -185,9 +185,26 @@ export function AgentProposalStrengthRail({
   const capturedPointerRef = useRef<number | null>(null);
   const laneRectRef = useRef<Readonly<{ top: number; bottom: number }> | null>(null);
   const laneRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLDivElement | null>(null);
   const stagedReleaseRef = useRef<object | null>(null);
 
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  /**
+   * The mounted latch, RE-ARMED on every mount.
+   *
+   * `useRef(true)` alone is a one-way switch: React StrictMode runs
+   * setup → cleanup → setup on the dev build (`src/main.tsx:53`), so the first
+   * cleanup sets the flag false and the second mount never sets it back. Every
+   * async continuation below — the source fingerprint, the derive/display pump,
+   * the settle — then returns early forever, and because
+   * `markAgentProposalStrengthUnavailableV1` is a no-op on an idle session the
+   * rail paints nothing and says nothing about why. Arming it in the effect
+   * body is what makes the surface survive the double-invoke; `AutomationBridge`
+   * pins the same discipline for the command registry.
+   */
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   /**
    * The identity every fence is compared against. It is rebuilt only when the
@@ -607,6 +624,15 @@ export function AgentProposalStrengthRail({
     lane.setPointerCapture(event.pointerId);
     capturedPointerRef.current = event.pointerId;
     event.preventDefault();
+    // Grabbing the rail focuses its one tab stop, exactly as a shipped slider
+    // does. The `preventDefault` above suppresses the browser's own focus move,
+    // and without this the keyboard would stay wherever it was: § 4.5's
+    // "Escape cancels a live gesture" would silently do nothing mid-drag, and
+    // the arrow keys would not continue the value the hand just set. It moves
+    // focus and nothing else — § 3.8's ordered chain still requires the keydown
+    // to arrive INSIDE the portaled root, so a canvas-focused Escape stays
+    // editor-owned.
+    thumbRef.current?.focus({ preventScroll: true });
     requestStrength(pointerPermille(event.clientY));
   }, [pointerPermille, requestStrength]);
 
@@ -731,6 +757,7 @@ export function AgentProposalStrengthRail({
           aria-valuetext={valueText}
           className="focus-ring absolute block h-3.5 w-3.5 -translate-y-1/2 rounded-full border border-border bg-primary shadow-sm"
           data-agent-proposal-strength-thumb="true"
+          ref={thumbRef}
           role="slider"
           style={{ top: thumbTop - band.top }}
           tabIndex={0}

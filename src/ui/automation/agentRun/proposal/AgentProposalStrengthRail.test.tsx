@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, type ReactNode } from 'react';
+import { StrictMode, useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -264,6 +264,39 @@ describe('the strength rail mounts through the canvas-edge overlay host', () => 
     ]);
   });
 
+  /**
+   * The dev build wraps the app in `React.StrictMode` (`src/main.tsx:53`), so
+   * every effect runs setup → cleanup → setup on the first mount. A one-way
+   * `useRef(true)` mounted latch is silently fatal there: the first cleanup
+   * clears it, the second mount never restores it, and from then on every async
+   * continuation the rail owns — the source fingerprint, the derive/display
+   * pump, the settle — returns early. The rail then paints NOTHING, and says
+   * nothing about why, because an idle session cannot carry an unavailable
+   * reason. `AutomationBridge.test.tsx:164` pins the same discipline for the
+   * command registry; this is the rail's.
+   */
+  it('survives the StrictMode setup → cleanup → setup remount the dev build performs', async () => {
+    const subject = harness();
+    const published = { geometry: null as ((next: CanvasEdgeOverlayGeometryV1 | null) => void) | null };
+    const actions = canvasActions(published);
+    render(
+      <StrictMode>
+        <CanvasActionsProvider>
+          <Harnessed actions={actions}>
+            <AgentProposalStrengthRail
+              binding={subject.binding}
+              onPublish={(presentation) => { subject.published.push(presentation); }}
+            />
+          </Harnessed>
+        </CanvasActionsProvider>
+      </StrictMode>,
+    );
+
+    const thumb = await findThumb();
+    await waitFor(() => expect(thumb.getAttribute('aria-valuenow')).toBe('1'));
+    await waitFor(() => expect(subject.frames.length).toBeGreaterThanOrEqual(1));
+  });
+
   it('withdraws to the fixed fallback when the host is already occupied', async () => {
     const subject = harness();
     const published = { geometry: null as ((next: CanvasEdgeOverlayGeometryV1 | null) => void) | null };
@@ -399,6 +432,37 @@ describe('the declared AX33 gesture carve-out', () => {
     await user.dblClick(lane());
     await new Promise((resolve) => { setTimeout(resolve, 40); });
     expect(subject.released.length + subject.approvedProposed.count).toBe(1);
+  });
+
+  /**
+   * § 4.5 says Escape cancels a LIVE gesture. A gesture is live only while a
+   * pointer is down, and `onPointerDown` calls `preventDefault()` (it must, or
+   * the browser starts a text selection over the canvas), which also suppresses
+   * the browser's own focus move. Without an explicit focus the keydown would
+   * be delivered to whatever held focus before the grab — usually the document
+   * body — and Escape mid-drag would silently do nothing. Focusing the rail's
+   * one tab stop is also what keeps the arrow keys continuing the value the
+   * hand just set. It moves focus and nothing else: no decision is resolved
+   * here, and § 3.8's ordered chain still requires the keydown to arrive inside
+   * the portaled root, so a canvas-focused Escape stays editor-owned.
+   */
+  it('focuses its one tab stop on a grab, so Escape can cancel the live gesture', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    expect(window.document.activeElement).not.toBe(thumb);
+    // Press and HOLD: the gesture is live, and nothing has been released.
+    await user.pointer({ target: lane(), coords: { clientY: 646 }, keys: '[MouseLeft>]' });
+    expect(window.document.activeElement).toBe(thumb);
+    expect(subject.released).toHaveLength(0);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
   });
 
   it('cancels without approving on pointercancel and on Escape', async () => {
