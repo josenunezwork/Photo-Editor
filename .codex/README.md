@@ -1,7 +1,7 @@
 # `.codex/` — milestone specs
 
 Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index lists
-all 201 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
+all 202 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
 when you add a spec. Deviations from a spec are recorded inside the spec file itself
 (`docs/agents/spec-authoring.md`). Status lives in `PLAN.md` and its archive under `docs/plan/`,
 not here.
@@ -268,7 +268,7 @@ not here.
 | [`qr1-quality-round.md`](qr1-quality-round.md) | QR1 — the bounded quality round |
 | [`qr2-properties-panel-sections.md`](qr2-properties-panel-sections.md) | QR2 — PropertiesPanel sibling sections, VectorSection first |
 
-## One-off specs (7)
+## One-off specs (8)
 
 Single investigations and repairs that did not belong to a numbered series.
 
@@ -280,4 +280,5 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`agent-ux-slate.md`](agent-ux-slate.md) | Agent Run improvement slate — four expert lenses, collided |
 | [`branch-capability-ledger.md`](branch-capability-ledger.md) | Branch capability ledger — every unmerged ref, where its capability lives, how to retire cleanly |
 | [`nav3-navigation-round-3.md`](nav3-navigation-round-3.md) | NAV3 — Navigation round 3: names, pins, section maps, the last two flat piles |
+| [`nav4-navigation-round-4.md`](nav4-navigation-round-4.md) | NAV4 — Navigation round 4: read order, gates, the typecheck blind spot, section maps, the last flat piles |
 | [`wsp-proxy-receipt.md`](wsp-proxy-receipt.md) | WSP — Hosted provider proxy wiring + receipt carriage of the partition remainder |
