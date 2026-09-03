@@ -5,6 +5,10 @@ import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
+import type {
+  TransientDocumentPreviewActionResult,
+  TransientDocumentPreviewRequest,
+} from '@/lib/shell/transientDocumentPreview';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { Document } from '@/model/Document';
@@ -311,6 +315,15 @@ export interface CanvasActions extends AutomationCanvasActions {
   previewLayerBlendMode: (layerId: string, blendMode: BlendMode | null) => void;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
+  /**
+   * Shows one caller-supplied speculative `Document` on the live canvas, or
+   * refuses. The Canvas mints the lease token, allocates the transient render
+   * revision, and owns the fence; the caller supplies an already-derived
+   * after-shape and gets back a closed result code. Nothing here writes the
+   * store, History, or a receipt — the frame is compositor input and nothing
+   * else, and it is agent-agnostic on purpose.
+   */
+  previewTransientDocument: (request: TransientDocumentPreviewRequest) => TransientDocumentPreviewActionResult;
   /**
    * One scoped composite readback in 8-bit sRGB, for dialogs that need pixels
    * but have no compositor (Select > Color Range). Human/UI only: the bytes

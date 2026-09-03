@@ -177,6 +177,16 @@ import {
   type LookPresetPreviewSummary,
 } from '@/lib/shell/lookPresetPreview';
 import {
+  createTransientDocumentPreview,
+  documentForTransientDocumentPreview,
+  transientDocumentPreviewIsCurrent,
+  transientDocumentPreviewMatchesLease,
+  type TransientDocumentPreview,
+  type TransientDocumentPreviewActionResult,
+  type TransientDocumentPreviewClearReason,
+  type TransientDocumentPreviewRequest,
+} from '@/lib/shell/transientDocumentPreview';
+import {
   createEffectSoloPreview,
   documentForEffectSoloPreview,
   effectSoloPreviewMatches,
@@ -919,6 +929,17 @@ export function assessAgentRasterTransformTarget(
 
 // ── 7. Canvas coordinator ────────────────────────────────────────────────────
 
+/**
+ * CR1 — the phone peek strip publishes its measured border-box height into
+ * `--agent-canvas-reply-peek-inset`. Outside peek the variable is `0px`, so
+ * these are byte-for-byte the same positions the bottom canvas controls have
+ * always had; in peek they lift by exactly the strip's real height rather than
+ * by a hard-coded guess.
+ */
+export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';
+const CANVAS_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
+const CANVAS_BOTTOM_STACKED_INSET_STYLE = { bottom: `calc(3.5rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
+
 export function CanvasView() {
   const containerRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1083,6 +1104,10 @@ export function CanvasView() {
   } | null>(null);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
   const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);
+  // CR1 — the one caller-neutral speculative-document lease. A ref alone
+  // cannot truthfully drive the DOM attribute, the chip, or the live text, so
+  // it is always updated together with the presentation state below.
+  const transientDocumentPreviewRef = useRef<TransientDocumentPreview | null>(null);
   const effectSoloPreviewRef = useRef<EffectSoloPreview | null>(null);
   const historyScrubPreviewRef = useRef<HistoryScrubPreview | null>(null);
   const historyScrubPreviewDocumentRef = useRef<EditorDocument | null>(null);
@@ -1264,6 +1289,20 @@ export function CanvasView() {
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
+  const [transientDocumentPreviewState, setTransientDocumentPreviewState] = useState<{
+    leaseToken: string;
+    visualLabel: string;
+  } | null>(null);
+  /**
+   * A monotonic semantic event, not a rAF-bound string: the live region reads
+   * `text` once per accepted transition and `sequence` keeps two identical
+   * sentences distinguishable without a synchronous clear-then-set React may
+   * batch away.
+   */
+  const [transientDocumentPreviewAnnouncement, setTransientDocumentPreviewAnnouncement] = useState<{
+    sequence: number;
+    text: string;
+  }>({ sequence: 0, text: '' });
   const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
@@ -1526,6 +1565,43 @@ export function CanvasView() {
     ));
   }, []);
 
+  /**
+   * CR1 — ends the active speculative frame. Both tokens must match a live
+   * lease: an owner token alone would let a StrictMode cleanup holding the
+   * previous lease clear the frame a re-admission just installed.
+   */
+  const clearTransientDocumentPreview = useCallback((
+    ownerToken: string,
+    leaseToken: string,
+    reason: TransientDocumentPreviewClearReason,
+  ): boolean => {
+    const current = transientDocumentPreviewRef.current;
+    if (!transientDocumentPreviewMatchesLease(current, ownerToken, leaseToken)) return false;
+    const cleared = current!;
+    // Null the ref before notifying: a re-entrant owner must never observe the
+    // lease it is being told has ended.
+    transientDocumentPreviewRef.current = null;
+    setTransientDocumentPreviewState(null);
+    useEditorStore.getState().resourceBridge?.invalidateEffectCaches([...cleared.affectedEffectNodeIds]);
+    dirtyRef.current = true;
+    setTransientDocumentPreviewAnnouncement((previous) => ({
+      sequence: previous.sequence + 1,
+      text: cleared.presentation.announceCleared,
+    }));
+    try {
+      cleared.onCleared?.(reason);
+    } catch {
+      // A presentation observer cannot keep a cleared frame alive.
+    }
+    return true;
+  }, []);
+
+  /** Canvas-owned revocation: drift, replacement, renderer loss, teardown. */
+  const clearActiveTransientDocumentPreview = useCallback((reason: TransientDocumentPreviewClearReason): boolean => {
+    const current = transientDocumentPreviewRef.current;
+    return current ? clearTransientDocumentPreview(current.ownerToken, current.leaseToken, reason) : false;
+  }, [clearTransientDocumentPreview]);
+
   const clearLookPresetPreview = useCallback((guard?: { layerId: string; presetId: string }) => {
     const currentPreview = lookPresetPreviewRef.current;
 
@@ -1659,10 +1735,11 @@ export function CanvasView() {
     setEffectSoloTarget(null);
     clearEffectSoloPreview();
     clearLookPresetPreview();
+    clearActiveTransientDocumentPreview('replaced');
     transientRenderRevisionRef.current = renderRevision;
     layerBlendPreviewRef.current = nextPreview;
     dirtyRef.current = true;
-  }, [clearEffectSoloPreview, clearLookPresetPreview, setEffectSoloTarget]);
+  }, [clearActiveTransientDocumentPreview, clearEffectSoloPreview, clearLookPresetPreview, setEffectSoloTarget]);
 
   const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
     if (request.kind === 'clear') {
@@ -1699,13 +1776,78 @@ export function CanvasView() {
     setEffectSoloTarget(null);
     clearEffectSoloPreview();
     clearLookPresetPreview();
+    clearActiveTransientDocumentPreview('replaced');
     layerBlendPreviewRef.current = null;
     transientRenderRevisionRef.current = renderRevision;
     lookPresetPreviewRef.current = nextPreview;
     setLookPresetPreviewState(lookPresetPreviewSummary(nextPreview));
     dirtyRef.current = true;
     return true;
-  }, [clearEffectSoloPreview, clearLookPresetPreview, setEffectSoloTarget]);
+  }, [clearActiveTransientDocumentPreview, clearEffectSoloPreview, clearLookPresetPreview, setEffectSoloTarget]);
+
+  /**
+   * CR1 — the one neutral speculative-document action. The caller supplies an
+   * already-derived after-shape and its exact source object; the Canvas mints
+   * the lease, allocates the transient render revision, owns the fence, and
+   * returns a closed code. Nothing here writes the store, History, a receipt,
+   * or any authority record, and nothing here knows what produced the shape.
+   */
+  const previewTransientDocument = useCallback((request: TransientDocumentPreviewRequest): TransientDocumentPreviewActionResult => {
+    if (request.kind === 'clear') {
+      if (!transientDocumentPreviewRef.current) return { code: 'cleared' };
+      return clearTransientDocumentPreview(request.ownerToken, request.leaseToken, 'owner-cleared')
+        ? { code: 'cleared' }
+        : { code: 'stale' };
+    }
+
+    const compositor = compositorRef.current;
+    if (!compositor || compositor.isContextLost()) {
+      clearActiveTransientDocumentPreview('renderer-unavailable');
+      return { code: 'unavailable' };
+    }
+
+    const state = useEditorStore.getState();
+    // A human-owned view of different pixels outranks a speculative frame:
+    // claiming "the exact proposal" over a History scrub or a Before/After
+    // comparison would be a lie about what is on screen.
+    if (historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek) {
+      return { code: 'occupied' };
+    }
+
+    const renderRevision = nextTransientRenderRevision(transientRenderRevisionRef.current);
+    const leaseToken = createId('canvas-transient-preview');
+    const next = createTransientDocumentPreview(state.document, request, leaseToken, renderRevision);
+    if (!next) return { code: 'stale' };
+
+    // One visible speculative source. Every manual audition yields first,
+    // through its own cleanup path so its caches go too.
+    setEffectSoloTarget(null);
+    clearEffectSoloPreview(false);
+    clearLookPresetPreview();
+    layerBlendPreviewRef.current = null;
+    clearActiveTransientDocumentPreview('replaced');
+    // Effect update/toggle/remove reuse a committed node id with different
+    // semantics, so cleanup cannot be limited to freshly minted ids: the
+    // affected caches are dropped before the first speculative render too.
+    state.resourceBridge?.invalidateEffectCaches([...next.affectedEffectNodeIds]);
+    transientRenderRevisionRef.current = renderRevision;
+    transientDocumentPreviewRef.current = next;
+    setTransientDocumentPreviewState({ leaseToken, visualLabel: next.presentation.visualLabel });
+    setTransientDocumentPreviewAnnouncement((previous) => ({
+      sequence: previous.sequence + 1,
+      text: next.presentation.announceShown,
+    }));
+    // Two preview sentences must never describe different pixels at once.
+    setEffectSoloAnnouncement('');
+    dirtyRef.current = true;
+    return { code: 'shown', leaseToken };
+  }, [
+    clearActiveTransientDocumentPreview,
+    clearEffectSoloPreview,
+    clearLookPresetPreview,
+    clearTransientDocumentPreview,
+    setEffectSoloTarget,
+  ]);
 
   useEffect(() => {
     const scrubPreview = historyScrubPreviewRef.current;
@@ -1743,6 +1885,15 @@ export function CanvasView() {
       clearLookPresetPreview();
     }
 
+    // CR1 — an ABA document (same id and revision, different object) is stale
+    // too, which is why this compares object identity rather than fields.
+    if (
+      transientDocumentPreviewRef.current
+      && !transientDocumentPreviewIsCurrent(transientDocumentPreviewRef.current, document ?? null)
+    ) {
+      clearActiveTransientDocumentPreview('source-changed');
+    }
+
     if (!effectSoloTarget) {
       clearEffectSoloPreview();
       return;
@@ -1768,12 +1919,14 @@ export function CanvasView() {
     }
 
     clearLookPresetPreview();
+    clearActiveTransientDocumentPreview('replaced');
     layerBlendPreviewRef.current = null;
     transientRenderRevisionRef.current = renderRevision;
     effectSoloPreviewRef.current = rebasedPreview;
     setEffectSoloPreviewState(effectSoloPreviewSummary(rebasedPreview));
     dirtyRef.current = true;
   }, [
+    clearActiveTransientDocumentPreview,
     clearEffectSoloPreview,
     clearLookPresetPreview,
     document,
@@ -1781,6 +1934,13 @@ export function CanvasView() {
     selectedEffectId,
     setEffectSoloTarget,
   ]);
+
+  // CR1 — a replaced canvas or a torn-down view cannot honestly show a
+  // speculative frame. This clears the lease and tells its owner, so the
+  // Agent Run side leaves phone peek and offers "Show on Canvas" again.
+  useEffect(() => () => {
+    clearActiveTransientDocumentPreview('renderer-unavailable');
+  }, [canvasGeneration, clearActiveTransientDocumentPreview]);
 
   // Dispose the GPU backup texture of an in-flight clone/liquify stroke that is
   // being abandoned (document or layer changed mid-stroke, or the clone sample
@@ -2120,11 +2280,13 @@ export function CanvasView() {
 
         try {
           if (latest.document) {
-            const renderDocumentWithPreviews = effectSoloPreviewRef.current
-              ? documentForEffectSoloPreview(latest.document, effectSoloPreviewRef.current)
-              : lookPresetPreviewRef.current
-                ? documentForLookPresetPreview(latest.document, lookPresetPreviewRef.current)
-                : documentForLayerBlendPreview(latest.document, layerBlendPreviewRef.current);
+            const renderDocumentWithPreviews = transientDocumentPreviewRef.current
+              ? documentForTransientDocumentPreview(latest.document, transientDocumentPreviewRef.current)
+              : effectSoloPreviewRef.current
+                ? documentForEffectSoloPreview(latest.document, effectSoloPreviewRef.current)
+                : lookPresetPreviewRef.current
+                  ? documentForLookPresetPreview(latest.document, lookPresetPreviewRef.current)
+                  : documentForLayerBlendPreview(latest.document, layerBlendPreviewRef.current);
             const renderDocument = documentForInlineTextEdit(
               renderDocumentWithPreviews,
               inlineTextVisibilityTargetRef.current,
@@ -4289,10 +4451,13 @@ export function CanvasView() {
   const previewHistorySnapshot = useCallback((preview: HistoryScrubPreview | null) => {
     const current = historyScrubPreviewRef.current;
     if (current?.dataUrl === preview?.dataUrl && current?.label === preview?.label) return;
+    // A History scrub is a human-owned view of different pixels; the
+    // speculative frame yields before it installs.
+    if (preview) clearActiveTransientDocumentPreview('replaced');
     historyScrubPreviewRef.current = preview;
     historyScrubPreviewDocumentRef.current = preview ? useEditorStore.getState().document : null;
     setHistoryScrubPreview(preview);
-  }, []);
+  }, [clearActiveTransientDocumentPreview]);
 
   /**
    * Color Range is deliberately computed on the Canvas side: a provider picks
@@ -6745,6 +6910,7 @@ export function CanvasView() {
       previewLayerBlendMode,
       previewLookPreset,
       previewEffectSolo,
+      previewTransientDocument,
       sampleMergedPixels,
       openLocalSegmentationSelection,
       previewSelectionOverlay,
@@ -6966,6 +7132,7 @@ export function CanvasView() {
       data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
       data-look-preview-active={lookPresetPreviewState ? 'true' : 'false'}
       data-look-preview-preset={lookPresetPreviewState?.presetId}
+      data-transient-document-preview-active={transientDocumentPreviewState ? 'true' : undefined}
       data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}
       data-effect-solo-layer={effectSoloPreviewState?.layerId}
       data-effect-solo-node={effectSoloPreviewState?.nodeId}
@@ -7023,11 +7190,24 @@ export function CanvasView() {
             : 'Before effects and After comparison active. ' + comparisonSummary.scope
           : ''}
       </div>
-      <div aria-atomic="true" aria-live="polite" className="sr-only">
+      {/*
+        The transient-canvas-preview channel. It is the same persistent region
+        the Look preview has always used, generalized: only one speculative
+        source can hold the canvas at a time, so only one of these sentences
+        can be true, and the count of always-mounted announcement channels
+        stays at exactly five. The sequence counter distinguishes two identical
+        transitions without a synchronous clear-then-set React could batch away.
+      */}
+      <div
+        aria-atomic="true"
+        aria-live="polite"
+        className="sr-only"
+        data-transient-canvas-preview-sequence={transientDocumentPreviewAnnouncement.sequence || undefined}
+      >
         {lookPresetPreviewVisible && lookPresetPreviewState
           ? 'Previewing ' + lookPresetPreviewState.presetLabel + '. '
             + lookPresetPreviewNodeLabel + '. Press Enter or Space to apply, or Escape to restore.'
-          : ''}
+          : transientDocumentPreviewAnnouncement.text}
       </div>
       <div aria-atomic="true" aria-live="polite" className="sr-only">
         {effectSoloAnnouncement}
@@ -7151,6 +7331,16 @@ export function CanvasView() {
               </button>
             );
           })}
+        </div>
+      ) : null}
+      {transientDocumentPreviewState ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
+          data-transient-document-preview-chip="true"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+          <span className="min-w-0 truncate">{transientDocumentPreviewState.visualLabel}</span>
         </div>
       ) : null}
       {lookPresetPreviewVisible && lookPresetPreviewState ? (
@@ -7619,7 +7809,9 @@ export function CanvasView() {
         <div
           className={experienceMode === 'essentials'
             ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
-            : 'absolute bottom-14 left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'}
+            : 'absolute left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'}
+          data-canvas-selection-hud="true"
+          style={experienceMode === 'essentials' ? undefined : CANVAS_BOTTOM_STACKED_INSET_STYLE}
         >
           <div className="flex h-7 min-w-0 items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
             <span className="text-muted">Selection</span>
@@ -7653,8 +7845,10 @@ export function CanvasView() {
         </div>
       ) : null}
       <div
-        className="absolute bottom-3 right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
+        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
+        data-canvas-view-controls="true"
         onPointerDown={(event) => event.stopPropagation()}
+        style={CANVAS_BOTTOM_INSET_STYLE}
       >
         <TooltipIconButton disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
           <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />

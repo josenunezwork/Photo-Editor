@@ -6,6 +6,14 @@ import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { notificationAgeLabel, type EditorNotification } from '@/lib/platform/notifications';
 import { IconButton, Tooltip } from '@/ui/primitives';
 
+/**
+ * CR1 — the notification bell owns its own bottom-right corner, separately
+ * from CanvasView's zoom bar, so it has to honour the same measured phone-peek
+ * inset. Outside peek the variable is `0px` and this is the position it has
+ * always had.
+ */
+const NOTIFICATION_TRIGGER_INSET_STYLE = { bottom: 'calc(3.5rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;
+
 async function exportDiagnostics(): Promise<void> {
   const text = serializeDiagnostics();
 
@@ -109,7 +117,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
       ) : null}
 
       {history.length > 0 ? (
-        <div className="absolute bottom-14 right-3 z-30">
+        <div className="absolute right-3 z-30" data-notification-center-host="true" style={NOTIFICATION_TRIGGER_INSET_STYLE}>
           {open ? (
             <div
               aria-label="Recent notifications"

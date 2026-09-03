@@ -1,0 +1,178 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+/**
+ * CR1's Canvas seam, read as source.
+ *
+ * `CanvasView` owns the WebGL2 compositor lifecycle and has no headless render
+ * harness, so the properties that matter here — that the speculative frame is
+ * the first render choice, that the DOM attribute tracks the live lease rather
+ * than the mere existence of a proposal, that the chip stays invisible to
+ * assistive technology, that the persistent announcement channels stay at five,
+ * and that the eager Canvas gains no agent import — are structural facts about
+ * this file. The behavioural fence lives in the neutral helper's own tests.
+ */
+const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
+const actionsSource = readFileSync(new URL('./CanvasActionsContext.tsx', import.meta.url), 'utf8');
+const notificationCenterSource = readFileSync(new URL('./overlay/NotificationCenter.tsx', import.meta.url), 'utf8');
+
+const importSpecifiers = [
+  ...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/gu),
+  ...source.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/gu),
+].map((match) => match[1]!);
+
+describe('CanvasView transient-document preview wiring', () => {
+  it('declares the lease ref immediately after the look-preset ref', () => {
+    expect(source).toContain('const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);');
+    const lookIndex = source.indexOf('const lookPresetPreviewRef =');
+    const transientIndex = source.indexOf('const transientDocumentPreviewRef =');
+    const effectSoloIndex = source.indexOf('const effectSoloPreviewRef =');
+    expect(transientIndex).toBeGreaterThan(lookIndex);
+    expect(transientIndex).toBeLessThan(effectSoloIndex);
+  });
+
+  it('adds the neutral seam and gains no new agent-library edge', () => {
+    expect(importSpecifiers).toContain('@/lib/shell/transientDocumentPreview');
+
+    // CanvasView already carried these nine agent-library modules before CR1
+    // (canvas capability, image inspection, colour range and colour
+    // difference, the pixel-rect contract, checkpoint diff and its image
+    // sibling, raster transform, handle resolution, and the exact resource
+    // command), some through both a static and a dynamic edge. The CR1
+    // boundary is that it gains none: the seam is agent-agnostic and the
+    // proposal mapper stays in the on-demand graph. This is a pinned
+    // inventory, so a tenth module reds this guard.
+    expect(
+      [...new Set(importSpecifiers.filter((specifier) => specifier.startsWith('@/lib/automation/agent/')))].sort(),
+    ).toEqual([
+      '@/lib/automation/agent/agentCheckpointDiff',
+      '@/lib/automation/agent/agentCheckpointDiffImage',
+      '@/lib/automation/agent/agentColorDifference',
+      '@/lib/automation/agent/agentDocumentGraph',
+      '@/lib/automation/agent/agentImageInspection',
+      '@/lib/automation/agent/agentObservationContractV2',
+      '@/lib/automation/agent/agentRasterTransform',
+      '@/lib/automation/agent/execution/agentCanvasCapability',
+      '@/lib/automation/agent/execution/agentExactResourceCommand',
+      '@/lib/automation/agent/selection/agentColorRangeSelection',
+    ]);
+    expect(importSpecifiers).not.toContain('@/lib/automation/agent/review/agentProposalPreviewDocument');
+
+    for (const specifier of importSpecifiers) {
+      expect(specifier, 'the eager Canvas must not import the automation runtime').not.toMatch(
+        /^@\/automationRuntime\//u,
+      );
+      // Agent Run UI specifically: the shared editor-command registry under
+      // `ui/automation/shared` is a pre-existing cross-lane surface and is not
+      // what this boundary is about.
+      expect(specifier, 'the eager Canvas must not import Agent Run UI').not.toMatch(
+        /^@\/ui\/automation\/agentRun\//u,
+      );
+    }
+  });
+
+  it('registers exactly one neutral preview action beside the existing three', () => {
+    expect(source).toMatch(/previewLookPreset,\s*\n\s*previewEffectSolo,\s*\n\s*previewTransientDocument,/u);
+    expect(actionsSource).toContain('previewTransientDocument: (request: TransientDocumentPreviewRequest) => TransientDocumentPreviewActionResult;');
+    // The name carries no agent vocabulary: every later lane reuses this slot.
+    expect(actionsSource).not.toContain('previewAgentProposal');
+  });
+
+  it('renders the speculative document ahead of every manual audition', () => {
+    const renderChoice = source.slice(
+      source.indexOf('const renderDocumentWithPreviews ='),
+      source.indexOf('const renderDocument = documentForInlineTextEdit('),
+    );
+    expect(renderChoice).toContain('transientDocumentPreviewRef.current');
+    expect(renderChoice.indexOf('documentForTransientDocumentPreview'))
+      .toBeLessThan(renderChoice.indexOf('documentForEffectSoloPreview'));
+    expect(renderChoice.indexOf('documentForEffectSoloPreview'))
+      .toBeLessThan(renderChoice.indexOf('documentForLookPresetPreview'));
+    expect(renderChoice.indexOf('documentForLookPresetPreview'))
+      .toBeLessThan(renderChoice.indexOf('documentForLayerBlendPreview'));
+  });
+
+  it('publishes the data attribute from the live lease, not from a proposal existing', () => {
+    expect(source).toContain(
+      "data-transient-document-preview-active={transientDocumentPreviewState ? 'true' : undefined}",
+    );
+    // `undefined`, not 'false': the attribute must disappear in the same frame
+    // as a clear or a refusal.
+    expect(source).not.toContain("data-transient-document-preview-active={transientDocumentPreviewState ? 'true' : 'false'}");
+  });
+
+  it('keeps the visual chip out of the accessibility tree and out of the hit region', () => {
+    const chip = source.slice(
+      source.indexOf('{transientDocumentPreviewState ? ('),
+      source.indexOf('data-transient-document-preview-chip="true"') + 200,
+    );
+    expect(chip).toContain('aria-hidden="true"');
+    expect(chip).toContain('pointer-events-none');
+    expect(chip).not.toContain('tabIndex');
+    expect(chip).not.toContain('<button');
+  });
+
+  it('keeps exactly five always-mounted announcement channels', () => {
+    const persistentBlock = source.slice(
+      source.indexOf('id="canvas-guide-instructions"'),
+      source.indexOf('<canvas', source.indexOf('id="canvas-guide-instructions"')),
+    );
+    expect(persistentBlock.match(/aria-live=/gu)).toHaveLength(5);
+    // The look-preview channel is generalized, not duplicated.
+    expect(persistentBlock).toContain('transientDocumentPreviewAnnouncement.text');
+    expect(persistentBlock).toContain('lookPresetPreviewState.presetLabel');
+  });
+
+  it('mints the lease and the transient revision on the Canvas side', () => {
+    const action = source.slice(
+      source.indexOf('const previewTransientDocument = useCallback('),
+      source.indexOf("return { code: 'shown', leaseToken };"),
+    );
+    expect(action).toContain('nextTransientRenderRevision(transientRenderRevisionRef.current)');
+    expect(action).toContain("createId('canvas-transient-preview')");
+    expect(action).toContain('createTransientDocumentPreview(state.document, request, leaseToken, renderRevision)');
+    // A human-owned view of different pixels outranks the speculative frame.
+    expect(action).toContain("return { code: 'occupied' };");
+    expect(action).toContain('state.compareEffectsEnabled || state.compareEffectsPeek');
+    expect(action).toContain('historyScrubPreviewRef.current');
+    // Same-id-different-semantics nodes are dropped before the first render.
+    expect(action).toContain('invalidateEffectCaches([...next.affectedEffectNodeIds])');
+    // Nothing here commits.
+    for (const banned of ['commitDocumentChange', 'commitCompletedDocumentResourceCommand', 'setDocument('] as const) {
+      expect(action, `the preview action must not call ${banned}`).not.toContain(banned);
+    }
+  });
+
+  it('requires both tokens to clear and invalidates caches on the way out', () => {
+    const clear = source.slice(
+      source.indexOf('const clearTransientDocumentPreview = useCallback('),
+      source.indexOf('/** Canvas-owned revocation'),
+    );
+    expect(clear).toContain('transientDocumentPreviewMatchesLease(current, ownerToken, leaseToken)');
+    expect(clear).toContain('invalidateEffectCaches([...cleared.affectedEffectNodeIds])');
+    // The ref is nulled before the owner is told, so a re-entrant owner never
+    // observes the lease it is being told has ended.
+    expect(clear.indexOf('transientDocumentPreviewRef.current = null'))
+      .toBeLessThan(clear.indexOf('cleared.onCleared?.(reason)'));
+  });
+
+  it('clears the lease for drift, replacement, history scrub, and teardown', () => {
+    expect(source).toContain("clearActiveTransientDocumentPreview('source-changed')");
+    expect(source).toContain("clearActiveTransientDocumentPreview('replaced')");
+    expect(source).toContain("clearActiveTransientDocumentPreview('renderer-unavailable')");
+    // Every manual audition takes the slot through the same replacement path.
+    expect(source.match(/clearActiveTransientDocumentPreview\('replaced'\)/gu)!.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('offsets the bottom canvas controls by the measured phone-peek inset', () => {
+    expect(source).toContain("export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';");
+    expect(source).toContain('style={CANVAS_BOTTOM_INSET_STYLE}');
+    expect(source).toContain('CANVAS_BOTTOM_STACKED_INSET_STYLE');
+    // The inset is a measured variable, never a hard-coded strip height.
+    expect(source).not.toContain('72px');
+    // The separately-owned notification trigger reads the same variable, so a
+    // rename here cannot silently leave the bell under the strip.
+    expect(notificationCenterSource).toContain('--agent-canvas-reply-peek-inset');
+  });
+});
