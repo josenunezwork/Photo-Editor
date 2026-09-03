@@ -455,6 +455,44 @@ describe('Agent Run local planner wiring', () => {
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
+  /**
+   * CR3 — the eligible keyless seat routes to the strength handle, and takes
+   * Compare Options with it.
+   *
+   * The rail is the strength control on this path; leaving the fixed sheet
+   * beside it would offer a second, weaker way to choose the same number. This
+   * suite's Canvas fake publishes no overlay host, so the rail withdraws to its
+   * own notice — which is exactly the proof that the binding is live and the
+   * fallback block was hidden by eligibility rather than by an error.
+   */
+  it('retires Compare Options from the eligible keyless path and routes to the rail', async () => {
+    installDocument();
+    installLocalToolExecution();
+    const actions = canvasReplyActions();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    await screen.findByRole('button', { name: 'Approve' });
+
+    // The rail owns strength here: no Preview, no Compare Options.
+    expect(screen.queryByRole('button', { name: 'Compare Options' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
+    expect(
+      screen.queryByRole('region', { name: 'Local proposal preview' }),
+    ).toBeNull();
+    // …and the rail is mounted, withdrawing honestly because this fake Canvas
+    // publishes no overlay host.
+    await waitFor(() =>
+      expect(
+        window.document.querySelector('[data-agent-proposal-strength-notice="true"]'),
+      ).toBeTruthy());
+    // Nothing was applied by any of it.
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  });
+
   it('runs observe → act → review → complete entirely locally with honest consent, provenance, and receipts', async () => {
     installDocument();
     installLocalToolExecution();
