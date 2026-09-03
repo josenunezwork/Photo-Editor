@@ -5,7 +5,17 @@ import { parseAgentTurnRequestV1 } from '../src/lib/automation/agent/agentRunPro
 
 const opacityArgs = ['--live', '--allow-remote-content', '--max-provider-dispatches=1', '--scenario=layer-opacity'];
 const effectArgs = ['--live', '--allow-remote-content', '--max-provider-dispatches=1', '--scenario=effect-disable'];
-function dependencies(turn: unknown) { const clear = vi.fn(); return { spies: { clear, createResponder: vi.fn(() => async () => ({})), dispose: vi.fn(), resolve: vi.fn(() => 'test-key'), run: vi.fn(async () => turn) }, dependency: null as unknown as InvariantCanaryDependencies }; }
+type TestCreateResponder = (options: {
+  fetcher: NonNullable<
+    Parameters<InvariantCanaryDependencies['createResponder']>[0]['fetcher']
+  >;
+}) => () => Promise<unknown>;
+type TestRunTurn = (
+  options: Pick<Parameters<InvariantCanaryDependencies['runTurn']>[0], 'request'> & {
+    responder: () => Promise<unknown>;
+  },
+) => Promise<unknown>;
+function dependencies(turn: unknown) { const clear = vi.fn(); return { spies: { clear, createResponder: vi.fn<TestCreateResponder>(() => async () => ({})), dispose: vi.fn(), resolve: vi.fn(() => 'test-key'), run: vi.fn<TestRunTurn>(async () => turn) }, dependency: null as unknown as InvariantCanaryDependencies }; }
 function injected(turn: unknown): { dependency: InvariantCanaryDependencies; spies: ReturnType<typeof dependencies>['spies'] } { const value = dependencies(turn); value.dependency = { createDeadline: vi.fn(() => ({ clear: value.spies.clear, race: <T>(promise: Promise<T>) => promise, signal: new AbortController().signal })), createResponder: value.spies.createResponder as never, disposeResponder: value.spies.dispose as never, resolveApiKey: value.spies.resolve as never, runTurn: value.spies.run as never }; return value; }
 describe('invariant Gemini canary', () => {
   it('requires the exact four-flag grammar before credentials or transport', async () => { for (const args of [[], ['--live', '--scenario=layer-opacity'], [...opacityArgs, 'extra'], ['--live', '--live', '--allow-remote-content', '--max-provider-dispatches=1', '--scenario=layer-opacity'], ['--live', '--allow-remote-content', '--max-provider-dispatches=1', '--scenario=unknown']]) { const { dependency, spies } = injected({}); const lines: string[] = []; expect(await main(args, {}, line => lines.push(line), dependency)).toBe(2); expect(JSON.parse(lines[0]!)).toEqual({ scenario: 'invalid', status: 'failed', classification: 'invalid-cli-arguments', providerDispatches: 0 }); expect(spies.resolve).not.toHaveBeenCalled(); } });

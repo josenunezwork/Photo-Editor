@@ -12,7 +12,7 @@ describe('withProviderDeadline', () => {
         observedSignals.push(signal);
         return new Promise<never>(() => undefined);
       });
-      const settled = result.then<unknown>(
+      const settled = result.then<unknown, unknown>(
         () => undefined,
         (error: unknown) => error,
       );
@@ -35,7 +35,7 @@ describe('withProviderDeadline', () => {
         const response = { json: () => new Promise<never>(() => undefined) };
         return response.json();
       });
-      const settled = result.then<unknown>(
+      const settled = result.then<unknown, unknown>(
         () => undefined,
         (error: unknown) => error,
       );

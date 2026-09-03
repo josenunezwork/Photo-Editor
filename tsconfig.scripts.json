@@ -1,0 +1,23 @@
+// This strict companion config checks scripts, tests, and their root runner configs; `/src/*` mirrors Vite root-URL imports executed in the browser, `allowImportingTsExtensions` accepts those browser import URLs, ES2022 supplies `Object.hasOwn`, and the ambient includes provide File System Access and Vite types when scripts import browser modules.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "types": ["vite/client", "node"],
+    "paths": { "@/*": ["src/*"], "/src/*": ["src/*"] }
+  },
+  "include": ["scripts", "tests", "playwright.config.ts", "playwright.*.config.ts", "vitest.config.ts", "src/types", "src/vite-env.d.ts"],
+  // These live-evaluator sources are byte-pinned by the historical/current SHA tables in `scripts/check-docs.ts`; their importing specs are excluded too because TypeScript follows imports past `exclude` entries. This affects only this TypeScript project; the existing Vitest and dedicated Playwright routes remain unchanged.
+  "exclude": [
+    "scripts/agent-run-live-admission.test.ts",
+    "scripts/agent-run-live-browser-eval.test.ts",
+    "tests/e2e/agent-run-live-score.test.ts",
+    "tests/e2e/agent-run-live-score.ts",
+    "tests/e2e/agent-run.browser.spec.ts",
+    "tests/e2e/agent-run.live-gemini.spec.ts",
+    "tests/e2e/live-gemini-evidence-publication.test.ts",
+    "tests/e2e/live-gemini-evidence-publication.ts"
+  ]
+}

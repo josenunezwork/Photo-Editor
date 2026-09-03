@@ -7,6 +7,8 @@ import {
   DOCUMENTATION_INDEXES,
   assertGlossaryPathsExist,
   assertIndexComplete,
+  assertPackageScriptAliasesIndexed,
+  documentedPackageScriptAliases,
   glossaryReferencePaths,
   indexedDirectoryEntries,
   missingGlossaryPaths,
@@ -41,6 +43,34 @@ describe('documentation indexes', () => {
     expect(spec.include('check-docs.test.ts')).toBe(false);
     expect(spec.include('README.md')).toBe(false);
     expect(spec.include('notes.txt')).toBe(false);
+  });
+
+  it('extracts exact backticked aliases from Alias cells only', () => {
+    const source = [
+      'Prose names `dev` but is not an Alias cell.',
+      '| Script | Alias | Purpose |',
+      '|---|---|---|',
+      '| *(direct)* | `build` | Mentions `test` and `preview` here. |',
+      '| *(direct)* | `test:watch`, `test:coverage` | Watches or measures. |',
+    ].join('\n');
+
+    expect(documentedPackageScriptAliases(source)).toEqual([
+      'build',
+      'test:coverage',
+      'test:watch',
+    ]);
+    expect(() => assertPackageScriptAliasesIndexed(
+      JSON.stringify({ scripts: { build: 'vite build', dev: 'vite', test: 'vitest run' } }),
+      source,
+    )).toThrow(/dev[\s\S]*test/);
+  });
+
+  it('rejects partial aliases and names every missing package script', () => {
+    const source = '| *(direct)* | `test` | Test. |';
+    expect(() => assertPackageScriptAliasesIndexed(
+      JSON.stringify({ scripts: { test: 'vitest run', 'test:watch': 'vitest' } }),
+      source,
+    )).toThrow(/test:watch/);
   });
 
   it('docs index includes Markdown files, itself, and child directories', async () => {
@@ -137,4 +167,13 @@ describe('documentation indexes', () => {
       expect(unindexedEntries(source, entries)).toEqual([]);
     },
   );
+
+  it('scripts README indexes every real package alias', async () => {
+    const [packageSource, indexSource] = await Promise.all([
+      readFile(new URL('../package.json', import.meta.url), 'utf8'),
+      readFile(new URL('./README.md', import.meta.url), 'utf8'),
+    ]);
+
+    expect(() => assertPackageScriptAliasesIndexed(packageSource, indexSource)).not.toThrow();
+  });
 });

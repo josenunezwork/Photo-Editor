@@ -1,0 +1,20 @@
+{
+  "search.exclude": {
+    // Built artifacts are regenerated and otherwise duplicate searchable source.
+    "dist/**": true,
+    "dist-agentic/**": true,
+    // Test and temporary outputs add transient noise rather than navigable source.
+    "coverage/**": true,
+    "test-results/**": true,
+    "playwright-report/**": true,
+    ".tmp/**": true,
+    // Historical plans, evidence, and lane specs remain visible but leave default search results.
+    "docs/plan/**": true,
+    "docs/evidence/**": true,
+    ".codex/**": true,
+    // Installed dependencies are searchable through their own packages when needed.
+    "node_modules/**": true,
+    // The incremental compiler cache is generated binary metadata.
+    "tsconfig.tsbuildinfo": true
+  }
+}

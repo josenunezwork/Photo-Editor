@@ -80,6 +80,9 @@ export interface AiTreatmentRunnerArgs {
   task?: string;
 }
 type Args = AiTreatmentRunnerArgs;
+type AiTreatmentAutomationWindow = Window & {
+  gimpshopAutomation?: { getStatus: () => unknown };
+};
 interface Progress { afterDataUrl?: string; beforeDataUrl?: string; goal: string; message: string; runId: string; stage: AiTreatmentStage; targetCount: number; targetIndex: number; targetName: string; version: 1; }
 export interface PreparedAiTreatmentAsset {
   dataUrl: string;
@@ -561,7 +564,7 @@ export async function prepareDeclaredTargetContexts(
 }
 export async function aiTreatmentProviderStatusFromPage(page: Page): Promise<ReturnType<typeof aiTreatmentProviderStatus>> {
   assertRunnerPageTrusted(page);
-  const status = aiTreatmentProviderStatus(await page.evaluate(() => window.gimpshopAutomation?.getStatus()));
+  const status = aiTreatmentProviderStatus(await page.evaluate(() => (window as AiTreatmentAutomationWindow).gimpshopAutomation?.getStatus()));
   assertRunnerPageTrusted(page);
   return status;
 }
@@ -708,7 +711,7 @@ export async function planExternalAiTreatmentArtifact(input: {
         }
         : { errors: parsed.errors, toolCall: null };
     },
-    imageContexts: input.contexts,
+    imageContexts: [...input.contexts],
     instruction: input.goal,
     maxRounds: 2,
     model: input.model,
@@ -778,10 +781,12 @@ export function assertApprovedArtifactArguments(args: Args): void {
   if (args.targets.length === 0) throw new Error('--approved-artifact requires the original ordered --target list.');
 }
 
-function validatedPngEvidenceWitness(
+function validatedPngEvidenceWitness<
+  RelativePath extends AiTreatmentApprovalEvidenceWitness['relativePath'],
+>(
   path: string,
-  relativePath: AiTreatmentApprovalEvidenceWitness['relativePath'],
-): AiTreatmentApprovalEvidenceWitness {
+  relativePath: RelativePath,
+): AiTreatmentApprovalEvidenceWitness & { relativePath: RelativePath } {
   const snapshot = readStableBoundedSnapshot(path, MAX_EVIDENCE_BYTES);
   validateProviderImage(snapshot.bytes, 'image/png');
   return {
@@ -960,10 +965,10 @@ async function openTrustedEditorPage(browser: Browser, appUrl: string): Promise<
   try {
     await page.goto(appUrl, { timeout: startupBudgetMs, waitUntil: 'networkidle' });
     guard.assertTrusted();
-    await page.waitForFunction(() => Boolean(window.gimpshopAutomation), undefined, { timeout: startupBudgetMs });
+    await page.waitForFunction(() => Boolean((window as AiTreatmentAutomationWindow).gimpshopAutomation), undefined, { timeout: startupBudgetMs });
     guard.assertTrusted();
     const expectedApp = await page.evaluate(() => (
-      Boolean(window.gimpshopAutomation)
+      Boolean((window as AiTreatmentAutomationWindow).gimpshopAutomation)
       && document.title.includes('GIMPshop')
     ));
     guard.assertTrusted();
@@ -982,8 +987,13 @@ async function openEditor(args: Args): Promise<{
   page: Page;
   vite: { child: ViteStartupChild; url: string } | null;
 }> {
-  const vite = args.appUrl ? null : await startVite();
-  const appUrl = args.appUrl ? assertRunnerAppUrl(args.appUrl) : vite.url;
+  let vite: { child: ViteStartupChild; url: string } | null = null;
+  let appUrl: string;
+  if (args.appUrl) appUrl = assertRunnerAppUrl(args.appUrl);
+  else {
+    vite = await startVite();
+    appUrl = vite.url;
+  }
   if (viteExitedEarly(vite)) throw new Error('GIMPshop dev server exited before the runner could connect.');
   await waitForApp(appUrl);
   const browser = await chromium.launch({ headless: args.headless });

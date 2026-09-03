@@ -6,6 +6,7 @@
  */
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRecord } from '../src/lib/guards';
 import {
   createProcedureSkillCompanionRequestV1,
   buildProcedureSkillCompanionProviderRequestV1,
@@ -251,9 +252,9 @@ async function fixturesAreValid(): Promise<boolean> {
   if (!skill) return false;
   // These builders repeat their own strict validation. Calling them before the
   // key lookup makes malformed fixed canary data a zero-dispatch failure.
-  if (!buildProcedureSkillCompanionProviderRequestV1(skill, MODEL)) return false;
+  if (!checkedWorkflowProviderRequest(buildProcedureSkillCompanionProviderRequestV1(skill, MODEL))) return false;
   if (!await createFixedRegionSuggestionCanaryFixture()) return false;
-  if (!buildRegionSuggestionCompanionProviderRequestV1({ previewDataUrl: SYNTHETIC_PNG, query: 'subject', model: MODEL })) return false;
+  if (!checkedWorkflowProviderRequest(buildRegionSuggestionCompanionProviderRequestV1({ previewDataUrl: SYNTHETIC_PNG, query: 'subject', model: MODEL }))) return false;
   return true;
 }
 
@@ -262,6 +263,53 @@ function treatmentRequest(request: AiTreatmentCompanionPlanRequest): OpenAiRespo
     input: [{ content: [...request.images.map((image) => ({ detail: 'low' as const, image_url: image.dataUrl, type: 'input_image' as const })), { text: localAiTreatmentPlanningInstruction(request), type: 'input_text' as const }], role: 'user' }],
     instructions: localAiTreatmentCompilerInstructions(), max_output_tokens: 512, model: MODEL,
     parallel_tool_calls: false, store: false, tool_choice: 'auto', tools: aiTreatmentPlanningToolDefinitionsForRound(0, []),
+  };
+}
+
+/** Normalize the two Gemini-only builders into the transport's checked request envelope. */
+function checkedWorkflowProviderRequest(
+  value: Record<string, unknown>,
+): OpenAiResponsesRequest | null {
+  if (!Array.isArray(value.input)
+    || value.input.length === 0
+    || typeof value.instructions !== 'string'
+    || value.instructions.length === 0
+    || typeof value.max_output_tokens !== 'number'
+    || !Number.isSafeInteger(value.max_output_tokens)
+    || value.max_output_tokens < 1
+    || typeof value.model !== 'string'
+    || value.model.trim().length === 0
+    || (value.tool_choice !== 'auto' && value.tool_choice !== 'required')
+    || !Array.isArray(value.tools)
+    || value.tools.length === 0
+    || (value.parallel_tool_calls !== undefined && value.parallel_tool_calls !== false)
+    || (value.store !== undefined && value.store !== false)) return null;
+  const tools = [] as OpenAiResponsesRequest['tools'];
+  for (const candidate of value.tools) {
+    if (!isRecord(candidate)
+      || typeof candidate.description !== 'string'
+      || candidate.description.length === 0
+      || typeof candidate.name !== 'string'
+      || candidate.name.length === 0
+      || !isRecord(candidate.parameters)
+      || (candidate.type !== undefined && candidate.type !== 'function')) return null;
+    tools.push({
+      description: candidate.description,
+      name: candidate.name,
+      parameters: candidate.parameters,
+      strict: false,
+      type: 'function',
+    });
+  }
+  return {
+    input: value.input,
+    instructions: value.instructions,
+    max_output_tokens: value.max_output_tokens,
+    model: value.model,
+    parallel_tool_calls: false,
+    store: false,
+    tool_choice: value.tool_choice,
+    tools,
   };
 }
 function acceptsTreatment(response: unknown): boolean {
@@ -343,8 +391,8 @@ export async function main(
     const treatment = treatmentFixture();
     const projectIntent = projectIntentFixture();
     const skill = await createProcedureSkillCompanionRequestV1('Set the reviewed layer opacity to 72% using the saved procedure.', { operationClasses: ['set-layer-properties'], parameters: [{ ref: 'p1', type: 'basis-points', value: 7200 }], roleCount: 1, targetSetCount: 1, worstCase: { assertions: 1, executions: 1, inspections: 0, mutations: 1 } });
-    const skillRequest = skill ? buildProcedureSkillCompanionProviderRequestV1(skill, MODEL) : null;
-    const regionRequest = buildRegionSuggestionCompanionProviderRequestV1({ previewDataUrl: regionFixture.request.preview.dataUrl, query: regionFixture.request.query, model: MODEL });
+    const skillRequest = skill ? checkedWorkflowProviderRequest(buildProcedureSkillCompanionProviderRequestV1(skill, MODEL)) : null;
+    const regionRequest = checkedWorkflowProviderRequest(buildRegionSuggestionCompanionProviderRequestV1({ previewDataUrl: regionFixture.request.preview.dataUrl, query: regionFixture.request.query, model: MODEL }));
     if (!treatment || !projectIntent || !skill || !skillRequest || !regionRequest) throw new Error('Invalid fixed fixture.');
     if (!await run('ai-treatment', false, async (responder) => acceptsTreatment(await responder(treatmentRequest(treatment))))) throw new Error('Rejected proposal.');
     if (!await run('project-intent', false, async (responder) => {

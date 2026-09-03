@@ -1,0 +1,5 @@
+docs/generated/** linguist-generated=true
+automation-agent-kit/** linguist-generated=true
+src/**/*Pin.json linguist-generated=true
+src/**/*.golden.ts linguist-generated=true
+package-lock.json linguist-generated=true

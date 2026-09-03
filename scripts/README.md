@@ -12,6 +12,25 @@ are that script's own tests and are not listed.
   they are kept on purpose and are listed together so nobody hunts for a difference.
 - **Regenerate, never hand-edit** `docs/generated/*` and `automation-agent-kit/*`.
 
+## Aliases without a script file
+
+These aliases invoke a tool directly, compose existing gates, or provide platform and credential
+wrappers. They have no same-named file under `scripts/`, but remain supported entry points.
+
+| Script | Alias | Purpose |
+|---|---|---|
+| *(aggregate)* | `verify` | Runs the ordered type, lint, documentation, UI, automation, hosted, and build gates; the orchestrator runs test suites separately. |
+| *(Vite)* | `dev`, `build`, `preview` | Starts Vite, creates the production artifact, or previews that artifact. |
+| *(TypeScript)* | `typecheck`, `typecheck:scripts` | Checks the application project or the strict scripts-and-tests companion project. |
+| *(ESLint)* | `lint`, `lint:fix` | Reports repository lint findings or applies the configured safe fixes. |
+| *(Vitest)* | `test`, `test:watch`, `test:coverage`, `test:fast` | Runs the unit suite, watch mode, serialized coverage, or changed-file fast path. |
+| *(Playwright)* | `test:e2e`, `test:e2e:agent-run`, `test:e2e:agent-run:shipped`, `test:e2e:agent-run:live`, `test:e2e:agent-run:agentic`, `test:e2e:install` | Runs the selected browser project, the admission-gated live evaluator, or installs Chromium. |
+| *(Playwright)* | `docs:screenshots` | Runs the documentation screenshot project. |
+| *(build compositions)* | `hosted:build`, `agentic:build` | Creates the hosted or agentic artifact with its required boundary checks. |
+| *(external tools)* | `hosted:functions:verify`, `hosted:test:db`, `hosted:test:capacity` | Verifies Edge Functions or runs the Supabase database and admission-capacity checks. |
+| *(Windows wrappers)* | `automation:planning-contracts:win`, `automation:ai-companion:win`, `automation:agent-companion:win`, `automation:mcp-companion:win` | Supplies the Windows environment-variable spelling for the matching base alias. |
+| *(credential wrappers)* | `automation:agent-gemini-eval:live`, `automation:agent-gemini-browser-eval:live`, `automation:gemini-edit:live`, `automation:ai-companion:live`, `automation:agent-companion:live` | Loads the operator’s local key wrapper before invoking the matching opt-in live alias. |
+
 ## Build, verify, and release gates
 
 | Script | Alias | Purpose |

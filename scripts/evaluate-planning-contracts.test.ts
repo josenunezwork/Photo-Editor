@@ -39,8 +39,8 @@ describe('planning contract matrix', () => {
   });
 
   it('fingerprints closed schema metadata, not names alone', () => {
-    const base = [{ tool_choice: 'auto' as const, tools: [{ description: 'A', name: 'gimpshop_submit_project_intent', parameters: { type: 'object' } }] }];
-    const drifted = [{ tool_choice: 'auto' as const, tools: [{ description: 'B', name: 'gimpshop_submit_project_intent', parameters: { type: 'object' } }] }];
+    const base = [{ tool_choice: 'auto' as const, tools: [{ description: 'A', name: 'gimpshop_submit_project_intent', parameters: { type: 'object' }, strict: false as const, type: 'function' as const }] }];
+    const drifted = [{ tool_choice: 'auto' as const, tools: [{ description: 'B', name: 'gimpshop_submit_project_intent', parameters: { type: 'object' }, strict: false as const, type: 'function' as const }] }];
     expect(JSON.stringify(base)).toHaveLength(JSON.stringify(drifted).length);
     expect(closedSchemaFingerprint(base)).not.toBe(closedSchemaFingerprint(drifted));
   });

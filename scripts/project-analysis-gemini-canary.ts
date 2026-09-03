@@ -168,7 +168,6 @@ export function createOverviewRequest(
     tool_choice: 'required',
     tools: [
       {
-        type: 'function',
         strict: false,
         ...projectVisualAnalysisToolDefinition(new Set([SHEET_TOKEN])),
       },

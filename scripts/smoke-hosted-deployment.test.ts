@@ -62,7 +62,9 @@ describe('checkDeploymentResponse', () => {
 
 describe('smokeHostedDeployment', () => {
   it('fetches every target and resolves when all are healthy', async () => {
-    const fetchImplementation = vi.fn(async () => healthyResponse());
+    const fetchImplementation = vi.fn(
+      async (_input: string | URL | Request) => healthyResponse(),
+    );
     await expect(smokeHostedDeployment(environment, fetchImplementation)).resolves.toBeUndefined();
     expect(fetchImplementation).toHaveBeenCalledTimes(2);
     expect(fetchImplementation.mock.calls.map(([url]) => (url as URL).href)).toEqual([

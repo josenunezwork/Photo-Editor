@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { extractAiTreatmentRecipeProposal } from '../src/lib/automation/project/aiTreatmentPlan';
 import { parseAiTreatmentPlanningDto } from '../src/lib/automation/project/aiTreatmentPlanningContract';
-import { parseProjectIntentCompanionPlanRequest } from '../src/lib/automation/provider/projectIntentCompanion';
+import {
+  parseProjectIntentCompanionPlanRequest,
+  type ProjectIntentCompanionPlanRequest,
+} from '../src/lib/automation/provider/projectIntentCompanion';
 import { parseProjectAnalysisCompanionPlanRequest } from '../src/lib/automation/provider/projectAnalysisCompanion';
 import { createProcedureSkillCompanionRequestV1, createProcedureSkillProviderRequestV1, parseProcedureSkillCompanionProviderResponseV1, parseProcedureSkillCompanionRequestV1, parseProcedureSkillCompanionResponseV1, verifyProcedureSkillCompanionRequestV1 } from '../src/lib/automation/provider/procedureSkillCompanion';
 import {
@@ -95,6 +98,16 @@ import {
   projectIntentOutcomeExamplesInstruction,
 } from './local-ai-companion-plugin';
 
+function configureLocalAiCompanionServer(
+  plugin: ReturnType<typeof localAiCompanionPlugin>,
+  server: unknown,
+): void {
+  const hook = plugin.configureServer;
+  if (!hook) return;
+  const handler = typeof hook === 'function' ? hook : hook.handler;
+  handler(server as never);
+}
+
 describe('local Project Target Criteria route', () => {
   const criteriaRequest = {
     allowRemoteContent: true,
@@ -172,13 +185,16 @@ describe('local Project Target Criteria route', () => {
         return {};
       }),
     };
-    localAiCompanionPlugin({
-      environment: {
-        GEMINI_API_KEY: 'test-key',
-        GIMPSHOP_GEMINI_TRANSPORT: transport,
-      },
-      nonce: 'nonce',
-    }).configureServer?.(server as never);
+    configureLocalAiCompanionServer(
+      localAiCompanionPlugin({
+        environment: {
+          GEMINI_API_KEY: 'test-key',
+          GIMPSHOP_GEMINI_TRANSPORT: transport,
+        },
+        nonce: 'nonce',
+      }),
+      server,
+    );
     if (!middleware) throw new Error('Expected local companion middleware.');
     const request = Object.assign(
       (async function* () {
@@ -264,7 +280,7 @@ describe('local Project Target Criteria route', () => {
     const generateContentProvider = vi.fn(async () => {
       throw new Error('must not be used');
     });
-    const interactionsProvider = vi.fn(async () => ({
+    const interactionsProvider = vi.fn(async (_request: unknown) => ({
       output: [
         {
           arguments: JSON.stringify(criteriaDto),
@@ -607,7 +623,7 @@ describe('local AI companion request boundary', () => {
   it('records the actual routed model in the treatment artifact', () => {
     const input = localAiTreatmentArtifactInput({
       createdAt: '2026-07-27T12:00:00.000Z',
-      planningRoute: { model: 'gemini-3.6-flash', thinkingLevel: 'medium' },
+      planningRoute: { model: 'gemini-3.6-flash' },
       proposal: {
         recipe: {
           steps: [
@@ -1009,14 +1025,13 @@ describe('local AI companion request boundary', () => {
       createdAt: '2026-07-27T12:00:00.000Z',
       planningRoute: {
         model: 'gemini-3.5-flash-lite',
-        thinkingLevel: 'minimal',
       },
       proposal: { recipe: proposal.recipe, summaries: proposal.summaries },
       request: {
         allowRemoteContent: true,
         goal: 'Reduce sensor noise.',
         images: [],
-        mode: 'open-ended',
+        mode: 'describe-goal',
         planningProfile: 'fast',
         project: { id: 'project-1', updatedAt: 1 },
         selectedProjectRefIds: ['doc-1'],
@@ -1298,7 +1313,7 @@ describe('local AI companion request boundary', () => {
     vi.useFakeTimers();
     vi.setSystemTime(20_000);
     const gate = createLocalAiCompanionPlanningGate(0);
-    let rejectLate: ((reason: Error) => void) | null = null;
+    let rejectLate!: (reason: Error) => void;
     const late = gate.run(
       { deadlineMs: 20 },
       async () =>
@@ -1316,7 +1331,7 @@ describe('local AI companion request boundary', () => {
 
     const next = gate.run({ deadlineMs: 100 }, async () => 'fresh lease');
     await expect(next).resolves.toBe('fresh lease');
-    rejectLate?.(new Error('late provider body must stay unobserved'));
+    rejectLate(new Error('late provider body must stay unobserved'));
     await Promise.resolve();
     expect(gate.isInFlight()).toBe(false);
     expect(gate.canStart(Date.now())).toBe(true);
@@ -1326,7 +1341,7 @@ describe('local AI companion request boundary', () => {
     vi.useFakeTimers();
     vi.setSystemTime(25_000);
     const gate = createLocalAiCompanionPlanningGate(0);
-    let resolveLate: ((value: string) => void) | null = null;
+    let resolveLate!: (value: string) => void;
     const late = gate.run(
       { deadlineMs: 20 },
       async () =>
@@ -1340,7 +1355,7 @@ describe('local AI companion request boundary', () => {
 
     await vi.advanceTimersByTimeAsync(20);
     await lateFailure;
-    resolveLate?.('too late');
+    resolveLate('too late');
     await Promise.resolve();
     expect(gate.isInFlight()).toBe(false);
     await expect(
@@ -1353,7 +1368,7 @@ describe('local AI companion request boundary', () => {
     vi.useFakeTimers();
     vi.setSystemTime(30_000);
     const gate = createLocalAiCompanionPlanningGate(1_000);
-    let resolveFirst: ((value: string) => void) | null = null;
+    let resolveFirst!: (value: string) => void;
     const first = gate.run(
       { deadlineMs: 100 },
       async () =>
@@ -1365,7 +1380,7 @@ describe('local AI companion request boundary', () => {
     await Promise.resolve();
     expect(gate.isInFlight()).toBe(true);
     expect(gate.canStart(Date.now())).toBe(false);
-    resolveFirst?.('normal result');
+    resolveFirst('normal result');
     await expect(first).resolves.toBe('normal result');
     expect(gate.isInFlight()).toBe(false);
     expect(gate.canStart(Date.now())).toBe(false);
@@ -1566,7 +1581,7 @@ describe('local Gemini transport canary selector', () => {
       environment: { GIMPSHOP_GEMINI_TRANSPORT: invalid },
       nonce: 'test-nonce',
     });
-    plugin.configureServer?.({
+    configureLocalAiCompanionServer(plugin, {
       middlewares: {
         use: (
           _path: string,
@@ -1575,7 +1590,7 @@ describe('local Gemini transport canary selector', () => {
           middleware = handler;
         },
       },
-    } as never);
+    });
     if (!middleware) throw new Error('Expected local companion middleware.');
     const writeHead = vi.fn();
     const end = vi.fn();
@@ -1613,7 +1628,6 @@ describe('local Gemini transport canary selector', () => {
       createdAt: '2026-07-27T12:00:00.000Z',
       planningRoute: {
         model: 'gemini-3.5-flash-lite',
-        thinkingLevel: 'minimal',
       },
       proposal: {
         recipe: {
@@ -1631,7 +1645,7 @@ describe('local Gemini transport canary selector', () => {
         allowRemoteContent: true,
         goal: 'Denoise.',
         images: [],
-        mode: 'open-ended',
+        mode: 'describe-goal',
         planningProfile: 'fast',
         project: { id: 'project-1', updatedAt: 1 },
         selectedProjectRefIds: ['doc-1'],
@@ -1653,7 +1667,7 @@ describe('local Gemini transport canary selector', () => {
         signal: AbortSignal;
         thinkingLevel: 'minimal';
       }) =>
-        async () => {
+        async (_request: unknown) => {
           throw new Error('ambiguous provider failure');
         },
     );
@@ -1663,7 +1677,7 @@ describe('local Gemini transport canary selector', () => {
         signal: AbortSignal;
         thinkingLevel: 'minimal';
       }) =>
-        async () =>
+        async (_request: unknown) =>
           'interactions result',
     );
     const responderOptions = {
@@ -1773,10 +1787,13 @@ describe('local companion treatment execution and cancellation boundaries', () =
         return { captureLookPresetSnapshotV1: vi.fn() };
       }),
     };
-    localAiCompanionPlugin({
-      environment: { GEMINI_API_KEY: 'test-key' },
-      nonce: 'nonce',
-    }).configureServer?.(server as never);
+    configureLocalAiCompanionServer(
+      localAiCompanionPlugin({
+        environment: { GEMINI_API_KEY: 'test-key' },
+        nonce: 'nonce',
+      }),
+      server,
+    );
     if (!middleware) throw new Error('Expected local companion middleware.');
     const request = () =>
       Object.assign(
@@ -1930,10 +1947,13 @@ describe('local companion treatment execution and cancellation boundaries', () =
     const error = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
-    localAiCompanionPlugin({
-      environment: { GEMINI_API_KEY: 'test-key' },
-      nonce: 'nonce',
-    }).configureServer?.(server as never);
+    configureLocalAiCompanionServer(
+      localAiCompanionPlugin({
+        environment: { GEMINI_API_KEY: 'test-key' },
+        nonce: 'nonce',
+      }),
+      server,
+    );
     if (!middleware) throw new Error('Expected local companion middleware.');
     const writeHead = vi.fn();
     const end = vi.fn();
@@ -2099,13 +2119,16 @@ describe('local companion treatment execution and cancellation boundaries', () =
           return { captureLookPresetSnapshotV1: vi.fn() };
         }),
       };
-      localAiCompanionPlugin({
-        environment: {
-          GEMINI_API_KEY: 'test-key',
-          GIMPSHOP_GEMINI_TRANSPORT: transport,
-        },
-        nonce: 'nonce',
-      }).configureServer?.(server as never);
+      configureLocalAiCompanionServer(
+        localAiCompanionPlugin({
+          environment: {
+            GEMINI_API_KEY: 'test-key',
+            GIMPSHOP_GEMINI_TRANSPORT: transport,
+          },
+          nonce: 'nonce',
+        }),
+        server,
+      );
       if (!middleware) throw new Error('Expected local companion middleware.');
       const writeHead = vi.fn();
       const end = vi.fn();
@@ -2473,10 +2496,13 @@ describe('local Project Intent route', () => {
         throw new Error('Unexpected module: ' + url);
       }),
     };
-    localAiCompanionPlugin({
-      environment: { GEMINI_API_KEY: 'test-key', ...environment },
-      nonce: 'nonce',
-    }).configureServer?.(server as never);
+    configureLocalAiCompanionServer(
+      localAiCompanionPlugin({
+        environment: { GEMINI_API_KEY: 'test-key', ...environment },
+        nonce: 'nonce',
+      }),
+      server,
+    );
     if (!middleware) throw new Error('Expected local companion middleware.');
     return Object.assign(middleware, { disposeResponder });
   }
@@ -2568,7 +2594,9 @@ describe('local Project Intent route', () => {
         output_text: '',
       };
     });
-    const run = vi.fn(runOpenAiAutomationInstruction as never);
+    const run = vi.fn<
+      (options: Record<string, unknown>) => Promise<unknown>
+    >(runOpenAiAutomationInstruction as never);
     const middleware = routeServer(
       run,
       [],
@@ -2794,7 +2822,7 @@ describe('local Project Intent route', () => {
         output_text: '',
       };
     });
-    const second = vi.fn(async () => ({
+    const second = vi.fn(async (_request: unknown) => ({
       id: 'gemini-response-project-plan',
       output: [
         {
@@ -3047,7 +3075,7 @@ describe('local Project Intent route', () => {
   });
 
   it('uses the fixed Gemini reasoning route for exactly one sanitized Agent Run proposal', async () => {
-    const runTurn = vi.fn(async () => ({
+    const runTurn = vi.fn(async (_options?: unknown) => ({
       actionDigest: 'a'.repeat(64),
       actionId: 'action-1',
       basedOnObservationDigest: 'b'.repeat(64),
@@ -3853,7 +3881,7 @@ describe('local Project Intent route', () => {
       async () => ({ executions: [] }),
       [],
       [],
-      () => responder,
+      vi.fn(() => responder),
       {
         GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: '1',
         GIMPSHOP_AGENT_RUNS: '1',
@@ -4113,8 +4141,10 @@ describe('local Project Intent route', () => {
       regionRouteRequest({ allowRemoteContent: false }),
     );
     const absentConsent = regionRouteRequest();
+    const absentChunk = await absentConsent.next();
+    if (absentChunk.done) throw new Error('Expected the region request body.');
     const absentBody = JSON.parse(
-      (await absentConsent.next()).value.toString(),
+      absentChunk.value.toString(),
     ) as Record<string, unknown>;
     delete absentBody.allowRemoteContent;
     const absentRequest = Object.assign(
@@ -5661,7 +5691,7 @@ describe('MCP companion registration and the external-command inbox', () => {
   function registrations(environment: Record<string, string | undefined>): Registration[] {
     const captured: Registration[] = [];
     const plugin = localAiCompanionPlugin({ environment, nonce: 'test-nonce' });
-    plugin.configureServer?.({
+    configureLocalAiCompanionServer(plugin, {
       middlewares: {
         use: (
           path: string,
@@ -5671,7 +5701,7 @@ describe('MCP companion registration and the external-command inbox', () => {
         },
       },
       ssrLoadModule,
-    } as never);
+    });
     return captured;
   }
 
