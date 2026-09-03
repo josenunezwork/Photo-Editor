@@ -952,3 +952,31 @@ source-text readers; orchestrator mutant on a moved predicate (2 red, restored b
 re-run 172/172. The full serial Vitest and Playwright gates run once at the end of this wave (with
 cr2 and cr3a). Follow-up recorded for the root-reservation lane: a shape-guard forbidden prefix for
 the two codecs, since the boot gate alone would not catch a re-import.
+
+## Canvas Reply — cr2-numbers-are-our-job: Numbers are our job (2026-09-03)  ✅
+
+Landed on `main` at `bcae2bf0` by fast-forward (Opus lane `5aa74ee4` + the orchestrator's pin
+commit). CR2 routes keyless, direction-only goals through the existing shipped-preset plan path:
+**13 frozen intent/sign rules over six intents select 12 of the unchanged 23 preset ids** (vibrance
+excluded — its intent and both its presets ship deliberately empty metric templates, so no honest
+baseline row exists), and the plan card shows the repository-authored label and every concrete value
+before approval ("Warm slightly — shipped preset values · temperature 0.18 · tint 0.04"). Direct
+numeric goals still win; ambiguous, unmatched, negated, conflicting, target-unavailable, no-op and
+malformed or partial-number cases still refuse, including "Make it pop somehow." Each accepted
+change is one native undo command through ADR 0021 `approvedPlanStep`, the existing parsers,
+checkpoint and witness; provider seats and the plan card's preview-consent checkbox are unchanged;
+`AgentRunWorkspace.tsx` needed no edit. Authority: the ADR 0034 amendment and its ADR 0027 §3
+companion (minted `690f2f94`). Sized L, not S; landed as one commit. **The CR1 canvas hookup was
+refused and returned:** the frame-group host renders only inside the decision region's
+proposal-review branch, and a plan-card proposal never enters it — that seam becomes **cr2b**
+(owning `AgentRunDecisionRegion.tsx`), scheduled before cr3b, which needs the same seam.
+
+**Verification:** 276 targeted tests green across 17 files; the lane's four mutation arms
+(eligibility predicate; numeric veto; numeric + residue pair, which proved neither guard is an
+equivalent mutant; routed-act equality) each red then restored by sha256; orchestrator mutant on the
+route table (`warm-subtle` → `warm-strong`) red on six tests, restored, clean re-run 232/232; the
+browser scenario "routes a direction-only keyless goal to a shipped preset plan" passed under the
+agent config (zero provider requests; after Approve Plan the one mutating step merges click-free).
+Bundle after the pin (`agent-run`): entry 283.27, boot 509.29, install-precache 1123.03, Agent
+on-demand 339.21 (+1.63 over the runway baseline), non-Agent 216.42 kB gzip; every fence green.
+Full serial Vitest and Playwright run once at the wave gate with cr3a.
