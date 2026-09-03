@@ -1049,3 +1049,32 @@ green per lane at landing · bundle gate green at every landing (last: entry 283
 install-precache 1123.00, Agent on-demand 339.45, non-Agent 216.42 kB gzip). Next in the train:
 cr2b (the plan-card canvas moment; in progress), then cr3b, cr4 Half B, cr4 Half A, the RENAME
 lane, cr6, cr7, cr5a, cr8, cr9.
+
+## Canvas Reply — cr2b: the plan-card canvas moment (2026-09-03)  ✅
+
+Landed on `main` at `4f9231da` (five Opus commits + one test-only fix). The moment cr2 refused now
+exists: a pending keyless plan whose every mutating step resolves to a shipped-preset act in a
+previewable family derives the plan's **staged after-state** (a pure fold of cr1's proposal mapper
+in plan order — `agentPlanPreviewDocument.ts`; read steps contribute nothing; one unstageable step
+refuses the whole frame rather than staging part of what Approve Plan grants), admits it through
+cr1's `previewTransientDocument` under the plan card's own owner token, registers a `Plan` frame
+group in the same single chip-and-listbox host, and makes `Approve Plan` the peek strip's
+caller-supplied primary. One offer, one lease, one host, one occupant of the speculative source; the
+plan resolver clears the frame synchronously before it answers, so every teardown clears. Only
+document-target preset acts stage (the four layer-property presets refuse — their act needs the
+observed active-layer handle); provider seats are gated twice and pinned by a provider plan naming
+`warm-subtle`. Deviations recorded in the cr2 spec (nine, including that composite-recipe plans get
+no frame yet because their act mapping is private to the ghost planner — a later seam).
+
+**Verification:** 39 local-planner, 65 workspace and 12 fold/authority tests green; the lane's four
+mutation arms red with files restored by sha256, and two sentinel-degenerate `indexOf` pins (one of
+them cr1's) repaired; orchestrator mutant "the fold stops accumulating": 6 red, restored. Playwright
+(agent config, one run each): cr2b's "shows the staged preset plan on the live canvas before Approve
+Plan", cr1's "shows the exact local proposal on the live canvas", and cr2's "routes a direction-only
+keyless goal to a shipped preset plan" — the last first failed at its 375-px step because the plan
+card now legitimately enters the non-modal peek there; the test was corrected to assert the peek
+entry, leave through Back to Review, and then make its byte-identical card assertions (the same
+repair cr1's phone-width case needed). **Process note:** the landing chain fast-forwarded before
+that result gated it; fixed forward within the hour, and the rule is now written down. Bytes: entry
+283.26, boot 509.29, install-precache 1123.06, Agent on-demand 339.91 (+0.69), non-Agent 216.43 kB
+gzip; zero eager bytes; the new module landed in the existing `agent-lazy/agentRunReplay` chunk.
