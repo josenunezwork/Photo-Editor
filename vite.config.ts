@@ -267,6 +267,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/layoutProjection.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/preparationLimits.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/candidates/distinctness.ts' },
+  // cr-bytes B3: these four Creative Studio modules were emitted as their own
+  // install-precached `assets/designRenderSampling-*` chunk even though the
+  // only static importers are the two `creative-studio-lazy/` chunks. Binding
+  // them to the reserved `creative-studio-artifacts` root moves them onto the
+  // reviewed first-use side without changing a byte of behaviour.
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/council/designCouncilRoles.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/evaluators/designColorMetrics.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/evaluators/designRenderSampling.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/grammar/designSpecV2.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
@@ -284,6 +293,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentImageInspectionSample' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentCheckpointDiff' },
+  // cr-bytes B3: the run limits and the tool-name table were emitted as their
+  // own install-precached `assets/agentRunLimits-*` chunk. Every static
+  // importer is already under `agent-lazy/` or `agent-learn-lazy/` (the
+  // precached references are `__vitePreload` dependency lists, not static
+  // imports), so exact pins route them to the Agent family they belong to.
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentRunLimits.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/capability/agentToolNames.ts' },
   // AX5: the whole `agentBrief*` sibling family (record, inbox, pump, copy —
   // and any later Round-3 sibling) binds to the `agent-brief` root AX3
   // reserved, so a first UI import can never mint an install-precached
