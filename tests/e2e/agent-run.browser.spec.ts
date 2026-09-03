@@ -93,7 +93,7 @@ interface AgentRequest {
   turn: number;
 }
 
-interface AgentAutomationWindow extends Window {
+interface AgentAutomationWindow {
   gimpshopAutomation?: {
     createBlankDocument: (payload: {
       height: number;
@@ -517,7 +517,7 @@ test('keeps a cold first Agent Run open honest and focusable while its lazy chun
 
   const shellRequest = /\/src\/ui\/automation\/runWorkspace\/AgentWorkspaceShell\.tsx(?:\?|$)/;
   let intercepted = false;
-  let releaseRequest = () => undefined;
+  let releaseRequest: (value: void | PromiseLike<void>) => void = () => undefined;
   const held = new Promise<void>((resolve) => {
     releaseRequest = resolve;
   });
@@ -1539,7 +1539,7 @@ test('keeps a matching local outcome-memory note inert and reachable at 390px', 
     workspace.getByRole('heading', { name: 'Applied — Review Result' }),
   ).toBeVisible();
   const afterApproval = await editorMutationState(page);
-  expect(afterApproval.revision).toBe(beforeApproval.revision + 1);
+  expect(afterApproval.revision).toBe(beforeApproval.revision! + 1);
   expect(afterApproval.undo).toBe(beforeApproval.undo + 1);
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
@@ -3306,7 +3306,7 @@ test('stops a queued provider proposal before it can commit local work', async (
     }),
   ).toHaveCount(0);
   await workspace.getByRole('button', { name: 'Stop' }).click();
-  releaseProposal?.();
+  (releaseProposal as (() => void) | null)?.();
 
   await expect(
     workspace.locator('[data-agent-run-stage="stopped"]'),
@@ -3378,7 +3378,7 @@ test('clears stale authority when the document changes during provider transport
     }),
   ).toHaveCount(0);
   await expectFreshPreviewRecapture(workspace);
-  releaseProposal?.();
+  (releaseProposal as (() => void) | null)?.();
   await expect(
     workspace.getByRole('region', {
       exact: true,
@@ -3813,7 +3813,11 @@ test('runs a reversible edit through fresh consent and verifies it with a new ex
     };
     return {
       activeHandle,
-      commandDescriptors: observation.summary.commands,
+      commandDescriptors: (
+        observation.summary as typeof observation.summary & {
+          readonly commands?: undefined;
+        }
+      ).commands,
       observationParses:
         protocolModule.parseAgentObservationV1(observation) !== null,
       policy: policyModule.classifyAgentExecutionCall(call, {
@@ -3832,7 +3836,7 @@ test('runs a reversible edit through fresh consent and verifies it with a new ex
       disposition: 'reversible-recipe-auto-executable',
     },
   });
-  targetHandle = localLayerPreflight.activeHandle;
+  targetHandle = localLayerPreflight.activeHandle!;
   const settingsSummary = workspace
     .getByTestId('agent-run-settings')
     .locator(':scope > summary');
@@ -5822,7 +5826,7 @@ test('applies exact opacity to a fresh transparent Quick Canvas without inventin
     }),
   ).toEqual({
     opacity: 0.8,
-    revision: initial.revision + 1,
+    revision: initial.revision! + 1,
     redo: 0,
     undo: initial.undo + 1,
   });

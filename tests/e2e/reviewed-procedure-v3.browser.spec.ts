@@ -8,7 +8,7 @@ import {
 
 const LOCAL_AI_PREFIX = '/__gimpshop/local-ai/';
 
-interface AutomationWindow extends Window {
+interface AutomationWindow {
   gimpshopAutomation?: {
     createBlankDocument: (payload: {
       height: number;
@@ -18,13 +18,13 @@ interface AutomationWindow extends Window {
   };
 }
 
-interface MountedState {
+type MountedState = {
   readonly history: number;
   readonly jobs: number;
   readonly opacity: number | null;
   readonly revision: number;
   readonly visible: boolean | null;
-}
+};
 
 function procedureV3Json(): string {
   return JSON.stringify({

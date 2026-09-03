@@ -18,7 +18,7 @@ import { collectBrowserErrors, getStatus, openFreshEditor, settleRender } from '
  * the automation bridge with no dialog and no `allowUi` grant.
  */
 
-interface RegistryProbeWindow extends Window {
+interface RegistryProbeWindow {
   gimpshopAutomation?: {
     runEditorCommand: (request: { id: string }) => Promise<{ outcome: string }>;
   };

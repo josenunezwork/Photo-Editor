@@ -58,10 +58,10 @@ async function expectRegionOverlayInsideImageFrame(local: Locator): Promise<void
   const overlay = mask.locator('span').first();
   const imageFrame = await mask.getByAltText('Exact local source preview').evaluate((image) => {
     const box = image.parentElement?.getBoundingClientRect();
-    if (!box || !image.naturalWidth || !image.naturalHeight) return null;
-    const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);
-    const width = image.naturalWidth * scale;
-    const height = image.naturalHeight * scale;
+    if (!box || !(image as HTMLImageElement).naturalWidth || !(image as HTMLImageElement).naturalHeight) return null;
+    const scale = Math.min(box.width / (image as HTMLImageElement).naturalWidth, box.height / (image as HTMLImageElement).naturalHeight);
+    const width = (image as HTMLImageElement).naturalWidth * scale;
+    const height = (image as HTMLImageElement).naturalHeight * scale;
     return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, right: box.left + (box.width + width) / 2, bottom: box.top + (box.height + height) / 2 };
   });
   const overlayBox = await overlay.boundingBox();
@@ -213,7 +213,7 @@ test('guided local region cleanup stays local, reviewable, and source-preserving
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
   const sourceImage = local.getByAltText('Source: local-target');
   await expect(sourceImage).toBeVisible();
-  await expect.poll(() => sourceImage.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => sourceImage.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
 
   // The region can be added entirely from the keyboard. The default centered
   // rectangle is intentionally deterministic for this tiny local fixture.
@@ -318,7 +318,9 @@ test('serializes a programmatic document mutation behind delayed local transient
     testWindow.__queuedDomCommandError = null;
     testWindow.__queuedDomCommandSettled = false;
     testWindow.__releaseLocalRegionDecode = () => releaseDecode?.();
-    window.createImageBitmap = async (...args) => {
+    window.createImageBitmap = (async (
+      ...args: Parameters<typeof window.createImageBitmap>
+    ) => {
       if (holdNextDecode) {
         holdNextDecode = false;
         testWindow.__localRegionDecodeHeld = true;
@@ -327,7 +329,7 @@ test('serializes a programmatic document mutation behind delayed local transient
         });
       }
       return nativeCreateImageBitmap(...args);
-    };
+    }) as typeof window.createImageBitmap;
   });
 
   await local.getByRole('button', { name: 'Preview Local Result' }).click();
@@ -465,7 +467,7 @@ test('opaque cover applies exact black only inside reviewed regions and exports 
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
   const sourceImage = local.getByAltText('Source: opaque-target');
   await expect(sourceImage).toBeVisible();
-  await expect.poll(() => sourceImage.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+  await expect.poll(() => sourceImage.evaluate((image) => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
   const sourcePng = await decodeImagePng(page, sourceImage);
   expect({ width: sourcePng.width, height: sourcePng.height }).toEqual({ width: 16, height: 16 });
 
@@ -589,7 +591,7 @@ test('opaque cover applies exact black only inside reviewed regions and exports 
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
   const nextSource = local.getByAltText('Source: opaque-next');
   await expect(nextSource).toBeVisible();
-  await expect.poll(() => nextSource.evaluate((image) => image.naturalWidth === 31 && image.naturalHeight === 9)).toBe(true);
+  await expect.poll(() => nextSource.evaluate((image) => (image as HTMLImageElement).naturalWidth === 31 && (image as HTMLImageElement).naturalHeight === 9)).toBe(true);
   const draftCard = local.getByRole('region', { name: 'Last Approved Region Draft' });
   await expect(draftCard).toBeVisible();
   await expect(draftCard).toContainText('Previous: opaque-target · 16 × 16 · Opaque Cover. Current: 31 × 9.');
@@ -1162,9 +1164,9 @@ test('keeps region suggestions reviewable: exact preview, one consented request,
   await send.click();
   await expect.poll(() => suggestionPosts).toBe(1);
   await expect.poll(() => sentBody !== null).toBe(true);
-  expect(sentBody?.allowRemoteContent).toBe(true);
-  expect(sentBody?.preview.dataUrl).toBe(displayedDataUrl);
-  expect(sentBody?.query).toBe('remove logos');
+  expect((sentBody as RegionSuggestionCompanionRequestV1 | null)?.allowRemoteContent).toBe(true);
+  expect((sentBody as RegionSuggestionCompanionRequestV1 | null)?.preview.dataUrl).toBe(displayedDataUrl);
+  expect((sentBody as RegionSuggestionCompanionRequestV1 | null)?.query).toBe('remove logos');
   await expect(panel).toContainText('Suggestion request sent or may have been sent. Consent is consumed; cancelling cannot retract content.');
   const requestReceipt = panel.getByRole('heading', { name: 'Request Receipt' }).locator('..');
   await expect(requestReceipt).toBeVisible();
@@ -1353,20 +1355,20 @@ test('keeps the suggestion request cancelable until response and focuses the acc
   const send = panel.getByRole('button', { name: 'Send One Suggestion Request' });
   await expect(preview).toBeVisible();
   // The displayed preview must finish decoding before consent or send can be enabled.
-  await expect.poll(() => preview.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+  await expect.poll(() => preview.evaluate((image) => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
   await expect(consent).toBeEnabled();
   await expect(send).toBeDisabled();
   await consent.check();
   await send.click();
   await expect.poll(() => suggestionPosts).toBe(1);
   await expect.poll(() => sentBody !== null).toBe(true);
-  expect(sentBody?.allowRemoteContent).toBe(true);
+  expect((sentBody as RegionSuggestionCompanionRequestV1 | null)?.allowRemoteContent).toBe(true);
 
   const cancel = panel.getByRole('button', { name: 'Cancel region suggestion request' });
   await expect(cancel).toBeVisible();
   await expect(cancel).toBeFocused();
   expect(releaseResponse).not.toBeNull();
-  releaseResponse?.();
+  (releaseResponse as (() => void) | null)?.();
   await expect(panel.getByRole('button', { name: 'Add suggested region: Logo' })).toBeVisible();
   await expect(cancel).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Cancel region suggestion request' })).toHaveCount(0);

@@ -46,7 +46,7 @@ interface ShippedStatus {
   structure: { layerCount: number; maskCount: number };
 }
 
-interface ShippedAutomationWindow extends Window {
+interface ShippedAutomationWindow {
   gimpshopAutomation?: { getStatus: () => ShippedStatus };
 }
 

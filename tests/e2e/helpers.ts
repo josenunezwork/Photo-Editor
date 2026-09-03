@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { PNG } from 'pngjs';
 
+import type { AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
+
 export interface CanaryStatus {
   activeLayer: {
     blendMode: string;
@@ -18,6 +20,7 @@ export interface CanaryStatus {
     visible: boolean;
   } | null;
   activeTool: string;
+  automationExecution: AutomationExecutionCapability;
   document: { height: number; name: string; revision: number; width: number } | null;
   effectComparison: { active: boolean; enabled: boolean; peek: boolean; split: number };
   experienceMode: 'essentials' | 'pro';
@@ -25,10 +28,6 @@ export interface CanaryStatus {
   selection: { active: boolean; bounds: { h: number; w: number; x: number; y: number } | null; feather: number; height: number; width: number } | null;
   structure: { effectCount: number; layerCount: number; maskCount: number };
   viewport: { panX: number; panY: number; zoom: number };
-}
-
-interface AutomationWindow extends Window {
-  gimpshopAutomation?: { getStatus: () => CanaryStatus };
 }
 
 export interface BrowserErrorCollector {
@@ -66,7 +65,7 @@ export async function openFreshEditor(page: Page): Promise<void> {
   });
   await page.goto('/');
   await expect(page.locator('#canvas-workspace')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => Boolean((window as AutomationWindow).gimpshopAutomation))).toBe(true);
+  await expect.poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation))).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'essentials');
   // IMP8 PM-first shell: every boot lands on the Project Hub (`hubOpen` initial
   // true), a full-bleed sibling layer inside the always-mounted #canvas-workspace.
@@ -85,7 +84,7 @@ export async function expectProjectHub(page: Page): Promise<void> {
 
 export async function getStatus(page: Page): Promise<CanaryStatus> {
   return page.evaluate(() => {
-    const api = (window as AutomationWindow).gimpshopAutomation;
+    const api = window.gimpshopAutomation;
 
     if (!api) {
       throw new Error('The GIMPshop automation bridge is not ready.');
@@ -166,9 +165,9 @@ export async function expectStableAcrossFrames<T>(
       window.requestAnimationFrame(() => resolve());
     }));
     expect(
-      await sample(),
+      await sample() as unknown,
       options.message ?? `Value changed on frame ${(index + 1).toString()} of ${frames.toString()}.`,
-    ).toEqual(baseline);
+    ).toEqual(baseline as unknown);
   }
 }
 
@@ -182,7 +181,7 @@ export async function openLayeredSample(page: Page): Promise<void> {
   // the page is idle: after the click the document-open work saturates the
   // main thread, and an extra poll's evaluate round-trips + backoff there
   // measurably slowed every serial agent spec (~2 min per file run).
-  await expect.poll(() => page.evaluate(() => Boolean((window as AutomationWindow).gimpshopAutomation))).toBe(true);
+  await expect.poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation))).toBe(true);
   await page.getByRole('button', { name: 'Open the layered sample document' }).click();
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(7);
   await expect.poll(async () => (await getStatus(page)).structure.maskCount).toBe(1);
@@ -309,9 +308,8 @@ export function expectCanvasArtifactsEqual(
 // --- Library / Projects-browser automation surface ------------------------
 //
 // A serializable mirror of the document-agnostic Library methods the automation
-// bridge exposes (see src/automationRuntime/AutomationBridge.tsx). Declared here as
-// plain shapes so the e2e build never imports app source, matching the local
-// interface pattern in home-library.spec.ts.
+// bridge exposes (see src/automationRuntime/AutomationBridge.tsx). These narrow
+// serializable projections are checked against the real ambient bridge type.
 
 export interface LibraryProjectSummary {
   id: string;
@@ -337,6 +335,7 @@ export interface LibraryDocumentSummary {
   height: number;
   layerCount: number;
   sourceKind: 'handle' | 'snapshot' | 'placeholder';
+  readonly version?: never;
 }
 
 export interface LibraryProjectAnalytics {
@@ -349,22 +348,6 @@ export interface LibraryProjectAnalytics {
   openCount: number;
 }
 
-interface LibraryAutomationApi {
-  createProject: (name: string) => Promise<LibraryProjectSummary>;
-  listProjects: () => Promise<LibraryProjectSummary[]>;
-  updateProjectMetadata: (
-    projectId: string,
-    patch: { notes?: string; colorTag?: string | null },
-  ) => Promise<LibraryProjectSummary>;
-  getProjectAnalytics: (projectId: string) => Promise<LibraryProjectAnalytics>;
-  runEditorCommand: (request: { id: string }) => Promise<{ outcome: string }>;
-  createBlankDocument: (payload: { width: number; height: number; name?: string }) => unknown;
-}
-
-interface LibraryAutomationWindow extends Window {
-  gimpshopAutomation?: LibraryAutomationApi;
-}
-
 /**
  * Page-scoped accessor for the Library automation methods. Every call re-derives
  * the bridge from `window` INSIDE `page.evaluate` — the callback is serialized and
@@ -373,33 +356,33 @@ interface LibraryAutomationWindow extends Window {
  */
 export function libraryApi(page: Page) {
   return {
-    createProject: (name: string) =>
+    createProject: (name: string): Promise<LibraryProjectSummary> =>
       page.evaluate((projectName) => {
-        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        const api = window.gimpshopAutomation;
         if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
         return api.createProject(projectName);
       }, name),
-    listProjects: () =>
+    listProjects: (): Promise<LibraryProjectSummary[]> =>
       page.evaluate(() => {
-        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        const api = window.gimpshopAutomation;
         if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
         return api.listProjects();
       }),
-    updateProjectMetadata: (projectId: string, patch: { notes?: string; colorTag?: string | null }) =>
+    updateProjectMetadata: (projectId: string, patch: { notes?: string; colorTag?: string | null }): Promise<LibraryProjectSummary> =>
       page.evaluate((args) => {
-        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        const api = window.gimpshopAutomation;
         if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
         return api.updateProjectMetadata(args.projectId, args.patch);
       }, { patch, projectId }),
-    getProjectAnalytics: (projectId: string) =>
+    getProjectAnalytics: (projectId: string): Promise<LibraryProjectAnalytics> =>
       page.evaluate((id) => {
-        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        const api = window.gimpshopAutomation;
         if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
         return api.getProjectAnalytics(id);
       }, projectId),
     runEditorCommand: (id: string) =>
       page.evaluate((commandId) => {
-        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        const api = window.gimpshopAutomation;
         if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
         return api.runEditorCommand({ id: commandId });
       }, id),
@@ -411,7 +394,7 @@ export function libraryApi(page: Page) {
      */
     createBlankDocument: (width: number, height: number, name?: string) =>
       page.evaluate((payload) => {
-        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        const api = window.gimpshopAutomation;
         if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
         return api.createBlankDocument(payload);
       }, { height, name, width }),

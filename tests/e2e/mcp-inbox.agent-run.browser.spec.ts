@@ -48,7 +48,7 @@ const ACTUAL_SIZE_COMMAND_ID = 'editor.view.actual-size';
 const INBOX_CARD = '[data-automation-mcp-inbox="ready"]';
 const RESULT_PANE = '[data-automation-agent-command-result="ready"]';
 
-interface AgentAutomationWindow extends Window {
+interface AgentAutomationWindow {
   gimpshopAutomation?: {
     createBlankDocument: (payload: {
       height: number;

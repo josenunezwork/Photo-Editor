@@ -14,14 +14,7 @@ interface AutomationLockWindow extends Window {
   __automationMutationCalls?: number;
 }
 
-interface AutomationApiWindow extends Window {
-  gimpshopAutomation?: {
-    createBlankDocument: (payload: { height: number; name: string; width: number }) => Promise<unknown>;
-    runAiTreatmentArtifact: (artifactJson: string) => Promise<Record<string, unknown>>;
-  };
-}
-
-interface OrdinaryOpenRaceWindow extends AutomationApiWindow {
+interface OrdinaryOpenRaceWindow extends Window {
   __ordinaryOpenDecodeHeld?: boolean;
   __releaseOrdinaryOpenDecode?: () => void;
   __queuedDirectOpenMutationError?: string | null;
@@ -72,7 +65,7 @@ async function releaseHeldAutomationLock(page: Page): Promise<void> {
 
 async function instrumentCreateBlankDocument(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const apiWindow = window as AutomationApiWindow;
+    const apiWindow = window;
     const api = apiWindow.gimpshopAutomation;
 
     if (!api) {
@@ -106,7 +99,7 @@ test('holds the editor mutation gate across same-origin pages and releases one q
     expect(before.history.undoCount).toBe(0);
 
     const mutation = pageB.evaluate(async () => {
-      const api = (window as AutomationApiWindow).gimpshopAutomation;
+      const api = window.gimpshopAutomation;
 
       if (!api) {
         throw new Error('The GIMPshop automation bridge is not ready.');
@@ -159,7 +152,7 @@ test('serializes direct and DOM automation mutations behind an ordinary delayed 
   await openFreshEditor(page);
 
   await page.evaluate(async () => {
-    const api = (window as AutomationApiWindow).gimpshopAutomation;
+    const api = window.gimpshopAutomation;
     if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
     await api.createBlankDocument({
       height: 32,
@@ -180,7 +173,9 @@ test('serializes direct and DOM automation mutations behind an ordinary delayed 
     testWindow.__queuedDomOpenMutationError = null;
     testWindow.__queuedDomOpenMutationSettled = false;
     testWindow.__releaseOrdinaryOpenDecode = () => releaseDecode?.();
-    window.createImageBitmap = async (...args) => {
+    window.createImageBitmap = (async (
+      ...args: Parameters<typeof window.createImageBitmap>
+    ) => {
       if (holdNextDecode) {
         holdNextDecode = false;
         testWindow.__ordinaryOpenDecodeHeld = true;
@@ -189,7 +184,7 @@ test('serializes direct and DOM automation mutations behind an ordinary delayed 
         });
       }
       return nativeCreateImageBitmap(...args);
-    };
+    }) as typeof window.createImageBitmap;
   });
 
   try {
@@ -356,10 +351,13 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
       return originalFetch(...args);
     };
     const originalOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function (...args) {
+    XMLHttpRequest.prototype.open = (function (
+      this: XMLHttpRequest,
+      ...args: Parameters<XMLHttpRequest['open']>
+    ) {
       target.__adaptiveNetworkCalls = (target.__adaptiveNetworkCalls ?? 0) + 1;
       return originalOpen.apply(this, args);
-    };
+    }) as XMLHttpRequest['open'];
   });
 
   const inspectButton = page.getByRole('button', { name: 'Inspect Test Photo Locally' });
@@ -435,7 +433,7 @@ test('keeps a queued ordinary open from discarding a document draft started whil
     await expect.poll(async () => {
       const state = await page.evaluate(async (lockName) => {
         const locks = await navigator.locks.query();
-        return locks.pending.some((lock) => lock.name === lockName);
+        return locks.pending!.some((lock) => lock.name === lockName);
       }, AUTOMATION_LOCK_NAME);
       return state;
     }).toBe(true);
@@ -444,7 +442,7 @@ test('keeps a queued ordinary open from discarding a document draft started whil
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       const state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
-      state.beginLayerOpacityChange(state.document.activeLayerId);
+      state.beginLayerOpacityChange(state.document.activeLayerId!);
       return useEditorStore.getState().opacityDraft !== null;
     })).toBe(true);
 
@@ -463,7 +461,7 @@ test('keeps a queued ordinary open from discarding a document draft started whil
     await page.evaluate(async () => {
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       const state = useEditorStore.getState();
-      if (state.document) state.commitLayerOpacityChange(state.document.activeLayerId);
+      if (state.document) state.commitLayerOpacityChange(state.document.activeLayerId!);
     }).catch(() => undefined);
     browserErrors.assertClean();
   }
@@ -489,7 +487,7 @@ test('keeps a queued ordinary open from discarding an inline text edit started w
     await expect.poll(async () => {
       const state = await page.evaluate(async (lockName) => {
         const locks = await navigator.locks.query();
-        return locks.pending.some((lock) => lock.name === lockName);
+        return locks.pending!.some((lock) => lock.name === lockName);
       }, AUTOMATION_LOCK_NAME);
       return state;
     }).toBe(true);
@@ -548,7 +546,7 @@ test('refuses Place as Layer when a draft starts while it waits for the executio
     await expect.poll(async () => {
       const state = await page.evaluate(async (lockName) => {
         const locks = await navigator.locks.query();
-        return locks.pending.some((lock) => lock.name === lockName);
+        return locks.pending!.some((lock) => lock.name === lockName);
       }, AUTOMATION_LOCK_NAME);
       return state;
     }).toBe(true);
@@ -557,8 +555,8 @@ test('refuses Place as Layer when a draft starts while it waits for the executio
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       const state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
-      state.beginLayerOpacityChange(state.document.activeLayerId);
-      state.previewLayerOpacity(state.document.activeLayerId, 0.5);
+      state.beginLayerOpacityChange(state.document.activeLayerId!);
+      state.previewLayerOpacity(state.document.activeLayerId!, 0.5);
       return useEditorStore.getState().opacityDraft !== null;
     })).toBe(true);
 
@@ -571,7 +569,7 @@ test('refuses Place as Layer when a draft starts while it waits for the executio
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       let state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
-      const layerId = state.document.activeLayerId;
+      const layerId = state.document.activeLayerId!;
       state.commitLayerOpacityChange(layerId);
       useEditorStore.getState().undo();
       state = useEditorStore.getState();
@@ -606,7 +604,9 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
     let holdNextDecode = true;
     testWindow.__ordinaryOpenDecodeHeld = false;
     testWindow.__releaseOrdinaryOpenDecode = () => releaseDecode?.();
-    window.createImageBitmap = async (...args) => {
+    window.createImageBitmap = (async (
+      ...args: Parameters<typeof window.createImageBitmap>
+    ) => {
       if (holdNextDecode) {
         holdNextDecode = false;
         testWindow.__ordinaryOpenDecodeHeld = true;
@@ -615,7 +615,7 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
         });
       }
       return nativeCreateImageBitmap(...args);
-    };
+    }) as typeof window.createImageBitmap;
   });
 
   try {
@@ -648,8 +648,8 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       const state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
-      state.beginLayerOpacityChange(state.document.activeLayerId);
-      state.previewLayerOpacity(state.document.activeLayerId, 0.5);
+      state.beginLayerOpacityChange(state.document.activeLayerId!);
+      state.previewLayerOpacity(state.document.activeLayerId!, 0.5);
     });
     await page.evaluate(() => {
       (window as OrdinaryOpenRaceWindow).__releaseOrdinaryOpenDecode?.();
@@ -667,7 +667,7 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       let state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
-      const layerId = state.document.activeLayerId;
+      const layerId = state.document.activeLayerId!;
       state.commitLayerOpacityChange(layerId);
       useEditorStore.getState().undo();
       state = useEditorStore.getState();
@@ -707,14 +707,14 @@ test('fails closed when Web Locks are unavailable before app load', async ({ bro
   try {
     await noLocksPage.goto(origin);
     await expect(noLocksPage.locator('#canvas-workspace')).toBeVisible();
-    await expect.poll(() => noLocksPage.evaluate(() => Boolean((window as AutomationApiWindow).gimpshopAutomation))).toBe(true);
+    await expect.poll(() => noLocksPage.evaluate(() => Boolean(window.gimpshopAutomation))).toBe(true);
 
     const status = await getStatus(noLocksPage);
     expect(status.automationExecution).toEqual({ available: false, reason: 'web-locks-missing' });
     expect(status.document).toBeNull();
 
     const rejection = await noLocksPage.evaluate(async () => {
-      const api = (window as AutomationApiWindow).gimpshopAutomation;
+      const api = window.gimpshopAutomation;
 
       if (!api) {
         throw new Error('The GIMPshop automation bridge is not ready.');
@@ -757,7 +757,7 @@ test('preserves correlation-only AI Treatment replay provenance across window an
   await openFreshEditor(page);
 
   const evidence = await page.evaluate(async () => {
-    const api = (window as AutomationApiWindow).gimpshopAutomation;
+    const api = window.gimpshopAutomation;
     if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
 
     await api.createBlankDocument({
@@ -892,7 +892,7 @@ test('preserves correlation-only AI Treatment replay provenance across window an
   await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
     editor.useEditorStore.getState().setExperienceMode('pro');
-    await (window as AutomationApiWindow).gimpshopAutomation?.createBlankDocument({
+    await window.gimpshopAutomation?.createBlankDocument({
       height: 24,
       name: 'Visible replay inbox proof',
       width: 24,

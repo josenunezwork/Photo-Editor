@@ -24,7 +24,7 @@ interface LibraryAutomationApi {
   runEditorCommand: (request: { id: string }) => Promise<{ outcome: string }>;
 }
 
-interface LibraryAutomationWindow extends Window {
+interface LibraryAutomationWindow {
   gimpshopAutomation?: LibraryAutomationApi;
 }
 

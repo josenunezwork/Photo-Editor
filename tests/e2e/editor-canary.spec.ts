@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { strFromU8, unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
@@ -364,7 +364,11 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
     return { parent: node.parentElement?.parentElement?.getBoundingClientRect(), editor: node.parentElement?.parentElement?.getBoundingClientRect(), preview: preview.getBoundingClientRect(), font: Number.parseFloat(getComputedStyle(preview).fontSize), caret: preview.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect() };
   });
   await editor.press('Meta+A');
-  const selected = await editor.evaluate((node) => ({ start: node.selectionStart, end: node.selectionEnd, value: node.value }));
+  const selected = await editor.evaluate((node) => ({
+    start: (node as HTMLTextAreaElement).selectionStart,
+    end: (node as HTMLTextAreaElement).selectionEnd,
+    value: (node as HTMLTextAreaElement).value,
+  }));
   expect(selected).toEqual({ start: 0, end: 'Short'.length, value: 'Short' });
   // Select-all intentionally hides the caret behind the custom selection.
   // Collapse it through the real textarea key path before inspecting the
@@ -385,9 +389,9 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
     };
   });
   expect(before.parent?.width).toBeCloseTo((await documentCornerOnScreen(page, 144, 32)).x - origin.x, 0);
-  expect(before.editor.height).toBeCloseTo((await documentCornerOnScreen(page, 24, 66)).y - origin.y, 0);
-  expect(before.preview.width).toBeCloseTo(before.editor.width, 0);
-  expect(before.preview.height).toBeCloseTo(before.editor.height, 0);
+  expect(before.editor!.height).toBeCloseTo((await documentCornerOnScreen(page, 24, 66)).y - origin.y, 0);
+  expect(before.preview.width).toBeCloseTo(before.editor!.width, 0);
+  expect(before.preview.height).toBeCloseTo(before.editor!.height, 0);
   expect(before.parent?.left).toBeCloseTo(origin.x, 0);
   expect(before.parent?.top).toBeCloseTo(origin.y, 0);
   expect(collapsedCaret?.height).toBeGreaterThan(0);
@@ -1551,7 +1555,7 @@ function colorRangeHalvesPsdPixels(width: number, height: number) {
 
 async function openPsdDocument(
   page: Page,
-  testInfo: Parameters<Parameters<typeof test>[1]>[1],
+  testInfo: TestInfo,
   fileName: string,
   pixels: { data: Uint8Array; height: number; width: number },
   layerName: string,

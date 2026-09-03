@@ -7,7 +7,7 @@ import {
   settleRender,
 } from './helpers';
 
-interface GhostAutomationWindow extends Window {
+interface GhostAutomationWindow {
   gimpshopAutomation?: {
     createBlankDocument: (payload: {
       height: number;
