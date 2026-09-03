@@ -421,22 +421,21 @@ import { AgentRunSettingsRegion } from '@/ui/automation/runWorkspace/run/AgentRu
 import { AgentRunHistoryRegion } from '@/ui/automation/runWorkspace/run/AgentRunHistoryRegion';
 import { AgentRunAuxiliaryRegions } from '@/ui/automation/runWorkspace/run/AgentRunAuxiliaryRegions';
 
-/*
- * SECTION MAP
- *
- * 1. Module contracts and test seams
- * 2. Component state and authority ref belt
- * 3. Lifecycle, focus, and authority bridges
- * 4. Exact preview preparation
- * 5. Proposal execution and mutation fencing
- * 6. Serial run orchestration
- * 7. Run controls and derived presentation state
- * 8. Result review, repair, variants, and deferred results
- * 9. Interactive checkpointing, parking, and recovery
- * 10. Settings projection
- * 11. Rewind and whole-run rollback
- * 12. Keyboard routing, run-core context, and region mounts
- */
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Module contracts and test seams              — Provider loading, exports, and injectable seams define one closed runtime boundary.
+//   2. Component state and authority ref belt       — Coupled run state and live authority refs must share one lifecycle.
+//   3. Lifecycle, focus, and authority bridges      — Effects reconcile mounted UI, focus, and revocation around the same run state.
+//   4. Exact preview preparation                    — Preview builders bind reviewed inputs to the current document and revision.
+//   5. Proposal execution and mutation fencing      — Checked execution, operation tokens, and stale-result guards form one mutation boundary.
+//   6. Serial run orchestration                     — Step scheduling, cancellation, budgets, and receipts share one ordered run machine.
+//   7. Run controls and derived presentation state  — Visible actions and labels derive from the same current-run facts.
+//   8. Result review, repair, variants, and deferred results — Outcome decisions and repairs close the same review loop.
+//   9. Interactive checkpointing, parking, and recovery — Pause, park, and resume mechanisms preserve one run’s recoverable state.
+//  10. Settings projection                         — Persisted options are projected into the same run configuration.
+//  11. Rewind and whole-run rollback                — Human-only rollback controls consume the workspace’s checkpoint ledger.
+//  12. Keyboard routing, run-core context, and region mounts — Final composition wires shortcuts, context, overlays, and extracted regions.
+// Search for "── N." to jump. Readers that parse this file as text: src/ui/automation/runWorkspace/copy.checkpoint.policy.test.ts, src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts, src/lib/automation/agent/run/agentRunRollback.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Module contracts and test seams ──
 

@@ -177,20 +177,19 @@ import {
   resetAiTreatmentImportInput,
 } from './aiTreatmentWorkspaceModel';
 
-/*
- * SECTION MAP
- *
- * 1. Mission correlation and public contracts
- * 2. File admission and shared review helpers
- * 3. Workspace state, operation tokens, and derived policy
- * 4. Planning receipts, plan acceptance, and approval binding
- * 5. Recovery, companion status, cancellation, and lifecycle fences
- * 6. Scope, file, and handoff mutations with consent invalidation
- * 7. Provider planning, exact previews, and disposable canary
- * 8. Compose recovery and stage-transition helpers
- * 9. Local sub-workspaces and first-screen routes
- * 10. Compose, plan, activity, and canary review UI
- */
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Mission correlation and public contracts    — Mission handoff invariants define the workspace’s public treatment boundary.
+//   2. File admission and shared review helpers    — Local validation and review projections share one accepted-input grammar.
+//   3. Workspace state, operation tokens, and derived policy — Coordinator state and operation nonces jointly fence stale work.
+//   4. Planning receipts, plan acceptance, and approval binding — Planning proof and consent share one accepted-plan lifecycle.
+//   5. Recovery, companion status, cancellation, and lifecycle fences — Async recovery and cancellation reconcile through one workspace lifecycle.
+//   6. Scope, file, and handoff mutations with consent invalidation — Every input mutation invalidates the same approval boundary.
+//   7. Provider planning, exact previews, and disposable canary — Reviewed planning and bounded evaluation use one operation fence.
+//   8. Compose recovery and stage-transition helpers — Recovery and stage changes advance the same treatment workflow.
+//   9. Local sub-workspaces and first-screen routes — Local subflows mount beneath one treatment scope and route state.
+//  10. Compose, plan, activity, and canary review UI — The final JSX projects the coordinator into the complete review flow.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Mission correlation and public contracts ──
 
