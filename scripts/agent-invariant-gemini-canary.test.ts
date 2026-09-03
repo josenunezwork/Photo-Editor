@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isDirectInvariantCanaryEntry, main, type InvariantCanaryDependencies } from './agent-invariant-gemini-canary';
 import { ProviderDeadlineError } from './provider-deadline';
-import { parseAgentTurnRequestV1 } from '../src/lib/automation/agent/agentRunProtocol';
+import { parseAgentTurnRequestV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 const opacityArgs = ['--live', '--allow-remote-content', '--max-provider-dispatches=1', '--scenario=layer-opacity'];
 const effectArgs = ['--live', '--allow-remote-content', '--max-provider-dispatches=1', '--scenario=effect-disable'];

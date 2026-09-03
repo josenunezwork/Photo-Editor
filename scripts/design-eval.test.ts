@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   DESIGN_LAB_BASELINE_V1, parseLabBaselineV1, serializeLabBaselineV1,
   type LabBaselineV1,
-} from '../src/lib/automation/studio/lab/labBaseline';
+} from '@/lib/automation/studio/lab/labBaseline';
 
 // The script runs its own gate on import unless this is set. Same shape as
 // `check-bundle-budget.ts`'s boundary imports.

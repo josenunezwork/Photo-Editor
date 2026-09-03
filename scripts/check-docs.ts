@@ -3,13 +3,13 @@ import { lstat, readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { BLEND_MODES, type BlendModeDefinition } from '../src/engine/blendModes';
-import { LAYER_STYLE_PRESETS } from '../src/engine/layerStylePresets';
-import type { AdjustmentOpType } from '../src/model/AdjustmentNode';
-import { OP_DEFINITIONS, opDefinitionsByCategory } from '../src/engine/ops/registry';
-import { OP_PRESETS } from '../src/engine/ops/presets';
-import { isRecord } from '../src/lib/guards';
-import { LAYER_STYLE_LABELS } from '../src/lib/layer/layerStyleMeta';
+import { BLEND_MODES, type BlendModeDefinition } from '@/engine/blendModes';
+import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
+import { OP_DEFINITIONS, opDefinitionsByCategory } from '@/engine/ops/registry';
+import { OP_PRESETS } from '@/engine/ops/presets';
+import { isRecord } from '@/lib/guards';
+import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import {
   DOCUMENTATION_INDEXES,
   assertGlossaryPathsExist,

@@ -5,11 +5,11 @@
  */
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runAgentProviderTurnV1 } from '../src/lib/automation/agent/agentProviderTurn';
-import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, type AgentTurnResponseV1 } from '../src/lib/automation/agent/agentRunProtocol';
-import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
-import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
-import { ProviderCassetteError } from '../src/lib/automation/provider/providerCassette';
+import { runAgentProviderTurnV1 } from '@/lib/automation/agent/agentProviderTurn';
+import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, type AgentTurnResponseV1 } from '@/lib/automation/agent/agentRunProtocol';
+import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '@/lib/automation/provider/geminiNodeTransport';
+import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { ProviderCassetteError } from '@/lib/automation/provider/providerCassette';
 import { createProviderDeadline, ProviderDeadlineError } from './provider-deadline';
 import { createCassetteTransport, parseCassetteModeArgs } from './provider-cassette-io';
 

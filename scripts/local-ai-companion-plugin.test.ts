@@ -1,65 +1,65 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { extractAiTreatmentRecipeProposal } from '../src/lib/automation/project/aiTreatmentPlan';
-import { parseAiTreatmentPlanningDto } from '../src/lib/automation/project/aiTreatmentPlanningContract';
+import { extractAiTreatmentRecipeProposal } from '@/lib/automation/project/aiTreatmentPlan';
+import { parseAiTreatmentPlanningDto } from '@/lib/automation/project/aiTreatmentPlanningContract';
 import {
   parseProjectIntentCompanionPlanRequest,
   type ProjectIntentCompanionPlanRequest,
-} from '../src/lib/automation/provider/projectIntentCompanion';
-import { parseProjectAnalysisCompanionPlanRequest } from '../src/lib/automation/provider/projectAnalysisCompanion';
-import { createProcedureSkillCompanionRequestV1, createProcedureSkillProviderRequestV1, parseProcedureSkillCompanionProviderResponseV1, parseProcedureSkillCompanionRequestV1, parseProcedureSkillCompanionResponseV1, verifyProcedureSkillCompanionRequestV1 } from '../src/lib/automation/provider/procedureSkillCompanion';
+} from '@/lib/automation/provider/projectIntentCompanion';
+import { parseProjectAnalysisCompanionPlanRequest } from '@/lib/automation/provider/projectAnalysisCompanion';
+import { createProcedureSkillCompanionRequestV1, createProcedureSkillProviderRequestV1, parseProcedureSkillCompanionProviderResponseV1, parseProcedureSkillCompanionRequestV1, parseProcedureSkillCompanionResponseV1, verifyProcedureSkillCompanionRequestV1 } from '@/lib/automation/provider/procedureSkillCompanion';
 import {
   extractProjectVisualAnalysisTerminalResponse,
   projectVisualAnalysisInstruction,
   projectVisualAnalysisSystemInstruction,
   projectVisualAnalysisToolDefinition,
-} from '../src/lib/automation/project/projectVisualAnalysisPlanning';
+} from '@/lib/automation/project/projectVisualAnalysisPlanning';
 import {
   compileProjectTargetCriteriaPlanningDto,
   projectTargetCriteriaPlanningInstruction,
   PROJECT_TARGET_CRITERIA_PLANNING_TOOL_DEFINITION,
-} from '../src/lib/automation/project/projectTargetCriteriaPlanningContract';
+} from '@/lib/automation/project/projectTargetCriteriaPlanningContract';
 import {
   compileProjectIntentPlanningDto,
   parseProjectIntentPlanningDto,
   projectIntentCapabilityIndex,
   projectIntentDescribeToolResult,
-} from '../src/lib/automation/project/projectIntentPlanningContract';
+} from '@/lib/automation/project/projectIntentPlanningContract';
 import {
   parseProjectIntentPlanV1,
   serializeProjectIntentPlanV1,
-} from '../src/lib/automation/project/projectIntentPlan';
+} from '@/lib/automation/project/projectIntentPlan';
 import {
   createRegionSuggestionArtifactV1,
   normalizeRegionSuggestionProviderDto,
   verifyRegionSuggestionArtifactV1,
-} from '../src/lib/automation/spatial/regionSuggestion';
+} from '@/lib/automation/spatial/regionSuggestion';
 import {
   createLocalRegionSuggestionProviderRequest,
   parseRegionSuggestionCompanionProviderResponseV1,
   parseRegionSuggestionCompanionRequest,
   regionSuggestionCompanionEvidence,
-} from '../src/lib/automation/provider/regionSuggestionCompanion';
+} from '@/lib/automation/provider/regionSuggestionCompanion';
 import {
   projectIntentMissingFunctionCallRetryInstruction,
   projectIntentFollowUpInstruction,
   projectIntentPlanningInstruction,
   projectIntentSystemInstruction,
-} from '../src/lib/automation/project/projectIntentDisclosure';
+} from '@/lib/automation/project/projectIntentDisclosure';
 import {
   aiTreatmentPlanningToolDefinitionsForRound,
   projectIntentPlanningToolDefinitionsForRound,
-} from '../src/lib/automation/recipe/toolCatalog';
-import { runOpenAiAutomationInstruction } from '../src/lib/automation/provider/responsesProtocol';
+} from '@/lib/automation/recipe/toolCatalog';
+import { runOpenAiAutomationInstruction } from '@/lib/automation/provider/responsesProtocol';
 import {
   AgentProviderTurnError as RealAgentProviderTurnError,
   runAgentProviderTurnV1,
-} from '../src/lib/automation/agent/agentProviderTurn';
-import { AGENT_TURN_STREAM_MAX_EVENTS } from '../src/lib/automation/agent/agentRunProtocol';
+} from '@/lib/automation/agent/agentProviderTurn';
+import { AGENT_TURN_STREAM_MAX_EVENTS } from '@/lib/automation/agent/agentRunProtocol';
 import {
   geminiInteractionsNodeResponder,
   normalizeGeminiInteractionsAutomationResponse,
-} from '../src/lib/automation/provider/geminiNodeTransport';
+} from '@/lib/automation/provider/geminiNodeTransport';
 import { MCP_COMPANION_ROUTE } from './mcp-companion';
 import {
   isLocalAiTreatmentCanaryRecipe,
@@ -5674,16 +5674,16 @@ describe('MCP companion registration and the external-command inbox', () => {
 
   async function ssrLoadModule(url: string): Promise<Record<string, unknown>> {
     if (url.endsWith('mcpToolCatalog.ts')) {
-      return (await import('../src/lib/automation/agent/mcp/mcpToolCatalog')) as unknown as Record<string, unknown>;
+      return (await import('@/lib/automation/agent/mcp/mcpToolCatalog')) as unknown as Record<string, unknown>;
     }
     if (url.endsWith('mcpInboxProtocol.ts')) {
-      return (await import('../src/lib/automation/agent/mcp/mcpInboxProtocol')) as unknown as Record<string, unknown>;
+      return (await import('@/lib/automation/agent/mcp/mcpInboxProtocol')) as unknown as Record<string, unknown>;
     }
     if (url.endsWith('recipe/commands.ts')) {
-      return (await import('../src/lib/automation/recipe/commands')) as unknown as Record<string, unknown>;
+      return (await import('@/lib/automation/recipe/commands')) as unknown as Record<string, unknown>;
     }
     if (url.endsWith('recipe/editorCommandCatalogPin.ts')) {
-      return (await import('../src/lib/automation/recipe/editorCommandCatalogPin')) as unknown as Record<string, unknown>;
+      return (await import('@/lib/automation/recipe/editorCommandCatalogPin')) as unknown as Record<string, unknown>;
     }
     return {};
   }

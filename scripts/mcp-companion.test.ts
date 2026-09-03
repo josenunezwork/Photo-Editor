@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { parseAutomationCommand } from '../src/lib/automation/recipe/commands';
-import { PINNED_EDITOR_COMMANDS } from '../src/lib/automation/recipe/editorCommandCatalogPin';
+import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
+import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import {
   MCP_INBOX_MAX_COMMAND_BYTES,
   MCP_INBOX_MAX_PARKED_RESULTS,
@@ -16,7 +16,7 @@ import {
   nextMcpInboxStatusV1,
   parseMcpInboxResultReportV1,
   parseMcpInboxSnapshotV1,
-} from '../src/lib/automation/agent/mcp/mcpInboxProtocol';
+} from '@/lib/automation/agent/mcp/mcpInboxProtocol';
 import {
   MCP_PROTOCOL_VERSION,
   MCP_REQUEST_CANCEL_TOOL_NAME,
@@ -25,7 +25,7 @@ import {
   MCP_SERVER_VERSION,
   mcpInstructionsTextV1,
   mcpToolCatalogV1,
-} from '../src/lib/automation/agent/mcp/mcpToolCatalog';
+} from '@/lib/automation/agent/mcp/mcpToolCatalog';
 import { isLoopbackAddress } from './local-ai-companion-plugin';
 import {
   MCP_JSON_RPC_INVALID_PARAMS,

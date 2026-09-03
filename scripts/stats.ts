@@ -11,11 +11,11 @@
  * it. The registry-integrity Vitest suite guards the inverse (every registered
  * op is reachable from a menu).
  */
-import { BLEND_MODES, type BlendModeDefinition } from '../src/engine/blendModes';
-import { OP_DEFINITIONS, opDefinitionsByCategory } from '../src/engine/ops/registry';
-import { OP_PRESETS } from '../src/engine/ops/presets';
-import { LAYER_STYLE_PRESETS } from '../src/engine/layerStylePresets';
-import { LAYER_STYLE_LABELS } from '../src/lib/layer/layerStyleMeta';
+import { BLEND_MODES, type BlendModeDefinition } from '@/engine/blendModes';
+import { OP_DEFINITIONS, opDefinitionsByCategory } from '@/engine/ops/registry';
+import { OP_PRESETS } from '@/engine/ops/presets';
+import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
+import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 
 const categories = opDefinitionsByCategory().map((group) => ({
   category: group.category,

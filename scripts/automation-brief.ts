@@ -6,8 +6,8 @@ import {
   automationCreativeBriefFromUnknown,
   automationJobSheetFromCreativeBrief,
   type AutomationCreativeBrief,
-} from '../src/lib/automation/recipe/briefs';
-import { automationJobSheetReadme, automationJobSheetRun } from '../src/lib/automation/recipe/jobSheets';
+} from '@/lib/automation/recipe/briefs';
+import { automationJobSheetReadme, automationJobSheetRun } from '@/lib/automation/recipe/jobSheets';
 
 interface ParsedArgs {
   bundleDir?: string;

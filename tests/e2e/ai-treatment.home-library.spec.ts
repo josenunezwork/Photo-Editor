@@ -6,9 +6,9 @@ import {
   type TestInfo,
 } from '@playwright/test';
 
-import { GEMINI_PLANNING_PROFILE_ROUTES } from '../../src/lib/automation/provider/providerDefaults';
-import type { ProjectIntentCompanionPlanRequest } from '../../src/lib/automation/provider/projectIntentCompanion';
-import type { AutomationRecipe } from '../../src/lib/automation/recipe/recipeTypes';
+import { GEMINI_PLANNING_PROFILE_ROUTES } from '@/lib/automation/provider/providerDefaults';
+import type { ProjectIntentCompanionPlanRequest } from '@/lib/automation/provider/projectIntentCompanion';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import {
   assertNoViewportOverflow,
   collectBrowserErrors,

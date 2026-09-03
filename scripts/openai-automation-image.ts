@@ -2,8 +2,8 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 
-import type { OpenAiAutomationImageContext, OpenAiAutomationImageRole } from '../src/lib/automation/provider/responsesProtocol';
-import { openAiAutomationProviderImageLabel } from '../src/lib/automation/provider/responsesProtocol';
+import type { OpenAiAutomationImageContext, OpenAiAutomationImageRole } from '@/lib/automation/provider/responsesProtocol';
+import { openAiAutomationProviderImageLabel } from '@/lib/automation/provider/responsesProtocol';
 
 export const MAX_PROVIDER_IMAGE_BYTES = 25 * 1024 * 1024;
 export const MAX_PROVIDER_IMAGE_DIMENSION = 16_384;

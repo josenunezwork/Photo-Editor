@@ -37,8 +37,8 @@ import {
   AGENT_PARITY_REGISTRY_CLOSURE_V1,
   parseAgentCommandParityTierV1,
   type AgentCommandParityTierV1,
-} from '../src/lib/automation/agent/agentCommandParityDecisions';
-import { PINNED_EDITOR_COMMANDS } from '../src/lib/automation/recipe/editorCommandCatalogPin';
+} from '@/lib/automation/agent/agentCommandParityDecisions';
+import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 
 const OWN = Object.prototype.hasOwnProperty;
 

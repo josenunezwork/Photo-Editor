@@ -8,7 +8,7 @@ import {
   validateAutomationManifestContract,
   validateAutomationRecipeText,
   type AutomationValidationReport,
-} from '../src/lib/automation/recipe/validation';
+} from '@/lib/automation/recipe/validation';
 
 interface ParsedArgs {
   briefPath?: string;

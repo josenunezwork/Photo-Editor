@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chromium, type Page } from 'playwright';
 import { PNG } from 'pngjs';
 
-import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
+import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
 import {
   aiTreatmentProviderInstructions,
   aiTreatmentProviderStatusFromPage,
@@ -40,15 +40,15 @@ import {
   viteExitedEarly,
 } from './ai-treatment-run';
 import { LIVE_PROVIDER_DEADLINE_MS, ProviderDeadlineError } from './provider-deadline';
-import { aiTreatmentProviderStatus } from '../src/lib/automation/provider/aiTreatmentProviderStatus';
-import { createAiTreatmentPlanArtifact } from '../src/lib/automation/project/aiTreatmentPlan';
+import { aiTreatmentProviderStatus } from '@/lib/automation/provider/aiTreatmentProviderStatus';
+import { createAiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import {
   aiTreatmentRunApprovalTargetsMatch,
   createAiTreatmentRunApproval,
   serializeAiTreatmentRunApproval,
   type AiTreatmentApprovalEvidenceWitness,
   type AiTreatmentRunApprovalArtifact,
-} from '../src/lib/automation/project/aiTreatmentRunApproval';
+} from '@/lib/automation/project/aiTreatmentRunApproval';
 
 /**
  * Pairs a runner exit code with the reason the runner itself recorded.

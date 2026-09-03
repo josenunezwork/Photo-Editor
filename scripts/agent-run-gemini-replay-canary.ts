@@ -9,15 +9,15 @@ import {
   disposeGeminiNodeResponder,
   geminiNodeResponder,
   resolveGeminiApiKey,
-} from '../src/lib/automation/provider/geminiNodeTransport';
+} from '@/lib/automation/provider/geminiNodeTransport';
 import {
   runOpenAiAutomationInstruction,
   type OpenAiAutomationFunctionCall,
   type OpenAiAutomationFunctionTool,
-} from '../src/lib/automation/provider/responsesProtocol';
+} from '@/lib/automation/provider/responsesProtocol';
 import { createProviderDeadline } from './provider-deadline';
-import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
-import { ProviderCassetteError } from '../src/lib/automation/provider/providerCassette';
+import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { ProviderCassetteError } from '@/lib/automation/provider/providerCassette';
 import { createCassetteTransport, parseCassetteModeArgs } from './provider-cassette-io';
 
 const CANARY_ID = 'agent-run-gemini-replay-canary';

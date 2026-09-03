@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
-import { buildCspMetaValue } from '../src/lib/security/cspPolicy';
+import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
 
 const root = resolve(import.meta.dirname, '..');

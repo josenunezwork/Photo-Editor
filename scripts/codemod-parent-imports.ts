@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,16 +13,29 @@ export interface ParentImportSpecifierChange {
 
 export interface ParentImportRewrite {
   readonly changes: readonly ParentImportSpecifierChange[];
+  readonly retained: readonly ParentImportSpecifierRetention[];
   readonly source: string;
+}
+
+export interface ParentImportSpecifierRetention {
+  readonly column: number;
+  readonly line: number;
+  readonly specifier: string;
 }
 
 export interface ParentImportOffender extends ParentImportSpecifierChange {
   readonly path: string;
 }
 
+export interface ParentImportRetention extends ParentImportSpecifierRetention {
+  readonly path: string;
+  readonly reason: 'historical-source-pin' | 'outside-src' | 'vite-config-bootstrap';
+}
+
 export interface ParentImportCodemodSummary {
   readonly changedFiles: number;
   readonly offenders: readonly ParentImportOffender[];
+  readonly retained: readonly ParentImportRetention[];
 }
 
 interface TextReplacement {
@@ -38,6 +51,23 @@ interface RunOptions {
 
 const compareText = (left: string, right: string): number =>
   left < right ? -1 : left > right ? 1 : 0;
+
+const CODEMOD_ROOTS = ['src', 'scripts', 'tests'] as const;
+
+// These paths cannot take the otherwise canonical alias. `check-docs.ts` attests the historical
+// evaluator files byte-for-byte; the Vite config imports the companion plugin while the config
+// itself is being bundled, before its `resolve.alias` can apply.
+const RETAINED_PATH_REASONS = new Map<string, ParentImportRetention['reason']>([
+  ['scripts/agent-run-live-admission.ts', 'historical-source-pin'],
+  ['scripts/agent-run-live-browser-eval.ts', 'historical-source-pin'],
+  ['scripts/local-ai-companion-plugin.ts', 'vite-config-bootstrap'],
+  ['scripts/local-planning-harness-contract.ts', 'vite-config-bootstrap'],
+  ['scripts/mcp-companion.ts', 'vite-config-bootstrap'],
+  ['tests/e2e/agent-run-live-fixtures.ts', 'historical-source-pin'],
+  ['tests/e2e/agent-run-live-score.ts', 'historical-source-pin'],
+  ['tests/e2e/agent-run.live-gemini.spec.ts', 'historical-source-pin'],
+  ['tests/e2e/live-gemini-evidence-publication.ts', 'historical-source-pin'],
+]);
 
 function scriptKind(path: string): ts.ScriptKind {
   return path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
@@ -55,17 +85,25 @@ export function parentImportAlias(sourcePath: string, specifier: string): string
   if (!specifier.startsWith('../')) return specifier;
 
   const normalizedSourcePath = sourcePath.replace(/\\/gu, '/');
-  if (!normalizedSourcePath.startsWith('src/')) {
-    throw new Error(`Expected a source path below src/, received ${sourcePath}.`);
+  const sourceRoot = normalizedSourcePath.split('/')[0];
+  if (!CODEMOD_ROOTS.some((root) => root === sourceRoot)) {
+    throw new Error(`Expected a path below src/, scripts/, or tests/, received ${sourcePath}.`);
   }
 
   const suffixStart = moduleSpecifierSuffixStart(specifier);
   const modulePath = suffixStart < 0 ? specifier : specifier.slice(0, suffixStart);
   const suffix = suffixStart < 0 ? '' : specifier.slice(suffixStart);
-  const sourcePathFromRoot = normalizedSourcePath.slice('src/'.length);
-  const targetFromSourceRoot = posix.normalize(
-    posix.join(posix.dirname(sourcePathFromRoot), modulePath),
+  const targetFromRepositoryRoot = posix.normalize(
+    posix.join(posix.dirname(normalizedSourcePath), modulePath),
   );
+
+  if (sourceRoot !== 'src'
+    && targetFromRepositoryRoot !== 'src'
+    && !targetFromRepositoryRoot.startsWith('src/')) {
+    return specifier;
+  }
+
+  const targetFromSourceRoot = posix.relative('src', targetFromRepositoryRoot);
   return `@/${targetFromSourceRoot === '.' ? '' : targetFromSourceRoot}${suffix}`;
 }
 
@@ -111,6 +149,7 @@ export function rewriteParentImportSpecifiers(
   );
   const replacements: TextReplacement[] = [];
   const changes: ParentImportSpecifierChange[] = [];
+  const retained: ParentImportSpecifierRetention[] = [];
 
   for (const literal of collectModuleSpecifiers(sourceFile)) {
     const before = literal.text;
@@ -118,6 +157,14 @@ export function rewriteParentImportSpecifiers(
     const start = literal.getStart(sourceFile) + 1;
     const end = literal.getEnd() - 1;
     const position = sourceFile.getLineAndCharacterOfPosition(start);
+    if (after === before) {
+      retained.push({
+        column: position.character + 1,
+        line: position.line + 1,
+        specifier: before,
+      });
+      continue;
+    }
     replacements.push({ end, replacement: after, start });
     changes.push({
       after,
@@ -133,10 +180,11 @@ export function rewriteParentImportSpecifiers(
       + replacement.replacement
       + rewritten.slice(replacement.end);
   }
-  return { changes, source: rewritten };
+  return { changes, retained, source: rewritten };
 }
 
 function sourceFiles(directory: string): string[] {
+  if (!existsSync(directory)) return [];
   const files: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = resolve(directory, entry.name);
@@ -147,22 +195,47 @@ function sourceFiles(directory: string): string[] {
 }
 
 export function runParentImportCodemod(options: RunOptions): ParentImportCodemodSummary {
-  const sourceRoot = resolve(options.repositoryRoot, 'src');
   const offenders: ParentImportOffender[] = [];
+  const retained: ParentImportRetention[] = [];
   let changedFiles = 0;
 
-  for (const absolutePath of sourceFiles(sourceRoot)) {
+  const absolutePaths = CODEMOD_ROOTS.flatMap((root) =>
+    sourceFiles(resolve(options.repositoryRoot, root)));
+  for (const absolutePath of absolutePaths) {
     const sourcePath = relative(options.repositoryRoot, absolutePath).replace(/\\/gu, '/');
     const source = readFileSync(absolutePath, 'utf8');
     const rewrite = rewriteParentImportSpecifiers(source, sourcePath);
+    for (const item of rewrite.retained) {
+      retained.push({ ...item, path: sourcePath, reason: 'outside-src' });
+    }
     if (rewrite.changes.length === 0) continue;
+
+    const retainedPathReason = RETAINED_PATH_REASONS.get(sourcePath);
+    if (retainedPathReason !== undefined) {
+      for (const change of rewrite.changes) {
+        retained.push({
+          column: change.column,
+          line: change.line,
+          path: sourcePath,
+          reason: retainedPathReason,
+          specifier: change.before,
+        });
+      }
+      continue;
+    }
 
     changedFiles += 1;
     for (const change of rewrite.changes) offenders.push({ ...change, path: sourcePath });
     if (!options.check) writeFileSync(absolutePath, rewrite.source, 'utf8');
   }
 
-  return { changedFiles, offenders };
+  return { changedFiles, offenders, retained };
+}
+
+function retainedReason(reason: ParentImportRetention['reason']): string {
+  if (reason === 'historical-source-pin') return 'immutable historical SHA pin';
+  if (reason === 'vite-config-bootstrap') return 'loaded before the Vite alias exists';
+  return 'does not resolve into src/';
 }
 
 export function main(
@@ -178,6 +251,11 @@ export function main(
 
   const check = args.includes('--check');
   const summary = runParentImportCodemod({ check, repositoryRoot });
+  for (const retained of summary.retained) {
+    write(
+      `${retained.path}:${retained.line.toString()}:${retained.column.toString()} retained ${retained.specifier} (${retainedReason(retained.reason)})`,
+    );
+  }
   if (check) {
     for (const offender of summary.offenders) {
       write(
@@ -185,11 +263,11 @@ export function main(
       );
     }
     if (summary.offenders.length === 0) {
-      write('No parent-relative import specifiers found in src/.');
+      write('No rewritable parent-relative import specifiers found in src/, scripts/, or tests/.');
       return 0;
     }
     write(
-      `Found ${summary.offenders.length.toString()} parent-relative import specifiers in ${summary.changedFiles.toString()} files.`,
+      `Found ${summary.offenders.length.toString()} parent-relative import specifiers into src/ in ${summary.changedFiles.toString()} files.`,
     );
     return 1;
   }

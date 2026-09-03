@@ -7,7 +7,7 @@ import {
   automationJobSheetReadme,
   automationJobSheetRun,
   type AutomationJobSheet,
-} from '../src/lib/automation/recipe/jobSheets';
+} from '@/lib/automation/recipe/jobSheets';
 
 interface ParsedArgs {
   configPath?: string;

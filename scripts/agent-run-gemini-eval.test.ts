@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { evaluateAgentRunGemini, isDirectAgentRunGeminiEvaluationEntry, main } from './agent-run-gemini-eval';
-import { GeminiProviderTerminalClassification, GeminiProviderTerminalError } from '../src/lib/automation/provider/geminiNodeTransport';
+import { GeminiProviderTerminalClassification, GeminiProviderTerminalError } from '@/lib/automation/provider/geminiNodeTransport';
 
 const execFileAsync = promisify(execFile);
 

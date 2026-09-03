@@ -9,7 +9,7 @@ import { join, relative, resolve, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { recordProviderCassetteV1 } from '../src/lib/automation/provider/providerCassette';
+import { recordProviderCassetteV1 } from '@/lib/automation/provider/providerCassette';
 import {
   corpusClaimDisagreementsV1,
 } from './provider-cassette-corpus-claims';

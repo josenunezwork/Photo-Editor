@@ -52,9 +52,9 @@ function deps(overrides: Partial<GeminiWorkJudgeDependencies> = {}) {
         signal: new AbortController().signal,
       })),
       createResponder:
-        createResponder as unknown as typeof import('../src/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
+        createResponder as unknown as typeof import('@/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
       disposeResponder:
-        disposeResponder as unknown as typeof import('../src/lib/automation/provider/geminiNodeTransport').disposeGeminiNodeResponder,
+        disposeResponder as unknown as typeof import('@/lib/automation/provider/geminiNodeTransport').disposeGeminiNodeResponder,
       realpath: vi.fn(async (path: string) => path),
       readFile: vi.fn(async () => packet),
       resolveApiKey,
@@ -322,7 +322,7 @@ describe('Gemini work judge', () => {
     const { dependencies, spies } = deps({
       createResponder: vi.fn(
         () => responder,
-      ) as unknown as typeof import('../src/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
+      ) as unknown as typeof import('@/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
     });
     const out: string[] = [];
     expect(
@@ -362,7 +362,7 @@ describe('Gemini work judge', () => {
     const { dependencies } = deps({
       createResponder: vi.fn(
         () => async () => responseWithProse,
-      ) as unknown as typeof import('../src/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
+      ) as unknown as typeof import('@/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
     });
     const out: string[] = [];
     expect(await main(args, {}, (line) => out.push(line), dependencies)).toBe(
@@ -379,7 +379,7 @@ describe('Gemini work judge', () => {
       createResponder: vi.fn(() => async () => ({
         output: [],
         output_text: '',
-      })) as unknown as typeof import('../src/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
+      })) as unknown as typeof import('@/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
     });
     const malformedOut: string[] = [];
     expect(
@@ -397,7 +397,7 @@ describe('Gemini work judge', () => {
     const provider = deps({
       createResponder: vi.fn(() => async () => {
         throw new Error('HTTP 500 body: credential=do-not-expose');
-      }) as unknown as typeof import('../src/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
+      }) as unknown as typeof import('@/lib/automation/provider/geminiNodeTransport').geminiNodeResponder,
     });
     const providerOut: string[] = [];
     expect(

@@ -20,7 +20,7 @@ import {
   serializeProviderCassetteV1,
   type ProviderCassetteCorpusV1,
   type ProviderCassetteV1,
-} from '../src/lib/automation/provider/providerCassette';
+} from '@/lib/automation/provider/providerCassette';
 
 /**
  * `tests/cassettes/` rather than `scripts/cassettes/`: vitest collects test

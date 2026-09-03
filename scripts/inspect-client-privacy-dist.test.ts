@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '../src/lib/security/cspPolicy';
+import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
 
 const temporaryDirectories: string[] = [];
