@@ -176,3 +176,68 @@ describe('CanvasView transient-document preview wiring', () => {
     expect(notificationCenterSource).toContain('--agent-canvas-reply-peek-inset');
   });
 });
+
+/**
+ * The one speculative source, as data.
+ *
+ * CanvasView shows at most one non-committed document at a time. This table is
+ * the precedence order and the ownership rule for every occupant the Canvas
+ * Reply program expects, present and future, so a later lane adds a row rather
+ * than rewriting the render choice. `present: false` rows are named here on
+ * purpose and are asserted absent — the repo does not pay boot bytes for a
+ * table of things that do not exist yet, so the matrix lives in this guard
+ * rather than in the eager module it describes.
+ *
+ * Overlay layers (CR6's marks) are deliberately NOT occupants: they draw over
+ * whichever document is showing and are non-exclusive.
+ */
+const SPECULATIVE_SOURCE_MATRIX = [
+  { id: 'transient-document', owner: 'cr1', exclusive: true, present: true, marker: 'documentForTransientDocumentPreview' },
+  { id: 'effect-solo', owner: 'shipped', exclusive: true, present: true, marker: 'documentForEffectSoloPreview' },
+  { id: 'look-preset', owner: 'shipped', exclusive: true, present: true, marker: 'documentForLookPresetPreview' },
+  { id: 'layer-blend', owner: 'shipped', exclusive: true, present: true, marker: 'documentForLayerBlendPreview' },
+  { id: 'history-scrub', owner: 'shipped', exclusive: true, present: true, marker: 'previewHistorySnapshot' },
+  { id: 'effect-comparison', owner: 'shipped', exclusive: true, present: true, marker: 'compareEffectsEnabled' },
+  { id: 'run-checkpoint-comparison', owner: 'cr4', exclusive: true, present: false, marker: 'documentForRunCheckpointComparison' },
+  { id: 'canvas-pointer-down-revocation', owner: 'cr8', exclusive: true, present: false, marker: 'clearTransientPreviewOnPointerDown' },
+  { id: 'marks-overlay', owner: 'cr6', exclusive: false, present: false, marker: 'MarksOverlayLayer' },
+] as const;
+
+describe('the one speculative canvas source', () => {
+  it('names every present occupant in the render choice or its revocation paths', () => {
+    for (const row of SPECULATIVE_SOURCE_MATRIX.filter((entry) => entry.present)) {
+      expect(source, `${row.id} (${row.owner}) must be wired`).toContain(row.marker);
+    }
+  });
+
+  it('does not ship a future occupant before the lane that mounts it', () => {
+    for (const row of SPECULATIVE_SOURCE_MATRIX.filter((entry) => !entry.present)) {
+      expect(source, `${row.id} belongs to ${row.owner}, not to CR1`).not.toContain(row.marker);
+    }
+  });
+
+  it('gives the transient document the highest precedence among exclusive occupants', () => {
+    const renderChoice = source.slice(
+      source.indexOf('const renderDocumentWithPreviews ='),
+      source.indexOf('const renderDocument = documentForInlineTextEdit('),
+    );
+    const present = SPECULATIVE_SOURCE_MATRIX
+      .filter((row) => row.present && row.exclusive && renderChoice.includes(row.marker))
+      .map((row) => renderChoice.indexOf(row.marker));
+    expect(present[0], 'the transient document is chosen first').toBe(Math.min(...present));
+  });
+
+  it('treats the two human-owned views as outranking the speculative frame, not as peers', () => {
+    const action = source.slice(
+      source.indexOf('const previewTransientDocument = useCallback('),
+      source.indexOf("return { code: 'shown', leaseToken };"),
+    );
+    // History scrub and Before/After refuse admission outright rather than
+    // being cleared: they are the person's own view of different pixels.
+    expect(action).toContain("return { code: 'occupied' };");
+    // Every other exclusive occupant yields through its own cleanup path.
+    for (const marker of ['clearEffectSoloPreview(false)', 'clearLookPresetPreview()', 'layerBlendPreviewRef.current = null'] as const) {
+      expect(action).toContain(marker);
+    }
+  });
+});
