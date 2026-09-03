@@ -78,6 +78,18 @@ import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, S
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
+//   2. Context Menu Catalog              — Checked layer actions and disabled reasons form one deterministic command surface.
+//   3. Layers Panel Closure              — Selection, clipping, drag/drop, stack controls, and list JSX share store state.
+//   4. Context Menu Surfaces             — Menu rendering consumes the same catalog and selected-layer closure.
+//   5. Layer Row Contracts and Rendering — Tree depth, targeting, labels, transforms, groups, and masks stay row-correlated.
+//   6. Shared Panel Button               — The panel's final compact action primitive keeps its local interaction styling.
+// Search for "── N." to jump. Readers that parse this file as text: LayersPanel.rowWidth.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Drop Admission and Static Options ──────────────────────────────────────
+
 interface DropIndicator {
   layerId: string;
   position: LayerDropPosition;
@@ -212,6 +224,8 @@ function dropPosition(event: DragEvent<HTMLElement>, layer: Layer): LayerDropPos
 
   return y < rect.height / 2 ? 'above' : 'below';
 }
+
+// ── 2. Context Menu Catalog ───────────────────────────────────────────────────
 
 function contextMenuItems(
   document: Document,
@@ -803,6 +817,8 @@ function contextMenuItems(
     { label: 'Masks', children: takePrefix('mask-') },
   ];
 }
+
+// ── 3. Layers Panel Closure ───────────────────────────────────────────────────
 
 export function LayersPanel() {
   const actions = useCanvasActions();
@@ -2048,6 +2064,8 @@ export function LayersPanel() {
  * `ContextMenu.Content` makes it lazy: the JSX element is created cheaply, but
  * the function body runs only when the menu actually opens.
  */
+// ── 4. Context Menu Surfaces ──────────────────────────────────────────────────
+
 function LayerContextMenuBody({
   document,
   hasSelection,
@@ -2132,6 +2150,8 @@ function LayerContextMenuEntries({
     );
   });
 }
+
+// ── 5. Layer Row Contracts and Rendering ──────────────────────────────────────
 
 interface LayerRowProps {
   active: boolean;
@@ -2472,6 +2492,8 @@ function LayerRow({
     </ContextMenu.Root>
   );
 }
+
+// ── 6. Shared Panel Button ─────────────────────────────────────────────────────
 
 interface PanelButtonProps {
   disabled?: boolean;

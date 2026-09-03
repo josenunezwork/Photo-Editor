@@ -72,6 +72,20 @@ import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Option Vocabularies             — Criteria, aspect ratios, and angle conversions feed the complete tool-control catalog.
+//   2. Tool Options Orchestrator       — Active-tool derivation, handlers, and primary JSX share one store-backed closure.
+//   3. Gradient Editor                 — Stops, presets, ordering, and color controls remain one editable ramp transaction.
+//   4. Text Styling Controls           — Typography, presets, alignment, and style buttons share the text tool state.
+//   5. Viewport and Layer Geometry     — Zoom, position, rotation, and aspect controls use one numeric interaction vocabulary.
+//   6. Brush Tip Library               — Tip previews, imports, selection, and deletion remain coupled to brush state.
+//   7. Status and Intent Guidance      — Fixed behavior, picker state, sampling warnings, and tool guides explain live options.
+//   8. Vector Color and Numeric Primitives — Vector swatches and compact slider/number fields support the sections above.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Option Vocabularies ────────────────────────────────────────────────────
+
 const criteria = [
   { value: 'composite', label: 'Composite' },
   { value: 'red', label: 'R' },
@@ -92,6 +106,8 @@ const aspectRatioOptions: Array<{ value: AspectRatioPreset; label: string }> = [
 ];
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
+
+// ── 2. Tool Options Orchestrator ──────────────────────────────────────────────
 
 export function ToolOptionsBar() {
   const actions = useCanvasActions();
@@ -1015,6 +1031,8 @@ export function ToolOptionsBar() {
   );
 }
 
+// ── 3. Gradient Editor ─────────────────────────────────────────────────────────
+
 function GradientRampEditor({
   onChange,
   stops,
@@ -1155,6 +1173,8 @@ function GradientRampEditor({
     </Popover.Root>
   );
 }
+
+// ── 4. Text Styling Controls ──────────────────────────────────────────────────
 
 function TextToolControls({
   align,
@@ -1345,6 +1365,8 @@ function textAlignIcon(align: TextContent['align']): ReactNode {
 
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;
 }
+
+// ── 5. Viewport and Layer Geometry ────────────────────────────────────────────
 
 function ViewportZoomControls({
   disabled,
@@ -1574,6 +1596,8 @@ function AspectRatioSelect({
   );
 }
 
+// ── 6. Brush Tip Library ───────────────────────────────────────────────────────
+
 function BrushTipThumbnail({ dataUrl, tip }: { dataUrl?: string; tip?: BrushTip }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -1740,6 +1764,8 @@ function BrushTipPicker({
   );
 }
 
+// ── 7. Status and Intent Guidance ─────────────────────────────────────────────
+
 function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
   return (
     <Tooltip content={behavior.tooltip} side="bottom">
@@ -1887,6 +1913,8 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
  * never implies the tool owns its own colors: fill = foreground, stroke = background,
  * captured at creation time and editable afterwards in Properties.
  */
+// ── 8. Vector Color and Numeric Primitives ─────────────────────────────────────
+
 function VectorColorPill({
   backgroundColor,
   fillEnabled,

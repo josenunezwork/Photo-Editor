@@ -63,6 +63,21 @@ import {
   type StudioPublicationTransitionQuarantine,
 } from '@/state/editorStore';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Lazy Runtime and Chrome Boundaries — Automation, editor chrome, Agent Run, and Studio stay behind deliberate load seams.
+//   2. Recovery and Isolation Primitives  — Geometry, keyboard, and inert ownership helpers define modal recovery safety.
+//   3. Agent Workspace Loading Surface    — The dedicated loading shell preserves focus and workspace layout while code arrives.
+//   4. Shell State and Composition        — Hub/editor routing, providers, canvas, lazy regions, and isolation share app state.
+//   5. Automation Recovery Guard          — Quarantine and reload UI stay coupled to the automation failure boundary.
+//   6. Isolation and Update Overlays      — Recovery sizing, isolation interception, and service-worker notices share top chrome.
+//   7. Responsive Workspace Controls      — Narrow Agent and panel-dock hooks, sheets, and resize controls share viewport policy.
+//   8. Dock Resize and Restore Controls   — Wide-layout dock affordances retain one keyboard and pointer interaction contract.
+//   9. Zen Mode Chrome                    — The final canvas-only escape surface remains local to the application frame.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Lazy Runtime and Chrome Boundaries ─────────────────────────────────────
+
 const AutomationWorkspaceHost = lazy(async () => ({
   default: (await import('@/automationRuntime/AutomationWorkspaceHost'))
     .AutomationWorkspaceHost,
@@ -141,6 +156,8 @@ const AgentWorkspaceShell = __AGENT_RUNS__
 const CreativeStudioRoot = lazy(async () => ({
   default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,
 }));
+
+// ── 2. Recovery and Isolation Primitives ──────────────────────────────────────
 
 export const AUTOMATION_ISOLATION_GUARD_CLASS =
   'pointer-events-none fixed inset-0 z-[45] flex items-end justify-center bg-black/20 p-4';
@@ -225,6 +242,8 @@ export function isolateAgentWorkspaceModalBackground(
     }
   };
 }
+
+// ── 3. Agent Workspace Loading Surface ────────────────────────────────────────
 
 interface AgentWorkspaceLoadingSurfaceProps {
   readonly active: boolean;
@@ -366,6 +385,8 @@ export function AgentWorkspaceLoadingSurface({
  * confirmation was opened, so initially mounting recovery does not steal
  * focus from Radix's alertdialog setup.
  */
+// ── 4. Shell State and Composition ────────────────────────────────────────────
+
 export function shouldRestoreRecoveryReloadFocus(
   confirmReloadOpen: boolean,
   restoreRequested: boolean,
@@ -846,6 +867,8 @@ export function AppShell() {
   );
 }
 
+// ── 5. Automation Recovery Guard ──────────────────────────────────────────────
+
 function AutomationRecoveryGuard({
   quarantine,
   title = 'Automation Recovery Required',
@@ -947,6 +970,8 @@ function AutomationRecoveryGuard({
   );
 }
 
+// ── 6. Isolation and Update Overlays ──────────────────────────────────────────
+
 function recoverySurfaceStyleFromWindow(): CSSProperties {
   if (typeof window === 'undefined') return {};
   const viewport = window.visualViewport;
@@ -1035,6 +1060,8 @@ function ServiceWorkerUpdateBanner() {
  * dock's because the column has a 380 px floor: below ~900 px there is not
  * enough canvas left to be a stage, so the workspace becomes a sheet.
  */
+// ── 7. Responsive Workspace Controls ──────────────────────────────────────────
+
 function useNarrowAgentViewport(): boolean {
   const [narrow, setNarrow] = useState(
     () =>
@@ -1396,6 +1423,8 @@ function NarrowPanelDockSheet({
   );
 }
 
+// ── 8. Dock Resize and Restore Controls ───────────────────────────────────────
+
 function NarrowPanelDockOpenButton({
   buttonRef,
   onClick,
@@ -1567,6 +1596,8 @@ function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
 // Distraction-free mode: a full-bleed canvas with all chrome hidden. A transient
 // hint teaches the exit shortcut, and a low-profile corner button guarantees a
 // pointer path out (so a user is never trapped without the keyboard).
+// ── 9. Zen Mode Chrome ─────────────────────────────────────────────────────────
+
 function ZenModeChrome({ onExit }: { onExit: () => void }) {
   const [showHint, setShowHint] = useState(true);
 

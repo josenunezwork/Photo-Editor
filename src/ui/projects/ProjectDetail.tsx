@@ -81,6 +81,17 @@ import {
   shouldShowSourceBadge,
 } from './detailModel';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Lazy Brief and Disabled Controls — Brief loading failure and disabled-action wrappers guard optional project actions.
+//   2. Project Constants and Visibility — Copy, color, cull, automation, and snapshot-link helpers share project semantics.
+//   3. Project Detail Workspace Closure — Store mutations, ingest, snapshots, culling, dialogs, notes, and JSX share project state.
+//   4. Ingest and Filename Helpers       — Drop-source resolution and safe archive names stay next to their workspace callers.
+//   5. Summary Primitive                 — Compact project statistics retain the local detail-view presentation contract.
+// Search for "── N." to jump. Readers that parse this file as text: ProjectDetail.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Lazy Brief and Disabled Controls ───────────────────────────────────────
+
 function AgentProjectBriefLoadFailure(_props: Readonly<{
   consentCopy: string;
   project: Pick<LibraryProject, 'brief' | 'decisions' | 'id' | 'name'>;
@@ -129,6 +140,8 @@ const DisabledProjectAction = forwardRef<HTMLSpanElement, {
 });
 
 /** The eight fixed color-tag swatches in swatch-row order (keys of the hex map). */
+// ── 2. Project Constants and Visibility ───────────────────────────────────────
+
 const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];
 
 /** Debounce window for the notes autosave, per the brief (~600 ms). */
@@ -210,6 +223,8 @@ interface ProjectDetailProps {
  * All heavy state lives in {@link useLibraryStore}; snapshot capture and file
  * re-open reuse the pre-existing {@link CanvasActions} and library lib modules.
  */
+// ── 3. Project Detail Workspace Closure ───────────────────────────────────────
+
 export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDetailProps) {
   const renameProject = useLibraryStore((state) => state.renameProject);
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
@@ -1822,6 +1837,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
  * Safari/Firefox every handle is null, so fall back to plain-File snapshot
  * sources. Stale file handles are skipped rather than aborting the batch.
  */
+// ── 4. Ingest and Filename Helpers ────────────────────────────────────────────
+
 async function resolveDropSources(
   files: File[],
   handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
@@ -1877,6 +1894,8 @@ function sanitizeProjectFileName(name: string): string {
  * absolute date is reachable on hover / keyboard focus (matching the old
  * per-row Metadata behaviour).
  */
+// ── 5. Summary Primitive ──────────────────────────────────────────────────────
+
 function CompactStat({ label, tooltip, value }: { label: string; tooltip?: string; value: string }) {
   const valueNode = tooltip ? (
     <Tooltip content={tooltip}>
