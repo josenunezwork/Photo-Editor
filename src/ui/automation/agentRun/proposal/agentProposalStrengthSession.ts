@@ -23,6 +23,7 @@
  * legal; the painter performs them.
  */
 import type { ProposalStrengthVariantV2 } from '@/automationRuntime/proposalPreviewCoordinator';
+import type { ProposalPreviewableRequestV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
 import {
   agentSpeculativeRenderSettleTooSlowV1,
   agentSpeculativeRenderSourceTooLargeV1,
@@ -118,6 +119,60 @@ export type AgentProposalStrengthSessionV1 =
 
 export const IDLE_AGENT_PROPOSAL_STRENGTH_SESSION_V1: AgentProposalStrengthSessionV1 =
   Object.freeze({ state: 'idle' as const });
+
+/**
+ * The closed family → operation-class map for the three previewable families.
+ *
+ * There is no shipped tool→class resolver at this altitude, and the taste
+ * ledger's row key must be an exact `AgentOperationClassV1`. Three entries,
+ * stated once: `manage-effect` and `add-adjustment` are both the catalog's
+ * "Non-Destructive Effects" class (its own description covers "adjustment and
+ * filter effects"), and layer opacity is "Layer Properties". An unknown family
+ * returns `null` and the rail is not offered at all — never a guessed class.
+ */
+const OPERATION_CLASS_BY_FAMILY_V1: Readonly<Record<string, AgentOperationClassV1>> = Object.freeze({
+  'manage-effect': 'non-destructive-effects',
+  'add-adjustment': 'non-destructive-effects',
+  'set-layer-properties': 'layer-properties',
+});
+
+export function agentProposalStrengthOperationClassV1(
+  family: unknown,
+): AgentOperationClassV1 | null {
+  return typeof family === 'string'
+    ? OPERATION_CLASS_BY_FAMILY_V1[family] ?? null
+    : null;
+}
+
+/**
+ * Everything the run loop hands the rail, and the three callbacks it hands
+ * back. It is `null` for every provider seat, every non-previewable proposal,
+ * and every source over the device fuse.
+ */
+export interface AgentProposalStrengthBindingV1 {
+  readonly review: object;
+  readonly runSource: string;
+  readonly runId: string;
+  readonly actionId: string;
+  readonly document: Document;
+  readonly generation: number;
+  readonly operationClass: AgentOperationClassV1;
+  /** CR1's slot owner token for this proposal's frame. */
+  readonly ownerToken: string;
+  readonly previewRequest: ProposalPreviewableRequestV1;
+  readonly plan: AgentProposalStrengthPlanCaptureV1 | null;
+  /** Displays one derived document and resolves when it is actually presented. */
+  readonly showStrengthFrame: (
+    ownerToken: string,
+    previewDocument: Document,
+    affectedEffectNodeIds: readonly string[],
+    announceShown: string,
+  ) => Promise<DisplayedTransientFrameV1 | null>;
+  /** Stages the atomic pair and resolves the review; never consumes the token. */
+  readonly releaseStrength: (handoff: AgentProposalStrengthHandoffV1) => void;
+  /** The unchanged 1000-per-mille path: today's approval of today's proposal. */
+  readonly approveProposedStrength: () => void;
+}
 
 /** The atomic pair a release stages for the resumed run loop. */
 export interface AgentProposalStrengthHandoffV1 {

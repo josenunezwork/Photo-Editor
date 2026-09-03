@@ -430,6 +430,22 @@ import {
   type AgentWorkspaceSheetMode,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import type { AgentCanvasReplyStatus } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
+import {
+  AGENT_PROPOSAL_STRENGTH_SOURCE_V1,
+  agentProposalStrengthOperationClassV1,
+  agentProposalStrengthSourceAdmissibleV1,
+  type AgentProposalStrengthBindingV1,
+  type AgentProposalStrengthHandoffV1,
+  type AgentProposalStrengthPlanCaptureV1,
+} from '@/ui/automation/agentRun/proposal/agentProposalStrengthSession';
+import {
+  consumeAgentProposalStrengthReleaseV1,
+  narrowAgentProposalStrengthExpectationV1,
+  revokeAgentProposalStrengthReleaseV1,
+} from '@/lib/automation/agent/trust/agentProposalStrengthRelease';
+import { recordAgentTasteStrengthPermilleDurablyV2 } from '@/lib/automation/agent/operation/agentTasteLedgerStore';
+import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
+import type { TransientDocumentPreviewActionResult } from '@/lib/shell/transientDocumentPreview';
 
 /** CR1's two frames. Later lanes append groups; they never rename these. */
 type AgentCanvasReplyFrameId = 'proposal' | 'committed';
@@ -1069,6 +1085,38 @@ export function AgentRunWorkspace({
   const approvedProposalOverrideRef = useRef<AgentToolCallProposalV1 | null>(
     null,
   );
+  /**
+   * CR3 — the atomic `{ proposal, release }` pair one strength release stages
+   * for the run loop that is about to resume.
+   *
+   * It is deliberately a SECOND ref beside the fixed-options override above,
+   * not a shared one. The two channels prove different things: the override is
+   * a re-validated proposal with no numeric authority, while this pair carries
+   * a one-use token. Both being non-null at once is an invariant breach — the
+   * loop clears both and reaches no executor rather than picking a winner.
+   */
+  const approvedProposalStrengthHandoffRef = useRef<AgentProposalStrengthHandoffV1 | null>(
+    null,
+  );
+  /**
+   * CR3 — the exact plan transition captured before review, keyed to the action
+   * it belongs to.
+   *
+   * The run loop's `livePlan` and its evaluated successor are locals that no
+   * longer exist by the time the operator lets go of the handle, so the exact
+   * objects a plan-bound release must be sealed against are snapshotted here
+   * while they are still provably live and approved.
+   */
+  const strengthReleasePlanCaptureRef = useRef<Readonly<{
+    actionId: string;
+    capture: AgentProposalStrengthPlanCaptureV1;
+  }> | null>(null);
+  /**
+   * CR3 — true only for the instant the strength rail replaces its OWN frame.
+   * Without it, the outgoing frame's `replaced` notification would read as the
+   * person releasing the canvas and collapse the review mid-drag.
+   */
+  const canvasReplyFrameSwapInFlightRef = useRef(false);
   /** Lazily created per review session; disposed whenever the review resolves. */
   const proposalPreviewCoordinatorRef = useRef<ProposalPreviewCoordinator | null>(
     null,
@@ -2168,6 +2216,14 @@ export function AgentRunWorkspace({
       pendingProposalReviewRef.current = null;
       // A staged strength-variant swap belongs to this review alone.
       if (decision !== 'approve') approvedProposalOverrideRef.current = null;
+      // CR3 — and so does a staged release. Every non-approve decision revokes
+      // the token outright: it is never retained for a later review, retry, or
+      // repair, and a revoked token cannot be consumed even if it is found.
+      if (decision !== 'approve') {
+        const staged = approvedProposalStrengthHandoffRef.current;
+        approvedProposalStrengthHandoffRef.current = null;
+        if (staged) revokeAgentProposalStrengthReleaseV1(staged.release);
+      }
       // CR1 — the speculative frame goes first, synchronously, so the checked
       // executor never runs while uncommitted pixels are on screen.
       clearCanvasReplyFrame();
@@ -2410,6 +2466,12 @@ export function AgentRunWorkspace({
       procedureExecutionGenerationRef.current += 1;
       executionOwnerRef.current = null;
       approvedProposalOverrideRef.current = null;
+      // CR3 — Stop, Clear, and unmount all kill a staged release.
+      {
+        const staged = approvedProposalStrengthHandoffRef.current;
+        approvedProposalStrengthHandoffRef.current = null;
+        if (staged) revokeAgentProposalStrengthReleaseV1(staged.release);
+      }
       // Unmount teardown: the coordinator cancels its live branch
       // cooperatively and proves restore before resolving.
       proposalPreviewCoordinatorRef.current?.dispose();
@@ -4869,6 +4931,35 @@ export function AgentRunWorkspace({
         // memory; pause here so a redacted, metadata-only recovery checkpoint
         // may be written before any local execution begins.
         let decision: ProposalDecision = 'approve';
+        // CR3 — snapshot the exact plan transition a plan-bound release will be
+        // sealed against, while it is still provably live and approved. The
+        // objects are locals of this iteration; by the time the operator lets
+        // go of the handle they are gone, and a release that had to *rebuild*
+        // them would be proving something it constructed rather than something
+        // that happened. The guard is the same one `repairPlanCursor` uses
+        // below, because it answers the same question: is this proposal really
+        // the one that advanced this cursor?
+        strengthReleasePlanCaptureRef.current =
+          runSourceRef.current === AGENT_PROPOSAL_STRENGTH_SOURCE_V1
+          && approvedPlanStep !== undefined
+          && livePlan !== null
+          && planEvaluation.state !== null
+          && planEvaluation.teardownCode === null
+          && (planEvaluation.outcome === 'plan-step-matched'
+            || planEvaluation.outcome === 'plan-completed')
+          && planStateRef.current === planEvaluation.state
+          && approvedPlanStep === livePlan.steps[livePlan.cursor]
+            ? Object.freeze({
+              actionId: response.actionId,
+              capture: Object.freeze({
+                planBefore: livePlan,
+                planAfter: planEvaluation.state,
+                step: approvedPlanStep,
+                cursorBefore: livePlan.cursor,
+                cursorAfter: planEvaluation.state.cursor,
+              }),
+            })
+            : null;
         if (!deferredToMilestone && !visualCheckCoveredByPlanConsent && !finishCoveredByCompletedPlan) {
           setStage('paused');
           decision = await awaitProposalReview(
@@ -4886,6 +4977,25 @@ export function AgentRunWorkspace({
         // review it was created for; any non-approve outcome discards it.
         const overrideProposal = approvedProposalOverrideRef.current;
         approvedProposalOverrideRef.current = null;
+        // CR3 — and the single strength handoff, read and cleared in the same
+        // breath. Both channels staged at once is not a preference to resolve:
+        // it means two surfaces each believe they authored this call, which is
+        // exactly the state where the wrong value executes. Clear both, revoke
+        // the token, and reach no executor.
+        strengthReleasePlanCaptureRef.current = null;
+        const strengthHandoff = approvedProposalStrengthHandoffRef.current;
+        approvedProposalStrengthHandoffRef.current = null;
+        if (strengthHandoff && overrideProposal) {
+          revokeAgentProposalStrengthReleaseV1(strengthHandoff.release);
+          const planForBreach = planStateRef.current ?? livePlan;
+          if (planForBreach) planStateRef.current = tearDownAgentRunPlanV1(planForBreach, 'plan-drift');
+          activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+          setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+          revokePreviewConsentGrants();
+          addTimeline('agent-plan-drift', 'rejected', turn);
+          setStage('finished');
+          return;
+        }
         if (decision === 'feedback') {
           const feedback = pendingOperatorFeedbackRef.current;
           pendingOperatorFeedbackRef.current = null;
@@ -4906,6 +5016,9 @@ export function AgentRunWorkspace({
           controller.signal.aborted ||
           stopRequestedRef.current
         ) {
+          // CR3 — an abort or a Stop that raced the release kills the token
+          // outright. It is never retained for a later review, retry, or repair.
+          if (strengthHandoff) revokeAgentProposalStrengthReleaseV1(strengthHandoff.release);
           if (decision === 'revise') {
             // Revise rejects this complete reviewed segment.  Do this before
             // any asynchronous continuation: an old consent, goal, proposal,
@@ -4952,14 +5065,70 @@ export function AgentRunWorkspace({
           }
           return;
         }
+        /**
+         * CR3 — validate and consume the staged release HERE: before the plan
+         * proof, before the baseline read, before any executor attempt.
+         *
+         * The token is spent whether or not it validates. There is no
+         * probe-then-retry and no fallback from a failed gesture proof to the
+         * preset or to ordinary numeric proof — a release that cannot prove
+         * itself is plan drift, and this call reaches no executor.
+         */
+        let releasedStrength: AgentProposalStrengthHandoffV1 | null = null;
+        if (strengthHandoff) {
+          const capture = strengthHandoff.release.authority;
+          const consumed = consumeAgentProposalStrengthReleaseV1({
+            token: strengthHandoff.release,
+            source: runSourceRef.current,
+            runId: runIdRef.current ?? '',
+            actionId: response.actionId,
+            documentId: observedDocument.id,
+            currentDocument: observedDocument,
+            currentRevision: observedDocument.revision,
+            documentGeneration: observedDocumentGeneration,
+            planBefore: capture.planBefore,
+            planAfter: capture.planAfter,
+            step: capture.step,
+            cursorBefore: capture.cursorBefore,
+            cursorAfter: capture.cursorAfter,
+            approvedProposal: strengthHandoff.proposal,
+            sourceProposalFingerprint: strengthHandoff.release.sourceProposalFingerprint,
+            displayedFrameProof: strengthHandoff.release.displayedFrameProof,
+          });
+          if (
+            !consumed.ok
+            || response.proposal.kind !== 'tool-call'
+            || approvedPlanStep === undefined
+            || livePlan === null
+            || capture.planBefore !== livePlan
+            || capture.step !== approvedPlanStep
+            || planStateRef.current !== capture.planAfter
+          ) {
+            const planForRefusal = planStateRef.current ?? livePlan;
+            if (planForRefusal) planStateRef.current = tearDownAgentRunPlanV1(planForRefusal, 'plan-drift');
+            activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+            setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+            revokePreviewConsentGrants();
+            addTimeline('agent-plan-drift', 'rejected', turn);
+            setStage('finished');
+            return;
+          }
+          releasedStrength = strengthHandoff;
+        }
         // The approved proposal may be a human-chosen strength variant. The
         // swap grants nothing: it was derived locally from the validated
         // proposal, re-validated by the same closed family parser, and still
         // passes through every execution-policy and executor check below.
         const approvedProposal: AgentProposalV1 =
-          decision === 'approve' && overrideProposal
-            ? overrideProposal
-            : response.proposal;
+          decision === 'approve' && releasedStrength
+            ? Object.freeze({
+              kind: 'tool-call' as const,
+              tool: (response.proposal as AgentToolCallProposalV1).tool,
+              args: releasedStrength.proposal as Record<string, unknown>,
+            })
+            : decision === 'approve' && overrideProposal
+              ? overrideProposal
+              : response.proposal;
         const proposalWasSwapped = approvedProposal !== response.proposal;
         // ADR 0062 (AX25 handoff H3): mint the pre-authorization grant, if
         // the operator opted in on this exact reviewed proposal, using the
@@ -4994,7 +5163,14 @@ export function AgentRunWorkspace({
         // standing preview consent. Fail closed: the chosen proposal remains
         // reviewed and may still pass the ordinary goal/policy checks below,
         // but it executes with no plan proof and no plan-scoped relief.
-        if (proposalWasSwapped && approvedPlanStep !== undefined) {
+        //
+        // CR3 — the ADR 0034 second amendment's ONE exception, and its whole
+        // extent: a validated, consumed release for this exact plan transition
+        // keeps the captured step. It bypasses this teardown and nothing else.
+        // The original ADR 0034 comparator above still ran, unchanged, on the
+        // original response; budgets, consent, checkpoint, witness, History and
+        // result review are all still ahead. Every other swap still tears down.
+        if (proposalWasSwapped && approvedPlanStep !== undefined && releasedStrength === null) {
           const planForTeardown = planStateRef.current ?? livePlan;
           if (planForTeardown)
             planStateRef.current = tearDownAgentRunPlanV1(
@@ -5050,12 +5226,26 @@ export function AgentRunWorkspace({
         // anywhere and consumes no provider, mutation, or visual budget. A
         // swapped variant drops the expectation: the model predicted the
         // original strength, not the human's choice.
+        //
+        // CR3 — a released strength keeps only DIRECTION. Rescaling the model's
+        // or preset's magnitude band would launder a prediction about their
+        // number into evidence about a human's, so the narrowing drops every
+        // `within`, `unchanged`, and diff-sourced assertion, widens each
+        // surviving `increase`/`decrease` to the direction-only band, and drops
+        // everything at 0 per mille — where the registry-neutral value may move
+        // the document in either direction. It is outcome evidence, never
+        // admission.
         const expectationForEvaluation =
-          !proposalWasSwapped &&
-          responseExpectation?.ok === true &&
-          proposalConsumesMutationV1(approvedProposal)
-            ? responseExpectation.expectation
-            : null;
+          releasedStrength && proposalConsumesMutationV1(approvedProposal)
+            ? narrowAgentProposalStrengthExpectationV1(
+              responseExpectation?.ok === true ? responseExpectation.expectation : null,
+              releasedStrength.strengthPermille,
+            )
+            : !proposalWasSwapped &&
+              responseExpectation?.ok === true &&
+              proposalConsumesMutationV1(approvedProposal)
+              ? responseExpectation.expectation
+              : null;
         const expectationGroups = expectationForEvaluation
           ? outcomeExpectationInspectionGroupsV1(expectationForEvaluation)
           : [];
@@ -5166,6 +5356,19 @@ export function AgentRunWorkspace({
         // No committed transition — the retained pre-mutation preview has no
         // `after` to pair with; drop the one-slot retention.
         if (!mutationApplied) beforePreviewPartRef.current = null;
+        // CR3 — one bounded taste sample, best effort, only for a release the
+        // executor actually committed. A refused, declined, stale, failed, or
+        // no-op release records nothing: the row would then claim the operator
+        // chose a strength that never landed. It is preference evidence only —
+        // it can move where the next handle STARTS and can never approve,
+        // execute, reorder, or satisfy a token. A storage failure is swallowed
+        // on purpose: a durable-write problem must not affect a run.
+        if (releasedStrength && mutationApplied) {
+          recordAgentTasteStrengthPermilleDurablyV2(
+            releasedStrength.operationClass,
+            releasedStrength.strengthPermille,
+          );
+        }
         if (mutationApplied) {
           // Any edit invalidates old numerical reads as current facts and may
           // have displaced the one reversible Agent checkpoint (the executor
@@ -7571,6 +7774,11 @@ export function AgentRunWorkspace({
         // slot, or a lost renderer. Return to review and offer "Show on
         // Canvas" again; never silently reassert over the person's own choice.
         canvasReplyLeaseRef.current = null;
+        // CR3 — except when this owner is replacing its OWN frame with the
+        // next strength position. That is one continuous presentation of one
+        // proposal, not the person releasing the canvas, so it must not
+        // collapse the review back to the committed frame mid-drag.
+        if (canvasReplyFrameSwapInFlightRef.current) return;
         // Leaving peek this way strands focus on a host that is about to
         // unmount, so it owes the review subtree the same landing place an
         // explicit `Back to Review` does.
@@ -7603,6 +7811,125 @@ export function AgentRunWorkspace({
 
   // Unmount and workspace close.
   useEffect(() => () => clearCanvasReplyFrame(), [clearCanvasReplyFrame]);
+
+  // ── CR3: the strength handle's binding into this run loop ────────────────
+
+  const canvasReplyOfferRef = useRef(canvasReplyOffer);
+  canvasReplyOfferRef.current = canvasReplyOffer;
+
+  /**
+   * Swaps the one speculative slot to one strength frame, under the SAME owner
+   * token, and resolves only once the compositor has actually presented it.
+   *
+   * This is not a second slot and not a second lease: it is the same
+   * occupant re-admitting its own proposal at a different magnitude. The Canvas
+   * still mints every lease, still owns the fence, and still refuses while a
+   * History scrub or Before/After comparison holds the canvas.
+   */
+  const showCanvasReplyStrengthDocument = useCallback((
+    ownerToken: string,
+    previewDocument: EditorDocument,
+    affectedEffectNodeIds: readonly string[],
+    announceShown: string,
+  ): Promise<DisplayedTransientFrameV1 | null> => {
+    const offer = canvasReplyOfferRef.current;
+    const actions = actionsRef.current;
+    const preview = actions?.previewTransientDocument;
+    const awaitFrame = actions?.awaitDisplayedTransientFrame;
+    if (!offer || offer.kind !== 'proposal' || offer.ownerToken !== ownerToken) {
+      return Promise.resolve(null);
+    }
+    if (!preview || !awaitFrame) return Promise.resolve(null);
+    canvasReplyFrameSwapInFlightRef.current = true;
+    let outcome: TransientDocumentPreviewActionResult;
+    try {
+      outcome = preview({
+        kind: 'show',
+        ownerToken,
+        sourceDocument: offer.pending.document,
+        previewDocument,
+        affectedEffectNodeIds,
+        presentation: Object.freeze({
+          announceCleared: AGENT_CANVAS_REPLY_CLEARED_COPY,
+          announceShown,
+          visualLabel: AGENT_CANVAS_REPLY_VISUAL_LABEL_COPY,
+        }),
+        onCleared: () => {
+          if (canvasReplyFrameSwapInFlightRef.current) return;
+          canvasReplyLeaseRef.current = null;
+        },
+      });
+    } finally {
+      canvasReplyFrameSwapInFlightRef.current = false;
+    }
+    if (outcome.code !== 'shown') return Promise.resolve(null);
+    canvasReplyLeaseRef.current = Object.freeze({ ownerToken, leaseToken: outcome.leaseToken });
+    return awaitFrame(ownerToken, outcome.leaseToken);
+  }, []);
+
+  /**
+   * Stages the atomic pair and resolves the review as an ordinary approve.
+   *
+   * The token is NOT consumed here. The UI callback's job ends at staging: the
+   * run loop that `resolvePendingProposalReview` resumes is the only place that
+   * may validate and spend it, immediately before the plan-proof exception and
+   * before any baseline read or executor attempt.
+   */
+  const releaseProposalStrength = useCallback((handoff: AgentProposalStrengthHandoffV1) => {
+    if (pendingProposalReviewRef.current === null) {
+      revokeAgentProposalStrengthReleaseV1(handoff.release);
+      return;
+    }
+    approvedProposalStrengthHandoffRef.current = handoff;
+    resolvePendingProposalReview('approve');
+  }, [resolvePendingProposalReview]);
+
+  /**
+   * The rail's binding, or `null`.
+   *
+   * Eligibility keys on the run's ACTUAL source, never a build flag: in
+   * companion builds the default is Gemini, and a provider seat must keep
+   * today's Preview / Compare Options surface byte-for-byte.
+   */
+  const proposalStrengthBinding = useMemo<AgentProposalStrengthBindingV1 | null>(() => {
+    if (runSourceLive !== AGENT_PROPOSAL_STRENGTH_SOURCE_V1) return null;
+    const offer = canvasReplyOffer;
+    if (!offer || offer.kind !== 'proposal') return null;
+    const pending = offer.pending;
+    if (pending.proposal.kind !== 'tool-call') return null;
+    const runId = runIdRef.current;
+    if (!runId) return null;
+    // The device fuse's source half, checked before a lease is opened or the
+    // rail module is imported — an oversized document pays for neither.
+    if (!agentProposalStrengthSourceAdmissibleV1(pending.document)) return null;
+    const operationClass = agentProposalStrengthOperationClassV1(offer.request.family);
+    if (!operationClass) return null;
+    const captured = strengthReleasePlanCaptureRef.current;
+    return Object.freeze({
+      review: pending,
+      runSource: runSourceLive,
+      runId,
+      actionId: pending.actionId,
+      document: pending.document,
+      generation: agentRunDocumentGeneration(pending.document),
+      operationClass,
+      ownerToken: offer.ownerToken,
+      previewRequest: offer.request,
+      // Cut 1 is plan-bound. With no captured approved step there is no lawful
+      // authority for a CHANGED value — ADR 0069 is not minted — so the rail
+      // auditions, says so in words, and can approve only the proposed value.
+      plan: captured && captured.actionId === pending.actionId ? captured.capture : null,
+      showStrengthFrame: showCanvasReplyStrengthDocument,
+      releaseStrength: releaseProposalStrength,
+      approveProposedStrength: () => resolvePendingProposalReview('approve'),
+    });
+  }, [
+    canvasReplyOffer,
+    releaseProposalStrength,
+    resolvePendingProposalReview,
+    runSourceLive,
+    showCanvasReplyStrengthDocument,
+  ]);
 
 
 
@@ -8987,6 +9314,7 @@ export function AgentRunWorkspace({
               rollbackContext={rollbackContext}
               rollbackPlan={rollbackPlan}
               selectStrengthVariant={selectStrengthVariant}
+              strengthBinding={proposalStrengthBinding}
               selectedProjectUsesCloudBackup={selectedProjectUsesCloudBackup}
               setHandoffProjectId={setHandoffProjectId}
               setPendingPlanReview={setPendingPlanReview}

@@ -1,5 +1,6 @@
 import {
   lazy,
+  useState,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
@@ -75,6 +76,8 @@ import type {
   ResultDiffPresentation,
 } from '@/ui/automation/agentRun/workspace/types';
 import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
+import type { AgentProposalStrengthPresentationV1 } from '@/ui/automation/agentRun/proposal/AgentProposalStrengthRail';
+import type { AgentProposalStrengthBindingV1 } from '@/ui/automation/agentRun/proposal/agentProposalStrengthSession';
 
 const AgentConversationThread = lazy(async () => ({
   default: (await import('@/ui/automation/agentRun/AgentConversationThread')).AgentConversationThread,
@@ -87,6 +90,14 @@ const ProposalPreviewControls = lazy(async () => ({
 }));
 const ProposalOptionsSheet = lazy(async () => ({
   default: (await import('@/ui/automation/agentRun/proposal/ProposalPreviewControls')).ProposalOptionsSheet,
+}));
+/**
+ * CR3 — the strength rail. Reached only when an eligible keyless proposal is
+ * under review, so its module, the per-mille derivation, the release token, and
+ * the taste ledger stay out of every other graph.
+ */
+const AgentProposalStrengthRail = lazy(async () => ({
+  default: (await import('@/ui/automation/agentRun/proposal/AgentProposalStrengthRail')).AgentProposalStrengthRail,
 }));
 const RunRollbackControl = lazy(async () => ({
   default: (await import('./RunRollbackControl')).RunRollbackControl,
@@ -137,42 +148,55 @@ function AgentCanvasReplyHost({
   onApprove,
   onSelectCommittedFrame,
   onSelectProposalFrame,
+  strength,
 }: {
   readonly canvasReply: AgentRunCanvasReplyPresentation;
   readonly onApprove: () => void;
   readonly onSelectCommittedFrame: () => void;
   readonly onSelectProposalFrame: () => void;
+  /**
+   * CR3 — the live rail's published group and primary label, or `null`. It is
+   * appended as a second GROUP inside the one listbox, and it replaces the
+   * strip's caller-supplied primary label with one that carries the value.
+   * There is still exactly one chip and one listbox program-wide.
+   */
+  readonly strength?: AgentProposalStrengthPresentationV1 | null;
 }) {
   const staged = canvasReply.kind === 'plan';
   return (
     <AgentCanvasReplyControls
-      frameGroups={[{
-        id: staged ? 'canvas-reply-plan' : 'canvas-reply',
-        label: staged
-          ? AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY
-          : AGENT_CANVAS_REPLY_FRAME_GROUP_LABEL_COPY,
-        frames: [
-          {
-            id: 'proposal',
-            label: staged
-              ? AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY
-              : AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY,
-            onCommit: onSelectProposalFrame,
-          },
-          {
-            id: 'committed',
-            label: AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
-            onCommit: onSelectCommittedFrame,
-          },
-        ],
-      }]}
+      frameGroups={[
+        {
+          id: staged ? 'canvas-reply-plan' : 'canvas-reply',
+          label: staged
+            ? AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY
+            : AGENT_CANVAS_REPLY_FRAME_GROUP_LABEL_COPY,
+          frames: [
+            {
+              id: 'proposal',
+              label: staged
+                ? AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY
+                : AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY,
+              onCommit: onSelectProposalFrame,
+            },
+            {
+              id: 'committed',
+              label: AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
+              onCommit: onSelectCommittedFrame,
+            },
+          ],
+        },
+        ...(strength ? [strength.frameGroup] : []),
+      ]}
       onReturnToReview={onSelectCommittedFrame}
-      primaryAction={{
-        label: staged
-          ? AGENT_CANVAS_REPLY_PLAN_APPROVE_COPY
-          : AGENT_CANVAS_REPLY_APPROVE_COPY,
-        onActivate: onApprove,
-      }}
+      primaryAction={strength
+        ? { label: strength.primaryLabel, onActivate: strength.onPrimary }
+        : {
+          label: staged
+            ? AGENT_CANVAS_REPLY_PLAN_APPROVE_COPY
+            : AGENT_CANVAS_REPLY_APPROVE_COPY,
+          onActivate: onApprove,
+        }}
       selectedFrameId={canvasReply.frame}
       status={canvasReply.status}
       triggerAccessibleName={agentCanvasReplyAccessibleNameV1(
@@ -267,6 +291,13 @@ export interface AgentRunDecisionRegionProps {
   readonly selectStrengthVariant: (
     variant: ProposalStrengthVariantEntryV1,
   ) => void;
+  /**
+   * CR3 — the strength rail's binding, or `null`. Non-null only for a keyless
+   * run whose pending proposal is previewable, scalar, and inside the device
+   * fuse; every provider seat and every fallback keeps `null` and therefore
+   * keeps today's Preview / Compare Options surface byte-for-byte.
+   */
+  readonly strengthBinding: AgentProposalStrengthBindingV1 | null;
   readonly selectedProjectUsesCloudBackup: boolean;
   readonly setHandoffProjectId: (projectId: string) => void;
   readonly setPendingPlanReview: Dispatch<
@@ -335,6 +366,7 @@ export function AgentRunDecisionRegion({
   rollbackContext,
   rollbackPlan,
   selectStrengthVariant,
+  strengthBinding,
   selectedProjectUsesCloudBackup,
   setHandoffProjectId,
   setPendingPlanReview,
@@ -360,6 +392,13 @@ export function AgentRunDecisionRegion({
     stage,
     statusCode,
   } = useAgentRunCore();
+  /**
+   * CR3 — what the live rail publishes for CR1's one chip host and the phone
+   * strip. The rail owns the value; this region only relays it, so there is
+   * still exactly one chip, one listbox, and one primary control.
+   */
+  const [strengthPresentation, setStrengthPresentation] =
+    useState<AgentProposalStrengthPresentationV1 | null>(null);
   return (
     <AgentRunRegion
       region="decision"
@@ -455,7 +494,18 @@ export function AgentRunDecisionRegion({
             </AgentRunDeferredSurface>
           ) : (
             <>
-              {pendingProposalReview.previewRequest ? (
+              {/*
+                CR3 — the staged retirement, at its one route site. For an
+                eligible keyless proposal the rail IS the strength control, so
+                the Preview / Compare Options block is hidden rather than left
+                beside it offering a second, weaker way to choose the same
+                number. Every fallback — provider seats, non-scalable
+                proposals, an oversized or slow device, an occupied slot or
+                host, a rail under 160 px — keeps today's exact controls and
+                copy, because `strengthBinding` is null for all of them and the
+                rail withdraws itself for the rest.
+              */}
+              {pendingProposalReview.previewRequest && strengthBinding === null ? (
                 <AgentRunDeferredSurface>
                   <ProposalPreviewControls
                     busy={proposalPreviewBusy}
@@ -473,12 +523,21 @@ export function AgentRunDecisionRegion({
                   />
                 </AgentRunDeferredSurface>
               ) : null}
+              {strengthBinding === null ? null : (
+                <AgentRunDeferredSurface>
+                  <AgentProposalStrengthRail
+                    binding={strengthBinding}
+                    onPublish={setStrengthPresentation}
+                  />
+                </AgentRunDeferredSurface>
+              )}
               {canvasReply?.kind === 'proposal' ? (
                 <AgentCanvasReplyHost
                   canvasReply={canvasReply}
                   onApprove={canvasReplyApprove}
                   onSelectCommittedFrame={canvasReplySelectCommittedFrame}
                   onSelectProposalFrame={canvasReplySelectProposalFrame}
+                  strength={strengthPresentation}
                 />
               ) : null}
               <ProposalConfidenceChip
