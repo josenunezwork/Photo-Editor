@@ -78,7 +78,7 @@ The following strings are current and must not be silently left in the keyless c
 | `Preview` | `src/ui/automation/agentRun/proposal/ProposalPreviewControls.tsx:54-61` | `ProposalPreviewControls.test.tsx:48`; `AgentRunWorkspace.test.tsx:2085-2134`; `tests/e2e/agent-run.browser.spec.ts:5192-5200` | Removed only from local-planner base preview; retained provider-backed. |
 | `Compare Options` | `ProposalPreviewControls.tsx:62-70` | `ProposalPreviewControls.test.tsx:49`; browser spec `:5202-5286` | Retained in CR1 for both routes; CR3 retires it. |
 | `Previews render locally in a disposable branch that is restored before anything else happens. They apply nothing and consume no run budget.` | `src/ui/automation/agentRun/workspace/copy.ts:1021-1022` | imported/rendered by `ProposalPreviewControls.tsx:72-74`; component and browser proposal-preview tests | Removed from the local-planner presentation because no branch runs; retained byte-for-byte for provider-backed seats. |
-| `Rendering local preview…` | `ProposalPreviewControls.tsx:75-79` | component busy-state coverage | Retained for provider branch; local route uses `Showing proposal on canvas…` only during derivation/Canvas admission. |
+| `Rendering local preview…` | `ProposalPreviewControls.tsx:75-79` | unpinned — `ProposalPreviewControls.test.tsx:14` renders only `busy={false}`, and no test or spec greps the string; the implementation adds a provider-side busy assertion to the §8 test file | Retained for provider branch; local route uses `Showing proposal on canvas…` only during derivation/Canvas admission. |
 | `Uncommitted local preview of this proposal` | `workspace/copy.ts:1045-1046` | browser spec `:5195-5198` | Retained as provider thumbnail alt; there is no local thumbnail. |
 | `Uncommitted preview: 476 × 152 px. Approving above is still the only way to apply this edit.` (dimensions vary) | `ProposalPreviewControls.tsx:95-100` | exact string at `ProposalPreviewControls.test.tsx:32-41` | Retained provider-side; replaced locally by non-spatial copy in §3.6. |
 
@@ -352,7 +352,7 @@ The exact local copy is:
 - Clear live sentence: `Canvas preview closed. The committed document is showing.`
 - Failure: `This proposal can’t be shown on the canvas. Nothing changed; review its exact values before approving.`
 
-`{title}` and `{target}` come only from the existing closed local humanization at `proposalReview.ts:105-120`; provider prose is never echoed. Copy lives in `workspace/copy.ts` and is imported by tests.
+`{title}` and `{target}` come only from the existing closed local humanization at `proposalReview.ts:111-177` (`proposalReviewDetails` begins at :111; `target` is built at :124-131, `title` at :175); provider prose is never echoed. Copy lives in `workspace/copy.ts` and is imported by tests.
 
 ### 3.7 Approval and teardown lifecycle
 
@@ -382,7 +382,8 @@ Add `agentProposalPreviewDocument.parity.test.ts` and prove, per family/target/a
    |---|---|---|
    | layer-target effect or adjustment add | `[nodeA]` | `[witnessNode, nodeA]` |
    | document-target effect or adjustment add | `[nodeA, adjustmentLayerA]` | `[witnessNode, nodeA, adjustmentLayerA]` |
-   | effect update/toggle/remove; layer properties | `[]` | `[]` |
+   | effect update/toggle/remove | `[]` | `[witnessNode]` — `executeAgentManageEffectV1` computes `frozenParams` via `createAdjustmentNode(effect.op)` unconditionally at `agentEffectExecution.ts:79`, before the `action === 'add'` ternary decides whether a witness is built, so the executor stream always consumes one node ID |
+   | layer properties | `[]` | `[]` |
 4. Capture `onExactPublication.after` (the unbumped executor after-shape) and `.published`.
 5. Assert the mapper’s `document` deep-equals `.after` with no normalization and no ignored IDs.
 6. Assert `.published` deep-equals that same shape with **only** `revision === source.revision + 1`; the Canvas-render copy deep-equals `.after` with **only** its unique negative transient revision.
@@ -396,6 +397,8 @@ Add `agentProposalPreviewDocument.parity.test.ts` and prove, per family/target/a
 This section is the inherited **CR1 phone peek contract**. CR2–CR9 cite it rather than inventing another narrow-screen posture.
 
 ### 4.1 State ownership
+
+> **ORCHESTRATOR ADDITION (2026-09-03, review finding):** the Shell→AppShell request channel was only gestured at. The contract is: AppShell owns `const [agentSheetMode, setAgentSheetMode] = useState<Readonly<{ mode: 'review' | 'peek'; insetPx: number }>>({ mode: 'review', insetPx: 0 })`, derived today from `useNarrowAgentViewport()` alone (`AppShell.tsx:441-454`); it passes down `sheetMode: 'review' | 'peek'` and `onRequestSheetMode: (request: Readonly<{ mode: 'review' | 'peek'; insetPx: number }>) => void` to `AgentWorkspaceShell` (and `insetPx` to the peek context). Shell requests `{mode:'peek', insetPx}` after measuring the dormant host; rollback on `occupied` / `stale` / `unavailable` is Shell calling `onRequestSheetMode({mode:'review', insetPx: 0})`. AppShell applies the request atomically in one state commit and never derives peek on its own; a wide viewport ignores peek requests (returns to `review`). The implementation lane names these two props exactly.
 
 Create `src/ui/automation/agentRun/workspace/AgentWorkspacePeekContext.tsx`. `AgentWorkspaceShell` owns the registration and `peekRequested` state; `AppShell` owns the **single effective presentation snapshot** because it already owns backdrop/background isolation. Shell receives that same `effectiveSheetMode` as a prop, so modal semantics and canvas isolation change in one AppShell render rather than through an unsynchronized passive mirror.
 
@@ -431,7 +434,7 @@ The child registers one owner-and-lease-tokened presentation and returns an unre
 
 - Ordinary `presentation === 'sheet'` remains the current full-height modal dialog.
 - On phone, successful derivation sets `peekRequested`; the speculative Canvas action does **not** run while text input, IME composition, an open listbox, or a foreign modal owns interaction. “Foreign modal” excludes the owning Agent sheet. Shell rechecks on `focusout`, `compositionend`, the registered listbox-close callback, and foreign-dialog close; unregister/proposal replacement cancels the request. There is no indefinite “until settled” promise without an event.
-- Shell mounts the dormant peek host, measures it, remembers the exact review/focus trigger, and asks AppShell for the one atomic `{mode:'peek', insetPx}` transition. After that effective snapshot commits and the canvas is reachable, the workspace layout effect calls `previewTransientDocument(show)`. Only `{code:'shown'}` focuses the native Approve button with `{preventScroll:true}` and publishes the entry narration. `occupied`, `stale`, or `unavailable` rolls AppShell back to review and exposes the exact failure state; it never announces inaccessible pixels.
+- Shell mounts the dormant peek host, measures it, remembers the exact review/focus trigger, and asks AppShell for the one atomic `{mode:'peek', insetPx}` transition. After that effective snapshot commits and the canvas is reachable, the workspace layout effect calls `previewTransientDocument(show)`. Only `{code:'shown'}` moves focus — to the peek host `role="region"` (`tabIndex={-1}`, `{preventScroll:true}`), **never to Approve**, so a key still being pressed to dismiss the keyboard cannot resolve consent; Approve stays one Tab away and §4.4's native-activation rule stands — and publishes the entry narration. A test asserts `document.activeElement` is the peek host, not Approve, after entry. `occupied`, `stale`, or `unavailable` rolls AppShell back to review and exposes the exact failure state; it never announces inaccessible pixels.
 - In effective peek, AppShell removes backdrop and canvas isolation in the same render that Shell removes `role="dialog"`, `aria-modal`, and modal focus containment. The peek host is `role="region" aria-label="Agent Preview Controls"`.
 - The **entire current review column**—header with Ledger/Close plus body—and the separate ledger subtree remain mounted but receive both `inert` and `aria-hidden="true"` and are visually hidden. The peek host is their sibling, never their descendant. Tests prove Ledger and Close disappear from the accessibility tree and tab order.
 - Exit is ordered: close any frames popup; clear the exact owner+lease; atomically restore `{mode:'review', insetPx:0}`; wait for the review subtree to lose inert/`aria-hidden`; then focus the proposal heading, remembered trigger, or `Show on Canvas`. `Committed canvas`, `Back to Review`, and strip-owned Escape use this same restoration path. They preserve the run/proposal and never call reject/Stop/close/Undo.
@@ -464,7 +467,7 @@ This section is the inherited **CR1 Canvas Reply AT contract**.
 
 ### 5.1 One announcement channel, five persistent regions
 
-Generalize the existing look-preview live node at `CanvasView.tsx:7026-7031` into the atomic transient-preview channel. Keep `aria-live="polite"` and the total persistent live-region count at exactly five. Feed it a monotonic semantic event (`shown` or `cleared`) from the Canvas-local presentation state, update its text once per accepted transition, and deduplicate repeated events as the existing narration channel does (`RunNarrationLiveRegion.tsx:51-81`). **Do not synchronously clear then set**: React may batch away the empty commit. Entry occurs only after successful admission—and, on phone, effective peek; clear occurs once for the active lease. Neither updates on rAF renders.
+Generalize the existing look-preview live node at `CanvasView.tsx:7026-7031` into the atomic transient-preview channel. Keep `aria-live="polite"` and the total persistent live-region count at exactly five. Feed it a monotonic semantic event (`shown` or `cleared`) from the Canvas-local presentation state, update its text once per accepted transition, and deduplicate repeated events as the existing narration channel does (`src/ui/automation/agentRun/run/RunNarrationLiveRegion.tsx:51-81`). **Do not synchronously clear then set**: React may batch away the empty commit. Entry occurs only after successful admission—and, on phone, effective peek; clear occurs once for the active lease. Neither updates on rAF renders.
 
 On admission, clear competing look/effect/blend announcements along with their refs. A replacement audition announces its own current truth; two preview sentences must never describe different pixels simultaneously. Conditionally mounted visible `role="status"` elements are not accepted as the sole announcement mechanism.
 
@@ -489,7 +492,7 @@ CR3 may add strength frames, CR4 may add run-history frames, and CR5 may add fan
 ### 5.3 Focus behavior
 
 - Desktop proposal arrival does not steal focus; the current pending-proposal heading/focus policy remains. The canvas change is announced politely.
-- Phone collapse deliberately moves focus out of the soon-inert **review subtree** to the portaled Approve button as §4 describes.
+- Phone collapse deliberately moves focus out of the soon-inert **review subtree** to the portaled peek host region (never directly to Approve) as §4.2 describes.
 - Every future hover audition using this seam must expose the same behavior on focus, plus a labelled tap. Blur/pointer leave may change only the displayed frame, never approve it.
 - Within the marked controls only, Escape priority is: close an open frames listbox → close Compare Options if open → clear active canvas preview/return to review → current shell close behavior. Each layer handles and stops the event it owns. Canvas-focused Escape never enters this chain.
 - Focus never moves to the Canvas visual chip. `aria-controls="canvas-workspace"` may be added to the frame option/trigger only if it references the existing focusable canvas root; it does not imply the canvas is a dialog.
@@ -514,7 +517,7 @@ npm run build
 npx vite-node scripts/check-bundle-budget.ts
 ```
 
-Report entry / boot / install-precached / on-demand Agent Run / non-Agent on-demand, each before→after and delta, plus the shape-guard line. Any family delta above **2 kB** stops. Any red fence stops. Never raise a budget. More strictly, **any non-zero entry, boot, or install-precache delta stops CR1 before handoff even when every fence is green**. The lane may not “accept” that growth: the owner must first amend the binding north-star or authorize a separately reviewed, in-scope byte-neutral consolidation and expand §8 ownership. Until then the implementation is a documented refusal at the byte gate.
+Report entry / boot / install-precached / on-demand Agent Run / non-Agent on-demand, each before→after and delta, plus the shape-guard line. Any family delta above **2 kB** stops. Any red fence stops. Never raise a budget. > **ORCHESTRATOR DECISION (2026-09-03, answers §14 Q1):** the north-star §4.9 was amended the same day. Literal zero-byte identity is not required for the eager CanvasView action/ref/render branch and the AppShell modality mirror. The binding rule is: every fence stays green, the boot shape guard and the precache root set are unchanged, and the measured eager delta is stated in the report and stays within this spec's own estimate (+0.4–1.2 kB gzip) and under bundle-audit §5's 2 kB escalation threshold. AGENTS.md's dormant-code rule still applies: the eager seam must be mounted and reachable in this lane, never parked for a later one. Any delta above the estimate stops the lane for review; a red fence stops it outright; nobody raises a budget.
 
 ## 7. Parity
 
@@ -628,8 +631,8 @@ Focused Cut 1 command:
 npx vitest run --no-file-parallelism \
   src/lib/automation/agent/layer/agentEffectExecution.test.ts \
   src/lib/automation/agent/layer/agentAdjustmentExecution.test.ts \
-  src/lib/automation/agent/preview/agentProposalPreviewDocument.test.ts \
-  src/lib/automation/agent/preview/agentProposalPreviewDocument.parity.test.ts \
+  src/lib/automation/agent/review/agentProposalPreviewDocument.test.ts \
+  src/lib/automation/agent/review/agentProposalPreviewDocument.parity.test.ts \
   src/lib/shell/transientDocumentPreview.test.ts \
   src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts \
   src/automationRuntime/proposalPreviewCoordinator.test.ts \
@@ -655,8 +658,8 @@ npx vitest run --no-file-parallelism \
   src/lib/automation/agent/layer/agentEffectExecution.test.ts \
   src/lib/automation/agent/layer/agentAdjustmentExecution.test.ts \
   src/lib/automation/agent/layer/agentLayerExecution.test.ts \
-  src/lib/automation/agent/preview/agentProposalPreviewDocument.test.ts \
-  src/lib/automation/agent/preview/agentProposalPreviewDocument.parity.test.ts \
+  src/lib/automation/agent/review/agentProposalPreviewDocument.test.ts \
+  src/lib/automation/agent/review/agentProposalPreviewDocument.parity.test.ts \
   src/lib/shell/transientDocumentPreview.test.ts \
   src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts \
   src/automationRuntime/proposalPreviewCoordinator.test.ts \
@@ -733,11 +736,11 @@ From the repo root:
 
 ```sh
 CR1_MUTATION_DIR="$(mktemp -d)"
-cp src/lib/automation/agent/preview/agentProposalPreviewDocument.ts \
+cp src/lib/automation/agent/review/agentProposalPreviewDocument.ts \
   "$CR1_MUTATION_DIR/agentProposalPreviewDocument.ts"
 cp src/lib/shell/transientDocumentPreview.ts \
   "$CR1_MUTATION_DIR/transientDocumentPreview.ts"
-shasum -a 256 src/lib/automation/agent/preview/agentProposalPreviewDocument.ts \
+shasum -a 256 src/lib/automation/agent/review/agentProposalPreviewDocument.ts \
   src/lib/shell/transientDocumentPreview.ts \
   > "$CR1_MUTATION_DIR/original.sha256"
 ```
@@ -752,7 +755,7 @@ Run:
 
 ```sh
 npx vitest run --no-file-parallelism \
-  src/lib/automation/agent/preview/agentProposalPreviewDocument.parity.test.ts
+  src/lib/automation/agent/review/agentProposalPreviewDocument.parity.test.ts
 ```
 
 Expected red: the document-target manage-effect case reports a deep after-shape mismatch (and the no-op/source-preservation case may also fail). A green test means the equality guard is decorative and CR1 cannot land.
@@ -761,7 +764,7 @@ Restore the mapper from `$CR1_MUTATION_DIR/agentProposalPreviewDocument.ts`, the
 
 ### 11.3 Arm B — neutralize the identity/revision fence
 
-Using `apply_patch`, weaken `createTransientDocumentPreview(currentDocument, request, renderRevision)` in `src/lib/shell/transientDocumentPreview.ts` from exact current/source object + ID + committed revision + dimensions to document ID only. Do not change the test. The test must pass two different `Document` objects with the same ID/revision (ABA), plus a same-object request whose preview revision or dimensions drift, so the mutation has independent red cases.
+Using `apply_patch`, weaken `createTransientDocumentPreview(currentDocument, request, leaseToken, renderRevision)` in `src/lib/shell/transientDocumentPreview.ts` from exact current/source object + ID + committed revision + dimensions to document ID only. Do not change the test. The test must pass two different `Document` objects with the same ID/revision (ABA), plus a same-object request whose preview revision or dimensions drift, so the mutation has independent red cases.
 
 Run:
 
@@ -833,5 +836,7 @@ The implementation lane’s final message must contain:
 
 1. **Eager byte identity (landing-blocking if non-zero).** The north-star demands literal boot/entry/precache identity, but the mandated CanvasView action/ref/render branch and AppShell modal switch are eager. Does the owner accept a measured green eager delta up to the lane estimate, or require a separate reviewed consolidation to offset it to 0.00 kB before CR1 lands? The implementation may build and measure, but must not silently decide this by spending fence headroom.
 2. **Identity meaning.** This spec proves byte-for-byte algorithmic after-shape equality under controlled UUID/seed streams, while a later Approve invocation mints different committed node/layer IDs. Does “equals except revision” require those independently timed production identities to match too? If yes, CR1 must stop: that needs an identity-plan contract passed from review into locked execution, with collision, one-use, source-revision, and provenance validation, and it is not a byte-identical helper move.
+
+> **ORCHESTRATOR DECISION (2026-09-03):** Q1 — accepted as a measured delta; see the decision blockquote in §6.2. Q2 — "equals except revision" means algorithmic equality under controlled UUID/seed streams, exactly as §3.8 proves it; production identities minted by the later Approve need not match the preview's, because Approve re-runs the checked executor and the preview is never a witness. No identity-plan contract is in scope. Both questions are closed; the implementation lane may start.
 
 Everything else is decided here: local semantic/Canvas failure does not fall back to isolation; provider and Compare keep isolation; no ADR is minted; plain Enter is focus-scoped/native; CR1 lands before every sibling.
