@@ -86,17 +86,23 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    (the build does NOT run the gate — there is no npm alias for it). Report all five numbers —
    entry / boot / install-precached / on-demand Agent Run / non-Agent on-demand — and the delta
    on each. "I did not add much" is not a measurement.
-2. **The program's arithmetic, stated once.** ~19.6 kB gzip of Agent on-demand headroom across
-   ~30 remaining lanes is **~0.65 kB per lane**. Most AX lanes must be byte-neutral or negative.
-   A lane measuring **more than 2 kB** stops and escalates to the orchestrator before landing; it
-   does not raise a fence, and it does not quietly spend a neighbour's share.
+2. **The program's arithmetic, stated once.** Headroom is measured, never remembered — quote the
+   gate's own line, then divide by the lanes still to land. Measured 2026-09-03, after the Canvas
+   Reply byte-runway lane: **Agent on-demand 17.41 kB** (337.59 / 355.00), **non-Agent on-demand
+   3.58 kB** (216.42 / 220.00), **install-precache 2.97 kB** (1123.03 / 1126.00), **boot 14.71 kB**
+   (509.29 / 524.00). Note which fence binds *your* program: a program that edits eager files
+   (`CanvasView.tsx`, `AppShell.tsx`, `CanvasActionsContext.tsx`) is fenced by **boot**, and no
+   precache eviction buys boot a single byte. Most lanes must be byte-neutral or negative. A lane
+   measuring **more than 2 kB** stops and escalates to the orchestrator before landing; it does not
+   raise a fence, and it does not quietly spend a neighbour's share.
 3. **Choose your root by who fetches the module, never by which lane you are.**
    - Reached only after the Agent Run workspace is open, and internal to it → `agent-lazy/`.
    - Reached only after the workspace is open, but belonging to a family → the family root:
      intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
-     `agent-project-lazy/`, learning `agent-learn-lazy/`. All five roots are ONE family summed
-     against the ONE 300 kB Agent fence (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can
-     red-gate a lane that only touched `agent-lazy`, which is contention by design.
+     `agent-project-lazy/`, learning `agent-learn-lazy/`, Canvas Reply's Look `agent-look-lazy/`.
+     All six roots are ONE family summed against the ONE 355 kB Agent fence
+     (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can red-gate a lane that only touched
+     `agent-lazy`, which is contention by design.
    - **Rendered by the Project Hub before Agent Run opens** (a queued-brief badge, a review-inbox
      count, an assignment row) → install-precache-charged, where headroom was measured at
      **0.26 kB** on 2026-08-27. The default answer is *do not add a module there*: read
@@ -113,10 +119,15 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    `MANUAL_CHUNK_SOURCE_PINS` path in `vite.config.ts` at the moment those files exist — never by
    prefix guesswork, and never before the file exists: `evaluateSourcePathPinExistence` fails a
    dead pin, which is why AX3 reserved the roots without writing any pin.
-6. **The registration points are AX3's files, not yours.** A lane needing a **new** root — not one
-   of the four — must stop and escalate: reserving one touches `chunk-policy.ts`,
-   `vite.config.ts`, `sw-build.ts`, `check-bundle-budget.ts` and four test files, all exact-list
-   pins that two lanes cannot edit in parallel without conflicting.
+6. **The registration points are the orchestrator's files, not yours.** A lane needing a **new**
+   root must stop and escalate: reserving one touches `chunk-policy.ts`, `vite.config.ts`,
+   `sw-build.ts`, `check-bundle-budget.ts` and all four registration tests —
+   `scripts/chunk-policy.test.ts` (the exact-name registries and mappers),
+   `scripts/sw-build.test.ts` (the precache filter), `scripts/check-bundle-budget.test.ts` (the
+   root and segment lists) and `scripts/vite.config.chunk-policy.test.ts` (the chunk-name →
+   emitted-root map, added by Canvas Reply because nothing covered the step that actually turns a
+   reserved name into a `*-lazy/` directory). Every one is an exact list that two lanes cannot
+   edit in parallel without conflicting.
 7. **When a fence goes red, the fix order is fixed.** (i) Move the module behind a real first-use
    gesture. (ii) Delete duplication — the tool-metadata and `recipes.ts` precedents both found
    bytes shipping twice. (iii) Escalate with the measurement. **Never (iv) raise the number.**
