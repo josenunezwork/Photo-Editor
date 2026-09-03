@@ -1017,8 +1017,16 @@ synchronization, and archive-result UI. The automation and Creative Studio branc
 in **Automation Architecture** because they are separately lazy review surfaces.
 
 - `src/ui/layout/`: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
-- `src/ui/canvas/`: WebGL canvas host, pointer handling, overlays, rulers, draggable guides, and interactive pinned annotations,
-  dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
+- `src/ui/canvas/`: eager `CanvasView`, canvas actions context, optional-surface loader, and transient-document lifecycle;
+  these are the entry seams that own the WebGL host, browser input, and renderer lifetime.
+- `src/ui/canvas/hooks/` and `src/ui/canvas/geometry/`: canvas interaction/document I/O coordinators and local transform geometry.
+- `src/ui/canvas/overlay/`: overlays, contextual and inline hosts, notifications, performance/provenance surfaces, and their placement gates.
+- `src/ui/canvas/pixelOps/`: canvas-scoped pixel helpers plus checked whole-layer, bounded-region, and reviewed spatial transactions;
+  the implementation-heavy whole-image algorithms remain separately routed under `src/lib/pixelOps/`.
+- `src/ui/canvas/snapshot/`: bounded composite capture, snapshot encoding/hydration, recent-capture tokens, and export-region reads.
+- `src/ui/canvas/agent/`: bounded Agent Run inspection sampling and selection-coverage computation, retained in the on-demand Agent Run chunk.
+- `src/ui/canvas/creativeStudio/`: reviewed Creative Studio artifact preparation, exact witnesses, and synchronous canvas publication.
+- `src/ui/canvas/segmentation-lazy/`: first-use local-segmentation host, dialog, and LiteRT runtime boundary.
 - `src/ui/layout/DocumentTabStrip.tsx`: accessible, horizontally scrolling live-document tabs with dirty state,
   retained-memory labels, bounded creation, middle-click/explicit close, and unsaved-change confirmation.
 - `src/ui/panels/FontBrowser.tsx` + `src/lib/shell/fontCatalog.ts`: curated stacks plus an explicit, permission-gated Local Font Access
@@ -1133,8 +1141,8 @@ within a component.
 
 **Which seams are safe to extract.** Module-scope, zero-closure code is the only category where a
 mistake surfaces as a compile error rather than a silent behaviour change; that is what
-`src/ui/canvas/overlay/overlayPainters.tsx`, `src/ui/canvas/exportRegions.ts`,
-`src/ui/canvas/snapshotEncode.ts`, and `src/ui/layout/menuBar/paletteDisabledReason.ts` are.
+`src/ui/canvas/overlay/overlayPainters.tsx`, `src/ui/canvas/snapshot/exportRegions.ts`,
+`src/ui/canvas/snapshot/snapshotEncode.ts`, and `src/ui/layout/menuBar/paletteDisabledReason.ts` are.
 Extracting from a component *body* is a different
 risk class: commit `8e03623` did it to CanvasView and shipped a regression where a lifetime-scoped
 Proxy froze `DocumentTabStrip`, because React context propagates by identity. What remains inside

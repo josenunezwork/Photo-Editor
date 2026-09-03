@@ -98,7 +98,15 @@ src/
   ui/                # React components
     layout/          # AppShell, MenuBar, ToolOptionsBar, Toolbar, StatusBar, PanelDock
     panels/          # LayersPanel, PropertiesPanel, HistoryPanel, ColorPanel
-    canvas/          # CanvasView (WebGL canvas + pointer handling + overlays/rulers)
+    canvas/          # eager entry set: CanvasView, action context, optional loader, transient lifecycle
+      agent/         # bounded Agent Run image-inspection and selection-coverage helpers
+      creativeStudio/ # reviewed Creative Studio canvas artifacts, witnesses, and publication
+      geometry/      # canvas-local rectangle and transform geometry
+      hooks/         # canvas interaction, document I/O, drawable-target, and agent-gateway hooks
+      overlay/       # overlays, floating hosts, HUDs, notifications, and provenance presentation
+      pixelOps/      # canvas-scoped pixel helpers and checked raster-operation transactions
+      segmentation-lazy/ # first-use local-segmentation UI and runtime boundary
+      snapshot/      # bounded capture, encoding, hydration, and export-region helpers
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
     automation/      # review, consent, previews, recovery, and operator controls
       agentBrief/     # Agent Brief attachments and handoff surfaces
