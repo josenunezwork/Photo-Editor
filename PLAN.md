@@ -858,3 +858,39 @@ Vitest after wave 1: **993 files / 12,629 tests passed, 1 skipped** (348 s seria
 522.64 / precache 1124.69 / Agent Run 332.94 kB gzip, shape guard clean · final Vitest on the merged
 tree: **994 files / 12,632 tests passed, 1 skipped** (346 s serial) · Playwright `chromium-desktop`
 once, real input: 106 tests, 104 passed and 2 failed on the first run, both attributed by the baseline playbook before anything was blamed: the AI Treatment consent test failed identically at the round's base commit `f2c384b7` in a throwaway worktree (an `evaluateAll` read racing the asynchronously painted gridded preview) and is fixed here by gating on the image; the Project Mission focus test passed alone and belongs to the known order-sensitive focus class, left as is. Both pass on re-run..
+
+## Canvas Reply program — planning round (2026-09-03)  🔵
+
+**Owner ask:** *"be creative; look at how the agentic harness works … we are not married to how it
+functions … think of giving the user a magical experience."* A 69-agent pass (seven source readers,
+ten angle designers, fifty judged proposals, synthesis, adversarial critic) plus one live keyless run
+driven through `window.gimpshopAutomation` produced the vision, published to the owner as the
+artifact "The Canvas Is the Reply" and distilled into
+[`.codex/north-star-canvas-reply.md`](.codex/north-star-canvas-reply.md). Measured live: the
+two-node "warm vintage look" costs **12 gestures, 2 consent ticks, ≈700 words of chrome, ≈100 s**;
+the Looks panel does it in one click. Organising idea: **the canvas is the reply** — proposals render
+on the live canvas through the speculative-document slot the Looks hover already uses.
+
+**Nine specs, nine parallel Codex planning lanes** (`gpt-5.6-sol`, ultra, fast tier, one worktree
+each, ~32 min): `cr1-canvas-reply` … `cr9-do-this-to-the-rest`, 565–1,526 lines each, 6–16 dated
+planning deviations apiece — the lanes corrected the north-star on five live regions (not four),
+auto-enhance tiering (reviewed-local, not recipe steps), the impossibility of literal eager-byte
+identity, the missing fourth root-registration test, and the ADR-number collisions (schedule
+0069–0075 assigned). All nine lanes exited 1 at 09:44 when the Codex account hit its usage limit
+(resets 2026-09-07 06:34); every spec was complete on disk and was committed by the orchestrator.
+
+**Review (Opus, 29 agents, 0 errors):** three lenses per spec (pointer truth, invariant compliance,
+implementability), one cross-spec pass (56 files claimed by more than one lane; four hotspots:
+`CanvasView.tsx`, `CanvasActionsContext.tsx`, `AgentRunWorkspace.tsx`, `agent-run.browser.spec.ts`),
+one verdict pass. All nine **revise**, none rejected. The eight cross-spec decisions (single chip
+host as a composition contract, peek-strip contract and program verbs, non-modal peek, precedence
+matrix, cr7 owns the mask-plane seam, `vite.config.ts` ownership, roots `agent-look` + `editor-coach`
+only, ADR minting order, the serial train) are recorded in north-star §11. Spec revisions are being
+applied by nine Opus fixer agents; implementation of cr1 (the seam) started on Opus the same day.
+
+**Implementer note:** mid-round the owner said *"use opus for workflows and implementation here
+after … and on anything you can"*; the working agreement in `CLAUDE.md` still names Codex and is
+left for the owner to amend.
+
+*Status note:* 🔵 planning complete and indexed; implementation in progress (cr1 first, train per
+north-star §11.10). Gate evidence lands per lane in later entries.
