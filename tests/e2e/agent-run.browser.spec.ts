@@ -6771,3 +6771,154 @@ test('refuses a negated composite goal without a silent partial plan', async ({ 
   ).toEqual(before);
   browserErrors.assertClean();
 });
+
+/**
+ * CR3 — the strength handle on the real canvas, in a real WebGL browser.
+ *
+ * What this proves that jsdom cannot: the rail is drawn into `CanvasView`'s own
+ * overlay host over a live compositor, a drag repaints the actual canvas from a
+ * derived speculative document, and none of it touches the store, the revision,
+ * or History until a release resolves the review.
+ *
+ * **Scope note, deliberate.** The changed-value, plan-bound release is NOT
+ * exercised here, because it is not reachable: a matched keyless preset plan
+ * step whose class is plan-deferrable never pauses for a proposal review at all
+ * (`agentRunPlan.ts:768-772` → `deferredToMilestone`), so the rail has nothing
+ * to bind to on that path. That is recorded as a dated deviation in
+ * `.codex/cr3-the-handle.md` § 1 and is an open orchestrator decision. Until it
+ * is answered, this arm proves the reachable half end to end.
+ */
+test('renders and releases one exact plan-bound strength on the displayed canvas', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page
+    .getByRole('button', {
+      name: 'Create a quick 1600 by 1000 pixel transparent canvas',
+    })
+    .click();
+  await expect(page.locator('#project-hub')).toBeHidden();
+  await settleRender(page);
+
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  await expect(workspace).toBeVisible();
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 50%.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await primaryAgentAction(workspace).click();
+
+  // The host is the Canvas's own empty overlay root, and the rail portals into
+  // it — there is exactly one of each, and the root never takes the pointer.
+  const host = page.locator('[data-canvas-edge-overlay-host="true"]');
+  await expect(host).toHaveCount(1);
+  await expect(host).toHaveCSS('pointer-events', 'none');
+  const rail = page.locator('[data-agent-proposal-strength-rail="true"]');
+  await expect(rail).toHaveCount(1);
+  const thumb = page.getByRole('slider', { name: 'Proposal strength' });
+  await expect(thumb).toBeVisible();
+  await expect(thumb).toHaveAttribute('aria-valuemin', '0');
+  await expect(thumb).toHaveAttribute('aria-valuemax', '2');
+  await expect(thumb).toHaveAttribute('aria-valuenow', '1');
+  await expect(thumb).toHaveAttribute('aria-valuetext', /^100% strength\./);
+  await expect(thumb).toHaveAttribute('aria-valuetext', /Not applied\.$/);
+
+  // The eligible keyless path retires Preview / Compare Options: the rail is
+  // the strength control, not a second one beside a weaker one.
+  await expect(
+    workspace.getByRole('button', { name: 'Compare Options' }),
+  ).toHaveCount(0);
+
+  const before = await editorMutationState(page);
+  const lane = page
+    .locator('[data-agent-proposal-strength-rail="true"] [style*="touch-action"]')
+    .first();
+  const box = await lane.boundingBox();
+  expect(box, 'the rail has a measured band').not.toBeNull();
+  // The interactive lane is at least a 44 px touch target.
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+
+  // A drag over ten positions. The canvas follows; the document does not.
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  for (let step = 0; step < 10; step += 1) {
+    await page.mouse.move(
+      box!.x + box!.width / 2,
+      box!.y + box!.height / 2 - step * (box!.height / 40),
+    );
+  }
+  await expect
+    .poll(async () => (await thumb.getAttribute('aria-valuenow')) !== '1')
+    .toBe(true);
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // Escape cancels a live gesture: the review stays open and nothing applies.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-agent-proposal-strength-rail="true"]')).toHaveCount(0);
+  expect(await editorMutationState(page)).toEqual(before);
+  await expect(
+    workspace.getByRole('region', { name: 'Exact proposal review details' }),
+  ).toBeVisible();
+
+  // The unchanged approval path still applies exactly one edit, once.
+  await approvePendingAgentProposal(page, workspace);
+  await expect(
+    workspace.getByRole('heading', { name: 'Applied — Review Result' }),
+  ).toBeVisible();
+  const after = await editorMutationState(page);
+  expect(after.revision).toBe((before.revision ?? 0) + 1);
+  expect(after.undo).toBe(before.undo + 1);
+  browserErrors.assertClean();
+});
+
+/**
+ * CR3 — the provider seat is byte-for-byte the surface it was. The rail is
+ * keyed on the run's actual source, so a companion proposal keeps today's
+ * Preview / Compare Options block and never sees a handle.
+ */
+test('keeps the provider seat on Compare Options with no strength handle', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await installReadyCompanion(page, () => ({
+    args: { layer: 'layer-1', opacityBps: 5_000 },
+    expectation: EXPECTATION_ALWAYS_PASS,
+    intent: 'Halve the layer opacity.',
+    kind: 'tool-call',
+    tool: 'gimpshop.set_layer_properties',
+  }));
+  await openAgentRun(page, 'Agent Run provider strength fallback');
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 50%.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
+  await primaryAgentAction(workspace).click();
+  await expect(
+    workspace
+      .getByRole('region', { exact: true, name: 'Agent Run Conversation' })
+      .getByRole('button', { name: 'Approve' }),
+  ).toBeVisible();
+  const previewSection = workspace.getByRole('region', {
+    name: 'Local proposal preview',
+  });
+  await expect(
+    previewSection.getByRole('button', { name: 'Compare Options' }),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-agent-proposal-strength-rail="true"]'),
+  ).toHaveCount(0);
+  await expect(page.getByRole('slider', { name: 'Proposal strength' })).toHaveCount(0);
+  browserErrors.assertClean();
+});

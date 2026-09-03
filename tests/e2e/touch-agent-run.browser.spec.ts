@@ -819,3 +819,79 @@ test('keeps the canvas reachable in phone peek', async ({ page }) => {
   expect(await editorHistoryState(page)).toEqual(before);
   browserErrors.assertClean();
 });
+
+/**
+ * CR3 — the handle at 375 × 812, with real touch emulation.
+ *
+ * The two things this has to prove are the two that a desktop run cannot: the
+ * rail is actually reachable over a NON-modal peek strip (with a live focus
+ * trap and a backdrop it could not be dragged at all), and the release gesture
+ * has a labelled `type="button"` twin that carries the value — the AX33 § 3.5
+ * narrowing's own requirement.
+ */
+test('keeps the proposal strength handle operable at 375 by 812', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await openAgentRunOnLayeredSample(page);
+  const canvas = page.locator('#canvas-workspace');
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+  const before = await editorHistoryState(page);
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 50%.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await primaryAgentAction(workspace).click();
+
+  // Peek is non-modal, or the rail is undraggable by construction.
+  await expect(peekSheet).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveCount(0);
+  await expect(canvas).toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+
+  const rail = page.locator('[data-agent-proposal-strength-rail="true"]');
+  await expect(rail).toHaveCount(1);
+  const thumb = page.getByRole('slider', { name: 'Proposal strength' });
+  await expect(thumb).toBeVisible();
+
+  // Targets: the rail lane, the strip's value-carrying primary, and the fixed
+  // `Back to Review` twin are each at least 44 px in their gesture axis.
+  const lane = rail.locator('[style*="touch-action"]').first();
+  const laneBox = await lane.boundingBox();
+  expect(laneBox, 'the rail has a measured band').not.toBeNull();
+  expect(laneBox!.width).toBeGreaterThanOrEqual(44);
+  expect(laneBox!.height).toBeGreaterThanOrEqual(160);
+
+  const apply = page.getByRole('button', { name: /^Apply \d/ });
+  await expect(apply).toBeVisible();
+  const applyBox = await apply.boundingBox();
+  expect(applyBox!.height).toBeGreaterThanOrEqual(44);
+  const back = page.getByRole('button', {
+    name: AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
+  });
+  const backBox = await back.boundingBox();
+  expect(backBox!.height).toBeGreaterThanOrEqual(44);
+
+  // A real touch drag on the rail: the canvas follows, the document does not.
+  await page.touchscreen.tap(
+    laneBox!.x + laneBox!.width / 2,
+    laneBox!.y + laneBox!.height / 2,
+  );
+  await expect
+    .poll(async () => thumb.getAttribute('aria-valuenow'))
+    .not.toBe('1');
+  await expect(canvas).toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  expect(await editorHistoryState(page)).toEqual(before);
+
+  // The strip's primary carries the exact value it would apply, so nobody
+  // presses it blind, and nothing has overflowed the viewport.
+  await expect(apply).toHaveAccessibleName(/^Apply \d/);
+  await assertNoViewportOverflow(page);
+  browserErrors.assertClean();
+});
