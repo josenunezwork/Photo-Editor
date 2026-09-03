@@ -1,5 +1,12 @@
 import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 
+// The file-kind predicate, the MIME literal, and the download-name helper live
+// outside this module so a shell that only needs to *recognise* an `.ora` file
+// never pulls the ZIP reader/writer onto the boot path. Re-exported here so
+// every existing `@/lib/project/openRaster` importer keeps its spelling.
+import { OPEN_RASTER_MIME_TYPE } from './projectFileKinds';
+export { OPEN_RASTER_MIME_TYPE, isOpenRasterFile, openRasterDownloadName } from './projectFileKinds';
+
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { ArchiveLimitError, assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/platform/archiveLimits';
 import { checkedRgba8BufferByteLength, validateProjectDimension } from '@/lib/dimensions';
@@ -16,7 +23,6 @@ import type { BlendMode } from '@/model/types';
  * baseline-compatible.
  */
 
-export const OPEN_RASTER_MIME_TYPE = 'image/openraster';
 export const OPEN_RASTER_VERSION = '0.0.6';
 export const OPEN_RASTER_THUMBNAIL_MAX_SIZE = 256;
 
@@ -538,15 +544,6 @@ export async function parseOpenRasterFile(file: File): Promise<ParsedOpenRaster>
   return parseOpenRasterArchive(await file.arrayBuffer(), {
     documentName: file.name.replace(/\.ora$/i, '') || 'OpenRaster document',
   });
-}
-
-export function isOpenRasterFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.ora') || file.type === OPEN_RASTER_MIME_TYPE;
-}
-
-export function openRasterDownloadName(document: Pick<Document, 'name'>): string {
-  const base = document.name.trim().replace(/\.ora$/i, '').replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ') || 'Untitled';
-  return base + '.ora';
 }
 
 export function openRasterWarningSummary(warnings: readonly OpenRasterWarning[]): string | null {

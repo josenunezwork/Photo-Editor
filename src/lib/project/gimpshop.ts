@@ -1,4 +1,15 @@
 import { isRecord } from '@/lib/guards';
+// The file-kind predicate and the name helpers live outside this module so a
+// shell that only needs to *recognise* a `.gimpshop` file never pulls the
+// archive reader/writer onto the boot path. Re-exported here so every existing
+// `@/lib/project/gimpshop` importer keeps its spelling.
+export {
+  isGimpshopProjectFile,
+  projectDownloadName,
+  projectFileNamePreview,
+  sanitizeFileName,
+  type ProjectFileNamePreview,
+} from './projectFileKinds';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 
 import { BLEND_MODES } from '@/engine/blendModes';
@@ -562,34 +573,6 @@ export function projectAssetBlob(project: ParsedGimpshopProject, path: string, t
   return new Blob([uint8ArrayToArrayBuffer(bytes)], { type });
 }
 
-export function isGimpshopProjectFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.gimpshop') || file.type === 'application/x-gimpshop';
-}
-
-export function projectDownloadName(document: Document): string {
-  return sanitizeFileName(document.name || 'Untitled') + '.gimpshop';
-}
-
-export interface ProjectFileNamePreview {
-  downloadName: string;
-  note: string;
-}
-
-export function projectFileNamePreview(fileName: string): ProjectFileNamePreview {
-  const trimmed = fileName.trim();
-  const withoutExtension = trimmed.replace(/(?:\.gimpshop)+$/i, '');
-  const downloadName = sanitizeFileName(withoutExtension) + '.gimpshop';
-
-  return {
-    downloadName,
-    note: trimmed.length > 0 ? 'Downloads as ' + downloadName : 'Blank names download as ' + downloadName,
-  };
-}
-
-export function sanitizeFileName(name: string): string {
-  const cleaned = name.trim().replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ');
-  return cleaned.length > 0 ? cleaned : 'Untitled';
-}
 
 function parseManifest(value: unknown): GimpshopManifest {
   const manifest = expectRecord(value, 'manifest');

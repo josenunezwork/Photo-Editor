@@ -49,23 +49,19 @@ import {
   type DocumentTabSession,
   type SmartObjectContentsEdit,
 } from '@/lib/document/documentTabs';
-import {
-  createGimpshopArchive,
-  isGimpshopProjectFile,
-  parseGimpshopProject,
-  projectAssetBlob,
-  projectDownloadName,
-  sanitizeFileName,
-} from '@/lib/project/gimpshop';
+// Only the synchronous file-kind sniffing and naming is static. The GIMPshop
+// and OpenRaster archive readers/writers are ~12 kB gzip of fflate-driven
+// codec that no boot path needs, so each open/save/export call site loads its
+// codec with `await import()` — the same shape the Photoshop codec below has
+// used since it shipped.
 import {
   OPEN_RASTER_MIME_TYPE,
-  createFlattenedOpenRasterArchive,
-  createOpenRasterArchive,
+  isGimpshopProjectFile,
   isOpenRasterFile,
   openRasterDownloadName,
-  openRasterWarningSummary,
-  parseOpenRasterFile,
-} from '@/lib/project/openRaster';
+  projectDownloadName,
+  sanitizeFileName,
+} from '@/lib/project/projectFileKinds';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recent';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
@@ -542,6 +538,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
+      const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
       const project = await parseGimpshopProject(file);
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(project.document);
@@ -712,6 +709,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
+      const { openRasterWarningSummary, parseOpenRasterFile } = await import('@/lib/project/openRaster');
       const project = await parseOpenRasterFile(file);
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(project.document);
@@ -2148,6 +2146,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return false;
       }
       saveStage = 'archive';
+      const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
       const archive = await createGimpshopArchive({
         document: currentDocument,
         viewport: savingSession.viewport,
@@ -2282,6 +2281,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
 
     try {
+      const { createOpenRasterArchive, openRasterWarningSummary } = await import('@/lib/project/openRaster');
       const result = await createOpenRasterArchive({
         document: currentDocument,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
@@ -2314,6 +2314,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
 
     try {
+      const { createFlattenedOpenRasterArchive } = await import('@/lib/project/openRaster');
       const result = await createFlattenedOpenRasterArchive({
         document: currentDocument,
         readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),

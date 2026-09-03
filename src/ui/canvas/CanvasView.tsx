@@ -198,11 +198,9 @@ import {
 import type { BlendMode } from '@/model/types';
 import {
   isGimpshopProjectFile,
-  sanitizeFileName,
-} from '@/lib/project/gimpshop';
-import {
   isOpenRasterFile,
-} from '@/lib/project/openRaster';
+  sanitizeFileName,
+} from '@/lib/project/projectFileKinds';
 import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agent/agentImageInspection';
 import { computeAgentColorRangeSelectionV1, type AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
