@@ -27,6 +27,22 @@ import {
   type McpCompanionV1,
 } from './mcp-companion';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Companion Constants and Routes    — Wire bounds, provider profiles, routes, headers, and failure vocabulary define the server seam.
+//   2. Failure Diagnostics               — Stable logs, provider status, failure codes, and stages keep remote text outside errors.
+//   3. Treatment Call Validation         — Transport selection, cardinality, capability gaps, and retry predicates share closed semantics.
+//   4. Loopback HTTP Boundary            — JSON/NDJSON responses, origin, nonce, address, and body admission protect the local endpoint.
+//   5. Planning Prompts and Corrections  — Image projection, privacy instructions, and retry corrections share planning context.
+//   6. Proposal and Planner Contracts    — Artifact inputs, status payloads, strict issue codes, and harness options form one plan grammar.
+//   7. Planning Lease and Deferred Modules — Cancellation, deadlines, concurrency, and first-use server modules share lifecycle state.
+//   8. Target Criteria and Provider Modules — Criteria submission plus region, MCP, and Agent Run loaders share provider adapters.
+//   9. Region Suggestion Contract        — Strict response parsing and the closed tool schema define the reviewed region route.
+//  10. Vite Plugin Entrypoint            — Middleware admission and route dispatch remain in the development-only plugin owner.
+// Search for "── N." to jump. Readers that parse this file as text: agent-run-live-browser-eval.test.ts, gemini-model-literal.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Companion Constants and Routes ─────────────────────────────────────────
+
 /**
  * Client validation permits up to 1,000,000 image data-url characters,
  * 256 KiB selected-reference metadata, and a 12,000-character goal. JSON
@@ -109,6 +125,8 @@ export type LocalAiCompanionFailureStage =
   | 'provider-http'
   | 'provider-response';
 
+// ── 2. Failure Diagnostics ────────────────────────────────────────────────────
+
 export function logLocalAiCompanionFailure(
   stage: LocalAiCompanionFailureStage,
   code: LocalAiCompanionFailureCode,
@@ -176,6 +194,8 @@ export function localAiCompanionFailureStageForError(
  * off. Keep these spellings closed rather than treating an arbitrary value as
  * an implicit provider feature flag.
  */
+// ── 3. Treatment Call Validation ──────────────────────────────────────────────
+
 export type LocalAiGeminiTransport = 'generate-content' | 'interactions';
 
 export function resolveLocalAiGeminiTransport(
@@ -285,6 +305,8 @@ export function mayAcceptLocalAiTreatmentCapabilityGapAfterExecutions(options: {
     })
   );
 }
+
+// ── 4. Loopback HTTP Boundary ─────────────────────────────────────────────────
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -405,6 +427,8 @@ export async function readLocalAiCompanionJsonBody(
     throw new Error('invalid-json');
   }
 }
+
+// ── 5. Planning Prompts and Corrections ───────────────────────────────────────
 
 function planImages(
   request: AiTreatmentCompanionPlanRequest,
@@ -679,6 +703,8 @@ export function isLocalAiTreatmentCanaryRecipe(recipe: {
   );
 }
 
+// ── 6. Proposal and Planner Contracts ─────────────────────────────────────────
+
 interface LocalAiTreatmentRecipeProposal {
   errors: string[];
   recipe: {
@@ -909,6 +935,8 @@ export function localAiTreatmentPlannerHarnessOptions(
     }) => toolDefinitionsForRound(round, previouslyCalledToolNames),
   };
 }
+
+// ── 7. Planning Lease and Deferred Modules ────────────────────────────────────
 
 interface AbortableCompanionConnection {
   aborted?: boolean;
@@ -1317,6 +1345,8 @@ async function projectTargetCriteriaModules(server: {
 }
 
 /** Exactly one tool call and no provider prose may cross this narrow route. */
+// ── 8. Target Criteria and Provider Modules ───────────────────────────────────
+
 export function parseProjectTargetCriteriaProviderSubmit(
   value: unknown,
 ): unknown | null {
@@ -1477,6 +1507,8 @@ async function agentRunModules(server: {
       (new (message: string) => Error) | undefined,
   };
 }
+
+// ── 9. Region Suggestion Contract ─────────────────────────────────────────────
 
 const REGION_SUGGESTION_ROUTE = '/region-suggestions';
 const REGION_SUGGESTION_TOOL_NAME = 'submit_region_suggestions';
@@ -1702,6 +1734,8 @@ export function localRegionSuggestionTool(): Record<string, unknown> {
  * Development-server-only, same-origin route. The route is never installed
  * unless Vite config explicitly enables it with GIMPSHOP_LOCAL_AI=1.
  */
+// ── 10. Vite Plugin Entrypoint ─────────────────────────────────────────────────
+
 export function localAiCompanionPlugin(
   options: {
     environment?: Record<string, string | undefined>;
