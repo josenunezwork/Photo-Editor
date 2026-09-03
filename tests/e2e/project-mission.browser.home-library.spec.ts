@@ -427,7 +427,7 @@ test('reviews one consented Gemini Rule Helper proposal locally before replacing
   await expect(mission.getByLabel('Local match count')).toHaveText(
     /3 matched · 3 selected/,
   );
-  releaseMock?.();
+  (releaseMock as (() => void) | null)?.();
 
   const proposal = helper.getByRole('heading', {
     name: 'Review Proposed Local Rules',

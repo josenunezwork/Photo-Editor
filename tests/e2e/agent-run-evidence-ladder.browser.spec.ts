@@ -175,8 +175,8 @@ test('writes only the two measured mounted rungs', async () => {
   // artifact. Only the dedicated fixed launcher supplies correlations.
   if (!sourceDigest || !specDigest) return;
   const artifact = createMountedEvidenceArtifactV1({ version: 'agent-run-mounted-evidence-v2', sourceDigest, specDigest, rungs: [
-    { rung: 'R3', evidenceClass: 'native-mounted-browser', terminal: 'complete', nativeHistoryTransitions: observed.r3.transitions, exactPreviewBoundaries: observed.r3.previews, previewEvidenceDigest: observed.r3.previewDigest, undoBaseline: true, remoteRequestCount: observed.r3.remote, companionRequestsForwarded: observed.r3.forwarded },
-    { rung: 'R4', evidenceClass: 'native-mounted-browser', terminal: 'succeeded', targetCount: 2, exportCount: 2, decisionAndVerificationPresent: true, libraryAnalyticsUnchanged: true, remoteRequestCount: observed.r4.remote, companionRequestsForwarded: observed.r4.forwarded },
+    { rung: 'R3', evidenceClass: 'native-mounted-browser', terminal: 'complete', nativeHistoryTransitions: observed.r3.transitions, exactPreviewBoundaries: observed.r3.previews, previewEvidenceDigest: observed.r3.previewDigest, undoBaseline: true, remoteRequestCount: observed.r3.remote as 0, companionRequestsForwarded: observed.r3.forwarded as 0 },
+    { rung: 'R4', evidenceClass: 'native-mounted-browser', terminal: 'succeeded', targetCount: 2, exportCount: 2, decisionAndVerificationPresent: true, libraryAnalyticsUnchanged: true, remoteRequestCount: observed.r4.remote as 0, companionRequestsForwarded: observed.r4.forwarded as 0 },
   ] });
   const output = process.env.GIMPSHOP_AGENT_MOUNTED_EVIDENCE_OUTPUT;
   if (output) { await mkdir(dirname(output), { recursive: true }); await writeFile(output, JSON.stringify(artifact) + '\n', { encoding: 'utf8', mode: 0o600 }); }

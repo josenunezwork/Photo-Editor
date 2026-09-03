@@ -120,12 +120,14 @@ describe('live Gemini evidence publication', () => {
     );
     mutableFrames[0]!.fileName = '../../../escaped.jpg';
     mutableFrames[0]!.bytes.fill(0);
+    // @ts-expect-error Deliberately mutate the validated literal after publication begins.
     mutableSummary.proof = 'changed-after-validation';
+    // @ts-expect-error Deliberately mutate the validated literal after publication begins.
     mutableSummary.receiptScore.mutationCount = 99;
     await publication;
 
     expect(await readdir(join(runDirectory, 'opacity-42'))).toEqual(
-      expect.arrayContaining(expectedLiveEvidenceFileNames('opacity-42')),
+      expect.arrayContaining(expectedLiveEvidenceFileNames('opacity-42') as string[]),
     );
     await expect(readFile(join(directory, 'escaped.jpg'))).rejects.toMatchObject({
       code: 'ENOENT',

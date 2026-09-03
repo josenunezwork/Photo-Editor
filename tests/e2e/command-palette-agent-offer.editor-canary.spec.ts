@@ -45,7 +45,7 @@ function recordRequests(page: Page): { urls: () => readonly string[] } {
   return { urls: () => urls };
 }
 
-interface AgentOfferProbeWindow extends Window {
+interface AgentOfferProbeWindow {
   gimpshopAutomation?: {
     createBlankDocument: (payload: { height: number; name: string; width: number }) => Promise<unknown>;
     runEditorCommand: (request: { allowUi?: boolean; id: string }) => Promise<{ outcome: string }>;

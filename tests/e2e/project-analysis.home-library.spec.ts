@@ -36,7 +36,7 @@ async function openProjectRequest(
   return dialog;
 }
 
-function installCompanionNonce(page: Page): Promise<void> {
+function installCompanionNonce(page: Page): ReturnType<Page['addInitScript']> {
   return page.addInitScript(() => {
     const nativeQuerySelector = Document.prototype.querySelector;
     Document.prototype.querySelector = function querySelector<

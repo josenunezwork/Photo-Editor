@@ -172,7 +172,7 @@ test('V2 binds duplicate local layer roles explicitly and remains provider-free 
   await expect(incompatible).toBeDisabled();
   await expect(incompatible).toContainText('Incompatible with this role');
   await reference.evaluate((element) => {
-    element.value = 'candidate-5';
+    (element as HTMLSelectElement).value = 'candidate-5';
     element.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await expect(reference).toHaveValue('candidate-1');
@@ -181,7 +181,7 @@ test('V2 binds duplicate local layer roles explicitly and remains provider-free 
     option.value = 'candidate-999';
     option.text = 'Forged candidate';
     element.append(option);
-    element.value = option.value;
+    (element as HTMLSelectElement).value = option.value;
     element.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await expect(reference).toHaveValue('candidate-1');

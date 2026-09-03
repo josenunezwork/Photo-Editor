@@ -7,6 +7,8 @@ import {
 } from '@playwright/test';
 
 import { GEMINI_PLANNING_PROFILE_ROUTES } from '../../src/lib/automation/provider/providerDefaults';
+import type { ProjectIntentCompanionPlanRequest } from '../../src/lib/automation/provider/projectIntentCompanion';
+import type { AutomationRecipe } from '../../src/lib/automation/recipe/recipeTypes';
 import {
   assertNoViewportOverflow,
   collectBrowserErrors,
@@ -898,11 +900,11 @@ test('AI Treatment uses project teaching roles without rolling those images into
   await expect(
     capabilityGap.getByRole('button', { name: 'Try Detailed Plan' }),
   ).toHaveCount(0);
-  expect(outbound?.selectedProjectRefIds).toHaveLength(2);
-  expect(outbound?.selectedProjectRefIds).not.toContain(
+  expect((outbound as { selectedProjectRefIds?: unknown } | null)?.selectedProjectRefIds).toHaveLength(2);
+  expect((outbound as { selectedProjectRefIds?: unknown } | null)?.selectedProjectRefIds).not.toContain(
     await originalProject.inputValue(),
   );
-  expect(outbound?.selectedProjectRefIds).not.toContain(
+  expect((outbound as { selectedProjectRefIds?: unknown } | null)?.selectedProjectRefIds).not.toContain(
     await desiredProject.inputValue(),
   );
 });
@@ -2713,7 +2715,7 @@ test('Full Project Request sends one consented planning preview, reviews every l
     return useAutomationJobsStore.getState().jobs.length;
   });
 
-  let outbound: Record<string, unknown> | null = null;
+  let outbound: ProjectIntentCompanionPlanRequest | null = null;
   let planningPosts = 0;
   let downloadCount = 0;
   page.on('download', () => {
@@ -2723,7 +2725,7 @@ test('Full Project Request sends one consented planning preview, reviews every l
     '**/__gimpshop/local-ai/project-intent-plan',
     async (route) => {
       planningPosts += 1;
-      outbound = route.request().postDataJSON() as Record<string, unknown>;
+      outbound = route.request().postDataJSON() as ProjectIntentCompanionPlanRequest;
       // Compile the returned artifact through the browser's current local
       // contract and the exact identity/version bindings which crossed the
       // loopback boundary. This catches stale fixtures without mirroring plan
@@ -2779,11 +2781,7 @@ test('Full Project Request sends one consented planning preview, reviews every l
           if (!result.plan) throw new Error(result.errors.join(' '));
           return result.plan;
         },
-        outbound as {
-          project: { id: string; updatedAt: number };
-          representativeTargetId: string;
-          targets: { id: string; version: number | null }[];
-        },
+        outbound,
       );
       await route.fulfill({
         body: [
@@ -2934,12 +2932,12 @@ test('Full Project Request sends one consented planning preview, reviews every l
   await expect(
     planner.getByRole('button', { name: /^(Run|Queue|Canary|Approve)/ }),
   ).toHaveCount(0);
-  expect(outbound?.goal).toBe(
+  expect((outbound as ProjectIntentCompanionPlanRequest | null)?.goal).toBe(
     'Make the catalog consistent while retaining natural texture.',
   );
-  expect(outbound?.representativeTargetId).toBe(representative.id);
+  expect((outbound as ProjectIntentCompanionPlanRequest | null)?.representativeTargetId).toBe(representative.id);
   expect(
-    (outbound?.targets as { id: string }[] | undefined)?.map(
+    (outbound as ProjectIntentCompanionPlanRequest | null)?.targets?.map(
       (target) => target.id,
     ),
   ).toEqual(project.documents.map((document) => document.id));
@@ -2996,11 +2994,7 @@ test('Full Project Request sends one consented planning preview, reviews every l
         await import('/src/lib/automation/project/projectIntentPlan.ts');
       return planModule.serializeProjectIntentPlanV1(result.plan);
     },
-    outbound as {
-      project: { id: string; updatedAt: number };
-      representativeTargetId: string;
-      targets: { id: string; version: number | null }[];
-    },
+    (outbound as ProjectIntentCompanionPlanRequest | null)!,
   );
 
   const downloadPromise = page.waitForEvent('download');
@@ -5063,13 +5057,15 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
         delayNextCanaryDecode = value === true;
       },
     });
-    window.createImageBitmap = async (...args) => {
+    window.createImageBitmap = (async (
+      ...args: Parameters<typeof window.createImageBitmap>
+    ) => {
       if (delayNextCanaryDecode) {
         delayNextCanaryDecode = false;
         await new Promise<void>((resolve) => window.setTimeout(resolve, 800));
       }
       return nativeCreateImageBitmap(...args);
-    };
+    }) as typeof window.createImageBitmap;
   });
   await openFreshEditor(page);
   const createdProject = await libraryApi(page).createProject(
@@ -5413,7 +5409,7 @@ test('imports a compound frozen-look plan, reviews ordered steps, and queues its
       const preset = presetsModule.getPreset('vivid');
       if (!preset) throw new Error('Vivid fixture preset is unavailable.');
       const snapshot = snapshotsModule.captureLookPresetSnapshotV1(preset);
-      const recipe = {
+      const recipe: AutomationRecipe = {
         description:
           'Resize, denoise, apply captured Vivid, add fixed text, then export a new PNG.',
         id: 'e2e-ai-treatment-compound-proof',

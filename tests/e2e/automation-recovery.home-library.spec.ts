@@ -179,7 +179,7 @@ test.describe('automation quarantine recovery', () => {
     await page.waitForLoadState('domcontentloaded');
     await expect.poll(() => page.evaluate(() => {
       const entries = performance.getEntriesByType('navigation');
-      return entries.at(-1)?.type ?? null;
+      return (entries.at(-1) as PerformanceNavigationTiming | undefined)?.type ?? null;
     })).toBe('reload');
     await expect(page.locator('#canvas-workspace')).toBeVisible();
     await expect(page.getByRole('alertdialog', { name: 'Automation Recovery Required' })).toHaveCount(0);

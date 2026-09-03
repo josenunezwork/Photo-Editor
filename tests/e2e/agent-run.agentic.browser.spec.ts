@@ -72,7 +72,7 @@ interface AgenticStatus {
   structure: { layerCount: number; maskCount: number };
 }
 
-interface AgenticAutomationWindow extends Window {
+interface AgenticAutomationWindow {
   gimpshopAutomation?: { getStatus: () => AgenticStatus };
 }
 
