@@ -337,6 +337,24 @@ that disagrees with this section is wrong and is corrected, not argued with.
     CPU-filter registry (reached through exactly one dynamic door) and repricing the non-Agent
     on-demand fence 220 → 232 kB — a relocation from install cost to first-use cost, not a size
     win. Nothing here raises boot or precache.
+15. **The Agent on-demand fence after cr3b (measured 2026-09-03, owner decision pending).** With
+    cr3b's rail landed and pinned, the Agent on-demand family measures **350.81 / 355 kB gzip**
+    (agent-lazy 333.06, agent-review-lazy 4.91, agent-brief-lazy 4.70, agent-learn-lazy 8.14).
+    A sourcemap audit found **no module duplication** anywhere in the family and no dead code
+    worth deleting (largest candidate 0.26 kB): cr3b's own new code is 5.6 kB and 3.7 kB is cr3a's
+    substrate (release token, taste ledger V2) that only became reachable when the rail imported it.
+    The remaining lanes' own estimates sum to roughly 50–80 kB (cr3c ≤1, cr4 5–8, cr6 7.5, cr7 ≈5,
+    cr5a 8–13, cr8 4–7, cr9 23–39), against **4.2 kB** of headroom. Bundle-audit §5.7's order
+    (move behind a gesture → delete duplication → escalate, never raise a number in-lane) is
+    exhausted at step 2 for this family, because every module already sits behind the Agent Run
+    open gesture and is runtime-cached after first use. **Proposed to the owner, not applied:**
+    reprice `AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES` 355 → **430 kB** with this measured argument
+    written into `scripts/check-bundle-budget.ts` — the fence prices first-use fetch cost of a
+    surface the visitor has explicitly opened, not install cost; install-precache (1126) and boot
+    (524) stay exactly where they are; per-lane deltas stay individually escalated above 2 kB.
+    Until the owner decides, only lanes that fit the 4.2 kB (cr3c, then cr4 Half B if it measures
+    under) proceed; cr4 Half A, cr6, cr7, cr5a, cr8 and cr9 are blocked on this decision.
+
 
 ## 10. Open decisions for the owner (a spec proposes; it does not decide)
 
