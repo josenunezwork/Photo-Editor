@@ -7,7 +7,9 @@ const AGGREGATE_IMPORT_MARKER = Symbol.for('gimpshop.check-section-maps.aggregat
 
 export const SECTION_MAP_LINE_THRESHOLD = 1500;
 
-const SECTION_MAP_HEADER = '// SECTION MAP (ADR 0068';
+const SECTION_MAP_HEADER =
+  '// SECTION MAP (ADR 0068 — deliberately large; do not split for size)';
+const SECTION_MAP_HEADER_DIAGNOSTIC = '// SECTION MAP (ADR 0068';
 const SECTION_MAP_ENTRY_PATTERN = /^\s*\/\/\s+(\d+)\.\s+(.+?)\s+—(?:\s+.*)?$/u;
 const SECTION_BANNER_PATTERN = /^\s*\/\/\s*──\s+(\d+)\.\s+(.+?)\s+─+\s*$/u;
 
@@ -97,8 +99,8 @@ function itemLabel(item: SectionMapItem | undefined): string {
 
 export function sectionMapViolationReason(source: string): string | null {
   const lines = source.split(/\r?\n/u);
-  const headerIndex = lines.findIndex((line) => line.trimStart().startsWith(SECTION_MAP_HEADER));
-  if (headerIndex < 0) return `missing literal ${SECTION_MAP_HEADER} header`;
+  const headerIndex = lines.findIndex((line) => line.trim() === SECTION_MAP_HEADER);
+  if (headerIndex < 0) return `missing literal ${SECTION_MAP_HEADER_DIAGNOSTIC} header`;
 
   const mapEndIndex = lines.findIndex(
     (line, index) => index > headerIndex && /^\s*\/\/ Search for "── N\." to jump\./u.test(line),

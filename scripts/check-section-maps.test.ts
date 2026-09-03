@@ -136,6 +136,17 @@ describe('section map source inventory', () => {
     );
   });
 
+  it('rejects an ADR header with a non-conventional suffix', () => {
+    const source = mappedSource().replace(
+      '// SECTION MAP (ADR 0068 — deliberately large; do not split for size)',
+      '// SECTION MAP (ADR 0068-not-the-convention)',
+    );
+
+    expect(sectionMapViolationReason(source)).toBe(
+      'missing literal // SECTION MAP (ADR 0068 header',
+    );
+  });
+
   it('rejects a map with no Search terminator', () => {
     const source = mappedSource().replace(
       '// Search for "── N." to jump. Readers that parse this file as text: fixture.test.ts.',
