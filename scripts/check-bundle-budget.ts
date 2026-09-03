@@ -809,7 +809,7 @@ export interface BundleReport {
    * gzip byte sizes grouped by every Agent-family on-demand root
    * (AGENT_ON_DEMAND_JS_ROOTS): `agent-lazy` plus the four reserved AX family
    * roots, keyed root → file name → bytes. The whole family is summed against
-   * the one 300 kB Agent fence; the grouping exists so an over-budget failure
+   * the one 355 kB Agent fence; the grouping exists so an over-budget failure
    * can name WHICH family spent the bytes. Empty roots are retained so a
    * missing segment is distinguishable from an unmeasured root, mirroring the
    * non-Agent field below.
