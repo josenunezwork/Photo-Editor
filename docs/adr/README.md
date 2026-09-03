@@ -16,7 +16,7 @@ ADR 0063 was found unnecessary by AX14, and ADR 0064 (goal composition) was left
 ADR 0019 was only ever a placeholder offered in an IMP21 spec. A gap is therefore a closed question,
 not a lost file — do not reuse the number.
 
-## Records (55)
+## Records (57)
 
 | # | Decision |
 |---|---|
@@ -75,3 +75,5 @@ not a lost file — do not reuse the number.
 | 0066 | [The Centaur Turn — a Scoped Human Edit Window Inside a Live Run](0066-centaur-turn-human-step.md) |
 | 0067 | [Numeric Verification Evidence](0067-numeric-verification-evidence.md) |
 | 0068 | [Deliberate largeness: the seven biggest files earn their size](0068-deliberate-largeness.md) |
+| 0069 | [Gesture authorship — a handle release over an admissible proposal (keyless first)](0069-gesture-authored-proposal-strength.md) |
+| 0070 | [Keyless Instant Sessions With Restore-Backed Review Windows](0070-keyless-instant-sessions.md) |

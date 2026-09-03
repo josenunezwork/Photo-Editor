@@ -173,6 +173,14 @@ Delete the window module and the routing branch so `unsupported-command` returns
 created, so no data cleanup is needed; receipts written while the feature lived
 remain parseable because the member is additive.
 
+## Amendments
+
+> **Amendment — keyless Instant sessions with restore-backed review windows (2026-09-03; Canvas Reply cr4, minted with [ADR 0070](0070-keyless-instant-sessions.md)).**
+>
+> **ADR 0065 and ADR 0066 — durable trust and consent doctrine.** Record that Instant is a non-durable, non-graduating posture. Its decision is narrowed, counted, and continuously revocable; no ambient gesture resolves reversal; and any disclosed loss of agent rewind caused by a hand edit is accepted by that hand edit while native History remains.
+>
+> Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.
+
 ## References
 
 - [ADR 0004: Agent Runs](0004-agent-runs.md)

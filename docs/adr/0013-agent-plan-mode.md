@@ -526,3 +526,11 @@ about hostile-input coverage beyond the parsers' closed grammars. The
 "static and content-free" characterization of the outbound additions — one
 declaration, two fixed sentences, one local header, all on an armed turn only —
 is an argument recorded for owner review, not a settled ruling.
+
+## Amendments
+
+> **Amendment — keyless Instant sessions with restore-backed review windows (2026-09-03; Canvas Reply cr4, minted with [ADR 0070](0070-keyless-instant-sessions.md)).**
+>
+> **ADR 0013 — Agent Plan Mode.** Narrow the requirement to pause before each admissible local step only when the operator has explicitly chosen Instant for the accepted plan and durable admission has succeeded. Count authorization by exact child run, plan digest, action id, operation class, and remaining window slot. Revoke on any mismatch, refusal, foreign change, or exit; plan edits require a new admission.
+>
+> Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.

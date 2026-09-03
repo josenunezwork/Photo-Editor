@@ -146,3 +146,11 @@ suite are required for changes to this lane.
 This ADR makes no claim about provider quality or about hostile-input coverage
 beyond the tests that have actually passed. No contract in this document is
 runtime execution evidence.
+
+## Amendments
+
+> **Amendment — keyless Instant sessions with restore-backed review windows (2026-09-03; Canvas Reply cr4, minted with [ADR 0070](0070-keyless-instant-sessions.md)).**
+>
+> **ADR 0010 — session operation allowlists.** Narrow its per-operation pause only for an admitted Instant child to the same five closed classes later established by ADR 0021. Count the exception to four unresolved mutations and one exact plan/child/document fence. Revoke it through decision 6. Do not modify or extend the ordinary 30-minute allowlist record.
+>
+> Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.

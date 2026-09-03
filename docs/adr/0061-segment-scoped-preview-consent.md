@@ -167,6 +167,14 @@ Remove the `'segment'` member and its grant/liveness functions; the scope collap
 back to ADR 0023's two tempos and the default path is untouched. No persisted data
 exists to clean up, by decision 3.
 
+## Amendments
+
+> **Amendment — keyless Instant sessions with restore-backed review windows (2026-09-03; Canvas Reply cr4, minted with [ADR 0070](0070-keyless-instant-sessions.md)).**
+>
+> **ADR 0023 and ADR 0061 — standing and segment-scoped preview consent.** Narrow preview-generation consent on the no-egress local-planner seat to the explicit Run Instantly gesture plus the exact restore/document/plan proof. Count it to one child window and at most four mutations. Revoke it on any fresh visual-preview requirement, document/source/policy drift, or window boundary. Provider, hosted-proxy, BYO-key, companion, and Ask paths retain the checkbox and current sentence byte-for-byte.
+>
+> Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.
+
 ## References
 
 - [ADR 0010: Session Operation Allowlists](0010-session-operation-allowlists.md)

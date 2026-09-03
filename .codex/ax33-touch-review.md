@@ -309,7 +309,7 @@ divider. Not obviously right — §5.7, reported not taken.
 > accessible name. No swipe, fling, long-press, drag, or double-tap on any review surface keeps,
 > undoes, approves, declines, reverts, or stops anything — at any width, on any pointer type.**
 
-Pinned by a new source-text guard, `src/ui/automation/runWorkspace/touchConsentInvariant.test.ts`
+Pinned by a new source-text guard, `src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts`
 (a `.ts` file — §1G):
 
 1. Over `DeferredMilestoneReview.tsx`, `AgentConversationThread.tsx`,
@@ -402,7 +402,7 @@ An implementer lane may create or edit **only** these:
 - `src/ui/automation/runWorkspace/AgentRunDecisionPresentation.tsx`
 - `src/ui/automation/runWorkspace/AgentRepairOfferCard.tsx`
 - `src/ui/automation/runWorkspace/AgentRepairOfferCard.test.tsx`
-- `src/ui/automation/runWorkspace/touchConsentInvariant.test.ts` *(new)*
+- `src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts` *(new)*
 - `src/ui/automation/AgentConversationThread.tsx`
 - `src/ui/automation/AgentConversationThread.test.tsx`
 - `src/ui/automation/AgentDiffViewer.tsx`
@@ -655,3 +655,19 @@ Do not claim any suite is green that you did not run, and do not claim the surfa
 > from zero by this gate, but it is structurally a new boot-charged CSS rule against 0.86 kB of
 > boot headroom, bought for 4px of spacing between controls the sweep already measures at ≥44px.
 > Declined per the round forecast; the sweep's measured minimum stands in the lane report.
+
+## Amendment — § 3.5 narrowing for the Canvas Reply strength rail (2026-09-03, orchestrator-owned)
+
+> **2026-09-03 narrowing — one captured release on one strength rail may resolve one `approve`.**
+>
+> AX33 § 3.5's sentence holds byte-unchanged everywhere else, in both halves: a gesture may never resolve a decision, and Keep, Undo, Decline, Revert and Stop remain reachable only by a press on a labelled `type="button"` control carrying the action in its accessible name — at any width, on any pointer type.
+>
+> **Narrow:** on `runSource === 'local-planner'` only, one `role="slider"` Canvas Reply strength rail, bound to one pending proposal in the three scalar previewable families, may resolve **only** the `approve` decision, and only from (a) a pointer captured by that rail from a pointerdown inside its own ≥ 44 px hit area, or (b) `Enter` while that slider holds focus. The rail carries the action in its accessible name and its settled exact values in `aria-valuetext`, and the phone peek strip's labelled `type="button"` control `Apply <N>%` is a first-class twin of the same act. No swipe, fling, long-press, double-tap, wheel, hover, focus change, canvas drag, or ambient gesture resolves anything, on the rail or anywhere else.
+>
+> **Count:** one release resolves one review of one proposal. It authorizes no second use, no neighbouring value, no other decision, and no other surface.
+>
+> **Revoke:** pointercancel, lost pointer capture, a pointerdown that began outside the hit area, Escape, transient-slot or displayed-frame loss, run source change, document/run/action drift, slow-device withdrawal, and unmount each cancel without resolving. Removing the rail restores the invariant's absolute reading with no migration.
+>
+> The guard file `src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts` gains the rail in its `REVIEW_SURFACES` list under this carve-out, retaining every clause for every other surface and proving that no gesture other than the two named above resolves any decision on the rail.
+>
+> Source: `.codex/cr3-the-handle.md` § 2 (ADR draft), minted alongside the ADR 0034 second amendment per `.codex/north-star-canvas-reply.md` § 11.9. The guard edit named in the last paragraph belongs to the integration lane that owns the exhaustive `touchConsentInvariant` scan list (north-star § 11.11), not to this record.

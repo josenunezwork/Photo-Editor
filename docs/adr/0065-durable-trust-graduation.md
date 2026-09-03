@@ -210,6 +210,14 @@ Delete the track-record module and its `gimpshop:` key; offers disappear and the
 in-session grant flow is exactly today's. No grant state can survive by
 construction, so rollback needs no authority cleanup.
 
+## Amendments
+
+> **Amendment — keyless Instant sessions with restore-backed review windows (2026-09-03; Canvas Reply cr4, minted with [ADR 0070](0070-keyless-instant-sessions.md)).**
+>
+> **ADR 0065 and ADR 0066 — durable trust and consent doctrine.** Record that Instant is a non-durable, non-graduating posture. Its decision is narrowed, counted, and continuously revocable; no ambient gesture resolves reversal; and any disclosed loss of agent rewind caused by a hand edit is accepted by that hand edit while native History remains.
+>
+> Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.
+
 ## References
 
 - [ADR 0010: Session Operation Allowlists](0010-session-operation-allowlists.md)
