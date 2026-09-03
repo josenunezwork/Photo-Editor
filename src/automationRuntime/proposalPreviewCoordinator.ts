@@ -44,6 +44,11 @@ import { canonicalStableJson, type CanonicalJsonBudget } from '@/lib/automation/
 import { sha256Text, type Sha256Hex } from '@/lib/automation/core/digest';
 import type { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { Document } from '@/model/Document';
+import {
+  PROPOSAL_PREVIEWABLE_FAMILIES,
+  type ProposalPreviewableFamilyV1,
+  type ProposalPreviewableRequestV1,
+} from '@/lib/automation/agent/review/agentProposalPreviewDocument';
 
 /** One preview capture may not exceed this encoded byte budget. */
 export const PROPOSAL_PREVIEW_MAX_BYTES = 350_000;
@@ -52,13 +57,16 @@ export const PROPOSAL_PREVIEW_MIN_EDGE = 64;
 /** One comparison retains at most three bounded local captures. */
 export const PROPOSAL_STRENGTH_VARIANT_MAX_TOTAL_BYTES = 1_000_000;
 
-/** The closed non-destructive proposal families a preview may render. */
-export const PROPOSAL_PREVIEWABLE_FAMILIES = [
-  'manage-effect',
-  'add-adjustment',
-  'set-layer-properties',
-] as const;
-export type ProposalPreviewableFamilyV1 = typeof PROPOSAL_PREVIEWABLE_FAMILIES[number];
+/**
+ * The closed non-destructive proposal families a preview may render, re-exported
+ * from the UI-neutral review contract so the pure derivation mapper never has to
+ * import this runtime coordinator to learn what is previewable.
+ */
+export {
+  PROPOSAL_PREVIEWABLE_FAMILIES,
+  type ProposalPreviewableFamilyV1,
+  type ProposalPreviewableRequestV1,
+} from '@/lib/automation/agent/review/agentProposalPreviewDocument';
 
 /**
  * Closed list of families a preview must refuse: destructive raster work
@@ -77,10 +85,13 @@ export const PROPOSAL_PREVIEW_REJECTED_FAMILIES = [
 ] as const;
 export type ProposalPreviewRejectedFamilyV1 = typeof PROPOSAL_PREVIEW_REJECTED_FAMILIES[number];
 
+/**
+ * The previewable union plus this coordinator's nine refusal-only variants. The
+ * split keeps the pure mapper structurally unable to accept a request family it
+ * must refuse.
+ */
 export type AgentProposalPreviewRequestV1 =
-  | Readonly<{ family: 'manage-effect'; documentBinding: unknown; layerBinding?: unknown; proposal: unknown }>
-  | Readonly<{ family: 'add-adjustment'; documentBinding: unknown; layerBinding?: unknown; proposal: unknown }>
-  | Readonly<{ family: 'set-layer-properties'; layerBinding: unknown; proposal: unknown }>
+  | ProposalPreviewableRequestV1
   | Readonly<{ family: ProposalPreviewRejectedFamilyV1 }>;
 
 export interface ProposalPreviewImageV1 {
@@ -190,8 +201,6 @@ function requestFamily(request: unknown): string | null {
   }
 }
 
-/** A preview request narrowed to the closed previewable families. */
-export type ProposalPreviewableRequestV1 = Extract<AgentProposalPreviewRequestV1, { family: ProposalPreviewableFamilyV1 }>;
 type PreviewableRequest = ProposalPreviewableRequestV1;
 
 type PreviewRequestClassification =
