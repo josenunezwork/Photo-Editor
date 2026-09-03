@@ -31,7 +31,7 @@ import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
-} from '@/ui/automation/runWorkspace/keylessLocalPlannerPresentation';
+} from '@/ui/automation/agentRun/workspace/keylessLocalPlannerPresentation';
 
 const companion = vi.hoisted(() => ({
   getStatus: vi.fn(),
@@ -50,9 +50,9 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   requestAgentCompanionTurn: companion.requestTurn,
 }));
 
-vi.mock('@/ui/automation/runWorkspace/provider/hostedProviderTransport', async (importOriginal) => ({
+vi.mock('@/ui/automation/agentRun/provider/hostedProviderTransport', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('@/ui/automation/runWorkspace/provider/hostedProviderTransport')
+    typeof import('@/ui/automation/agentRun/provider/hostedProviderTransport')
   >()),
   resolveHostedAgentRunTransportV1: hostedSeam.resolve,
 }));
@@ -70,7 +70,7 @@ import { AgentRunWorkspace } from './AgentRunWorkspace';
 import {
   AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
   AGENT_RUN_HOSTED_ROUTE_COPY,
-} from '@/ui/automation/runWorkspace/copy';
+} from '@/ui/automation/agentRun/workspace/copy';
 
 function currentStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();

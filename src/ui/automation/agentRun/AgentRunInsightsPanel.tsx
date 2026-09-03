@@ -11,7 +11,7 @@ import {
 import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 // IMP30 R0-P4 — the tone → chart colour map moved to the shared tone module so
 // this panel and the history rows classify and colour outcomes from one file.
-import { TONE_CHART_TEXT_CLASSES } from '@/ui/automation/runWorkspace/run/runHistoryTone';
+import { TONE_CHART_TEXT_CLASSES } from '@/ui/automation/agentRun/run/runHistoryTone';
 
 /**
  * Agent Run insights — a picture of the local history ledger.
@@ -50,7 +50,7 @@ function percentText(shareBp: number): string {
 /**
  * Provider latency, to one decimal place.
  *
- * Deliberately **not** `runWorkspace/run/runDurationFormat.ts`'s `formatDurationMs`,
+ * Deliberately **not** `agentRun/run/runDurationFormat.ts`'s `formatDurationMs`,
  * which this resembles but disagrees with: 1,050 ms renders `1.1s` here and
  * `1s` there. Latency lives in the 0.1–3 s band, where the tenth of a second is
  * the whole signal and the minute/hour tiers are unreachable; run elapsed time

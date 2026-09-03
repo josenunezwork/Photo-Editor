@@ -111,6 +111,15 @@ src/
     automation/      # review, consent, previews, recovery, and operator controls
       agentBrief/     # Agent Brief attachments and handoff surfaces
       agentRun/       # Agent Run orchestration, review, history, and trust surfaces
+        workspace/    # shell, composer, cards, copy, types, and focus pieces extracted around the workspace
+        run/          # run regions, controls, telemetry presentation, receipts, and rollback UI
+        plan/         # reviewed plan cards, scorecards, and tighten-only plan editing
+        proposal/     # proposal review controls, confidence, and outcome-memory presentation
+        repair/       # repair offers, retry outlook, and repair-ledger copy
+        reviewed/     # reviewed-procedure mounts, recovery notices, and procedure export
+        provider/     # browser-provider controls and bounded transport selection
+        ghost/        # first-use on-device Ghost storyboard surface
+        hooks/        # Agent Run policy, keyboard, receipt, rewind, and candidate hooks
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review
       jobs/           # durable automation-job and current-run surfaces
@@ -118,7 +127,6 @@ src/
       projectFanOut/  # reviewed project fan-out controls and status
       projectMission/ # project mission, intent, and full-request workspaces
       reviewedProcedure/ # reviewed procedure setup, provenance, and execution
-      runWorkspace/   # extracted Agent Run regions, hooks, and provider surfaces
       shared/         # cross-lane registries, navigation, and presentation helpers
     creativeStudio/  # lazy zero-authority creative planning surface
     dialogs/         # shared editor dialogs
@@ -207,6 +215,16 @@ exact. `agentRunProtocol.ts` in turn fixes the sibling import paths for `agentAd
 `agentToolSurface.ts`; `agentKit.ts` likewise fixes `agentProviderTurn.ts`, and
 `agentCheckpointDiff.ts` fixes `agentCheckpointDiffImage.ts`. `canvasPort.ts` is the intentionally
 root-level injected seam between UI-neutral agent contracts and canvas/runtime hosts.
+
+**Agent Run UI residency.** The root of `src/ui/automation/agentRun/` is the stable surface
+cluster: `AgentRunWorkspace`, the reusable panels, dialogs, and trust dial it composes, and their
+few co-located copy and binding helpers. The main workspace launch path opens eager shell state
+from `AutomationPanel`, `MenuBar`, and `automationRuntime`; `AppShell` then lazy-loads
+`workspace/AgentWorkspaceShell`—the intentional entry-point exception—which mounts
+`AgentRunWorkspace`. `workspace/` otherwise holds shell-, composer-, card-, copy-, type-, and
+focus-related pieces extracted around the workspace; `run/`, `plan/`, `proposal/`, `repair/`,
+`reviewed/`, `provider/`, `ghost/`, and `hooks/` group run-loop topics. These are residency and
+topic labels, not dependency-layer boundaries.
 
 The detailed contributor map and runtime flows live in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Keep this tree aligned with the

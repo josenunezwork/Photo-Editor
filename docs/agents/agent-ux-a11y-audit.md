@@ -1,9 +1,9 @@
 # Agent surface — accessibility audit
 
-**Scope.** The ~60 components under `src/ui/automation`, including `runWorkspace/`, measured at
+**Scope.** The ~60 components under `src/ui/automation`, including `agentRun/workspace/`, measured at
 commit `04a3716` (the IMP30 foundation baseline). Excluded, because IMP30 lane G owns and has
-already fixed them: `runWorkspace/hooks/useAgentRunKeyboard.ts`, `runWorkspace/focusHandoff.ts`,
-`runWorkspace/run/AgentRunShortcutsDialog.tsx`.
+already fixed them: `agentRun/hooks/useAgentRunKeyboard.ts`, `agentRun/workspace/focusHandoff.ts`,
+`agentRun/run/AgentRunShortcutsDialog.tsx`.
 
 **How to read this.** Five lanes restructured these components in parallel with the audit, so a line
 number is a pointer, not an address — by the time you act on a finding the code will have moved, and
@@ -35,14 +35,14 @@ surface — and 3:1 for non-text indicators (WCAG 1.4.11).
 |---|---|---|
 | 1 | Opacity modifiers on semantic tokens emit no CSS; "waiting" and "destructive" render as a default gray border | S0 — `tailwind.config.js:6-23` + ~340 call sites app-wide |
 | 2 | The contract's own state palette fails AA on every surface, and fixing S0 makes it worse | S1 — `src/theme/tokens.css` + the contract's state table |
-| 3 | No `success`/`warn` token, so ~150 state strings are hard-coded and vanish on the light theme (1.03:1) | S2 — `tailwind.config.js` + `runWorkspace/*`, `AutomationJobsDialog.tsx` |
+| 3 | No `success`/`warn` token, so ~150 state strings are hard-coded and vanish on the light theme (1.03:1) | S2 — `tailwind.config.js` + `agentRun/workspace/*`, `AutomationJobsDialog.tsx` |
 | 4 | A batch job announces every completed target, on every job card, in parallel | F1 — `AutomationJobsDialog.tsx:934-941`, `automationJobsViewModel.ts:577-611` |
-| 5 | Plan consent, milestone review, and the repair offer arrive with no announcement | F2 — `runWorkspace/plan/PlanReviewCard.tsx`, `DeferredMilestoneReview.tsx`, `AgentRepairOfferCard.tsx` |
+| 5 | Plan consent, milestone review, and the repair offer arrive with no announcement | F2 — `agentRun/plan/PlanReviewCard.tsx`, `DeferredMilestoneReview.tsx`, `AgentRepairOfferCard.tsx` |
 | 6 | The one narration channel is missing its budget input while a second channel competes | F3 — `AgentRunWorkspace.tsx:7271-7275` vs `AgentRunBudgetHud.tsx:180` |
 | 7 | Replay filmstrip: 24×12px targets 2px apart, and "this step changed the image" is yellow-only | F4 — `AgentRunReplayDialog.tsx:305-330` |
 | 8 | Consent revocation is a 36px target; five authority-bearing buttons are 40px | F5 — `AgentRunWorkspace.tsx:6458-6465`, `AdaptiveBatchWorkspace.tsx:86-92` |
 | 9 | `text-muted` fails AA on raised and hovered surfaces — which is where the new cards put it | F6 — `--text-muted`, ~294 call sites |
-| 10 | Errors and preflight verdicts are rendered beside their control but not associated with it | F8 — `runWorkspace/GoalComposer.tsx:166-174`, `AgentOperationPolicyEditor.tsx:367` |
+| 10 | Errors and preflight verdicts are rendered beside their control but not associated with it | F8 — `agentRun/workspace/GoalComposer.tsx:166-174`, `AgentOperationPolicyEditor.tsx:367` |
 
 Items 1–3 are one edit each and unblock most of the rest. Items 4–6 are the difference between a
 screen-reader user being able to run an agent and not.
@@ -161,13 +161,13 @@ is not decorative; it is the state itself.
 
 Representative sites (there are ~150; these are the ones that carry a decision):
 
-- `src/ui/automation/runWorkspace/OutcomeVerdictBadge.tsx:44,46` — `text-emerald-200` "expectation
+- `src/ui/automation/agentRun/workspace/OutcomeVerdictBadge.tsx:44,46` — `text-emerald-200` "expectation
   matched" / `text-yellow-100` "did not match — undo recommended".
-- `src/ui/automation/runWorkspace/StepExplanationCard.tsx:30,31` — non-destructive vs.
+- `src/ui/automation/agentRun/workspace/StepExplanationCard.tsx:30,31` — non-destructive vs.
   "consequential, always reviewed".
-- `src/ui/automation/runWorkspace/run/RunReceiptTail.tsx:140` — receipt rejected.
-- `src/ui/automation/runWorkspace/run/runHistoryTone.ts:17,37` — run stopped.
-- `src/ui/automation/runWorkspace/GoalComposer.tsx:83,84,193` — needs-human-step, outside-agent-run,
+- `src/ui/automation/agentRun/run/RunReceiptTail.tsx:140` — receipt rejected.
+- `src/ui/automation/agentRun/run/runHistoryTone.ts:17,37` — run stopped.
+- `src/ui/automation/agentRun/workspace/GoalComposer.tsx:83,84,193` — needs-human-step, outside-agent-run,
   at character cap.
 - `src/ui/automation/jobs/AutomationJobsDialog.tsx:406,408,410` — job succeeded / failed / queued.
 - `src/ui/automation/agentRun/AgentRunWorkspace.tsx:6180,6183,6205,6750` — companion ready / offline,
@@ -211,23 +211,23 @@ not be: the durable rule for a long asynchronous process is *announce milestones
 
 **Fix.** Announce on transitions only — status changes, first target, completion, failure — plus a
 throttled progress statement at coarse intervals (every 10%, or no more often than every 20s).
-`runWorkspace/run/AgentRunBudgetHud.tsx:43-50, 180-184` already does exactly this with its
+`agentRun/run/AgentRunBudgetHud.tsx:43-50, 180-184` already does exactly this with its
 `ANNOUNCED_PRESSURE` gate; copy that shape. Keep the per-target number visible, just not live.
 
 ### F2 — Plan consent, milestone review, and the repair offer arrive silently
 
-The one narration channel for a run, `runWorkspace/run/RunNarrationLiveRegion.tsx:58-66`, is driven by
+The one narration channel for a run, `agentRun/run/RunNarrationLiveRegion.tsx:58-66`, is driven by
 a closed 14-event vocabulary (`src/lib/automation/agent/run/agentRunNarration.ts:42-56`) and is mounted
 at `AgentRunWorkspace.tsx:7271-7275` with `proposalPending`, `stage`, and `verdict`. A *proposal* is
 announced. These are not:
 
-- `runWorkspace/plan/PlanReviewCard.tsx:43-55` — "Review This Plan", approve/decline plus a
+- `agentRun/plan/PlanReviewCard.tsx:43-55` — "Review This Plan", approve/decline plus a
   preview-sharing consent checkbox. `<section aria-label>` only, no live region. The plan card is
   a consent gate; its arrival is the single most important moment in a run to announce.
-- `runWorkspace/DeferredMilestoneReview.tsx:26-27` — deferred results awaiting keep/undo.
-- `runWorkspace/repair/AgentRepairOfferCard.tsx:33-34` — the post-failure repair offer, including the
+- `agentRun/workspace/DeferredMilestoneReview.tsx:26-27` — deferred results awaiting keep/undo.
+- `agentRun/repair/AgentRepairOfferCard.tsx:33-34` — the post-failure repair offer, including the
   measured shortfall. `aria-labelledby` only.
-- `runWorkspace/run/RunContinuationCard.tsx:65-70` — terminal "budget reached / needs more input". The
+- `agentRun/run/RunContinuationCard.tsx:65-70` — terminal "budget reached / needs more input". The
   stage transition is announced; the *reason* is not.
 
 All four do hand focus to a `tabIndex={-1}` heading, which announces the heading when the handoff
@@ -244,7 +244,7 @@ corresponding props at the mount site. One channel, discrete events — do not a
 `RunNarrationLiveRegion` accepts `budgetPressure` (`:26,32,45,56`) and
 `agentRunNarration.ts:74-75` defines `budget-elevated` / `budget-critical` copy — but
 `AgentRunWorkspace.tsx:7271-7275` never passes the prop, so that copy is dead on this surface.
-Meanwhile `runWorkspace/run/AgentRunBudgetHud.tsx:180-184` runs its own polite region for the same
+Meanwhile `agentRun/run/AgentRunBudgetHud.tsx:180-184` runs its own polite region for the same
 information. Two channels, one of them dead, and the live one is not the one the design says owns
 narration.
 
@@ -291,14 +291,14 @@ its three sibling summaries at `:567, :587, :602` correctly use `flex min-h-11`)
 `--bg-panel-raised`** and **3.91:1 on `--bg-hover`**. Since the foundation puts cards on raised
 panels, every existing `text-muted` on a card is now failing. Meaningful copy affected:
 
-- `runWorkspace/GoalComposer.tsx:156` — "this is a new run with a fresh budget… you will consent
+- `agentRun/workspace/GoalComposer.tsx:156` — "this is a new run with a fresh budget… you will consent
   again", `text-[10px] text-muted` on the `bg-panel-raised` continuation card (`:152`).
-- `runWorkspace/GoalComposer.tsx:386` — tone heading + timestamp inside a `hover:bg-hover` button
+- `agentRun/workspace/GoalComposer.tsx:386` — tone heading + timestamp inside a `hover:bg-hover` button
   (`:377`) → 3.91:1 on hover.
 - `src/ui/automation/jobs/AutomationCurrentRun.tsx:220, 226, 232, 238` — the Selected / Completed /
   Skipped / Exports `<dt>` labels, on `bg-panel-raised` in the terminal and default branches
   (`:85-91`).
-- `runWorkspace/proposal/ProposalPreviewControls.tsx:61, 81`; `runWorkspace/plan/PlanReviewCard.tsx:162`;
+- `agentRun/proposal/ProposalPreviewControls.tsx:61, 81`; `agentRun/plan/PlanReviewCard.tsx:162`;
   `src/ui/automation/agentRun/AgentRunCompareDialog.tsx:190, 226, 241, 278, 285, 343, 350, 367, 408`;
   `src/ui/automation/agentRun/AgentConversationThread.tsx:68, 69, 79`.
 
@@ -310,10 +310,10 @@ panels, every existing `text-muted` on a card is now failing. Meaningful copy af
 Each multiplies an already-marginal ratio (`text-secondary` at 0.8 opacity ≈ 4.52:1 on panel — at
 the threshold, below it on any raised surface), and all four instances carry meaning:
 
-- `runWorkspace/OutcomeVerdictBadge.tsx:55` — "This check is advisory. It never keeps or reverts an
+- `agentRun/workspace/OutcomeVerdictBadge.tsx:55` — "This check is advisory. It never keeps or reverts an
   edit by itself." The one sentence that tells you the verdict is not authoritative.
-- `runWorkspace/StepExplanationCard.tsx:64, 69` — the `<dt>` term and the decisive-fact detail.
-- `runWorkspace/plan/PlanReviewCard.tsx:76` — `{step.targetLabel} · {step.effectLabel}`, the only place
+- `agentRun/workspace/StepExplanationCard.tsx:64, 69` — the `<dt>` term and the decisive-fact detail.
+- `agentRun/plan/PlanReviewCard.tsx:76` — `{step.targetLabel} · {step.effectLabel}`, the only place
   a plan step's *effect* is stated before you consent to it.
 
 **Fix.** Drop the opacity and pick the token that actually encodes the hierarchy. Opacity on text is
@@ -324,7 +324,7 @@ never the right dimmer; it is a contrast reduction with no name.
 Named-but-under-described controls. (Labelling itself is in excellent shape — see §5 — this is the
 one gap.)
 
-- `runWorkspace/GoalComposer.tsx:166-174` — the primary goal textarea. `describedById` exists as a
+- `agentRun/workspace/GoalComposer.tsx:166-174` — the primary goal textarea. `describedById` exists as a
   prop (`:62, :119, :167`) but `AgentRunWorkspace.tsx:6407-6411` only supplies it in the
   spatial-goal case; otherwise it is `undefined`. So the preflight verdict (`:205`), the at-cap
   warning (`:193`), and the character counter (`:186`) are all rendered next to the field and none
@@ -366,9 +366,9 @@ reading as one.
 `ProjectTargetCriteriaPlanner.tsx:216, 218`; `AiTreatmentWorkspace.tsx:2847`;
 `AgentOutputWorkspace.tsx:283-286`; `FullProjectRequestWorkspace.tsx:4075`;
 `AdaptiveBatchWorkspace.tsx:88, 90, 92`; `AgentConversationThread.tsx:76`;
-`ProjectMissionWorkspace.tsx:1104`; `runWorkspace/repair/AgentRepairOfferCard.tsx:80`;
-`runWorkspace/DeferredMilestoneReview.tsx:87`; `runWorkspace/AgentExportRequestCard.tsx:17`;
-`runWorkspace/plan/PlanReviewCard.tsx:104`; `runWorkspace/run/RunContinuationCard.tsx:69`.
+`ProjectMissionWorkspace.tsx:1104`; `agentRun/repair/AgentRepairOfferCard.tsx:80`;
+`agentRun/workspace/DeferredMilestoneReview.tsx:87`; `agentRun/workspace/AgentExportRequestCard.tsx:17`;
+`agentRun/plan/PlanReviewCard.tsx:104`; `agentRun/run/RunContinuationCard.tsx:69`.
 
 **Fix.** Darken `--accent` for use as a *fill* behind white text (#2563eb gives 4.6:1), or keep the
 fill and use a near-black label. This is one decision applied to one class string.
@@ -381,7 +381,7 @@ The contract requires a text label per state. These are the places that do not h
 
 ### F12 — Which capability decided the verdict is `text-primary` versus `text-muted`
 
-`runWorkspace/GoalComposer.tsx:222-224`. The deciding capability chip is otherwise identical to its
+`agentRun/workspace/GoalComposer.tsx:222-224`. The deciding capability chip is otherwise identical to its
 siblings — same `{match.label} · {availability}` text, no `aria-current`, no marker. The distinction
 is a text-colour step that is also the *only* thing telling you why the preflight said what it said.
 
@@ -404,8 +404,8 @@ colour-only. Worth closing while the file is open.
 
 ### F15 — Advisory / consent-required washes with no word for the wash
 
-`runWorkspace/repair/AgentRepairOfferCard.tsx:35`, `AgentOperationPolicyEditor.tsx:383`,
-`runWorkspace/AgentExportRequestCard.tsx:17`, `AgentCandidateContactSheet.tsx:78`,
+`agentRun/repair/AgentRepairOfferCard.tsx:35`, `AgentOperationPolicyEditor.tsx:383`,
+`agentRun/workspace/AgentExportRequestCard.tsx:17`, `AgentCandidateContactSheet.tsx:78`,
 `AgentConversationThread.tsx:70, 74`, `AgentTrustDial.tsx:628`, and eight sites in
 `AiTreatmentWorkspace.tsx` use `border-yellow-400/35 bg-yellow-400/10` to mean "needs your
 attention". The body copy carries the meaning, so nothing is lost outright — but the at-a-glance
@@ -441,7 +441,7 @@ it. `src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx:438` has th
 `surface?.querySelector('[tabindex="-1"]')?.focus()` takes whichever `tabIndex={-1}` node happens to
 be first after a re-render.
 
-**Fix.** Use the named registry in `runWorkspace/focusHandoff.ts` — `focus.bind(name)` plus
+**Fix.** Use the named registry in `agentRun/workspace/focusHandoff.ts` — `focus.bind(name)` plus
 `focus.now(name)` — which is exactly the problem it exists to solve, is unit-testable, and now also
 declines to interrupt typing.
 
@@ -468,7 +468,7 @@ document. `ProcedureRoleBindingsV2.tsx:306` does the same thing but pairs it wit
 
 ### F19 — An unguarded 1 Hz re-render for the life of a run
 
-`runWorkspace/ElapsedMeter.tsx:22-28` re-renders `Elapsed m:ss` every second, unconditionally. It is
+`agentRun/workspace/ElapsedMeter.tsx:22-28` re-renders `Elapsed m:ss` every second, unconditionally. It is
 outside any live region — verified — so it does not flood assistive tech, and the global
 reduced-motion rule cannot reach a JS timer. Low harm, but it is the one piece of continuous motion
 on the surface that nothing suppresses. `AiTreatmentWorkspace.tsx:695` has an unguarded
@@ -476,7 +476,7 @@ on the surface that nothing suppresses. `AiTreatmentWorkspace.tsx:695` has an un
 
 ### F20 — `Cmd/Ctrl+Enter` means two different things and the cheat sheet documents only one
 
-`runWorkspace/GoalComposer.tsx:175-182` binds `Cmd/Ctrl+Enter` inside the goal textarea to "submit
+`agentRun/workspace/GoalComposer.tsx:175-182` binds `Cmd/Ctrl+Enter` inside the goal textarea to "submit
 the goal / start the run". The Agent Run keymap binds the same chord, outside any text field, to
 "approve the proposal under review"
 (`src/lib/automation/agent/run/agentRunKeymap.ts:128-136`). The two never fire at once — the resolver
@@ -650,7 +650,7 @@ where to look.
   `motion-reduce:` variant. On top of that, `AgentRunReplayDialog.tsx:33, 116-134, 149-158, 356-373`
   withholds auto-advance entirely under reduced motion, does not render the Play button, and
   explains the state in copy — the strongest handling in the repo — and
-  `runWorkspace/run/AgentRunBudgetHud.tsx:62-75, 118, 161` guards its own width transition.
+  `agentRun/run/AgentRunBudgetHud.tsx:62-75, 118, 161` guards its own width transition.
 - **`AgentSaysLiveStream.tsx:21-31` is deliberately not a live region.** It re-renders on ~64 deltas
   per turn; making it live would be a textbook flood. The trade-off is correct. The only gap is that
   a screen-reader user has no on-demand way to read the streamed text — a "read the latest agent

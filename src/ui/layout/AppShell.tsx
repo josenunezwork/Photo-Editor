@@ -149,7 +149,7 @@ const PanelDock = lazy(async () => ({
 const AgentWorkspaceShell = __AGENT_RUNS__
   ? lazy(async () => ({
       default: (
-        await import('@/ui/automation/runWorkspace/AgentWorkspaceShell')
+        await import('@/ui/automation/agentRun/workspace/AgentWorkspaceShell')
       ).AgentWorkspaceShell,
     }))
   : null;

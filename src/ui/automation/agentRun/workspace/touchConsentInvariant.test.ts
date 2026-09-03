@@ -1,0 +1,203 @@
+/**
+ * AX33 — the touch-consent invariant over the review surfaces.
+ *
+ * The invariant, stated once and pinned here at the source level:
+ *
+ *   A gesture may never resolve a decision. Keep, Undo, Approve, Decline,
+ *   Revert and Stop are reachable only by a press on a labelled
+ *   `type="button"` control that carries the action in its accessible name.
+ *   No swipe, fling, long-press, drag, or double-tap on any review surface
+ *   keeps, undoes, approves, declines, reverts, or stops anything — at any
+ *   width, on any pointer type.
+ *
+ * This invariant is deliberately ADR-less: it GRANTS nothing and moves no
+ * capability, it only forbids a cheaper consent gesture. The affirmative
+ * position it rests on is already written in source — an automatic or
+ * ambient resolution of a pending review "is deleting a human decision
+ * point", which `AgentRunWorkspace.tsx` (the ADR 0026 repair-offer comment,
+ * near its `agent-run-repair-offer` mount) names "new agent authority that
+ * needs its own ADR". A lane that finds itself wanting swipe-to-approve,
+ * tap-and-hold-to-keep, or any gesture that resolves a proposal without a
+ * labelled press must therefore STOP and escalate for an ADR, never weaken
+ * this file.
+ *
+ * The scan is a source-text guard in the house style of
+ * `containerQueryLayout.test.ts` and the shipped copy-policy scanners: the
+ * likeliest place a banned pattern appears in prose is the comment explaining
+ * why it is banned, so comment interiors are blanked (structure-preserving)
+ * before any assertion runs. Reimplemented locally on purpose — test files
+ * must not import from `scripts/`.
+ *
+ * This file is deliberately a `.test.ts`: the region-membership scanner
+ * (`src/test/agentRunRegionMembership.ts`) walks every NON-test `.ts`/`.tsx`
+ * in the extracted Agent Run workspace/topic universe, so a production-
+ * suffixed file quoting a component name here would become a phantom "owner"
+ * of that mount.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+const HERE = import.meta.dirname ?? __dirname;
+const AUTOMATION_ROOT = join(HERE, '..', '..');
+
+/**
+ * Blank comment prose, preserving line structure: block-comment interiors and
+ * whole-line `//` comments become spaces; code — string literals included —
+ * is untouched.
+ */
+function blankComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//gu, (block) => block.replace(/[^\n]/gu, ' '))
+    .replace(/^[ \t]*\/\/.*$/gmu, (line) => line.replace(/./gu, ' '));
+}
+
+function reviewSurface(relativePath: string): string {
+  return blankComments(readFileSync(join(AUTOMATION_ROOT, relativePath), 'utf8'));
+}
+
+/** Every review surface the invariant covers, keyed by repo-relative name. */
+const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
+  [
+    'agentRun/workspace/DeferredMilestoneReview.tsx',
+    reviewSurface('agentRun/workspace/DeferredMilestoneReview.tsx'),
+  ],
+  [
+    'agentRun/AgentConversationThread.tsx',
+    reviewSurface('agentRun/AgentConversationThread.tsx'),
+  ],
+  [
+    'agentRun/run/AgentRunDecisionPresentation.tsx',
+    reviewSurface('agentRun/run/AgentRunDecisionPresentation.tsx'),
+  ],
+  [
+    'agentRun/plan/PlanReviewCard.tsx',
+    reviewSurface('agentRun/plan/PlanReviewCard.tsx'),
+  ],
+  [
+    'agentRun/repair/AgentRepairOfferCard.tsx',
+    reviewSurface('agentRun/repair/AgentRepairOfferCard.tsx'),
+  ],
+  [
+    'agentRun/AgentDiffViewer.tsx',
+    reviewSurface('agentRun/AgentDiffViewer.tsx'),
+  ],
+] as const;
+
+const surface = (name: string): string => {
+  const found = REVIEW_SURFACES.find(([path]) => path === name);
+  expect(found, `${name} is a scanned review surface`).toBeDefined();
+  return (found as readonly [string, string])[1];
+};
+
+/**
+ * The handler vocabulary each surface may use. Everything here is either a
+ * labelled press (`onClick`), a labelled form change (`onChange`), or — for
+ * the diff viewer's wipe divider only — the slider's own keyboard and
+ * pointer contract. Nothing on this list can resolve a decision from a
+ * swipe, fling, long-press, or double-tap.
+ */
+const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
+  'agentRun/workspace/DeferredMilestoneReview.tsx': ['onClick='],
+  'agentRun/AgentConversationThread.tsx': ['onChange=', 'onClick='],
+  'agentRun/run/AgentRunDecisionPresentation.tsx': ['onChange=', 'onClick='],
+  // AX26: `onEditChange=` is a pass-through prop to `<PlanStepBoard>`, the
+  // same change-shaped callback family as `onChange=` — it forwards a
+  // tighten-only edit object built by `agentPlanEdit.ts`'s own builders from
+  // a labelled checkbox/radio press inside `PlanStepBoard.tsx`, never from a
+  // touch, swipe, or long-press.
+  'agentRun/plan/PlanReviewCard.tsx': [
+    'onChange=',
+    'onClick=',
+    'onEditChange=',
+  ],
+  'agentRun/repair/AgentRepairOfferCard.tsx': ['onClick='],
+  'agentRun/AgentDiffViewer.tsx': [
+    'onChange=',
+    'onClick=',
+    'onKeyDown=',
+    'onLostPointerCapture=',
+    'onPointerCancel=',
+    'onPointerDown=',
+    'onPointerMove=',
+    'onPointerUp=',
+  ],
+};
+
+describe('the touch-consent invariant (clause 1: no gesture vocabulary)', () => {
+  it.each(REVIEW_SURFACES)(
+    '%s binds no touch, double-tap, or swipe handler',
+    (_name, source) => {
+      for (const banned of [
+        'onTouchStart',
+        'onTouchEnd',
+        'onTouchMove',
+        'onTouchCancel',
+        'onDoubleClick',
+      ])
+        expect(source, `${banned} is a gesture, not a press`).not.toContain(
+          banned,
+        );
+      expect(source).not.toMatch(/swipe/iu);
+    },
+  );
+
+  it.each(REVIEW_SURFACES)(
+    '%s uses only its declared press/change/slider handler vocabulary',
+    (name, source) => {
+      const handlers = [
+        ...new Set(source.match(/\bon[A-Z][A-Za-z]*=/gu) ?? []),
+      ].sort();
+      for (const handler of handlers)
+        expect(
+          ALLOWED_HANDLERS[name],
+          `${handler} in ${name} is outside the declared press vocabulary`,
+        ).toContain(handler);
+    },
+  );
+});
+
+describe('the touch-consent invariant (clause 2: Keep/Undo are presses)', () => {
+  it('resolves each deferred card only through onClick on its labelled buttons', () => {
+    const source = surface('agentRun/workspace/DeferredMilestoneReview.tsx');
+    // The per-card consent pair binds through the local single-card wrappers,
+    // and — asserted above — onClick is the ONLY JSX handler attribute in the
+    // file, so no other event can reach `onKeep`/`onUndo`. The batch bar's
+    // "Keep All Passed" and the two-press batch undo route through the same
+    // vocabulary.
+    expect(source).toContain('onClick={() => singleKeep(card)}');
+    expect(source).toContain('onClick={() => singleUndo(card)}');
+    expect(source).toContain('onClick={keepAllPassed}');
+    expect(source).toContain('onClick={confirmBatchUndo}');
+  });
+});
+
+describe('the touch-consent invariant (clause 3: pointer handlers live on the divider only)', () => {
+  it('gives AgentDiffViewer exactly one onPointerDown, owned by the wipe slider', () => {
+    const source = surface('agentRun/AgentDiffViewer.tsx');
+    // The AX33 restructure lifted the 44px handle out of the overflow-hidden
+    // stage; this pin keeps that restructure from ever arming the image stage
+    // itself with a pointer handler (a tap-to-position stage would let an
+    // accidental brush move the divider the Keep/Undo evidence rests on).
+    expect(source.match(/onPointerDown=/gu)).toHaveLength(1);
+    expect(source).toContain('role="slider"');
+  });
+});
+
+describe('coarse-pointer target floors on the review disclosures', () => {
+  // AX33's §3.6.1: both "Measurement details" disclosures sit in the decision
+  // path but are reachable in e2e only through the repair/fail states, so the
+  // 44px floor is pinned at source level here (the e2e sweep measures the
+  // states it drives; this holds the floor in the ones it does not).
+  it.each([
+    ['agentRun/run/AgentRunDecisionPresentation.tsx'],
+    ['agentRun/repair/AgentRepairOfferCard.tsx'],
+  ])('%s keeps its summary trigger at the min-h-11 house floor', (name) => {
+    const source = surface(name);
+    expect(source).toMatch(
+      /<summary className="focus-ring min-h-11 cursor-pointer content-center /u,
+    );
+    expect(source).not.toMatch(/<summary className="focus-ring cursor-pointer /u);
+  });
+});

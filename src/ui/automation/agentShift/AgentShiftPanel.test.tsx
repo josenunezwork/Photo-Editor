@@ -78,7 +78,17 @@ describe('AX20 interactive-authority import fence', () => {
     const forbidden = [
       'agentBrowserProviderConsent',
       'AgentRunWorkspace',
-      'runWorkspace/',
+      ...[
+        'workspace',
+        'ghost',
+        'hooks',
+        'plan',
+        'proposal',
+        'provider',
+        'repair',
+        'reviewed',
+        'run',
+      ].map((directory) => `agentRun/${directory}/`),
     ];
     const violations = productionFiles.flatMap((file) => {
       const source = readFileSync(file, 'utf8');

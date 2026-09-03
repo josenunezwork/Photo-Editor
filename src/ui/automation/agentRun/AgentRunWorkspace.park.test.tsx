@@ -50,7 +50,7 @@ import {
   type CanvasActions,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { CHECKPOINT_STATUS_COPY } from '@/ui/automation/runWorkspace/copy';
+import { CHECKPOINT_STATUS_COPY } from '@/ui/automation/agentRun/workspace/copy';
 
 const companion = vi.hoisted(() => ({
   getStatus: vi.fn(),

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY } from '../../src/ui/automation/runWorkspace/copy';
+import { AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY } from '../../src/ui/automation/agentRun/workspace/copy';
 
 import {
   collectBrowserErrors,
@@ -242,7 +242,7 @@ test('fails quietly when the on-device preview chunk cannot load', async ({
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.route(
-    '**/src/ui/automation/runWorkspace/ghost/AgentGhostStoryboard.tsx*',
+    '**/src/ui/automation/agentRun/ghost/AgentGhostStoryboard.tsx*',
     (route) => route.abort('failed'),
   );
   const { goal, storyboard, workspace } = await openGhostComposer(

@@ -39,7 +39,7 @@ import {
   agentLocalRegionSuggestedRectSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
   statusMessage,
-} from '../../src/ui/automation/runWorkspace/copy';
+} from '../../src/ui/automation/agentRun/workspace/copy';
 import {
   canvasArtifact,
   collectBrowserErrors,
@@ -515,7 +515,7 @@ test('keeps a cold first Agent Run open honest and focusable while its lazy chun
   await page.setViewportSize({ height: 900, width: 720 });
   await prepareAgentRunEditor(page, 'Agent Run cold-loading proof');
 
-  const shellRequest = /\/src\/ui\/automation\/runWorkspace\/AgentWorkspaceShell\.tsx(?:\?|$)/;
+  const shellRequest = /\/src\/ui\/automation\/agentRun\/workspace\/AgentWorkspaceShell\.tsx(?:\?|$)/;
   let intercepted = false;
   let releaseRequest: (value: void | PromiseLike<void>) => void = () => undefined;
   const held = new Promise<void>((resolve) => {

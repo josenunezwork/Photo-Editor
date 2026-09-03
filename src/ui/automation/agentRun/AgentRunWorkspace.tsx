@@ -16,7 +16,7 @@ declare const __LOCAL_AI_COMPANION__: boolean;
 const localAiCompanionEnabled =
   typeof __LOCAL_AI_COMPANION__ === 'undefined' || __LOCAL_AI_COMPANION__;
 
-// The value import is already in this chunk's graph via `runWorkspace/copy.ts`;
+// The value import is already in this chunk's graph via `agentRun/workspace/copy.ts`;
 // only the route-bearing companion CLIENT stays behind the compile-time flag.
 import {
   AgentCompanionFailureError,
@@ -29,7 +29,7 @@ import { HostedAccessContext } from '@/ui/hosted/HostedAccessContext';
 import {
   resolveHostedAgentRunTransportV1,
   type HostedAgentRunTransportV1,
-} from '@/ui/automation/runWorkspace/provider/hostedProviderTransport';
+} from '@/ui/automation/agentRun/provider/hostedProviderTransport';
 import {
   buildAgentDocumentGraphV1,
 } from '@/lib/automation/agent/agentDocumentGraph';
@@ -111,7 +111,7 @@ import {
   type AgentPlanPreviewConsentGrantV1,
   type AgentPreviewConsentScopeV1,
   type AgentSegmentPreviewConsentGrantV1,
-} from '@/ui/automation/runWorkspace/run/agentPreviewConsent';
+} from '@/ui/automation/agentRun/run/agentPreviewConsent';
 import {
   evaluateAgentOperationPolicyV1,
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
@@ -200,14 +200,14 @@ import {
 import {
   buildAgentOutcomeFeedbackV1,
   buildAgentPolicyFeedbackV1,
-} from '@/ui/automation/runWorkspace/run/agentTurnFeedback';
+} from '@/ui/automation/agentRun/run/agentTurnFeedback';
 import {
   assembleAgentVerifyPreviewPartsV1,
   sha256OfPngDataUrlV1,
   type AgentVerifyPreviewAssemblyV1,
   type AgentVerifyPreviewPartInputV1,
-} from '@/ui/automation/runWorkspace/run/verifyPreviewParts';
-import { withAgentSelectionCoverageV1 } from '@/ui/automation/runWorkspace/statusSelectionCoverage';
+} from '@/ui/automation/agentRun/run/verifyPreviewParts';
+import { withAgentSelectionCoverageV1 } from '@/ui/automation/agentRun/workspace/statusSelectionCoverage';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import {
   createAgentSelectRectAdvisoryBindingV2,
@@ -286,28 +286,28 @@ import {
   fixedFailureCode,
   localMutationDetail,
   statusMessage,
-} from '@/ui/automation/runWorkspace/copy';
-import { AgentRunSettingsDisclosure } from '@/ui/automation/runWorkspace/run/AgentRunSettingsDisclosure';
-import { AgentRunWorkspaceHeader } from '@/ui/automation/runWorkspace/run/AgentRunWorkspaceHeader';
+} from '@/ui/automation/agentRun/workspace/copy';
+import { AgentRunSettingsDisclosure } from '@/ui/automation/agentRun/run/AgentRunSettingsDisclosure';
+import { AgentRunWorkspaceHeader } from '@/ui/automation/agentRun/run/AgentRunWorkspaceHeader';
 import {
   admitAgentPresetPlanStepsV1,
   pinAgentPresetPlanEvaluationV1,
   type AgentPresetPlanResolutionV1,
-} from '@/ui/automation/runWorkspace/plan/presetPlanAdmission';
-import { useFocusHandoffs } from '@/ui/automation/runWorkspace/focusHandoff';
-import { observedEffectStatesForPolicy } from '@/ui/automation/runWorkspace/observedEffectStates';
+} from '@/ui/automation/agentRun/plan/presetPlanAdmission';
+import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
+import { observedEffectStatesForPolicy } from '@/ui/automation/agentRun/workspace/observedEffectStates';
 import {
   OUTCOME_TOOL_MAP,
   proposalOutcomeMemoryPresentationV1,
   proposalOutcomeMemoryQueryV1,
   type ProposalOutcomeMemoryPresentationV1,
-} from '@/ui/automation/runWorkspace/outcomeProjection';
+} from '@/ui/automation/agentRun/workspace/outcomeProjection';
 import {
   proposalConversation,
   proposalParameterDeltas,
   proposalPreviewableRequest,
   proposalReviewDetails,
-} from '@/ui/automation/runWorkspace/proposal/proposalReview';
+} from '@/ui/automation/agentRun/proposal/proposalReview';
 import {
   appendJournal,
   combinedRawJournal,
@@ -315,7 +315,7 @@ import {
   latestConfirmedMutation,
   nowRunId,
   statusFenceMatches,
-} from '@/ui/automation/runWorkspace/run/runJournal';
+} from '@/ui/automation/agentRun/run/runJournal';
 import {
   agentRunStageNeedsCloseGuard,
   type AgentExecutionOwner,
@@ -333,7 +333,7 @@ import {
   type ResultDiffPresentation,
   type TimelineEntry,
   type TimelineOutcome,
-} from '@/ui/automation/runWorkspace/types';
+} from '@/ui/automation/agentRun/workspace/types';
 // IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
 import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
@@ -351,7 +351,7 @@ import {
   browserProviderKeyStoredV1,
   resolveAgentBrowserProviderTransportV1,
   type AgentBrowserProviderTransportV1,
-} from '@/ui/automation/runWorkspace/provider/browserProviderTransport';
+} from '@/ui/automation/agentRun/provider/browserProviderTransport';
 import {
   AGENT_BROWSER_PROVIDER_GRANT_V1,
   digestAgentBrowserProviderGrantDescriptorV1,
@@ -380,10 +380,10 @@ import {
   rehydratedRunRollbackContext,
   type RunRollbackWitnessedContext,
   type RunRollbackWorkspaceContext,
-} from '@/ui/automation/runWorkspace/run/runRollback';
-import type { AvailableRunRollbackPlan } from '@/ui/automation/runWorkspace/run/RunRollbackControl';
+} from '@/ui/automation/agentRun/run/runRollback';
+import type { AvailableRunRollbackPlan } from '@/ui/automation/agentRun/run/RunRollbackControl';
 // IMP18 lane D — step-level rewind.
-import type { RunCheckpointOfferV1 } from '@/ui/automation/runWorkspace/run/RunCheckpointList';
+import type { RunCheckpointOfferV1 } from '@/ui/automation/agentRun/run/RunCheckpointList';
 import {
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
@@ -397,29 +397,29 @@ import {
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
-import { useAgentOperationPolicy } from '@/ui/automation/runWorkspace/hooks/useAgentOperationPolicy';
-import { useAgentRunKeyboard } from '@/ui/automation/runWorkspace/hooks/useAgentRunKeyboard';
-import { useParameterCandidates } from '@/ui/automation/runWorkspace/hooks/useParameterCandidates';
-import { deriveAgentRunWorkspaceStateV1 } from '@/ui/automation/runWorkspace/run/runDerivedState';
+import { useAgentOperationPolicy } from '@/ui/automation/agentRun/hooks/useAgentOperationPolicy';
+import { useAgentRunKeyboard } from '@/ui/automation/agentRun/hooks/useAgentRunKeyboard';
+import { useParameterCandidates } from '@/ui/automation/agentRun/hooks/useParameterCandidates';
+import { deriveAgentRunWorkspaceStateV1 } from '@/ui/automation/agentRun/run/runDerivedState';
 import {
   agentRunReceiptModelFor,
   useAgentRunReceipt,
-} from '@/ui/automation/runWorkspace/hooks/useAgentRunReceipt';
-import { AgentRunPreRunChrome } from '@/ui/automation/runWorkspace/run/AgentRunPreRunChrome';
+} from '@/ui/automation/agentRun/hooks/useAgentRunReceipt';
+import { AgentRunPreRunChrome } from '@/ui/automation/agentRun/run/AgentRunPreRunChrome';
 // AX2 — the region seam: the ten facts every region reads travel over one
 // published run core instead of thirty hand-drilled props.
 import {
   AgentRunCoreContext,
   type AgentRunCoreV1,
-} from '@/ui/automation/runWorkspace/run/agentRunCoreContext';
-import { AgentRunWorkspaceOverlays } from '@/ui/automation/runWorkspace/run/AgentRunWorkspaceOverlays';
-import { AgentRunIntakeRegion } from '@/ui/automation/runWorkspace/run/AgentRunIntakeRegion';
-import { AgentRunStreamRegion } from '@/ui/automation/runWorkspace/run/AgentRunStreamRegion';
-import { AgentRunDecisionRegion } from '@/ui/automation/runWorkspace/run/AgentRunDecisionRegion';
-import { AgentRunReceiptRegion } from '@/ui/automation/runWorkspace/run/AgentRunReceiptRegion';
-import { AgentRunSettingsRegion } from '@/ui/automation/runWorkspace/run/AgentRunSettingsRegion';
-import { AgentRunHistoryRegion } from '@/ui/automation/runWorkspace/run/AgentRunHistoryRegion';
-import { AgentRunAuxiliaryRegions } from '@/ui/automation/runWorkspace/run/AgentRunAuxiliaryRegions';
+} from '@/ui/automation/agentRun/run/agentRunCoreContext';
+import { AgentRunWorkspaceOverlays } from '@/ui/automation/agentRun/run/AgentRunWorkspaceOverlays';
+import { AgentRunIntakeRegion } from '@/ui/automation/agentRun/run/AgentRunIntakeRegion';
+import { AgentRunStreamRegion } from '@/ui/automation/agentRun/run/AgentRunStreamRegion';
+import { AgentRunDecisionRegion } from '@/ui/automation/agentRun/run/AgentRunDecisionRegion';
+import { AgentRunReceiptRegion } from '@/ui/automation/agentRun/run/AgentRunReceiptRegion';
+import { AgentRunSettingsRegion } from '@/ui/automation/agentRun/run/AgentRunSettingsRegion';
+import { AgentRunHistoryRegion } from '@/ui/automation/agentRun/run/AgentRunHistoryRegion';
+import { AgentRunAuxiliaryRegions } from '@/ui/automation/agentRun/run/AgentRunAuxiliaryRegions';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Module contracts and test seams              — Provider loading, exports, and injectable seams define one closed runtime boundary.
@@ -434,7 +434,7 @@ import { AgentRunAuxiliaryRegions } from '@/ui/automation/runWorkspace/run/Agent
 //  10. Settings projection                         — Persisted options are projected into the same run configuration.
 //  11. Rewind and whole-run rollback                — Human-only rollback controls consume the workspace’s checkpoint ledger.
 //  12. Keyboard routing, run-core context, and region mounts — Final composition wires shortcuts, context, overlays, and extracted regions.
-// Search for "── N." to jump. Readers that parse this file as text: src/ui/automation/runWorkspace/copy.checkpoint.policy.test.ts, src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts, src/lib/automation/agent/run/agentRunRollback.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: src/ui/automation/agentRun/workspace/copy.checkpoint.policy.test.ts, src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts, src/lib/automation/agent/run/agentRunRollback.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Module contracts and test seams ──

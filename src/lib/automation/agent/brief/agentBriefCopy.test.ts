@@ -6,7 +6,7 @@ import { AGENT_BRIEF_QUEUE_COPY } from './agentBriefCopy';
 
 const REGION_SOURCE = readFileSync(
   new URL(
-    '../../../../ui/automation/runWorkspace/run/AgentRunHistoryRegion.tsx',
+    '../../../../ui/automation/agentRun/run/AgentRunHistoryRegion.tsx',
     import.meta.url,
   ),
   'utf8',

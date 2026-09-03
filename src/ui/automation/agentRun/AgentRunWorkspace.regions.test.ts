@@ -19,7 +19,7 @@ import {
  *
  * AX2 split the per-region membership declarations out of this file: each
  * region's marker list now lives in its own
- * `runWorkspace/<Region>.membership.test.ts` beside the region it describes,
+ * `agentRun/run/<Region>.membership.test.ts` beside the region it describes,
  * over the shared scanner in `src/test/agentRunRegionMembership.ts`. What
  * stays here is exactly the set of claims that span files or pin the parent:
  * the three-region stack and its order, the two-mount ledger total, the
@@ -46,13 +46,13 @@ describe('agent column regions', () => {
       workspace.indexOf(mounts[2]),
     );
 
-    expect(sourceFor('runWorkspace/run/AgentRunIntakeRegion.tsx')).toMatch(
+    expect(sourceFor('agentRun/run/AgentRunIntakeRegion.tsx')).toMatch(
       /<AgentRunRegion\s+region="intake"/u,
     );
-    expect(sourceFor('runWorkspace/run/AgentRunStreamRegion.tsx')).toMatch(
+    expect(sourceFor('agentRun/run/AgentRunStreamRegion.tsx')).toMatch(
       /<AgentRunRegion\s+region="stream"/u,
     );
-    expect(sourceFor('runWorkspace/run/AgentRunDecisionRegion.tsx')).toMatch(
+    expect(sourceFor('agentRun/run/AgentRunDecisionRegion.tsx')).toMatch(
       /<AgentRunRegion\s+region="decision"/u,
     );
   });
@@ -100,9 +100,9 @@ describe('agent column regions', () => {
       'statusCode',
     ] as const;
     const REGION_PATHS = [
-      'runWorkspace/run/AgentRunIntakeRegion.tsx',
-      'runWorkspace/run/AgentRunStreamRegion.tsx',
-      'runWorkspace/run/AgentRunDecisionRegion.tsx',
+      'agentRun/run/AgentRunIntakeRegion.tsx',
+      'agentRun/run/AgentRunStreamRegion.tsx',
+      'agentRun/run/AgentRunDecisionRegion.tsx',
     ] as const;
     const intakeMount = workspace.indexOf('<AgentRunIntakeRegion');
     const receiptMount = workspace.indexOf('<AgentRunReceiptRegion');

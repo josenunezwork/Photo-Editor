@@ -9,7 +9,7 @@ import { fingerprintAgentResponseCorrelationV2 } from '../../src/lib/automation/
 import {
   agentDeferredMilestoneWaitingSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
-} from '../../src/ui/automation/runWorkspace/copy';
+} from '../../src/ui/automation/agentRun/workspace/copy';
 import {
   assertNoViewportOverflow,
   collectBrowserErrors,

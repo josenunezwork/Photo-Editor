@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentRunStage } from '@/ui/automation/runWorkspace/types';
+import type { AgentRunStage } from '@/ui/automation/agentRun/workspace/types';
 
 import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import {

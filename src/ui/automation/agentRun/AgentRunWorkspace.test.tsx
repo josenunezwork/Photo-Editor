@@ -47,7 +47,7 @@ import {
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   STATUS_COPY,
-} from '@/ui/automation/runWorkspace/copy';
+} from '@/ui/automation/agentRun/workspace/copy';
 
 const companion = vi.hoisted(() => {
   class Failure extends Error {
@@ -80,9 +80,9 @@ vi.mock('@/lib/automation/agent/agentProviderTurn', async (importOriginal) => ({
   agentProviderTurnPlanDeclarationFitsV1: providerTurn.planDeclarationFits,
 }));
 
-vi.mock('../runWorkspace/provider/browserProviderTransport', async (importOriginal) => ({
+vi.mock('./provider/browserProviderTransport', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('@/ui/automation/runWorkspace/provider/browserProviderTransport')
+    typeof import('@/ui/automation/agentRun/provider/browserProviderTransport')
   >()),
   agentBrowserProviderTurnAvailable: browserProvider.available,
   browserProviderKeyStoredV1: browserProvider.keyStored,

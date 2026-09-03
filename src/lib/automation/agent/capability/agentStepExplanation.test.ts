@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { OUTCOME_TOOL_MAP } from '@/ui/automation/runWorkspace/outcomeProjection';
+import { OUTCOME_TOOL_MAP } from '@/ui/automation/agentRun/workspace/outcomeProjection';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
 import {
   AGENT_CAPABILITY_CATALOG_V1,

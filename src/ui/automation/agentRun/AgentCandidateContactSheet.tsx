@@ -8,7 +8,7 @@ import {
   previewImageDataUrl,
   type ProposalStrengthVariantEntryV1,
 } from '@/automationRuntime/proposalPreviewCoordinator';
-import type { ProposalPlanRelation } from '@/ui/automation/runWorkspace/types';
+import type { ProposalPlanRelation } from '@/ui/automation/agentRun/workspace/types';
 
 export interface AgentCandidateContactSheetProps {
   readonly session: ActiveLayerOpacityCandidateSession;
