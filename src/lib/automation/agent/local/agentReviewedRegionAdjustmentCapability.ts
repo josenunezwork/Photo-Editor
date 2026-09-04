@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import type { AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import {
   isMintedSelectionScopedAdjustmentPlanV1,
+  selectionScopedAdjustmentValuesMatchV1,
   type SelectionScopedAdjustmentPlanV1,
 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 
@@ -156,7 +157,7 @@ export function mintReviewedRegionAdjustmentCapabilityV1(
   if (!selectionDigestMatches({ selectionDigest: plan.selection.digest }, input.selectionDigest)) {
     return Object.freeze({ ok: false as const, code: 'selection-changed' as const });
   }
-  if (!adjustmentsMatch(plan.adjustment, input.adjustment)) return Object.freeze({ ok: false as const, code: 'adjustment-changed' as const });
+  if (!selectionScopedAdjustmentValuesMatchV1(plan.adjustment, input.adjustment)) return Object.freeze({ ok: false as const, code: 'adjustment-changed' as const });
 
   return Object.freeze({
     ok: true as const,
@@ -175,27 +176,6 @@ export function mintReviewedRegionAdjustmentCapabilityV1(
       duplicateLayerId: null,
     }),
   });
-}
-
-/**
- * Exact parameter equality for the approved adjustment.
- *
- * Compared field by field rather than by JSON, so an extra own property, a
- * different key order, or a `-0` cannot pass as the approved value.
- */
-function adjustmentsMatch(approved: AgentAddAdjustmentV1, candidate: AgentAddAdjustmentV1): boolean {
-  if (!candidate || approved.action !== candidate.action || approved.op !== candidate.op) return false;
-  if (approved.target !== candidate.target || approved.layer !== candidate.layer) return false;
-  if (approved.opacityBps !== candidate.opacityBps) return false;
-  const approvedKeys = Object.keys(approved.params).sort();
-  const candidateKeys = Object.keys(candidate.params).sort();
-  if (approvedKeys.length !== candidateKeys.length) return false;
-  for (let index = 0; index < approvedKeys.length; index += 1) {
-    const key = approvedKeys[index]!;
-    if (key !== candidateKeys[index]) return false;
-    if (!Object.is(approved.params[key], candidate.params[key])) return false;
-  }
-  return true;
 }
 
 export interface ConsumeReviewedRegionCapabilityInputV1 {
@@ -264,7 +244,7 @@ export function consumeReviewedRegionAdjustmentCapabilityV1(
   if (!selectionDigestMatches(binding, input.selectionDigest)) {
     return Object.freeze({ ok: false as const, code: 'selection-changed' as const });
   }
-  if (!adjustmentsMatch(binding.adjustment, input.adjustment)) return Object.freeze({ ok: false as const, code: 'adjustment-changed' as const });
+  if (!selectionScopedAdjustmentValuesMatchV1(binding.adjustment, input.adjustment)) return Object.freeze({ ok: false as const, code: 'adjustment-changed' as const });
 
   return Object.freeze({ ok: true as const, plan: binding.plan });
 }

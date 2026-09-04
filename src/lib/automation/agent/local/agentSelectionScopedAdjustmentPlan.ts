@@ -183,6 +183,48 @@ export function isMintedSelectionScopedAdjustmentPlanV1(
 }
 
 /**
+ * Exact parameter equality for an approved adjustment.
+ *
+ * Compared field by field rather than by JSON, so an extra own property, a
+ * different key order, or a `-0` cannot pass as the approved value. Shared by
+ * the policy fence (does this plan admit this call?) and the capability
+ * (is this still the value that was approved?), because a second copy of this
+ * comparison is a second place for the two answers to drift apart.
+ */
+export function selectionScopedAdjustmentValuesMatchV1(
+  approved: AgentAddAdjustmentV1,
+  candidate: AgentAddAdjustmentV1,
+): boolean {
+  if (!approved || !candidate) return false;
+  if (approved.action !== candidate.action || approved.op !== candidate.op) return false;
+  if (approved.target !== candidate.target || approved.layer !== candidate.layer) return false;
+  if (approved.opacityBps !== candidate.opacityBps) return false;
+  const approvedKeys = Object.keys(approved.params).sort();
+  const candidateKeys = Object.keys(candidate.params).sort();
+  if (approvedKeys.length !== candidateKeys.length) return false;
+  for (let index = 0; index < approvedKeys.length; index += 1) {
+    const key = approvedKeys[index]!;
+    if (key !== candidateKeys[index]) return false;
+    if (!Object.is(approved.params[key], candidate.params[key])) return false;
+  }
+  return true;
+}
+
+/**
+ * True when a minted plan admits this exact call.
+ *
+ * A plan compiled for one operation must never unblock another: this is the
+ * difference between "the person approved an exposure change inside their
+ * selection" and "a plan exists, so anything goes".
+ */
+export function selectionScopedAdjustmentPlanAdmitsCallV1(
+  plan: SelectionScopedAdjustmentPlanV1,
+  adjustment: AgentAddAdjustmentV1,
+): boolean {
+  return selectionScopedAdjustmentValuesMatchV1(plan.adjustment, adjustment);
+}
+
+/**
  * A deterministic, synchronous digest over the exact alpha8 the reviewed
  * selection quantizes to.
  *

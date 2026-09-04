@@ -12,6 +12,19 @@ import { automationCanonicalToolName } from '@/lib/automation/recipe/llmToolMani
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { extractAgentPhotoActionFromArgumentsV1, type AgentPhotoActionV1 } from './recipe/agentPhotoAction';
 import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from './agentAdjustment';
+import {
+  isMintedSelectionScopedAdjustmentPlanV1,
+  selectionScopedAdjustmentPlanAdmitsCallV1,
+} from './local/agentSelectionScopedAdjustmentPlan';
+import type { AgentRunSourceV1 } from './local/agentLocalPlanner';
+
+/**
+ * The one seat the reviewed-region exception is reachable from.
+ *
+ * Spelled here rather than imported from the planner so this file gains no
+ * runtime edge onto it; the `satisfies` clause is the compile lock.
+ */
+const AGENT_REVIEWED_REGION_KEYLESS_SOURCE = 'local-planner' as const satisfies AgentRunSourceV1;
 import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspection';
 import { parseAgentLayerTransformV1, type AgentLayerTransformV1 } from './layer/agentLayerTransform';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from './agentRasterTransform';
@@ -170,6 +183,24 @@ export interface AgentExecutionPolicyOptions {
     readonly targetKind: AgentPlanTargetKindV1;
     readonly operation?: string;
   };
+  /**
+   * CR7 / ADR 0073 — the **live** run source, supplied by the run loop from
+   * the same state the workspace holds. Absent or any value other than the
+   * keyless planner behaves exactly as today.
+   *
+   * This file had no notion of a run source before CR7 by design; it gains one
+   * because the reviewed-region exception must key on the seat that is
+   * actually running, and the run-source default is `'gemini'` wherever the
+   * dev companion is compiled in.
+   */
+  runSource?: AgentRunSourceV1;
+  /**
+   * CR7 / ADR 0073 — the inert plan the keyless parser minted for this exact
+   * composite, if any. Typed `unknown` on purpose: the only thing the policy
+   * may conclude from it is what `isMintedSelectionScopedAdjustmentPlanV1`
+   * says, which no deserialized or provider-supplied value can satisfy.
+   */
+  selectionScopedAdjustmentPlan?: unknown;
 }
 
 export interface AgentObservedEffectStateV1 {
@@ -1510,14 +1541,44 @@ function classifyRequestExportCall(_tool: AgentToolNameV1, call: AutomationToolC
   return result('read-only-auto-executable', 'allowed_export_request', call);
 }
 
+/**
+ * CR7 / ADR 0073 — the reviewed-region exception, as two facts and never one.
+ *
+ * The composite is admitted only when the **live** run source is the keyless
+ * planner *and* this exact plan object was minted by the local parser in this
+ * process *and* that plan was compiled for this exact adjustment.
+ *
+ * The live source is load-bearing on its own. A plan object declaring
+ * `source: 'local-planner'` proves nothing: the run-source default is
+ * `'gemini'` wherever the dev companion is compiled in, so keying on the
+ * plan's own literal would let a companion build inherit the bypass. The
+ * WeakSet marker is likewise never the whole fence — it is routing provenance
+ * that happens to be keyless-only today, and a future provider path must not
+ * be able to acquire it by accident.
+ */
+function reviewedRegionAdjustmentAdmittedV1(
+  options: AgentExecutionPolicyOptions,
+  adjustment: AgentAddAdjustmentV1 | null,
+): boolean {
+  if (!adjustment) return false;
+  if (options.runSource !== AGENT_REVIEWED_REGION_KEYLESS_SOURCE) return false;
+  const plan = options.selectionScopedAdjustmentPlan;
+  if (!isMintedSelectionScopedAdjustmentPlanV1(plan)) return false;
+  return selectionScopedAdjustmentPlanAdmitsCallV1(plan, adjustment);
+}
+
 function classifyAddAdjustmentCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
   if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   const adjustment = parseAgentAddAdjustmentV1(call.arguments);
+  // Parsed before the first divert only to answer the reviewed-region
+  // question; a call that does not parse can never be admitted by it, so every
+  // refusal below keeps the code and the order it has today.
+  const reviewedRegion = reviewedRegionAdjustmentAdmittedV1(options, adjustment);
+  if (!reviewedRegion && goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   if (!adjustment) return result('rejected', 'malformed_call', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
-  if (adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
+  if (!reviewedRegion && adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
   const planProvesAdjustment = approvedPlanStepMatches(
     options,
     tool,
@@ -1525,7 +1586,7 @@ function classifyAddAdjustmentCall(tool: AgentToolNameV1, call: AutomationToolCa
     adjustment.target === 'layer' ? 'active-layer' : 'document',
   );
   if (!planProvesAdjustment && !goalExplicitlyAllowsAdjustment(options.goal, adjustment, options.activeLayerHandle, options.status)) {
-    if (adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
+    if (!reviewedRegion && adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
     return result('rejected', 'adjustment_goal_unproven', call);
   }
   if (adjustment.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked

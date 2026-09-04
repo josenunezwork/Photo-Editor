@@ -11,6 +11,11 @@ import {
 } from './agentExecutionPolicy';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
+import {
+  buildSelectionScopedAdjustmentPlanV1,
+  type SelectionScopedAdjustmentPlanV1,
+} from './local/agentSelectionScopedAdjustmentPlan';
+import type { AgentAddAdjustmentV1 } from './agentAdjustment';
 
 const recipe = {
   steps: [{ action: 'denoise', type: 'apply-photo-action' }],
@@ -1109,5 +1114,158 @@ describe('agent execution policy', () => {
     expect(validateAgentExecutionReceipt({ documentId: 'document-1', mutation: true, revisionAfter: 4, revisionBefore: 4 }, { documentId: 'document-1', mutation: true, revisionBefore: 4 }).code).toBe('receipt_mutation_unproven');
     expect(validateAgentExecutionReceipt({ documentId: 'document-1', mutation: true, revisionAfter: 6, revisionBefore: 4 }, { documentId: 'document-1', mutation: true, revisionBefore: 4 }).code).toBe('receipt_mutation_unproven');
     expect(validateAgentExecutionReceipt({ documentId: 'document-1', mutation: false, revisionAfter: 4, revisionBefore: 4 }, { documentId: 'document-1', mutation: true, revisionBefore: 4 }).code).toBe('receipt_read_not_mutation');
+  });
+});
+
+/**
+ * CR7 / ADR 0073 — the reviewed-region exception at the two conditioned sites.
+ *
+ * A spatial goal ("brighten just the sky") normally diverts to Local Region
+ * Review at `goalRequiresLocalRegionReview`, and a layer-target treatment word
+ * diverts again at `goalRequestsVisualTreatmentReview`. Both keep doing that
+ * for every call that is not this exact composite; these cases pin what "this
+ * exact composite" means, and — the point of criterion 11 — that the plan
+ * marker alone never means it.
+ */
+describe('the reviewed-region adjustment exception', () => {
+  // A goal the shipped preflight already diverts today (action + target in
+  // one clause), so these cases are about the exception, never about the
+  // predicate's own vocabulary.
+  const SPATIAL_GOAL = 'Blur the background and raise exposure by 0.4.';
+
+  /**
+   * The step proof the run loop supplies for a compiled CR7 plan.
+   *
+   * ADR 0021's ordinary approved-plan hook: without it, `:1527` falls through
+   * to `goalExplicitlyAllowsAdjustment`, which refuses every live selection
+   * and is deliberately left byte-unchanged by this lane.
+   */
+  const APPROVED_STEP = Object.freeze({
+    tool: 'gimpshop.add_adjustment' as const,
+    targetKind: 'active-layer' as const,
+    operation: 'exposure',
+  });
+
+  const REVIEWED_ADJUSTMENT: AgentAddAdjustmentV1 = Object.freeze({
+    action: 'add' as const,
+    target: 'layer' as const,
+    layer: 'layer-1',
+    op: 'exposure' as const,
+    params: Object.freeze({ exposure: 0.4 }),
+  });
+
+  const CALL = {
+    name: 'gimpshop.add_adjustment',
+    arguments: { action: 'add', target: 'layer', layer: 'layer-1', op: 'exposure', params: { exposure: 0.4 } },
+  };
+
+  function mintedPlan(
+    adjustment: AgentAddAdjustmentV1 = REVIEWED_ADJUSTMENT,
+  ): SelectionScopedAdjustmentPlanV1 {
+    const plan = buildSelectionScopedAdjustmentPlanV1({
+      documentId: 'document-1',
+      basedOnRevision: 4,
+      canvasGeneration: 1,
+      activeLayerHandle: 'layer-1',
+      selection: { width: 100, height: 100, digest: 'a8:100x100:10000:1:2', coverageBps: 2500, provenance: 'lasso' },
+      adjustment,
+    });
+    expect(plan).not.toBeNull();
+    return plan!;
+  }
+
+  it('still diverts the spatial goal with no plan and no source, exactly as today', () => {
+    expect(classifyAgentExecutionCall(CALL, options({ goal: SPATIAL_GOAL, approvedPlanStep: APPROVED_STEP })).code).toBe('local_region_review_required');
+  });
+
+  it('admits the composite only when the live source and the minted plan agree', () => {
+    expect(classifyAgentExecutionCall(CALL, options({
+      goal: SPATIAL_GOAL,
+      approvedPlanStep: APPROVED_STEP,
+      runSource: 'local-planner',
+      selectionScopedAdjustmentPlan: mintedPlan(),
+    }))).toMatchObject({ code: 'allowed_adjustment', disposition: 'reversible-recipe-auto-executable' });
+  });
+
+  it('the keyless fence is a live read, not a literal: a plan alone never suffices', () => {
+    // The companion build's default. The plan is real, minted, and matches;
+    // only the seat is wrong, and that alone must divert.
+    for (const runSource of ['gemini', 'openai-browser', 'gemini-browser'] as const) {
+      expect(classifyAgentExecutionCall(CALL, options({
+        goal: SPATIAL_GOAL,
+        approvedPlanStep: APPROVED_STEP,
+        runSource,
+        selectionScopedAdjustmentPlan: mintedPlan(),
+      })).code, runSource).toBe('local_region_review_required');
+    }
+    // Omitting the source diverts too: absent is not keyless.
+    expect(classifyAgentExecutionCall(CALL, options({
+      goal: SPATIAL_GOAL,
+      approvedPlanStep: APPROVED_STEP,
+      selectionScopedAdjustmentPlan: mintedPlan(),
+    })).code).toBe('local_region_review_required');
+  });
+
+  it('refuses a plan this process did not mint, however well shaped', () => {
+    const real = mintedPlan();
+    for (const plan of [JSON.parse(JSON.stringify(real)), { ...real }, structuredClone(real), null, 'plan']) {
+      expect(classifyAgentExecutionCall(CALL, options({
+        goal: SPATIAL_GOAL,
+        approvedPlanStep: APPROVED_STEP,
+        runSource: 'local-planner',
+        selectionScopedAdjustmentPlan: plan,
+      })).code).toBe('local_region_review_required');
+    }
+  });
+
+  it('admits only the exact adjustment the plan was compiled for', () => {
+    // A plan for a different operation, and a plan for a different value.
+    for (const adjustment of [
+      { ...REVIEWED_ADJUSTMENT, op: 'vibrance' as const, params: { vibrance: 0.4 } },
+      { ...REVIEWED_ADJUSTMENT, params: { exposure: 0.9 } },
+    ]) {
+      expect(classifyAgentExecutionCall(CALL, options({
+        goal: SPATIAL_GOAL,
+        approvedPlanStep: APPROVED_STEP,
+        runSource: 'local-planner',
+        selectionScopedAdjustmentPlan: mintedPlan(adjustment),
+      })).code).toBe('local_region_review_required');
+    }
+  });
+
+  it('never lets the exception reach another tool', () => {
+    // The same options, on the calls the composite must never unblock.
+    const reviewed = {
+      goal: SPATIAL_GOAL,
+      approvedPlanStep: APPROVED_STEP,
+      runSource: 'local-planner' as const,
+      selectionScopedAdjustmentPlan: mintedPlan(),
+    };
+    expect(classifyAgentExecutionCall({
+      name: 'gimpshop.manage_effect',
+      arguments: { action: 'add', target: 'layer', layer: 'layer-1', op: 'gaussian-blur', params: { radius: 4 } },
+    }, options(reviewed)).disposition).not.toBe('reversible-recipe-auto-executable');
+    expect(classifyAgentExecutionCall({
+      name: 'gimpshop.manage_layer_mask',
+      arguments: { operation: 'add-mask-from-selection' },
+    }, options(reviewed)).disposition).not.toBe('reversible-recipe-auto-executable');
+    expect(classifyAgentExecutionCall({
+      name: 'gimpshop.manage_layer_stack',
+      arguments: { action: 'add-layer', name: 'New' },
+    }, options(reviewed)).disposition).not.toBe('reversible-recipe-auto-executable');
+  });
+
+  it('leaves a malformed call refusing exactly as it does today', () => {
+    const malformed = { name: 'gimpshop.add_adjustment', arguments: { action: 'add', target: 'layer', layer: 'layer-1', op: 'exposure', params: { exposure: 0.4 }, extra: true } };
+    // Under a spatial goal the divert still wins the race, plan or no plan.
+    expect(classifyAgentExecutionCall(malformed, options({ goal: SPATIAL_GOAL, approvedPlanStep: APPROVED_STEP })).code).toBe('local_region_review_required');
+    expect(classifyAgentExecutionCall(malformed, options({
+      goal: SPATIAL_GOAL,
+      approvedPlanStep: APPROVED_STEP,
+      runSource: 'local-planner',
+      selectionScopedAdjustmentPlan: mintedPlan(),
+    })).code).toBe('local_region_review_required');
+    // Without a spatial goal, it is still a malformed call.
+    expect(classifyAgentExecutionCall(malformed, options()).code).toBe('malformed_call');
   });
 });
