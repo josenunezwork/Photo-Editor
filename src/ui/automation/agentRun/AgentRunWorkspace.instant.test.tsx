@@ -40,10 +40,32 @@ import {
 
 const linkage = vi.hoisted(() => ({ get: vi.fn() }));
 const snapshotCapacity = vi.hoisted(() => ({ assess: vi.fn() }));
+/**
+ * CR4-restore § 11.25 — the AX21 trigger, replaced by a prop recorder.
+ *
+ * The trigger renders nothing until stage `requesting`, which jsdom never
+ * reaches (`prepareExactPreview` cannot produce a preview here), so the only
+ * thing observable at this seam is WHAT the workspace hands it. Its own branch
+ * — adopt or mint — is falsified in
+ * `run/AgentRunRestorePoint.test.tsx`, and the two together are proven end to
+ * end in `tests/e2e/instant-local.agent-run.browser.spec.ts`.
+ */
+const restorePointTrigger = vi.hoisted(() => ({
+  read: null as null | ((runId: string) => unknown),
+}));
 
 vi.mock('@/ui/projects/projectDocumentLinkage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/ui/projects/projectDocumentLinkage')>()),
   getProjectDocumentLink: (documentId: string) => linkage.get(documentId),
+}));
+
+vi.mock('@/ui/automation/agentRun/run/AgentRunRestorePoint', () => ({
+  AgentRunRestorePoint: (props: {
+    readonly readAdmittedRestorePoint?: (runId: string) => unknown;
+  }) => {
+    restorePointTrigger.read = props.readAdmittedRestorePoint ?? null;
+    return null;
+  },
 }));
 
 vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
@@ -238,6 +260,7 @@ beforeEach(() => {
     flattenedAlternative: null,
   });
   useLibraryStore.setState({ projects: [] } as never);
+  restorePointTrigger.read = null;
   installDocument();
 });
 
@@ -478,5 +501,81 @@ describe('AgentRunWorkspace — the Instant posture', () => {
       screen.getByTestId<HTMLInputElement>('agent-instant-posture-ask').checked,
     ).toBe(true);
     expect(screen.getByRole('button', { name: 'Prepare Exact Preview' })).toBeTruthy();
+  });
+
+  /*
+    CR4-restore (north-star § 11.25) — the admission proof, threaded.
+
+    ADR 0070 decision 3 says an admitted window saves EXACTLY ONE editable
+    Library version. Measured before this lane, an Instant run wrote two: the
+    awaited admission's and AX21's ordinary per-run-id trigger's, spending two
+    of the five capacity slots. The fix is a proof, not a suppression — the
+    workspace publishes the version the admission already wrote, and the trigger
+    records that one instead of writing another.
+
+    The claim is by run id and it is taken ONCE, because the trigger asks at
+    stage `requesting`: after `run()` mints the run id, and before the first
+    proposal latches `instantChildRunIdRef`, so neither existing binding can
+    answer the question at the moment it is asked.
+  */
+  it('publishes the admission’s one version to the first run that asks, and to no other', async () => {
+    const user = userEvent.setup();
+    trackDocumentInLibrary(
+      0,
+      vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
+    );
+    await renderSettledKeylessWorkspace();
+    // Nothing admitted yet: there is no proof to hand anyone.
+    expect(restorePointTrigger.read?.('run-1') ?? null).toBeNull();
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+      'brighten the sky',
+    );
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    await waitFor(() => expect(run.disabled).toBe(false));
+    await user.click(run);
+    await screen.findByTestId('agent-instant-exit');
+
+    const read = restorePointTrigger.read;
+    expect(typeof read).toBe('function');
+    // Exactly what the capacity-safe write produced, for the ref the document
+    // is tracked by — never a fabricated or re-derived pointer.
+    const adopted = read?.('run-1');
+    expect(adopted).toMatchObject({
+      fidelity: 'editable',
+      projectId: 'project-1',
+      refId: 'ref-1',
+      tileDocumentId: 'tile-new',
+    });
+    // Claimed once. A different run id gets nothing and mints its own version,
+    // which is AX21's shipped behaviour and stays reachable.
+    expect(read?.('run-2') ?? null).toBeNull();
+    expect(read?.('run-1')).toBe(adopted);
+  });
+
+  it('withdraws the admission proof with the window the exit revoked', async () => {
+    const user = userEvent.setup();
+    trackDocumentInLibrary(
+      0,
+      vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
+    );
+    await renderSettledKeylessWorkspace();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+      'brighten the sky',
+    );
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    await waitFor(() => expect(run.disabled).toBe(false));
+    await user.click(run);
+    const exit = await screen.findByTestId('agent-instant-exit');
+    await user.click(exit);
+    await waitFor(() => expect(screen.queryByTestId('agent-instant-exit')).toBeNull());
+
+    // A revoked window's version is still a legitimate saved version; it is
+    // simply no longer a proof, so the next run mints its own restore point.
+    expect(restorePointTrigger.read?.('run-3') ?? null).toBeNull();
   });
 });

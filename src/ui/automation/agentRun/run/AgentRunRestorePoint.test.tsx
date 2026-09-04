@@ -15,6 +15,10 @@ import {
 } from '@/lib/automation/agent/run/agentRunRestorePoint';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import {
+  clearProjectDocumentLinks,
+  rememberProjectDocumentLink,
+} from '@/ui/projects/projectDocumentLinkage';
 
 import { AgentRunRestorePoint, type AgentRunRestorePointProps } from './AgentRunRestorePoint';
 import { AGENT_RUN_RESTORE_POINT_SAVED_COPY } from '@/ui/automation/agentRun/workspace/copy';
@@ -68,9 +72,17 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clearProjectDocumentLinks();
   useEditorStore.setState({ document: null });
   vi.restoreAllMocks();
 });
+
+/** Tracks the live document under the ref `POINT` names, as the Library does. */
+function trackLiveDocumentAt(refId: string = POINT.refId): void {
+  const live = useEditorStore.getState().document;
+  if (!live) throw new Error('No live document to track.');
+  rememberProjectDocumentLink(live.id, { projectId: POINT.projectId, refId });
+}
 
 describe('AgentRunRestorePoint trigger', () => {
   it('renders nothing and mints nothing while unwired (no stage prop)', () => {
@@ -234,5 +246,94 @@ describe('AgentRunRestorePoint durable repair', () => {
     rerenderStage('finished');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(store.setRestorePoint).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * CR4-restore (north-star § 11.25) — ADR 0070 decision 3's "exactly one
+ * editable Library version" per run.
+ *
+ * The measured defect was +2 versions per Instant run: § 3.3's awaited
+ * admission saved one, and this trigger saved another for the same run id. The
+ * branch below is the whole fix, and it is deliberately narrow — a proof for
+ * this run id AND for the ref the live document is tracked by. Everything that
+ * fails either half still mints, which is what keeps every non-Instant run on
+ * the path it has always taken.
+ */
+describe('AgentRunRestorePoint — the Instant admission’s version', () => {
+  it('adopts the admitted point for its own run id, and mints nothing', async () => {
+    trackLiveDocumentAt();
+    const readAdmittedRestorePoint = vi.fn(() => POINT);
+    const { mint, store, rerenderStage } = renderTrigger({ readAdmittedRestorePoint });
+    rerenderStage('requesting');
+
+    const notice = await screen.findByTestId('agent-run-restore-point-notice');
+    expect(notice.textContent).toBe(AGENT_RUN_RESTORE_POINT_SAVED_COPY);
+    // The point of the lane: no second Library write for the same run.
+    expect(mint).not.toHaveBeenCalled();
+    expect(readAdmittedRestorePoint).toHaveBeenCalledWith('run-a');
+
+    // Adoption is not a weaker mint: the adopted point is what lands on the
+    // run-history row, through the same durable repair.
+    rerenderStage('finished');
+    await waitFor(() =>
+      expect(store.setRestorePoint).toHaveBeenCalledExactlyOnceWith('run-a', POINT),
+    );
+  });
+
+  it('mints for a run the proof was not claimed by', async () => {
+    trackLiveDocumentAt();
+    // The workspace hands a proof to ONE run id; every other id gets null.
+    const readAdmittedRestorePoint = vi.fn((runId: string) =>
+      runId === 'run-a' ? POINT : null,
+    );
+    const { mint, runIdRef, rerenderStage } = renderTrigger({ readAdmittedRestorePoint });
+    runIdRef.current = 'run-b';
+    rerenderStage('requesting');
+
+    await screen.findByTestId('agent-run-restore-point-notice');
+    expect(mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('mints when the live document is tracked by a different Library ref', async () => {
+    trackLiveDocumentAt('library-doc-ref-2');
+    const { mint, rerenderStage } = renderTrigger({
+      readAdmittedRestorePoint: vi.fn(() => POINT),
+    });
+    rerenderStage('requesting');
+
+    await screen.findByTestId('agent-run-restore-point-notice');
+    expect(mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('mints when the live document is tracked nowhere at all', async () => {
+    const { mint, rerenderStage } = renderTrigger({
+      readAdmittedRestorePoint: vi.fn(() => POINT),
+    });
+    rerenderStage('requesting');
+
+    await screen.findByTestId('agent-run-restore-point-notice');
+    expect(mint).toHaveBeenCalledTimes(1);
+  });
+
+  /*
+    The pin the lane owes every ordinary run: with no proof — which is what an
+    Ask run, a provider run and an unwired mount all look like — the trigger
+    behaves exactly as it did before § 11.25. One mint per run id, the same
+    notice, and the same durable repair.
+  */
+  it('is unchanged for a run with no admission proof', async () => {
+    trackLiveDocumentAt();
+    const readAdmittedRestorePoint = vi.fn(() => null);
+    const { mint, store, rerenderStage } = renderTrigger({ readAdmittedRestorePoint });
+    rerenderStage('requesting');
+
+    const notice = await screen.findByTestId('agent-run-restore-point-notice');
+    expect(notice.textContent).toBe(AGENT_RUN_RESTORE_POINT_SAVED_COPY);
+    expect(mint).toHaveBeenCalledTimes(1);
+    rerenderStage('finished');
+    await waitFor(() =>
+      expect(store.setRestorePoint).toHaveBeenCalledExactlyOnceWith('run-a', POINT),
+    );
   });
 });
