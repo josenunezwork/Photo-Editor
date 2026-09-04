@@ -691,3 +691,19 @@ cr5a's and cr8a's, the Jobs cut gates and lands **ahead of** 8a rather than behi
 8a → 8b order was a stacking preference, not a dependency (8b's threshold-normalised ranking ships behind
 an injected optional until the cr8a evidence-feed lane wires it). Its six deviation blockquotes are pasted
 into the cr8 spec by the orchestrator at landing, as the spec's own rule 2 requires.
+
+### 11.35 cr5a's charge accepted; the desktop chip seat for a settled refusal is deferred (orchestrator, 2026-09-04)
+
+cr5a built the Fan's Cut 1 — the closed 24-Look union, the eight-row word table, the `look:`-only filter, the
+refusal wrapper, the audition/commit session, the strip and its lazy mount seam — minted ADR 0071, and
+measured +5.21 kB on the Agent fence (383.26 → 388.47 of 430), under its own 6–9 kB estimate and over the
+2 kB per-lane clause, with every fan module in `agent-lazy/` and eager gates flat. **Accepted.** Two
+readings stand: the mount seam is a context declared in the owned `AgentFanLazySurface.tsx` and published
+by the workspace (the presentation module the spec named has one caller the lane does not own), and the
+fan mounts cr1's host **in effective peek only**, following cr6's shipped precedent, because the host has
+no seat for a finished refusal on desktop (it mounts for a pending review or a live Instant window). The
+desktop column's fan strip is the desktop surface; a desktop chip seat for a settled refusal would be a
+cr1-owning edit of `AgentRunDecisionRegion.tsx` and is **deferred** to the tail if a browser run shows the
+column strip is not enough. cr5a's M2 finding is recorded as the program's standing rule on layered
+guards: three guards, one observable result — count the executor's entries through a pass-through spy
+rather than trusting the outermost sentence.
