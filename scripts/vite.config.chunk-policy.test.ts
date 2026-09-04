@@ -25,7 +25,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { emittedChunkFileName } from '../vite.config';
+import { MANUAL_CHUNK_SOURCE_PINS, emittedChunkFileName, manualChunkForPinnedSource } from '../vite.config';
 import {
   AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
   AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
@@ -208,5 +208,88 @@ describe('the reserved roots agree across all four registration files', () => {
       .map(emittedRootFor)
       .filter((root) => !viteConfigSource.includes(`resolve(dist, '${root}')`));
     expect([...new Set(missing)].sort()).toEqual(ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER);
+  });
+});
+
+
+/**
+ * The 21 pixel-op modules the whole-layer filter registry is the sole importer
+ * of, plus the registry itself. Written out rather than derived from the pin
+ * list, so that deleting a pin fails here instead of shrinking the expectation
+ * along with the thing it checks.
+ */
+const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
+  'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts',
+  'src/lib/pixelOps/anisotropic.ts',
+  'src/lib/pixelOps/bilateral.ts',
+  'src/lib/pixelOps/canny.ts',
+  'src/lib/pixelOps/clahe.ts',
+  'src/lib/pixelOps/crosshatch.ts',
+  'src/lib/pixelOps/dehaze.ts',
+  'src/lib/pixelOps/equalize.ts',
+  'src/lib/pixelOps/floydSteinberg.ts',
+  'src/lib/pixelOps/halftoneCmyk.ts',
+  'src/lib/pixelOps/kuwahara.ts',
+  'src/lib/pixelOps/lowPoly.ts',
+  'src/lib/pixelOps/median.ts',
+  'src/lib/pixelOps/nlm.ts',
+  'src/lib/pixelOps/normalMap.ts',
+  'src/lib/pixelOps/pixelArt.ts',
+  'src/lib/pixelOps/pixelSort.ts',
+  'src/lib/pixelOps/retinex.ts',
+  'src/lib/pixelOps/slic.ts',
+  'src/lib/pixelOps/stipple.ts',
+  'src/lib/pixelOps/totalVariation.ts',
+  'src/lib/pixelOps/xdog.ts',
+];
+
+/** Layer > Merge's float-pyramid trio, which must stay install-precached. */
+const MERGE_PYRAMID_SOURCES: readonly string[] = [
+  'src/lib/pixelOps/exposureFusion.ts',
+  'src/lib/pixelOps/focusStack.ts',
+  'src/lib/pixelOps/imagePyramid.ts',
+];
+
+describe('the whole-layer pin split resolves in the right order', () => {
+  // Found by mutation, 2026-09-03, and this block is the answer to it. Hoisting
+  // the `src/lib/pixelOps/` prefix pin above the 22 exact `whole-layer-filters`
+  // pins puts 21 of the 22 filter modules back into the install-precached
+  // chunk — 10.95 kB gzip of the eviction silently undone — and EVERY byte
+  // fence stays green (install-precache 1110.71 -> 1121.66, cap 1126), every
+  // registry list still agrees, and the precache static-import boundary is
+  // still satisfied because on-demand -> precached is the allowed direction.
+  // Nothing in the four registration files could see it: they check that the
+  // ROOT is wired, never that the right SOURCES resolve into it.
+
+  it('binds every whole-layer filter source to the first-use root', () => {
+    for (const path of WHOLE_LAYER_FILTER_SOURCES) {
+      expect(`${path} -> ${manualChunkForPinnedSource(`/${path}`)}`)
+        .toBe(`${path} -> whole-layer-filters`);
+    }
+  });
+
+  it('leaves the Merge float-pyramid trio in the install-precached chunk', () => {
+    // The other half of the contract. If these ever resolved to
+    // `whole-layer-filters` a cold offline Layer > Merge would stop working,
+    // which no byte fence measures either.
+    for (const path of MERGE_PYRAMID_SOURCES) {
+      expect(`${path} -> ${manualChunkForPinnedSource(`/${path}`)}`)
+        .toBe(`${path} -> whole-layer-pixel-ops`);
+    }
+  });
+
+  it('keeps every exact filter pin ahead of the pixelOps prefix pin', () => {
+    // The mechanism behind the two assertions above, pinned directly so the
+    // failure message names the cause rather than the symptom:
+    // `manualChunkForPinnedSource` returns the FIRST matching pin.
+    const prefixIndex = MANUAL_CHUNK_SOURCE_PINS.findIndex(
+      (pin) => pin.chunk === 'whole-layer-pixel-ops' && pin.path === 'src/lib/pixelOps/',
+    );
+    expect(prefixIndex).toBeGreaterThan(-1);
+    const exactIndexes = MANUAL_CHUNK_SOURCE_PINS
+      .map((pin, index) => (pin.chunk === 'whole-layer-filters' ? index : -1))
+      .filter((index) => index >= 0);
+    expect(exactIndexes).toHaveLength(WHOLE_LAYER_FILTER_SOURCES.length);
+    for (const index of exactIndexes) expect(index).toBeLessThan(prefixIndex);
   });
 });
