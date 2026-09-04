@@ -3,7 +3,7 @@ import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, use
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
-import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
+import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import {
   agentLayerResourceSnapshotByteLength,
@@ -4150,7 +4150,7 @@ export function CanvasView() {
     // CR6b: an optional, display-only sidecar naming one witnessed automation
     // step. It is carried, never interpreted, by this file: the pure module
     // decides whether the step's exact identity still holds.
-    agentStepBinding: import('@/lib/pixelOps/pixelProvenance').PixelProvenanceAgentStepBindingV1 | null = null,
+    agentStepBinding: PixelProvenanceAgentStepBindingV1 | null = null,
   ) => {
     const compositor = compositorRef.current;
     if (!compositor) {

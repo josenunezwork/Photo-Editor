@@ -106,3 +106,63 @@ describe('CR6 canvas marks seam', () => {
     expect(parserSource.includes('maxReadbackSamples')).toBe(false);
   });
 });
+
+/**
+ * CR6b — the post-edit half of the same seam.
+ *
+ * Cut B adds no new canvas port: it rides the landed marks lease and the
+ * landed checkpoint-diff call. What IS new is that activating a mark may open
+ * the shipped human-only provenance reading, and these pin that the reading is
+ * the only thing it may open.
+ */
+describe('CR6b post-edit marks seam', () => {
+  it('derives the hotspots inside the ONE diff call, with no second readback', () => {
+    const seam = CANVAS_VIEW_SOURCE.slice(
+      CANVAS_VIEW_SOURCE.indexOf('const checkpointDiffImage = useCallback'),
+      CANVAS_VIEW_SOURCE.indexOf('// This is the sole Canvas gateway for the first agent-owned raster'),
+    );
+    // One readback, then the component pass over the buffers it produced.
+    expect(seam.match(/readPixelOnlyDocumentOutput\(/g)).toHaveLength(1);
+    expect(seam).toContain('hotspots: { documentHeight: currentDocument.height, documentWidth: currentDocument.width }');
+    expect(seam).toContain('hotspots: rasters.hotspots,');
+    // Absent unless the caller asked: no geometry, no pass, no cost.
+    expect(seam).toContain('...(hotspotsRequested');
+  });
+
+  it('opens the shipped human-only reading on activation, and nothing else', () => {
+    const seam = CANVAS_VIEW_SOURCE.slice(
+      CANVAS_VIEW_SOURCE.indexOf('const activateTransientCanvasMark = useCallback'),
+      CANVAS_VIEW_SOURCE.indexOf('const comparisonValueText'),
+    );
+    expect(seam).toContain('held.onActivate(markId);');
+    expect(seam).toContain('inspectPixelProvenanceAt(current, mark.anchor.x, mark.anchor.y, binding)');
+    // A mark whose owner supplied no sidecar opens nothing at all.
+    expect(seam).toContain('if (!binding) return;');
+    // And a mark that no longer describes the frame on screen opens nothing.
+    expect(seam).toContain('transientCanvasMarksAreCurrentV1(held, current)');
+    // No execution route of any kind sits on this path.
+    for (const banned of ['executeExact', 'applyAuto', 'pushHistory', 'setDocument']) {
+      expect(seam.includes(banned)).toBe(false);
+    }
+  });
+
+  it('carries the sidecar as a TYPE through the agent-agnostic marks module', () => {
+    const painters = readFileSync(resolve(process.cwd(), 'src/ui/canvas/overlay/transientCanvasMarkPainters.ts'), 'utf8');
+    // Type-only: the marks layer is erased of it at build time and gains no
+    // runtime edge into the provenance chunk.
+    expect(painters).toContain("import type { PixelProvenanceAgentStepBindingV1 } from '@/lib/pixelOps/pixelProvenance';");
+    const values = [...painters.matchAll(/^import\s+(?!type\b)[^;]*?from\s+'([^']+)';/gm)].map((match) => match[1] ?? '');
+    expect(values).toEqual([]);
+  });
+
+  it('runs no inspection until a human activates a pin', () => {
+    // The provenance module is still fetched only inside the activation path,
+    // exactly as the shipped Inspect tool fetches it: ONE value-position
+    // dynamic import, and no static one anywhere.
+    expect(CANVAS_VIEW_SOURCE.match(/void import\('@\/lib\/pixelOps\/pixelProvenance'\)/g)).toHaveLength(1);
+    // The only static edge is `import type`, which is erased at build time —
+    // a value import here would put the 64-stage inspector in the boot chunk.
+    expect(/^import\s+(?!type\b)[^;]*pixelOps\/pixelProvenance/m.test(CANVAS_VIEW_SOURCE)).toBe(false);
+    expect(CANVAS_VIEW_SOURCE).toContain('import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult }');
+  });
+});
