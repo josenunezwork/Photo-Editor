@@ -1166,3 +1166,49 @@ byte deviation below for the measured number that caused the split.
 > cr4 train grew that file. Every other pin the lane built on verified unchanged, including
 > `agentImageInspection.ts:10/:324/:433`, `Document.ts:168`, `editorStore.ts:1979-1996/2005-2031/4285-4310`
 > and the three reviewed-local rows at `agentCommandParityDecisions.ts:483-485`.
+
+> **DEVIATION (e2e, 2026-09-04): the six browser scenarios ran for the first time and found three
+> product defects that no jsdom test in this lane could have.** §3.8's audition/activation pair was
+> specified as if a browser delivered one event per gesture. It does not. (1) A tap leaves a phantom
+> mouse cursor at the tapped point, so when pressing Look replaced the door with the findings *in the
+> same place*, Chromium re-hit-tested and fired `pointerover`/`pointerenter` with `pointerType:
+> 'mouse'` and no movement at all — measured at 375 × 812: `pointerover:row:mouse`,
+> `pointerenter:row:mouse`, nothing else — which auditioned and staged a correction the operator
+> never chose. Both hover call sites now audition from `onPointerMove`, which every genuine hover
+> carries and no phantom does, guarded by a per-stay ref. (2) One tap is one gesture that a browser
+> spends as focus-then-click: `pointerdown` 5067 ms, `focusin` 5084 (audition, and staging resolved
+> within 2 ms on this fixture), `click` 5089 — so the click found the finding already current and
+> **committed on the first tap**, which is precisely the one-press "Look and Apply" ADR 0072 decision
+> 10 refuses. The rows and the pins now refuse an activation that is the tail of the press which
+> created the audition (`transientCanvasMarkPressActivatesV1`); hover and keyboard are untouched,
+> because there the audition is born of a different gesture. (3) The audition is what puts the canvas
+> in CR1's peek, and peek makes the review column `inert`, so the browser blurred the row the tap had
+> focused and §3.5's focus-within boundary revoked the audition: tap 5045, frame 5066, peek 5178, blur
+> 5193, revoked 5195, peek down 5206, focus into the goal field 5209. Tapping a finding on a phone
+> produced a 110 ms flash and nothing else. An inert ancestor is now read as proof that the blur was
+> the product's own doing. A fourth defect was found by the phone's Cancel: the door handed focus back
+> with `buttonRef.current?.focus()` beside `setModule(null)`, but the door and its host are two
+> branches of one ternary, so the ref was null and focus fell to `document.body`; the flag is now read
+> in an effect that runs after the button is committed again. Each of the four is pinned by a unit
+> regression test and a mutation (deleting the guard turns exactly those tests red).
+
+> **DEVIATION (e2e, 2026-09-04): two of the six scenarios were spec debt and were rewritten.** The
+> desktop "issues no provider request" scenario filtered request URLs by
+> `/googleapis|generativelanguage|openai|anthropic/`, which under the dev server matches four of the
+> app's OWN modules (`/src/lib/automation/provider/openaiBrowser.ts` and friends, fetched by their
+> source path); it now counts a cross-origin request or a `/__gimpshop/` request that is not one of
+> the two seat probes, and deleting the probe exclusion proves the branch live. The phone tap-pair
+> scenario drove the finding ROWS throughout, but CR1's peek — which the audition itself triggers —
+> makes the review column `inert` and `aria-hidden`, so from the first tap onward the canvas pins are
+> the phone's only finding surface. The scenario now switches to the pins there, which is the
+> reachability claim it always said it was making, and its `touchTap` helper scrolls with
+> `scrollIntoViewIfNeeded` instead of `hover()`, since a mouse hover is exactly the input a phone
+> cannot deliver and was itself auditioning the row before the tap under test.
+
+> **OBSERVATION (e2e, 2026-09-04, not fixed):** §3.7 ranks at most one finding per action ID but does
+> not de-collide their anchors, and §3.11 anchors a mark at its cell centre. On any photograph whose
+> worst clipping and worst contrast fall in the SAME 3 × 3 cell — the flat fixture is one, and a real
+> blown sky is another — the two 44 px pins are drawn at exactly one point, so only the later-painted
+> one can be touched. Both findings stay reachable as rows on a desktop, but once a phone is in peek
+> the rows are inert and the covered finding has no touch target at all. Left for the owner: a de-
+> collision rule is a design decision, and the geometry is pinned by the landed reprojection scenario.

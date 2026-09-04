@@ -922,22 +922,32 @@ test('keeps the proposal strength handle operable at 375 by 812', async ({ page 
 
 /* ── CR6 Cut A — Look with real touch ────────────────────────────────────────
  *
- * ## Status: WRITTEN UNRUN (2026-09-04)
- * The authoring lane does not run Playwright. Until the orchestrator's e2e lane
- * executes these under
- * `npx playwright test --config=playwright.agent.config.ts --project=chromium-agent-run`
- * — with `--list` first, because a run that selects zero tests exits 0 — they
- * are claims, not evidence.
+ * ## Status: RUN, and it found three defects (2026-09-04)
+ * Written unrun by the authoring lane and first executed by the e2e lane under
+ * `npx playwright test --config=playwright.agent.config.ts --project=chromium-agent-run`.
+ * All three failures were the product, not the scenario:
+ *
+ *  1. a tap leaves a phantom mouse cursor, and pressing Look renders the
+ *     findings under it, so `pointerenter` auditioned a finding nobody chose;
+ *  2. one tap is one gesture the browser spends as focus-then-click, and with
+ *     the staged correction resolving in the 5 ms between them, the FIRST tap
+ *     on a finding committed the edit;
+ *  3. the audition puts the canvas in CR1's peek, peek inerts the review
+ *     column, the browser blurs the row the tap focused, and this region's
+ *     focus-within boundary revoked the audition — a 110 ms flash and nothing
+ *     else.
  *
  * ## What only real touch can prove
  * That the tap PAIR is real: touch never synthesises hover, so a first tap can
  * only audition and a second tap on the same still-current finding is the one
  * explicit request. A jsdom test cannot express `pointerType` at all (its
- * synthetic pointer events carry neither `pointerType` nor `buttons`), which is
- * why the rule lives in `transientCanvasMarkHoverAuditionsV1` and is proven
- * here rather than there. It also proves that the canvas pins are REACHABLE at
- * all on a phone, which needs CR1's peek to have dropped `aria-modal` and the
- * backdrop in the same render.
+ * synthetic pointer events carry neither `pointerType` nor `buttons`), and it
+ * holds `activeFindingId` still between a focus and a click, which is exactly
+ * where defects 1 and 2 lived. It also proves that the canvas pins are
+ * REACHABLE at all on a phone, which needs CR1's peek to have dropped
+ * `aria-modal` and the backdrop in the same render — and which is not a nicety
+ * here but the only finding surface a phone has once peek is on, because peek
+ * inerts the review column the rows live in.
  */
 async function openLookEligibleTouchEditor(page: Page): Promise<Locator> {
   await openFreshEditor(page);
@@ -986,10 +996,18 @@ async function openLookEligibleTouchEditor(page: Page): Promise<Locator> {
 
 /** One real single-finger tap through CDP's input domain, in CSS pixels. */
 async function touchTap(page: Page, target: Locator): Promise<void> {
-  // `hover()` first is not politeness: the Agent column is taller than the
-  // viewport, and a raw press at a `boundingBox()` neither scrolls nor
-  // complains — it presses empty viewport.
-  await target.hover();
+  /*
+   * Scrolled into view, never HOVERED. A raw press at a `boundingBox()`
+   * neither scrolls nor complains, so the box has to be brought on screen
+   * first — but `hover()` does it by moving the mouse, and a phone has no
+   * mouse. On a Look finding that mouse move IS an audition
+   * (`transientCanvasMarkHoverAuditionsV1` admits `pointerType: 'mouse'`), so
+   * hovering here auditioned the row before the tap the scenario was about,
+   * dropped the sheet to peek, and then timed out reaching for a row that the
+   * peek had made inert. `scrollIntoViewIfNeeded` waits for the same
+   * attached-and-stable box and delivers no pointer event at all.
+   */
+  await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
   if (!box) throw new Error('The tap target has no box.');
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -1024,8 +1042,8 @@ test('Look on a phone: the first tap auditions, and only a second tap on the sam
   const before = await editorHistoryState(page);
 
   // --- the first tap. It auditions and stops.
-  const first = rows.first();
-  await touchTap(page, first);
+  const strip = page.locator('[data-agent-canvas-reply-controls="true"]');
+  await touchTap(page, rows.first());
   await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
   expect(await editorHistoryState(page)).toEqual(before);
 
@@ -1041,25 +1059,54 @@ test('Look on a phone: the first tap auditions, and only a second tap on the sam
     expect(Math.round(box!.width)).toBeGreaterThanOrEqual(44);
     expect(Math.round(box!.height)).toBeGreaterThanOrEqual(44);
   }
+  /*
+   * The audition SURVIVES the peek, rather than flashing on and off: entering
+   * peek makes the review column inert, which blurs the row the tap focused,
+   * and the region's focus-within boundary is one plausible clear away from
+   * taking the speculative frame back down with it. Asserted after the peek
+   * assertions above have already had to be true, so this is persistence and
+   * not the same first sample again.
+   */
+  await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
+  await expect(strip).toHaveAttribute('data-agent-canvas-reply-status', 'showing');
 
-  // --- a tap on a DIFFERENT finding is that finding's first tap, not the
-  // second tap of the pair. It switches the audition and applies nothing.
-  await touchTap(page, rows.nth(1));
-  await expect(rows.nth(1)).toHaveAttribute('data-agent-look-finding-active', 'true');
+  /*
+   * --- from here the finding rows are behind the peek: the review column is
+   * `inert` and `aria-hidden` while the canvas holds the frame (CR1's peek —
+   * `keeps the canvas reachable in phone peek` above pins that topology), so
+   * the pins ARE the phone's finding surface, which is the reachability claim
+   * this scenario exists to make. Both findings measure the same upper-left
+   * cell on this flat fixture, so their two pins share one anchor and the
+   * second-ranked one is the one a finger reaches.
+   *
+   * A tap on a DIFFERENT finding is that finding's FIRST tap, not the second
+   * tap of the pair: it switches the audition and applies nothing.
+   */
+  const second = pins.nth(1);
+  await touchTap(page, second);
+  await expect(second).toHaveAttribute('data-transient-canvas-mark-active', 'true');
+  await expect(pins.first()).toHaveAttribute('data-transient-canvas-mark-active', 'false');
+  // Quiet ground before the second tap: the switched audition is staged and on
+  // the canvas. Until it is, a tap could only ever be another first tap.
+  await expect(strip).toContainText('Local tone spread');
+  await expect(strip).toHaveAttribute('data-agent-canvas-reply-status', 'showing');
   expect(await editorHistoryState(page)).toEqual(before);
 
-  // --- a real drag across the pins resolves nothing at all (AX33 § 3.5).
-  const canvasBox = await canvas.boundingBox();
-  expect(canvasBox).not.toBeNull();
+  // --- a real drag that STARTS on a pin resolves nothing at all (AX33 § 3.5,
+  // ADR 0072 decision 5): no commit, and no layer move either, because the pin
+  // stops the pointer from reaching the tool under it.
+  const pinBox = await second.boundingBox();
+  expect(pinBox).not.toBeNull();
   await touchDrag(
     page,
-    { x: canvasBox!.x + canvasBox!.width * 0.3, y: canvasBox!.y + canvasBox!.height * 0.5 },
-    { x: canvasBox!.x + canvasBox!.width * 0.7, y: canvasBox!.y + canvasBox!.height * 0.5 },
+    { x: pinBox!.x + pinBox!.width / 2, y: pinBox!.y + pinBox!.height / 2 },
+    { x: pinBox!.x + pinBox!.width / 2 + 120, y: pinBox!.y + pinBox!.height / 2 },
   );
-  expect((await editorHistoryState(page)).undo).toBe(before.undo);
+  expect(await editorHistoryState(page)).toEqual(before);
+  await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
 
   // --- the second tap on the SAME still-current finding. One edit, one step.
-  await touchTap(page, rows.nth(1));
+  await touchTap(page, second);
   await expect.poll(async () => (await editorHistoryState(page)).undo).toBe(before.undo + 1);
   const after = await editorHistoryState(page);
   expect(after.revision).toBe((before.revision ?? 0) + 1);

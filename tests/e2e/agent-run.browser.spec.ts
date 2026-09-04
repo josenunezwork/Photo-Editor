@@ -7119,14 +7119,14 @@ test('releases one exact strength on the plan card, and Approve Plan applies it'
 
 /* ── CR6 Cut A — Look, in a real browser ─────────────────────────────────────
  *
- * ## Status: WRITTEN UNRUN (2026-09-04)
- * The authoring lane is forbidden from running Playwright (the owner's
- * no-concurrent-suites rule), so these four scenarios are claims about the
- * implementation, not evidence about it, until the orchestrator's e2e lane
- * executes them under
+ * ## Status: RUN (2026-09-04)
+ * Written unrun by the authoring lane — the owner's no-concurrent-suites rule
+ * — and first executed by the e2e lane under
  * `npx playwright test --config=playwright.agent.config.ts --project=chromium-agent-run`.
- * Confirm collection first — `--list` must name all four — because a run that
- * selects zero tests exits 0 and reads as green
+ * Three of the four passed on that first run. The fourth failed on its own
+ * filter rather than on the product: see the note over the outbound-request
+ * listener below. Confirm collection first — `--list` must name all four —
+ * because a run that selects zero tests exits 0 and reads as green
  * (`docs/agents/e2e-discipline.md` § 1a).
  *
  * ## What only a browser can prove
@@ -7153,9 +7153,9 @@ test('releases one exact strength on the plan card, and Approve Plan applies it'
  * That fixture and this exact sequence were driven by hand in Chromium on
  * 2026-09-04 against a dev build of this tree; the two findings, their order,
  * the audition, the single commit and the check sentence below are what it
- * produced. What was NOT reachable by hand — the pane reports a zero-size
- * viewport — is the pin projection, which is why the reprojection scenario
- * remains genuinely unrun.
+ * produced. The pin projection was the one part not reachable by hand — the
+ * pane reports a zero-size viewport — and the reprojection scenario ran green
+ * for the first time under Playwright on the same day.
  *
  * If the fixture ever stops producing one layer, the scenarios below fail on
  * their own explicit postcondition rather than surfacing later as a confusing
