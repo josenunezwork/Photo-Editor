@@ -127,7 +127,7 @@ describe('admitsAgentInstantWindowV1', () => {
 
   it('refuses a browser-provider source even with a minted restore', () => {
     const result = admitsAgentInstantWindowV1(
-      eligibleInput({ runSource: 'browser-gemini', providerTransportsPresent: false }),
+      eligibleInput({ runSource: 'gemini-browser', providerTransportsPresent: false }),
     );
     expect(result).toEqual({ eligible: false, reason: 'source-not-local' });
   });
