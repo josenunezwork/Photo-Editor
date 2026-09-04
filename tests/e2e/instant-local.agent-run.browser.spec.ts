@@ -1,13 +1,14 @@
 /**
  * CR4 Half A — the keyless "Instant" posture, in a real browser.
  *
- * ## Status: WRITTEN BUT NOT RUN
- * This lane is forbidden from running Playwright (the owner's no-concurrent-
- * suites rule, and a sibling lane was live throughout). The spec is handed to
- * the orchestrator's RENAME / e2e-helper lane, which owns `tests/e2e/**` and
- * runs `npm run test:e2e:agent-run` serially after both CR4 halves integrate.
- * Treat every expectation below as a claim about the implementation, not as
- * evidence about it.
+ * ## Status: RUN AND GREEN (2026-09-04, `chromium-agent-run`)
+ * Written unrun — the authoring lanes are forbidden from running Playwright
+ * (the owner's no-concurrent-suites rule) — and handed to the orchestrator's
+ * e2e lane, which owns `tests/e2e/**` and runs `npm run test:e2e:agent-run`
+ * serially. Every scenario here has since been executed under that entry point;
+ * the two repairs it took are dated in the scenario doc-comments that needed
+ * them. Anything added below without a dated run note is still a claim about
+ * the implementation, not evidence about it.
  *
  * ## Why this filename
  * `playwright.agent.config.ts`'s `chromium-agent-run` regex requires one of its
@@ -53,6 +54,64 @@ import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
 
 function agentRunWorkspace(page: Page) {
   return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+}
+
+/** Where the recorder below parks what it has seen. */
+interface RunStatusLineRecorder {
+  readonly __agentRunStatusLine?: string[];
+}
+
+/**
+ * Starts recording every distinct value the run's status line takes.
+ *
+ * CR4-peek repair (2026-09-04). `AgentRunWorkspace`'s `checkpointStatus` is ONE
+ * `role="status"` line, shared by decision acknowledgements and by the
+ * background recovery-checkpoint chatter — and `keepInstantWindow` ends with
+ * `addTimeline('instant-window-kept', 'ok')`, which is a dependency of the
+ * safe-boundary auto-save effect. So Keep's own sentence is on screen for about
+ * 20 ms (measured in the trace of the first run of this scenario) before
+ * `checkpoint-saving` and then `checkpoint-saved` overwrite it. No retrying
+ * matcher can see it, and no sleep may be used to try.
+ *
+ * A `MutationObserver` installed while the page is idle is the real signal for
+ * a value that appears and leaves: it records the transition itself rather than
+ * sampling a state. This asserts that the acknowledgement was EMITTED, never
+ * that it persisted, so it stays true unchanged if the product stops
+ * destroying it. That defect is flagged, not pinned, in
+ * `.codex/cr4-undo-is-the-consent.md`'s 2026-09-04 deviation.
+ */
+async function recordRunStatusLine(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    const read = () => {
+      for (const node of document.querySelectorAll('[role="status"]')) {
+        const text = node.textContent?.trim() ?? '';
+        if (text.length > 0 && !seen.includes(text)) seen.push(text);
+      }
+    };
+    read();
+    new MutationObserver(read).observe(document.body, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    (window as unknown as RunStatusLineRecorder & { __agentRunStatusLine: string[] })
+      .__agentRunStatusLine = seen;
+  });
+}
+
+/**
+ * What the recorder has seen so far, `[]` before it is installed.
+ *
+ * Never throws on a missing global: `expect.poll` retries a falsy or mismatched
+ * RETURN and not a thrown error (`docs/agents/e2e-discipline.md` §2), so a
+ * helper that threw here would turn a first-poll timing gap into an instant
+ * failure.
+ */
+async function runStatusLine(page: Page): Promise<string[]> {
+  return page.evaluate(
+    () => (window as unknown as RunStatusLineRecorder).__agentRunStatusLine ?? [],
+  );
 }
 
 /** Revision, undo depth, and redo depth — the three numbers a refusal must not move. */
@@ -376,9 +435,13 @@ test('one witnessed Instant edit gives the run-history group the one chip host',
 /**
  * CR4-peek (north-star § 11.22) — the run-history seat on a phone.
  *
- * ## Status: WRITTEN BUT NOT RUN
- * Same as the header's: this lane is forbidden from running Playwright, and it
- * is handed to the orchestrator's e2e lane with the rest of the file.
+ * ## Status: RUN AND GREEN (2026-09-04, `chromium-agent-run`)
+ * Written unrun by the cr4-peek lane; first executed by the orchestrator's e2e
+ * lane, which found one wrong assertion here and no defect in § 11.22's
+ * substrate. Both of the lane's own suspicions — `toBeFocused()` on the peek
+ * host, and `#agent-run-region-decision-heading` as the hand-back destination —
+ * passed on the first run. What failed was the acknowledgement below, which the
+ * product overwrites ~20 ms after emitting it; see `recordRunStatusLine`.
  *
  * cr4-mount rendered the one chip host for a live run-history group, but the
  * strip that carries `Keep` and the Instant exit is effective-peek only, and
@@ -462,6 +525,10 @@ test('the run-history seat reaches the phone strip, and Keep settles the window 
     }),
   ).toHaveAttribute('aria-haspopup', 'listbox');
 
+  // Installed on quiet ground, BEFORE the press, because Keep's own
+  // acknowledgement does not survive to be polled for — see the helper.
+  await recordRunStatusLine(page);
+
   // One labelled press settles the window: the marks are recorded kept, the
   // grant and its comparison checkpoint are released, and with the seat gone
   // there is no owner left to hold peek.
@@ -473,7 +540,18 @@ test('the run-history seat reaches the phone strip, and Keep settles the window 
   // Focus is handed back into the restored review subtree — never stranded on
   // `<body>` by the host that just unmounted under it.
   await expect(page.locator('#agent-run-region-decision-heading')).toBeFocused();
-  await expect(workspace).toContainText(AGENT_INSTANT_WINDOW_KEPT_COPY);
+  // The settlement path ran, under its own copy: `keepInstantWindow` is the
+  // only thing in the product that emits this sentence, so it separates Keep
+  // from the exit and from a bare `releaseInstantWindow` that dropped the
+  // grant without settling the marks.
+  await expect
+    .poll(() => runStatusLine(page))
+    .toContain(AGENT_INSTANT_WINDOW_KEPT_COPY);
+  // And Keep is not the exit: settling closes the window without touching the
+  // posture the person chose, so Instant is still the selected one.
+  await expect(
+    workspace.locator('[data-testid="agent-instant-posture-instant"]'),
+  ).toBeChecked();
   // The window is closed: Half A's exit goes with the grant it revoked.
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
