@@ -674,3 +674,20 @@ the union lands together. Three of 8a's deviations are read as follows: the adap
 order without `Object.keys`) stands; `formatCriticVoiceV1(finding)` stands (the spec's arity would have
 invented a severity §2.1 forbids); and a displayed run-history frame gets readings and no control at all
 (§3.3's premise that history frames have no `onCommit` is false in source; CR1's descriptor requires it).
+
+### 11.34 cr8b's byte delta accepted; the Jobs cut lands ahead of 8a (orchestrator, 2026-09-04)
+
+cr8b measured install-precache +4.13 kB (1117.63 → 1121.76 of 1126) and Agent on-demand +2.01 (383.26 →
+385.27). The attribution is honest and unusual: +1.94 is the Jobs feature itself (`AutomationJobsDialog`),
++1.78 is the critic evaluator being emitted now that `projectBatchExecutor.ts` imports it dynamically (the
+same emission cr8a measured; the two lanes will not double-count once both land), and **+2.33 is Rollup
+regrouping** — `projectBatchPlan` and `projectIntentPlan` merged into `providerDefaults` because the new
+dynamic edge changed the shared-chunk grouping, and the merged chunk compresses worse than its parts. That
+cannot be removed without moving the dynamic import off the file the spec and the allowlist fix it to.
+**Accepted.** Install-precache headroom is now 4.24 kB; cr9's eager Library slice is capped at ≤ 1.5 kB
+(§11.20 item 4) and every later lane in this program is lazy, so the fence holds through the tail; a
+precache reprice, if one is ever needed, is argued then, not now. Because cr8b's files are disjoint from
+cr5a's and cr8a's, the Jobs cut gates and lands **ahead of** 8a rather than behind it — the spec's
+8a → 8b order was a stacking preference, not a dependency (8b's threshold-normalised ranking ships behind
+an injected optional until the cr8a evidence-feed lane wires it). Its six deviation blockquotes are pasted
+into the cr8 spec by the orchestrator at landing, as the spec's own rule 2 requires.
