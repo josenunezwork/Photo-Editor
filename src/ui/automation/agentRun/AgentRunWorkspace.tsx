@@ -10788,6 +10788,20 @@ export function AgentRunWorkspace({
         pendingProposalReview !== null &&
         proposalOptionComparison === null &&
         !proposalPreviewBusy,
+      /*
+        CR4-hold (north-star § 11.26) — the gate for the held Backslash.
+
+        The checkpoint IS the grant. `releaseInstantWindow` releases the GPU
+        texture with the grant that owns it, and the only other release is of a
+        checkpoint whose admission went stale before it was ever published — so
+        a live grant is exactly the state in which an exact before-source
+        exists to show, and an exhausted window still holds one (it is no
+        longer relieving, but its marks are unsettled and comparing them is
+        what the operator is about to decide on). Whether the texture still
+        MATCHES the canvas is the presentation fence's question, asked at show
+        time inside the port; a gate cannot answer it and must not pretend to.
+      */
+      runCheckpointComparisonAvailable: instantGrant !== null,
       stage,
     },
     {
@@ -10799,6 +10813,14 @@ export function AgentRunWorkspace({
       onPreparePreview: prepareFromButton,
       onRequestRevision: () => resolvePendingProposalReview('revise'),
       onStopRun: stopOrClear,
+      /*
+        The same two callbacks the chip's press-and-hold uses (§ 3.8's
+        `onAuditionCheckpoint` / `onReleaseCheckpoint`), so the key and the
+        pointer cannot drift into showing different things. Both only display:
+        neither selects a rewind target, keeps, approves, or undoes anything.
+      */
+      onCompareRunCheckpoint: auditionInstantCheckpoint,
+      onReleaseRunCheckpoint: releaseInstantComparison,
     },
   );
 
@@ -10832,6 +10854,13 @@ export function AgentRunWorkspace({
       data-agent-run-presentation={presentation}
       data-automation-workspace-host="true"
       onKeyDown={keyboard.onKeyDown}
+      /*
+        CR4-hold — the release half of the one held binding, on the same
+        element as the press. Without it a Backslash held here would never end
+        by keyup, and the operator would be left reading the saved point as the
+        current canvas until focus happened to leave the tab.
+      */
+      onKeyUp={keyboard.onKeyUp}
     >
       <AgentRunWorkspaceHeader
         capabilityBrowserButtonRef={focus.bind('capabilityBrowserButton')}

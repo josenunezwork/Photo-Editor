@@ -9,7 +9,7 @@
  * edits and lands back on Ask, and that an ADMITTED child is the only state in
  * which the Prepare control and the consent checkbox are absent.
  */
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -126,6 +126,10 @@ function canvasActions(): CanvasActions {
     captureTransientComparisonCheckpoint: vi.fn(() => 'transient-checkpoint:one'),
     showTransientComparisonCheckpoint: vi.fn(() => true),
     releaseTransientComparisonCheckpoint: vi.fn(),
+    // CR4-hold — the second channel every release path clears. The hold's
+    // restore calls both, so a stub that omits this one would throw inside a
+    // React event handler rather than fail an assertion.
+    previewHistorySnapshot: vi.fn(),
     withRevertedDocumentState: vi.fn(
       async (run: (lease: unknown) => Promise<unknown>) => run({}),
     ),
@@ -553,6 +557,128 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     // which is AX21's shipped behaviour and stays reachable.
     expect(read?.('run-2') ?? null).toBeNull();
     expect(read?.('run-1')).toBe(adopted);
+  });
+
+  /*
+    CR4-hold (north-star § 11.26) — Half B's Backslash hold, wired.
+
+    Half B shipped the binding and its release resolver; the RENAME lane then
+    measured that the workspace supplied neither the gate nor either handler
+    and bound `onKeyUp` nowhere, so the keystroke resolved to nothing on every
+    seat. These three cases are that missing seam.
+
+    They assert `defaultPrevented` as well as the canvas call on purpose. The
+    audition ALSO refuses when no grant is standing, so a case that watched
+    only the canvas would stay green with the gate wedged open and would prove
+    nothing about the gate. `fireEvent` returns `false` for an event whose
+    default was prevented, and this surface prevents default only for a
+    keystroke that actually RESOLVED — which makes the return value the gate's
+    own observable.
+  */
+  const BACKSLASH = Object.freeze({ code: 'Backslash', key: '\\' });
+
+  /** Canvas actions whose two comparison channels are individually countable. */
+  function holdProbe() {
+    const show = vi.fn(() => true);
+    const preview = vi.fn();
+    return {
+      actions: {
+        ...canvasActions(),
+        previewHistorySnapshot: preview,
+        showTransientComparisonCheckpoint: show,
+      } as unknown as CanvasActions,
+      preview,
+      show,
+    };
+  }
+
+  /** Types a goal, chooses Instant, and spends it — the admitted-window state. */
+  async function admitInstantWindow(
+    user: ReturnType<typeof userEvent.setup>,
+  ): Promise<void> {
+    await user.type(
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+      'brighten the sky',
+    );
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    await waitFor(() => expect(run.disabled).toBe(false));
+    await user.click(run);
+    await screen.findByTestId('agent-instant-exit');
+  }
+
+  it('leaves Backslash alone while no window has been admitted', async () => {
+    const probe = holdProbe();
+    trackDocumentInLibrary(
+      0,
+      vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
+    );
+    await renderSettledKeylessWorkspace(probe.actions);
+
+    // A real control inside the surface boundary, so the keystroke is refused
+    // by the gate rather than by the target rule.
+    const inside = screen.getByRole('button', { name: 'Prepare Exact Preview' });
+    expect(fireEvent.keyDown(inside, BACKSLASH)).toBe(true);
+    expect(fireEvent.keyUp(inside, BACKSLASH)).toBe(false);
+    // The release half is deliberately almost ungated — it may claim the
+    // keystroke — but with nothing held there is nothing to restore.
+    expect(probe.show).not.toHaveBeenCalled();
+    expect(probe.preview).not.toHaveBeenCalled();
+  });
+
+  it('shows this window’s before-source while Backslash is held, and restores on release', async () => {
+    const user = userEvent.setup();
+    const probe = holdProbe();
+    trackDocumentInLibrary(
+      0,
+      vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
+    );
+    await renderSettledKeylessWorkspace(probe.actions);
+    await admitInstantWindow(user);
+    probe.show.mockClear();
+
+    const inside = screen.getByTestId('agent-instant-exit');
+    expect(fireEvent.keyDown(inside, BACKSLASH)).toBe(false);
+    // Exactly the handle the admission captured — the same before-source the
+    // chip's press-and-hold shows, through the same port.
+    expect(probe.show.mock.calls).toEqual([['transient-checkpoint:one']]);
+
+    probe.show.mockClear();
+    expect(fireEvent.keyUp(inside, BACKSLASH)).toBe(false);
+    expect(probe.show.mock.calls).toEqual([[null]]);
+    // A hold displays, and does nothing else: nothing was applied, kept, or
+    // undone by pressing and releasing it.
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(screen.getByTestId('agent-instant-exit')).toBeTruthy();
+  });
+
+  it('restores exactly once when the window loses focus mid-hold', async () => {
+    const user = userEvent.setup();
+    const probe = holdProbe();
+    trackDocumentInLibrary(
+      0,
+      vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
+    );
+    await renderSettledKeylessWorkspace(probe.actions);
+    await admitInstantWindow(user);
+    probe.show.mockClear();
+
+    const inside = screen.getByTestId('agent-instant-exit');
+    fireEvent.keyDown(inside, BACKSLASH);
+    probe.show.mockClear();
+
+    // A keyup that never arrives is the normal case when focus leaves the
+    // window mid-press; the restore has to happen anyway, or the saved point
+    // stays on the canvas being read as the current document.
+    fireEvent.blur(window);
+    expect(probe.show.mock.calls).toEqual([[null]]);
+
+    // And the keyup that eventually arrives ends nothing a second time. It
+    // still claims the keystroke — the release resolver is deliberately almost
+    // ungated — but the hold it would end is already over.
+    probe.show.mockClear();
+    expect(fireEvent.keyUp(inside, BACKSLASH)).toBe(false);
+    expect(probe.show).not.toHaveBeenCalled();
   });
 
   it('withdraws the admission proof with the window the exit revoked', async () => {
