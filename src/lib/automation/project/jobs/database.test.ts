@@ -1536,4 +1536,47 @@ describe('AutomationJobsDatabase', () => {
     expect(reread.items).toEqual([]);
     expect(reread.corruptCount).toBe(1);
   });
+  it('returns the ledger in ordinal order regardless of what the critic receipts say', async () => {
+    // The stored ledger is durable ordinal order. A presentation ranking that
+    // leaked into this read would silently renumber every target for the CSV
+    // export, the resume boundary, and the digest's own ordinal tiebreak.
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: ['a', 'b', 'c'].map((id) => ({ kind: 'project-document' as const, id, projectId: 'project-1', documentRefId: id, name: id.toUpperCase() })),
+      steps: [{ id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    };
+    await database.submit({ id: 'critic-order', dedupeKey: 'critic-order', plan: projectPlan });
+    const claim = await database.claim('critic-order', 'worker', 10_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('critic-order', claim.fence, 'run-batch', { status: 'running' });
+
+    const clean: AutomationJobCriticReceipt = { kind: 'automation-job-critic-v1', executionAuthority: 'none', deltas: [], notMeasured: [] };
+    const twoFindings: AutomationJobCriticReceipt = {
+      kind: 'automation-job-critic-v1', executionAuthority: 'none',
+      deltas: [
+        { criticId: 'highlight-clipping-introduced', deltaBp: 240 },
+        { criticId: 'zone-contrast-collapsed', deltaBp: 1_200 },
+      ],
+      notMeasured: [],
+    };
+    const oneFinding: AutomationJobCriticReceipt = {
+      kind: 'automation-job-critic-v1', executionAuthority: 'none',
+      deltas: [{ criticId: 'white-balance-drifted', deltaBp: 400 }], notMeasured: [],
+    };
+
+    // Ordinal 0 is the CLEANEST and ordinal 1 the noisiest, so any ranking by
+    // finding count would visibly reverse this ledger.
+    for (const [ordinal, receipt] of [clean, twoFindings, oneFinding].entries()) {
+      await database.beginItem('critic-order', claim.fence, ordinal);
+      await database.finishItem('critic-order', claim.fence, ordinal, 1, receipt);
+    }
+
+    const items = (await database.listItems('critic-order')).items;
+    expect(items.map((item) => item.ordinal)).toEqual([0, 1, 2]);
+    expect(items.map((item) => item.criticReceipt?.deltas.length)).toEqual([0, 2, 1]);
+    expect(items.map((item) => item.documentRefId)).toEqual(['a', 'b', 'c']);
+  });
 });
