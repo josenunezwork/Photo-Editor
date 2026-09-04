@@ -1042,9 +1042,9 @@ export const AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY =
 export const AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY =
   'Previews render locally in a disposable branch that is restored before anything else happens. They apply nothing and consume no run budget.';
 
-/**
 // ── 4. CR1 canvas reply: the one chip host ──
 
+/**
  * CR1 — the local-planner canvas reply. The sentence above stays byte-for-byte
  * what provider seats read, because on those seats a disposable branch really
  * does run. None of the copy below may say “above”, “thumbnail”, “branch”, or
@@ -1113,9 +1113,9 @@ export const AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY = 'Back to Review';
 export const AGENT_CANVAS_REPLY_APPROVE_COPY = 'Approve';
 export const AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY = 'Agent Preview Controls';
 
-/**
 // ── 5. CR3 canvas reply: the strength handle ──
 
+/**
  * CR3 — the strength handle.
  *
  * Two rules run through all of it. **Zero is never called "Original."** At 0%
@@ -1212,9 +1212,9 @@ export function agentPlanStrengthReleasedRowsV1(
   })));
 }
 
-/**
 // ── 6. CR4 canvas reply: run history and rewind ──
 
+/**
  * CR4 — the run-history frame group, its hold, and its confirmed rewind.
  *
  * Every sentence here describes a *reversal* of work the agent already applied,
@@ -1476,9 +1476,9 @@ export function agentRunProviderShortLabelV1(
   return runSource === 'openai-browser' ? 'OpenAI' : 'Gemini';
 }
 
-/*
 // ── 8. CR4 Half A: the Instant posture table ──
 
+/**
  * CR4 Half A § 3.12 — the Instant posture's copy table (ADR 0070). Kept at the
  * END so this file, shared with cr4-host, rebases cleanly. Nothing here says a
  * Library version restores the live tab: reopening one opens a NEW document
@@ -1525,14 +1525,24 @@ export const AGENT_INSTANT_WINDOW_KEPT_COPY =
  * this carries no authority — the Keep happened; a tally was lost, not a decision. */
 export const AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY =
   'Your Keep was applied. This device could not update its edit-preference tally just now.';
+/**
+ * The two seat refusals answer to one sentence.
+ *
+ * `source-not-local` and `provider-transport-present` are different proofs of
+ * the same fact — the seat is not the keyless one — and the operator's remedy
+ * is identical, so the copy is identical on purpose. It is ONE constant read
+ * twice rather than two hand-copies, which is the shape `policy-blocked` and
+ * `persisted-ask-not-overridable` already take below: a sentence with two
+ * declarations is a sentence that can be edited in one of them.
+ */
+export const AGENT_INSTANT_SOURCE_NOT_KEYLESS_DETAIL_COPY =
+  'Instant is available only on the on-device planner, with no provider connected.';
 /** Every closed admission refusal, exhaustive by `Record` over the union. */
 export const AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY: Readonly<
   Record<AgentInstantAdmissionRefusalV1, string>
 > = Object.freeze({
-  'source-not-local':
-    'Instant is available only on the on-device planner, with no provider connected.',
-  'provider-transport-present':
-    'Instant is available only on the on-device planner, with no provider connected.',
+  'source-not-local': AGENT_INSTANT_SOURCE_NOT_KEYLESS_DETAIL_COPY,
+  'provider-transport-present': AGENT_INSTANT_SOURCE_NOT_KEYLESS_DETAIL_COPY,
   'policy-blocked': AGENT_INSTANT_POLICY_BLOCKED_DETAIL_COPY,
   'policy-unreadable': AGENT_INSTANT_POLICY_UNREADABLE_DETAIL_COPY,
   'persisted-ask-not-overridable': AGENT_INSTANT_POLICY_BLOCKED_DETAIL_COPY,

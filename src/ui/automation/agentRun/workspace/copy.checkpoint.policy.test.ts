@@ -114,6 +114,23 @@ const presentationReadsTableKey = (table: string, code: string): boolean => {
   return false;
 };
 
+/**
+ * Every setter that puts a sentence in front of the operator.
+ *
+ * `setDecisionStatus` is the third and newest (CR4-window, north-star § 11.24):
+ * decision acknowledgements moved onto their own `role="status"` line because
+ * the shared one was being overwritten by the background auto-save about 20 ms
+ * after Keep wrote to it. A new channel that the inline-literal guard does not
+ * know about is a new place for a hardcoded sentence to live, and this table is
+ * how a fourth one gets covered on the day it is added rather than at the next
+ * audit.
+ */
+const STATUS_SETTERS: readonly string[] = [
+  'setCheckpointStatus',
+  'setDecisionStatus',
+  'setReceiptFeedback',
+];
+
 const inlineStatusSetterCall = (
   path: string,
   source: string,
@@ -131,8 +148,7 @@ const inlineStatusSetterCall = (
       offender === null &&
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
-      (node.expression.text === 'setCheckpointStatus' ||
-        node.expression.text === 'setReceiptFeedback')
+      STATUS_SETTERS.includes(node.expression.text)
     ) {
       const value = node.arguments[0];
       if (
@@ -159,10 +175,11 @@ describe('checkpoint status copy table', () => {
   });
 
   it('keeps Agent Run presentation code free of inline status sentences', () => {
-    // Both setters take a table value or a helper that returns one. A string
-    // literal here is the defect returning, whichever form it takes — and
-    // since IMP61D the setters travel into extracted modules, so every file
-    // in the presentation union is scanned, each named on failure.
+    // Every setter in `STATUS_SETTERS` takes a table value or a helper that
+    // returns one. A string literal here is the defect returning, whichever
+    // form it takes — and since IMP61D the setters travel into extracted
+    // modules, so every file in the presentation union is scanned, each named
+    // on failure.
     for (const { path, source } of AGENT_RUN_PRESENTATION_SOURCES) {
       expect(
         inlineStatusSetterCall(path, source),
@@ -188,6 +205,57 @@ describe('checkpoint status copy table', () => {
       expect(sentence).not.toBe(code.replace(/[_-]/g, ' '));
       expect(sentence.length).toBeGreaterThan(code.length);
     }
+  });
+
+  it('scans every setter that is fed from these tables, so no channel escapes it', () => {
+    /*
+      The guard above is only as wide as `STATUS_SETTERS`, and the list is only
+      true if it matches the surface. The definition that keeps it true is
+      usage: a setter that is handed a sentence OUT of one of these tables is,
+      by that fact, a channel these tables' policy governs — so it must also be
+      one the inline-literal scan covers. `setDecisionStatus` is exactly that
+      shape and escaped the scan for a whole landing (north-star § 11.24), and a
+      fourth channel would escape it the same way.
+
+      Deliberately narrower than "every `set…Status`": the Agent Run surface
+      also has three components with their OWN local `status` string
+      (`AgentCandidateContactSheet`, `AgentOutputWorkspace`,
+      `AgentExportRequestCard`), fed from neither table. Widening this to them
+      would be a real finding — the export card's initial value is a hardcoded
+      sentence — but it is a pre-existing copy-ownership question for whoever
+      owns those files, not something to smuggle in behind a scan list.
+    */
+    const fedFromTheseTables = new Set<string>();
+    for (const { path, source } of AGENT_RUN_PRESENTATION_SOURCES) {
+      const file = ts.createSourceFile(
+        path,
+        source,
+        ts.ScriptTarget.Latest,
+        true,
+        path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      );
+      const visit = (node: ts.Node): void => {
+        if (
+          ts.isCallExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          /^set[A-Z]/u.test(node.expression.text) &&
+          node.arguments.some((argument) =>
+            /\b(?:CHECKPOINT_STATUS_COPY|RECEIPT_FEEDBACK_COPY)\b/u.test(
+              argument.getText(file),
+            ),
+          )
+        )
+          fedFromTheseTables.add(node.expression.text);
+        ts.forEachChild(node, visit);
+      };
+      visit(file);
+    }
+    expect(fedFromTheseTables.size).toBeGreaterThan(0);
+    for (const setter of fedFromTheseTables)
+      expect(
+        STATUS_SETTERS,
+        `${setter} is handed a sentence from these tables and is not scanned for inline ones`,
+      ).toContain(setter);
   });
 
   it("stays disjoint from the run protocol's STATUS_COPY vocabulary", () => {
