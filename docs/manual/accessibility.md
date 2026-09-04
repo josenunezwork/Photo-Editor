@@ -378,6 +378,36 @@ live region of their own. Budget pressure is announced once through the run narr
 elevated and critical pressure, with a separate terminal continuation if the budget is exhausted —
 rather than on every meter tick.
 
+### Look findings, and the pins on the photograph
+
+**Look** — the on-device photo check offered in an empty keyless intake — puts at most three
+numbered pins on the canvas, and every one of them has a twin you can reach without a pointer.
+
+- The pins live in their own region named **Look findings**, and each pin is an ordinary ≥ 44 px
+  button whose accessible name carries its ordinal, the measured sentence, the whole-layer scope,
+  and the current verb: *Look finding 1 of 3. Highlights are clipped 9.0% in the upper left.
+  Preview Auto Levels for the whole active photo layer. Press Enter or Space to Approve.*
+- The same three findings are also rows in a **Look findings** region inside the workspace column,
+  in the same rank order. A pin whose anchor is scrolled or panned off the canvas simply is not
+  drawn — the row stays, so nothing becomes unreachable by moving the image.
+- **Focus is the keyboard twin of hover.** Moving focus to a row or a pin previews the correction
+  on the canvas immediately; it changes no document, no revision and no History. Touch never
+  synthesises hover: on a phone the first tap is the preview, and a second tap on the *same* finding
+  is the approval. Neither modality can approve on the first press.
+- **Enter or Space on an already-previewed finding approves it**, and so does the **Approve** button
+  that appears beside the audition. **Escape** clears the audition and returns the committed photo;
+  a second **Escape** cancels Look and puts focus back on the button that opened it.
+- Moving focus between a row and the Approve button beside it does **not** flash the preview off and
+  on again: the region is one shared focus-within boundary.
+- The region carries **one** polite status line — the loading, ready, kept and check sentences all
+  arrive there. The canvas's own five live regions are unchanged; Look's audition is announced
+  through the existing transient-preview channel rather than a sixth region.
+- The tint drawn under an active pin is never the only signal: the state is in `aria-pressed` and
+  in the sentence, and under reduced motion the settling transition is removed.
+- The marks are withheld — pins and tint together — whenever the canvas is showing pixels they were
+  not measured on: a history scrub, a Before/After comparison, or Quick Mask. The rows stay
+  reachable throughout; a mark drawn over unmeasured pixels would be a false statement.
+
 ### Focus never interrupts typing
 
 Agent Run's focus handoffs — after a dialog closes, after a tab swaps, when a review surface mounts —

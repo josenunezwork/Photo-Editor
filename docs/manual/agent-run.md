@@ -224,6 +224,53 @@ companion build may read as "the on-device planner runs a small closed set of ex
 non-destructive commands, and this goal is outside it" in the shipped build. That is the honest
 answer, not a downgrade.
 
+### Look: checking this photo before you ask for anything
+
+A secondary button labelled **Look**, sitting after the primary action and before Plan Mode. It
+appears only on a workspace whose seat is *proven* to be the on-device planner, only while the goal
+field is empty and no run is live, and only when a document is open — otherwise it is not there at
+all, and a provider intake renders exactly what it renders today. With no document open the button
+is disabled and says why: "Open or create a document to check its look."
+
+Pressing it measures the photograph you already have open, on this device:
+
+> Look checks this photo locally for clipping, color cast, and low contrast. Nothing changes until
+> you approve a suggestion.
+
+The measurement is one bounded pass — nine tiles in a fixed 3 × 3 grid, plus one whole-image
+reading — and it never runs on its own. Opening a document, switching tabs, or leaving the
+workspace open does not start it; only this button does. If any tile cannot be measured, the whole
+result is refused rather than reported as clean.
+
+What comes back is at most **three findings**, each one measured, each one naming a shipped
+correction: Auto Levels for clipped highlights or shadows, Auto White Balance for a gray-world
+colour cast, Auto Contrast for a narrow tone range. A finding reads like this:
+
+> Highlights are clipped 9.0% in the upper left. Preview Auto Levels for the whole active photo
+> layer.
+
+Each finding is a row in a **Look findings** region and a numbered pin on the photograph itself, at
+the tile it was measured in. Hovering a row or a pin, or moving focus to one, **previews** the
+correction on the canvas — the document, its revision and your History are untouched, and Escape
+puts the committed photo back. Nothing has been applied.
+
+Applying it is a separate press. Click the same row again, press Enter or Space on it, or press
+the **Approve** button that appears beside the audition. That publishes exactly one edit, as one
+ordinary undoable History step, and then says so: "Auto Levels kept as one undoable step." A
+**Look check** follows it — a local before/after measurement of the same whole-image numbers,
+labelled as its own check and never as a prediction. It can only say *Matched Look check*, *Did not
+match Look check*, or that the edit was kept but the result could not be measured. It never keeps
+or reverts anything by itself, and it never invents a pass.
+
+Two honest limits. Look offers a correction only when the document is a single unlocked,
+full-canvas photo layer with no mask, style, transform or live selection — because on anything
+else the tiles it measured and the layer the correction would change are not the same pixels, and
+it says so rather than guessing. And Auto Levels **stretches** a tone range; it cannot rebuild
+detail that is already clipped away, which is why the copy never says "recover".
+
+Look adds no provider anything: no request, no tool, no consent, no wire field. Every number in it
+came from this device.
+
 ### Plan Mode
 
 A checkbox labelled **Plan Mode**:
