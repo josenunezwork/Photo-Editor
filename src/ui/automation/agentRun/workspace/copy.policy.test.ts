@@ -123,10 +123,41 @@ const COPY_SOURCE_PATH = new URL('./copy.ts', import.meta.url);
 const COPY_SOURCE = readFileSync(COPY_SOURCE_PATH, 'utf8');
 const COPY_LINES = COPY_SOURCE.split('\n');
 
+/**
+ * Which lines sit inside a block comment, read from the parse tree rather than
+ * string-matched: `copy.ts` is a file of prose, and its sentences contain the
+ * very characters a hand-rolled scan would trip over. Section banners live
+ * between top-level declarations, so every one of them is either its own line
+ * or part of the leading trivia of the declaration that follows — which is
+ * exactly what this enumerates.
+ *
+ * It exists so a "banner" written into the middle of a doc comment is
+ * recognised for what it is: a line that reads like a section header, navigates
+ * like one, and is not one.
+ */
+const IN_BLOCK_COMMENT: ReadonlySet<number> = (() => {
+  const file = ts.createSourceFile(
+    'copy.ts',
+    COPY_SOURCE,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const inside = new Set<number>();
+  for (const node of [...file.statements, file.endOfFileToken])
+    for (const range of ts.getLeadingCommentRanges(COPY_SOURCE, node.getFullStart()) ?? []) {
+      if (range.kind !== ts.SyntaxKind.MultiLineCommentTrivia) continue;
+      const first = file.getLineAndCharacterOfPosition(range.pos).line;
+      const last = file.getLineAndCharacterOfPosition(range.end).line;
+      for (let line = first; line <= last; line += 1) inside.add(line);
+    }
+  return inside;
+})();
+
 /** The eight ADR 0068 section banners, as the file actually carries them. */
 const SECTION_BANNERS = COPY_LINES.flatMap((line, index) => {
   const match = /^\/\/ ── (\d+)\. (.+) ──$/u.exec(line);
-  return match === null
+  return match === null || IN_BLOCK_COMMENT.has(index)
     ? []
     : [{ line: index + 1, number: Number(match[1]), title: match[2] }];
 });
@@ -214,11 +245,13 @@ const DELIBERATE_TWINS: readonly (readonly [string, string])[] = [
 
 describe('Canvas Reply — the ADR 0068 section map over copy.ts', () => {
   it('carries every banner at top level, so the map is navigable and no doc comment swallows one', () => {
-    // Four of these banners landed INSIDE the doc comment that follows them
-    // (cr4-mount's banner commit), which left `AGENT_CANVAS_REPLY_DETAIL_COPY`'s
-    // comment opening on a section title and its "The sentence above" pointing
-    // at that title rather than at the constant it means. A banner that is not
-    // a top-level line is not a banner.
+    // SIX of the eight landed INSIDE the doc comment that follows them, which
+    // left `AGENT_CANVAS_REPLY_DETAIL_COPY`'s comment opening on a section
+    // title and its "The sentence above" pointing at that title rather than at
+    // the constant it means. Grep found them; only a parse tree can prove they
+    // are gone, because the buried line and the real one are the same
+    // characters in the same column. A banner that is not a top-level line is
+    // not a banner.
     expect(SECTION_BANNERS.map((banner) => banner.number)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8,
     ]);

@@ -362,9 +362,9 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     'The rewind could not be verified, so the document may not be where you expect. Open History and settle it with Undo or Redo before continuing.',
 });
 
-/**
 // ── 2. Checkpoint status, receipts, and message builders ──
 
+/**
  * The checkpoint status line's closed vocabulary.
  *
  * IMP31 item 12. These ~24 sentences lived as literals inside
@@ -744,9 +744,9 @@ export function receiptHeading(entry: TimelineEntry): string {
   return 'Run Update';
 }
 
-/**
 // ── 3. Provider recipients, transfer, and consent sentences ──
 
+/**
  * ADR 0046 — the company that actually receives this run's bytes.
  *
  * Every consent sentence, acknowledgement checkbox, and "nothing was sent"

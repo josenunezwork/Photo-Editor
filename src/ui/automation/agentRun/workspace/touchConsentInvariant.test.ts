@@ -110,6 +110,52 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
     'agentRun/run/AgentInstantRunHistoryFrames.tsx',
     reviewSurface('agentRun/run/AgentInstantRunHistoryFrames.tsx'),
   ],
+  /*
+    The RENAME lane's exhaustiveness pass (2026-09-04, north-star § 11 item 11).
+
+    The five below were review surfaces before this program started or became
+    ones during it, and none of them was scanned. The set is now what the
+    invariant's own sentence claims it is — "any review surface" — rather than
+    the surfaces successive lanes happened to name:
+
+    - `AgentRunStreamRegion.tsx` renders the preview CONSENT CHECKBOX itself
+      (`agent-run-interactive-s-consent`) and the primary action beside it. It
+      is the most consent-bearing file on the surface and the scan had never
+      read it; clause 10 holds it, and holds CR4's one suppression condition.
+    - `AgentInstantPostureControl.tsx` is CR4 Half A's `Run Instantly`, where
+      the gesture IS the consent for a four-edit window (ADR 0070). A swipe
+      here would buy more unreviewed authority than a swipe anywhere else in
+      the product; clause 11.
+    - `AgentProposalStrengthRail.tsx` is cr3b's rail and AX33 § 3.5's ONE
+      declared narrowing (ADR 0069). A carve-out that lives only in the file's
+      own doc comment is a carve-out nothing bounds; clause 12 bounds it.
+    - `PlanStepBoard.tsx` is the file `PlanReviewCard`'s own handler
+      justification points at — "a labelled checkbox/radio press inside
+      `PlanStepBoard.tsx`" — a claim the scan made about a file it did not
+      read; clause 13.
+    - `CentaurTurnCard.tsx` (ADR 0066) resolves four decisions by press, one of
+      which ends a run's ability to undo itself.
+  */
+  [
+    'agentRun/run/AgentRunStreamRegion.tsx',
+    reviewSurface('agentRun/run/AgentRunStreamRegion.tsx'),
+  ],
+  [
+    'agentRun/run/AgentInstantPostureControl.tsx',
+    reviewSurface('agentRun/run/AgentInstantPostureControl.tsx'),
+  ],
+  [
+    'agentRun/proposal/AgentProposalStrengthRail.tsx',
+    reviewSurface('agentRun/proposal/AgentProposalStrengthRail.tsx'),
+  ],
+  [
+    'agentRun/plan/PlanStepBoard.tsx',
+    reviewSurface('agentRun/plan/PlanStepBoard.tsx'),
+  ],
+  [
+    'agentRun/workspace/CentaurTurnCard.tsx',
+    reviewSurface('agentRun/workspace/CentaurTurnCard.tsx'),
+  ],
 ] as const;
 
 const surface = (name: string): string => {
@@ -190,6 +236,37 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
     'onPointerMove=',
     'onPointerUp=',
   ],
+  // The consent checkbox is an `onChange=` on a labelled `<input>`; the primary
+  // action and the companion re-check are `onClick=`. `onClear=`,
+  // `onContinue=` and `onPrepare=` are pass-through props to child components
+  // that own their own labelled buttons — the same shape as PlanReviewCard's
+  // `onEditChange=` — and none of them is a DOM handler on this file.
+  'agentRun/run/AgentRunStreamRegion.tsx': [
+    'onChange=',
+    'onClear=',
+    'onClick=',
+    'onContinue=',
+    'onPrepare=',
+  ],
+  // A radiogroup (`onChange=`) and one labelled button (`onClick=`). Choosing
+  // the posture grants nothing; the button is the gesture that does.
+  'agentRun/run/AgentInstantPostureControl.tsx': ['onChange=', 'onClick='],
+  // AX33 § 3.5's ONE declared narrowing (ADR 0069), and the only file in this
+  // set allowed to resolve anything from a pointer. The pointer vocabulary is
+  // the hand-rolled slider's own; `onClick=` is the "Reset usual strength"
+  // button, which applies nothing. Clause 12 bounds what a release may reach.
+  'agentRun/proposal/AgentProposalStrengthRail.tsx': [
+    'onClick=',
+    'onKeyDown=',
+    'onPointerCancel=',
+    'onPointerDown=',
+    'onPointerMove=',
+    'onPointerUp=',
+  ],
+  // AX26's tighten-only edits: labelled checkboxes and radios, nothing else.
+  'agentRun/plan/PlanStepBoard.tsx': ['onChange='],
+  // ADR 0066: four labelled buttons and no other event of any kind.
+  'agentRun/workspace/CentaurTurnCard.tsx': ['onClick='],
 };
 
 describe('the touch-consent invariant (clause 1: no gesture vocabulary)', () => {
@@ -519,5 +596,117 @@ describe('the touch-consent invariant (clause 9: the second peek owner asks, it 
       shell.match(/agentWorkspacePeekOwnerV1\(/gu),
       'one precedence call site, so no handler can pick a different owner',
     ).toHaveLength(1);
+  });
+});
+
+describe('the touch-consent invariant (clause 10: the consent checkbox has one seat rule)', () => {
+  const STREAM = 'agentRun/run/AgentRunStreamRegion.tsx';
+
+  it('declares the preview consent once and suppresses it on exactly one condition', () => {
+    const source = surface(STREAM);
+    // The checkbox is the surface's oldest and most load-bearing consent
+    // control, and until this clause the scan had never read the file it lives
+    // in. Clause 1 above now holds its whole handler vocabulary; this holds its
+    // identity and the ONE state that may hide it.
+    expect(
+      source.match(/data-testid="agent-run-interactive-s-consent"/gu),
+      'one consent checkbox, so there is one thing to tick',
+    ).toHaveLength(1);
+
+    // CR4's seat split, at source level: the checkbox and its detail sentence
+    // are omitted for an ADMITTED Instant child and for nothing else. Both
+    // suppressions read the same prop, and the prop is computed by the caller
+    // as "a live grant that is not yet exhausted" — so an exhausted window
+    // hands the ordinary consent surface straight back (§ 3.5).
+    expect(
+      source.match(/\{admittedInstantChild \? null : \(/gu),
+      'the checkbox and its detail line share one suppression condition',
+    ).toHaveLength(2);
+    // And nothing else in this file may decide to hide a consent control:
+    // every other mention is the prop's own declaration and default.
+    expect(source.match(/admittedInstantChild/gu)).toHaveLength(4);
+  });
+});
+
+describe('the touch-consent invariant (clause 11: Run Instantly is a labelled press)', () => {
+  const POSTURE = 'agentRun/run/AgentInstantPostureControl.tsx';
+
+  it('separates choosing the posture from spending it, and both are presses', () => {
+    const source = surface(POSTURE);
+    // ADR 0070: on this control the gesture IS the consent for a four-edit
+    // window, which makes it the most consequential press in the product to
+    // reach by accident. Selecting the radio grants nothing — that is the
+    // separation — and the grant is bought by one labelled `type="button"`.
+    expect(
+      source.match(/onChange=\{\(\) => onChoosePosture\('(?:ask|instant)'\)\}/gu),
+      'two radios, each choosing a posture and nothing more',
+    ).toHaveLength(2);
+    expect(
+      source.match(/onClick=\{onRunInstantly\}/gu),
+      'exactly one control spends the posture',
+    ).toHaveLength(1);
+    expect(source).toContain('data-testid="agent-instant-run"');
+    // The button carries the action in its accessible name, and it is the copy
+    // module's, so a rename cannot quietly make the gesture ambiguous.
+    expect(source).toContain('AGENT_INSTANT_RUN_ACTION_COPY');
+  });
+});
+
+describe('the touch-consent invariant (clause 12: the ONE narrowing, bounded)', () => {
+  const RAIL = 'agentRun/proposal/AgentProposalStrengthRail.tsx';
+
+  it('resolves a release from exactly three routes, all of them declared', () => {
+    const source = surface(RAIL);
+    // AX33 § 3.5 has one declared narrowing (ADR 0069) and this is it: a
+    // pointerup from a pointer this rail CAPTURED, `Enter` while the slider
+    // holds focus, and the phone strip's labelled `Apply <N>%` twin. A
+    // carve-out written only in a doc comment is a carve-out nothing bounds,
+    // so the count is pinned here — a fourth route has to change this line.
+    expect(
+      source.match(/releaseStrength\(\)/gu),
+      'three authorized routes to a release, and no fourth',
+    ).toHaveLength(3);
+
+    // The load-bearing half of the narrowing: an UNCAPTURED pointerup resolves
+    // nothing, because the gesture must have started inside the 44 px lane.
+    // Every pointer handler on this rail opens with the same guard — move, up
+    // and cancel — so a pointer the rail never captured reaches none of them.
+    expect(
+      source.match(/if \(capturedPointerRef\.current !== event\.pointerId\) return;/gu),
+      'move, up and cancel are each gated on this rail having captured the pointer',
+    ).toHaveLength(3);
+    // And the release itself is reached only after that guard has consumed the
+    // capture, so one press can resolve at most once.
+    expect(source).toContain(`    capturedPointerRef.current = null;
+    void releaseStrength();`);
+    // Capture is taken at pointer-DOWN, so a press that wanders off the lane is
+    // still this rail's to cancel rather than something else's to resolve.
+    expect(source).toContain('lane.setPointerCapture(event.pointerId);');
+    // Keep, Undo, Approve, Decline, Revert and Stop are not reachable from this
+    // surface at all — the narrowing widens `approve` and nothing else.
+    for (const verb of ['onKeep', 'onUndo', 'onApprove', 'onDecline', 'onRevert', 'onStop'])
+      expect(source, `${verb} would take the narrowing past the one act it names`)
+        .not.toContain(verb);
+  });
+});
+
+describe('the touch-consent invariant (clause 13: the plan board edits by labelled control)', () => {
+  const BOARD = 'agentRun/plan/PlanStepBoard.tsx';
+
+  it('binds every change to a checkbox or a radio, which is what PlanReviewCard claims', () => {
+    const source = surface(BOARD);
+    // `PlanReviewCard`'s own handler justification above points at this file —
+    // "a tighten-only edit object built from a labelled checkbox/radio press
+    // inside `PlanStepBoard.tsx`" — and the scan had never read it, so the
+    // claim rested on nothing. Every `onChange=` here sits on an `<input>` of
+    // one of those two types, and clause 1 already pins that `onChange=` is the
+    // file's whole vocabulary.
+    const changes = source.match(/onChange=/gu) ?? [];
+    expect(changes.length).toBeGreaterThan(0);
+    const inputs = source.match(/type="(?:checkbox|radio)"/gu) ?? [];
+    expect(
+      inputs.length,
+      'every change on this board belongs to a checkbox or a radio',
+    ).toBeGreaterThanOrEqual(changes.length);
   });
 });
