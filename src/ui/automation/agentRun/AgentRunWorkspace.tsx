@@ -55,6 +55,7 @@ import {
 import {
   isAllowlistableOperationClassV1,
   type AgentOperationAllowlistStateV1,
+  type AgentOperationClassV1,
 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 // ADR 0026 — the outcome-driven repair loop. `agentRepairLoop` decides,
 // `agentRepairLedger` counts, and this workspace is the only execution layer
@@ -147,6 +148,7 @@ import {
   type AgentPolicyFeedbackV1,
   type AgentReadResultV1,
   type AgentCheckpointDiffReceiptV1,
+  type AgentPlanStepV1,
   type AgentProposalV1,
   type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
@@ -291,7 +293,10 @@ import { AgentRunSettingsDisclosure } from '@/ui/automation/agentRun/run/AgentRu
 import { AgentRunWorkspaceHeader } from '@/ui/automation/agentRun/run/AgentRunWorkspaceHeader';
 import {
   admitAgentPresetPlanStepsV1,
+  agentPresetPlanActMatchesV1,
+  agentPresetPlanReleasedResolutionV1,
   pinAgentPresetPlanEvaluationV1,
+  type AgentPresetPlanDisplayValueV1,
   type AgentPresetPlanResolutionV1,
 } from '@/ui/automation/agentRun/plan/presetPlanAdmission';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
@@ -424,6 +429,7 @@ import {
   AGENT_CANVAS_REPLY_FALLBACK_TITLE,
   AGENT_CANVAS_REPLY_VISUAL_LABEL_COPY,
   agentCanvasReplyShownSentenceV1,
+  agentPlanStrengthReleasedRowsV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import {
   useAgentWorkspacePeek,
@@ -442,6 +448,7 @@ import {
   consumeAgentProposalStrengthReleaseV1,
   narrowAgentProposalStrengthExpectationV1,
   revokeAgentProposalStrengthReleaseV1,
+  type AgentProposalStrengthReleaseV1,
 } from '@/lib/automation/agent/trust/agentProposalStrengthRelease';
 import { recordAgentTasteStrengthPermilleDurablyV2 } from '@/lib/automation/agent/operation/agentTasteLedgerStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
@@ -656,6 +663,56 @@ export interface PendingPlanCanvasStagingV1 {
   /** Closed local copy for the chip and the live sentence; never model text. */
   readonly title: string;
   readonly target: string;
+  /**
+   * CR3c — the one scrubbable step, or `null`.
+   *
+   * Non-null only for a plan with EXACTLY ONE mutating step whose preset-born
+   * act lands in one of the three scalar previewable families. More than one
+   * mutating step keeps `null`: the rail is a single-value control, and a
+   * handle that silently scaled one step of several would misdescribe what
+   * `Approve Plan` grants. The composite recipes stay out for the same reason
+   * they stay out of the frame — their act mapping is private to the ghost
+   * planner.
+   */
+  readonly strength: PendingPlanStrengthSeatV1 | null;
+}
+
+/** CR3c — everything the plan-seat rail binds to, gathered before review. */
+export interface PendingPlanStrengthSeatV1 {
+  /** Index into `requests`; also the plan-step index, since one step mutates. */
+  readonly requestIndex: number;
+  readonly stepIndex: number;
+  /** The exact frozen step object of the admitted, still-proposed plan. */
+  readonly step: AgentPlanStepV1;
+  /** The card the operator is looking at: `proposed`, cursor 0. */
+  readonly planProposed: AgentRunPlanStateV1;
+  readonly operationClass: AgentOperationClassV1;
+}
+
+/**
+ * CR3c — one released strength, staged against one proposed plan step.
+ *
+ * It carries no authority of its own: the authority is the one-use token, and
+ * the token is validated and consumed by the run loop long after this record is
+ * read. Everything else here is presentation (the card's released row) and
+ * identity (which step, which plan) so the promotion can be proved rather than
+ * assumed.
+ */
+export interface PlanStrengthReleaseV1 {
+  /** The plan proposal's action id — the id the token is sealed to. */
+  readonly actionId: string;
+  readonly stepIndex: number;
+  readonly step: AgentPlanStepV1;
+  readonly planProposed: AgentRunPlanStateV1;
+  readonly token: AgentProposalStrengthReleaseV1;
+  /** The released family proposal: the tool-call args, parser-revalidated. */
+  readonly proposal: unknown;
+  readonly strengthPermille: number;
+  readonly operationClass: AgentOperationClassV1;
+  /** The rail's settled percentage readout, exactly as it was displayed. */
+  readonly percentText: string;
+  /** The released rows the card re-displays in place of the preset's. */
+  readonly display: readonly AgentPresetPlanDisplayValueV1[];
 }
 
 export interface PendingPlanReview {
@@ -688,9 +745,14 @@ function agentPlanCanvasStagingV1(
   view: AgentRunPlanViewV1,
   resolutions: readonly (AgentPresetPlanResolutionV1 | null)[],
   document: EditorDocument | null,
+  // CR3c — the admitted, still-proposed plan state. The rail's release is
+  // sealed to this exact object and to one of its exact frozen steps.
+  planProposed: AgentRunPlanStateV1 | null,
 ): PendingPlanCanvasStagingV1 | null {
   if (!document) return null;
   const requests: ProposalPreviewableRequestV1[] = [];
+  const mutatingStepIndices: number[] = [];
+  const families: (string | null)[] = [];
   let title: string | null = null;
   let target: string | null = null;
   for (const step of view.steps) {
@@ -707,18 +769,38 @@ function agentPlanCanvasStagingV1(
     );
     if (!request) return null;
     requests.push(request);
+    mutatingStepIndices.push(step.index);
+    families.push(request.family);
     // The first mutating step names the frame, exactly as the proposal route
     // names it from the closed local humanization.
     title ??= step.preset?.label ?? null;
     target ??= step.targetLabel;
   }
   if (requests.length === 0) return null;
+  // CR3c — the handle seat. Exactly one mutating step, a class the closed
+  // family map knows, and the exact step object of the plan the card renders.
+  const seatStepIndex = requests.length === 1 ? mutatingStepIndices[0] ?? -1 : -1;
+  const seatClass = requests.length === 1
+    ? agentProposalStrengthOperationClassV1(families[0])
+    : null;
+  const seatStep = planProposed && seatStepIndex >= 0
+    ? planProposed.steps[seatStepIndex] ?? null
+    : null;
   return Object.freeze({
     actionId,
     document,
     requests: Object.freeze(requests),
     title: title ?? AGENT_CANVAS_REPLY_FALLBACK_TITLE,
     target: target ?? AGENT_CANVAS_REPLY_FALLBACK_TARGET,
+    strength: planProposed && seatStep && seatClass
+      ? Object.freeze({
+        requestIndex: 0,
+        stepIndex: seatStepIndex,
+        step: seatStep,
+        planProposed,
+        operationClass: seatClass,
+      })
+      : null,
   });
 }
 
@@ -1111,6 +1193,42 @@ export function AgentRunWorkspace({
     actionId: string;
     capture: AgentProposalStrengthPlanCaptureV1;
   }> | null>(null);
+  /**
+   * CR3c — the action id of the plan proposal this run actually approved,
+   * written by the run loop at the moment of approval.
+   *
+   * A plan-seat release is sealed to the plan card's own action, but it
+   * executes on a LATER turn under a different action id, so `consume` cannot
+   * compare against the turn it is validating. This ref is the loop's own
+   * independent record of which plan it approved; the token is never allowed to
+   * supply it. Cleared on every plan decline, so a declined card leaves nothing
+   * for a later release to point at.
+   */
+  const approvedPlanActionIdRef = useRef<string | null>(null);
+  /**
+   * CR3c — one strength released on the plan card, staged until `Approve Plan`.
+   *
+   * Nothing here executes: the plan card re-displays these values on the step
+   * row, and the labelled `Approve Plan` press is still the only thing that
+   * approves. On the turn the matching step arrives, the run loop promotes this
+   * into the same `approvedProposalStrengthHandoffRef` channel a proposal-seat
+   * release uses, so there is exactly one consumption point.
+   */
+  const planStrengthReleaseRef = useRef<PlanStrengthReleaseV1 | null>(null);
+  /** The same record, for paint: the plan card's released-values row. */
+  const [planStrengthRelease, setPlanStrengthRelease] = useState<PlanStrengthReleaseV1 | null>(null);
+  /**
+   * Ends a staged plan-seat release: the token dies, the row disappears, and
+   * the card returns to the shipped preset values it always displayed. Called
+   * by Decline, by Stop/Clear/unmount, by any goal/document/revision change,
+   * and by the rail itself whenever the handle moves again.
+   */
+  const discardPlanStrengthRelease = useCallback(() => {
+    const staged = planStrengthReleaseRef.current;
+    planStrengthReleaseRef.current = null;
+    if (staged) revokeAgentProposalStrengthReleaseV1(staged.token);
+    setPlanStrengthRelease(null);
+  }, []);
   /**
    * CR3 — true only for the instant the strength rail replaces its OWN frame.
    * Without it, the outgoing frame's `replaced` notification would read as the
@@ -2314,6 +2432,12 @@ export function AgentRunWorkspace({
     // ADR 0034: the run record is cleared, so its preset resolutions are too —
     // a later run's plan must never be pinned to another run's shipped values.
     planPresetResolutionsRef.current = [];
+    // CR3c: and so is any strength released on that run's plan card. The token
+    // would refuse at consume anyway — it is sealed to the exact document
+    // object, revision and generation — but a dead row must not outlive the
+    // document it described.
+    approvedPlanActionIdRef.current = null;
+    discardPlanStrengthRelease();
     readResultsRef.current = Object.freeze([]);
     clearModelFeedbackState();
     checkpointDiffResultsRef.current = Object.freeze([]);
@@ -2354,6 +2478,7 @@ export function AgentRunWorkspace({
     // them cannot change when this document-boundary callback is recreated.
     clearModelFeedbackState,
     commitDeferredResults,
+    discardPlanStrengthRelease,
     invalidatePreviewAuthority,
     resetRepairState,
     resolvePendingProposalReview,
@@ -2466,18 +2591,21 @@ export function AgentRunWorkspace({
       procedureExecutionGenerationRef.current += 1;
       executionOwnerRef.current = null;
       approvedProposalOverrideRef.current = null;
-      // CR3 — Stop, Clear, and unmount all kill a staged release.
+      // CR3 — Stop, Clear, and unmount all kill a staged release, on either
+      // seat: the proposal review's handoff and the plan card's staged row.
       {
         const staged = approvedProposalStrengthHandoffRef.current;
         approvedProposalStrengthHandoffRef.current = null;
         if (staged) revokeAgentProposalStrengthReleaseV1(staged.release);
       }
+      approvedPlanActionIdRef.current = null;
+      discardPlanStrengthRelease();
       // Unmount teardown: the coordinator cancels its live branch
       // cooperatively and proves restore before resolving.
       proposalPreviewCoordinatorRef.current?.dispose();
       proposalPreviewCoordinatorRef.current = null;
     },
-    [],
+    [discardPlanStrengthRelease],
   );
 
   // ── 4. Exact preview preparation ──
@@ -4571,12 +4699,18 @@ export function AgentRunWorkspace({
                   planView,
                   presetAdmission.resolutions,
                   observedDocument,
+                  admission.state,
                 )
               : null,
             controller.signal,
           );
           if (controller.signal.aborted || stopRequestedRef.current) return;
           const approved = planDecision === 'approve';
+          // CR3c — the loop's own record of which plan card it approved, and
+          // the point a declined card drops any strength released on it. A
+          // Decline ends the frame, the row, and the token together.
+          approvedPlanActionIdRef.current = approved ? response.actionId : null;
+          if (!approved) discardPlanStrengthRelease();
           planStateRef.current = approved
             ? approveAgentRunPlanV1(admission.state, Date.now)
             : declineAgentRunPlanV1(admission.state);
@@ -4852,22 +4986,84 @@ export function AgentRunWorkspace({
         // the same timeline entry, nothing journalled — and the deviated act
         // additionally loses the plan's proof relief, so the unchanged
         // execution policy reviews it as an ordinary un-planned proposal.
+        //
+        // CR3c — and when the operator released a strength on the plan card
+        // for exactly this step, the values they saw ARE the released ones, so
+        // that is what this check compares against (ADR 0034 second amendment:
+        // "the rail's exact-value readout supersedes the plan card's displayed
+        // preset values"). The preset act still has to arrive unchanged from
+        // the planner first — the release rescales the act the operator
+        // scrubbed from, never whatever turns up.
+        let planReleasedArgs: unknown = null;
+        let planReleaseUnresolvable = false;
+        const stagedPlanRelease = planStrengthReleaseRef.current;
+        const planReleaseBoundHere =
+          stagedPlanRelease !== null &&
+          !preflightPlanTeardownCommitted &&
+          response.proposal.kind === 'tool-call' &&
+          livePlan !== null &&
+          approvedPlanStep !== undefined &&
+          approvedPlanStep === stagedPlanRelease.step &&
+          livePlan.cursor === stagedPlanRelease.stepIndex &&
+          livePlan.steps[livePlan.cursor] === stagedPlanRelease.step;
         if (
           !preflightPlanTeardownCommitted &&
           response.proposal.kind === 'tool-call'
         ) {
+          let resolutions = planPresetResolutionsRef.current;
+          if (planReleaseBoundHere && stagedPlanRelease && livePlan) {
+            const base = resolutions[livePlan.cursor] ?? null;
+            const released = base
+              ? agentPresetPlanReleasedResolutionV1(base, {
+                release: stagedPlanRelease.token,
+                args: stagedPlanRelease.proposal,
+                strengthPermille: stagedPlanRelease.strengthPermille,
+              })
+              : null;
+            if (
+              base &&
+              released &&
+              agentPresetPlanActMatchesV1(
+                base,
+                response.proposal.tool,
+                response.proposal.args,
+                planScope.activeLayerHandle,
+              )
+            ) {
+              const cursor = livePlan.cursor;
+              resolutions = resolutions.map((entry, index) => (index === cursor ? released : entry));
+              planReleasedArgs = released.act.args;
+            } else {
+              // A staged release that cannot be honoured must never fall back
+              // to the preset: the card is displaying the released values, so
+              // executing the shipped ones would be a lie. Drop to review.
+              planReleaseUnresolvable = true;
+            }
+          }
           const pinnedEvaluation = pinAgentPresetPlanEvaluationV1(
             planEvaluation,
             livePlan,
-            planPresetResolutionsRef.current,
+            resolutions,
             response.proposal.tool,
-            response.proposal.args,
+            planReleasedArgs ?? response.proposal.args,
             planScope.activeLayerHandle,
           );
           if (pinnedEvaluation !== planEvaluation) {
             approvedPlanStep = undefined;
             planEvaluation = pinnedEvaluation;
+            planReleasedArgs = null;
           }
+        }
+        if (planReleaseUnresolvable && livePlan) {
+          discardPlanStrengthRelease();
+          approvedPlanStep = undefined;
+          planReleasedArgs = null;
+          planEvaluation = Object.freeze({
+            outcome: 'plan-torn-down' as const,
+            timing: 'review-now' as const,
+            state: tearDownAgentRunPlanV1(livePlan, 'plan-drift'),
+            teardownCode: 'plan-drift' as const,
+          });
         }
         if (planEvaluation.state !== planStateRef.current) {
           planStateRef.current = planEvaluation.state;
@@ -4890,6 +5086,28 @@ export function AgentRunWorkspace({
           // enforcement and Settings copy to the normal profile immediately.
           activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
           setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+        }
+        // CR3c — promote the plan card's released strength into the ONE
+        // handoff channel a release is consumed from, now that the plan proof
+        // has survived the pin. Nothing is spent here: the loop below still
+        // validates and consumes the token before any executor attempt, and a
+        // token that fails there takes the same plan-drift teardown a
+        // proposal-seat release does. The staged row is cleared in the same
+        // breath, so `Approve Plan` can never carry it twice.
+        if (
+          planReleasedArgs !== null &&
+          stagedPlanRelease !== null &&
+          planEvaluation.teardownCode === null &&
+          approvedPlanStep !== undefined
+        ) {
+          planStrengthReleaseRef.current = null;
+          setPlanStrengthRelease(null);
+          approvedProposalStrengthHandoffRef.current = Object.freeze({
+            proposal: stagedPlanRelease.proposal,
+            release: stagedPlanRelease.token,
+            strengthPermille: stagedPlanRelease.strengthPermille,
+            operationClass: stagedPlanRelease.operationClass,
+          });
         }
         const deferredToMilestone =
           // The ADR 0014 policy term is a LEADING GUARD on the whole
@@ -5077,32 +5295,43 @@ export function AgentRunWorkspace({
         let releasedStrength: AgentProposalStrengthHandoffV1 | null = null;
         if (strengthHandoff) {
           const capture = strengthHandoff.release.authority;
-          const consumed = consumeAgentProposalStrengthReleaseV1({
-            token: strengthHandoff.release,
-            source: runSourceRef.current,
-            runId: runIdRef.current ?? '',
-            actionId: response.actionId,
-            documentId: observedDocument.id,
-            currentDocument: observedDocument,
-            currentRevision: observedDocument.revision,
-            documentGeneration: observedDocumentGeneration,
-            planBefore: capture.planBefore,
-            planAfter: capture.planAfter,
-            step: capture.step,
-            cursorBefore: capture.cursorBefore,
-            cursorAfter: capture.cursorAfter,
-            approvedProposal: strengthHandoff.proposal,
-            sourceProposalFingerprint: strengthHandoff.release.sourceProposalFingerprint,
-            displayedFrameProof: strengthHandoff.release.displayedFrameProof,
-          });
+          // CR3c — the plan seat seals no before→after transition, because at
+          // release time `Approve Plan` had not happened. Its transition is
+          // therefore stated from the LIVE facts of this turn and proved
+          // against the sealed card inside `consume`; the proposal seat keeps
+          // stating the transition its token already carries, unchanged.
+          const planSeat = capture.kind === 'proposed-plan-step';
+          const consumed = livePlan === null || planEvaluation.state === null
+            ? Object.freeze({ ok: false as const, code: 'release-drifted' as const })
+            : consumeAgentProposalStrengthReleaseV1({
+              token: strengthHandoff.release,
+              source: runSourceRef.current,
+              runId: runIdRef.current ?? '',
+              actionId: response.actionId,
+              planActionId: approvedPlanActionIdRef.current ?? '',
+              documentId: observedDocument.id,
+              currentDocument: observedDocument,
+              currentRevision: observedDocument.revision,
+              documentGeneration: observedDocumentGeneration,
+              planBefore: planSeat ? livePlan : capture.planBefore,
+              planAfter: planSeat ? planEvaluation.state : capture.planAfter,
+              step: planSeat ? (approvedPlanStep ?? capture.step) : capture.step,
+              cursorBefore: planSeat ? livePlan.cursor : capture.cursorBefore,
+              cursorAfter: planSeat ? planEvaluation.state.cursor : capture.cursorAfter,
+              approvedProposal: strengthHandoff.proposal,
+              sourceProposalFingerprint: strengthHandoff.release.sourceProposalFingerprint,
+              displayedFrameProof: strengthHandoff.release.displayedFrameProof,
+            });
           if (
             !consumed.ok
             || response.proposal.kind !== 'tool-call'
             || approvedPlanStep === undefined
             || livePlan === null
-            || capture.planBefore !== livePlan
-            || capture.step !== approvedPlanStep
-            || planStateRef.current !== capture.planAfter
+            || (planSeat
+              ? planStateRef.current !== planEvaluation.state
+              : capture.planBefore !== livePlan
+                || capture.step !== approvedPlanStep
+                || planStateRef.current !== capture.planAfter)
           ) {
             const planForRefusal = planStateRef.current ?? livePlan;
             if (planForRefusal) planStateRef.current = tearDownAgentRunPlanV1(planForRefusal, 'plan-drift');
@@ -7836,17 +8065,19 @@ export function AgentRunWorkspace({
     const actions = actionsRef.current;
     const preview = actions?.previewTransientDocument;
     const awaitFrame = actions?.awaitDisplayedTransientFrame;
-    if (!offer || offer.kind !== 'proposal' || offer.ownerToken !== ownerToken) {
-      return Promise.resolve(null);
-    }
+    if (!offer || offer.ownerToken !== ownerToken) return Promise.resolve(null);
     if (!preview || !awaitFrame) return Promise.resolve(null);
+    // CR3c — the plan seat swaps against the plan's own observed source, which
+    // is the document the staged fold was derived from and the document the
+    // Canvas fences the lease against. One occupant, one lease, either way.
+    const sourceDocument = offer.kind === 'plan' ? offer.plan.document : offer.pending.document;
     canvasReplyFrameSwapInFlightRef.current = true;
     let outcome: TransientDocumentPreviewActionResult;
     try {
       outcome = preview({
         kind: 'show',
         ownerToken,
-        sourceDocument: offer.pending.document,
+        sourceDocument,
         previewDocument,
         affectedEffectNodeIds,
         presentation: Object.freeze({
@@ -7922,6 +8153,8 @@ export function AgentRunWorkspace({
       // authority for a CHANGED value — ADR 0069 is not minted — so the rail
       // auditions, says so in words, and can approve only the proposed value.
       plan: captured && captured.actionId === pending.actionId ? captured.capture : null,
+      planSeat: null,
+      planFold: null,
       showStrengthFrame: showCanvasReplyStrengthDocument,
       releaseStrength: releaseProposalStrength,
       approveProposedStrength: () => resolvePendingProposalReview('approve'),
@@ -7933,6 +8166,130 @@ export function AgentRunWorkspace({
     runSourceLive,
     showCanvasReplyStrengthDocument,
   ]);
+
+  /**
+   * CR3c — one released strength, staged against the plan card that is still
+   * on screen.
+   *
+   * Nothing is resolved here, and that is the whole point: `Approve Plan` is
+   * still the only press that approves a plan. This records the token and the
+   * exact values so the card can re-display them on the step row, which is what
+   * the ADR 0034 second amendment requires before any commit.
+   */
+  const releasePlanStrength = useCallback((handoff: AgentProposalStrengthHandoffV1) => {
+    const pending = pendingPlanReviewRef.current;
+    const seat = pending?.canvas?.strength ?? null;
+    const authority = handoff.release.authority;
+    if (
+      !pending
+      || !seat
+      || authority.kind !== 'proposed-plan-step'
+      || authority.planProposed !== seat.planProposed
+      || authority.step !== seat.step
+      || authority.stepIndex !== seat.stepIndex
+    ) {
+      revokeAgentProposalStrengthReleaseV1(handoff.release);
+      return;
+    }
+    // One staged release at a time: a second release replaces the first, and
+    // the first token dies rather than lingering as a second grant.
+    discardPlanStrengthRelease();
+    const staged = Object.freeze({
+      actionId: pending.canvas?.actionId ?? '',
+      stepIndex: seat.stepIndex,
+      step: seat.step,
+      planProposed: seat.planProposed,
+      token: handoff.release,
+      proposal: handoff.proposal,
+      strengthPermille: handoff.strengthPermille,
+      operationClass: handoff.operationClass,
+      // The rail's own settled readout, verbatim: the row must say exactly what
+      // the operator was looking at when they let go, not a re-derivation of it.
+      percentText: handoff.percentText ?? '',
+      display: agentPlanStrengthReleasedRowsV1(handoff.exactValues ?? []),
+    });
+    planStrengthReleaseRef.current = staged;
+    setPlanStrengthRelease(staged);
+  }, [discardPlanStrengthRelease]);
+
+  /**
+   * The plan card seat's binding, or `null`.
+   *
+   * Every gate cr2b applied to the staged frame applies here too, plus two of
+   * this lane's own: exactly one mutating step, and a family the closed
+   * operation-class map knows. A provider seat never reaches this code at all —
+   * `canvasReplyOffer` is already keyless-only.
+   */
+  const planStrengthBinding = useMemo<AgentProposalStrengthBindingV1 | null>(() => {
+    if (runSourceLive !== AGENT_PROPOSAL_STRENGTH_SOURCE_V1) return null;
+    const offer = canvasReplyOffer;
+    if (!offer || offer.kind !== 'plan') return null;
+    const seat = offer.plan.strength;
+    if (!seat) return null;
+    const runId = runIdRef.current;
+    if (!runId) return null;
+    // The device fuse's source half, checked before the rail module is
+    // imported — an oversized document pays for neither.
+    if (!agentProposalStrengthSourceAdmissibleV1(offer.plan.document)) return null;
+    const request = offer.plan.requests[seat.requestIndex];
+    if (!request) return null;
+    return Object.freeze({
+      // Identity is the staging record, not the pending review object: the
+      // review is re-frozen whenever the share-previews checkbox moves, and a
+      // checkbox must not look like a different plan mid-drag.
+      review: offer.plan,
+      runSource: runSourceLive,
+      runId,
+      actionId: offer.plan.actionId,
+      document: offer.plan.document,
+      generation: agentRunDocumentGeneration(offer.plan.document),
+      operationClass: seat.operationClass,
+      ownerToken: offer.ownerToken,
+      previewRequest: request,
+      proposedAnnouncement: agentCanvasReplyShownSentenceV1(offer.title, offer.target),
+      // Cut 1's other seat: no approved step exists yet, and that is exactly
+      // what `proposed-plan-step` is sealed against.
+      plan: null,
+      planSeat: Object.freeze({
+        planProposed: seat.planProposed,
+        step: seat.step,
+        stepIndex: seat.stepIndex,
+      }),
+      planFold: Object.freeze({ requests: offer.plan.requests, index: seat.requestIndex }),
+      showStrengthFrame: showCanvasReplyStrengthDocument,
+      releaseStrength: releasePlanStrength,
+      // A release at exactly 100% means "the shipped preset values": the card
+      // returns to its preset row and nothing is approved. Only the labelled
+      // `Approve Plan` press approves a plan.
+      approveProposedStrength: discardPlanStrengthRelease,
+      discardReleasedStrength: discardPlanStrengthRelease,
+    });
+  }, [
+    canvasReplyOffer,
+    discardPlanStrengthRelease,
+    releasePlanStrength,
+    runSourceLive,
+    showCanvasReplyStrengthDocument,
+  ]);
+
+  /**
+   * CR3c — the released row the plan card re-displays before commit.
+   *
+   * Presented only while the staged release still belongs to the plan card on
+   * screen: a row that outlived its card would be describing an act nobody can
+   * see any more.
+   */
+  const planReleasedStrengthRow = useMemo(() => {
+    const staged = planStrengthRelease;
+    const seat = pendingPlanReview?.canvas?.strength ?? null;
+    if (!staged || !seat) return null;
+    if (seat.planProposed !== staged.planProposed || seat.step !== staged.step) return null;
+    return Object.freeze({
+      stepIndex: staged.stepIndex,
+      values: staged.display,
+      percentText: staged.percentText,
+    });
+  }, [pendingPlanReview, planStrengthRelease]);
 
 
 
@@ -9317,6 +9674,8 @@ export function AgentRunWorkspace({
               rollbackContext={rollbackContext}
               rollbackPlan={rollbackPlan}
               selectStrengthVariant={selectStrengthVariant}
+              planReleasedStrength={planReleasedStrengthRow}
+              planStrengthBinding={planStrengthBinding}
               strengthBinding={proposalStrengthBinding}
               selectedProjectUsesCloudBackup={selectedProjectUsesCloudBackup}
               setHandoffProjectId={setHandoffProjectId}

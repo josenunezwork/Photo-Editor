@@ -82,11 +82,24 @@ export type AgentProposalStrengthReleaseFamilyV1 =
   (typeof AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1)[number];
 
 /**
- * The accepted authority kinds. It is a ONE-member list on purpose: ADR 0069's
- * `unplanned-keyless` is not minted, so it is not here.
+ * The accepted authority kinds. Both are plan-bound halves of the SAME ADR 0034
+ * second amendment, and ADR 0069's `unplanned-keyless` is in neither: it is not
+ * minted, so it has no member, no type, and no branch that could reach one.
+ *
+ * - `approved-plan-step` — the release happened at a proposal review that the
+ *   run loop had already matched to a live approved step, so the exact
+ *   before→after plan transition existed and is sealed into the token.
+ * - `proposed-plan-step` — the release happened on the **plan card**, before
+ *   `Approve Plan`. The transition does not exist yet, so what is sealed is the
+ *   exact plan the operator was looking at (`planProposed`, status `proposed`)
+ *   and which of its steps the handle was bound to. Consume then requires the
+ *   live approved transition to be that same plan's own: same steps array
+ *   object, same step object, same proposal instant, cursor advancing across
+ *   exactly the sealed index. See the CR3c deviations in `.codex/cr3-the-handle.md`.
  */
 export const AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1 = Object.freeze([
   'approved-plan-step',
+  'proposed-plan-step',
 ] as const);
 
 export const AGENT_PROPOSAL_STRENGTH_MIN_PERMILLE_V1 = 0;
@@ -124,10 +137,34 @@ export interface AgentProposalStrengthReleasePlanAuthorityV1 {
 }
 
 /**
- * Cut 1's whole authority union. ADR 0069's member is absent at compile time;
- * adding it is a deliberate, separate change with its own ADR.
+ * The plan seat's authority: the exact **proposed** plan card the operator was
+ * looking at when they let go, plus which of its steps the handle was bound to.
+ *
+ * `Approve Plan` has not happened yet, so there is no before→after transition
+ * to seal — sealing a reconstructed one would be proving something the token
+ * built rather than something that happened. What is sealed instead is
+ * identity: the exact `AgentRunPlanStateV1` the card rendered and the exact
+ * frozen step object inside it. `approveAgentRunPlanV1` carries the same
+ * `steps` array and `proposedAtMs` forward, so consume can require the live
+ * approved plan to be that card's own continuation and nothing else.
  */
-export type AgentProposalStrengthReleaseAuthorityV1 = AgentProposalStrengthReleasePlanAuthorityV1;
+export interface AgentProposalStrengthReleaseProposedPlanAuthorityV1 {
+  readonly kind: 'proposed-plan-step';
+  /** Status `proposed`, cursor 0 — the card as displayed, never approved here. */
+  readonly planProposed: AgentRunPlanStateV1;
+  /** `planProposed.steps[stepIndex]`, by object identity. */
+  readonly step: AgentPlanStepV1;
+  readonly stepIndex: number;
+}
+
+/**
+ * Cut 1's whole authority union — two plan-bound members of the one ADR 0034
+ * second amendment. ADR 0069's `unplanned-keyless` member is absent at compile
+ * time; adding it is a deliberate, separate change with its own ADR.
+ */
+export type AgentProposalStrengthReleaseAuthorityV1 =
+  | AgentProposalStrengthReleasePlanAuthorityV1
+  | AgentProposalStrengthReleaseProposedPlanAuthorityV1;
 
 export interface AgentProposalStrengthReleaseV1 {
   readonly kind: typeof AGENT_PROPOSAL_STRENGTH_RELEASE_KIND_V1;
@@ -231,6 +268,14 @@ export interface AgentProposalStrengthReleaseConsumeRequestV1 {
   readonly approvedProposal: unknown;
   readonly sourceProposalFingerprint: string;
   readonly displayedFrameProof: object;
+  /**
+   * The action id of the **plan proposal** whose card carried the handle, read
+   * from the run loop's own record of the plan it approved — never from the
+   * token being validated. Required by, and only consulted for, a
+   * `proposed-plan-step` release: the executing step arrives on a later turn
+   * with an action id of its own, so `actionId` above cannot be the sealed one.
+   */
+  readonly planActionId?: string;
 }
 
 interface SealedReleaseRecordV1 {
@@ -393,19 +438,50 @@ function canonicalProposal(
   }
 }
 
+function validProposedPlanAuthority(
+  candidate: Record<string, unknown>,
+  runId: string,
+  documentId: string,
+): AgentProposalStrengthReleaseProposedPlanAuthorityV1 | AgentProposalStrengthReleaseRefusalCodeV1 {
+  const planProposed = candidate['planProposed'] as AgentRunPlanStateV1 | undefined;
+  const step = candidate['step'] as AgentPlanStepV1 | undefined;
+  const stepIndex = candidate['stepIndex'];
+  if (!planProposed || typeof planProposed !== 'object') return 'release-authority-invalid';
+  if (!step || typeof step !== 'object') return 'release-authority-invalid';
+  if (!isSafeIndex(stepIndex)) return 'release-authority-invalid';
+  // The card the operator was looking at: proposed, un-advanced, not torn down.
+  if (planProposed.status !== 'proposed') return 'release-plan-transition-invalid';
+  if (planProposed.cursor !== 0) return 'release-plan-transition-invalid';
+  if (planProposed.teardownCode !== null) return 'release-plan-transition-invalid';
+  if (stepIndex >= planProposed.steps.length) return 'release-plan-transition-invalid';
+  // Identity, not equality: the exact frozen step object of the exact card.
+  if (planProposed.steps[stepIndex] !== step) return 'release-plan-transition-invalid';
+  if (planProposed.runId !== runId) return 'release-plan-transition-invalid';
+  if (planProposed.documentId !== documentId) return 'release-plan-transition-invalid';
+  return Object.freeze({
+    kind: 'proposed-plan-step' as const,
+    planProposed,
+    step,
+    stepIndex,
+  });
+}
+
 function validPlanAuthority(
   authority: unknown,
   runId: string,
   documentId: string,
-): AgentProposalStrengthReleasePlanAuthorityV1 | AgentProposalStrengthReleaseRefusalCodeV1 {
+): AgentProposalStrengthReleaseAuthorityV1 | AgentProposalStrengthReleaseRefusalCodeV1 {
   if (typeof authority !== 'object' || authority === null || Array.isArray(authority)) {
     return 'release-authority-invalid';
   }
   const candidate = authority as Record<string, unknown>;
-  // Cut 1 admits exactly one kind. ADR 0069's `unplanned-keyless` is not in
-  // the accepted list and has no type, so it lands here as invalid.
+  // Cut 1 admits exactly two plan-bound kinds. ADR 0069's `unplanned-keyless`
+  // is in neither list and has no type, so it lands here as invalid.
   if (!AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1.includes(candidate['kind'] as never)) {
     return 'release-authority-invalid';
+  }
+  if (candidate['kind'] === 'proposed-plan-step') {
+    return validProposedPlanAuthority(candidate, runId, documentId);
   }
   const planBefore = candidate['planBefore'] as AgentRunPlanStateV1 | undefined;
   const planAfter = candidate['planAfter'] as AgentRunPlanStateV1 | undefined;
@@ -571,7 +647,16 @@ export function consumeAgentProposalStrengthReleaseV1(
   if (request.source !== AGENT_PROPOSAL_STRENGTH_RELEASE_SOURCE_V1) return refuse('release-source-not-keyless');
   if (release.source !== AGENT_PROPOSAL_STRENGTH_RELEASE_SOURCE_V1) return refuse('release-source-not-keyless');
   if (request.runId !== release.runId) return refuse('release-drifted');
-  if (request.actionId !== release.actionId) return refuse('release-drifted');
+  // The action a release is sealed to. On the proposal seat it is the executing
+  // action itself; on the plan seat it is the plan proposal whose card carried
+  // the handle, and the run loop must state it from its OWN record of the plan
+  // it approved rather than from the token it is validating.
+  if (release.authority.kind === 'proposed-plan-step') {
+    if (!isNonEmptyString(request.actionId)) return refuse('release-drifted');
+    if (request.planActionId !== release.actionId) return refuse('release-drifted');
+  } else if (request.actionId !== release.actionId) {
+    return refuse('release-drifted');
+  }
   if (request.documentId !== release.documentId) return refuse('release-drifted');
   if (request.currentDocument !== release.expectedDocument) return refuse('release-drifted');
   if (request.currentRevision !== release.expectedRevision) return refuse('release-drifted');
@@ -580,11 +665,43 @@ export function consumeAgentProposalStrengthReleaseV1(
   if (request.sourceProposalFingerprint !== release.sourceProposalFingerprint) return refuse('release-drifted');
 
   const authority = release.authority;
-  if (request.planBefore !== authority.planBefore) return refuse('release-plan-transition-invalid');
-  if (request.planAfter !== authority.planAfter) return refuse('release-plan-transition-invalid');
-  if (request.step !== authority.step) return refuse('release-plan-transition-invalid');
-  if (request.cursorBefore !== authority.cursorBefore) return refuse('release-plan-transition-invalid');
-  if (request.cursorAfter !== authority.cursorAfter) return refuse('release-plan-transition-invalid');
+  if (authority.kind === 'proposed-plan-step') {
+    // The plan seat's whole proof: the live approved transition must be the
+    // continuation of the exact card the operator scrubbed on. Approval carries
+    // the same `steps` array object and `proposedAtMs` forward, so an
+    // equal-looking replacement plan — a second admission of the same wire
+    // steps, or a re-proposal after Start Over — is a different array and fails.
+    const proposed = authority.planProposed;
+    if (request.planBefore.status !== 'approved') return refuse('release-plan-transition-invalid');
+    if (request.planBefore.teardownCode !== null) return refuse('release-plan-transition-invalid');
+    if (request.planBefore.steps !== proposed.steps) return refuse('release-plan-transition-invalid');
+    if (request.planAfter.steps !== proposed.steps) return refuse('release-plan-transition-invalid');
+    if (request.planBefore.proposedAtMs !== proposed.proposedAtMs) {
+      return refuse('release-plan-transition-invalid');
+    }
+    if (request.planBefore.runId !== release.runId) return refuse('release-plan-transition-invalid');
+    if (request.planAfter.runId !== release.runId) return refuse('release-plan-transition-invalid');
+    if (request.planBefore.documentId !== release.documentId) return refuse('release-plan-transition-invalid');
+    if (request.planAfter.documentId !== release.documentId) return refuse('release-plan-transition-invalid');
+    // …advancing across exactly the step the handle was bound to.
+    if (!isSafeIndex(request.cursorBefore) || !isSafeIndex(request.cursorAfter)) {
+      return refuse('release-plan-transition-invalid');
+    }
+    if (request.cursorAfter !== request.cursorBefore + 1) return refuse('release-plan-transition-invalid');
+    if (request.cursorBefore !== authority.stepIndex) return refuse('release-plan-transition-invalid');
+    if (request.planBefore.cursor !== request.cursorBefore) return refuse('release-plan-transition-invalid');
+    if (request.planAfter.cursor !== request.cursorAfter) return refuse('release-plan-transition-invalid');
+    if (request.step !== authority.step) return refuse('release-plan-transition-invalid');
+    if (request.planBefore.steps[request.cursorBefore] !== authority.step) {
+      return refuse('release-plan-transition-invalid');
+    }
+  } else {
+    if (request.planBefore !== authority.planBefore) return refuse('release-plan-transition-invalid');
+    if (request.planAfter !== authority.planAfter) return refuse('release-plan-transition-invalid');
+    if (request.step !== authority.step) return refuse('release-plan-transition-invalid');
+    if (request.cursorBefore !== authority.cursorBefore) return refuse('release-plan-transition-invalid');
+    if (request.cursorAfter !== authority.cursorAfter) return refuse('release-plan-transition-invalid');
+  }
 
   // The exact-args matcher. A one-per-mille neighbour, a same-family forged
   // object, or any other concrete proposal canonicalizes differently and is

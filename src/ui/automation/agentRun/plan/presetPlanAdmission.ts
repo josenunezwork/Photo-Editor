@@ -41,6 +41,11 @@ import {
   type AgentRunPlanStateV1,
 } from '@/lib/automation/agent/run/agentRunPlan';
 import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
+import {
+  AGENT_PROPOSAL_STRENGTH_MAX_PERMILLE_V1,
+  AGENT_PROPOSAL_STRENGTH_MIN_PERMILLE_V1,
+  isAgentProposalStrengthReleaseV1,
+} from '@/lib/automation/agent/trust/agentProposalStrengthRelease';
 
 const freeze = <T,>(value: T): T => Object.freeze(value);
 
@@ -356,5 +361,114 @@ export function pinAgentPresetPlanEvaluationV1(
     timing: 'review-now' as const,
     state: tearDownAgentRunPlanV1(livePlan, 'plan-drift'),
     teardownCode: 'plan-drift' as const,
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * CR3c — released-strength admission (ADR 0034 second amendment)
+ * ------------------------------------------------------------------ */
+
+/**
+ * One magnitude the operator released on the plan card, offered in place of a
+ * step's shipped preset values.
+ *
+ * `release` must be a token this build's release module actually minted — a
+ * structurally identical object it has never seen is not a token, so a caller
+ * cannot hand-write one. The token is the authority; `args` and
+ * `strengthPermille` are only what it is being asked to describe, and both are
+ * re-checked against it here.
+ */
+export interface AgentPresetPlanReleasedActV1 {
+  /** The one-use `AgentProposalStrengthReleaseV1`. Never consumed here. */
+  readonly release: unknown;
+  /** The released act args, exactly as the family parser re-validated them. */
+  readonly args: unknown;
+  readonly strengthPermille: number;
+}
+
+/** Every value of a released act must be the preset's, or a finite number. */
+function releasedParamsShapeMatches(
+  expected: Readonly<Record<string, unknown>>,
+  actual: Record<string, unknown>,
+): boolean {
+  const expectedKeys = Object.keys(expected);
+  if (Object.keys(actual).length !== expectedKeys.length) return false;
+  for (const key of expectedKeys) {
+    const before = expected[key];
+    const after = ownValue(actual, key);
+    if (Object.is(before, after)) continue;
+    // Only a magnitude may move. A changed enum, boolean, or string is a
+    // different edit wearing the preset's name, and the token's own
+    // magnitude-purity check would already have refused it at mint.
+    if (typeof before !== 'number' || typeof after !== 'number') return false;
+    if (!Number.isFinite(after)) return false;
+  }
+  return true;
+}
+
+/**
+ * ADR 0034 second amendment: **the rail's exact-value readout supersedes the
+ * plan card's displayed preset values**, and the released values are what the
+ * card re-displays before commit. So the exact-values check this module
+ * performs must compare against those released values — otherwise the operator
+ * approves one set of numbers and a different set executes.
+ *
+ * Returns a resolution identical to the shipped one in every way that carries
+ * authority — same preset id, same `planStep`, same tool, same closed arg
+ * shape, same expectation template — with only the scalable numbers and the
+ * displayed rows replaced. `null` (refuse, never guess) when the release is not
+ * a minted token, is not bound to a proposed plan step, disagrees with the
+ * strength it claims, or would change anything but a magnitude. A layer-property
+ * preset refuses outright: its act needs the observed active-layer handle, and
+ * the plan seat never stages one.
+ *
+ * Pure, and it grants nothing: the token still has to be validated and consumed
+ * by the run loop, and the executor, checkpoint, witness, and History entry are
+ * all still ahead.
+ */
+export function agentPresetPlanReleasedResolutionV1(
+  resolution: AgentPresetPlanResolutionV1,
+  released: AgentPresetPlanReleasedActV1,
+): AgentPresetPlanResolutionV1 | null {
+  if (!isAgentProposalStrengthReleaseV1(released.release)) return null;
+  const token = released.release;
+  if (token.authority.kind !== 'proposed-plan-step') return null;
+  if (resolution.actArgsNeedActiveLayer) return null;
+  const permille = released.strengthPermille;
+  if (typeof permille !== 'number' || !Number.isSafeInteger(permille)) return null;
+  if (permille < AGENT_PROPOSAL_STRENGTH_MIN_PERMILLE_V1) return null;
+  if (permille > AGENT_PROPOSAL_STRENGTH_MAX_PERMILLE_V1) return null;
+  if (token.strengthPermille !== permille) return null;
+  // The token's sealed step is the plan's own frozen step object, so it can
+  // only be compared structurally here; the run loop separately proves it is
+  // the exact object at the live cursor.
+  const step = token.authority.step;
+  if (step.tool !== resolution.planStep.tool) return null;
+  if (step.targetKind !== resolution.planStep.targetKind) return null;
+  if (step.operation !== resolution.planStep.operation) return null;
+  const record = plainRecord(released.args);
+  if (!record) return null;
+  const expected = resolution.act.args;
+  if (Object.keys(record).length !== Object.keys(expected).length) return null;
+  if (!Object.is(ownValue(record, 'action'), expected.action)) return null;
+  if (!Object.is(ownValue(record, 'target'), expected.target)) return null;
+  if (!Object.is(ownValue(record, 'op'), expected.op)) return null;
+  const params = plainRecord(ownValue(record, 'params'));
+  if (!params) return null;
+  const expectedParams = expected.params as Readonly<Record<string, unknown>>;
+  if (!releasedParamsShapeMatches(expectedParams, params)) return null;
+  return freeze({
+    presetId: resolution.presetId,
+    planStep: resolution.planStep,
+    act: freeze({ tool: resolution.act.tool, args: freeze({ ...record }) }),
+    actArgsNeedActiveLayer: false,
+    display: freeze({
+      label: resolution.display.label,
+      values: freeze(Object.keys(expectedParams).map((name) => freeze({
+        name: displayName(name),
+        value: displayValue(name, ownValue(params, name) as number | boolean | string),
+      }))),
+    }),
+    expectationTemplate: resolution.expectationTemplate,
   });
 }

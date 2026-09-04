@@ -46,6 +46,7 @@ import {
   fingerprintProposalStrengthSourceV2,
   type ProposalStrengthVariantV2,
 } from '@/automationRuntime/proposalPreviewCoordinator';
+import { deriveAgentPlanPreviewDocumentV1 } from '@/lib/automation/agent/review/agentPlanPreviewDocument';
 import { deriveAgentProposalPreviewDocumentV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
 import {
   mintAgentProposalStrengthReleaseV1,
@@ -129,9 +130,16 @@ export function __resetAgentProposalStrengthTabFuseForTests(): void {
 export interface AgentProposalStrengthPresentationV1 {
   /** Published into CR1's ONE chip-and-listbox host — never a second chip. */
   readonly frameGroup: AgentCanvasReplyFrameGroup;
-  /** The peek strip's caller-supplied primary label; it carries the value. */
-  readonly primaryLabel: string;
-  readonly onPrimary: () => void;
+  /**
+   * The peek strip's primary label, or `null` to leave the caller's own.
+   *
+   * `Apply <N>%` is offered only while there is a value to apply. On the plan
+   * seat, once the displayed value is the one already released, the strip goes
+   * back to the card's own labelled `Approve Plan` — the only control that
+   * approves a plan, on any width. CR3c.
+   */
+  readonly primaryLabel: string | null;
+  readonly onPrimary: (() => void) | null;
 }
 
 function unavailableNotice(reason: AgentProposalStrengthUnavailableReasonV1): string {
@@ -164,6 +172,12 @@ export function AgentProposalStrengthRail({
    * refusal is held here and rendered the same way.
    */
   const [withdrawn, setWithdrawn] = useState<AgentProposalStrengthUnavailableReasonV1 | null>(null);
+  /**
+   * CR3c, plan seat only: the per-mille value the operator has already
+   * released, which the card is currently re-displaying. `null` means the card
+   * is showing its shipped preset values.
+   */
+  const [stagedPermille, setStagedPermille] = useState<number | null>(null);
 
   const mountedRef = useRef(true);
   const sessionRef = useRef(session);
@@ -187,6 +201,7 @@ export function AgentProposalStrengthRail({
   const laneRef = useRef<HTMLDivElement | null>(null);
   const thumbRef = useRef<HTMLDivElement | null>(null);
   const stagedReleaseRef = useRef<object | null>(null);
+  const stagedPermilleRef = useRef<number | null>(null);
 
   /**
    * The mounted latch, RE-ARMED on every mount.
@@ -226,6 +241,7 @@ export function AgentProposalStrengthRail({
       operationClass: binding.operationClass,
       slotOwnerToken: binding.ownerToken,
       plan: binding.plan,
+      planSeat: binding.planSeat,
     });
   }, [
     binding.actionId,
@@ -234,6 +250,7 @@ export function AgentProposalStrengthRail({
     binding.operationClass,
     binding.ownerToken,
     binding.plan,
+    binding.planSeat,
     binding.review,
     binding.runId,
     binding.runSource,
@@ -250,6 +267,7 @@ export function AgentProposalStrengthRail({
       document: live.document,
       generation: live.generation,
       plan: live.plan,
+      planSeat: live.planSeat,
     });
   }, []);
 
@@ -330,7 +348,20 @@ export function AgentProposalStrengthRail({
     const variant = derivation.variants[0];
     if (!variant) return null;
     if (!identityIsLive(current)) return null;
-    const mapped = deriveAgentProposalPreviewDocumentV1(current.document, variant.request);
+    /**
+     * CR3c — on the plan seat the base frame is the plan's STAGED WHOLE, so a
+     * scrubbed value is re-derived the way it was staged: substitute the scaled
+     * request in place and fold the ordered list again through the same mapper.
+     * Anything else would show the operator one step at its new strength and
+     * silently drop the rest of what `Approve Plan` grants.
+     */
+    const fold = live.planFold;
+    const mapped = fold
+      ? deriveAgentPlanPreviewDocumentV1(
+        current.document,
+        fold.requests.map((request, index) => (index === fold.index ? variant.request : request)),
+      )
+      : deriveAgentProposalPreviewDocumentV1(current.document, variant.request);
     if (mapped.code !== 'derived') return null;
     const percent = formatAgentProposalStrengthPercentV1(permille);
     const frame = await live.showStrengthFrame(
@@ -406,8 +437,24 @@ export function AgentProposalStrengthRail({
     })();
   }, [displayStrength]);
 
+  /**
+   * CR3c — moving the handle off a value that was already released ends that
+   * release. The card must never show one set of numbers while the canvas shows
+   * another, and a token whose frame is no longer displayed has nothing left to
+   * prove. Coming back to the same value keeps it: the operator did not change
+   * their mind, they compared.
+   */
+  const discardStagedRelease = useCallback((next: number | null) => {
+    const staged = stagedPermilleRef.current;
+    if (staged === null || staged === next) return;
+    stagedPermilleRef.current = null;
+    setStagedPermille(null);
+    bindingRef.current.discardReleasedStrength?.();
+  }, []);
+
   const requestStrength = useCallback((permille: number) => {
     const clamped = clampAgentProposalStrengthPermilleV1(permille);
+    discardStagedRelease(clamped);
     desiredRef.current = clamped;
     sequenceRef.current += 1;
     setSession((current) => requestAgentProposalStrengthV1(current, clamped));
@@ -416,7 +463,7 @@ export function AgentProposalStrengthRail({
       frameRef.current = 0;
       pump();
     });
-  }, [pump]);
+  }, [discardStagedRelease, pump]);
 
   // Open the session and display its first frame.
   useEffect(() => {
@@ -451,8 +498,11 @@ export function AgentProposalStrengthRail({
     const staged = stagedReleaseRef.current;
     stagedReleaseRef.current = null;
     if (staged) revokeAgentProposalStrengthReleaseV1(staged);
+    // CR3c — Escape and pointercancel end a plan-seat release too, and the
+    // card returns to the shipped preset values it always displayed.
+    discardStagedRelease(null);
     setSession(cancelAgentProposalStrengthSessionV1());
-  }, []);
+  }, [discardStagedRelease]);
 
   /**
    * Settle and approve exactly what is displayed.
@@ -483,13 +533,27 @@ export function AgentProposalStrengthRail({
     // same canonical form, same digest. It takes today's unchanged approval
     // path and mints no token at all.
     if (settled.variant.fingerprint === current.sourceProposalFingerprint) {
+      // CR3c — on the plan seat this is "the shipped values, please": any
+      // staged release ends and the card returns to its preset row. On the
+      // proposal seat it is cr3b's unchanged approval of today's proposal.
+      stagedPermilleRef.current = null;
+      setStagedPermille(null);
       live.approveProposedStrength();
       return;
     }
-    // Cut 1 is plan-bound. Without a captured approved step there is no lawful
-    // numeric authority for a changed value — ADR 0069 is not minted — so the
-    // rail says exactly that and applies nothing.
-    if (current.plan === null) {
+    /**
+     * Cut 1 is plan-bound on both of its seats: an already approved plan step
+     * whose proposal is under review, or one step of the plan card the operator
+     * is reviewing right now. With neither there is no lawful numeric authority
+     * for a changed value — ADR 0069 is not minted — so the rail says exactly
+     * that and applies nothing.
+     */
+    const authority = current.plan !== null
+      ? Object.freeze({ kind: 'approved-plan-step' as const, ...current.plan })
+      : current.planSeat !== null
+        ? Object.freeze({ kind: 'proposed-plan-step' as const, ...current.planSeat })
+        : null;
+    if (authority === null) {
       setNotice(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY);
       setSession(Object.freeze({
         state: 'active' as const,
@@ -504,7 +568,7 @@ export function AgentProposalStrengthRail({
     const minted = await mintAgentProposalStrengthReleaseV1({
       source: current.runSource,
       family: settled.variant.family,
-      authority: Object.freeze({ kind: 'approved-plan-step' as const, ...current.plan }),
+      authority,
       runId: current.runId,
       actionId: current.actionId,
       documentId: current.documentId,
@@ -527,7 +591,19 @@ export function AgentProposalStrengthRail({
       setSession((existing) => markAgentProposalStrengthUnavailableV1(existing, 'release-refused'));
       return;
     }
-    stagedReleaseRef.current = minted.release;
+    if (current.planSeat === null) {
+      stagedReleaseRef.current = minted.release;
+    } else {
+      /**
+       * CR3c — on the plan seat the token's life is longer than this mount's.
+       * `Approve Plan` unmounts the card and the rail together, and the run
+       * loop reads the staged release afterwards, so revoking on unmount here
+       * would destroy the very grant the operator just authored. Ownership
+       * transfers with the handoff; the workspace is the only revoker.
+       */
+      stagedPermilleRef.current = permille;
+      setStagedPermille(permille);
+    }
     // Staged, not consumed. The resumed run loop is the only thing that may
     // validate and spend this, immediately before the plan-proof exception.
     live.releaseStrength({
@@ -535,6 +611,8 @@ export function AgentProposalStrengthRail({
       release: minted.release,
       strengthPermille: permille,
       operationClass: current.operationClass,
+      exactValues: settled.variant.exactValues,
+      percentText: formatAgentProposalStrengthPercentV1(permille),
     });
   }, [displayStrength, identityIsLive]);
 
@@ -578,6 +656,13 @@ export function AgentProposalStrengthRail({
    * means withdrawn from the strip too.
    */
   const railMounted = host !== null && band.code === 'band' && railLive;
+  /**
+   * CR3c — whether what is on the canvas is already what `Approve Plan` would
+   * approve. On the proposal seat this is always false: nothing can be staged
+   * across a move there, because a release resolves the review outright.
+   */
+  const displayedIsStaged = binding.planSeat !== null
+    && displayedPermille === (stagedPermille ?? PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2);
 
   useEffect(() => {
     if (!railMounted) {
@@ -615,10 +700,25 @@ export function AgentProposalStrengthRail({
       },
       // The strip's labelled `type="button"` twin of the release gesture. It
       // carries the value it applies, so nobody presses it blind.
-      primaryLabel: agentProposalStrengthApplyLabelV1(percentText),
-      onPrimary: () => { void releaseStrength(); },
+      //
+      // CR3c — on the plan seat it is offered only while there is a value to
+      // apply. Once the displayed value IS the released one (or the untouched
+      // 100% with nothing released), the strip hands the slot back to the
+      // card's own `Approve Plan`: on a phone that button is the whole
+      // approval, and it must never be replaced by a control that re-releases
+      // a value the operator already released.
+      primaryLabel: displayedIsStaged ? null : agentProposalStrengthApplyLabelV1(percentText),
+      onPrimary: displayedIsStaged ? null : () => { void releaseStrength(); },
     });
-  }, [displayedPermille, onPublish, percentText, railMounted, releaseStrength, requestStrength]);
+  }, [
+    displayedIsStaged,
+    displayedPermille,
+    onPublish,
+    percentText,
+    railMounted,
+    releaseStrength,
+    requestStrength,
+  ]);
 
   useEffect(() => () => onPublish(null), [onPublish]);
 

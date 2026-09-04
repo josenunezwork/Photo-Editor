@@ -15,12 +15,15 @@ import {
   AGENT_PLAN_PREDICTION_NOTE_COPY,
   AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_COPY,
   AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_DETAIL_COPY,
+  AGENT_PLAN_STEP_PRESET_REFERENCE_COPY,
+  AGENT_PLAN_STEP_RELEASED_VALUES_COPY,
   AGENT_PLAN_UNSERVED_SCOPE_COPY,
   agentPlanAllowanceSentenceV1,
   agentPlanApprovalAuthoritySentenceV1,
   agentPlanBudgetSentenceV1,
   agentPlanEditedScopeSentenceV1,
   agentPlanReviewTimingSentenceV1,
+  agentPlanStepReleasedAtV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { PlanStepBoard } from './PlanStepBoard';
 
@@ -62,6 +65,7 @@ export function PlanReviewCard({
   onDecline,
   onEditChange = () => undefined,
   onSharePreviewsChange = () => undefined,
+  releasedStrength = null,
   runSource = 'gemini',
   sharePreviews = false,
   unservedClauses,
@@ -82,6 +86,20 @@ export function PlanReviewCard({
   /** AX26 — fires the next edit object; a no-op gesture may fire with an `Object.is`-identical edit. */
   readonly onEditChange?: (edit: AgentPlanEditV1) => void;
   readonly onSharePreviewsChange?: (checked: boolean) => void;
+  /**
+   * CR3c — one step's released strength, or null for today's unchanged card.
+   *
+   * Under the ADR 0034 second amendment the released values **supersede** the
+   * shipped preset values as the statement of what will run, and the preset
+   * values stay on the card as the labelled 100% reference. Display only: the
+   * numbers that execute come from the one-use release token, and `Approve
+   * Plan` is still the only control that approves anything here.
+   */
+  readonly releasedStrength?: Readonly<{
+    stepIndex: number;
+    values: readonly { name: string; value: string }[];
+    percentText: string;
+  }> | null;
   readonly runSource?: AgentRunSourceV1;
   /** Always starts false; this value is component-local and never persisted. */
   readonly sharePreviews?: boolean;
@@ -207,20 +225,51 @@ export function PlanReviewCard({
             {step.preset ? (
               <span
                 className="mt-1 block rounded border border-border bg-panel-raised px-2 py-1"
+                data-agent-plan-step-released={
+                  releasedStrength && releasedStrength.stepIndex === step.index ? 'true' : 'false'
+                }
                 data-testid="agent-run-plan-step-preset"
               >
                 <span className="block text-[11px] font-medium leading-4 text-primary">
                   {step.preset.label}
-                  <span className="font-normal text-muted"> — shipped preset values</span>
+                  <span className="font-normal text-muted">
+                    {releasedStrength && releasedStrength.stepIndex === step.index
+                      ? AGENT_PLAN_STEP_RELEASED_VALUES_COPY
+                      : ' — shipped preset values'}
+                  </span>
                 </span>
                 <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
-                  {step.preset.values.map((row) => (
+                  {(releasedStrength && releasedStrength.stepIndex === step.index
+                    ? releasedStrength.values
+                    : step.preset.values
+                  ).map((row) => (
                     <span className="text-[11px] leading-4 text-secondary" key={row.name}>
                       {row.name}{' '}
                       <span className="font-medium text-primary">{row.value}</span>
                     </span>
                   ))}
+                  {releasedStrength && releasedStrength.stepIndex === step.index ? (
+                    <span className="text-[11px] leading-4 text-secondary">
+                      <span className="font-medium text-primary">
+                        {agentPlanStepReleasedAtV1(releasedStrength.percentText)}
+                      </span>
+                    </span>
+                  ) : null}
                 </span>
+                {/*
+                  The amendment keeps the shipped values visible as the labelled
+                  100% reference, so the operator can see what they moved away
+                  from. They no longer describe the act.
+                */}
+                {releasedStrength && releasedStrength.stepIndex === step.index ? (
+                  <span
+                    className="mt-0.5 block text-[11px] leading-4 text-muted"
+                    data-testid="agent-run-plan-step-preset-reference"
+                  >
+                    {AGENT_PLAN_STEP_PRESET_REFERENCE_COPY}
+                    {step.preset.values.map((row) => ` · ${row.name} ${row.value}`).join('')}
+                  </span>
+                ) : null}
               </span>
             ) : null}
             {step.mutates ? (

@@ -21,6 +21,7 @@ import {
   requestAgentProposalStrengthV1,
   settleAgentProposalStrengthFrameV1,
   type AgentProposalStrengthPlanCaptureV1,
+  type AgentProposalStrengthPlanSeatV1,
   type AgentProposalStrengthReviewIdentityV1,
 } from './agentProposalStrengthSession';
 
@@ -54,6 +55,7 @@ function identity(
     operationClass: 'non-destructive-effects',
     slotOwnerToken: 'canvas-reply:run-1:action-1:doc-1:7',
     plan: PLAN,
+    planSeat: null,
     ...overrides,
   });
 }
@@ -67,6 +69,7 @@ function live(overrides: Partial<Parameters<typeof agentProposalStrengthIdentity
     document: DOCUMENT as Document | null,
     generation: 3,
     plan: PLAN as AgentProposalStrengthPlanCaptureV1 | null,
+    planSeat: null as AgentProposalStrengthPlanSeatV1 | null,
     ...overrides,
   };
 }

@@ -22,7 +22,10 @@
  * storage, reads a clock, or schedules a frame. It says which transitions are
  * legal; the painter performs them.
  */
-import type { ProposalStrengthVariantV2 } from '@/automationRuntime/proposalPreviewCoordinator';
+import type {
+  ProposalStrengthVariantExactValueV1,
+  ProposalStrengthVariantV2,
+} from '@/automationRuntime/proposalPreviewCoordinator';
 import type { ProposalPreviewableRequestV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
 import {
   agentSpeculativeRenderSettleTooSlowV1,
@@ -51,6 +54,37 @@ export interface AgentProposalStrengthPlanCaptureV1 {
   readonly cursorAfter: number;
 }
 
+/**
+ * CR3c — the plan card's own seat: one step of a plan that has NOT been
+ * approved yet.
+ *
+ * There is no before→after transition here, because `Approve Plan` has not
+ * happened; the release is sealed to the exact proposed plan object the card
+ * rendered and the exact frozen step the handle is bound to. The run loop
+ * proves the rest on the turn that step actually arrives. This is the seat
+ * cr3b could not reach: cr2's preset-born steps are `defer-to-milestone`, so
+ * no proposal review exists for them (ADR 0021 Decision 4 stands).
+ */
+export interface AgentProposalStrengthPlanSeatV1 {
+  readonly planProposed: AgentRunPlanStateV1;
+  readonly step: AgentPlanStepV1;
+  readonly stepIndex: number;
+}
+
+/**
+ * CR3c — the ordered previewable requests of one staged plan, and which of
+ * them the handle scrubs.
+ *
+ * The base frame on the plan seat is the plan's staged whole (cr2b), so a
+ * scrubbed value must be re-derived the same way it was staged: substitute the
+ * scaled request at `index` and fold the list again. `null` on the proposal
+ * seat, where a single request derives directly.
+ */
+export interface AgentProposalStrengthPlanFoldV1 {
+  readonly requests: readonly ProposalPreviewableRequestV1[];
+  readonly index: number;
+}
+
 export interface AgentProposalStrengthReviewIdentityV1 {
   /** The pending review object itself. Identity, not `actionId`. */
   readonly review: object;
@@ -67,6 +101,8 @@ export interface AgentProposalStrengthReviewIdentityV1 {
   readonly slotOwnerToken: string;
   /** `null` when no approved plan step backs this review; Cut 1 then refuses. */
   readonly plan: AgentProposalStrengthPlanCaptureV1 | null;
+  /** CR3c — `null` on the proposal seat; the proposed step on the plan seat. */
+  readonly planSeat: AgentProposalStrengthPlanSeatV1 | null;
 }
 
 export type AgentProposalStrengthUnavailableReasonV1 =
@@ -171,6 +207,16 @@ export interface AgentProposalStrengthBindingV1 {
    */
   readonly proposedAnnouncement: string;
   readonly plan: AgentProposalStrengthPlanCaptureV1 | null;
+  /**
+   * CR3c — the plan card seat, or `null`.
+   *
+   * Exactly one of `plan` and `planSeat` may be non-null: they are the two
+   * halves of the ADR 0034 second amendment, and a rail that claimed both would
+   * be claiming two different authorities for one release.
+   */
+  readonly planSeat: AgentProposalStrengthPlanSeatV1 | null;
+  /** CR3c — the plan's ordered requests when the base frame is a staged plan. */
+  readonly planFold: AgentProposalStrengthPlanFoldV1 | null;
   /** Displays one derived document and resolves when it is actually presented. */
   readonly showStrengthFrame: (
     ownerToken: string,
@@ -178,10 +224,34 @@ export interface AgentProposalStrengthBindingV1 {
     affectedEffectNodeIds: readonly string[],
     announceShown: string,
   ) => Promise<DisplayedTransientFrameV1 | null>;
-  /** Stages the atomic pair and resolves the review; never consumes the token. */
+  /**
+   * Stages the atomic pair; never consumes the token.
+   *
+   * On the proposal seat it also resolves the review as an ordinary approve —
+   * that is cr3b's declared AX33 § 3.5 narrowing. On the plan seat it resolves
+   * nothing at all: it records the released values so the card can re-display
+   * them, and the labelled `Approve Plan` press remains the only approval. A
+   * release there is a value decision, never a review decision.
+   */
   readonly releaseStrength: (handoff: AgentProposalStrengthHandoffV1) => void;
-  /** The unchanged 1000-per-mille path: today's approval of today's proposal. */
+  /**
+   * What a release at exactly the proposed 1000 per mille means on this seat.
+   *
+   * The concrete proposal there IS the one already under review — same
+   * canonical form, same digest — so no token is minted. On the proposal seat
+   * that is today's unchanged approval of today's proposal; on the plan seat it
+   * means "the shipped values, please", and the workspace binds it to dropping
+   * any staged release so the card returns to the preset row it always had.
+   */
   readonly approveProposedStrength: () => void;
+  /**
+   * CR3c, plan seat only: the handle moved off a value that had been released,
+   * so the staged token and the card's released row must end together.
+   *
+   * Absent on the proposal seat, where a release resolves the review in the
+   * same breath and nothing can be staged across a later move.
+   */
+  readonly discardReleasedStrength?: () => void;
 }
 
 /** The atomic pair a release stages for the resumed run loop. */
@@ -191,6 +261,15 @@ export interface AgentProposalStrengthHandoffV1 {
   readonly release: AgentProposalStrengthReleaseV1;
   readonly strengthPermille: number;
   readonly operationClass: AgentOperationClassV1;
+  /**
+   * CR3c — the registry-derived rows the rail was displaying at the instant of
+   * release, so the plan card can re-display the released values on the step
+   * row before commit (ADR 0034 second amendment). Presentation only: nothing
+   * downstream reads a number from here, and the token is the sole authority.
+   */
+  readonly exactValues?: readonly ProposalStrengthVariantExactValueV1[];
+  /** CR3c — the rail's settled percentage readout, exactly as displayed. */
+  readonly percentText?: string;
 }
 
 function identityOf(
@@ -214,6 +293,7 @@ export function agentProposalStrengthIdentityIsCurrentV1(
     document: Document | null;
     generation: number;
     plan: AgentProposalStrengthPlanCaptureV1 | null;
+    planSeat: AgentProposalStrengthPlanSeatV1 | null;
   }> | null | undefined,
 ): boolean {
   if (!identity || !live) return false;
@@ -225,6 +305,18 @@ export function agentProposalStrengthIdentityIsCurrentV1(
   if (live.document.id !== identity.documentId) return false;
   if (live.document.revision !== identity.revision) return false;
   if (live.generation !== identity.generation) return false;
+  // CR3c — the plan card seat, compared the same way and for the same reason:
+  // the exact proposed plan object and the exact frozen step. A card rebuilt
+  // from equal wire steps is a different plan and a different set of pixels.
+  const seat = identity.planSeat;
+  if (seat === null) {
+    if (live.planSeat !== null) return false;
+  } else {
+    if (!live.planSeat) return false;
+    if (live.planSeat.planProposed !== seat.planProposed) return false;
+    if (live.planSeat.step !== seat.step) return false;
+    if (live.planSeat.stepIndex !== seat.stepIndex) return false;
+  }
   const plan = identity.plan;
   if (plan === null) return live.plan === null;
   if (!live.plan) return false;

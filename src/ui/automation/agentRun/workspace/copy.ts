@@ -14,8 +14,10 @@ import type {
 } from '@/lib/automation/agent/agentRunProtocol';
 import type {
   ProposalPreviewOutcomeV1,
+  ProposalStrengthVariantExactValueV1,
   ProposalStrengthVariantPreviewOutcomeV1,
 } from '@/automationRuntime/proposalPreviewCoordinator';
+import type { AgentPresetPlanDisplayValueV1 } from '@/ui/automation/agentRun/plan/presetPlanAdmission';
 import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipes';
 
 import type { TimelineEntry } from './types';
@@ -1149,6 +1151,42 @@ export function agentProposalStrengthAnnouncementV1(
 }
 export function agentProposalStrengthUsualChipV1(percentText: string): string {
   return `Starting at your usual ${percentText} — Reset`;
+}
+
+/**
+ * CR3c — the plan card's released-values row.
+ *
+ * The ADR 0034 second amendment says two things at once about this row, and
+ * both are load-bearing. The released values **supersede** the shipped preset
+ * ones as the statement of what will run, so the row is relabelled rather than
+ * appended to; and the preset values **remain visible as the labelled 100%
+ * reference**, so the operator can see what they moved away from. Neither half
+ * survives on its own: showing only the preset values would let a commit happen
+ * against superseded numbers, and hiding them would erase the reference the
+ * released percentage is a percentage OF.
+ */
+export const AGENT_PLAN_STEP_RELEASED_VALUES_COPY = ' — released values';
+export const AGENT_PLAN_STEP_PRESET_REFERENCE_COPY = '100% reference';
+export function agentPlanStepReleasedAtV1(percentText: string): string {
+  return `released at ${percentText}`;
+}
+
+/**
+ * The registry-derived rows the rail was displaying at the instant of release,
+ * mapped into the plan card's own value-row shape.
+ *
+ * Presentation only. Nothing downstream reads a number from here: the act that
+ * executes comes from the one-use token's sealed released proposal, and this
+ * row exists so that no commit can happen while the card's superseded numbers
+ * are the only values on screen.
+ */
+export function agentPlanStrengthReleasedRowsV1(
+  values: readonly ProposalStrengthVariantExactValueV1[],
+): readonly AgentPresetPlanDisplayValueV1[] {
+  return Object.freeze(values.map((value) => Object.freeze({
+    name: value.label,
+    value: `${value.value.toString()}${typeof value.suffix === 'string' ? value.suffix : ''}`,
+  })));
 }
 
 export const REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY =

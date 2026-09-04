@@ -189,7 +189,11 @@ function AgentCanvasReplyHost({
         ...(strength ? [strength.frameGroup] : []),
       ]}
       onReturnToReview={onSelectCommittedFrame}
-      primaryAction={strength
+      // CR3c — a published `null` label means the rail has nothing to apply
+      // right now, so the caller's own primary stands. On the plan seat that
+      // is `Approve Plan`, which is still the only control that approves a
+      // plan at any width.
+      primaryAction={strength && strength.primaryLabel !== null && strength.onPrimary !== null
         ? { label: strength.primaryLabel, onActivate: strength.onPrimary }
         : {
           label: staged
@@ -300,6 +304,19 @@ export interface AgentRunDecisionRegionProps {
   readonly strengthBinding: AgentProposalStrengthBindingV1 | null;
   readonly selectedProjectUsesCloudBackup: boolean;
   readonly setHandoffProjectId: (projectId: string) => void;
+  /**
+   * CR3c — the plan card seat's rail binding, or `null` for every plan the
+   * handle may not touch: a provider seat, a plan with more than one mutating
+   * step, a step whose act is not a preset-born previewable one, or a family
+   * outside the three scalar previewable families.
+   */
+  readonly planStrengthBinding: AgentProposalStrengthBindingV1 | null;
+  /** CR3c — the released row the plan card re-displays, or `null`. */
+  readonly planReleasedStrength: Readonly<{
+    stepIndex: number;
+    values: readonly { name: string; value: string }[];
+    percentText: string;
+  }> | null;
   readonly setPendingPlanReview: Dispatch<
     SetStateAction<PendingPlanReview | null>
   >;
@@ -342,6 +359,8 @@ export function AgentRunDecisionRegion({
   openAutomateProjectForMintedRecipe,
   openProcedureSetup,
   pendingPlanSharePreviewsRef,
+  planReleasedStrength,
+  planStrengthBinding,
   planUnservedClausesRef,
   preauthorizeRepairChecked,
   preauthorizeRepairDeferredToMilestone,
@@ -419,6 +438,7 @@ export function AgentRunDecisionRegion({
                 : null,
             );
           }}
+          releasedStrength={planReleasedStrength}
           runSource={activeRunSource}
           sharePreviews={pendingPlanReview.sharePreviews}
           unservedClauses={pendingPlanReview.unservedClauses ?? undefined}
@@ -431,12 +451,30 @@ export function AgentRunDecisionRegion({
           proposal review. The card's own `Approve Plan` and `Decline Plan`
           remain the only decision controls on the desktop column.
         */}
+        {/*
+          CR3c — the handle, on the seat that actually produces the program's
+          headline moment. cr2's preset-born steps merge click-free after
+          `Approve Plan` (ADR 0021 Decision 4), so this card IS the review at
+          which a magnitude can still be authored. The rail mounts beside it
+          under the ADR 0034 second amendment; releasing stages a value and
+          re-displays it on the step row, and the card's own `Approve Plan`
+          remains the only thing that approves anything.
+        */}
+        {planStrengthBinding === null ? null : (
+          <AgentRunDeferredSurface>
+            <AgentProposalStrengthRail
+              binding={planStrengthBinding}
+              onPublish={setStrengthPresentation}
+            />
+          </AgentRunDeferredSurface>
+        )}
         {canvasReply?.kind === 'plan' ? (
           <AgentCanvasReplyHost
             canvasReply={canvasReply}
             onApprove={canvasReplyApprove}
             onSelectCommittedFrame={canvasReplySelectCommittedFrame}
             onSelectProposalFrame={canvasReplySelectProposalFrame}
+            strength={strengthPresentation}
           />
         ) : null}
         </>

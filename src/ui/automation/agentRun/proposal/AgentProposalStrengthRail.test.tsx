@@ -134,6 +134,8 @@ function harness(
       cursorBefore: 0,
       cursorAfter: 1,
     }),
+    planSeat: null,
+    planFold: null,
     showStrengthFrame: async (ownerToken: string) => {
       leases += 1;
       const frame: DisplayedTransientFrameV1 = Object.freeze({
