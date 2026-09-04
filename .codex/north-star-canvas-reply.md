@@ -408,3 +408,29 @@ the root and the shared `agent-lazy` charge, and stops above 2 kB on the *shared
 are first-use bytes of a surface nobody opens by accident. (4) **Cut B stays keyless** (`runSource ===
 'local-planner'`); extending post-edit marks to provider seats is a later decision with its own evidence, not
 never.
+
+### 11.18 cr5's three questions, answered (orchestrator, 2026-09-03 delegation)
+
+(1) **ADR 0071 is accepted as drafted**: one explicit candidate activation — a labelled press — may narrow the
+existing keyless refusal into one checked portable-Look commit under the draft's narrow/count/revoke terms; the count
+stays the draft's. (2) **CR5c's compositor cut is a measurement request for a later lane**, after cr4 Half B's
+`Compositor`/`effectComparison` lifecycle (landed 2026-09-03); it is not a byte-identity gate and not part of cr5a.
+(3) **The durable Fan taste key** `gimpshop:agentFanTaste:v1` may persist its closed pairwise integer counter whose
+sole effect is the initial focus/reel cursor (AX27 §1D.3): integers only, no ids, no goal text, cleared with the
+taste ledger.
+
+### 11.19 cr8's seven questions, answered (orchestrator, 2026-09-03 delegation)
+
+(1) **No editor-wide Guard widening in v1**: "outside any run" stays bound to the retained, explicit, session-only
+keyless choice; a later widening is its own decision. (2) **ADR 0074's wording is approved as drafted** (a new ADR
+clarifying ADR 0009's narration boundary). (3) **The two correction mappings are approved** — white-balance drift →
+Auto White Balance, zone-contrast collapse → Auto Contrast, compiled from the shipped auto-enhance math and verified
+before offer; every other code stays voice-only. (4) **Calibration targets approved as proposed** (clipping FNR ≤ 2 %
+/ FPR ≤ 5 %, non-clipping ≤ 10 %, the corpus minimums, the staged rollout): no non-clipping voice or Guard offer is
+enabled before its target is met and recorded. (5) **Reader-first / writer-second Jobs rollout approved**, the reader
+release is the rollback floor; arbitrary rollback to a pre-reader build is not required. (6) **`job-critic` is a
+session-only notification**; a durable row is a separately owned follow-on. (7) **Bundle spend is decided on the
+measured delta**, with one hard fact the lane must plan around: the `editor-coach` root is charged to the non-Agent
+family, whose headroom after the whole-layer-filters move is **2.88 kB against 232** — cr8 reports the five numbers
+and the eager CanvasView/editorStore movement and STOPS before landing anything that reds the non-Agent fence; the
+orchestrator then chooses between an eviction and a measured reprice. Nothing in cr8 may raise a fence itself.
