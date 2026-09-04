@@ -402,6 +402,23 @@ const CR8A_CRITIC_REFERENCES: readonly Readonly<{
     path: 'src/ui/automation/agentRun/workspace/CriticFrameVoices.tsx',
   },
   { kind: 'test', path: 'src/ui/automation/agentRun/workspace/CriticFrameVoices.test.tsx' },
+  /*
+    cr8a-feed (2026-09-04, spec § 3.9 rule 3). cr8b shipped
+    `AutomationJobCriticDisclosure.tsx` with `thresholdBpByCriticId` as an
+    injected optional because this allowlist admitted only its executor at the
+    time (cr8b deviation 4); the injection now has its supplier. The disclosure
+    is the fourth reviewed dynamic consumer § 3.1 names: it loads the evaluator
+    through one memoised literal `import(...)` and reads only the eight
+    declared triggers, so the findings band can rank by threshold-normalised
+    excess instead of comparing raw magnitudes in six different dimensions. It
+    never evaluates a report and never rebuilds the code → threshold mapping —
+    `agentCriticRuntimeFromModuleV1` stays the one place that does, loaded on
+    the same dynamic edge so the Jobs chunk's static graph is unchanged.
+  */
+  {
+    kind: 'dynamic-consumer',
+    path: 'src/ui/automation/jobs/AutomationJobCriticDisclosure.tsx',
+  },
 ];
 
 /**

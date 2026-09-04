@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import AutomationJobCriticDisclosure, {
   AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY,
   automationJobCriticDigestCacheKey,
   automationJobCriticRowSummary,
+  loadAutomationJobCriticThresholdsV1,
 } from './AutomationJobCriticDisclosure';
 import { AUTOMATION_JOB_CRITIC_DIGEST_COPY } from './automationJobCriticDigest';
 import type {
@@ -15,6 +16,15 @@ import type {
 } from '@/lib/automation/project/jobs/types';
 
 afterEach(cleanup);
+
+// cr8a-feed: opening the disclosure now resolves the ledger read and the
+// memoised trigger import together. Warming the memo once here keeps every
+// case below one microtask flush from its settled render, exactly as it was
+// before the thresholds existed — the module promise is memoised, so this is
+// also what a second open costs in production.
+beforeAll(async () => {
+  await loadAutomationJobCriticThresholdsV1();
+});
 
 function succeeded(
   ordinal: number,
@@ -63,6 +73,8 @@ async function openDisclosure(): Promise<void> {
     details.open = true;
     details.dispatchEvent(new Event('toggle'));
   });
+  // The ledger read and the warmed trigger promise settle on the next turn.
+  await act(async () => { await Promise.resolve(); });
 }
 
 describe('AutomationJobCriticDisclosure', () => {
@@ -203,6 +215,33 @@ describe('AutomationJobCriticDisclosure', () => {
     />);
     expect(nothingProcessed.container.querySelector('details')).toBeNull();
     expect(listItems).not.toHaveBeenCalled();
+  });
+
+  it('ranks the findings band by threshold-normalised excess once the triggers load', async () => {
+    // cr8a-feed: cr8b shipped this ranking behind an injected optional and no
+    // production caller supplied it, so the band kept ordinal order. The
+    // disclosure now loads the eight declared triggers on its own memoised
+    // dynamic edge, and the same three targets rank differently because of it.
+    //
+    // Ordinal order is 0, 1, 2 and raw-magnitude order is 2 (1,200), 1 (400),
+    // 0 (108) — the false ranking that compares a zone-spread loss against a
+    // gray-world ratio movement. Against the shipped triggers (250 bp for the
+    // white-balance drift, 1,000 bp for the zone-contrast collapse, 100 bp for
+    // the chroma gamut clip) the normalised excesses are 1 → 6,000 bp,
+    // 2 → 2,000 bp, 0 → 800 bp, which is a third order again.
+    const items = [
+      succeeded(0, [['chroma-gamut-clipped', 108]]),
+      succeeded(1, [['white-balance-drifted', 400]]),
+      succeeded(2, [['zone-contrast-collapsed', 1_200]]),
+    ];
+    render(<AutomationJobCriticDisclosure job={job()} listItems={vi.fn(async () => ({ items, corruptCount: 0 }))} />);
+    await openDisclosure();
+
+    const rows = screen.getAllByRole('listitem').map((row) => row.textContent ?? '');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain(AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.targetLabel(1));
+    expect(rows[1]).toContain(AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.targetLabel(2));
+    expect(rows[2]).toContain(AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.targetLabel(0));
   });
 
   it('lists critic ids without severity, persona, or an action affordance', async () => {

@@ -6,6 +6,8 @@ import {
   type AutomationJobRecord,
 } from '@/lib/automation/project/jobs/index';
 
+import type { AutomationJobCriticId } from '@/lib/automation/project/jobs/types';
+
 import {
   AUTOMATION_JOB_CRITIC_DIGEST_COPY,
   automationJobCriticDigestV1,
@@ -47,6 +49,47 @@ type LoadState =
   | { readonly kind: 'failed' };
 
 const TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
+
+/**
+ * CR8 § 3.9 rule 3 — the trigger thresholds the findings band ranks by.
+ *
+ * The digest cannot rank two findings against each other without them: a
+ * 1,200 bp zone-spread loss and a 400 bp gray-world movement are numbers in
+ * different dimensions, so absent thresholds the band deliberately keeps the
+ * ledger's ordinal order (`automationJobCriticDigest.ts`). This is the caller
+ * § 3.1 names as the fourth reviewed dynamic consumer: it loads the evaluator
+ * through ONE memoised literal `import(...)`, so the eight critics stay in
+ * `agent-learn-lazy` and never become a static dependency of the Jobs surface
+ * — the AX30 M8 failure the pin exists to prevent — and it loads them only to
+ * read their declared triggers. It never evaluates anything.
+ *
+ * The code → threshold mapping itself is NOT rebuilt here.
+ * `agentCriticRuntimeFromModuleV1` is the one place in the tree that maps the
+ * eight codes to their constants, and a second copy in this file would be the
+ * drift § 3.1 exists to prevent — so that module is loaded dynamically too,
+ * keeping the Jobs chunk's static graph exactly as cr8b left it.
+ */
+let criticThresholdsPromise:
+  | Promise<Readonly<Partial<Record<AutomationJobCriticId, number>>> | null>
+  | null = null;
+
+export function loadAutomationJobCriticThresholdsV1():
+Promise<Readonly<Partial<Record<AutomationJobCriticId, number>>> | null> {
+  criticThresholdsPromise ??= Promise.all([
+    import('@/lib/automation/agent/agentEditCritic'),
+    import('@/lib/automation/agent/review/agentCriticProjectionV1'),
+  ]).then(
+    ([evaluator, projection]) =>
+      projection.agentCriticRuntimeFromModuleV1(evaluator).adapter.thresholdBpByCode,
+    () => {
+      // An unavailable chunk — offline before first use — costs the ranking,
+      // never the summary. The memo is cleared so a later open can retry.
+      criticThresholdsPromise = null;
+      return null;
+    },
+  );
+  return criticThresholdsPromise;
+}
 
 export const AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY = Object.freeze({
   summaryLabel: 'Pixel checks',
@@ -94,11 +137,15 @@ export default function AutomationJobCriticDisclosure({
     loadedKeyRef.current = key;
     setState({ kind: 'loading' });
     try {
-      const result = await (listItems ?? automationJobsDatabase.listItems.bind(automationJobsDatabase))(job.id);
+      const [result, thresholdBpByCriticId] = await Promise.all([
+        (listItems ?? automationJobsDatabase.listItems.bind(automationJobsDatabase))(job.id),
+        loadAutomationJobCriticThresholdsV1(),
+      ]);
       const digest = automationJobCriticDigestV1({
         items: result.items,
         corruptRecords: result.corruptCount,
         terminal,
+        ...(thresholdBpByCriticId === null ? {} : { thresholdBpByCriticId }),
       });
       setState({ kind: 'ready', digest });
       if (digest && !digest.clear && notifiedKeyRef.current !== key) {
@@ -240,6 +287,10 @@ export function useAutomationJobTerminalCriticSummary(
       try {
         const result = await (listItems ?? automationJobsDatabase.listItems.bind(automationJobsDatabase))(jobId);
         if (!active) return;
+        // No thresholds here on purpose: this path reads `digest.summary` and
+        // `digest.clear`, both of which are aggregate counts. Ranking is a
+        // property of the expanded rows nobody is looking at yet, so settling a
+        // job must not pay for a chunk fetch to order a list it never renders.
         const digest = automationJobCriticDigestV1({
           items: result.items,
           corruptRecords: result.corruptCount,
