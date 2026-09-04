@@ -710,3 +710,72 @@ describe('the touch-consent invariant (clause 13: the plan board edits by labell
     ).toBeGreaterThanOrEqual(changes.length);
   });
 });
+
+describe('the touch-consent invariant (clause 14: the held key auditions, and is wired)', () => {
+  const HOOK = 'agentRun/hooks/useAgentRunKeyboard.ts';
+  const WORKSPACE = 'agentRun/AgentRunWorkspace.tsx';
+
+  const read = (name: string): string =>
+    blankComments(readFileSync(join(AUTOMATION_ROOT, name), 'utf8'));
+
+  it('gives the held key one destination on the press and one on the release', () => {
+    const source = read(HOOK);
+    // CR4-hold (north-star § 11.26). Backslash is the only HELD binding on
+    // this surface, and a held key is the cheapest gesture in the product —
+    // no target, no travel, no press to aim. So the two things it may reach
+    // are pinned here: show a saved point, and stop showing it.
+    expect(
+      source.match(/handlers\.onCompareRunCheckpoint\?\.\(\)/gu),
+      'exactly one audition site for the press',
+    ).toHaveLength(1);
+    expect(
+      source.match(/releaseRef\.current\?\.\(\)/gu),
+      'exactly one restore site, shared by keyup, blur, visibility loss and unmount',
+    ).toHaveLength(1);
+    // The release is guarded by the held flag, which is what makes every one
+    // of those four paths end a hold exactly ONCE — a second restore would
+    // tear down a display some other caller had since put up.
+    expect(source).toContain(`    if (!holdingRef.current) return;
+    holdingRef.current = false;
+    releaseRef.current?.();`);
+    expect(
+      source.match(/holdingRef\.current = true/gu),
+      'one place arms the hold, and it is the resolved press',
+    ).toHaveLength(1);
+    expect(source).toContain("if (action === 'compare-run-checkpoint') holdingRef.current = true;");
+    // And nothing decision-shaped is reachable from the release path.
+    for (const verb of ['onApproveProposal', 'onRequestRevision', 'onStopRun'])
+      expect(
+        source.slice(source.indexOf('const release = useCallback')),
+        `${verb} must not be reachable from a key release`,
+      ).not.toContain(verb);
+  });
+
+  it('keeps the workspace supplying the hold rather than declaring it dormant', () => {
+    const source = read(WORKSPACE);
+    /*
+      The RENAME lane measured this exact absence: the gate, both handlers and
+      the `onKeyUp` binding were all missing, so the keystroke resolved to
+      nothing and Half B's binding was dead code that every unit test agreed
+      was correct. Only the supply site can prove otherwise, and only the
+      browser scenario can prove it end to end
+      (`tests/e2e/instant-local.agent-run.browser.spec.ts`); this is the cheap
+      guard that fails first if the seam is dropped again.
+    */
+    expect(source).toContain('runCheckpointComparisonAvailable: instantGrant !== null,');
+    expect(source).toContain('onCompareRunCheckpoint: auditionInstantCheckpoint,');
+    expect(source).toContain('onReleaseRunCheckpoint: releaseInstantComparison,');
+    expect(
+      source.match(/onKeyUp=\{keyboard\.onKeyUp\}/gu),
+      'the release half is bound, once, on the surface root',
+    ).toHaveLength(1);
+    expect(
+      source.match(/onKeyDown=\{keyboard\.onKeyDown\}/gu),
+      'and on the same element as the press',
+    ).toHaveLength(1);
+    // The key and the chip share ONE audition port and ONE restore, so the
+    // two holds can never show different things or leave different residue.
+    expect(source).toContain('onAuditionCheckpoint={auditionInstantCheckpoint}');
+    expect(source).toContain('onReleaseCheckpoint={releaseInstantComparison}');
+  });
+});
