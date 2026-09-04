@@ -436,6 +436,57 @@ of shipped Looks beneath the unchanged refusal sentence and its **Show What It C
   sentences arrive. After a Look is approved the options retire and the line reads *Kept “Clarity
   Pop” as one undoable edit.*
 
+### Frame readings, and the Guard on the canvas
+
+Eight deterministic checks measure how pixels moved between two committed states. They speak in two
+places, and neither of them can resolve anything: a reading is copy.
+
+- **On a frame you are auditioning**, at most two readings appear in a region named **Frame
+  suggestions**, a sibling of the frame chip's listbox rather than something nested inside it. The
+  listbox, its options and their roles are unchanged; a reading is attached to its frame with
+  `aria-describedby`, so arrowing through frames reads the measurement with the frame. Where a
+  reading points at a frame you could commit, it does so through one ordinary button whose
+  accessible name states the commit — *Approve frame 2 of 4: Highlight clipping increased 2.4%.* A
+  reading with no frame to point at is plain text, never a disabled control you cannot explain.
+- **On the editor canvas**, the same checks describe a hand edit you just made, in a labelled group
+  named **Guard**. It is an ordinary group, deliberately **not** `role="alert"`: an advisory
+  measurement about an edit you made on purpose must not interrupt you mid-task. Its sentence
+  arrives through the canvas's existing transient-preview channel, so the five live regions stay
+  five.
+
+Guard appears only while this session retains an Agent Run source you explicitly chose as the
+on-device planner. It is never inferred from a missing key, an absent companion, a transport
+failure, or a default; changing the source removes it in the same breath. Its sentence is one of
+four, and they are four different facts:
+
+- a measured clause with the magnitude, when a check found movement — *Guard · Highlight clipping
+  increased 2.4%.*;
+- *Guard · Measured. No check reported a movement.* when the checks ran and found nothing;
+- *Guard · Measured. The readings are below.* when a check found something this release does not yet
+  speak as a headline, so the detail beneath carries it;
+- *Guard · This edit was not measured.* only when no check could run at all.
+
+Every check that could not be measured is stated under the sentence in its own line, once. Under the
+whole group sits the standing scope line: these are measurements of how pixels moved between
+committed states, not of the photograph.
+
+- **The one control this release renders** is **Hide `<condition>` notices for 7 days**, an ordinary
+  button naming the condition rather than a persona. It announces *Highlight clipping Guard notices
+  are hidden for seven days.*, and **Show All Guard Notices** brings them back with *Guard notices
+  are available again.* A suppression expires on its own; pressing it again cannot lengthen a row
+  that is already running.
+- **Corrections are not offered yet.** When a correction becomes available it will be exactly one
+  button per finding, named for the shipped command it would run — *Approve Auto White Balance* —
+  with **Back to Review** beside it. Focus or hover stages the preview and commits nothing; Enter,
+  Space or a click on the staged control commits; **Escape** or **Back to Review** returns the
+  committed canvas. There is deliberately no control labelled *Preview*: the press that resolves a
+  decision carries the action in its name.
+- **The group is one focus-within boundary.** Moving focus among its children does not flash the
+  preview off and on; the committed canvas returns only when focus and pointer have both left, or
+  when Escape is handled. On a phone the first tap auditions and a second tap on the same,
+  still-current control commits — no swipe, fling, drag or long press resolves anything, and a
+  target that has drifted starts again at audition.
+
 ### Focus never interrupts typing
 
 Agent Run's focus handoffs — after a dialog closes, after a tab swaps, when a review surface mounts —

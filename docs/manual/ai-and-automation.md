@@ -458,6 +458,37 @@ The receipt means the job was **stored**, not that it finished. Pause, resume, c
 the final report all live in **Jobs** — see [Automation, recipes, and batches](automation-recipes.md).
 **Plan Another Treatment** starts over; **View Jobs** opens the ledger.
 
+### The measured readings beside an outcome
+
+A finished job can carry a second, purely descriptive record: for each target the batch touched,
+what the pixels did between the committed state before the recipe ran and the committed state
+after. Eight deterministic checks compute it on this device from numbers the run already held —
+clipped highlights and shadows, the grey-world white-balance ratio, the highlight-to-shadow zone
+spread, chromatic pixels pinned at a gamut edge, emptied tone-histogram bins, and mean perceptual
+change. Nothing is sent anywhere and no provider sees any of it.
+
+Read it as a description of movement, never as a verdict:
+
+- **It changes nothing.** A reading cannot fail a job, mark it as needing attention, retry it, undo
+  it, put a target back, or reorder the ledger. The job's own outcome sentence and its verification
+  badge are exactly what they were before these readings existed, and the disclosure sits beside
+  them rather than in front of them.
+- **A check that could not be measured says so**, and never reads as clean — the standing failure
+  mode of any measurement surface is silence that looks like approval.
+- **The digest leads with what is unsure.** Targets whose evidence is incomplete are listed first,
+  then the ones carrying findings, then the rest; at most eight target rows are shown with an exact
+  count of any overflow.
+- **None of it grants anything.** The record carries no authority of any kind, and it cannot
+  reconstitute a consent, a grant, or a choice you made earlier.
+
+The same eight checks also speak on the editor canvas, where they describe a single hand edit rather
+than a batch — see **Guard** in
+[Using GIMPshop Web with assistive technology](accessibility.md#agent-run-with-assistive-technology),
+which documents the whole surface, keyboard first. Guard appears only in a session where you have
+explicitly chosen the on-device planner as the Agent Run source and still have that choice; it is
+never inferred from a missing key, an absent companion, or a default, and a provider seat never
+shows it.
+
 ---
 
 ## Full Project Request — planning only, always
