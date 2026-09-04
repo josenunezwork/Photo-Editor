@@ -78,8 +78,10 @@ import {
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_STOP_LABEL,
+  AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY,
   STATUS_COPY,
   agentCanvasReplyAccessibleNameV1,
+  agentPlanStepReleasedAtV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 
 function currentStatus(): AutomationEditorStatus {
@@ -169,6 +171,52 @@ function canvasReplyActions(): CanvasActions & {
     leases += 1;
     return { code: 'shown' as const, leaseToken: `lease-${String(leases)}` };
   });
+  return actions;
+}
+
+/**
+ * CR3c — a Canvas that can also host the strength rail: the canvas-edge overlay
+ * host and the displayed-frame acknowledgement the release is sealed against.
+ * Without both, the rail withdraws honestly (which is what cr3b's own case
+ * proves) and no release can be authored at all.
+ */
+function railCapableCanvasActions(): CanvasActions & {
+  previewTransientDocument: ReturnType<typeof vi.fn>;
+} {
+  const actions = canvasReplyActions();
+  let frames = 0;
+  (actions as unknown as Record<string, unknown>)['registerCanvasEdgeOverlay'] = (
+    request: {
+      readonly onGeometry: (geometry: unknown) => void;
+    },
+  ) => {
+    const host = window.document.createElement('div');
+    host.setAttribute('data-canvas-edge-overlay-host', 'true');
+    window.document.body.append(host);
+    request.onGeometry(Object.freeze({
+      documentRect: Object.freeze({ left: 100, top: 40, right: 900, bottom: 860 }),
+      canvasSize: Object.freeze({ width: 1_200, height: 900 }),
+      zoom: 1,
+      bottomInsetPx: 0,
+    }));
+    return { code: 'registered' as const, host, release: () => host.remove() };
+  };
+  (actions as unknown as Record<string, unknown>)['awaitDisplayedTransientFrame'] = (
+    ownerToken: string,
+    leaseToken: string,
+  ) => {
+    frames += 1;
+    const state = useEditorStore.getState();
+    return Promise.resolve(Object.freeze({
+      lease: Object.freeze({}),
+      ownerToken,
+      leaseToken,
+      frameSequence: frames,
+      documentId: state.document?.id ?? '',
+      sourceRevision: state.document?.revision ?? 0,
+      transientRenderRevision: -1 - frames,
+    }));
+  };
   return actions;
 }
 
@@ -1165,6 +1213,95 @@ describe('Agent Run local planner wiring', () => {
     expect(
       window.document.querySelector('[data-agent-canvas-reply-controls="true"]'),
     ).toBeNull();
+  });
+
+  // ── CR3c: the handle on the plan card seat ──────────────────────────────
+  /**
+   * The program's headline moment, end to end: "warmer" → the photo warms →
+   * drag the handle → the card re-displays what will run → Approve Plan → one
+   * edit, one undo. cr2's preset-born step is `defer-to-milestone`, so this
+   * card is the LAST review at which a magnitude can still be authored.
+   */
+  it('carries a strength released on the plan card through Approve Plan into one scaled edit', async () => {
+    installDocument();
+    installLocalToolExecution({
+      'channel-means': { red: 6000, green: 5000, blue: 4500 },
+    });
+    const actions = railCapableCanvasActions();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    const before = {
+      revision: useEditorStore.getState().document?.revision ?? 0,
+      history: useEditorStore.getState().history.undoStack.length,
+    };
+
+    await typeGoalAndPrepare(user, 'Make it a little warmer.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    const planReview = await screen.findByTestId('agent-run-plan-review');
+    // The card starts by displaying the shipped preset values, as it always has.
+    const presetRow = within(planReview).getByTestId('agent-run-plan-step-preset');
+    expect(presetRow.getAttribute('data-agent-plan-step-released')).toBe('false');
+    expect(presetRow.textContent).toContain('0.18');
+
+    // The rail mounts on the plan seat and settles on the staged frame.
+    const thumb = await screen.findByRole('slider', {
+      name: AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY,
+    });
+    await waitFor(() => expect(thumb.getAttribute('aria-valuetext')).toMatch(/^100% strength\./));
+
+    // One captured gesture authors one magnitude. It approves nothing.
+    thumb.focus();
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    await waitFor(() => expect(thumb.getAttribute('aria-valuetext')).toMatch(/^102% strength\./));
+    await user.keyboard('{Enter}');
+
+    // The card now states what will run — and keeps the shipped values as the
+    // labelled 100% reference.
+    await waitFor(() =>
+      expect(
+        within(planReview)
+          .getByTestId('agent-run-plan-step-preset')
+          .getAttribute('data-agent-plan-step-released'),
+      ).toBe('true'));
+    const released = within(planReview).getByTestId('agent-run-plan-step-preset');
+    expect(released.textContent).toContain(agentPlanStepReleasedAtV1('102%'));
+    // 0.18 × 1.02, from the registry's own derived value — the exact number
+    // the rail's readout was showing when the operator let go.
+    expect(released.textContent).toContain('0.1836');
+    expect(
+      within(planReview).getByTestId('agent-run-plan-step-preset-reference').textContent,
+    ).toContain('temperature 0.18');
+    // Still nothing applied: a release on this seat resolves no decision.
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document?.revision).toBe(before.revision);
+
+    // The labelled press is what approves — the plan's baseline read reaches
+    // review first, then the preset-born step merges click-free.
+    await user.click(within(planReview).getByRole('button', { name: 'Approve Plan' }));
+    const approve = await screen.findByRole('button', { name: 'Approve' }, { timeout: 5_000 });
+    await user.click(approve);
+
+    await waitFor(() => {
+      expect(
+        localExecution.execute.mock.calls.some(
+          ([input]) => (input as { tool: string }).tool === 'gimpshop.add_adjustment',
+        ),
+      ).toBe(true);
+    }, { timeout: 5_000 });
+    const act = localExecution.execute.mock.calls
+      .map(([input]) => input as { tool: string; args?: Record<string, unknown> })
+      .find((input) => input.tool === 'gimpshop.add_adjustment');
+    const params = (act?.args?.['params'] ?? {}) as Record<string, unknown>;
+    // The RELEASED values executed, not the shipped ones.
+    expect(params['temperature']).toBeCloseTo(0.1836, 6);
+    expect(params['temperature']).not.toBe(0.18);
+    // One ordinary edit: one revision, one undo entry.
+    await waitFor(() =>
+      expect(useEditorStore.getState().document?.revision).toBe(before.revision + 1));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history + 1);
   });
 
   it('ends the staged frame when the plan is declined, without a revision or history change', async () => {

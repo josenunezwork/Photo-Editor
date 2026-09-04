@@ -4997,15 +4997,28 @@ export function AgentRunWorkspace({
         let planReleasedArgs: unknown = null;
         let planReleaseUnresolvable = false;
         const stagedPlanRelease = planStrengthReleaseRef.current;
+        //
+        // Bound by CONTENT, not by object identity: `freezeState` clones every
+        // plan step on approval and on every cursor advance, so the frozen step
+        // the card rendered is provably not the object this turn holds. The
+        // identity that does survive is the approved plan's action id, which
+        // this loop recorded itself, and which `consume` re-checks.
+        const stagedStep = stagedPlanRelease?.step ?? null;
+        const liveStep = livePlan?.steps[livePlan.cursor] ?? null;
         const planReleaseBoundHere =
           stagedPlanRelease !== null &&
+          stagedStep !== null &&
+          liveStep !== null &&
           !preflightPlanTeardownCommitted &&
           response.proposal.kind === 'tool-call' &&
           livePlan !== null &&
           approvedPlanStep !== undefined &&
-          approvedPlanStep === stagedPlanRelease.step &&
+          approvedPlanStep === liveStep &&
+          approvedPlanActionIdRef.current === stagedPlanRelease.actionId &&
           livePlan.cursor === stagedPlanRelease.stepIndex &&
-          livePlan.steps[livePlan.cursor] === stagedPlanRelease.step;
+          liveStep.tool === stagedStep.tool &&
+          liveStep.targetKind === stagedStep.targetKind &&
+          liveStep.operation === stagedStep.operation;
         if (
           !preflightPlanTeardownCommitted &&
           response.proposal.kind === 'tool-call'

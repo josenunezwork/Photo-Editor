@@ -93,9 +93,12 @@ export type AgentProposalStrengthReleaseFamilyV1 =
  *   `Approve Plan`. The transition does not exist yet, so what is sealed is the
  *   exact plan the operator was looking at (`planProposed`, status `proposed`)
  *   and which of its steps the handle was bound to. Consume then requires the
- *   live approved transition to be that same plan's own: same steps array
- *   object, same step object, same proposal instant, cursor advancing across
- *   exactly the sealed index. See the CR3c deviations in `.codex/cr3-the-handle.md`.
+ *   live approved transition to be that same plan's own: the same proposal
+ *   instant, the same step count, the same step shape, and a cursor advancing
+ *   across exactly the sealed index — plus the run loop's own `planActionId`
+ *   record of which plan card it approved. Step OBJECTS cannot be compared
+ *   across that gap: `freezeState` clones every step on approval and on every
+ *   advance. See the CR3c deviations in `.codex/cr3-the-handle.md`.
  */
 export const AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1 = Object.freeze([
   'approved-plan-step',
@@ -142,17 +145,23 @@ export interface AgentProposalStrengthReleasePlanAuthorityV1 {
  *
  * `Approve Plan` has not happened yet, so there is no before→after transition
  * to seal — sealing a reconstructed one would be proving something the token
- * built rather than something that happened. What is sealed instead is
- * identity: the exact `AgentRunPlanStateV1` the card rendered and the exact
- * frozen step object inside it. `approveAgentRunPlanV1` carries the same
- * `steps` array and `proposedAtMs` forward, so consume can require the live
- * approved plan to be that card's own continuation and nothing else.
+ * built rather than something that happened. What is sealed instead is the
+ * exact `AgentRunPlanStateV1` the card rendered and which of its steps the
+ * handle was bound to.
+ *
+ * Note what this seat CANNOT use: step object identity. `freezeState` clones
+ * every step (`agentRunPlan.ts`), so the objects the card rendered are provably
+ * not the objects the executing turn holds. The chain that survives is
+ * `proposedAtMs` + `runId`/`documentId` + step count and shape + cursor index —
+ * and, decisively, the run loop's own record of which plan action it approved,
+ * which the token can never supply and which a run may set only once (a second
+ * plan proposal is refused `plan-already-proposed`).
  */
 export interface AgentProposalStrengthReleaseProposedPlanAuthorityV1 {
   readonly kind: 'proposed-plan-step';
   /** Status `proposed`, cursor 0 — the card as displayed, never approved here. */
   readonly planProposed: AgentRunPlanStateV1;
-  /** `planProposed.steps[stepIndex]`, by object identity. */
+  /** `planProposed.steps[stepIndex]` as the card held it. */
   readonly step: AgentPlanStepV1;
   readonly stepIndex: number;
 }
@@ -438,6 +447,30 @@ function canonicalProposal(
   }
 }
 
+/**
+ * Structural equality for one plan step, over its exact own keys.
+ *
+ * Object identity cannot be used across the plan-seat gap: `freezeState`
+ * **clones every step** on approval and on every cursor advance
+ * (`agentRunPlan.ts`), so the frozen object the card rendered is provably not
+ * the object the executing turn holds. What survives is the step's content, the
+ * plan's `proposedAtMs`, its `runId`/`documentId`, and the run loop's own
+ * record of which plan action it approved — and those together are what this
+ * seat is proved by. A three-field closed shape is small enough to compare
+ * exactly rather than deeply.
+ */
+function samePlanStepShape(left: AgentPlanStepV1, right: unknown): boolean {
+  if (typeof right !== 'object' || right === null) return false;
+  const candidate = right as AgentPlanStepV1;
+  if (left.tool !== candidate.tool) return false;
+  if (left.targetKind !== candidate.targetKind) return false;
+  if (left.operation !== candidate.operation) return false;
+  const leftKeys = Object.getOwnPropertyNames(left);
+  const rightKeys = Object.getOwnPropertyNames(candidate);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every((key) => rightKeys.includes(key));
+}
+
 function validProposedPlanAuthority(
   candidate: Record<string, unknown>,
   runId: string,
@@ -674,9 +707,17 @@ export function consumeAgentProposalStrengthReleaseV1(
     const proposed = authority.planProposed;
     if (request.planBefore.status !== 'approved') return refuse('release-plan-transition-invalid');
     if (request.planBefore.teardownCode !== null) return refuse('release-plan-transition-invalid');
-    if (request.planBefore.steps !== proposed.steps) return refuse('release-plan-transition-invalid');
-    if (request.planAfter.steps !== proposed.steps) return refuse('release-plan-transition-invalid');
+    if (request.planBefore.steps.length !== proposed.steps.length) {
+      return refuse('release-plan-transition-invalid');
+    }
+    // The plan-card instant, carried unchanged through approval and every
+    // cursor advance. One plan may be proposed per run (`plan-already-proposed`
+    // refuses a second), so this plus the loop's own approved-plan action id is
+    // what says "the card the operator scrubbed on became this plan".
     if (request.planBefore.proposedAtMs !== proposed.proposedAtMs) {
+      return refuse('release-plan-transition-invalid');
+    }
+    if (request.planAfter.proposedAtMs !== proposed.proposedAtMs) {
       return refuse('release-plan-transition-invalid');
     }
     if (request.planBefore.runId !== release.runId) return refuse('release-plan-transition-invalid');
@@ -691,8 +732,15 @@ export function consumeAgentProposalStrengthReleaseV1(
     if (request.cursorBefore !== authority.stepIndex) return refuse('release-plan-transition-invalid');
     if (request.planBefore.cursor !== request.cursorBefore) return refuse('release-plan-transition-invalid');
     if (request.planAfter.cursor !== request.cursorAfter) return refuse('release-plan-transition-invalid');
-    if (request.step !== authority.step) return refuse('release-plan-transition-invalid');
-    if (request.planBefore.steps[request.cursorBefore] !== authority.step) {
+    // The step's content, not its identity — and it must be the one the live
+    // plan is actually pointing at, by identity, within this turn.
+    if (!samePlanStepShape(authority.step, request.step)) {
+      return refuse('release-plan-transition-invalid');
+    }
+    if (request.planBefore.steps[request.cursorBefore] !== request.step) {
+      return refuse('release-plan-transition-invalid');
+    }
+    if (!samePlanStepShape(authority.step, proposed.steps[authority.stepIndex])) {
       return refuse('release-plan-transition-invalid');
     }
   } else {

@@ -480,9 +480,11 @@ describe('agent proposal strength release — the plan card seat (proposed-plan-
   }
 
   /**
-   * What `approveAgentRunPlanV1` actually produces: a new state object that
-   * carries the SAME `steps` array and the same `proposedAtMs` forward. That
-   * shared array is the identity the plan-seat token is proved against.
+   * What `approveAgentRunPlanV1` actually produces: a new state object whose
+   * steps are CLONES — `freezeState` maps every step through `{ ...step }` on
+   * approval and on every advance. The fixture clones too, deliberately, so
+   * these cases prove the seat against the shape that really arrives rather
+   * than against an object identity that cannot survive the gap.
    */
   function approvedFrom(
     proposed: AgentRunPlanStateV1,
@@ -490,7 +492,7 @@ describe('agent proposal strength release — the plan card seat (proposed-plan-
   ): AgentRunPlanStateV1 {
     return planState({
       status: 'approved',
-      steps: proposed.steps,
+      steps: Object.freeze(proposed.steps.map((step) => Object.freeze({ ...step }))),
       proposedAtMs: proposed.proposedAtMs,
       cursor: 0,
       approvedAtMs: 5,
@@ -532,14 +534,9 @@ describe('agent proposal strength release — the plan card seat (proposed-plan-
       actionId: 'step-action-9',
       planActionId: PLAN_ACTION_ID,
       planBefore: approved,
-      planAfter: planState({
-        status: 'approved',
-        steps: proposed.steps,
-        proposedAtMs: proposed.proposedAtMs,
-        cursor: 1,
-        approvedAtMs: 5,
-      }),
-      step: proposed.steps[0],
+      planAfter: approvedFrom(proposed, { cursor: 1 }),
+      // The step the LIVE plan is pointing at, by identity within this turn.
+      step: approved.steps[0],
       cursorBefore: 0,
       cursorAfter: 1,
       ...overrides,
@@ -593,16 +590,25 @@ describe('agent proposal strength release — the plan card seat (proposed-plan-
 
   it('refuses a live transition that is not the approved continuation of that card', async () => {
     const proposed = proposedPlan();
-    // Same wire steps, different admission: a different `steps` array object.
-    const impostorSteps = Object.freeze([{ ...STEP }]) as readonly AgentPlanStepV1[];
+    const differentStep = Object.freeze({
+      tool: 'gimpshop.manage_effect',
+      targetKind: 'document',
+      operation: 'add',
+    }) as AgentPlanStepV1;
     const cases: ReadonlyArray<readonly [Partial<AgentProposalStrengthReleaseConsumeRequestV1>, string]> = [
       [{ planBefore: approvedFrom(proposed, { status: 'proposed' }) }, 'release-plan-transition-invalid'],
       [{ planBefore: approvedFrom(proposed, { teardownCode: 'plan-drift' }) }, 'release-plan-transition-invalid'],
-      [{ planBefore: approvedFrom(proposed, { steps: impostorSteps }) }, 'release-plan-transition-invalid'],
+      // A different admission of a different plan: another step count, and a
+      // different proposal instant.
+      [{ planBefore: approvedFrom(proposed, { steps: Object.freeze([STEP, STEP]) }) }, 'release-plan-transition-invalid'],
       [{ planBefore: approvedFrom(proposed, { proposedAtMs: 99 }) }, 'release-plan-transition-invalid'],
+      [{ planAfter: approvedFrom(proposed, { cursor: 1, proposedAtMs: 99 }) }, 'release-plan-transition-invalid'],
       [{ cursorBefore: 1, cursorAfter: 2 }, 'release-plan-transition-invalid'],
       [{ cursorAfter: 2 }, 'release-plan-transition-invalid'],
-      [{ step: { ...STEP } as AgentPlanStepV1 }, 'release-plan-transition-invalid'],
+      // A step whose CONTENT is not the one the handle was bound to.
+      [{ step: differentStep }, 'release-plan-transition-invalid'],
+      // …and a same-shaped step the live plan is not actually pointing at.
+      [{ step: Object.freeze({ ...STEP }) as AgentPlanStepV1 }, 'release-plan-transition-invalid'],
       // The plan action id must come from the loop's own record of what it
       // approved; a token can never supply it.
       [{ planActionId: 'some-other-plan' }, 'release-drifted'],
