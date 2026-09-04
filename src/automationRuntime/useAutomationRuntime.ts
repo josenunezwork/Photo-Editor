@@ -14,11 +14,20 @@ import type {
 import type { AutomationExecutionAuthority } from '@/lib/automation/agent/canvasPort';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import type { Document } from '@/model/Document';
 import {
   useCanvasActions,
-  type AutomationCanvasActions,
   type AutomationDocumentMutationAuthority,
+  type CanvasActions,
+  type PrivateCheckpointBaselineHandleV1,
 } from '@/ui/canvas/CanvasActionsContext';
+
+/**
+ * The sampler version this port stamps on its own baselines. It is compared
+ * only against itself — capture and diff both carry it — so its only job is to
+ * be a stable, non-empty token that no other baseline store shares.
+ */
+const CRITIC_EVIDENCE_SAMPLER_VERSION_V1 = 'automation-critic-evidence-v1';
 
 function documentMutationOptions(authority?: AutomationDocumentMutationAuthority) {
   if (!authority) return undefined;
@@ -35,21 +44,24 @@ function documentMutationOptions(authority?: AutomationDocumentMutationAuthority
  * failure is a `null`, never a throw: the caller then reports "not measured"
  * and the job proceeds unchanged.
  *
- * `diff` is `null` in v1 and both perceptual critics therefore report "not
- * measured". Serving a real ΔE receipt needs a checkpoint-diff capability the
- * port owns privately; the shipped `checkpointDiff` action writes a SINGLE
- * CanvasView-scoped baseline ref that an Agent Run observation also uses, and
- * consuming it here would silently steal that baseline. Adding the private
- * capability is a `CanvasActionsContext` change, which belongs to CR8's Guard
- * lane, not to this one.
+ * `diff` IS served (cr8c, 2026-09-04): the port takes a checkpoint baseline it
+ * owns privately, through `capturePrivateCheckpointBaseline`. That capability
+ * is minted over a baseline store nobody else holds, so a concurrent Agent Run
+ * capture cannot invalidate it and a concurrent Agent Run diff cannot consume
+ * it — the shipped `checkpointDiff` action's single CanvasView-scoped ref stays
+ * exactly where it was. When the capability, the capture, or the diff is
+ * unavailable the port still returns its before/after pair with `diff: null`,
+ * and only the two perceptual critics report "not measured"; the job is never
+ * affected either way.
  */
-function createCriticEvidencePort(
-  actions: AutomationCanvasActions,
+export function createCriticEvidencePort(
+  actions: CanvasActions,
 ): AutomationCriticEvidencePortV1 {
   const baselines = new WeakMap<AutomationCriticEvidenceTokenV1, {
     readonly before: AgentImageInspectionV1;
     readonly documentId: string;
     readonly leaseId: string;
+    readonly checkpoint: PrivateCheckpointBaselineHandleV1 | null;
   }>();
   const inspect = async (
     input: AutomationCriticEvidenceIdentityV1,
@@ -64,15 +76,42 @@ function createCriticEvidencePort(
       scope: 'document',
     });
   };
+  /**
+   * The checkpoint request for one identity. `previewDigest` reuses the
+   * inspection's own 64-hex digest — the store's validator requires that shape
+   * precisely so a baseline cannot carry a name, a path, or a label — and the
+   * sampler version is a fixed local literal, compared only against itself.
+   */
+  const checkpointRequest = (
+    input: AutomationCriticEvidenceIdentityV1,
+    document: Document,
+    previewDigest: string,
+  ) => ({
+    documentId: input.documentId,
+    expectedDocument: document,
+    expectedRevision: input.documentRevision,
+    mode: 'capture' as const,
+    previewDigest,
+    samplerVersion: CRITIC_EVIDENCE_SAMPLER_VERSION_V1,
+    scope: 'document' as const,
+  });
   return {
     async begin(input) {
       try {
         const before = await inspect(input);
         if (!before) return null;
+        const document = useEditorStore.getState().document;
+        // A missing capability degrades only the two perceptual critics; the
+        // before/after pair, and therefore the job, is unaffected.
+        const checkpoint = document && document.id === input.documentId
+          ? await actions.capturePrivateCheckpointBaseline(
+            checkpointRequest(input, document, before.digest),
+          )
+          : null;
         // A branded empty object: unforgeable from a stored record, and
         // meaningless outside this WeakMap.
         const token = {} as AutomationCriticEvidenceTokenV1;
-        baselines.set(token, { before, documentId: input.documentId, leaseId: input.leaseId });
+        baselines.set(token, { before, checkpoint, documentId: input.documentId, leaseId: input.leaseId });
         return token;
       } catch {
         return null;
@@ -81,16 +120,35 @@ function createCriticEvidencePort(
     async finish(token, input): Promise<AutomationCriticEvidenceResultV1 | null> {
       const baseline = baselines.get(token);
       baselines.delete(token);
-      if (!baseline || baseline.documentId !== input.documentId || baseline.leaseId !== input.leaseId) return null;
+      if (!baseline) return null;
+      if (baseline.documentId !== input.documentId || baseline.leaseId !== input.leaseId) {
+        // An identity mismatch must not leave a live capability behind.
+        if (baseline.checkpoint) actions.releasePrivateCheckpointBaseline(baseline.checkpoint);
+        return null;
+      }
       try {
         const after = await inspect(input);
-        return after ? { before: baseline.before, after, diff: null } : null;
+        if (!after) {
+          if (baseline.checkpoint) actions.releasePrivateCheckpointBaseline(baseline.checkpoint);
+          return null;
+        }
+        const document = useEditorStore.getState().document;
+        const diff = baseline.checkpoint && document && document.id === input.documentId
+          ? await actions.diffPrivateCheckpoint(baseline.checkpoint, {
+            ...checkpointRequest(input, document, after.digest),
+            mode: 'diff' as const,
+          })
+          : null;
+        return { after, before: baseline.before, diff };
       } catch {
+        if (baseline.checkpoint) actions.releasePrivateCheckpointBaseline(baseline.checkpoint);
         return null;
       }
     },
     revoke(token) {
+      const baseline = baselines.get(token);
       baselines.delete(token);
+      if (baseline?.checkpoint) actions.releasePrivateCheckpointBaseline(baseline.checkpoint);
     },
   };
 }

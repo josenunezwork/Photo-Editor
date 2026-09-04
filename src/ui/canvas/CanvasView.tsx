@@ -5335,6 +5335,13 @@ export function CanvasView() {
     metrics: AgentCheckpointDiffBaselineStoreV1;
     image: AgentCheckpointDiffBaselineStoreV1;
     imageModule: typeof import('@/lib/automation/agent/agentCheckpointDiffImage');
+    /**
+     * CR8 §3.8: mints a baseline store nobody else holds. `capture` bumps a
+     * store-wide generation, so a caller that needs its own one-use capability
+     * to survive a concurrent Agent Run capture needs its own STORE, not just
+     * its own capability object.
+     */
+    createPrivate: () => AgentCheckpointDiffBaselineStoreV1;
   } | null> | null>(null);
   const resolveAgentCheckpointDiffStores = useCallback(() => agentCheckpointDiffStoresRef.current ??= Promise.all([
     import('@/lib/automation/agent/agentCheckpointDiff'),
@@ -5343,6 +5350,7 @@ export function CanvasView() {
       .then((module) => module.deltaE2000Srgb8 as AgentCheckpointDeltaESamplerV1 | null, () => null),
   ]).then(
     ([diffModule, imageModule, sampler]) => ({
+      createPrivate: () => new diffModule.AgentCheckpointDiffBaselineStoreV1(sampler),
       metrics: new diffModule.AgentCheckpointDiffBaselineStoreV1(sampler),
       image: new diffModule.AgentCheckpointDiffBaselineStoreV1(sampler),
       imageModule,
@@ -5372,6 +5380,93 @@ export function CanvasView() {
       return agentCheckpointCapabilityRef.current ? store.diffWithCapability(agentCheckpointCapabilityRef.current, input) : null;
     } catch { return null; }
   }, [resolveAgentCheckpointDiffStores, resolveAgentInspectionSampleModule]);
+
+  /*
+   * CR8 §3.8 — the privately owned checkpoint baseline.
+   *
+   * `checkpointDiff` above keeps ONE CanvasView-scoped capability ref, and an
+   * Agent Run observation consumes it. A durable Jobs target that also wants a
+   * ΔE receipt cannot borrow it without stealing a live run's baseline, so this
+   * seam gives each caller a store of its own: `createPrivate()` per capture,
+   * held in a WeakMap keyed by an unforgeable frozen token. A concurrent
+   * capture elsewhere cannot bump this store's generation, and a concurrent
+   * diff cannot reach this capability.
+   *
+   * One-use is enforced on the way in, before anything is read back: the entry
+   * is deleted whether or not a diff is produced, so a token can never be
+   * replayed onto a second target.
+   */
+  const privateCheckpointBaselinesRef = useRef(new WeakMap<object, Readonly<{
+    store: AgentCheckpointDiffBaselineStoreV1;
+    capability: AgentCheckpointDiffCapabilityV1;
+  }>>());
+  const readCheckpointDiffCapture = useCallback(async (
+    { documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope }:
+    import('./CanvasActionsContext').AgentCheckpointDiffRequest,
+  ) => {
+    const sampleModule = await resolveAgentInspectionSampleModule();
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    if (!sampleModule || scope !== 'document' || !compositor || !currentDocument) return null;
+    if (!compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
+    const maxEdge = sampleModule.agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
+    if (maxEdge === null) return null;
+    const pixels = readPixelOnlyDocumentOutput(
+      'agent-observation-preview',
+      currentDocument,
+      (target) => compositor.captureCompositeSample(target, maxEdge),
+    );
+    if (!sampleModule.agentImageInspectionReadbackIsBounded(pixels)) return null;
+    // Re-fence after the readback: the store may have moved under it.
+    if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, documentId, expectedRevision)) return null;
+    return {
+      document: currentDocument,
+      documentHeight: currentDocument.height,
+      documentId,
+      documentWidth: currentDocument.width,
+      pixels,
+      previewDigest,
+      revision: currentDocument.revision,
+      samplerVersion,
+      scope,
+    } as const;
+  }, [resolveAgentInspectionSampleModule]);
+  const capturePrivateCheckpointBaseline = useCallback(async (
+    request: import('./CanvasActionsContext').AgentCheckpointDiffRequest,
+  ) => {
+    try {
+      const stores = await resolveAgentCheckpointDiffStores();
+      if (!stores) return null;
+      const input = await readCheckpointDiffCapture(request);
+      if (!input) return null;
+      const store = stores.createPrivate();
+      const captured = store.captureWithCapability(input);
+      if (!captured) return null;
+      // A frozen null-prototype token: unforgeable from a stored record, and
+      // meaningless outside this WeakMap.
+      const handle = Object.freeze(Object.create(null)) as import('./CanvasActionsContext').PrivateCheckpointBaselineHandleV1;
+      privateCheckpointBaselinesRef.current.set(handle, Object.freeze({ capability: captured.capability, store }));
+      return handle;
+    } catch { return null; }
+  }, [readCheckpointDiffCapture, resolveAgentCheckpointDiffStores]);
+  const diffPrivateCheckpoint = useCallback(async (
+    handle: import('./CanvasActionsContext').PrivateCheckpointBaselineHandleV1,
+    request: import('./CanvasActionsContext').AgentCheckpointDiffRequest,
+  ) => {
+    const held = privateCheckpointBaselinesRef.current.get(handle);
+    // Consume first: a failed diff must not leave a replayable token behind.
+    privateCheckpointBaselinesRef.current.delete(handle);
+    if (!held) return null;
+    try {
+      const input = await readCheckpointDiffCapture(request);
+      return input ? held.store.diffWithCapability(held.capability, input) : null;
+    } catch { return null; }
+  }, [readCheckpointDiffCapture]);
+  const releasePrivateCheckpointBaseline = useCallback((
+    handle: import('./CanvasActionsContext').PrivateCheckpointBaselineHandleV1,
+  ) => {
+    privateCheckpointBaselinesRef.current.delete(handle);
+  }, []);
 
   const agentCheckpointDiffImageCapabilityRef = useRef<AgentCheckpointDiffCapabilityV1 | null>(null);
   const checkpointDiffImage = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode, rasters: rastersMode, hotspots: hotspotsRequested }: import('./CanvasActionsContext').AgentCheckpointDiffImageRequest) => {
@@ -7637,6 +7732,9 @@ export function CanvasView() {
       presentTransientCanvasMarks,
       checkpointDiff,
       checkpointDiffImage,
+      capturePrivateCheckpointBaseline,
+      diffPrivateCheckpoint,
+      releasePrivateCheckpointBaseline,
       executeAgentRasterTransform,
       assessAgentCanvasCapability,
       quickExportPng,

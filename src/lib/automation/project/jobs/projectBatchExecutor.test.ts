@@ -234,9 +234,38 @@ describe('CR8 — in-transient critic evidence', () => {
       kind: 'automation-job-critic-v1',
       executionAuthority: 'none',
       deltas: [{ criticId: 'highlight-clipping-introduced', deltaBp: 240 }],
-      // No checkpoint diff is served in v1, so exactly the two perceptual
+      // This fixture serves no checkpoint diff, so exactly the two perceptual
       // critics are unmeasurable; the other five measured and found nothing.
       notMeasured: ['perceptual-change-negligible', 'perceptual-change-large'],
+    });
+  });
+
+  it('measures all eight critics when the port serves a real checkpoint diff (cr8c)', async () => {
+    // The production port owns a private checkpoint baseline (cr8c), so a
+    // ΔE receipt reaches the executor. With it, nothing is unmeasurable — which
+    // is the only way the Jobs digest's "clear batch" sentence is reachable.
+    const { port } = recordingPort({
+      finish: async () => ({
+        after: inspection('b'.repeat(64)),
+        before: inspection('a'.repeat(64)),
+        diff: { metrics: { 'mean-delta-e': 500 } } as never,
+      }),
+    });
+    const { runtime } = evidenceRuntime(port);
+    const collector = await prepareProjectBatchCriticEvidence(port, runtime);
+    const prepared = prepareProjectBatchExecution(plan(['a']), project());
+
+    await executeProjectBatchTarget(prepared, 'a', {
+      criticEvidence: collector!,
+      materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') },
+      runtime,
+    });
+
+    expect(collector!.receipt()).toEqual({
+      deltas: [],
+      executionAuthority: 'none',
+      kind: 'automation-job-critic-v1',
+      notMeasured: [],
     });
   });
 

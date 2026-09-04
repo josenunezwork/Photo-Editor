@@ -99,6 +99,20 @@ export type {
   SizeRequest,
 } from '@/lib/automation/agent/canvasPort';
 
+/**
+ * CR8 §3.8 — an opaque, one-use handle on a privately owned checkpoint
+ * baseline.
+ *
+ * The brand exists so the type cannot be produced by a cast from a decoded
+ * record or a provider DTO: the only way to hold one is to have been given it
+ * by `capturePrivateCheckpointBaseline`. It carries no fields, so a
+ * `JSON.stringify`, a spread, or a structured clone of it discloses nothing.
+ */
+declare const PRIVATE_CHECKPOINT_BASELINE_BRAND: unique symbol;
+export interface PrivateCheckpointBaselineHandleV1 {
+  readonly [PRIVATE_CHECKPOINT_BASELINE_BRAND]: true;
+}
+
 export interface NewDocumentRequest {
   width: number;
   height: number;
@@ -259,6 +273,40 @@ export interface CanvasActions extends AutomationCanvasActions {
   computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
   /** Browser-local checkpoint baseline/diff; returns no raw sample or identity. */
   checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
+  /**
+   * CR8 §3.8 — a checkpoint-diff baseline whose CALLER owns it.
+   *
+   * `checkpointDiff` above writes one CanvasView-scoped baseline ref, and an
+   * Agent Run observation consumes it. A second surface that wanted a ΔE
+   * receipt at the same time — a durable Jobs target running inside its own
+   * transient document — could only get one by consuming that ref, which would
+   * silently steal a live run's baseline. So it does not: this trio hands back
+   * an opaque handle over a baseline store minted for that one capture, so a
+   * concurrent capture elsewhere cannot invalidate it and a concurrent diff
+   * cannot consume it.
+   *
+   * The handle is unforgeable (a frozen null-prototype token held in a WeakMap
+   * keyed by identity), non-serialisable, and ONE-USE: `diffPrivateCheckpoint`
+   * consumes it whether or not it produces a result, so a token cannot be
+   * written to a job record or replayed onto another target. It grants nothing:
+   * holding one lets the holder read bounded numeric deltas about a transition
+   * it already observed, and nothing else.
+   *
+   * Deliberately absent from `AutomationCanvasActions`, like `sampleMergedPixels`
+   * and the Creative Studio review actions: no provider tool, recipe action or
+   * automation adapter can reach it. Only the runtime host that already holds
+   * the real `CanvasActions` can hand it to a local evidence port.
+   */
+  capturePrivateCheckpointBaseline: (
+    request: AgentCheckpointDiffRequest,
+  ) => Promise<PrivateCheckpointBaselineHandleV1 | null>;
+  /** Consumes the handle and returns the bounded diff, or null. Never throws. */
+  diffPrivateCheckpoint: (
+    handle: PrivateCheckpointBaselineHandleV1,
+    request: AgentCheckpointDiffRequest,
+  ) => Promise<AgentCheckpointDiffResultV1 | null>;
+  /** Drops a handle without diffing. Idempotent, and safe on an unknown token. */
+  releasePrivateCheckpointBaseline: (handle: PrivateCheckpointBaselineHandleV1) => void;
   /**
    * Browser-local visual checkpoint diff over an independent baseline: bounded
    * changed-pixel mask and delta-heatmap PNG data URLs, never raw samples.
