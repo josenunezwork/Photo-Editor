@@ -694,6 +694,9 @@ describe('human-gesture isolation', () => {
       // IMP18 lane D — step-level rewind rides the same isolated surface.
       'src/lib/automation/agent/run/agentRunRewindLedger.ts',
       'src/lib/automation/agent/run/agentRunRewindLedger.test.ts',
+      // cr4 Half B's live-rewind proof (2026-09-03) compares its own plan against the
+      // human-gesture planner in its test only; the source module never imports it.
+      'src/lib/automation/agent/run/agentRunLiveRewind.test.ts',
       'src/ui/automation/agentRun/run/RunCheckpointList.tsx',
       'src/ui/automation/agentRun/run/RunCheckpointList.test.tsx',
       // IMP59 lane R3 — the hook-free Decision-region renderer moved the two
