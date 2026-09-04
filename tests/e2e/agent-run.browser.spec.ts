@@ -8064,14 +8064,33 @@ test('speaks a measured clipping reading about the displayed frame, and re-deriv
  * CR8c-wire — the editor Guard, from the choice that makes it reachable to the
  * measured sentence on the canvas (north-star §11.37).
  *
- * WHY THE SOURCE IS CHOSEN TWICE. `AgentRunSourceSelector` renders its radios
- * `checked` from the EFFECTIVE source, and with `'auto'` on a build whose
- * companion has not answered, the effective source is already the local
- * planner — so the local-planner radio starts checked and pressing it fires no
- * change event at all. Selecting Gemini first is what makes the second press a
- * real selection, and it is also the honest shape of the fact CR8 §2.1
- * constraint 1 requires: the operator RETAINED an explicit keyless choice
- * rather than being defaulted into one by an absent companion.
+ * WHY THE FIRST PRESS IS THE ONLY PRESS, AND WHAT IT PROVES. This scenario used
+ * to select Gemini before selecting the local planner, because
+ * `AgentRunSourceSelector` rendered each radio `checked` from the EFFECTIVE
+ * source: with `'auto'` and a companion that has not answered, the effective
+ * source is already the local planner, its radio was already checked, and a
+ * press on a checked radio changes no checkedness and so fires no change event.
+ * The detour hid a shipped defect. On the free/offline static artifact the local
+ * planner is the ONLY card, there is nothing to select away from and back, and
+ * `runSourceChoice` could therefore never leave `'auto'` — the explicit keyless
+ * choice CR8 §2.1 constraint 1 binds the Guard to was unreachable, so the Guard
+ * shipped reachable on provider builds and dead on the keyless one.
+ *
+ * The radios now render the RETAINED CHOICE, so the press below is the operator's
+ * first and only gesture, made on the source that was already effective — the
+ * static artifact's whole interaction, replayed on the seat this project can
+ * boot. The two assertions before it (nothing checked; the summary already
+ * naming the local planner) are what pin the fix: with `checked` restored to the
+ * effective source the first goes red immediately, and the Guard below never
+ * appears.
+ *
+ * WHAT THIS PROJECT CANNOT BOOT. `chromium-agent-run` serves the dev build with
+ * `GIMPSHOP_LOCAL_AI=1`, so `__LOCAL_AI_COMPANION__` is true and the picker
+ * always offers the companion card; a selector rendering local-planner ALONE
+ * belongs to the standalone artifact and its own suite
+ * (`agent-run.shipped.browser.spec.ts`). What is identical across the two is the
+ * code path under test — `'auto'` + an already-effective local planner + one
+ * press — and that is what runs here.
  *
  * WHY THE BASE LAYER IS SELECTED FIRST. The layered sample opens with the small
  * `Editable headline text` layer active, and the Guard's critics read a
@@ -8116,10 +8135,15 @@ test('measures a keyless hand edit on the canvas and leaves every provider seat 
   await source.locator("summary[aria-label='Run source']").click();
   const gemini = workspace.getByTestId('agent-run-source-gemini');
   const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
-  await expect(gemini).toBeEnabled();
-  await gemini.check();
-  await expect(gemini).toBeChecked();
-  await expect(guard).toHaveCount(0);
+
+  // The seat the static artifact is always on: the local planner is already the
+  // source a run would use — the summary says so — and nobody has chosen it.
+  await expect(workspace.getByTestId('agent-run-source-summary')).toHaveText(
+    'Local planner',
+  );
+  await expect(localPlanner).not.toBeChecked();
+  await expect(gemini).not.toBeChecked();
+  await expect(localPlanner).toBeEnabled();
 
   // The gate, armed BEFORE the press that starts the fetches.
   // `performance.getEntriesByType('resource')` cannot answer this — its buffer
