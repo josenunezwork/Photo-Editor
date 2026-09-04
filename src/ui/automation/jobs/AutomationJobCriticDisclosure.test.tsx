@@ -9,6 +9,8 @@ import AutomationJobCriticDisclosure, {
   loadAutomationJobCriticThresholdsV1,
 } from './AutomationJobCriticDisclosure';
 import { AUTOMATION_JOB_CRITIC_DIGEST_COPY } from './automationJobCriticDigest';
+import * as agentEditCriticModule from '@/lib/automation/agent/agentEditCritic';
+import { agentCriticRuntimeFromModuleV1 } from '@/lib/automation/agent/review/agentCriticProjectionV1';
 import type {
   AutomationJobCriticId,
   AutomationJobItem,
@@ -215,6 +217,18 @@ describe('AutomationJobCriticDisclosure', () => {
     />);
     expect(nothingProcessed.container.querySelector('details')).toBeNull();
     expect(listItems).not.toHaveBeenCalled();
+  });
+
+  it('reads the same triggers the shared projection adapter would', async () => {
+    // The disclosure names the eight constants itself rather than reaching for
+    // `agentCriticRuntimeFromModuleV1`, because a dynamic edge from the
+    // precached Jobs surface to the projection module cost 2.03 kB of install
+    // precache — measured, and what § 6.4 forbids. This is the assertion that
+    // keeps the two maps from drifting apart: a threshold renamed, retyped, or
+    // mis-keyed on either side fails here.
+    expect(await loadAutomationJobCriticThresholdsV1()).toEqual(
+      agentCriticRuntimeFromModuleV1(agentEditCriticModule).adapter.thresholdBpByCode,
+    );
   });
 
   it('ranks the findings band by threshold-normalised excess once the triggers load', async () => {

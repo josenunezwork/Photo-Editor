@@ -63,11 +63,16 @@ const TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
  * — the AX30 M8 failure the pin exists to prevent — and it loads them only to
  * read their declared triggers. It never evaluates anything.
  *
- * The code → threshold mapping itself is NOT rebuilt here.
- * `agentCriticRuntimeFromModuleV1` is the one place in the tree that maps the
- * eight codes to their constants, and a second copy in this file would be the
- * drift § 3.1 exists to prevent — so that module is loaded dynamically too,
- * keeping the Jobs chunk's static graph exactly as cr8b left it.
+ * WHY THE MAP IS BUILT HERE AND NOT BY `agentCriticRuntimeFromModuleV1`.
+ * That function is the tree's one code → threshold mapping and reaching for it
+ * was the first cut, but it cost **2.03 kB of install precache**, measured: the
+ * Jobs surface is precached, so a dynamic edge from it emits the projection
+ * module into a chunk the service worker warms at install — exactly what § 6.4
+ * forbids ("must not pull the Jobs disclosure or critic projection into install
+ * precache"). Naming the eight constants inside the dynamic callback keeps every
+ * byte of the critic bench in `agent-learn-lazy` and costs the Jobs chunk only
+ * these lines. The drift this creates is closed by an equality assertion in the
+ * sibling test: this map and the projection adapter's must agree exactly.
  */
 let criticThresholdsPromise:
   | Promise<Readonly<Partial<Record<AutomationJobCriticId, number>>> | null>
@@ -75,12 +80,17 @@ let criticThresholdsPromise:
 
 export function loadAutomationJobCriticThresholdsV1():
 Promise<Readonly<Partial<Record<AutomationJobCriticId, number>>> | null> {
-  criticThresholdsPromise ??= Promise.all([
-    import('@/lib/automation/agent/agentEditCritic'),
-    import('@/lib/automation/agent/review/agentCriticProjectionV1'),
-  ]).then(
-    ([evaluator, projection]) =>
-      projection.agentCriticRuntimeFromModuleV1(evaluator).adapter.thresholdBpByCode,
+  criticThresholdsPromise ??= import('@/lib/automation/agent/agentEditCritic').then(
+    (evaluator) => Object.freeze({
+      'highlight-clipping-introduced': evaluator.HIGHLIGHT_CLIPPING_TRIGGER_BP,
+      'shadow-clipping-introduced': evaluator.SHADOW_CLIPPING_TRIGGER_BP,
+      'white-balance-drifted': evaluator.WHITE_BALANCE_DRIFT_TRIGGER_BP,
+      'perceptual-change-negligible': evaluator.PERCEPTUAL_NEGLIGIBLE_CEILING_BP,
+      'perceptual-change-large': evaluator.PERCEPTUAL_LARGE_FLOOR_BP,
+      'zone-contrast-collapsed': evaluator.ZONE_CONTRAST_COLLAPSE_TRIGGER_BP,
+      'chroma-gamut-clipped': evaluator.CHROMA_GAMUT_CLIP_TRIGGER_BP,
+      'tone-banding-suspected': evaluator.TONE_BANDING_TRIGGER_BP,
+    }),
     () => {
       // An unavailable chunk — offline before first use — costs the ranking,
       // never the summary. The memo is cleared so a later open can retry.

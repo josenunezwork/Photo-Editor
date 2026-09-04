@@ -419,6 +419,13 @@ const CR8A_CRITIC_REFERENCES: readonly Readonly<{
     kind: 'dynamic-consumer',
     path: 'src/ui/automation/jobs/AutomationJobCriticDisclosure.tsx',
   },
+  // Its sibling test holds the one assertion that keeps the disclosure's
+  // inline threshold map and `agentCriticRuntimeFromModuleV1`'s from drifting.
+  // The disclosure builds its own because a dynamic edge from the PRECACHED
+  // Jobs surface to the projection module cost 2.03 kB of install precache —
+  // measured, and what § 6.4 forbids; the assertion is what makes the second
+  // spelling safe rather than a second source of truth.
+  { kind: 'test', path: 'src/ui/automation/jobs/AutomationJobCriticDisclosure.test.tsx' },
 ];
 
 /**
