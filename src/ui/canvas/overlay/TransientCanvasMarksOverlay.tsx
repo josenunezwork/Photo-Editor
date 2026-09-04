@@ -64,7 +64,10 @@ export function TransientCanvasMarksOverlay({
             className={
               'focus-ring pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border text-[11px] font-semibold tabular-nums shadow-sm shadow-black/25 transition-[background-color,border-color] duration-150 ease-pro motion-reduce:transition-none '
               + (active
-                ? 'border-accent bg-accent text-white'
+                // The active pin is an ACTION control, so it takes the action
+                // fill rather than a raw accent one: `ui:contract:check`'s
+                // rule is that a raw accent fill may not carry label text.
+                ? 'border-action-border bg-action text-white ring-1 ring-inset ring-action-border'
                 : 'border-accent-muted bg-panel-raised text-accent-hover hover:bg-hover')
             }
             data-transient-canvas-mark-active={active ? 'true' : 'false'}
