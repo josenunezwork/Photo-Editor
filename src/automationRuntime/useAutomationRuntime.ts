@@ -1,11 +1,22 @@
 import { useMemo } from 'react';
 
-import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
+import type {
+  AutomationCriticEvidenceIdentityV1,
+  AutomationCriticEvidencePortV1,
+  AutomationCriticEvidenceResultV1,
+  AutomationCriticEvidenceTokenV1,
+  AutomationRuntime,
+} from '@/lib/automation/recipe/runtime';
+import type {
+  AgentImageInspectionMetric,
+  AgentImageInspectionV1,
+} from '@/lib/automation/agent/agentImageInspection';
 import type { AutomationExecutionAuthority } from '@/lib/automation/agent/canvasPort';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import {
   useCanvasActions,
+  type AutomationCanvasActions,
   type AutomationDocumentMutationAuthority,
 } from '@/ui/canvas/CanvasActionsContext';
 
@@ -13,6 +24,75 @@ function documentMutationOptions(authority?: AutomationDocumentMutationAuthority
   if (!authority) return undefined;
   authority.assertActive();
   return { isolationToken: authority.isolationToken };
+}
+
+/**
+ * CR8 — the local pixel-check evidence port for a durable batch target.
+ *
+ * It owns its own before-state, keyed to the exact document, revision, and
+ * transient lease it was minted for, so a concurrent Agent Run observation
+ * cannot consume it and it cannot be replayed onto another target. Every
+ * failure is a `null`, never a throw: the caller then reports "not measured"
+ * and the job proceeds unchanged.
+ *
+ * `diff` is `null` in v1 and both perceptual critics therefore report "not
+ * measured". Serving a real ΔE receipt needs a checkpoint-diff capability the
+ * port owns privately; the shipped `checkpointDiff` action writes a SINGLE
+ * CanvasView-scoped baseline ref that an Agent Run observation also uses, and
+ * consuming it here would silently steal that baseline. Adding the private
+ * capability is a `CanvasActionsContext` change, which belongs to CR8's Guard
+ * lane, not to this one.
+ */
+function createCriticEvidencePort(
+  actions: AutomationCanvasActions,
+): AutomationCriticEvidencePortV1 {
+  const baselines = new WeakMap<AutomationCriticEvidenceTokenV1, {
+    readonly before: AgentImageInspectionV1;
+    readonly documentId: string;
+    readonly leaseId: string;
+  }>();
+  const inspect = async (
+    input: AutomationCriticEvidenceIdentityV1,
+  ): Promise<AgentImageInspectionV1 | null> => {
+    const document = useEditorStore.getState().document;
+    if (!document || document.id !== input.documentId || document.revision !== input.documentRevision) return null;
+    return actions.inspectImage({
+      documentId: input.documentId,
+      expectedDocument: document,
+      expectedRevision: input.documentRevision,
+      metrics: input.metrics as readonly AgentImageInspectionMetric[],
+      scope: 'document',
+    });
+  };
+  return {
+    async begin(input) {
+      try {
+        const before = await inspect(input);
+        if (!before) return null;
+        // A branded empty object: unforgeable from a stored record, and
+        // meaningless outside this WeakMap.
+        const token = {} as AutomationCriticEvidenceTokenV1;
+        baselines.set(token, { before, documentId: input.documentId, leaseId: input.leaseId });
+        return token;
+      } catch {
+        return null;
+      }
+    },
+    async finish(token, input): Promise<AutomationCriticEvidenceResultV1 | null> {
+      const baseline = baselines.get(token);
+      baselines.delete(token);
+      if (!baseline || baseline.documentId !== input.documentId || baseline.leaseId !== input.leaseId) return null;
+      try {
+        const after = await inspect(input);
+        return after ? { before: baseline.before, after, diff: null } : null;
+      } catch {
+        return null;
+      }
+    },
+    revoke(token) {
+      baselines.delete(token);
+    },
+  };
 }
 
 /**
@@ -38,7 +118,9 @@ export function useAutomationRuntime(): AutomationRuntime {
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
 
   return useMemo<AutomationRuntime>(() => ({
-    actions,
+    // CR8 — the actions object is extended, never replaced: every shipped
+    // capability keeps its identity and the advisory port rides beside them.
+    actions: actions === null ? null : { ...actions, criticEvidence: createCriticEvidencePort(actions) },
     editor: {
       addTextLayer: (request, authority) => addTextLayer(request, documentMutationOptions(authority)),
       applyLayerStylePreset: (presetId, authority) => applyLayerStylePreset(presetId, documentMutationOptions(authority)),

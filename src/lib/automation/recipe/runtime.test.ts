@@ -11,6 +11,7 @@ import {
   materializeProjectDocuments,
   runAutomationBatch,
   runAutomationProjectBatch,
+  runAutomationProjectBatchWhileExclusive,
   runAutomationRecipe,
   runAutomationVariantQueue,
   withAutomationRuntimeSession,
@@ -876,6 +877,61 @@ describe('automation runtime', () => {
 
     expect(result.result.processedFileCount).toBe(1);
     expect(calls).toEqual(['open:project-source.png', 'look:clarity-pop']);
+  });
+
+  it('observes the one transient lease around a durable target, inside it and in order', async () => {
+    // CR8 — the advisory before/after hooks are the only new observation
+    // points, and both must run while the same lease is open: before the
+    // first recipe step, and after the last one.
+    const calls: string[] = [];
+    const document: LibraryDocumentRef = {
+      addedAt: 1, height: 100, id: 'observed-document', layerCount: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-observed-document' }, thumbnail: null, title: 'Observed source', width: 100,
+    };
+    const runtime = makeRuntime(calls);
+    if (!runtime.actions?.withTransientImageDocument) throw new Error('Expected transient lifecycle.');
+    const transient = runtime.actions.withTransientImageDocument;
+    runtime.actions.withTransientImageDocument = async (file, callback, options) => {
+      const value = await transient(file, callback, options);
+      calls.push('close:' + file.name);
+      return value;
+    };
+    const seen: string[] = [];
+
+    const result = await runAutomationProjectBatchWhileExclusive({
+      id: 'observed-batch', name: 'Observed Batch', description: 'Prove the observation points.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, [document], runtime, {}, {
+      loadSnapshotFile: async () => new File(['pixels'], 'observed-source.png', { type: 'image/png' }),
+    }, undefined, undefined, undefined, undefined, {
+      transientLeaseObserver: {
+        onOpened: async (lease) => { seen.push('opened:' + lease.leaseId); calls.push('critic-before'); },
+        onBeforeClose: async (lease) => { seen.push('closing:' + lease.leaseId); calls.push('critic-after'); },
+      },
+    });
+
+    expect(result.result.processedFileCount).toBe(1);
+    expect(seen).toEqual(['opened:lease-observed-source.png', 'closing:lease-observed-source.png']);
+    expect(calls).toEqual([
+      'open:observed-source.png', 'critic-before', 'look:clarity-pop', 'critic-after', 'close:observed-source.png',
+    ]);
+  });
+
+  it('observes nothing for an ordinary batch caller that supplies no observer', async () => {
+    const calls: string[] = [];
+    const document: LibraryDocumentRef = {
+      addedAt: 1, height: 100, id: 'unobserved-document', layerCount: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-unobserved-document' }, thumbnail: null, title: 'Unobserved source', width: 100,
+    };
+    const result = await runAutomationProjectBatch({
+      id: 'unobserved-batch', name: 'Unobserved Batch', description: 'Public callers observe nothing.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, [document], makeRuntime(calls), {}, {
+      loadSnapshotFile: async () => new File(['pixels'], 'unobserved-source.png', { type: 'image/png' }),
+    });
+
+    expect(result.result.processedFileCount).toBe(1);
+    expect(calls).toEqual(['open:unobserved-source.png', 'look:clarity-pop']);
   });
 
   it('rejects a captured project look without an immutable adapter before source reconstruction or transient open', async () => {

@@ -17,6 +17,7 @@ import {
   executeProjectBatchPlan,
   executeProjectBatchTarget,
   executeAdaptiveProjectBatchTarget,
+  prepareProjectBatchCriticEvidence,
   prepareProjectBatchExecution,
 } from './projectBatchExecutor';
 import { decodeProjectBatchPlan } from './projectBatchPlan';
@@ -767,6 +768,12 @@ export class AutomationJobCoordinator {
             );
             if (sample !== null) recordedExportArtifacts += 1;
           };
+          // CR8 — the evaluator import is awaited HERE, before any transient
+          // document opens, so a first-use chunk fetch never runs while a
+          // durable lease is held. A null collector (no port, or an
+          // unavailable chunk) leaves the target's behaviour unchanged and
+          // settles it with every critic reported as not measured.
+          const criticEvidence = await prepareProjectBatchCriticEvidence(runtime.actions?.criticEvidence, runtime, guard);
           try {
             const executorDeps = {
               runtime,
@@ -775,6 +782,7 @@ export class AutomationJobCoordinator {
               resolveLookPreset: this.options.resolveLookPreset,
               stepObserver: async (completed: AutomationBatchStepCompleted) => recordTargetExport(completed.step.index, completed.step),
               executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
+              ...(criticEvidence ? { criticEvidence } : {}),
             };
             const adaptive = prepared.plan.goalEnvelopeSnapshot !== null;
             const run = adaptive
@@ -814,6 +822,7 @@ export class AutomationJobCoordinator {
                   fence,
                   item.ordinal,
                   finalExports,
+                  criticEvidence?.receipt(),
                 ),
                 'finish a target',
               );
@@ -861,6 +870,10 @@ export class AutomationJobCoordinator {
             }
             this.changed(job.id);
             return { status: 'ran', jobId: job.id };
+          } finally {
+            // Advisory only: an outstanding baseline never outlives its target,
+            // on the success path or any failure path above.
+            criticEvidence?.revoke();
           }
           this.changed(job.id, 'coalesced');
           const fresh = await this.options.database.load(job.id);

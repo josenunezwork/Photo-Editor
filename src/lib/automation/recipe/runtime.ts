@@ -1,4 +1,6 @@
 import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocumentMutationAuthority, AutomationExecutionAuthority, AutomationTransientDocumentLease, CanvasActionOutcome, CanvasMutationOptions, ExportRequest, SizeRequest } from '@/lib/automation/agent/canvasPort';
+import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
+import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 
 import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension } from '@/lib/export/encode';
@@ -47,6 +49,64 @@ export interface AutomationEditorAdapter {
 
 type AutomationPhotoActionAdapter = Partial<Pick<AutomationCanvasActions, AutomationPhotoActionMethod>>;
 
+/**
+ * CR8 — an opaque, one-use handle on a captured before-state.
+ *
+ * It is deliberately unforgeable, non-serialisable, and bound to the exact
+ * document, revision, and transient lease it was minted for: a token cannot
+ * be written to a job record, replayed across targets, or consumed by a
+ * concurrent Agent Run observation.
+ */
+declare const AUTOMATION_CRITIC_EVIDENCE_TOKEN_BRAND: unique symbol;
+export interface AutomationCriticEvidenceTokenV1 {
+  readonly [AUTOMATION_CRITIC_EVIDENCE_TOKEN_BRAND]: true;
+}
+
+export interface AutomationCriticEvidenceIdentityV1 {
+  readonly documentId: string;
+  readonly documentRevision: number;
+  readonly leaseId: string;
+  /**
+   * The inspection metric groups the critics read, supplied by the caller
+   * that holds the dynamically imported evaluator. Naming them here rather
+   * than importing the evaluator's exported group constant keeps every
+   * runtime edge to `agent-learn-lazy` dynamic.
+   */
+  readonly metrics: readonly string[];
+}
+
+export interface AutomationCriticEvidenceResultV1 {
+  readonly before: AgentImageInspectionV1;
+  readonly after: AgentImageInspectionV1;
+  readonly diff: AgentCheckpointDiffResultV1 | null;
+}
+
+/**
+ * CR8 — the optional local evidence port for a durable batch target.
+ *
+ * Purely observational: it reads bounded numeric inspections and never
+ * mutates, exports, settles, or grants. A host that cannot serve it simply
+ * omits it, and every critic then reports "not measured".
+ */
+export interface AutomationCriticEvidencePortV1 {
+  begin(input: AutomationCriticEvidenceIdentityV1): Promise<AutomationCriticEvidenceTokenV1 | null>;
+  finish(
+    token: AutomationCriticEvidenceTokenV1,
+    input: AutomationCriticEvidenceIdentityV1,
+  ): Promise<AutomationCriticEvidenceResultV1 | null>;
+  revoke(token: AutomationCriticEvidenceTokenV1): void;
+}
+
+/**
+ * CR8 — advisory observation points inside the ONE transient lease a durable
+ * target already opens. Neither hook may mutate, and neither may fail the
+ * target: the collector that supplies them owns their error handling.
+ */
+export interface AutomationTransientLeaseObserverV1 {
+  readonly onOpened?: (lease: AutomationTransientDocumentLease) => Promise<void>;
+  readonly onBeforeClose?: (lease: AutomationTransientDocumentLease) => Promise<void>;
+}
+
 export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
   exportComposite: (request: ExportRequest) => Promise<void>;
   fitToWindow: () => void;
@@ -56,6 +116,8 @@ export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
   showToast?: AutomationCanvasActions['showToast'];
   withRevertedDocumentState?: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
   withTransientImageDocument?: <T>(file: File, callback: (lease: AutomationTransientDocumentLease) => Promise<T>, options?: { isolateDocument?: boolean }) => Promise<T>;
+  /** CR8 — optional local pixel-check evidence. Existing fixtures stay assignable. */
+  criticEvidence?: AutomationCriticEvidencePortV1;
 }
 
 export interface AutomationRuntime {
@@ -664,6 +726,7 @@ async function runAutomationBatchUnlocked(
   stepObserver?: AutomationBatchStepObserver,
   capturedLookPresets?: ReadonlyMap<string, LookPresetSnapshotV1>,
   failClosedOnWitnessedMutationNoop = false,
+  transientLeaseObserver?: AutomationTransientLeaseObserverV1,
 ): Promise<AutomationBatchRunResult> {
   if (!runtime.actions) {
     throw new Error('Canvas actions are not ready.');
@@ -691,9 +754,16 @@ async function runAutomationBatchUnlocked(
       mutationAuthority.assertActive();
       const recipeGuard = combineAutomationRunGuards(guard, lease);
       recipeGuard?.assertActive();
-      return runAutomationRecipeUnlocked(recipe, runtime, variables, recipeGuard, async (step) => {
+      // CR8 — the advisory before-state is read inside this lease, before any
+      // recipe step runs, and the after-state before the lease closes. Both
+      // hooks are total by contract; neither may fail the target.
+      await transientLeaseObserver?.onOpened?.(lease);
+      recipeGuard?.assertActive();
+      const recipeResult = await runAutomationRecipeUnlocked(recipe, runtime, variables, recipeGuard, async (step) => {
         await stepObserver?.({ file, index, step });
       }, capturedLookPresets, failClosedOnWitnessedMutationNoop, mutationAuthority);
+      await transientLeaseObserver?.onBeforeClose?.(lease);
+      return recipeResult;
     }, { isolateDocument: true });
     guard?.assertActive();
     results.push({ name: file.name, result });
@@ -825,6 +895,12 @@ export interface AutomationProjectBatchRunResult {
 export interface AutomationProjectTargetExecutionOptions {
   /** Return an empty result for one unavailable, non-required durable target. */
   allowEmptyMaterializationResult?: boolean;
+  /**
+   * CR8 — advisory observation of the single transient lease this target
+   * opens. Used only by the durable Jobs coordinator; public batch callers
+   * leave it unset and observe nothing.
+   */
+  transientLeaseObserver?: AutomationTransientLeaseObserverV1;
 }
 
 /**
@@ -934,7 +1010,7 @@ async function runAutomationProjectBatchUnlocked(
     const entry = materialization.entries[completed.index];
     if (!entry) throw new Error('Project batch source attribution was lost.');
     await stepObserver?.({ ...completed, documentId: entry.documentId, title: entry.title });
-  }, capturedLookPresets, true);
+  }, capturedLookPresets, true, options?.transientLeaseObserver);
 
   return { materialization, result };
 }

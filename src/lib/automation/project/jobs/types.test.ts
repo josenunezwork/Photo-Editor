@@ -284,12 +284,14 @@ describe('CR8 — the durable critic receipt', () => {
     kind: 'automation-job-critic-v1', executionAuthority: 'none', deltas: [], notMeasured: [], ...overrides,
   });
 
-  it('holds the wire vocabulary identical to the evaluator’s exported code set', async () => {
-    // Parity is proven here, in a test-only import: the durable decoder must
-    // never take a runtime value edge into the lazily-pinned evaluator.
-    const { AGENT_EDIT_CRITIC_CODES_V1 } = await import('@/lib/automation/agent/agentEditCritic');
-    expect([...AUTOMATION_JOB_CRITIC_IDS]).toEqual([...AGENT_EDIT_CRITIC_CODES_V1]);
+  it('freezes exactly eight unique wire ids', () => {
+    // Parity with the evaluator's exported code set is proven through the
+    // production compaction path in `projectBatchExecutor.test.ts`. It cannot
+    // be proven here: the critic evaluator's own isolation scan allows exactly
+    // one Jobs path to name that module, and this is not it.
     expect(Object.isFrozen(AUTOMATION_JOB_CRITIC_IDS)).toBe(true);
+    expect(AUTOMATION_JOB_CRITIC_IDS).toHaveLength(8);
+    expect(new Set(AUTOMATION_JOB_CRITIC_IDS).size).toBe(8);
   });
 
   it('accepts legacy absence, an empty receipt, and a full eight-id receipt', () => {

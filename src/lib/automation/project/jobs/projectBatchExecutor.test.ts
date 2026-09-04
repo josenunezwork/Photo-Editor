@@ -3,10 +3,18 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { buildProjectBatchSubmission } from './projectBatchPlan';
-import { executeProjectBatchPlan, executeProjectBatchTarget, prepareProjectBatchExecution } from './projectBatchExecutor';
-import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
+import {
+  AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1,
+  compactCriticReceiptV1,
+  executeProjectBatchPlan,
+  executeProjectBatchTarget,
+  prepareProjectBatchCriticEvidence,
+  prepareProjectBatchExecution,
+} from './projectBatchExecutor';
+import type { AutomationCriticEvidencePortV1, AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
 import { PROJECT_BATCH_ACTION_POLICY_ERROR } from '@/lib/automation/project/projectBatchActionPolicy';
+import { AUTOMATION_JOB_CRITIC_IDS } from './types';
 
 const TEST_MUTATION_AUTHORITY = Object.freeze({
   assertActive: () => undefined,
@@ -151,5 +159,267 @@ describe('project batch executor', () => {
       materialization: { loadSnapshotFile: async () => null },
     })).rejects.toThrow(/could not reconstruct/i);
     expect(opened).toEqual([]);
+  });
+});
+
+describe('CR8 — in-transient critic evidence', () => {
+  // The five inspection groups the shipped critics read. Every interior
+  // luminance bin is occupied, so only a deliberate override moves a critic.
+  const inspection = (digest: string, overrides: { highlights?: number } = {}) => Object.freeze({
+    version: 'agent-image-inspection-v1' as const,
+    scope: 'document' as const,
+    sampleCount: 64,
+    metrics: {
+      clipping: { highlights: overrides.highlights ?? 0, shadows: 0 },
+      'white-balance': { redGreen: 5_000, blueGreen: 5_000 },
+      'zone-stats': { highlightsMean: 8_000, midtonesMean: 5_000, shadowsMean: 2_000 },
+      saturation: { gamutClipped: 0, meanChroma: 1_200, p95Chroma: 4_000 },
+      'luminance-histogram': Object.fromEntries(
+        Array.from({ length: 16 }, (_unused, bin) => [`bin${String(bin).padStart(2, '0')}`, 600]),
+      ),
+    },
+    digest,
+  });
+
+  function evidenceRuntime(port?: AutomationCriticEvidencePortV1) {
+    const opened: string[] = [];
+    const runtime: AutomationRuntime = {
+      actions: {
+        exportComposite: vi.fn(async () => undefined), fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
+        ...(port ? { criticEvidence: port } : {}),
+        withTransientImageDocument: async (file, callback) => {
+          opened.push(file.name);
+          return callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' });
+        },
+      },
+      editor: {
+        addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(),
+        getDocumentName: () => null, hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn(),
+        getDocumentWitness: () => ({ documentId: 'd', revision: 3 }),
+      },
+    };
+    return { runtime, opened };
+  }
+
+  function recordingPort(overrides: Partial<AutomationCriticEvidencePortV1> = {}) {
+    const calls: string[] = [];
+    const port: AutomationCriticEvidencePortV1 = {
+      begin: async (input) => { calls.push(`begin:${input.documentId}:${input.documentRevision}:${input.leaseId}:${input.metrics.join(',')}`); return {} as never; },
+      finish: async () => { calls.push('finish'); return { before: inspection('a'.repeat(64)), after: inspection('b'.repeat(64), { highlights: 240 }), diff: null }; },
+      revoke: () => { calls.push('revoke'); },
+      ...overrides,
+    };
+    return { port, calls };
+  }
+
+  it('captures the before state inside the lease and the after state before it closes', async () => {
+    const { port, calls } = recordingPort();
+    const { runtime, opened } = evidenceRuntime(port);
+    const collector = await prepareProjectBatchCriticEvidence(port, runtime);
+    expect(collector).not.toBeNull();
+    const prepared = prepareProjectBatchExecution(plan(['a']), project());
+
+    await executeProjectBatchTarget(prepared, 'a', {
+      runtime,
+      materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') },
+      criticEvidence: collector!,
+    });
+
+    expect(opened).toEqual(['a.png']);
+    expect(calls[0]).toBe('begin:d:3:l:clipping,white-balance,zone-stats,saturation,luminance-histogram');
+    expect(calls).toContain('finish');
+    // A real inspection pair with no diff: the two perceptual critics are the
+    // only ones that cannot be measured.
+    expect(collector!.receipt()).toEqual({
+      kind: 'automation-job-critic-v1',
+      executionAuthority: 'none',
+      deltas: [{ criticId: 'highlight-clipping-introduced', deltaBp: 240 }],
+      // No checkpoint diff is served in v1, so exactly the two perceptual
+      // critics are unmeasurable; the other five measured and found nothing.
+      notMeasured: ['perceptual-change-negligible', 'perceptual-change-large'],
+    });
+  });
+
+  it('reports every critic as not measured when the port is absent, returns nothing, or throws', async () => {
+    const { runtime } = evidenceRuntime();
+    expect(await prepareProjectBatchCriticEvidence(undefined, runtime)).toBeNull();
+
+    for (const overrides of [
+      { begin: async () => null },
+      { finish: async () => null },
+      { begin: async () => { throw new Error('inspection failed'); } },
+      { finish: async () => { throw new Error('inspection failed'); } },
+    ] as Partial<AutomationCriticEvidencePortV1>[]) {
+      const { port } = recordingPort(overrides);
+      const { runtime: hostRuntime } = evidenceRuntime(port);
+      const collector = await prepareProjectBatchCriticEvidence(port, hostRuntime);
+      const prepared = prepareProjectBatchExecution(plan(['a']), project());
+      // The target still runs to completion; only the receipt degrades.
+      const execution = await executeProjectBatchTarget(prepared, 'a', {
+        runtime: hostRuntime,
+        materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') },
+        criticEvidence: collector!,
+      });
+      expect(execution.run.result.processedFileCount).toBe(1);
+      expect(collector!.receipt()).toEqual(AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1);
+    }
+  });
+
+  it('refuses to bind evidence to a document the lease does not name', async () => {
+    const { port, calls } = recordingPort();
+    const { runtime } = evidenceRuntime(port);
+    const drifted: AutomationRuntime = {
+      ...runtime,
+      editor: { ...runtime.editor, getDocumentWitness: () => ({ documentId: 'another-document', revision: 3 }) },
+    };
+    const collector = await prepareProjectBatchCriticEvidence(port, drifted);
+    const prepared = prepareProjectBatchExecution(plan(['a']), project());
+    await executeProjectBatchTarget(prepared, 'a', {
+      runtime: drifted,
+      materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') },
+      criticEvidence: collector!,
+    });
+    expect(calls).toEqual([]);
+    expect(collector!.receipt()).toEqual(AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1);
+  });
+
+  it('revokes an outstanding baseline rather than leaving it live', async () => {
+    const { port, calls } = recordingPort();
+    const { runtime } = evidenceRuntime(port);
+    const collector = await prepareProjectBatchCriticEvidence(port, runtime);
+    const lease = { assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' };
+    await collector!.begin(lease);
+    collector!.revoke();
+    collector!.revoke();
+    expect(calls.filter((call) => call === 'revoke')).toHaveLength(1);
+    // A revoked baseline cannot later be consumed into a receipt.
+    await collector!.finish(lease);
+    expect(calls).not.toContain('finish');
+    expect(collector!.receipt()).toEqual(AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1);
+  });
+
+  it('compacts a report to closed ids and bounded integers, and fails closed on anything else', () => {
+    expect(compactCriticReceiptV1({
+      findings: [
+        { code: 'zone-contrast-collapsed', magnitudeBp: 1200.4 },
+        { code: 'highlight-clipping-introduced', magnitudeBp: 240 },
+      ],
+      unverifiable: ['perceptual-change-large', 'perceptual-change-negligible'],
+    })).toEqual({
+      kind: 'automation-job-critic-v1',
+      executionAuthority: 'none',
+      // Canonical source order, not report order.
+      deltas: [
+        { criticId: 'highlight-clipping-introduced', deltaBp: 240 },
+        { criticId: 'zone-contrast-collapsed', deltaBp: 1200 },
+      ],
+      notMeasured: ['perceptual-change-negligible', 'perceptual-change-large'],
+    });
+    expect(compactCriticReceiptV1({ findings: [], unverifiable: [] })).toEqual({
+      kind: 'automation-job-critic-v1', executionAuthority: 'none', deltas: [], notMeasured: [],
+    });
+    for (const malformed of [
+      { findings: [{ code: 'invented-critic', magnitudeBp: 1 }], unverifiable: [] },
+      { findings: [{ code: 'white-balance-drifted', magnitudeBp: Number.NaN }], unverifiable: [] },
+      { findings: [{ code: 'white-balance-drifted', magnitudeBp: -1 }], unverifiable: [] },
+      { findings: [{ code: 'zone-contrast-collapsed', magnitudeBp: 20_001 }], unverifiable: [] },
+      { findings: [{ code: 'white-balance-drifted', magnitudeBp: 300 }], unverifiable: ['white-balance-drifted'] },
+      { findings: [{ code: 'white-balance-drifted', magnitudeBp: 300 }, { code: 'white-balance-drifted', magnitudeBp: 400 }], unverifiable: [] },
+    ]) {
+      expect(compactCriticReceiptV1(malformed)).toEqual(AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1);
+    }
+  });
+
+  it('stores no prose, severity, inspection, or diff evidence in the receipt', () => {
+    const receipt = compactCriticReceiptV1({
+      findings: [{ code: 'chroma-gamut-clipped', magnitudeBp: 120 }],
+      unverifiable: ['tone-banding-suspected'],
+    });
+    expect(Object.keys(receipt).sort()).toEqual(['deltas', 'executionAuthority', 'kind', 'notMeasured']);
+    expect(Object.keys(receipt.deltas[0] ?? {}).sort()).toEqual(['criticId', 'deltaBp']);
+    expect(JSON.stringify(receipt)).not.toMatch(/severity|note|caution|digest|inspection|sampleCount|Chromatic/i);
+  });
+});
+
+describe('CR8 — the Jobs wire vocabulary is the evaluator’s vocabulary', () => {
+  // The durable decoder may not import the lazily-pinned evaluator, so parity
+  // is proven where the production edge already exists: a report that fires
+  // every shipped critic must compact to closed ids without failing closed.
+  // A renamed, added, or removed evaluator code makes `compactCriticReceiptV1`
+  // reject the whole report, which turns these expectations red.
+  const bins = (emptyInterior: number) => Object.fromEntries(
+    Array.from({ length: 16 }, (_unused, bin) => [
+      `bin${String(bin).padStart(2, '0')}`,
+      bin >= 1 && bin <= emptyInterior ? 0 : 600,
+    ]),
+  );
+  const rich = (
+    values: { highlights: number; shadows: number; redGreen: number; highlightsMean: number; shadowsMean: number; gamutClipped: number; emptyInterior: number },
+  ) => Object.freeze({
+    version: 'agent-image-inspection-v1' as const,
+    scope: 'document' as const,
+    sampleCount: 64,
+    metrics: {
+      clipping: { highlights: values.highlights, shadows: values.shadows },
+      'white-balance': { redGreen: values.redGreen, blueGreen: 5_000 },
+      'zone-stats': { highlightsMean: values.highlightsMean, midtonesMean: 5_000, shadowsMean: values.shadowsMean },
+      saturation: { gamutClipped: values.gamutClipped, meanChroma: 1_200, p95Chroma: 4_000 },
+      'luminance-histogram': bins(values.emptyInterior),
+    },
+    digest: 'c'.repeat(64),
+  });
+
+  async function receiptFor(meanDeltaEBp: number) {
+    const port: AutomationCriticEvidencePortV1 = {
+      begin: async () => ({}) as never,
+      finish: async () => ({
+        before: rich({ highlights: 0, shadows: 0, redGreen: 5_000, highlightsMean: 8_000, shadowsMean: 2_000, gamutClipped: 0, emptyInterior: 0 }),
+        after: rich({ highlights: 240, shadows: 300, redGreen: 5_400, highlightsMean: 6_000, shadowsMean: 3_000, gamutClipped: 150, emptyInterior: 4 }),
+        diff: { metrics: { 'mean-delta-e': meanDeltaEBp } } as never,
+      }),
+      revoke: () => undefined,
+    };
+    const runtime: AutomationRuntime = {
+      actions: { exportComposite: vi.fn(async () => undefined), fitToWindow: vi.fn(), resizeCanvas: vi.fn(), criticEvidence: port },
+      editor: {
+        addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(),
+        getDocumentName: () => null, hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn(),
+        getDocumentWitness: () => ({ documentId: 'd', revision: 3 }),
+      },
+    };
+    const collector = await prepareProjectBatchCriticEvidence(port, runtime);
+    const lease = { assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' };
+    await collector!.begin(lease);
+    await collector!.finish(lease);
+    return collector!.receipt();
+  }
+
+  it('compacts every shipped critic to a closed wire id in canonical order', async () => {
+    // The two perceptual critics are mutually exclusive on one ΔE receipt, so
+    // their union across a large and a negligible reading covers all eight.
+    const large = await receiptFor(2_000);
+    const negligible = await receiptFor(50);
+    expect(large).not.toEqual(AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1);
+    expect(negligible).not.toEqual(AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1);
+    expect(large.notMeasured).toEqual([]);
+    expect(negligible.notMeasured).toEqual([]);
+
+    const covered = new Set([
+      ...large.deltas.map((delta) => delta.criticId),
+      ...negligible.deltas.map((delta) => delta.criticId),
+    ]);
+    expect([...covered].sort()).toEqual([...AUTOMATION_JOB_CRITIC_IDS].sort());
+    expect(large.deltas.map((delta) => delta.criticId)).toEqual(
+      AUTOMATION_JOB_CRITIC_IDS.filter((id) => id !== 'perceptual-change-negligible'),
+    );
+    expect(large.deltas).toEqual([
+      { criticId: 'highlight-clipping-introduced', deltaBp: 240 },
+      { criticId: 'shadow-clipping-introduced', deltaBp: 300 },
+      { criticId: 'white-balance-drifted', deltaBp: 400 },
+      { criticId: 'perceptual-change-large', deltaBp: 2_000 },
+      { criticId: 'zone-contrast-collapsed', deltaBp: 3_000 },
+      { criticId: 'chroma-gamut-clipped', deltaBp: 150 },
+      { criticId: 'tone-banding-suspected', deltaBp: 2_500 },
+    ]);
   });
 });

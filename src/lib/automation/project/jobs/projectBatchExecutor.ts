@@ -4,16 +4,29 @@ import type { OpPreset } from '@/engine/ops/presets';
 import {
   runAutomationProjectBatch,
   runAutomationProjectBatchWhileExclusive,
+  type AutomationCriticEvidenceIdentityV1,
+  type AutomationCriticEvidencePortV1,
+  type AutomationCriticEvidenceTokenV1,
   type AutomationProjectBatchRunResult,
   type AutomationBatchFileCompleted,
   type AutomationBatchStepCompleted,
   type AutomationRunGuard,
   type AutomationRuntime,
+  type AutomationTransientLeaseObserverV1,
   type ProjectDocumentMaterializationDeps,
   materializeProjectDocuments,
   runAutomationRecipeWhileExclusive,
 } from '@/lib/automation/recipe/runtime';
-import type { AutomationJobPlan } from './types';
+import type { AutomationTransientDocumentLease } from '@/lib/automation/agent/canvasPort';
+import {
+  AUTOMATION_JOB_CRITIC_IDS,
+  AUTOMATION_JOB_CRITIC_MAX_DELTA_BP,
+  decodeAutomationJobItem,
+  type AutomationJobCriticDelta,
+  type AutomationJobCriticId,
+  type AutomationJobCriticReceipt,
+  type AutomationJobPlan,
+} from './types';
 import { assertAdaptiveEnvelopeFingerprint, assertProjectBatchProjectCurrent, decodeProjectBatchPlan, type ProjectBatchPlan } from './projectBatchPlan';
 import { assertProjectBatchActionPolicy } from '@/lib/automation/project/projectBatchActionPolicy';
 import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope } from './adaptiveResolver';
@@ -45,6 +58,183 @@ export interface ProjectBatchExecutorDeps {
   resolveLookPreset?: (presetId: string) => OpPreset | undefined;
   /** The job pump owns the shared gate for an entire runNext invocation. */
   executionAuthority?: AutomationExecutionAuthority;
+  /** CR8 — optional advisory pixel-check evidence for this one target. */
+  criticEvidence?: ProjectBatchCriticEvidenceCollectorV1;
+}
+
+/**
+ * CR8 — the receipt a target settles with when no evidence could be produced.
+ *
+ * Every shipped critic is named as not measured rather than omitted: an
+ * absent id in both arrays means "measured, nothing to report", which is a
+ * stronger claim than this path can make.
+ */
+export const AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1: AutomationJobCriticReceipt = Object.freeze({
+  kind: 'automation-job-critic-v1',
+  executionAuthority: 'none',
+  deltas: Object.freeze([]),
+  notMeasured: Object.freeze([...AUTOMATION_JOB_CRITIC_IDS]),
+});
+
+const CRITIC_ID_ORDINALS: ReadonlyMap<string, number> = new Map(
+  AUTOMATION_JOB_CRITIC_IDS.map((id, index) => [id, index] as const),
+);
+
+/**
+ * One target's advisory evidence lifecycle, scoped to one transient lease.
+ *
+ * Every method is TOTAL: it swallows its own failures and degrades to "not
+ * measured". That is deliberate and load-bearing — an advisory measurement
+ * must never be able to fail a mutation, an export, or a settlement.
+ */
+export interface ProjectBatchCriticEvidenceCollectorV1 {
+  /** Reads the before-state inside the lease, before any target mutation. */
+  begin(lease: AutomationTransientDocumentLease): Promise<void>;
+  /** Reads the after-state inside the same lease and evaluates. */
+  finish(lease: AutomationTransientDocumentLease): Promise<void>;
+  /** The compact receipt. Raw inspections and diffs are already discarded. */
+  receipt(): AutomationJobCriticReceipt;
+  /** Drops any outstanding baseline. Safe to call repeatedly, including twice. */
+  revoke(): void;
+  /** The ordinary-target hook pair, handed to the shared batch runner. */
+  readonly leaseObserver: AutomationTransientLeaseObserverV1;
+}
+
+/**
+ * Loads the critic evaluator and returns a per-target collector, or `null`.
+ *
+ * The dynamic import is awaited HERE, before any transient document opens, so
+ * a first-use chunk fetch can never be in flight while a durable lease is
+ * held. The literal specifier is required by the isolation scan in
+ * `agentEditCritic.test.ts`: this module is that scan's one allowlisted
+ * production consumer, and a static value import would drag an
+ * `agent-learn-lazy` module into the Jobs graph.
+ */
+export async function prepareProjectBatchCriticEvidence(
+  port: AutomationCriticEvidencePortV1 | undefined,
+  runtime: AutomationRuntime,
+  guard?: AutomationRunGuard,
+): Promise<ProjectBatchCriticEvidenceCollectorV1 | null> {
+  if (!port) return null;
+  let evaluator: typeof import('@/lib/automation/agent/agentEditCritic');
+  try {
+    evaluator = await import('@/lib/automation/agent/agentEditCritic');
+  } catch {
+    // Offline before first use, or an evicted chunk. The target runs
+    // unchanged and settles with every critic reported as not measured.
+    return null;
+  }
+
+  const metrics = [...evaluator.AGENT_EDIT_CRITIC_INSPECTION_GROUPS_V1];
+  let token: AutomationCriticEvidenceTokenV1 | null = null;
+  let compacted: AutomationJobCriticReceipt = AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1;
+
+  const identity = (lease: AutomationTransientDocumentLease): AutomationCriticEvidenceIdentityV1 | null => {
+    const witness = runtime.editor.getDocumentWitness?.();
+    if (!witness || witness.documentId !== lease.documentId) return null;
+    return { documentId: witness.documentId, documentRevision: witness.revision, leaseId: lease.leaseId, metrics };
+  };
+
+  const revoke = (): void => {
+    const outstanding = token;
+    token = null;
+    if (outstanding) { try { port.revoke(outstanding); } catch { /* advisory only */ } }
+  };
+
+  const collector: ProjectBatchCriticEvidenceCollectorV1 = {
+    async begin(lease) {
+      try {
+        guard?.assertActive();
+        lease.mutationAuthority.assertActive();
+        lease.assertActive();
+        revoke();
+        const input = identity(lease);
+        token = input ? await port.begin(input) : null;
+        // Authority is re-asserted after the awaited observation: a lease lost
+        // while the before-state was read must not leave a live baseline.
+        guard?.assertActive();
+        lease.assertActive();
+      } catch { revoke(); }
+    },
+    async finish(lease) {
+      const outstanding = token;
+      token = null;
+      if (!outstanding) return;
+      try {
+        guard?.assertActive();
+        lease.assertActive();
+        const input = identity(lease);
+        if (!input) { port.revoke(outstanding); return; }
+        const evidence = await port.finish(outstanding, input);
+        guard?.assertActive();
+        lease.assertActive();
+        if (!evidence) return;
+        compacted = compactCriticReceiptV1(
+          evaluator.evaluateAgentEditCriticsV1(evidence.before, evidence.after, evidence.diff),
+        );
+        // Raw inspections and the diff go out of scope here, unreferenced:
+        // only the compact receipt survives this function.
+      } catch {
+        compacted = AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1;
+        try { port.revoke(outstanding); } catch { /* advisory only */ }
+      }
+    },
+    receipt: () => compacted,
+    revoke,
+    leaseObserver: {
+      onOpened: (lease) => collector.begin(lease),
+      onBeforeClose: (lease) => collector.finish(lease),
+    },
+  };
+  return collector;
+}
+
+/**
+ * Compacts one evaluator report into the durable receipt.
+ *
+ * Exported for its own test. Fail-closed: a report with an unknown code, a
+ * non-finite or out-of-range magnitude, an id claimed twice, or more than the
+ * eight shipped critics between the two arrays becomes the all-not-measured
+ * receipt rather than a partially-trusted record. No prose, severity, persona,
+ * or evidence object crosses this boundary.
+ */
+export function compactCriticReceiptV1(report: {
+  readonly findings: readonly { readonly code: string; readonly magnitudeBp: number }[];
+  readonly unverifiable: readonly string[];
+}): AutomationJobCriticReceipt {
+  try {
+    const seen = new Set<string>();
+    const deltas: AutomationJobCriticDelta[] = [];
+    for (const finding of report.findings) {
+      if (!CRITIC_ID_ORDINALS.has(finding.code) || seen.has(finding.code)) return AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1;
+      if (!Number.isFinite(finding.magnitudeBp)) return AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1;
+      const deltaBp = Math.round(finding.magnitudeBp);
+      if (deltaBp < 0 || deltaBp > AUTOMATION_JOB_CRITIC_MAX_DELTA_BP) return AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1;
+      seen.add(finding.code);
+      deltas.push({ criticId: finding.code as AutomationJobCriticId, deltaBp });
+    }
+    const notMeasured: AutomationJobCriticId[] = [];
+    for (const code of report.unverifiable) {
+      if (!CRITIC_ID_ORDINALS.has(code) || seen.has(code)) return AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1;
+      seen.add(code);
+      notMeasured.push(code as AutomationJobCriticId);
+    }
+    const byOrdinal = (left: string, right: string): number => (CRITIC_ID_ORDINALS.get(left) ?? 0) - (CRITIC_ID_ORDINALS.get(right) ?? 0);
+    const receipt: AutomationJobCriticReceipt = {
+      kind: 'automation-job-critic-v1',
+      executionAuthority: 'none',
+      deltas: [...deltas].sort((left, right) => byOrdinal(left.criticId, right.criticId)),
+      notMeasured: [...notMeasured].sort(byOrdinal),
+    };
+    // The durable decoder is the authority on what may be stored. A receipt
+    // this function cannot round-trip is a bug here, not a record to write.
+    return decodeAutomationJobItem({
+      jobId: 'compaction', ordinal: 0, attachmentId: 'compaction', documentRefId: 'compaction',
+      status: 'succeeded', startedAt: 0, endedAt: 1, exportCount: 0, skipReason: null, criticReceipt: receipt,
+    }) ? receipt : AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1;
+  } catch {
+    return AUTOMATION_JOB_CRITIC_RECEIPT_UNMEASURED_V1;
+  }
 }
 
 /** Runs one closed adaptive decision inside the existing transient document lease. */
@@ -76,6 +266,10 @@ export async function executeAdaptiveProjectBatchTarget(
   if (materialized.errors.length > 0 || materialized.files.length !== 1) throw new Error(materialized.errors[0]?.message ?? 'Project source was unavailable.');
   const result = await deps.runtime.actions.withTransientImageDocument(materialized.files[0]!, async (lease) => {
     guard?.assertActive(); lease.mutationAuthority?.assertActive();
+    // CR8 — advisory before-state, inside the lease and before the only
+    // editor side effect. Total by contract; it cannot fail this target.
+    await deps.criticEvidence?.begin(lease);
+    guard?.assertActive();
     const before = deps.runtime.editor.measureAdaptiveTarget?.();
     if (!before) throw new Error('Adaptive Batch Treatment could not measure the active local layer.');
     const decision = await resolveAdaptiveGoalEnvelope(envelope, before);
@@ -95,6 +289,10 @@ export async function executeAdaptiveProjectBatchTarget(
     const verification = await verifyAdaptiveGoalEnvelope(envelope, after);
     if (!verification.postconditions.every((condition) => condition.passed)) throw new Error('Adaptive Batch Treatment postcondition failed.');
     await persistVerification(verification); // separate fenced receipt before export
+    guard?.assertActive();
+    // The adaptive mutation is complete and proven; read the advisory
+    // after-state before the export recipe runs, still inside this lease.
+    await deps.criticEvidence?.finish(lease);
     guard?.assertActive();
     // The isolated document is intentionally discarded afterwards; only an
     // explicit normal batch export is a durable output of this target.
@@ -119,7 +317,13 @@ export async function executeProjectBatchTarget(
   const run = await (deps.runProjectBatch ?? runAutomationProjectBatchWhileExclusive)(prepared.plan.recipe, [document], deps.runtime, prepared.plan.variables, {
     ...deps.materialization, handleWitnesses: prepared.plan.handleWitnesses, requireHandleWitness: true,
     ...(prepared.plan.approvedCanaryDocumentRefId ? { requiredDocumentIds: [prepared.plan.approvedCanaryDocumentRefId] } : {}),
-  }, guard, deps.observer, deps.stepObserver, prepared.plan.lookPresetSnapshots, { allowEmptyMaterializationResult: true });
+  }, guard, deps.observer, deps.stepObserver, prepared.plan.lookPresetSnapshots, {
+    allowEmptyMaterializationResult: true,
+    // CR8 — an ordinary target's mutations ARE its recipe, so the advisory
+    // after-state is read once the recipe (including its export step) has
+    // completed, still inside the one transient lease.
+    ...(deps.criticEvidence ? { transientLeaseObserver: deps.criticEvidence.leaseObserver } : {}),
+  });
   guard?.assertActive();
   return { ...prepared, run };
 }

@@ -2,7 +2,12 @@ import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
-import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
+import type {
+  AutomationCriticEvidencePortV1,
+  AutomationRuntime,
+  runAutomationProjectBatch,
+  runAutomationProjectBatchWhileExclusive,
+} from '@/lib/automation/recipe/runtime';
 import type { LibraryProject } from '@/lib/library/types';
 import {
   AUTOMATION_JOB_ITEMS_STORE,
@@ -2543,5 +2548,140 @@ describe('AutomationJobCoordinator', () => {
     expect(
       results.filter((result) => result.status === 'blocked'),
     ).toHaveLength(1);
+  });
+});
+
+describe('CR8 — advisory critic evidence through the durable pump', () => {
+  const inspection = (highlights: number) => Object.freeze({
+    version: 'agent-image-inspection-v1' as const,
+    scope: 'document' as const,
+    sampleCount: 64,
+    metrics: {
+      clipping: { highlights, shadows: 0 },
+      'white-balance': { redGreen: 5_000, blueGreen: 5_000 },
+      'zone-stats': { highlightsMean: 8_000, midtonesMean: 5_000, shadowsMean: 2_000 },
+      saturation: { gamutClipped: 0, meanChroma: 1_200, p95Chroma: 4_000 },
+      'luminance-histogram': Object.fromEntries(
+        Array.from({ length: 16 }, (_unused, bin) => [`bin${String(bin).padStart(2, '0')}`, 600]),
+      ),
+    },
+    digest: 'e'.repeat(64),
+  });
+
+  /**
+   * A seam that honours the internal options argument, as the durable runner
+   * does. The public nine-argument type is what the coordinator declares, so
+   * the ten-argument shape is narrowed back to it at the call site — exactly
+   * the asymmetry `ProjectBatchExecutorDeps.runProjectBatch` documents.
+   */
+  function observingRunner(): typeof runAutomationProjectBatch {
+    const runner: typeof runAutomationProjectBatchWhileExclusive = async (
+      _recipe, documents, _runtime, _variables, _deps, _guard, _observer, _stepObserver, _looks, options,
+    ) => {
+      const lease = {
+        assertActive: () => undefined, documentId: 'temporary', leaseId: 'lease',
+        mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: 'source', sourceTabId: 'source-tab', tabId: 'temporary',
+      };
+      await options?.transientLeaseObserver?.onOpened?.(lease);
+      await options?.transientLeaseObserver?.onBeforeClose?.(lease);
+      return completedTarget(documents, 'asset-proof.png');
+    };
+    return runner;
+  }
+
+  function criticRuntime(port: AutomationCriticEvidencePortV1): AutomationRuntime {
+    const base = runtime([]);
+    return {
+      actions: { ...base.actions!, criticEvidence: port },
+      editor: { ...base.editor, getDocumentWitness: () => ({ documentId: 'temporary', revision: 4 }) },
+    };
+  }
+
+  it('settles a finding-bearing receipt without changing status, ordinals, or attention', async () => {
+    const database = new AutomationJobsDatabase({
+      databaseName: `coord-critic-${Math.random()}`,
+      indexedDb: new IDBFactory(),
+      now: () => 1_000,
+    });
+    const current = project();
+    await submit(database, current);
+    const port: AutomationCriticEvidencePortV1 = {
+      begin: async () => ({}) as never,
+      finish: async () => ({ before: inspection(0), after: inspection(240), diff: null }),
+      revoke: () => undefined,
+    };
+    const coordinator = new AutomationJobCoordinator({
+      database, ownerId: 'critic-tab', getProject: async () => current,
+      getRuntime: () => criticRuntime(port),
+      runProjectBatch: observingRunner(),
+    });
+
+    await expect(coordinator.runNext()).resolves.toMatchObject({ status: 'ran' });
+    const record = (await database.list()).jobs[0]!;
+    expect(record.status).toBe('succeeded');
+    // A finding is advisory: nothing about the job's own state moved.
+    expect(hasAutomationJobAttentionCondition(record)).toBe(false);
+    const items = await database.listItems(record.id);
+    expect(items.corruptCount).toBe(0);
+    expect(items.items.map((item) => item.ordinal)).toEqual([0]);
+    expect(items.items[0]).toMatchObject({
+      status: 'succeeded',
+      criticReceipt: {
+        kind: 'automation-job-critic-v1',
+        executionAuthority: 'none',
+        deltas: [{ criticId: 'highlight-clipping-introduced', deltaBp: 240 }],
+        notMeasured: ['perceptual-change-negligible', 'perceptual-change-large'],
+      },
+    });
+  });
+
+  it('produces the identical job record when no evidence port exists, with no receipt at all', async () => {
+    const database = new AutomationJobsDatabase({
+      databaseName: `coord-critic-absent-${Math.random()}`,
+      indexedDb: new IDBFactory(),
+      now: () => 1_000,
+    });
+    const current = project();
+    await submit(database, current);
+    const coordinator = new AutomationJobCoordinator({
+      database, ownerId: 'no-critic-tab', getProject: async () => current,
+      getRuntime: () => runtime([]),
+      runProjectBatch: observingRunner(),
+    });
+
+    await expect(coordinator.runNext()).resolves.toMatchObject({ status: 'ran' });
+    const record = (await database.list()).jobs[0]!;
+    expect(record.status).toBe('succeeded');
+    expect(record.batchSummary).toMatchObject({ processed: 1, skipped: 0, completed: 1 });
+    const items = await database.listItems(record.id);
+    expect(items.items[0]).toMatchObject({ status: 'succeeded', exportCount: 1 });
+    expect(items.items[0]?.criticReceipt).toBeUndefined();
+  });
+
+  it('keeps an unmeasurable target succeeding, with every critic reported as not measured', async () => {
+    const database = new AutomationJobsDatabase({
+      databaseName: `coord-critic-null-${Math.random()}`,
+      indexedDb: new IDBFactory(),
+      now: () => 1_000,
+    });
+    const current = project();
+    await submit(database, current);
+    const port: AutomationCriticEvidencePortV1 = {
+      begin: async () => null,
+      finish: async () => null,
+      revoke: () => undefined,
+    };
+    const coordinator = new AutomationJobCoordinator({
+      database, ownerId: 'null-critic-tab', getProject: async () => current,
+      getRuntime: () => criticRuntime(port),
+      runProjectBatch: observingRunner(),
+    });
+
+    await expect(coordinator.runNext()).resolves.toMatchObject({ status: 'ran' });
+    const record = (await database.list()).jobs[0]!;
+    expect(record.status).toBe('succeeded');
+    const items = await database.listItems(record.id);
+    expect(items.items[0]?.criticReceipt).toMatchObject({ deltas: [] });
+    expect(items.items[0]?.criticReceipt?.notMeasured).toHaveLength(8);
   });
 });
