@@ -10,7 +10,10 @@ import type {
 import { CHECKPOINT_STATUS_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import type { FocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { AgentRunLedgerRegion } from './AgentRunRegion';
-import { AgentRunRestorePoint } from './AgentRunRestorePoint';
+import {
+  AgentRunRestorePoint,
+  type AgentRunRestorePointProps,
+} from './AgentRunRestorePoint';
 import { RunHistoryDisclosure } from './RunHistoryDisclosure';
 import type { AgentRunStage } from '@/ui/automation/agentRun/workspace/types';
 
@@ -31,6 +34,13 @@ interface AgentRunHistoryRegionProps {
   readonly stage?: AgentRunStage;
   readonly runIdRef?: MutableRefObject<string | null>;
   readonly captureLibrarySnapshot?: CanvasActions['captureLibrarySnapshot'];
+  /**
+   * CR4-restore § 11.25 — the restore point an Instant admission already
+   * minted for a given run id, passed straight through to the trigger. This
+   * region decides nothing about it; it is a prop route, exactly like the
+   * three above.
+   */
+  readonly readAdmittedRestorePoint?: AgentRunRestorePointProps['readAdmittedRestorePoint'];
 }
 
 export function AgentRunHistoryRegion({
@@ -43,6 +53,7 @@ export function AgentRunHistoryRegion({
   stage,
   runIdRef,
   captureLibrarySnapshot,
+  readAdmittedRestorePoint,
 }: AgentRunHistoryRegionProps) {
   return (
     <>
@@ -53,6 +64,7 @@ export function AgentRunHistoryRegion({
         capture={captureLibrarySnapshot}
         historyStore={historyStore}
         now={now}
+        readAdmittedRestorePoint={readAdmittedRestorePoint}
         runIdRef={runIdRef}
         stage={stage}
       />

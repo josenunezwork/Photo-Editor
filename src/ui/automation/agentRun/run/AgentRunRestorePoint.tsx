@@ -48,6 +48,13 @@ import type { AgentRunStage } from '@/ui/automation/agentRun/workspace/types';
  * Until the workspace lane passes `stage`/`runIdRef`/`capture` at the
  * `<AgentRunHistoryRegion>` mount (the AX19 handoff), every prop is undefined
  * and this component renders nothing and mints nothing.
+ *
+ * CR4-restore (north-star § 11.25) adds ONE branch in front of the mint: a run
+ * whose Instant admission already saved this document's pre-run version adopts
+ * that version instead of writing a second one. Everything else — the once-per-
+ * run-id rule, the refusal copy, the durable repair, the non-blocking shape —
+ * is unchanged, and a run with no such proof takes exactly the path it always
+ * took.
  */
 
 const PERSIST_MAX_ATTEMPTS = 5;
@@ -60,6 +67,24 @@ type RestorePointNotice =
   | { readonly kind: 'minted' }
   | { readonly kind: 'refused'; readonly reason: AgentRunRestorePointRefusalV1 };
 
+/**
+ * Whether an admitted window's restore point still describes the ref the LIVE
+ * document is tracked by.
+ *
+ * The caller answers "this proof belongs to this run id"; only this trigger can
+ * answer "…and to the document about to be edited", because the linkage is the
+ * same in-memory map the mint itself resolves. If they disagree — a different
+ * document is live, or it is tracked nowhere — the proof is not this run's
+ * restore point and the ordinary mint decides, refusal included.
+ */
+function admittedPointTracksLiveDocument(point: AgentRunRestorePointV1): boolean {
+  const document = useEditorStore.getState().document;
+  if (!document) return false;
+  const link = getProjectDocumentLink(document.id);
+  if (!link) return false;
+  return link.projectId === point.projectId && link.refId === point.refId;
+}
+
 export interface AgentRunRestorePointProps {
   readonly stage?: AgentRunStage;
   readonly runIdRef?: MutableRefObject<string | null>;
@@ -68,6 +93,20 @@ export interface AgentRunRestorePointProps {
   readonly now?: () => number;
   /** Test seam; production uses the real mint. */
   readonly mint?: typeof mintAgentRunRestorePointV1;
+  /**
+   * CR4-restore § 11.25 — the version this run's own Instant admission already
+   * minted, or `null`.
+   *
+   * ADR 0070 decision 3 says an admitted window saves EXACTLY ONE editable
+   * Library version, and § 3.3's awaited coordinator saves it before the first
+   * unreviewed edit. Absent this prop the trigger then wrote a SECOND one for
+   * the same run, spending two of the five capacity slots per Instant run.
+   *
+   * The workspace owns the run-id half of the claim (a proof is handed to the
+   * first run that asks for it and to no other); this component owns the
+   * document half. Every non-Instant run leaves this undefined.
+   */
+  readonly readAdmittedRestorePoint?: (runId: string) => AgentRunRestorePointV1 | null;
 }
 
 export function AgentRunRestorePoint({
@@ -77,6 +116,7 @@ export function AgentRunRestorePoint({
   historyStore,
   now = Date.now,
   mint = mintAgentRunRestorePointV1,
+  readAdmittedRestorePoint,
 }: AgentRunRestorePointProps) {
   const [notice, setNotice] = useState<RestorePointNotice | null>(null);
   const lastMintRunIdRef = useRef<string | null>(null);
@@ -137,6 +177,32 @@ export function AgentRunRestorePoint({
       if (!runId || runId === lastMintRunIdRef.current) return;
       lastMintRunIdRef.current = runId;
       setNotice(null);
+      /*
+       * CR4-restore (north-star § 11.25) — ADR 0070 decision 3's "exactly one
+       * editable Library version" per run, made true.
+       *
+       * An Instant run's awaited admission has already saved this document's
+       * pre-run version by the time this branch runs, so the version this run
+       * is protected by EXISTS; minting a second one protected nothing extra
+       * and cost a second of the five capacity slots, bringing the admission's
+       * own `version-slots-full` refusal twice as close.
+       *
+       * Adoption is not a weaker mint. The adopted point is the one the
+       * coordinator's capacity-safe write returned, it is recorded on this
+       * run's history row by exactly the code below, and it is claimed for one
+       * run id and proved against the live document's ref. When either half is
+       * absent — every non-Instant run, where the prop itself is undefined —
+       * control reaches the mint on the path it always took.
+       */
+      const admitted = readAdmittedRestorePoint?.(runId) ?? null;
+      if (admitted && admittedPointTracksLiveDocument(admitted)) {
+        heldRef.current = { runId, point: admitted, persisted: false };
+        setNotice({ kind: 'minted' });
+        // Same late-terminal repair the mint branch does: a run that ended
+        // while this render was pending still owns the row.
+        if (terminalRunIdRef.current === runId) persistHeldPoint(1);
+        return;
+      }
       void (async () => {
         const document = useEditorStore.getState().document;
         const result = !document
@@ -169,7 +235,16 @@ export function AgentRunRestorePoint({
       terminalRunIdRef.current = lastMintRunIdRef.current;
       persistHeldPoint(1);
     }
-  }, [stage, runIdRef, capture, mint, now, notice, persistHeldPoint]);
+  }, [
+    stage,
+    runIdRef,
+    capture,
+    mint,
+    now,
+    notice,
+    persistHeldPoint,
+    readAdmittedRestorePoint,
+  ]);
 
   if (!notice) return null;
   return (

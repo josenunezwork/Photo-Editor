@@ -248,6 +248,7 @@ import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
 } from '@/lib/automation/agent/run/agentRunHistoryStore';
+import type { AgentRunRestorePointV1 } from '@/lib/automation/agent/run/agentRunRestorePoint';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
 import { type ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs';
@@ -1210,6 +1211,24 @@ export function AgentRunWorkspace({
    * to answer: is this still the same child run the operator admitted?
    */
   const instantChildRunIdRef = useRef<string | null>(null);
+  /**
+   * CR4-restore § 11.25 — the Library version this window's admission already
+   * minted, and the one run id allowed to claim it.
+   *
+   * ADR 0070 decision 3 says exactly one editable version per run. § 3.3's
+   * awaited coordinator writes it before any unreviewed edit; AX21's ordinary
+   * per-run-id trigger then wrote a second for the same run, spending two of
+   * five capacity slots. The trigger now adopts this one instead — but it fires
+   * at stage `requesting`, AFTER `run()` mints the run id and BEFORE the first
+   * proposal latches `instantChildRunIdRef`, so neither the grant's own
+   * `childRunId` nor that latch can answer "is this that run?" at the moment
+   * the question is asked. The FIRST run id to ask while the window is live
+   * claims the proof; every other id is refused it and mints its own.
+   */
+  const instantAdmissionRestoreRef = useRef<{
+    readonly point: AgentRunRestorePointV1;
+    claimedByRunId: string | null;
+  } | null>(null);
   /**
    * CR4-window — whether the LAST proposal decided was one this window
    * admitted, written by `instantWindowAdmitsProposal` and read by
@@ -6731,11 +6750,39 @@ export function AgentRunWorkspace({
     const held = instantGrantRef.current;
     instantGrantRef.current = null;
     setInstantGrant(null);
+    // CR4-restore § 11.25 — the admission's restore proof dies with the window
+    // that minted it. A later ordinary run gets no adopted point and mints its
+    // own, which is exactly AX21's shipped behaviour.
+    instantAdmissionRestoreRef.current = null;
     // A window that is gone dispatches nothing, so an armed first dispatch
     // dies with it rather than waiting for a `canRun` that arrives later.
     setInstantDispatchGeneration(null);
     if (held && actions) actions.releaseTransientComparisonCheckpoint(held.comparisonHandle);
   }, [actions]);
+
+  /**
+   * CR4-restore § 11.25 — the restore point AX21's trigger may adopt for `runId`.
+   *
+   * The claim is once and by identity: the first run id to ask while a live
+   * window's proof is standing takes it, and any other id gets `null` and mints
+   * its own version. That is what makes "the version this run's OWN admission
+   * saved" checkable at stage `requesting`, where the grant's `childRunId` is a
+   * pre-run id and `instantChildRunIdRef` has not latched yet.
+   *
+   * It hands out no authority and cannot cause a write: the only thing that can
+   * be returned is a point a capacity-safe Library write already produced, and
+   * the trigger still proves it against the live document before adopting it.
+   * Stable identity (no deps), so passing it down re-runs no effect.
+   */
+  const readAdmittedInstantRestorePoint = useCallback(
+    (runId: string): AgentRunRestorePointV1 | null => {
+      const held = instantAdmissionRestoreRef.current;
+      if (!held) return null;
+      if (held.claimedByRunId === null) held.claimedByRunId = runId;
+      return held.claimedByRunId === runId ? held.point : null;
+    },
+    [],
+  );
 
   /**
    * The always-visible exit. It marks the parent session revoking
@@ -7002,6 +7049,15 @@ export function AgentRunWorkspace({
       setInstantGrant(admission.grant);
       instantCheckpointIndexRef.current = 0;
       instantChildRunIdRef.current = null;
+      // CR4-restore § 11.25 — this window's ONE Library version, published for
+      // the run that is about to start so AX21's per-run trigger adopts it
+      // rather than writing a second (ADR 0070 decision 3). Unclaimed until a
+      // run asks; the grant is the only thing that mints it, so publishing it
+      // here grants nothing that admission did not already prove.
+      instantAdmissionRestoreRef.current = {
+        claimedByRunId: null,
+        point: admission.grant.restorePoint,
+      };
       addTimeline('instant-admitted', 'ok');
     } finally {
       if (mountedRef.current) setInstantAdmitting(false);
@@ -11130,6 +11186,7 @@ export function AgentRunWorkspace({
         goalLocked={goalLocked}
         historyStore={historyStore}
         now={now}
+        readAdmittedRestorePoint={readAdmittedInstantRestorePoint}
         runIdRef={runIdRef}
         setCheckpointStatus={setCheckpointStatus}
         stage={stage}
