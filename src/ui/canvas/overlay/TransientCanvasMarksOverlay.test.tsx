@@ -144,6 +144,41 @@ describe('the transient marks overlay', () => {
     expect(onActivate).toHaveBeenCalledWith('a');
   });
 
+  /*
+    CR6b — a mark host that does not audition AT ALL.
+
+    The post-edit change hotspots supply `onActivate` and nothing else: a pin
+    explains what already committed, so there is no speculative correction to
+    stage and no audition for a click to resolve prematurely. Recording a
+    press-audition for such a host anyway swallowed every pointer and touch
+    activation forever — the reading was reachable only by Tab then Enter.
+    Chromium proved it twice: the desktop and phone Cut B scenarios each
+    reached a pin, pressed it, and got no Pixel Provenance dialog.
+  */
+  it('activates on the first press when the host does not audition at all', () => {
+    const onActivate = vi.fn();
+    render(
+      <TransientCanvasMarksOverlay
+        activeMarkId={null}
+        canvasSize={canvasSize}
+        marks={[mark('a', 1, { x: 40, y: 40 })]}
+        onActivate={onActivate}
+        regionLabel="Change hotspots"
+        viewport={viewport}
+      />,
+    );
+    const [pin] = screen.getAllByRole('button');
+    fireEvent.pointerDown(pin!, { pointerType: 'touch' });
+    fireEvent.focus(pin!);
+    fireEvent.click(pin!);
+    expect(onActivate).toHaveBeenCalledWith('a');
+    // And the same pin pressed again explains again rather than escalating.
+    fireEvent.pointerDown(pin!, { pointerType: 'touch' });
+    fireEvent.focus(pin!);
+    fireEvent.click(pin!);
+    expect(onActivate).toHaveBeenCalledTimes(2);
+  });
+
   it('activates when the audition came from a hover or a Tab', () => {
     const { onActivate } = renderOverlay({ activeMarkId: 'a' });
     const [first] = screen.getAllByRole('button');

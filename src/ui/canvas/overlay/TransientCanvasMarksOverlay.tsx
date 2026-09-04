@@ -59,6 +59,10 @@ export function TransientCanvasMarksOverlay({
     as focus-then-click, and the owner can stage its speculative frame in the
     milliseconds between — so without this the FIRST tap on a pin resolves it.
     See `transientCanvasMarkPressActivatesV1`.
+
+    Only a host that actually auditions can record one: `onAudition` is what
+    makes a focus an audition, and where the owner passes none there is
+    nothing for the click to resolve early.
   */
   const pressRef = useRef<string | null>(null);
   const pressAuditionRef = useRef<string | null>(null);
@@ -110,7 +114,15 @@ export function TransientCanvasMarksOverlay({
               onActivate(mark.id);
             }}
             onFocus={() => {
-              if (pressRef.current === mark.id && activeMarkId !== mark.id) {
+              /*
+                A press-audition is only recorded for an owner that auditions.
+                The post-edit change hotspots pass `onActivate` alone — a pin
+                explains a frame that already committed and stages nothing —
+                and recording one for them barred every pointer and touch
+                activation for good, leaving the reading reachable only by Tab
+                then Enter. Chromium proved it in both Cut B scenarios.
+              */
+              if (onAudition && pressRef.current === mark.id && activeMarkId !== mark.id) {
                 pressAuditionRef.current = mark.id;
               }
               onAudition?.(mark.id);
