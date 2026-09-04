@@ -1438,3 +1438,29 @@ scans plus touched units 202 green; every `verify` step green. **Bytes:** Agent 
 versions (ADR 0070 decision 3 says one) — lane cr4-restore; AX26's `tightenAgentRunPlanEvaluationV1` has no
 consumer; no `Edits N/4` surface exists (the group label is the counter). Wave gate over the rebased tree
 at `b969ef3e`: full serial Vitest **13,258 passed**, byte gates green (Agent on-demand 364.73 of 430), agent config **109 passed**, `chromium-desktop` 105/106 — the one failure, `projects-responsive.home-library.spec.ts:61` (Project Hub at phone widths), passes 2/2 alone on this tree and 2/2 alone on main: an in-suite timing flake in a file this lane never touches, recorded, not fixed here.
+
+## Canvas Reply — cr4-restore: one restore point per Instant run (2026-09-04)  ✅
+
+Closes ADR 0070 decision 3's "exactly one editable Library version" (north-star §11.25). An Instant run
+wrote two — §3.3's awaited admission and AX21's ordinary per-run-id trigger, measured stable at +2 by
+cr4-window — spending two of the five capacity slots per run. The trigger now recognises the version its
+own run's admission already minted (the workspace publishes the admission proof behind a
+`readAdmittedInstantRestorePoint(runId)` whose claim is taken once; the trigger proves the document half
+itself against the live document's tracked Library ref) and mints nothing; every non-Instant run is
+byte-identical and still saves its own single version. The lane found a second face of the same defect
+nobody had measured: on a one-edit window the duplicate mint often refuses `capture-failed` mid-window
+and tells the operator a protected run is unprotected — adoption cures both, the notice now names the
+version that exists. The §11.25 ADR 0023/0061 reading (the count governs; a "fresh visual-preview
+requirement" is one the window did not itself arm) and ADR 0070's decision-3 clarification are written
+as dated blockquotes. Five dated deviations, one an accepted fourth `run/` file
+(`AgentRunHistoryRegion.tsx`, the actual mount owner, one optional prop). Opus lane (Playwright in-lane
+with a copied `node_modules`), orchestrator audit; landed by fast-forward at `0668072b`.
+
+**Verification.** Proven in Chromium: exactly one new version after a one-edit and after a four-edit
+Instant window, exactly one after an ordinary consented run; the `instant-local` spec 12 green in the
+lane. Lane mutation arms red and restored by sha256 (the trigger mints anyway → `Received: 2`; the
+branch widened to skip ordinary runs → the ordinary pin red, the Instant one green — clean isolation).
+Orchestrator mutant "any run id may claim the admitted restore point" → 1 red (`publishes the admission's one version to the first run that asks, and to no other`), restored by sha256. Six textual scans 127 green; 207 touched/adjacent unit cases
+green; typecheck, lint, lint:imports, docs:check green. **Bytes:** Agent on-demand 364.73 → 364.94
+(+0.21 of 430), install-precache +0.04, entry and boot 0.00, no new module. Wave gate over `0668072b`:
+full serial Vitest **13,265 passed**, byte gates green (Agent on-demand 364.94 of 430), agent config **111 passed**, `chromium-desktop` **106 passed**. This closes the cr4 train: Half B, Half A, host, mount, peek, window, restore.
