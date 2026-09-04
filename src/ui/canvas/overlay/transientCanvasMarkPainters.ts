@@ -1,0 +1,279 @@
+/**
+ * Agent-agnostic transient canvas marks: pure geometry and drawing.
+ *
+ * The Canvas hosts this the way it hosts `overlayPainters` — the caller hands
+ * over already-bounded document-space rectangles and the painter turns them
+ * into screen pixels. It imports no store, no agent module, no annotation
+ * model and no React, so nothing about who measured these rectangles can leak
+ * into the eager canvas graph.
+ *
+ * Unlike the quick-mask tint, a mark is an axis-aligned rectangle, so the
+ * painter needs no raster at all: two clipped `fillRect`/`strokeRect` calls
+ * per mark allocate nothing and are bounded by the canvas, not by the
+ * document. Marks stay in document coordinates and reproject, so zoom, pan,
+ * DPR and resize never invalidate them.
+ */
+
+export interface TransientCanvasMarkRectV1 {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface TransientCanvasMarkV1 {
+  readonly id: string;
+  /** The pin button's accessible name. The painter never draws text. */
+  readonly label: string;
+  readonly ordinal: number;
+  readonly rect: TransientCanvasMarkRectV1;
+  readonly anchor: Readonly<{ x: number; y: number }>;
+}
+
+export interface TransientCanvasMarkViewportV1 {
+  readonly panX: number;
+  readonly panY: number;
+  readonly zoom: number;
+}
+
+export interface TransientCanvasMarkCanvasSizeV1 {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A minimal 2D context surface, so a test needs no DOM canvas. */
+export interface TransientCanvasMarkContextV1 {
+  save: () => void;
+  restore: () => void;
+  beginPath: () => void;
+  rect: (x: number, y: number, width: number, height: number) => void;
+  clip: () => void;
+  fillRect: (x: number, y: number, width: number, height: number) => void;
+  strokeRect: (x: number, y: number, width: number, height: number) => void;
+  fillStyle: string | CanvasGradient | CanvasPattern;
+  strokeStyle: string | CanvasGradient | CanvasPattern;
+  lineWidth: number;
+  setLineDash: (segments: readonly number[]) => void;
+}
+
+/**
+ * The lease a caller takes on the marks layer.
+ *
+ * Marks are a NON-EXCLUSIVE overlay layer (north-star §11 item 5): they never
+ * claim the canvas's one speculative source and never block another occupant.
+ * A lease exists only so a late cleanup cannot erase a newer presentation —
+ * both tokens must match to clear.
+ */
+export type TransientCanvasMarksRequestV1 =
+  | Readonly<{
+      kind: 'show';
+      ownerToken: object;
+      documentId: string;
+      /** The committed revision the marks were measured on. */
+      sourceRevision: number;
+      regionLabel: string;
+      marks: readonly TransientCanvasMarkV1[];
+      activeMarkId: string | null;
+      onActivate: (markId: string) => void;
+      onAudition?: (markId: string | null) => void;
+    }>
+  | Readonly<{ kind: 'clear'; ownerToken: object; leaseToken: string }>;
+
+export type TransientCanvasMarksShowRequestV1 = Extract<TransientCanvasMarksRequestV1, { kind: 'show' }>;
+
+export type TransientCanvasMarksResultV1 =
+  | Readonly<{ code: 'presented'; leaseToken: string }>
+  | Readonly<{ code: 'cleared' | 'stale' | 'unavailable' }>;
+
+export interface TransientCanvasMarksPresentationV1 {
+  readonly ownerToken: object;
+  readonly leaseToken: string;
+  readonly documentId: string;
+  readonly sourceRevision: number;
+  readonly regionLabel: string;
+  readonly marks: readonly TransientCanvasMarkV1[];
+  readonly activeMarkId: string | null;
+  readonly onActivate: (markId: string) => void;
+  readonly onAudition?: (markId: string | null) => void;
+}
+
+/** How many marks one presentation may carry. Three findings, three hotspots. */
+export const TRANSIENT_CANVAS_MARKS_MAX = 3;
+
+/**
+ * Admits one marks presentation against the document the canvas is showing,
+ * or refuses. The lease token is minted by the host, never by the caller.
+ */
+export function createTransientCanvasMarksPresentationV1(
+  currentDocument: Readonly<{ id: string; revision: number }> | null,
+  request: TransientCanvasMarksShowRequestV1,
+  leaseToken: string,
+): TransientCanvasMarksPresentationV1 | null {
+  try {
+    if (!currentDocument) return null;
+    if (typeof leaseToken !== 'string' || leaseToken.length === 0) return null;
+    if (typeof request.ownerToken !== 'object' || request.ownerToken === null) return null;
+    if (typeof request.onActivate !== 'function') return null;
+    if (currentDocument.id !== request.documentId || currentDocument.revision !== request.sourceRevision) return null;
+    if (!Array.isArray(request.marks) || request.marks.length === 0 || request.marks.length > TRANSIENT_CANVAS_MARKS_MAX) return null;
+    const ids = new Set<string>();
+    for (const mark of request.marks) {
+      if (!mark || typeof mark.id !== 'string' || mark.id.length === 0 || ids.has(mark.id)) return null;
+      if (typeof mark.label !== 'string' || mark.label.length === 0) return null;
+      ids.add(mark.id);
+    }
+    if (request.activeMarkId !== null && !ids.has(request.activeMarkId)) return null;
+    return Object.freeze({
+      ownerToken: request.ownerToken,
+      leaseToken,
+      documentId: request.documentId,
+      sourceRevision: request.sourceRevision,
+      regionLabel: request.regionLabel,
+      marks: Object.freeze([...request.marks]),
+      activeMarkId: request.activeMarkId,
+      onActivate: request.onActivate,
+      ...(typeof request.onAudition === 'function' ? { onAudition: request.onAudition } : {}),
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True while the marks still describe the committed frame they were measured
+ * on. A mark drawn over unmeasured pixels is a false statement.
+ */
+export function transientCanvasMarksAreCurrentV1(
+  presentation: TransientCanvasMarksPresentationV1 | null,
+  currentDocument: Readonly<{ id: string; revision: number }> | null,
+): boolean {
+  return presentation !== null
+    && currentDocument !== null
+    && currentDocument.id === presentation.documentId
+    && currentDocument.revision === presentation.sourceRevision;
+}
+
+/** Both tokens must match, so an old owner cannot clear a re-admitted lease. */
+export function transientCanvasMarksMatchLeaseV1(
+  presentation: TransientCanvasMarksPresentationV1 | null,
+  ownerToken: object,
+  leaseToken: string,
+): boolean {
+  return presentation !== null
+    && presentation.ownerToken === ownerToken
+    && presentation.leaseToken === leaseToken;
+}
+
+/** The active mark's fill. Deliberately low-alpha: it annotates, never hides. */
+export const TRANSIENT_CANVAS_MARK_TINT_STYLE = 'rgba(90,152,255,0.18)';
+export const TRANSIENT_CANVAS_MARK_ACTIVE_STROKE_STYLE = 'rgba(90,152,255,0.95)';
+export const TRANSIENT_CANVAS_MARK_STROKE_STYLE = 'rgba(90,152,255,0.45)';
+/**
+ * Whether a pointer entering a pin may audition it.
+ *
+ * Two rules, and both are §3.8's: touch NEVER synthesises hover — on a phone
+ * the first tap is the audition and the second is the commit — and a hover
+ * with a button held is a drag passing over the pin, not a request to look at
+ * it. `pointerType`/`buttons` are always supplied by a real browser; an
+ * unknown value is read as "mouse, nothing held" rather than refused, so the
+ * rule stays a statement about touch and drags instead of about event
+ * fidelity.
+ */
+export function transientCanvasMarkHoverAuditionsV1(
+  pointerType: string | null | undefined,
+  buttons: number | null | undefined,
+): boolean {
+  if (pointerType === 'touch') return false;
+  return !(typeof buttons === 'number' && buttons !== 0);
+}
+
+/** Pins are ≥ 44 px so a finger can hit one. */
+export const TRANSIENT_CANVAS_MARK_PIN_SIZE_PX = 44;
+
+/**
+ * Projects a document point into the canvas viewport, or null when it falls
+ * outside the visible canvas.
+ *
+ * An offscreen anchor returns null rather than a floating, detached pin — the
+ * same rule the durable annotation pins follow. The ordered marks stay
+ * screen-reader reachable in their own region even when their pin is undrawn.
+ */
+export function transientCanvasMarkScreenPoint(
+  point: Readonly<{ x: number; y: number }>,
+  viewport: TransientCanvasMarkViewportV1,
+  canvasSize: TransientCanvasMarkCanvasSizeV1,
+): Readonly<{ x: number; y: number }> | null {
+  const x = viewport.panX + point.x * viewport.zoom;
+  const y = viewport.panY + point.y * viewport.zoom;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (x < 0 || y < 0 || x > canvasSize.width || y > canvasSize.height) return null;
+  return Object.freeze({ x, y });
+}
+
+/**
+ * Projects a document rect into the canvas viewport and clamps it to the
+ * visible canvas. Null means nothing of it is on screen.
+ */
+export function transientCanvasMarkScreenRect(
+  rect: TransientCanvasMarkRectV1,
+  viewport: TransientCanvasMarkViewportV1,
+  canvasSize: TransientCanvasMarkCanvasSizeV1,
+): TransientCanvasMarkRectV1 | null {
+  const zoom = viewport.zoom;
+  if (!Number.isFinite(zoom) || zoom <= 0) return null;
+  const left = viewport.panX + rect.x * zoom;
+  const top = viewport.panY + rect.y * zoom;
+  const right = left + rect.width * zoom;
+  const bottom = top + rect.height * zoom;
+  if (!Number.isFinite(left) || !Number.isFinite(top) || !Number.isFinite(right) || !Number.isFinite(bottom)) return null;
+  const clampedLeft = Math.max(0, Math.min(canvasSize.width, left));
+  const clampedTop = Math.max(0, Math.min(canvasSize.height, top));
+  const clampedRight = Math.max(0, Math.min(canvasSize.width, right));
+  const clampedBottom = Math.max(0, Math.min(canvasSize.height, bottom));
+  if (clampedRight - clampedLeft <= 0 || clampedBottom - clampedTop <= 0) return null;
+  return Object.freeze({
+    x: clampedLeft,
+    y: clampedTop,
+    width: clampedRight - clampedLeft,
+    height: clampedBottom - clampedTop,
+  });
+}
+
+/**
+ * Draws the marks over the already-clipped overlay canvas.
+ *
+ * Only the ACTIVE mark is tinted; the rest get a thin outline, so a photograph
+ * with three marks is still a photograph. Every call is balanced
+ * (`save`/`restore`) and clipped to the canvas, and nothing here reads or
+ * writes any state.
+ */
+export function drawTransientCanvasMarksV1(
+  context: TransientCanvasMarkContextV1,
+  marks: readonly TransientCanvasMarkV1[],
+  activeMarkId: string | null,
+  viewport: TransientCanvasMarkViewportV1,
+  canvasSize: TransientCanvasMarkCanvasSizeV1,
+): void {
+  if (marks.length === 0) return;
+  context.save();
+  try {
+    context.beginPath();
+    context.rect(0, 0, canvasSize.width, canvasSize.height);
+    context.clip();
+    context.setLineDash([]);
+    for (const mark of marks) {
+      const screen = transientCanvasMarkScreenRect(mark.rect, viewport, canvasSize);
+      if (!screen) continue;
+      const active = mark.id === activeMarkId;
+      if (active) {
+        context.fillStyle = TRANSIENT_CANVAS_MARK_TINT_STYLE;
+        context.fillRect(screen.x, screen.y, screen.width, screen.height);
+      }
+      context.strokeStyle = active ? TRANSIENT_CANVAS_MARK_ACTIVE_STROKE_STYLE : TRANSIENT_CANVAS_MARK_STROKE_STYLE;
+      context.lineWidth = active ? 2 : 1;
+      context.strokeRect(screen.x + 0.5, screen.y + 0.5, Math.max(0, screen.width - 1), Math.max(0, screen.height - 1));
+    }
+  } finally {
+    context.restore();
+  }
+}

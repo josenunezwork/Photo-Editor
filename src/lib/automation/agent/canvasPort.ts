@@ -150,6 +150,17 @@ export interface AgentImageInspectionRequest {
   metrics: readonly AgentImageInspectionMetric[];
   scope: AgentImageInspectionScope;
   rect?: AgentImageInspectionRect;
+  /**
+   * CR6 — a LOCAL-ONLY downward readback cap, in sampled RGBA pixels.
+   *
+   * The shipped ceiling is per call, so a caller that issues ten reads may
+   * authorise ten times 65,536 pixels. A caller that wants a whole batch to
+   * fit inside one 256 KiB envelope asks for less here. It can only narrow:
+   * the host clamps it to the shipped cap and ignores anything larger, zero,
+   * or non-integral. It is deliberately absent from the provider DTO parsers,
+   * so no provider request can reach it.
+   */
+  maxReadbackSamples?: number;
 }
 
 export interface AgentCheckpointDiffRequest {

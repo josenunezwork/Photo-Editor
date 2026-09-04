@@ -1,0 +1,208 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  TRANSIENT_CANVAS_MARKS_MAX,
+  TRANSIENT_CANVAS_MARK_ACTIVE_STROKE_STYLE,
+  TRANSIENT_CANVAS_MARK_STROKE_STYLE,
+  TRANSIENT_CANVAS_MARK_TINT_STYLE,
+  createTransientCanvasMarksPresentationV1,
+  drawTransientCanvasMarksV1,
+  transientCanvasMarkHoverAuditionsV1,
+  transientCanvasMarkScreenPoint,
+  transientCanvasMarkScreenRect,
+  transientCanvasMarksAreCurrentV1,
+  transientCanvasMarksMatchLeaseV1,
+  type TransientCanvasMarkContextV1,
+  type TransientCanvasMarkV1,
+  type TransientCanvasMarksShowRequestV1,
+} from './transientCanvasMarkPainters';
+
+function mark(id: string, overrides: Partial<TransientCanvasMarkV1> = {}): TransientCanvasMarkV1 {
+  return {
+    id,
+    label: `Mark ${id}`,
+    ordinal: 1,
+    rect: { x: 10, y: 10, width: 40, height: 30 },
+    anchor: { x: 30, y: 25 },
+    ...overrides,
+  };
+}
+
+interface RecordingContext extends TransientCanvasMarkContextV1 {
+  readonly calls: string[];
+}
+
+function recordingContext(): RecordingContext {
+  const calls: string[] = [];
+  return {
+    calls,
+    save: () => calls.push('save'),
+    restore: () => calls.push('restore'),
+    beginPath: () => calls.push('beginPath'),
+    rect: (x, y, width, height) => calls.push(`rect:${String(x)},${String(y)},${String(width)},${String(height)}`),
+    clip: () => calls.push('clip'),
+    fillRect: (x, y, width, height) => calls.push(`fillRect:${String(x)},${String(y)},${String(width)},${String(height)}`),
+    strokeRect: (x, y, width, height) => calls.push(`strokeRect:${String(Math.round(x))},${String(Math.round(y))},${String(Math.round(width))},${String(Math.round(height))}`),
+    setLineDash: () => calls.push('setLineDash'),
+    set fillStyle(value: string | CanvasGradient | CanvasPattern) { calls.push(`fillStyle:${String(value)}`); },
+    get fillStyle() { return ''; },
+    set strokeStyle(value: string | CanvasGradient | CanvasPattern) { calls.push(`strokeStyle:${String(value)}`); },
+    get strokeStyle() { return ''; },
+    set lineWidth(value: number) { calls.push(`lineWidth:${String(value)}`); },
+    get lineWidth() { return 1; },
+  };
+}
+
+const viewport = { panX: 0, panY: 0, zoom: 1 };
+const canvasSize = { width: 200, height: 150 };
+
+describe('projection is bounded in every direction', () => {
+  it('reprojects with zoom and pan and returns null offscreen', () => {
+    expect(transientCanvasMarkScreenPoint({ x: 10, y: 20 }, { panX: 5, panY: 7, zoom: 2 }, canvasSize)).toEqual({ x: 25, y: 47 });
+    expect(transientCanvasMarkScreenPoint({ x: 10, y: 20 }, { panX: -1_000, panY: 0, zoom: 1 }, canvasSize)).toBeNull();
+    expect(transientCanvasMarkScreenPoint({ x: 10_000, y: 0 }, viewport, canvasSize)).toBeNull();
+    expect(transientCanvasMarkScreenPoint({ x: 0, y: 0 }, { panX: Number.NaN, panY: 0, zoom: 1 }, canvasSize)).toBeNull();
+  });
+
+  it('clamps a rect that overhangs the canvas rather than drawing past it', () => {
+    expect(transientCanvasMarkScreenRect({ x: -50, y: -50, width: 100, height: 100 }, viewport, canvasSize))
+      .toEqual({ x: 0, y: 0, width: 50, height: 50 });
+    expect(transientCanvasMarkScreenRect({ x: 180, y: 140, width: 100, height: 100 }, viewport, canvasSize))
+      .toEqual({ x: 180, y: 140, width: 20, height: 10 });
+  });
+
+  it('survives extreme aspect ratios and refuses degenerate zoom', () => {
+    expect(transientCanvasMarkScreenRect({ x: 0, y: 0, width: 1, height: 100_000 }, { panX: 0, panY: 0, zoom: 0.001 }, canvasSize))
+      .toEqual({ x: 0, y: 0, width: 0.001, height: 100 });
+    expect(transientCanvasMarkScreenRect({ x: 0, y: 0, width: 10, height: 10 }, { panX: 0, panY: 0, zoom: 0 }, canvasSize)).toBeNull();
+    expect(transientCanvasMarkScreenRect({ x: 0, y: 0, width: 10, height: 10 }, { panX: 0, panY: 0, zoom: -1 }, canvasSize)).toBeNull();
+    // Entirely off to the left: nothing to draw, and no negative-width rect.
+    expect(transientCanvasMarkScreenRect({ x: -100, y: 0, width: 10, height: 10 }, viewport, canvasSize)).toBeNull();
+  });
+});
+
+describe('the painter tints only the active mark', () => {
+  it('fills once, strokes each visible mark, and balances save/restore', () => {
+    const context = recordingContext();
+    drawTransientCanvasMarksV1(context, [mark('a'), mark('b', { rect: { x: 60, y: 60, width: 20, height: 20 } })], 'a', viewport, canvasSize);
+    const fills = context.calls.filter((call) => call.startsWith('fillRect:'));
+    const strokes = context.calls.filter((call) => call.startsWith('strokeRect:'));
+    expect(fills).toEqual(['fillRect:10,10,40,30']);
+    expect(strokes).toHaveLength(2);
+    expect(context.calls.filter((call) => call === 'save')).toHaveLength(1);
+    expect(context.calls.filter((call) => call === 'restore')).toHaveLength(1);
+    expect(context.calls[context.calls.length - 1]).toBe('restore');
+    expect(context.calls).toContain(`fillStyle:${TRANSIENT_CANVAS_MARK_TINT_STYLE}`);
+    expect(context.calls).toContain(`strokeStyle:${TRANSIENT_CANVAS_MARK_ACTIVE_STROKE_STYLE}`);
+    expect(context.calls).toContain(`strokeStyle:${TRANSIENT_CANVAS_MARK_STROKE_STYLE}`);
+  });
+
+  it('clips to the canvas before drawing anything', () => {
+    const context = recordingContext();
+    drawTransientCanvasMarksV1(context, [mark('a')], null, viewport, canvasSize);
+    expect(context.calls.slice(0, 4)).toEqual(['save', 'beginPath', 'rect:0,0,200,150', 'clip']);
+    expect(context.calls.filter((call) => call.startsWith('fillRect:'))).toEqual([]);
+  });
+
+  it('draws nothing for an empty list or a fully offscreen mark, and never allocates a raster', () => {
+    const empty = recordingContext();
+    drawTransientCanvasMarksV1(empty, [], 'a', viewport, canvasSize);
+    expect(empty.calls).toEqual([]);
+    const offscreen = recordingContext();
+    drawTransientCanvasMarksV1(offscreen, [mark('a', { rect: { x: 5_000, y: 5_000, width: 10, height: 10 } })], 'a', viewport, canvasSize);
+    expect(offscreen.calls.filter((call) => call.startsWith('fillRect:') || call.startsWith('strokeRect:'))).toEqual([]);
+    // The painter surface has no ImageData/putImageData/createImageData at
+    // all, so a document-sized allocation is impossible by construction.
+    expect(Object.keys(recordingContext())).not.toContain('putImageData');
+  });
+
+  it('restores the context even if a draw call throws', () => {
+    const context = recordingContext();
+    const throwing: TransientCanvasMarkContextV1 = { ...context, fillRect: () => { throw new Error('lost'); } };
+    expect(() => drawTransientCanvasMarksV1(throwing, [mark('a')], 'a', viewport, canvasSize)).toThrow('lost');
+    expect(context.calls).toContain('restore');
+  });
+});
+
+describe('the hover rule', () => {
+  it('refuses touch and refuses a hover with a button held', () => {
+    expect(transientCanvasMarkHoverAuditionsV1('touch', 0)).toBe(false);
+    expect(transientCanvasMarkHoverAuditionsV1('touch', 1)).toBe(false);
+    expect(transientCanvasMarkHoverAuditionsV1('mouse', 1)).toBe(false);
+    expect(transientCanvasMarkHoverAuditionsV1('pen', 2)).toBe(false);
+  });
+
+  it('admits an ordinary mouse or pen hover, including an unreported one', () => {
+    expect(transientCanvasMarkHoverAuditionsV1('mouse', 0)).toBe(true);
+    expect(transientCanvasMarkHoverAuditionsV1('pen', 0)).toBe(true);
+    expect(transientCanvasMarkHoverAuditionsV1(null, null)).toBe(true);
+    expect(transientCanvasMarkHoverAuditionsV1(undefined, undefined)).toBe(true);
+  });
+});
+
+describe('the marks lease', () => {
+  const request = (overrides: Partial<TransientCanvasMarksShowRequestV1> = {}): TransientCanvasMarksShowRequestV1 => ({
+    kind: 'show',
+    ownerToken: Object.freeze({}),
+    documentId: 'doc-1',
+    sourceRevision: 7,
+    regionLabel: 'Look findings',
+    marks: [mark('a'), mark('b')],
+    activeMarkId: null,
+    onActivate: () => undefined,
+    ...overrides,
+  }) as TransientCanvasMarksShowRequestV1;
+
+  it('admits a presentation only for the exact committed frame', () => {
+    expect(createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 7 }, request(), 'lease-1')).not.toBeNull();
+    expect(createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 8 }, request(), 'lease-1')).toBeNull();
+    expect(createTransientCanvasMarksPresentationV1({ id: 'doc-2', revision: 7 }, request(), 'lease-1')).toBeNull();
+    expect(createTransientCanvasMarksPresentationV1(null, request(), 'lease-1')).toBeNull();
+    expect(createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 7 }, request(), '')).toBeNull();
+  });
+
+  it('refuses an unbounded, empty, duplicated or dangling-active mark list', () => {
+    const many = Array.from({ length: TRANSIENT_CANVAS_MARKS_MAX + 1 }, (_unused, index) => mark(`m${String(index)}`));
+    expect(createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 7 }, request({ marks: many }), 'l')).toBeNull();
+    expect(createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 7 }, request({ marks: [] }), 'l')).toBeNull();
+    expect(createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 7 }, request({ marks: [mark('a'), mark('a')] }), 'l')).toBeNull();
+    expect(createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 7 }, request({ activeMarkId: 'nope' }), 'l')).toBeNull();
+    expect(createTransientCanvasMarksPresentationV1(
+      { id: 'doc-1', revision: 7 },
+      request({ onActivate: null as unknown as () => void }),
+      'l',
+    )).toBeNull();
+  });
+
+  it('goes stale with the committed frame it was measured on', () => {
+    const presentation = createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 7 }, request(), 'lease-1')!;
+    expect(transientCanvasMarksAreCurrentV1(presentation, { id: 'doc-1', revision: 7 })).toBe(true);
+    expect(transientCanvasMarksAreCurrentV1(presentation, { id: 'doc-1', revision: 8 })).toBe(false);
+    expect(transientCanvasMarksAreCurrentV1(presentation, null)).toBe(false);
+    expect(transientCanvasMarksAreCurrentV1(null, { id: 'doc-1', revision: 7 })).toBe(false);
+  });
+
+  it('needs BOTH tokens to clear, so a late cleanup cannot erase a newer presentation', () => {
+    const owner = Object.freeze({});
+    const first = createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 7 }, request({ ownerToken: owner }), 'lease-1')!;
+    const second = createTransientCanvasMarksPresentationV1({ id: 'doc-1', revision: 7 }, request({ ownerToken: owner }), 'lease-2')!;
+    expect(transientCanvasMarksMatchLeaseV1(first, owner, 'lease-1')).toBe(true);
+    expect(transientCanvasMarksMatchLeaseV1(second, owner, 'lease-1')).toBe(false);
+    expect(transientCanvasMarksMatchLeaseV1(second, Object.freeze({}), 'lease-2')).toBe(false);
+  });
+
+  it('carries the caller callbacks through without calling them', () => {
+    const onActivate = vi.fn();
+    const onAudition = vi.fn();
+    const presentation = createTransientCanvasMarksPresentationV1(
+      { id: 'doc-1', revision: 7 },
+      request({ onActivate, onAudition }),
+      'lease-1',
+    )!;
+    expect(presentation.onActivate).toBe(onActivate);
+    expect(presentation.onAudition).toBe(onAudition);
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(onAudition).not.toHaveBeenCalled();
+    expect(Object.isFrozen(presentation)).toBe(true);
+  });
+});

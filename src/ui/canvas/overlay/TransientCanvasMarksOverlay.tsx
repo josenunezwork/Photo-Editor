@@ -1,0 +1,105 @@
+import type { PointerEvent as ReactPointerEvent } from 'react';
+
+import {
+  TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
+  transientCanvasMarkHoverAuditionsV1,
+  transientCanvasMarkScreenPoint,
+  type TransientCanvasMarkCanvasSizeV1,
+  type TransientCanvasMarkV1,
+  type TransientCanvasMarkViewportV1,
+} from './transientCanvasMarkPainters';
+
+/**
+ * The DOM half of the transient marks: focusable pins projected into the
+ * canvas viewport.
+ *
+ * It is deliberately agent-agnostic. It receives neutral DTOs and callbacks
+ * and imports no agent module, no annotation slice and no store, so the eager
+ * Canvas can host it without learning what a Look finding is.
+ *
+ * The wrapper is `pointer-events-none` and only the ≥ 44 px pin buttons are
+ * `pointer-events-auto`, so empty canvas keeps driving brush and selection.
+ * Pins stop propagation and never capture the pointer or drag: a mark carries
+ * no spatial authority, so there is nothing to move.
+ */
+export interface TransientCanvasMarksOverlayProps {
+  readonly marks: readonly TransientCanvasMarkV1[];
+  readonly activeMarkId: string | null;
+  readonly regionLabel: string;
+  readonly viewport: TransientCanvasMarkViewportV1;
+  readonly canvasSize: TransientCanvasMarkCanvasSizeV1;
+  /** A deliberate activation. Never fired by hover, drag, or pointer cancel. */
+  readonly onActivate: (markId: string) => void;
+  /** Focus/hover twins. An audition may only change what is displayed. */
+  readonly onAudition?: (markId: string | null) => void;
+}
+
+export function TransientCanvasMarksOverlay({
+  marks,
+  activeMarkId,
+  regionLabel,
+  viewport,
+  canvasSize,
+  onActivate,
+  onAudition,
+}: TransientCanvasMarksOverlayProps) {
+  if (marks.length === 0) return null;
+  const stop = (event: ReactPointerEvent<HTMLButtonElement>) => event.stopPropagation();
+  return (
+    <div
+      aria-label={regionLabel}
+      className="pointer-events-none absolute inset-0 z-[7]"
+      data-automation-workspace-host="true"
+      data-transient-canvas-marks="true"
+      role="group"
+    >
+      {marks.map((mark) => {
+        const point = transientCanvasMarkScreenPoint(mark.anchor, viewport, canvasSize);
+        if (!point) return null;
+        const active = mark.id === activeMarkId;
+        return (
+          <button
+            aria-label={mark.label}
+            aria-pressed={active}
+            className={
+              'focus-ring pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border text-[11px] font-semibold tabular-nums shadow-sm shadow-black/25 transition-[background-color,border-color] duration-150 ease-pro motion-reduce:transition-none '
+              + (active
+                ? 'border-accent bg-accent text-white'
+                : 'border-accent-muted bg-panel-raised text-accent-hover hover:bg-hover')
+            }
+            data-transient-canvas-mark-active={active ? 'true' : 'false'}
+            data-transient-canvas-mark-id={mark.id}
+            key={mark.id}
+            onBlur={() => onAudition?.(null)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onActivate(mark.id);
+            }}
+            onFocus={() => onAudition?.(mark.id)}
+            onPointerDown={stop}
+            onPointerEnter={(event) => {
+              if (!transientCanvasMarkHoverAuditionsV1(event.pointerType, event.buttons)) return;
+              onAudition?.(mark.id);
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === 'touch') return;
+              onAudition?.(null);
+            }}
+            onPointerUp={stop}
+            style={{
+              height: TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
+              left: point.x,
+              minHeight: TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
+              minWidth: TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
+              top: point.y,
+              width: TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
+            }}
+            type="button"
+          >
+            {mark.ordinal}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

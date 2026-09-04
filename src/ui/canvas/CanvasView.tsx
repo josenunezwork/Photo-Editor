@@ -137,6 +137,23 @@ import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
+/*
+  CR6 — the transient marks layer. Both modules are agent-agnostic by
+  construction: geometry, a painter and focusable pin buttons, with no import
+  of an agent module, the automation runtime, Agent Run UI, the annotation
+  slice or the store. What the marks MEAN arrives as data through
+  `presentTransientCanvasMarks`, so the eager Canvas never learns it.
+*/
+import {
+  createTransientCanvasMarksPresentationV1,
+  drawTransientCanvasMarksV1,
+  transientCanvasMarksAreCurrentV1,
+  transientCanvasMarksMatchLeaseV1,
+  type TransientCanvasMarksPresentationV1,
+  type TransientCanvasMarksRequestV1,
+  type TransientCanvasMarksResultV1,
+} from './overlay/transientCanvasMarkPainters';
+import { TransientCanvasMarksOverlay } from './overlay/TransientCanvasMarksOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
@@ -1149,6 +1166,10 @@ export function CanvasView() {
    * the pixels it derived are the pixels on screen — which is why a new lease
    * mints a new frozen `lease` object rather than reusing one.
    */
+  const [transientCanvasMarks, setTransientCanvasMarks] = useState<TransientCanvasMarksPresentationV1 | null>(null);
+  /** What the rAF overlay loop is allowed to paint this frame; see below. */
+  const transientCanvasMarksPaintRef = useRef<TransientCanvasMarksPresentationV1 | null>(null);
+  const transientCanvasMarksLeaseRef = useRef(0);
   const canvasEdgeOverlayHostRef = useRef<HTMLDivElement | null>(null);
   const canvasEdgeOverlayOccupantRef = useRef<Readonly<{
     owner: object;
@@ -2123,6 +2144,33 @@ export function CanvasView() {
    * element and a rectangle; whether anything may be *shown* on the canvas is
    * the separate, exclusive concern of `previewTransientDocument`.
    */
+  /**
+   * CR6 — the transient marks layer (`.codex/cr6-marks-on-the-photo.md` §3.11).
+   *
+   * Deliberately NON-EXCLUSIVE, and deliberately not a second speculative
+   * source: a presentation shows bounded rectangles and pins over the frame
+   * that is already committed, so it never competes with
+   * `previewTransientDocument` and never refuses because that slot is busy.
+   * The lease exists for one reason — a late cleanup must not be able to erase
+   * a newer presentation — so a clear needs BOTH tokens.
+   */
+  const presentTransientCanvasMarks = useCallback((
+    request: TransientCanvasMarksRequestV1,
+  ): TransientCanvasMarksResultV1 => {
+    const current = useEditorStore.getState().document;
+    if (request.kind === 'clear') {
+      setTransientCanvasMarks((held) => transientCanvasMarksMatchLeaseV1(held, request.ownerToken, request.leaseToken) ? null : held);
+      return Object.freeze({ code: 'cleared' as const });
+    }
+    if (!current) return Object.freeze({ code: 'unavailable' as const });
+    transientCanvasMarksLeaseRef.current += 1;
+    const leaseToken = `canvas-marks-${String(transientCanvasMarksLeaseRef.current)}`;
+    const presentation = createTransientCanvasMarksPresentationV1(current, request, leaseToken);
+    if (!presentation) return Object.freeze({ code: 'stale' as const });
+    setTransientCanvasMarks(presentation);
+    return Object.freeze({ code: 'presented' as const, leaseToken });
+  }, []);
+
   const registerCanvasEdgeOverlay = useCallback((
     request: CanvasEdgeOverlayRegistrationRequestV1,
   ): CanvasEdgeOverlayRegistrationResultV1 => {
@@ -3438,6 +3486,18 @@ export function CanvasView() {
 
       if (quickMaskActive) {
         drawQuickMaskTint();
+      }
+
+      /*
+        CR6 — after the quick mask, before the selection ants and every tool
+        handle. The ref is set by the suppression effect below, which is the
+        only place that decides whether the marks describe what is on screen;
+        reading it here keeps the marks out of this effect's dependency list,
+        so a presentation never restarts the load-order-sensitive overlay loop.
+      */
+      const paintedMarks = transientCanvasMarksPaintRef.current;
+      if (paintedMarks) {
+        drawTransientCanvasMarksV1(context, paintedMarks.marks, paintedMarks.activeMarkId, viewport, canvasSize);
       }
 
       if (committedSelectionBoundary) {
@@ -4952,7 +5012,7 @@ export function CanvasView() {
   );
 
   const inspectImage = useCallback(
-    async ({ documentId, expectedDocument, expectedRevision, metrics, scope, rect }: AgentImageInspectionRequest) => {
+    async ({ documentId, expectedDocument, expectedRevision, maxReadbackSamples, metrics, scope, rect }: AgentImageInspectionRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const capturedDocument = expectedDocument ?? currentDocument;
@@ -4975,7 +5035,11 @@ export function CanvasView() {
       try {
         const sampleModule = await resolveAgentInspectionSampleModule();
         if (!sampleModule) return null;
-        const maxEdge = sampleModule.agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
+        // CR6 — a caller may ask for FEWER sampled pixels than the shipped
+        // per-call ceiling, so a ten-read batch can fit inside one 256 KiB
+        // envelope. The helper clamps; nothing here can raise the cap.
+        const maxSamples = sampleModule.agentImageInspectionBoundedMaxSamples(maxReadbackSamples);
+        const maxEdge = sampleModule.agentImageInspectionMaxEdgeForSamples(currentDocument.width, currentDocument.height, maxSamples);
         if (maxEdge === null) return null;
         // ADR 0031: coverage math is agent-run traffic — resolved lazily so it
         // stays out of the precached entry; an unavailable module reads as an
@@ -5011,7 +5075,7 @@ export function CanvasView() {
                 'agent-observation-preview',
                 sampledDocument,
                 (target) => scope === 'rect'
-                  ? compositor.captureCompositeRectSample(target, trustedRect!, 65_536)
+                  ? compositor.captureCompositeRectSample(target, trustedRect!, maxSamples)
                   : compositor.captureCompositeSample(target, maxEdge),
               );
               if (!sampleModule.agentImageInspectionReadbackIsBounded(sampled)) throw new Error('Image inspection sample exceeded its local readback limit.');
@@ -7397,6 +7461,7 @@ export function CanvasView() {
       previewHistorySnapshot,
       computeAgentColorRangeSelection,
       inspectImage,
+      presentTransientCanvasMarks,
       checkpointDiff,
       checkpointDiffImage,
       executeAgentRasterTransform,
@@ -7565,6 +7630,27 @@ export function CanvasView() {
   const comparisonGeometry = comparisonActive
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
     : null;
+  /*
+    CR6 §3.11 — the one place that decides whether the marks may be drawn.
+
+    They are hidden in exactly two narrower cases, and both are honesty rules
+    rather than exclusivity claims: another painter owns the same pixels and
+    would composite ambiguously (Quick Mask), or the canvas is currently
+    showing a document other than the one the marks were measured on (a
+    history scrub, a run-checkpoint comparison, an uncommitted revision) —
+    because a mark drawn over unmeasured pixels is a false statement. The
+    findings stay screen-reader reachable in their own workspace region while
+    the tint and the pin anchors are withheld.
+  */
+  const transientCanvasMarksVisible = transientCanvasMarks !== null
+    && !quickMaskActive
+    && historyScrubPreview === null
+    && !comparisonActive
+    && transientCanvasMarksAreCurrentV1(transientCanvasMarks, document);
+  useEffect(() => {
+    transientCanvasMarksPaintRef.current = transientCanvasMarksVisible ? transientCanvasMarks : null;
+  }, [transientCanvasMarks, transientCanvasMarksVisible]);
+
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
   const recentPreview = recentFiles.slice(0, 12);
   const emptyNewMeta = emptyCanvasActionMeta('new');
@@ -7761,6 +7847,22 @@ export function CanvasView() {
         data-canvas-edge-overlay-host="true"
         ref={canvasEdgeOverlayHostRef}
       />
+      {/*
+        CR6 — the transient marks layer: above the pointer-transparent overlay
+        canvas and the edge host, below durable annotations. The wrapper takes
+        no pointer events; only its ≥ 44 px pin buttons do.
+      */}
+      {transientCanvasMarksVisible && transientCanvasMarks ? (
+        <TransientCanvasMarksOverlay
+          activeMarkId={transientCanvasMarks.activeMarkId}
+          canvasSize={canvasSize}
+          marks={transientCanvasMarks.marks}
+          onActivate={transientCanvasMarks.onActivate}
+          {...(transientCanvasMarks.onAudition ? { onAudition: transientCanvasMarks.onAudition } : {})}
+          regionLabel={transientCanvasMarks.regionLabel}
+          viewport={viewport}
+        />
+      ) : null}
       {document && showAnnotations ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}

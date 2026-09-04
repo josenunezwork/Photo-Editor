@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS,
+  agentImageInspectionBoundedMaxSamples,
   agentImageInspectionMaxEdge,
+  agentImageInspectionMaxEdgeForSamples,
   agentImageInspectionReadbackIsBounded,
   cropAgentImageInspectionRectSample,
   maskAgentImageInspectionSelectionSample,
@@ -80,5 +82,35 @@ describe('computeAgentSelectionCoverageV1 (ADR 0031)', () => {
     expect(coverage).not.toBeNull();
     expect(coverage!.coverageOfDocumentBp).toBeGreaterThanOrEqual(0);
     expect(coverage!.coverageOfDocumentBp).toBeLessThanOrEqual(10_000);
+  });
+});
+
+describe('CR6 — a caller may narrow the readback cap, never widen it', () => {
+  it('clamps every request to the shipped per-call ceiling', () => {
+    expect(agentImageInspectionBoundedMaxSamples(3_640)).toBe(3_640);
+    expect(agentImageInspectionBoundedMaxSamples(32_768)).toBe(32_768);
+    // The one direction that must be impossible.
+    expect(agentImageInspectionBoundedMaxSamples(1_000_000)).toBe(AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS);
+    expect(agentImageInspectionBoundedMaxSamples(AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS + 1))
+      .toBe(AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS);
+  });
+
+  it('falls back to the shipped ceiling for anything absent or nonsensical', () => {
+    for (const value of [undefined, 0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(agentImageInspectionBoundedMaxSamples(value)).toBe(AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS);
+    }
+  });
+
+  it('derives a smaller max edge for a smaller cap and keeps the default identical', () => {
+    const narrow = agentImageInspectionMaxEdgeForSamples(4_000, 3_000, 3_640);
+    const shipped = agentImageInspectionMaxEdge(4_000, 3_000);
+    expect(narrow).not.toBeNull();
+    expect(shipped).not.toBeNull();
+    expect(narrow!).toBeLessThan(shipped!);
+    // The whole-document baseline: ten of these reads must fit one envelope.
+    const scale = Math.min(1, narrow! / 4_000);
+    expect(Math.max(1, Math.round(4_000 * scale)) * Math.max(1, Math.round(3_000 * scale))).toBeLessThanOrEqual(3_640);
+    expect(agentImageInspectionMaxEdgeForSamples(4_000, 3_000, AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS)).toBe(shipped);
+    expect(agentImageInspectionMaxEdgeForSamples(0, 10, 3_640)).toBeNull();
   });
 });

@@ -11,17 +11,39 @@ import type { AgentImageInspectionRect } from '@/lib/automation/agent/agentImage
  */
 export const AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS = 65_536;
 
-export function agentImageInspectionMaxEdge(width: number, height: number): number | null {
+/**
+ * CR6 — narrows the shipped readback cap for one call, never widens it.
+ *
+ * The ceiling above is per call, so a caller issuing a ten-read batch would
+ * otherwise be authorised for ten times that many pixels. A caller that wants
+ * the WHOLE batch inside one 256 KiB envelope asks for a smaller number here;
+ * anything absent, non-integral, zero, negative, or larger than the shipped
+ * cap falls back to the shipped cap. There is deliberately no path by which a
+ * request can raise it.
+ */
+export function agentImageInspectionBoundedMaxSamples(requested: number | undefined): number {
+  if (typeof requested !== 'number' || !Number.isSafeInteger(requested) || requested < 1) {
+    return AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS;
+  }
+  return Math.min(requested, AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS);
+}
+
+export function agentImageInspectionMaxEdgeForSamples(width: number, height: number, maxSamples: number): number | null {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return null;
+  const cap = agentImageInspectionBoundedMaxSamples(maxSamples);
   const longest = Math.max(width, height);
   const shortest = Math.min(width, height);
-  let edge = Math.min(longest, Math.max(1, Math.floor(Math.sqrt((AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS * longest) / shortest))));
+  let edge = Math.min(longest, Math.max(1, Math.floor(Math.sqrt((cap * longest) / shortest))));
   while (edge > 1) {
     const scale = Math.min(1, edge / longest);
-    if (Math.max(1, Math.round(width * scale)) * Math.max(1, Math.round(height * scale)) <= AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS) return edge;
+    if (Math.max(1, Math.round(width * scale)) * Math.max(1, Math.round(height * scale)) <= cap) return edge;
     edge -= 1;
   }
   return 1;
+}
+
+export function agentImageInspectionMaxEdge(width: number, height: number): number | null {
+  return agentImageInspectionMaxEdgeForSamples(width, height, AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS);
 }
 
 /** Returns false instead of trusting a compositor implementation to respect the cap. */

@@ -1,0 +1,176 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { TransientCanvasMarksOverlay } from './TransientCanvasMarksOverlay';
+import {
+  TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
+  type TransientCanvasMarkV1,
+} from './transientCanvasMarkPainters';
+
+afterEach(cleanup);
+
+const OVERLAY_SOURCE = readFileSync(
+  resolve(process.cwd(), 'src/ui/canvas/overlay/TransientCanvasMarksOverlay.tsx'),
+  'utf8',
+);
+
+function mark(id: string, ordinal: number, anchor: { x: number; y: number }): TransientCanvasMarkV1 {
+  return {
+    id,
+    label: `Look finding ${String(ordinal)}: something measurable`,
+    ordinal,
+    rect: { x: anchor.x - 10, y: anchor.y - 10, width: 20, height: 20 },
+    anchor,
+  };
+}
+
+const viewport = { panX: 0, panY: 0, zoom: 1 };
+const canvasSize = { width: 300, height: 200 };
+
+function renderOverlay(overrides: Partial<Parameters<typeof TransientCanvasMarksOverlay>[0]> = {}) {
+  const onActivate = vi.fn();
+  const onAudition = vi.fn();
+  const view = render(
+    <TransientCanvasMarksOverlay
+      activeMarkId={null}
+      canvasSize={canvasSize}
+      marks={[mark('a', 1, { x: 40, y: 40 }), mark('b', 2, { x: 120, y: 90 })]}
+      onActivate={onActivate}
+      onAudition={onAudition}
+      regionLabel="Look findings"
+      viewport={viewport}
+      {...overrides}
+    />,
+  );
+  return { onActivate, onAudition, view };
+}
+
+describe('the transient marks overlay', () => {
+  it('renders a labelled region whose wrapper takes no pointer events', () => {
+    renderOverlay();
+    const region = screen.getByRole('group', { name: 'Look findings' });
+    expect(region.className).toContain('pointer-events-none');
+    expect(region.getAttribute('data-automation-workspace-host')).toBe('true');
+  });
+
+  it('gives every pin a ≥ 44 px hit target that does take pointer events', () => {
+    renderOverlay();
+    const pins = screen.getAllByRole('button');
+    expect(pins).toHaveLength(2);
+    for (const pin of pins) {
+      expect(pin.className).toContain('pointer-events-auto');
+      expect(pin.style.minWidth).toBe(`${String(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX)}px`);
+      expect(pin.style.minHeight).toBe(`${String(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX)}px`);
+    }
+  });
+
+  it('omits an offscreen anchor instead of floating a detached pin', () => {
+    renderOverlay({ marks: [mark('a', 1, { x: 40, y: 40 }), mark('b', 2, { x: 9_000, y: 9_000 })] });
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('renders nothing at all for an empty mark list', () => {
+    const { container } = render(
+      <TransientCanvasMarksOverlay
+        activeMarkId={null}
+        canvasSize={canvasSize}
+        marks={[]}
+        onActivate={() => undefined}
+        regionLabel="Look findings"
+        viewport={viewport}
+      />,
+    );
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('auditions on focus and mouse hover, and clears on blur and leave', () => {
+    const { onAudition, onActivate } = renderOverlay();
+    const [first] = screen.getAllByRole('button');
+    fireEvent.focus(first!);
+    expect(onAudition).toHaveBeenLastCalledWith('a');
+    fireEvent.blur(first!);
+    expect(onAudition).toHaveBeenLastCalledWith(null);
+    // React synthesises pointerenter/pointerleave from pointerover/pointerout,
+    // which is what a real browser delivers and what jsdom can dispatch.
+    fireEvent.pointerOver(first!, { pointerType: 'mouse', buttons: 0 });
+    expect(onAudition).toHaveBeenLastCalledWith('a');
+    fireEvent.pointerOut(first!, { pointerType: 'mouse' });
+    expect(onAudition).toHaveBeenLastCalledWith(null);
+    // An audition is never an activation.
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  /*
+    jsdom's synthetic pointer events carry neither `pointerType` nor `buttons`
+    (both arrive as null), so the touch/held-button rule cannot be expressed
+    here at all. It lives in `transientCanvasMarkHoverAuditionsV1`, is unit
+    tested directly beside the painter, and is exercised for real by the
+    touch browser spec. What this file can prove is that the component asks.
+  */
+  it('consults the hover rule rather than auditioning on any pointer', () => {
+    expect(OVERLAY_SOURCE).toContain('transientCanvasMarkHoverAuditionsV1(event.pointerType, event.buttons)');
+  });
+
+  it('activates once per click and never captures the pointer or drags', () => {
+    const { onActivate } = renderOverlay();
+    const [first] = screen.getAllByRole('button');
+    // jsdom has no pointer-capture implementation; install one so the spy can
+    // prove the component never reaches for it.
+    (first as HTMLElement & { setPointerCapture: (pointerId: number) => void }).setPointerCapture = () => undefined;
+    const capture = vi.spyOn(first!, 'setPointerCapture');
+    fireEvent.pointerDown(first!, { pointerType: 'mouse', buttons: 1 });
+    fireEvent.pointerMove(first!, { pointerType: 'mouse', buttons: 1, clientX: 90 });
+    fireEvent.pointerUp(first!, { pointerType: 'mouse' });
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.click(first!);
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(onActivate).toHaveBeenCalledWith('a');
+  });
+
+  it('stops pointer events from reaching the canvas beneath it', () => {
+    const onCanvasPointerDown = vi.fn();
+    render(
+      <div onPointerDown={onCanvasPointerDown}>
+        <TransientCanvasMarksOverlay
+          activeMarkId={null}
+          canvasSize={canvasSize}
+          marks={[mark('a', 1, { x: 40, y: 40 })]}
+          onActivate={() => undefined}
+          regionLabel="Look findings"
+          viewport={viewport}
+        />
+      </div>,
+    );
+    fireEvent.pointerDown(screen.getByRole('button'), { pointerType: 'mouse', buttons: 1, bubbles: true });
+    expect(onCanvasPointerDown).not.toHaveBeenCalled();
+  });
+
+  it('marks exactly the active pin as pressed', () => {
+    renderOverlay({ activeMarkId: 'b' });
+    const pins = screen.getAllByRole('button');
+    expect(pins.map((pin) => pin.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    expect(pins.map((pin) => pin.getAttribute('data-transient-canvas-mark-active'))).toEqual(['false', 'true']);
+  });
+
+  it('reprojects with zoom and pan rather than caching screen positions', () => {
+    const { view } = renderOverlay();
+    const before = screen.getAllByRole('button')[0]!.style.left;
+    view.rerender(
+      <TransientCanvasMarksOverlay
+        activeMarkId={null}
+        canvasSize={canvasSize}
+        marks={[mark('a', 1, { x: 40, y: 40 }), mark('b', 2, { x: 120, y: 90 })]}
+        onActivate={() => undefined}
+        regionLabel="Look findings"
+        viewport={{ panX: 10, panY: 0, zoom: 2 }}
+      />,
+    );
+    expect(screen.getAllByRole('button')[0]!.style.left).not.toBe(before);
+    expect(screen.getAllByRole('button')[0]!.style.left).toBe('90px');
+  });
+});
