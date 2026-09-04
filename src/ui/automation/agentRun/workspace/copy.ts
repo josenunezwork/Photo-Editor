@@ -2,6 +2,11 @@ import {
   AgentCompanionFailureError,
   isAgentCompanionFailureError,
 } from '@/lib/automation/provider/agentCompanion';
+// CR8 § 3.1: the voice table is keyed by the evaluator's own closed code union,
+// so a code renamed there is a compile error here. `import type` only — the
+// evaluator is dynamic-import-only for every production consumer, and
+// `isolatedModules` guarantees this line emits nothing.
+import type { AgentEditCriticCodeV1 } from '@/lib/automation/agent/agentEditCritic';
 import type { AgentOperatorFeedbackPolicyCodeV1 } from '@/lib/automation/agent/agentExecutionPolicy';
 import {
   isAgentBrowserProviderSourceV1,
@@ -32,6 +37,7 @@ import type { TimelineEntry } from './types';
 //   6. CR4 canvas reply: run history and rewind                      — Reversal copy, held together by the three rules stated at its head.
 //   7. Procedure recovery, repair, and grep-stable presentation copy — Sentences asserted outside their renderers, so they live where tests import them.
 //   8. CR4 Half A: the Instant posture table                         — Kept last on purpose so the CR4 lanes rebase cleanly against one another.
+//   9. CR8 critic voices: the closed label and stance table          — One repository-authored voice per shipped critic code, and nothing else about the photograph.
 // Search for "── N." to jump. This file is the Agent Run copy module: user-facing sentences live here and render sites interpolate them (AGENTS.md § Copy conventions).
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1565,3 +1571,127 @@ export function agentInstantWindowRemainingSentenceV1(remaining: number): string
     ? '1 more edit in this window before your review.'
     : bounded.toString() + ' more edits in this window before your review.';
 }
+
+// ── 9. CR8 critic voices: the closed label and stance table ──
+
+/**
+ * CR8 § 3.1 — the eight critics' voices, as closed repository-authored copy.
+ *
+ * ADR 0074 permits exactly this much personality beside — never inside —
+ * bounded model narration: one label and one fixed stance word per shipped
+ * critic code. Everything numeric in a rendered voice comes from the
+ * evaluator's own `describeAgentEditCriticFindingV1`, which is why this table
+ * holds no number, no percentage, no ΔE unit, and no second threshold. The
+ * lookup key is the code alone; the formatter validates the magnitude and asks
+ * the dynamically loaded evaluator for the measured clause.
+ *
+ * The five labels are fixed interface words, not characters: no model authors
+ * one, none is stored, none enters a provider request, a command argument, an
+ * expectation, a receipt, a taste record, or any durable statement about the
+ * person. A stance word is a posture toward the *measurement* and may never
+ * become a verb the product also uses for an action — that is why
+ * `zone-contrast-collapsed` says `Separate.` and not `Restore.`: the program's
+ * verb table (§ 4 above) has no "Restore", and a stance that collided with one
+ * would read as an offered action rather than a reading.
+ *
+ * No word here may say whether the photograph is any good. The lexicon test in
+ * `copy.policy.test.ts` holds every string below to that.
+ */
+export type CriticVoiceLabelV1 =
+  | 'Printer'
+  | 'Colourist'
+  | 'Kid'
+  | 'Minimalist'
+  | 'Archivist';
+
+export type CriticVoiceStanceV1 =
+  | 'Protect.'
+  | 'Neutralise.'
+  | 'Push.'
+  | 'Ease.'
+  | 'Separate.'
+  | 'Contain.'
+  | 'Smooth.';
+
+export interface CriticVoiceCopyV1 {
+  readonly label: CriticVoiceLabelV1;
+  readonly stance: CriticVoiceStanceV1;
+}
+
+export const CRITIC_VOICE_COPY_V1: Readonly<Record<AgentEditCriticCodeV1, CriticVoiceCopyV1>> =
+  Object.freeze({
+    'highlight-clipping-introduced': Object.freeze({ label: 'Printer', stance: 'Protect.' }),
+    'shadow-clipping-introduced': Object.freeze({ label: 'Printer', stance: 'Protect.' }),
+    'white-balance-drifted': Object.freeze({ label: 'Colourist', stance: 'Neutralise.' }),
+    'perceptual-change-negligible': Object.freeze({ label: 'Kid', stance: 'Push.' }),
+    'perceptual-change-large': Object.freeze({ label: 'Minimalist', stance: 'Ease.' }),
+    'zone-contrast-collapsed': Object.freeze({ label: 'Archivist', stance: 'Separate.' }),
+    'chroma-gamut-clipped': Object.freeze({ label: 'Colourist', stance: 'Contain.' }),
+    'tone-banding-suspected': Object.freeze({ label: 'Printer', stance: 'Smooth.' }),
+  });
+
+/**
+ * The region CR8's actionable suggestions live in.
+ *
+ * It is deliberately OUTSIDE the chip host's one listbox (§ 3.2): a button
+ * nested inside a `role="option"` is neither a real option nor a real button,
+ * and CR1's listbox semantics are not CR8's to change.
+ */
+export const AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY = 'Frame suggestions';
+
+/** `<Label> — <the evaluator's own measured clause> <stance>`. */
+export function agentCriticVoiceSentenceV1(
+  label: CriticVoiceLabelV1,
+  measuredClause: string,
+  stance: CriticVoiceStanceV1,
+): string {
+  return `${label} — ${measuredClause} ${stance}`;
+}
+
+/**
+ * A committing suggestion says the commit in its own accessible name (AX33
+ * § 3.5), and names the reading that produced it so the press is never a
+ * mystery. `frameLabel` is the registering lane's own frame label.
+ */
+export function agentCriticFrameSuggestionNameV1(
+  frameLabel: string,
+  measuredClause: string,
+): string {
+  return `${AGENT_CANVAS_REPLY_APPROVE_COPY} ${frameLabel}: ${measuredClause}`;
+}
+
+/**
+ * A history-group suggestion can only ever select a preview, so its name says
+ * so. CR4 keeps sole ownership of rewind; nothing here reaches it.
+ */
+export function agentCriticHistoryFrameSuggestionNameV1(frameLabel: string): string {
+  return `Preview ${frameLabel}…`;
+}
+
+/** Absent evidence is stated, never rendered as a clean reading. */
+export function agentCriticChecksNotMeasuredCopyV1(count: number): string {
+  const bounded = Number.isSafeInteger(count) && count > 0 ? count : 0;
+  return bounded === 1 ? '1 check not measured' : `${bounded} checks not measured`;
+}
+
+/**
+ * Shown when a reading has no already-registered frame that would reduce it.
+ *
+ * It is readable text and not a disabled control, because a critic with no
+ * honest alternative has nothing to offer and a greyed button would imply it
+ * does (§ 5.1).
+ */
+export const AGENT_CRITIC_NO_ALTERNATIVE_COPY =
+  'No other frame here reduces this measurement without introducing new clipping.';
+
+/** The measurement is advisory; the standing outcome verdict is untouched by it. */
+export const AGENT_CRITIC_ADVISORY_COPY =
+  'These readings are advisory. Approve is still what applies a frame.';
+
+/**
+ * The evaluator's chunk could not be fetched — offline before first use, or a
+ * failed load. Editing, review, and every other control are unaffected, so the
+ * copy states the absence and claims nothing about the pixels.
+ */
+export const AGENT_CRITIC_CHECKS_UNAVAILABLE_COPY =
+  'Pixel checks are not measured for this frame.';

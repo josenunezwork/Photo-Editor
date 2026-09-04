@@ -10,6 +10,10 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import {
+  CriticFrameVoices,
+  type CanvasReplyMeasuredFrameV1,
+} from '@/ui/automation/agentRun/workspace/CriticFrameVoices';
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import {
   AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
@@ -22,6 +26,15 @@ import {
 } from '@/ui/automation/agentRun/workspace/copy';
 
 export const AGENT_CANVAS_REPLY_FRAMES_LISTBOX_ID = 'agent-canvas-reply-frames';
+
+/**
+ * CR8 § 3.2 — where the critics' readings for the displayed frame render.
+ *
+ * One id, because there is one displayed frame: the host points the displayed
+ * option's `aria-describedby` here, so a screen reader hears the reading with
+ * the option rather than as a stray paragraph elsewhere on the page.
+ */
+export const AGENT_CANVAS_REPLY_CRITIC_DESCRIPTION_ID = 'agent-canvas-reply-frame-critics';
 
 export type AgentCanvasReplyStatus = 'idle' | 'busy' | 'showing' | 'failed';
 
@@ -165,6 +178,7 @@ export interface AgentCanvasReplyAction {
 export function AgentCanvasReplyControls({
   detail,
   frameGroups,
+  frameMeasurements,
   identity,
   onReturnToReview,
   primaryAction,
@@ -180,6 +194,16 @@ export function AgentCanvasReplyControls({
    */
   readonly detail?: string;
   readonly frameGroups: readonly AgentCanvasReplyFrameGroup[];
+  /**
+   * CR8 § 3.2 — per-frame critic evidence, keyed by the `frameId` above.
+   *
+   * The registering lane owns supplying it, because the reading must describe
+   * the speculative document its frame displays and only that lane holds it.
+   * Absent or empty, the critics render nothing at all: measurement is a thing
+   * a caller opts into by having measured, never something this host captures
+   * on its behalf.
+   */
+  readonly frameMeasurements?: readonly CanvasReplyMeasuredFrameV1[];
   /** The caller's identity/summary slot; the strip fixes no summary of its own. */
   readonly identity?: ReactNode;
   /**
@@ -389,6 +413,21 @@ export function AgentCanvasReplyControls({
     [frameGroups, selectedFrameId],
   );
 
+  // ---- CR8 critic voices for the one displayed frame -----------------------
+
+  // While the listbox is open the canvas is showing the ACTIVE option — that is
+  // what arrowing auditions — so the readings follow it. Closed, the displayed
+  // frame is the selected one. Either way it is exactly one frame (§ 3.2).
+  const displayedFrameId = open ? activeFrameId : selectedFrameId;
+  const criticFrames = useMemo(() => {
+    if (frameMeasurements === undefined || frameMeasurements.length === 0) return null;
+    if (!frameMeasurements.some((frame) => frame.frameId === displayedFrameId)) return null;
+    const group = frameGroups.find(
+      (candidate) => candidate.frames.some((frame) => frame.id === displayedFrameId),
+    );
+    return group === undefined ? null : group.frames;
+  }, [displayedFrameId, frameGroups, frameMeasurements]);
+
   const triggerLabel = status === 'showing'
     ? AGENT_CANVAS_REPLY_TRIGGER_COPY
     : status === 'busy'
@@ -430,6 +469,9 @@ export function AgentCanvasReplyControls({
           <p className="px-2 pb-0.5 pt-1.5 text-[11px] uppercase tracking-wide text-muted">{group.label}</p>
           {group.frames.map((frame) => (
             <div
+              aria-describedby={criticFrames !== null && frame.id === displayedFrameId
+                ? AGENT_CANVAS_REPLY_CRITIC_DESCRIPTION_ID
+                : undefined}
               aria-disabled={frame.disabled === true}
               aria-selected={selectedFrameId === frame.id}
               className={`focus-ring flex min-h-11 cursor-default items-center gap-2 rounded px-2 text-[13px] ${
@@ -585,6 +627,21 @@ export function AgentCanvasReplyControls({
             ? AGENT_CANVAS_REPLY_FAILURE_COPY
             : AGENT_CANVAS_REPLY_DETAIL_COPY)}
         </p>
+      )}
+      {/*
+        CR8's one mount (§ 3.2). It lives OUTSIDE the listbox on purpose: its
+        suggestions are buttons, and a button inside a `role="option"` is
+        neither. It changes nothing about the trigger, the listbox, the frame
+        groups, or `onAudition` / `onCommit` — it only calls the descriptors the
+        registering lane already published.
+      */}
+      {criticFrames === null || frameMeasurements === undefined ? null : (
+        <CriticFrameVoices
+          descriptionId={AGENT_CANVAS_REPLY_CRITIC_DESCRIPTION_ID}
+          displayedFrameId={displayedFrameId}
+          frames={criticFrames}
+          measurements={frameMeasurements}
+        />
       )}
     </div>
   );

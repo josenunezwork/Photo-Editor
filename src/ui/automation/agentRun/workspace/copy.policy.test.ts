@@ -10,9 +10,15 @@ import {
   AGENT_CANVAS_REPLY_VERB_CANCEL_COPY,
   AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
   AGENT_CANVAS_REPLY_VERB_PUT_BACK_COPY,
+  AGENT_CRITIC_ADVISORY_COPY,
+  AGENT_CRITIC_CHECKS_UNAVAILABLE_COPY,
+  AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+  AGENT_CRITIC_NO_ALTERNATIVE_COPY,
   AGENT_INSTANT_FRAME_THUMBNAIL_UNAVAILABLE_V1,
   AGENT_INSTANT_HAND_BOUNDARY_COPY_V1,
+  CRITIC_VOICE_COPY_V1,
   STATUS_COPY,
+  agentCriticChecksNotMeasuredCopyV1,
   agentInstantRewindConfirmationCopyV1,
   statusMessage,
 } from './copy';
@@ -163,7 +169,7 @@ const SECTION_BANNERS = COPY_LINES.flatMap((line, index) => {
 });
 
 /** The sections this program's nine lanes own. */
-const PROGRAM_SECTIONS = [4, 5, 6, 8] as const;
+const PROGRAM_SECTIONS = [4, 5, 6, 8, 9] as const;
 
 const sectionOf = (line: number): number => {
   let current = 0;
@@ -253,7 +259,7 @@ describe('Canvas Reply — the ADR 0068 section map over copy.ts', () => {
     // characters in the same column. A banner that is not a top-level line is
     // not a banner.
     expect(SECTION_BANNERS.map((banner) => banner.number)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8,
+      1, 2, 3, 4, 5, 6, 7, 8, 9,
     ]);
   });
 
@@ -385,5 +391,76 @@ describe('Canvas Reply — CR4 § 3.12, the three rules the reversal copy states
   it('states the hand boundary in the frame label, before the press and not after it', () => {
     expect(AGENT_INSTANT_HAND_BOUNDARY_COPY_V1).toMatch(/rewind ends here/);
     expect(AGENT_INSTANT_HAND_BOUNDARY_COPY_V1).toMatch(/History is still available/);
+  });
+});
+
+describe('Canvas Reply — CR8 § 3.1, the closed critic voice table', () => {
+  it('is keyed by the shipped critic codes and by nothing else', () => {
+    // The table's TYPE makes it exhaustive over the evaluator's closed union, so
+    // this asserts the other half: that no key was added by hand beside them.
+    const keys = Object.keys(CRITIC_VOICE_COPY_V1);
+    expect(keys).toHaveLength(8);
+    expect(new Set(keys).size).toBe(8);
+    for (const key of keys) expect(key, key).toMatch(/^[a-z]+(-[a-z]+)+$/u);
+  });
+
+  it('holds one label and one stance word per row, and nothing else', () => {
+    for (const [code, voice] of Object.entries(CRITIC_VOICE_COPY_V1)) {
+      expect(Object.keys(voice).sort(), code).toEqual(['label', 'stance']);
+      // A label is a fragment and takes no period; a stance is a one-word
+      // sentence and takes one. Neither carries a number, a percentage, or a
+      // unit — every figure in a rendered voice is the evaluator's.
+      expect(voice.label, code).not.toMatch(/[.…%\d]/u);
+      expect(voice.stance, code).toMatch(/^[A-Z][a-z]+\.$/u);
+    }
+  });
+
+  it('says nothing about whether the photograph is any good', () => {
+    // The evaluator's own lexicon, widened by §3.1's four extra words. The
+    // voices sit one line away from a measurement, which is exactly where
+    // "safe" or "all clear" would be read as a verdict on the picture.
+    const taste =
+      /\b(better|worse|good|bad|improved|degraded|quality|beautiful|ugly|looks|safe|pass|all clear)\b/iu;
+    for (const [code, voice] of Object.entries(CRITIC_VOICE_COPY_V1)) {
+      expect(voice.label, code).not.toMatch(taste);
+      expect(voice.stance, code).not.toMatch(taste);
+    }
+    expect(AGENT_CRITIC_NO_ALTERNATIVE_COPY).not.toMatch(taste);
+    expect(AGENT_CRITIC_CHECKS_UNAVAILABLE_COPY).not.toMatch(taste);
+    expect(AGENT_CRITIC_ADVISORY_COPY).not.toMatch(taste);
+  });
+
+  it('uses no stance word the program already owns as an action verb', () => {
+    // north-star §11 item 3 retires "Restore" outright, and a stance word that
+    // matched Approve, Keep, Cancel, Back to Review or Put Back would read as
+    // an offered action rather than as a reading of the pixels.
+    const verbs = new Set([
+      AGENT_CANVAS_REPLY_APPROVE_COPY,
+      AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
+      AGENT_CANVAS_REPLY_VERB_CANCEL_COPY,
+      AGENT_CANVAS_REPLY_VERB_PUT_BACK_COPY,
+      AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
+      'Restore',
+    ]);
+    for (const voice of Object.values(CRITIC_VOICE_COPY_V1)) {
+      expect(verbs.has(voice.stance.replace(/\.$/u, '')), voice.stance).toBe(false);
+    }
+    expect(COPY_SOURCE).not.toMatch(/'Restore'/u);
+  });
+
+  it('keeps the critic word for missing evidence distinct from the outcome badge’s', () => {
+    // "not measured" belongs to a critic that had no evidence; "Not verifiable"
+    // belongs to `OutcomeVerdictBadge` and means an expectation could not be
+    // graded. CR8 adds the first and does not touch the second (§1.10).
+    expect(AGENT_CRITIC_CHECKS_UNAVAILABLE_COPY).toMatch(/not measured/u);
+    expect(AGENT_CRITIC_CHECKS_UNAVAILABLE_COPY).not.toMatch(/Not verifiable/u);
+    expect(agentCriticChecksNotMeasuredCopyV1(2)).toMatch(/not measured/u);
+    expect(agentCriticChecksNotMeasuredCopyV1(2)).not.toMatch(/Not verifiable/u);
+  });
+
+  it('names the suggestions region without claiming an edit happened', () => {
+    expect(AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY).toBe('Frame suggestions');
+    expect(AGENT_CRITIC_ADVISORY_COPY).toContain(AGENT_CANVAS_REPLY_APPROVE_COPY);
+    expect(AGENT_CRITIC_ADVISORY_COPY).toMatch(/advisory/u);
   });
 });

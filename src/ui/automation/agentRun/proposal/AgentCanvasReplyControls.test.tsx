@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AgentCanvasReplyControls,
+  AGENT_CANVAS_REPLY_CRITIC_DESCRIPTION_ID,
   AGENT_CANVAS_REPLY_FRAMES_LISTBOX_ID,
   AGENT_CANVAS_REPLY_HOLD_DELAY_MS,
   type AgentCanvasReplyFrameGroup,
@@ -32,6 +33,13 @@ import {
   agentInstantCanvasReplyAccessibleNameV1,
   agentInstantRunHistoryGroupLabelV1,
 } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  AGENT_IMAGE_INSPECTION_V1,
+  type AgentImageInspectionV1,
+} from '@/lib/automation/agent/agentImageInspection';
+import type {
+  CanvasReplyMeasuredFrameV1,
+} from '@/ui/automation/agentRun/workspace/CriticFrameVoices';
 
 const peekHosts: HTMLElement[] = [];
 afterEach(() => {
@@ -715,5 +723,117 @@ describe('AgentCanvasReplyControls run-history-only seat', () => {
 
     strip.dispatchEvent(escape);
     expect(escape.defaultPrevented, 'the host does not swallow a key it cannot answer').toBe(false);
+  });
+});
+
+describe('AgentCanvasReplyControls — CR8 § 3.2, the one critic mount', () => {
+  const SUBJECT = {
+    documentId: 'doc-1',
+    documentRevision: 7,
+    documentGeneration: 3,
+    proposalFingerprint: 'fp-1',
+    reportGeneration: 1,
+  } as const;
+
+  function histogramBins(): Record<string, number> {
+    const bins: Record<string, number> = {};
+    for (let bin = 0; bin < 16; bin += 1) bins[`bin${String(bin).padStart(2, '0')}`] = 625;
+    return bins;
+  }
+
+  function inspection(clippingHighlights: number): AgentImageInspectionV1 {
+    return {
+      version: AGENT_IMAGE_INSPECTION_V1,
+      scope: 'document',
+      sampleCount: 64,
+      metrics: {
+        clipping: { highlights: clippingHighlights, shadows: 0 },
+        'white-balance': { redGreen: 5000, blueGreen: 5000 },
+        'zone-stats': { highlightsMean: 8000, midtonesMean: 5000, shadowsMean: 2000 },
+        saturation: { gamutClipped: 0, meanChroma: 1200, p95Chroma: 4000 },
+        'luminance-histogram': histogramBins(),
+      },
+      digest: 'a'.repeat(64),
+    } as AgentImageInspectionV1;
+  }
+
+  function measured(frameId: string, clippingHighlights: number): CanvasReplyMeasuredFrameV1 {
+    return {
+      ...SUBJECT,
+      frameId,
+      choice: { kind: 'shipped-scale', id: `${frameId}-scale`, scalePercent: 100 },
+      beforeInspection: inspection(0),
+      afterInspection: inspection(clippingHighlights),
+      checkpointDiff: null,
+    };
+  }
+
+  const MEASUREMENTS = [measured('proposal', 900), measured('committed', 0)];
+
+  it('renders no critic region at all when the caller supplied no evidence', () => {
+    renderControls();
+    expect(screen.queryByRole('region')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Agent preview:/ }));
+    for (const option of screen.getAllByRole('option')) {
+      expect(option.getAttribute('aria-describedby')).toBeNull();
+    }
+  });
+
+  it('speaks for the selected frame and links the option to what it says', async () => {
+    renderControls({ frameMeasurements: MEASUREMENTS });
+    const region = await screen.findByRole('region', { name: 'Frame suggestions' });
+    expect(region.getAttribute('data-critic-frame-id')).toBe('proposal');
+    expect(region.textContent).toContain('Highlight clipping increased 9.0%.');
+
+    fireEvent.click(screen.getByRole('button', { name: /Agent preview:/ }));
+    const options = screen.getAllByRole('option');
+    expect(options[0]?.getAttribute('aria-describedby'))
+      .toBe(AGENT_CANVAS_REPLY_CRITIC_DESCRIPTION_ID);
+    // Only the frame the canvas is actually showing carries the description.
+    expect(options[1]?.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('follows the frame the canvas is showing while the listbox is open', async () => {
+    renderControls({ frameMeasurements: MEASUREMENTS });
+    await screen.findByRole('region', { name: 'Frame suggestions' });
+    fireEvent.click(screen.getByRole('button', { name: /Agent preview:/ }));
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('region', { name: 'Frame suggestions' })
+          .getAttribute('data-critic-frame-id'),
+      ).toBe('committed');
+    });
+  });
+
+  it('changes none of the host’s own semantics when the critics are present', async () => {
+    renderControls({ frameMeasurements: MEASUREMENTS });
+    await screen.findByRole('region', { name: 'Frame suggestions' });
+    const trigger = screen.getByRole('button', { name: /Agent preview:/ });
+    expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(trigger.getAttribute('aria-controls')).toBe(AGENT_CANVAS_REPLY_FRAMES_LISTBOX_ID);
+    expect(trigger.textContent).toBe(AGENT_CANVAS_REPLY_TRIGGER_COPY);
+
+    fireEvent.click(trigger);
+    const listbox = screen.getByRole('listbox');
+    expect(listbox.getAttribute('aria-label')).toBe(AGENT_CANVAS_REPLY_FRAMES_LABEL_COPY);
+    expect(within(listbox).getAllByRole('option')).toHaveLength(2);
+    // The critic's own controls are outside the listbox, because a button
+    // inside a `role="option"` is neither an option nor a button.
+    expect(within(listbox).queryByRole('region')).toBeNull();
+  });
+
+  it('never commits a frame by rendering, arrowing, or being measured', async () => {
+    const onProposal = vi.fn();
+    const onCommitted = vi.fn();
+    renderControls({
+      frameGroups: frameGroups(onProposal, onCommitted),
+      frameMeasurements: MEASUREMENTS,
+    });
+    await screen.findByRole('region', { name: 'Frame suggestions' });
+    fireEvent.click(screen.getByRole('button', { name: /Agent preview:/ }));
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'ArrowDown' });
+    expect(onProposal).not.toHaveBeenCalled();
+    expect(onCommitted).not.toHaveBeenCalled();
   });
 });
