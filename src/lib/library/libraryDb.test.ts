@@ -1167,3 +1167,185 @@ describe('pushProjectDocumentVersionIfCapacityV1 (CR4 — a restore point never 
       .toEqual({ status: 'unchanged' });
   });
 });
+
+describe('pushProjectDocumentVersionIfCapacityV1 CR9 modes (reserve first, then commit)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  /** A snapshot-backed ref holding `count` archived versions and one head. */
+  function projectWithVersions(count: number): LibraryProject {
+    return makeProject({
+      documents: [
+        {
+          id: 'doc-1',
+          title: 'hero.png',
+          width: 1600,
+          height: 1000,
+          layerCount: 3,
+          thumbnail: 'data:image/png;base64,AAAA',
+          source: { kind: 'snapshot', tileDocumentId: 'library/head-0' },
+          addedAt: 1_500,
+          storageBytes: 10,
+          revisionAtAdd: count,
+          versions: Array.from({ length: count }, (_unused, index) => ({
+            id: `version-${index.toString()}`,
+            tileDocumentId: `library/version-${index.toString()}`,
+            savedAt: 1_000 + index,
+            estimatedBytes: 10,
+            revisionAtSave: index,
+          })),
+        },
+      ],
+    });
+  }
+
+  const sameHead = { tileDocumentId: 'library/head-0', estimatedBytes: 10 };
+  const editedHead = { tileDocumentId: 'library/head-edited', estimatedBytes: 22, revision: 11 };
+
+  async function reserve(expectedVersionCount: number, updatedAt: number) {
+    return pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', sameHead, 'reserved-1', 5_000, {
+      mode: 'preserve-head',
+      expectedHeadTileDocumentId: 'library/head-0',
+      expectedVersionCount,
+      expectedProjectUpdatedAt: updatedAt,
+    });
+  }
+
+  it('preserve-head appends a version pointing at the head it did NOT replace', async () => {
+    const project = projectWithVersions(2);
+    await saveProject(project);
+
+    const result = await reserve(2, project.updatedAt);
+
+    expect(result.status).toBe('changed');
+    const stored = await loadProject('project-1');
+    // The head is byte-for-byte where it was: same tile, same bytes, same title.
+    expect(stored?.documents[0]?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'library/head-0' });
+    expect(stored?.documents[0]?.storageBytes).toBe(10);
+    expect(stored?.documents[0]?.versions).toHaveLength(3);
+    const reserved = stored?.documents[0]?.versions?.find((version) => version.id === 'reserved-1');
+    expect(reserved?.tileDocumentId).toBe('library/head-0');
+    // And it did not archive the head twice.
+    expect(stored?.documents[0]?.versions?.filter((v) => v.tileDocumentId === 'library/head-0')).toHaveLength(1);
+  });
+
+  it('preserve-head refuses at the cap without touching a single stored id', async () => {
+    const project = projectWithVersions(MAX_DOCUMENT_VERSIONS);
+    await saveProject(project);
+    const before = await loadProject('project-1');
+
+    expect(await reserve(MAX_DOCUMENT_VERSIONS, project.updatedAt))
+      .toEqual({ status: 'refused', reason: 'version-slots-full' });
+    expect(await loadProject('project-1')).toEqual(before);
+  });
+
+  it('preserve-head reports an existing reservation rather than spending a second slot', async () => {
+    const project = projectWithVersions(1);
+    await saveProject(project);
+    const first = await reserve(1, project.updatedAt);
+    expect(first.status).toBe('changed');
+    const afterFirst = await loadProject('project-1');
+
+    const retry = await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', sameHead, 'reserved-1', 5_100, {
+      mode: 'preserve-head',
+      expectedHeadTileDocumentId: 'library/head-0',
+    });
+
+    expect(retry).toEqual({ status: 'refused', reason: 'version-already-reserved' });
+    expect(await loadProject('project-1')).toEqual(afterFirst);
+  });
+
+  it('install-head swaps the head without adding a second version', async () => {
+    const project = projectWithVersions(1);
+    await saveProject(project);
+    const reserved = await reserve(1, project.updatedAt);
+    expect(reserved.status).toBe('changed');
+    const prepared = await loadProject('project-1');
+    const versionCount = prepared?.documents[0]?.versions?.length ?? 0;
+
+    const committed = await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', editedHead, 'unused', 6_000, {
+      mode: 'install-head',
+      reservedVersionId: 'reserved-1',
+      expectedHeadTileDocumentId: 'library/head-0',
+      expectedVersionCount: versionCount,
+      expectedProjectUpdatedAt: prepared?.updatedAt ?? 0,
+    });
+
+    expect(committed.status).toBe('changed');
+    const stored = await loadProject('project-1');
+    expect(stored?.documents[0]?.source).toMatchObject({ tileDocumentId: 'library/head-edited' });
+    expect(stored?.documents[0]?.versions).toHaveLength(versionCount);
+    expect(stored?.documents[0]?.versions?.find((version) => version.id === 'reserved-1')?.tileDocumentId)
+      .toBe('library/head-0');
+    // Never more than five, at any point in the pair.
+    expect(versionCount).toBeLessThanOrEqual(MAX_DOCUMENT_VERSIONS);
+  });
+
+  it('install-head refuses every expectation that moved, and changes nothing', async () => {
+    const project = projectWithVersions(1);
+    await saveProject(project);
+    const reserved = await reserve(1, project.updatedAt);
+    expect(reserved.status).toBe('changed');
+    const prepared = await loadProject('project-1');
+    const versionCount = prepared?.documents[0]?.versions?.length ?? 0;
+    const chain = prepared?.updatedAt ?? 0;
+
+    const base = {
+      mode: 'install-head' as const,
+      reservedVersionId: 'reserved-1',
+      expectedHeadTileDocumentId: 'library/head-0',
+      expectedVersionCount: versionCount,
+      expectedProjectUpdatedAt: chain,
+    };
+
+    expect(await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', editedHead, 'x', 6_000, {
+      ...base, expectedHeadTileDocumentId: 'library/somebody-elses-head',
+    })).toEqual({ status: 'refused', reason: 'head-moved' });
+    expect(await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', editedHead, 'x', 6_000, {
+      ...base, expectedVersionCount: versionCount + 1,
+    })).toEqual({ status: 'refused', reason: 'version-count-moved' });
+    expect(await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', editedHead, 'x', 6_000, {
+      ...base, expectedProjectUpdatedAt: chain + 1_000,
+    })).toEqual({ status: 'refused', reason: 'project-chain-moved' });
+    expect(await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', editedHead, 'x', 6_000, {
+      ...base, reservedVersionId: 'never-reserved',
+    })).toEqual({ status: 'refused', reason: 'reserved-version-missing' });
+
+    expect(await loadProject('project-1')).toEqual(prepared);
+  });
+
+  it('install-head refuses once its reservation stops pointing at the head', async () => {
+    const project = projectWithVersions(1);
+    await saveProject(project);
+    expect((await reserve(1, project.updatedAt)).status).toBe('changed');
+    const prepared = await loadProject('project-1');
+
+    // Someone else installs a different head through the ordinary path. The
+    // reservation now points at a tile that is no longer current, so a commit
+    // that ignored it would discard their work.
+    await pushProjectDocumentVersion('project-1', 'doc-1', { tileDocumentId: 'library/foreign', estimatedBytes: 4 }, 'foreign-version', 5_500);
+    const foreign = await loadProject('project-1');
+
+    const committed = await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', editedHead, 'x', 6_000, {
+      mode: 'install-head',
+      reservedVersionId: 'reserved-1',
+      expectedProjectUpdatedAt: prepared?.updatedAt ?? 0,
+    });
+
+    expect(committed.status).toBe('refused');
+    expect(await loadProject('project-1')).toEqual(foreign);
+  });
+
+  it('leaves CR4 default behaviour untouched when no options are supplied', async () => {
+    await saveProject(projectWithVersions(1));
+
+    const result = await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', editedHead, 'archived', 5_000);
+
+    expect(result.status).toBe('changed');
+    const stored = await loadProject('project-1');
+    expect(stored?.documents[0]?.source).toMatchObject({ tileDocumentId: 'library/head-edited' });
+    expect(stored?.documents[0]?.versions?.find((version) => version.id === 'archived')?.tileDocumentId)
+      .toBe('library/head-0');
+  });
+});

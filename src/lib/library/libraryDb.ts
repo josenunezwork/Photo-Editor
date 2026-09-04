@@ -873,10 +873,57 @@ export async function pushProjectDocumentVersion(
  * more; it is deliberately distinct from `refused`, which is a full ref that
  * still exists. A caller may retry after freeing a slot only in the second case.
  */
+export type CapacitySafeVersionRefusalV1 =
+  | 'version-slots-full'
+  | 'ref-not-snapshot'
+  // CR9 § 3A — the compare-and-swap refusals. Each one names exactly which
+  // expectation moved under the caller between reservation and commit.
+  | 'head-moved'
+  | 'version-count-moved'
+  | 'project-chain-moved'
+  | 'version-already-reserved'
+  | 'reserved-version-missing';
+
 export type CapacitySafeVersionResultV1 =
   | { readonly status: 'changed'; readonly project: LibraryProject }
-  | { readonly status: 'refused'; readonly reason: 'version-slots-full' | 'ref-not-snapshot' }
+  | { readonly status: 'refused'; readonly reason: CapacitySafeVersionRefusalV1 }
   | { readonly status: 'unchanged' };
+
+/**
+ * CR9 § 3A — the two extra modes this one operation learned, and why there is
+ * no second primitive beside it.
+ *
+ * `archive-head` is CR4's landed behaviour and the default: the outgoing head
+ * becomes one new version and `next` becomes the head, in one transaction,
+ * refusing rather than evicting at the cap.
+ *
+ * A cross-document rollout needs the same transaction split into two halves,
+ * because the durable road back has to exist *before* the edit that needs it:
+ *
+ * - `preserve-head` appends a version record pointing at the **existing** head
+ *   tile and leaves the head exactly where it is. That is the pre-run restore
+ *   point. It costs one slot and copies no tile.
+ * - `install-head` installs `next` as the head **without archiving the old head
+ *   a second time**, because the reservation already archived it. The version
+ *   list does not grow.
+ *
+ * Both halves take an explicit expectation set, and a mismatch refuses without
+ * touching anything. Without it the pair is a check-then-use race across two
+ * awaits: another writer can move the head, spend the last slot, or restore an
+ * older version between the reservation and the commit, and a commit that
+ * ignored that would silently discard someone else's work.
+ */
+export interface CapacitySafeVersionOptionsV1 {
+  readonly mode: 'archive-head' | 'preserve-head' | 'install-head';
+  /** The head tile this caller believes is installed right now. */
+  readonly expectedHeadTileDocumentId?: string;
+  /** The number of retained versions this caller believes exists right now. */
+  readonly expectedVersionCount?: number;
+  /** The project `updatedAt` this caller believes is current right now. */
+  readonly expectedProjectUpdatedAt?: number;
+  /** `install-head` only: the reservation that must still point at the pre-run head. */
+  readonly reservedVersionId?: string;
+}
 
 export async function pushProjectDocumentVersionIfCapacityV1(
   projectId: string,
@@ -893,10 +940,12 @@ export async function pushProjectDocumentVersionIfCapacityV1(
   },
   versionId: string,
   savedAt: number,
+  options?: CapacitySafeVersionOptionsV1,
 ): Promise<CapacitySafeVersionResultV1> {
+  const mode = options?.mode ?? 'archive-head';
   // The transform runs exactly once, inside the transaction, so this closure is
   // the only way to tell "there was no room" apart from "there was no ref".
-  let refusal: 'version-slots-full' | 'ref-not-snapshot' | null = null;
+  let refusal: CapacitySafeVersionRefusalV1 | null = null;
 
   const result = await mutateProjectTileReferences(projectId, (project) => {
     refusal = null;
@@ -905,6 +954,54 @@ export async function pushProjectDocumentVersionIfCapacityV1(
     if (ref.source.kind !== 'snapshot') {
       refusal = 'ref-not-snapshot';
       return null;
+    }
+    const retained = ref.versions ?? [];
+    if (options) {
+      // The compare-and-swap, stated once for every mode that supplies one.
+      if (options.expectedHeadTileDocumentId !== undefined
+        && options.expectedHeadTileDocumentId !== ref.source.tileDocumentId) {
+        refusal = 'head-moved';
+        return null;
+      }
+      if (options.expectedVersionCount !== undefined && options.expectedVersionCount !== retained.length) {
+        refusal = 'version-count-moved';
+        return null;
+      }
+      if (options.expectedProjectUpdatedAt !== undefined && options.expectedProjectUpdatedAt !== project.updatedAt) {
+        refusal = 'project-chain-moved';
+        return null;
+      }
+    }
+    if (mode === 'install-head') {
+      // The reservation is the whole authority for skipping the archive. If it
+      // is gone, or no longer points at the head it was minted against, this
+      // commit would install a head with no proven way back.
+      const reserved = options?.reservedVersionId === undefined
+        ? undefined
+        : retained.find((version) => version.id === options.reservedVersionId);
+      if (!reserved || reserved.tileDocumentId !== ref.source.tileDocumentId) {
+        refusal = 'reserved-version-missing';
+        return null;
+      }
+      const installedRef: LibraryDocumentRef = {
+        ...ref,
+        source: { kind: 'snapshot', tileDocumentId: next.tileDocumentId, fidelity: next.fidelity ?? ref.source.fidelity },
+        storageBytes: next.estimatedBytes,
+        title: next.title ?? ref.title,
+        width: next.width ?? ref.width,
+        height: next.height ?? ref.height,
+        layerCount: next.layerCount ?? ref.layerCount,
+        revisionAtAdd: next.revision ?? ref.revisionAtAdd,
+        // Deliberately the same array: the outgoing head was archived by the
+        // reservation, and archiving it again would spend a second slot for one
+        // edit and leave two identical restore points.
+        versions: retained,
+      };
+      return {
+        ...project,
+        updatedAt: Math.max(savedAt, project.updatedAt + 1),
+        documents: project.documents.map((document) => (document.id === refId ? installedRef : document)),
+      };
     }
     const archivedHead: LibraryDocumentVersion = {
       id: versionId,
@@ -918,13 +1015,30 @@ export async function pushProjectDocumentVersionIfCapacityV1(
       height: ref.height,
       layerCount: ref.layerCount,
     };
-    const combined = [...(ref.versions ?? []), archivedHead].sort(
+    if (mode === 'preserve-head' && retained.some((version) => version.id === versionId)) {
+      // A retry after an ambiguous failure must reuse the slot it already paid
+      // for, so an existing reservation is reported rather than duplicated.
+      refusal = 'version-already-reserved';
+      return null;
+    }
+    const combined = [...retained, archivedHead].sort(
       (a, b) => (a.savedAt - b.savedAt) || a.id.localeCompare(b.id),
     );
     // The refusal, stated once: no slice, no eviction, no "keep the newest".
     if (combined.length > MAX_DOCUMENT_VERSIONS) {
       refusal = 'version-slots-full';
       return null;
+    }
+    if (mode === 'preserve-head') {
+      // The head is not touched at all — not its tile, not its bytes, not its
+      // title. Only the version list grows, by one record pointing at the tile
+      // that is still installed.
+      const reservedRef: LibraryDocumentRef = { ...ref, versions: combined };
+      return {
+        ...project,
+        updatedAt: Math.max(savedAt, project.updatedAt + 1),
+        documents: project.documents.map((document) => (document.id === refId ? reservedRef : document)),
+      };
     }
     const updatedRef: LibraryDocumentRef = {
       ...ref,
@@ -946,7 +1060,7 @@ export async function pushProjectDocumentVersionIfCapacityV1(
 
   if (result.status === 'changed') return { status: 'changed', project: result.project };
   // A refusal survives a `no-op`; a missing project or ref does not set one.
-  const reason: 'version-slots-full' | 'ref-not-snapshot' | null = refusal;
+  const reason: CapacitySafeVersionRefusalV1 | null = refusal;
   if (reason !== null) return { status: 'refused', reason };
   return { status: 'unchanged' };
 }

@@ -1127,7 +1127,24 @@ describe('useLibraryStore', () => {
     expect(useLibraryStore.getState().cullRequest).toBeNull();
 
     store.openCull('proj-7', 3);
-    expect(useLibraryStore.getState().cullRequest).toEqual({ projectId: 'proj-7', initialIndex: 3 });
+    expect(useLibraryStore.getState().cullRequest)
+      .toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 3 });
+
+    store.closeCull();
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it('CR9 — opens a review request that is distinguishable from the library one', () => {
+    const store = useLibraryStore.getState();
+
+    store.openCullReview('proj-7', 'job-9', 2);
+    expect(useLibraryStore.getState().cullRequest)
+      .toEqual({ source: 'review', projectId: 'proj-7', jobId: 'job-9', initialIndex: 2 });
+
+    // The two requests are the same slot, so opening one must clear the other
+    // rather than leaving a review job id visible to the library reader.
+    store.openCull('proj-7', 0);
+    expect(useLibraryStore.getState().cullRequest).toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 0 });
 
     store.closeCull();
     expect(useLibraryStore.getState().cullRequest).toBeNull();

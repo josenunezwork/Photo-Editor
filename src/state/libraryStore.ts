@@ -36,6 +36,7 @@ import {
   replaceProjectWithTileIntegrity,
   saveProject,
   saveRecentAsset,
+  type CapacitySafeVersionOptionsV1,
   type CapacitySafeVersionResultV1,
   type ProjectMutationResult,
 } from '@/lib/library/libraryDb';
@@ -50,6 +51,30 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from '@/lib/library/types';
+
+/**
+ * CR9 § 3D — what the cull lightbox was opened *for*.
+ *
+ * The overlay has one job today (walk a project's documents) and gains a second
+ * (walk one rollout job's results the next morning). Those are different rows,
+ * different keys, and different buttons, so they are different requests rather
+ * than one shape with optional fields: a `source` a reader must branch on cannot
+ * be forgotten, while an optional `jobId` can.
+ *
+ * Both arms carry `initialIndex` deliberately. `CullMode` reads
+ * `cullRequest?.initialIndex` directly, so a member without it would be a type
+ * error in a file this change does not otherwise touch. In the `review` arm it
+ * is the starting row of the review projection, never a project-order index —
+ * the ordinal a person sees comes from the job item.
+ */
+export type CullRequest =
+  | { readonly source: 'library'; readonly projectId: string; readonly initialIndex: number }
+  | {
+      readonly source: 'review';
+      readonly projectId: string;
+      readonly jobId: string;
+      readonly initialIndex: number;
+    };
 
 /**
  * A remote (cloud-backed) project the sync engine surfaced but that has no local
@@ -141,7 +166,7 @@ interface LibraryState {
    * `#canvas-workspace`, matching `hubProjectId`'s convention). UI state, not data —
    * reset on reload.
    */
-  cullRequest: { projectId: string; initialIndex: number } | null;
+  cullRequest: CullRequest | null;
   /**
    * Ephemeral document-ref id to transiently flash in `ProjectDetail` after a
    * hub-search jump lands on a document row (rendered as `data-doc-search-hit`).
@@ -255,6 +280,33 @@ interface LibraryState {
     },
   ) => Promise<CapacitySafeVersionResultV1>;
   /**
+   * CR9 § 3A — the same capacity-safe operation, in one of its two rollout
+   * modes, with the version id and expectation set supplied by the caller.
+   *
+   * The ordinary method above mints its own version id and takes no
+   * expectations, which is right for a one-shot interactive restore point. A
+   * cross-document rollout instead reserves the version *before* the edit and
+   * commits the head *after* it, so it must name the id it reserved and every
+   * value it expects to still be true at commit time. Anything that moved
+   * underneath refuses without writing.
+   */
+  pushDocumentVersionModeV1: (
+    projectId: string,
+    refId: string,
+    next: {
+      tileDocumentId: string;
+      estimatedBytes: number;
+      fidelity?: SnapshotFidelity;
+      title?: string;
+      width?: number;
+      height?: number;
+      layerCount?: number;
+      revision?: number;
+    },
+    versionId: string,
+    options: CapacitySafeVersionOptionsV1,
+  ) => Promise<CapacitySafeVersionResultV1>;
+  /**
    * Restores an archived version to head. Non-destructive: the outgoing head is
    * archived into the slot the restored version vacated (a head↔version swap), so
    * no tiles are deleted. Bumps `updatedAt`. No-op unless the ref exists with a
@@ -328,6 +380,15 @@ interface LibraryState {
   closeProjectAutomation: () => void;
   /** Opens the immersive cull overlay on `projectId`, starting at `initialIndex`. */
   openCull: (projectId: string, initialIndex: number) => void;
+  /**
+   * CR9 § 3D — opens the same overlay on one rollout job's results.
+   *
+   * This is navigation intent and nothing else. It carries no grant, proves no
+   * decision, and confers no restore authority: every Put Back still re-reads
+   * the job item, rescans editor tabs, and compare-and-swaps against the live
+   * Library head at the moment the labelled button is pressed.
+   */
+  openCullReview: (projectId: string, jobId: string, initialIndex: number) => void;
   /** Closes the cull overlay (clears `cullRequest`). */
   closeCull: () => void;
   /**
@@ -571,6 +632,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
+  pushDocumentVersionModeV1: async (projectId, refId, next, versionId, options) => {
+    const now = Date.now();
+    const result = await pushProjectDocumentVersionIfCapacityV1(projectId, refId, next, versionId, now, options);
+    // Same rule as the method above: a refusal changed nothing durable, so it
+    // must change nothing in the cache either.
+    if (result.status === 'changed') {
+      set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    }
+    return result;
+  },
+
   restoreDocumentVersion: async (projectId, refId, versionId) => {
     const now = Date.now();
     const archivedHeadId = createId('library-doc-version');
@@ -724,7 +796,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   openCull: (projectId, initialIndex) => {
-    set({ cullRequest: { projectId, initialIndex } });
+    set({ cullRequest: { source: 'library', projectId, initialIndex } });
+  },
+
+  openCullReview: (projectId, jobId, initialIndex) => {
+    set({ cullRequest: { source: 'review', projectId, jobId, initialIndex } });
   },
 
   closeCull: () => {
