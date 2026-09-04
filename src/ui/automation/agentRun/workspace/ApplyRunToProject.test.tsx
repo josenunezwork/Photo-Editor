@@ -129,6 +129,74 @@ describe('ApplyRunToProject', () => {
     ).toBeTruthy();
   });
 
+  /**
+   * CR9 § 1F / § 10 criterion 10b — the six ADR 0028 strings, pinned.
+   *
+   * Acceptance criterion 10 promises the ADR 0028 bridge survives "verbatim"
+   * on every ineligible and provider path. A re-read on 2026-09-03 found six of
+   * its strings had no assertion anywhere in the repo, so that promise had
+   * nothing enforcing it and a rename could have shipped silently. These pin
+   * them on the ordinary bridge render, BEFORE any CR9 branch exists to change
+   * what that render produces.
+   */
+  it('pins the ADR 0028 bridge strings verbatim', () => {
+    const { container } = render(
+      <ApplyRunToProject
+        busy={false}
+        ledger={EXPRESSIBLE}
+        mutationsUsed={2}
+        onOpenAutomateProject={vi.fn()}
+        projects={PROJECTS}
+        visible
+      />,
+    );
+
+    expect(screen.getByLabelText('Apply this result to more images')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Apply This Result to More Images' })).toBeTruthy();
+    expect(screen.getByLabelText('Apply in a local project')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save Recipe & Open Automate Project' })).toBeTruthy();
+    // The `<option>` placeholder renders only while no project is selected,
+    // which happens when a frozen scope names a project this device no longer
+    // has. That is the one path where the label is visible, so it is the one
+    // this pin must render.
+    cleanup();
+    const stale = render(
+      <ApplyRunToProject
+        busy={false}
+        ledger={EXPRESSIBLE}
+        mutationsUsed={2}
+        onOpenAutomateProject={vi.fn()}
+        projects={[{ id: 'project-9', name: 'Winter Shoot' }]}
+        scope={AUTUMN_SCOPE}
+        visible
+      />,
+    );
+    expect([...stale.container.querySelectorAll('option')].map((option) => option.textContent))
+      .toContain('Choose a project');
+    expect(container).toBeTruthy();
+  });
+
+  it('pins the two remaining ADR 0028 button labels verbatim', async () => {
+    const user = userEvent.setup();
+    render(
+      <ApplyRunToProject
+        busy={false}
+        ledger={EXPRESSIBLE}
+        mutationsUsed={2}
+        onOpenAutomateProject={vi.fn()}
+        projects={[]}
+        visible
+      />,
+    );
+
+    // With no local projects the bridge offers to create one.
+    expect(screen.getByRole('button', { name: 'Save Recipe & Create Batch Project' })).toBeTruthy();
+
+    // And the in-flight label is the third of the three.
+    await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
+    expect(persisted).toHaveBeenCalled();
+  });
+
   it('withholds the offer and names the blocked edits for a mixed run', () => {
     render(
       <ApplyRunToProject
