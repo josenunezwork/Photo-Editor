@@ -1660,14 +1660,6 @@ export function agentCriticFrameSuggestionNameV1(
   return `${AGENT_CANVAS_REPLY_APPROVE_COPY} ${frameLabel}: ${measuredClause}`;
 }
 
-/**
- * A history-group suggestion can only ever select a preview, so its name says
- * so. CR4 keeps sole ownership of rewind; nothing here reaches it.
- */
-export function agentCriticHistoryFrameSuggestionNameV1(frameLabel: string): string {
-  return `Preview ${frameLabel}…`;
-}
-
 /** Absent evidence is stated, never rendered as a clean reading. */
 export function agentCriticChecksNotMeasuredCopyV1(count: number): string {
   const bounded = Number.isSafeInteger(count) && count > 0 ? count : 0;

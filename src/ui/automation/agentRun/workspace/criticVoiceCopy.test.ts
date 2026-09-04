@@ -10,11 +10,11 @@ import {
   type AgentCriticRuntimeAdapterV1,
 } from '@/lib/automation/agent/review/agentCriticProjectionV1';
 
+import * as copyModule from './copy';
 import {
   CRITIC_VOICE_COPY_V1,
   agentCriticChecksNotMeasuredCopyV1,
   agentCriticFrameSuggestionNameV1,
-  agentCriticHistoryFrameSuggestionNameV1,
   agentCriticVoiceSentenceV1,
 } from './copy';
 import {
@@ -80,7 +80,6 @@ describe('CR8 §3.1 — no taste, no verdict about the photograph', () => {
     const copy: string[] = [
       agentCriticChecksNotMeasuredCopyV1(1),
       agentCriticChecksNotMeasuredCopyV1(3),
-      agentCriticHistoryFrameSuggestionNameV1('frame 2 of 4'),
     ];
     for (const voice of Object.values(CRITIC_VOICE_COPY_V1)) {
       copy.push(voice.label, voice.stance);
@@ -170,10 +169,12 @@ describe('CR8 §5.1 — a suggestion states the commit in its own name', () => {
     expect(name).not.toMatch(/preview/i);
   });
 
-  it('says preview, never approve, for a history frame', () => {
-    const name = agentCriticHistoryFrameSuggestionNameV1('history frame 2 of 4');
-    expect(name).toBe('Preview history frame 2 of 4…');
-    expect(name).not.toMatch(/approve|keep|rewind|undo/i);
+  it('offers a history frame no committing name, because it offers no control', () => {
+    // §3.3 as this lane built it: a displayed run-history frame gets readings
+    // and nothing else, so there is no suggestion name for one to exist. The
+    // absence is the guard — a string here would be a control nobody built.
+    expect(Object.keys(copyModule).filter((name) => /History/u.test(name)
+      && /Critic/u.test(name))).toEqual([]);
   });
 
   it('counts unmeasured checks in words a person can read', () => {
