@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,15 +23,19 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
     }), [peek]);
     // CR4-peek — the second owner kind, registered exactly as the run loop
     // does it: an admitted Instant window whose witnessed edits are applied,
-    // with no lease, no proposal and no verb of its own.
+    // with no lease, no proposal and no verb of its own. It is state rather
+    // than a constant so a test can END the window — Keep, the exit, a
+    // revocation, an emptied group — while the sheet is standing.
+    const [runHistoryOwner, setRunHistoryOwner] = useState(runHistoryOwnerActive.value);
+    settleRunHistoryOwner.current = () => setRunHistoryOwner(false);
     useEffect(() => {
-      if (!runHistoryOwnerActive.value) return;
+      if (!runHistoryOwner) return;
       return peek.registerPeek({
         kind: 'run-history',
         ownerToken: 'agent-instant-run-history:test',
         active: true,
       });
-    }, [peek]);
+    }, [peek, runHistoryOwner]);
     return (
       <>
         <textarea
@@ -50,6 +54,8 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
 const peekOwnerActive = { value: false };
 /** CR4-peek — "an admitted Instant window has applied at least one edit". */
 const runHistoryOwnerActive = { value: false };
+/** Ends that window from inside a test, the way Keep ends it in the run loop. */
+const settleRunHistoryOwner: { current: (() => void) | null } = { current: null };
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { TooltipProvider } from '@/ui/primitives';
@@ -70,6 +76,7 @@ afterEach(() => {
   cleanup();
   peekOwnerActive.value = false;
   runHistoryOwnerActive.value = false;
+  settleRunHistoryOwner.current = null;
   useAgentWorkspaceStore.setState({
     focusRequest: 0,
     ledgerHost: null,
@@ -581,10 +588,32 @@ describe('AgentWorkspaceShell phone peek — the run-history owner', () => {
     expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
   });
 
-  it('hands the sheet back once the window settles', async () => {
+  it('hands the sheet back when the window settles under it', async () => {
     // Keep, the exit, a revocation and an emptied group all end the seat the
-    // same way: the owner unregisters, and with nothing left the sheet is the
-    // ordinary modal review again.
+    // same way: the seat's own rule stops returning one, the owner
+    // unregisters, and with nothing left the sheet is the ordinary modal
+    // review again. This is Keep, from the substrate's point of view.
+    peekOwnerActive.value = false;
+    runHistoryOwnerActive.value = true;
+    const onRequestSheetMode = renderSheet('peek');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    });
+    onRequestSheetMode.mockClear();
+
+    act(() => settleRunHistoryOwner.current?.());
+
+    await waitFor(() => {
+      expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
+    });
+    // The host goes with it, so nothing is left portalling a strip into a
+    // detached node, and the review subtree is operable again.
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
+    expect(document.querySelector('[data-agent-workspace-column]')!.hasAttribute('inert')).toBe(false);
+  });
+
+  it('asks for nothing when no owner of either kind is registered', async () => {
     peekOwnerActive.value = false;
     runHistoryOwnerActive.value = false;
     const onRequestSheetMode = renderSheet('peek');
