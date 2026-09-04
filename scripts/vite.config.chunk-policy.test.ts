@@ -293,3 +293,27 @@ describe('the whole-layer pin split resolves in the right order', () => {
     for (const index of exactIndexes) expect(index).toBeLessThan(prefixIndex);
   });
 });
+
+describe('the pinned filter set is derived from the registry, not remembered', () => {
+  // The list above is hand-written, so it can only ever go stale in one
+  // direction: a filter added to `wholeLayerFilterRegistry.ts` without an exact
+  // pin lands in the install-precached `whole-layer-pixel-ops` chunk through
+  // the prefix pin, every fence green. Read the registry's own value imports
+  // and require the pinned set to be exactly that set plus the registry.
+  it('pins exactly the registry and every pixelOps module it statically imports', () => {
+    const registry = 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts';
+    const source = readFileSync(resolve(process.cwd(), registry), 'utf8');
+    const imported = new Set<string>();
+    for (const match of source.matchAll(/^import\s+(?!type\s)[^;]*?from\s+'@\/lib\/pixelOps\/([A-Za-z0-9_]+)';/gm)) {
+      imported.add(`src/lib/pixelOps/${match[1]}.ts`);
+    }
+    expect(imported.size).toBeGreaterThan(0);
+    const expected = [...imported, registry].sort();
+    const pinned = MANUAL_CHUNK_SOURCE_PINS
+      .filter((pin) => pin.chunk === 'whole-layer-filters')
+      .map((pin) => pin.path)
+      .sort();
+    expect(pinned).toEqual(expected);
+    expect([...WHOLE_LAYER_FILTER_SOURCES].sort()).toEqual(expected);
+  });
+});
