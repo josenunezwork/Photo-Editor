@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import {
   act,
   cleanup,
@@ -3741,4 +3744,38 @@ describe('turn-budget exhaustion disclosure', () => {
     expect(localExecution.execute).toHaveBeenCalledTimes(5);
     expect(companion.requestTurn).toHaveBeenCalledTimes(7);
   }, 30000);
+});
+
+/**
+ * CR6 — the Look door's seat proof, pinned where it is decided.
+ *
+ * The door is ABSENT (not disabled) for every seat but a proven-keyless one,
+ * and the proof it uses is cr4 Half A's, by name, rather than a second copy of
+ * the four conditions. A behavioural test cannot see the difference between
+ * "the same proof" and "a copy that has since drifted"; this can.
+ */
+describe('the CR6 Look door reads cr4 Half A’s seat proof', () => {
+  const WORKSPACE_SOURCE = readFileSync(
+    resolve(process.cwd(), 'src/ui/automation/agentRun/AgentRunWorkspace.tsx'),
+    'utf8',
+  );
+
+  it('hands the intake the Instant availability answer, not a re-derived seat test', () => {
+    expect(WORKSPACE_SOURCE).toContain('lookAvailable={instantAvailability !== null}');
+    expect(WORKSPACE_SOURCE).toContain('lookDocumentOpen={currentDocument !== null}');
+    // Exactly one place decides it.
+    expect(WORKSPACE_SOURCE.match(/lookAvailable=/g)).toHaveLength(1);
+  });
+
+  it('adds no second seat test beside it', () => {
+    // The failure this guards against is a later edit that loosens the door to
+    // `effectiveRunSource === 'local-planner'`, which is the PROVISIONAL answer
+    // a companion probe has not yet replaced — the exact value that flashed
+    // cr4 Half A's posture control into a provider intake.
+    const seam = WORKSPACE_SOURCE.slice(
+      WORKSPACE_SOURCE.indexOf('lookAvailable='),
+      WORKSPACE_SOURCE.indexOf('lookAvailable=') + 200,
+    );
+    expect(seam.includes("effectiveRunSource === 'local-planner'")).toBe(false);
+  });
 });

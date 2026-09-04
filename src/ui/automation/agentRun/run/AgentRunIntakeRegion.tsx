@@ -1,4 +1,4 @@
-import { lazy, useState, type MutableRefObject } from 'react';
+import { lazy, useEffect, useRef, useState, type ComponentType, type MutableRefObject } from 'react';
 
 import { Play } from 'lucide-react';
 
@@ -55,6 +55,13 @@ import {
 } from '@/ui/automation/agentRun/workspace/copy';
 import { GoalComposer, GoalComposerHelpers } from '@/ui/automation/agentRun/workspace/GoalComposer';
 import { PlanModeToggle } from '@/ui/automation/agentRun/plan/PlanReviewCard';
+import {
+  AGENT_LOOK_BUTTON_COPY,
+  AGENT_LOOK_NO_DOCUMENT_COPY,
+  AGENT_LOOK_TOOLTIP_COPY,
+  AGENT_LOOK_UNAVAILABLE_COPY,
+} from '@/ui/automation/agentRun/look/agentLookCopy';
+import { scheduleAgentLookImportV1, type AgentLookModuleV1 } from './agentLookEntry';
 import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 
 const AgentOutputWorkspace = lazy(async () => ({
@@ -105,6 +112,17 @@ export interface AgentRunIntakeRegionProps {
   readonly instantRefusal?: AgentInstantAdmissionRefusalV1 | null;
   readonly onChooseInstantPosture?: (next: AgentInstantPostureV1) => void;
   readonly onRunInstantly?: () => void;
+  /*
+    CR6 — the Look door (`.codex/cr6-marks-on-the-photo.md` §1.10, north-star
+    §11.17). It renders only on a PROVEN keyless seat, which is why the
+    workspace hands the answer down rather than the intake re-deriving it: cr4
+    Half A already established that `resolveAgentRunSourceV1` answers
+    local-planner provisionally while a companion probe is unfinished, and a
+    control that flashes into what becomes a provider intake breaks both the
+    byte-identical-provider-seat rule and the landed first-screen pin.
+  */
+  readonly lookAvailable?: boolean;
+  readonly lookDocumentOpen?: boolean;
   readonly localPlannerIntent: string | null;
   readonly localPlannerNotice: string | null;
   readonly now: () => number;
@@ -149,6 +167,83 @@ export interface AgentRunIntakeRegionProps {
   readonly updateGoal: (nextGoal: string) => void;
 }
 
+
+/**
+ * CR6 — the Look door, and the only value edge into the `agent-look` root.
+ *
+ * The button is the whole of the door: pressing it schedules ONE cancelable
+ * idle import through `agentLookEntry`, and until then nothing about Look has
+ * been fetched. App mount, document open/create/import/restore and a tab
+ * switch never reach this component's press handler, so they issue no fetch,
+ * no idle callback and no readback.
+ *
+ * A rejected import becomes the local unavailable sentence beside the button,
+ * never the app error boundary — a first-use root can fail on a cold offline
+ * start, and a browser may cache that failure until a reload.
+ */
+function AgentLookDoor({ documentOpen }: { readonly documentOpen: boolean }) {
+  const [module, setModule] = useState<AgentLookModuleV1 | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const handleRef = useRef<{ cancel: () => void } | null>(null);
+
+  useEffect(() => () => { handleRef.current?.cancel(); }, []);
+
+  const open = () => {
+    if (pending || module) return;
+    setFailed(false);
+    setPending(true);
+    handleRef.current = scheduleAgentLookImportV1((resolved) => {
+      setPending(false);
+      if (!resolved) { setFailed(true); return; }
+      setModule(resolved);
+    });
+  };
+
+  const LookController: ComponentType<{ onDismiss: () => void }> | null = module?.AgentLookHost ?? null;
+
+  return (
+    <>
+      {LookController ? (
+        <LookController
+          onDismiss={() => {
+            setModule(null);
+            buttonRef.current?.focus();
+          }}
+        />
+      ) : (
+        <button
+          aria-describedby={documentOpen ? undefined : 'agent-look-door-reason'}
+          className="focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center rounded border border-border bg-panel px-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+          data-agent-look-door="true"
+          data-testid="agent-look-door"
+          disabled={!documentOpen || pending}
+          onClick={open}
+          ref={buttonRef}
+          title={AGENT_LOOK_TOOLTIP_COPY}
+          type="button"
+        >
+          {AGENT_LOOK_BUTTON_COPY}
+        </button>
+      )}
+      {!documentOpen ? (
+        <p className="sr-only" id="agent-look-door-reason">{AGENT_LOOK_NO_DOCUMENT_COPY}</p>
+      ) : null}
+      {failed ? (
+        <p
+          className="mt-2 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary"
+          data-agent-look-unavailable="true"
+          data-testid="agent-look-unavailable"
+          role="status"
+        >
+          {AGENT_LOOK_UNAVAILABLE_COPY}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 export function AgentRunIntakeRegion({
   activeRunBudget,
   agentExportRequest,
@@ -175,6 +270,8 @@ export function AgentRunIntakeRegion({
   instantRefusal = null,
   onChooseInstantPosture,
   onRunInstantly,
+  lookAvailable = false,
+  lookDocumentOpen = false,
   localPlannerIntent,
   localPlannerNotice,
   now,
@@ -469,6 +566,18 @@ export function AgentRunIntakeRegion({
             runSourceReady={runSourceReady}
             teachingVisible={prepareTeachingVisible}
           />
+          {/*
+            CR6 §1.10 — immediately after the primary action and before Plan
+            Mode, never between the goal and the primary action: the landed
+            first-screen guarantee keeps the goal and the current next action
+            together (`agent-run.browser.spec.ts`), and cr4 Half A's 245 px
+            posture control already proved what a tall control above the fold
+            costs. Absent — not disabled — for every seat but a PROVEN keyless
+            one, so a provider intake renders the tree it renders today.
+          */}
+          {lookAvailable && stage === 'idle' && !goalLocked && !controllerRef.current && goal.trim().length === 0 ? (
+            <AgentLookDoor documentOpen={lookDocumentOpen} />
+          ) : null}
           <PlanModeToggle
             armed={planModeArmed}
             disabled={goalLocked}

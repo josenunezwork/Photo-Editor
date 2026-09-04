@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { AgentLookFindingV1 } from '@/lib/automation/agent/agentLookFinding';
+
+import { AgentLookFindings } from './AgentLookFindings';
+import {
+  AGENT_LOOK_APPROVE_COPY,
+  AGENT_LOOK_CANCEL_COPY,
+  AGENT_LOOK_EXPLAINER_COPY,
+  AGENT_LOOK_LOADING_COPY,
+  AGENT_LOOK_REGION_NAME_COPY,
+} from './agentLookCopy';
+
+afterEach(cleanup);
+
+function finding(id: string, ordinal: 1 | 2 | 3): AgentLookFindingV1 {
+  return Object.freeze({
+    version: 'agent-look-finding-v1',
+    id,
+    ordinal,
+    cellIndex: ordinal - 1,
+    rect: Object.freeze({ x: 0, y: 0, width: 10, height: 10 }),
+    anchor: Object.freeze({ x: 5, y: 5 }),
+    code: 'highlight-clipping-present',
+    actionId: 'editor.image.auto-levels',
+    observedBp: 400,
+    thresholdBp: 100,
+    severityRatioBp: 40_000,
+    expectation: Object.freeze({ version: 'agent-outcome-expectation-v1', scope: 'whole-image', assertions: [] }),
+    executionAuthority: 'none',
+  }) as AgentLookFindingV1;
+}
+
+const FINDINGS = [finding('a', 1), finding('b', 2)];
+const SENTENCES = { a: 'Finding A sentence.', b: 'Finding B sentence.' };
+
+function renderFindings(overrides: Partial<Parameters<typeof AgentLookFindings>[0]> = {}) {
+  const onAudition = vi.fn();
+  const onApprove = vi.fn();
+  const onCancel = vi.fn();
+  const view = render(
+    <AgentLookFindings
+      activeFindingId={null}
+      auditionReady={false}
+      busy={false}
+      findings={FINDINGS}
+      onApprove={onApprove}
+      onAudition={onAudition}
+      onCancel={onCancel}
+      sentences={SENTENCES}
+      statusMessage={AGENT_LOOK_LOADING_COPY}
+      {...overrides}
+    />,
+  );
+  return { onApprove, onAudition, onCancel, view };
+}
+
+describe('the Look findings region', () => {
+  it('is a labelled region carrying the centralized explainer and one live status', () => {
+    renderFindings();
+    const region = screen.getByRole('region', { name: AGENT_LOOK_REGION_NAME_COPY });
+    expect(region).toBeTruthy();
+    expect(screen.getByText(AGENT_LOOK_EXPLAINER_COPY)).toBeTruthy();
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe(AGENT_LOOK_LOADING_COPY);
+    // Exactly one live channel in this region; CanvasView's five are untouched.
+    expect(region.querySelectorAll('[aria-live]')).toHaveLength(1);
+  });
+
+  it('renders one focusable row per finding, in deterministic rank order', () => {
+    renderFindings();
+    const rows = screen.getAllByRole('button').filter((button) => button.dataset.agentLookFindingId);
+    expect(rows.map((row) => row.dataset.agentLookFindingId)).toEqual(['a', 'b']);
+    expect(rows.map((row) => row.textContent)).toEqual(['1Finding A sentence.', '2Finding B sentence.']);
+  });
+
+  it('auditions on focus and never approves from it', async () => {
+    const user = userEvent.setup();
+    const { onAudition, onApprove } = renderFindings();
+    await user.tab();
+    expect(onAudition).toHaveBeenCalledWith('a');
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it('makes a first activation an audition and a second on the SAME finding the approval', async () => {
+    const user = userEvent.setup();
+    const first = renderFindings();
+    await user.click(screen.getAllByRole('button')[0]!);
+    expect(first.onAudition).toHaveBeenCalledWith('a');
+    expect(first.onApprove).not.toHaveBeenCalled();
+    cleanup();
+
+    // The same press, now that the audition is on the canvas.
+    const second = renderFindings({ activeFindingId: 'a', auditionReady: true });
+    await user.click(screen.getAllByRole('button')[0]!);
+    expect(second.onApprove).toHaveBeenCalledWith('a');
+    expect(second.onApprove).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats an activation of a DIFFERENT finding as that finding’s first activation', async () => {
+    const user = userEvent.setup();
+    const { onAudition, onApprove } = renderFindings({ activeFindingId: 'a', auditionReady: true });
+    await user.click(screen.getAllByRole('button')[1]!);
+    expect(onAudition).toHaveBeenLastCalledWith('b');
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it('offers the Approve control only once a staged preview is on the canvas', () => {
+    renderFindings({ activeFindingId: 'a', auditionReady: false });
+    expect(screen.queryByRole('button', { name: AGENT_LOOK_APPROVE_COPY })).toBeNull();
+    cleanup();
+    renderFindings({ activeFindingId: 'a', auditionReady: true });
+    expect(screen.getByRole('button', { name: AGENT_LOOK_APPROVE_COPY })).toBeTruthy();
+  });
+
+  it('refuses every activation while a commit is in flight', async () => {
+    const user = userEvent.setup();
+    const { onApprove, onAudition } = renderFindings({ activeFindingId: 'a', auditionReady: true, busy: true });
+    const approve = screen.getByRole('button', { name: AGENT_LOOK_APPROVE_COPY });
+    expect(approve.hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getAllByRole('button')[0]!).catch(() => undefined);
+    expect(onApprove).not.toHaveBeenCalled();
+    expect(onAudition).not.toHaveBeenCalled();
+  });
+
+  it('clears the audition on a first Escape and cancels Look on a second', () => {
+    const active = renderFindings({ activeFindingId: 'a', auditionReady: true });
+    fireEvent.keyDown(screen.getByRole('region', { name: AGENT_LOOK_REGION_NAME_COPY }), { key: 'Escape' });
+    expect(active.onAudition).toHaveBeenCalledWith(null);
+    expect(active.onCancel).not.toHaveBeenCalled();
+    cleanup();
+    const idle = renderFindings({ activeFindingId: null });
+    fireEvent.keyDown(screen.getByRole('region', { name: AGENT_LOOK_REGION_NAME_COPY }), { key: 'Escape' });
+    expect(idle.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the preview while focus moves inside the region, and clears it on the way out', () => {
+    const { onAudition } = renderFindings({ activeFindingId: 'a', auditionReady: true });
+    const region = screen.getByRole('region', { name: AGENT_LOOK_REGION_NAME_COPY });
+    const rows = screen.getAllByRole('button');
+    // Row → Approve, inside the same focus-within boundary.
+    fireEvent.blur(region, { relatedTarget: rows[rows.length - 1] });
+    expect(onAudition).not.toHaveBeenCalled();
+    fireEvent.blur(region, { relatedTarget: window.document.body });
+    expect(onAudition).toHaveBeenCalledWith(null);
+  });
+
+  it('offers Cancel and never an unapproved commit path', async () => {
+    const user = userEvent.setup();
+    const { onCancel, onApprove } = renderFindings();
+    await user.click(screen.getByRole('button', { name: AGENT_LOOK_CANCEL_COPY }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it('quotes no sentence of its own: every string comes from the copy module', () => {
+    renderFindings({ activeFindingId: 'a', auditionReady: true });
+    const region = screen.getByRole('region', { name: AGENT_LOOK_REGION_NAME_COPY });
+    const rendered = region.textContent ?? '';
+    for (const constant of [AGENT_LOOK_EXPLAINER_COPY, AGENT_LOOK_LOADING_COPY, AGENT_LOOK_APPROVE_COPY, AGENT_LOOK_CANCEL_COPY]) {
+      expect(rendered).toContain(constant);
+    }
+  });
+});

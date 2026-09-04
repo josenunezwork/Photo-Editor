@@ -11,13 +11,22 @@
  * Nothing here promises that Auto Levels *recovers* clipped detail: the
  * shipped math stretches a histogram and cannot reconstruct lost pixels.
  */
-import {
-  AGENT_LOOK_BP_MAX,
-  agentLookLocationWordV1,
-  type AgentLookFindingV1,
-  type AgentLookFixIdV1,
-  type AgentLookIneligibleReasonV1,
+import type {
+  AgentLookFindingV1,
+  AgentLookFixIdV1,
+  AgentLookIneligibleReasonV1,
 } from '@/lib/automation/agent/agentLookFinding';
+
+/**
+ * Every import above is `import type`, and that is load-bearing rather than
+ * tidy. The Look DOOR lives in the always-fetched Agent Run intake while the
+ * Look FEATURE lives behind the `agent-look` first-use root; a single value
+ * edge from this module into the feature graph would drag the whole root into
+ * the workspace's own chunk and make it fetched on open rather than on a
+ * gesture. So the basis-point ceiling is written out here and the location
+ * word arrives as an argument.
+ */
+const BP_MAX = 10_000;
 
 export const AGENT_LOOK_BUTTON_COPY = 'Look';
 export const AGENT_LOOK_APPROVE_COPY = 'Approve';
@@ -56,12 +65,12 @@ export const AGENT_LOOK_ACTION_LABELS: Readonly<Record<AgentLookFixIdV1, string>
 
 /** A basis-point integer rendered as a percentage with one decimal place. */
 export function agentLookPercentCopy(basisPoints: number): string {
-  return `${(Math.max(0, Math.min(AGENT_LOOK_BP_MAX, basisPoints)) / 100).toFixed(1)}%`;
+  return `${(Math.max(0, Math.min(BP_MAX, basisPoints)) / 100).toFixed(1)}%`;
 }
 
 /** A gray-world ratio (basis points of 2.0) rendered as its ×1.00 reading. */
 export function agentLookRatioCopy(basisPoints: number): string {
-  return (Math.max(0, Math.min(AGENT_LOOK_BP_MAX, basisPoints)) / 5_000).toFixed(2);
+  return (Math.max(0, Math.min(BP_MAX, basisPoints)) / 5_000).toFixed(2);
 }
 
 /**
@@ -72,8 +81,8 @@ export function agentLookRatioCopy(basisPoints: number): string {
 export function agentLookFindingMessage(
   finding: AgentLookFindingV1,
   cast: Readonly<{ redGreenBp: number; blueGreenBp: number }>,
+  location: string,
 ): string {
-  const location = agentLookLocationWordV1(finding.cellIndex);
   switch (finding.code) {
     case 'highlight-clipping-present':
       return `Highlights are clipped ${agentLookPercentCopy(finding.observedBp)} in the ${location}. Preview Auto Levels for the whole active photo layer.`;

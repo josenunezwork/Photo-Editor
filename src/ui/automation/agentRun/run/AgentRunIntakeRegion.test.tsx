@@ -9,6 +9,31 @@ import {
   type AgentRunIntakeRegionProps,
 } from './AgentRunIntakeRegion';
 import { AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  AGENT_LOOK_NO_DOCUMENT_COPY,
+  AGENT_LOOK_TOOLTIP_COPY,
+  AGENT_LOOK_UNAVAILABLE_COPY,
+} from '@/ui/automation/agentRun/look/agentLookCopy';
+
+/*
+  CR6 — the bridge is stubbed so this file can prove WHEN a fetch is scheduled
+  without ever performing one. The real bridge has its own tests, and the
+  boundary contract test proves this is the only edge into the root.
+*/
+const lookEntry = vi.hoisted(() => ({
+  schedule: vi.fn(),
+  resolveWith: vi.fn<() => unknown>(() => null),
+}));
+
+vi.mock('./agentLookEntry', () => ({
+  AGENT_LOOK_IDLE_TIMEOUT_MS: 400,
+  defaultAgentLookSchedulerV1: () => (task: () => void) => { task(); return () => undefined; },
+  scheduleAgentLookImportV1: (onResolved: (module: unknown) => void) => {
+    lookEntry.schedule();
+    queueMicrotask(() => { onResolved(lookEntry.resolveWith()); });
+    return { cancel: () => undefined };
+  },
+}));
 
 const providerKeyStore = vi.hoisted(() => ({
   forget: vi.fn(),
@@ -131,6 +156,9 @@ afterEach(cleanup);
 
 beforeEach(() => {
   providerKeyStore.forget.mockReset();
+  lookEntry.schedule.mockReset();
+  lookEntry.resolveWith.mockReset();
+  lookEntry.resolveWith.mockReturnValue(null);
 });
 
 describe('Agent Run provider-key storage outcomes', () => {
@@ -182,5 +210,107 @@ describe('Agent Run provider-key storage outcomes', () => {
     expect(setBrowserProviderArmed).toHaveBeenCalledOnce();
     expect(setBrowserProviderArmed).toHaveBeenCalledWith(false);
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+});
+
+/**
+ * CR6 — the Look door.
+ *
+ * The two things worth pinning here are exactly the two that a byte gate and a
+ * behavioural test both miss: WHERE the control renders (after the primary
+ * action, never above it — cr4 Half A's 245 px posture control pushed the goal
+ * under the fold and broke the landed first-screen pin), and WHEN it renders at
+ * all (absent, not disabled, until the seat is proven keyless).
+ */
+describe('the CR6 Look door', () => {
+  const keylessCore: AgentRunCoreV1 = { ...core, activeRunSource: 'local-planner' };
+
+  function renderKeyless(overrides: Partial<AgentRunIntakeRegionProps> = {}) {
+    return render(
+      <AgentRunCoreContext.Provider value={keylessCore}>
+        <AgentRunIntakeRegion
+          {...intakeProps({
+            draftRunSource: 'local-planner',
+            lookAvailable: true,
+            lookDocumentOpen: true,
+            runSourceChoice: 'local-planner',
+            runSourceLive: 'local-planner',
+            ...overrides,
+          })}
+        />
+      </AgentRunCoreContext.Provider>,
+    );
+  }
+
+  it('is absent on every seat that is not proven keyless', () => {
+    renderIntake(intakeProps());
+    expect(screen.queryByTestId('agent-look-door')).toBeNull();
+    cleanup();
+    renderKeyless({ lookAvailable: false });
+    expect(screen.queryByTestId('agent-look-door')).toBeNull();
+  });
+
+  it('renders after the primary action and before Plan Mode', () => {
+    const { container } = renderKeyless();
+    const order = [...container.querySelectorAll<HTMLElement>(
+      '[data-agent-run-primary-action="true"], [data-agent-look-door="true"], [data-testid="agent-run-plan-mode-toggle"]',
+    )];
+    const roles = order.map((node) => (node.dataset.agentLookDoor ? 'look' : node.dataset.agentRunPrimaryAction ? 'primary' : 'plan-mode'));
+    // All three are on screen, so the ordering below cannot pass vacuously.
+    expect(roles).toEqual(['primary', 'look', 'plan-mode']);
+  });
+
+  it('is absent once a goal has been typed, a run is live, or the goal is locked', () => {
+    renderKeyless({ goal: 'warm this up' });
+    expect(screen.queryByTestId('agent-look-door')).toBeNull();
+    cleanup();
+    renderKeyless({ goalLocked: true });
+    expect(screen.queryByTestId('agent-look-door')).toBeNull();
+    cleanup();
+    render(
+      <AgentRunCoreContext.Provider value={{ ...keylessCore, stage: 'executing' }}>
+        <AgentRunIntakeRegion {...intakeProps({ draftRunSource: 'local-planner', lookAvailable: true, lookDocumentOpen: true })} />
+      </AgentRunCoreContext.Provider>,
+    );
+    expect(screen.queryByTestId('agent-look-door')).toBeNull();
+  });
+
+  it('explains itself, and refuses with a reason when no document is open', () => {
+    renderKeyless({ lookDocumentOpen: false });
+    const door = screen.getByTestId('agent-look-door');
+    expect(door.hasAttribute('disabled')).toBe(true);
+    expect(door.getAttribute('title')).toBe(AGENT_LOOK_TOOLTIP_COPY);
+    const reason = door.getAttribute('aria-describedby');
+    expect(reason).not.toBeNull();
+    expect(window.document.getElementById(reason!)?.textContent).toBe(AGENT_LOOK_NO_DOCUMENT_COPY);
+  });
+
+  it('fetches nothing until the button is pressed, then exactly one scheduled import', () => {
+    renderKeyless();
+    expect(lookEntry.schedule).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('agent-look-door'));
+    expect(lookEntry.schedule).toHaveBeenCalledTimes(1);
+    // A second press while the first is in flight does not schedule again.
+    fireEvent.click(screen.getByTestId('agent-look-door'));
+    expect(lookEntry.schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the local unavailable sentence for a rejected import, not an error boundary', async () => {
+    lookEntry.resolveWith.mockReturnValue(null);
+    renderKeyless();
+    fireEvent.click(screen.getByTestId('agent-look-door'));
+    await screen.findByTestId('agent-look-unavailable');
+    expect(screen.getByTestId('agent-look-unavailable').textContent).toBe(AGENT_LOOK_UNAVAILABLE_COPY);
+  });
+
+  it('mounts the loaded host and hands focus back to the button when it is dismissed', async () => {
+    lookEntry.resolveWith.mockReturnValue({ AgentLookHost: ({ onDismiss }: { onDismiss: () => void }) => (
+      <button data-testid="look-host" onClick={onDismiss} type="button">host</button>
+    ) });
+    renderKeyless();
+    fireEvent.click(screen.getByTestId('agent-look-door'));
+    const host = await screen.findByTestId('look-host');
+    fireEvent.click(host);
+    await waitFor(() => { expect(screen.getByTestId('agent-look-door')).toBeTruthy(); });
   });
 });

@@ -1,0 +1,423 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
+import type { AgentImageInspectionRequest } from '@/lib/automation/agent/canvasPort';
+import {
+  AGENT_LOOK_BASELINE_MAX_READBACK_SAMPLES,
+  AGENT_LOOK_CELL_COUNT,
+  AGENT_LOOK_CELL_MAX_READBACK_SAMPLES,
+} from '@/lib/automation/agent/agentLookFinding';
+import { agentLookBindingIsExactV1, type AgentLookSourceBindingV1 } from '@/lib/automation/agent/execution/agentLookExecution';
+import type { TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
+import type { TransientCanvasMarksRequestV1 } from '@/ui/canvas/overlay/transientCanvasMarkPainters';
+import { createDocument, type Document } from '@/model/Document';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import type { HistogramData } from '@/model/Histogram';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+
+import { AgentLookController, agentLookBindingIsLiveV1, type AgentLookControllerPortsV1 } from './AgentLookController';
+
+/*
+  jsdom is a BROWSER realm with no Web Locks, and the shipped execution gate
+  deliberately fails closed there rather than falling back to its Node-only
+  FIFO queue ("Browser automation must fail closed instead",
+  `executionGate.ts`). So this file installs a minimal same-realm lock manager
+  BEFORE that module is evaluated, which exercises the REAL gate through its
+  real Web Locks path rather than handing the executor a test-only bypass.
+*/
+vi.hoisted(() => {
+  const state = { tail: Promise.resolve() as Promise<unknown> };
+  Object.defineProperty(globalThis.navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: <T,>(_name: string, _options: unknown, callback: () => Promise<T> | T): Promise<T> => {
+        const run = state.tail.then(() => callback());
+        state.tail = run.then(() => undefined, () => undefined);
+        return run;
+      },
+    },
+  });
+});
+import {
+  AGENT_LOOK_CHECK_PASS_COPY,
+  AGENT_LOOK_EMPTY_COPY,
+  AGENT_LOOK_INELIGIBLE_COPY,
+  AGENT_LOOK_STALE_COPY,
+  AGENT_LOOK_UNAVAILABLE_COPY,
+  agentLookKeptMessage,
+} from './agentLookCopy';
+
+/* ── Fixtures ─────────────────────────────────────────────────────────────── */
+
+function histogram(offset = 0): HistogramData {
+  const bins = 256;
+  const luminance = new Uint32Array(bins);
+  const red = new Uint32Array(bins);
+  const green = new Uint32Array(bins);
+  const blue = new Uint32Array(bins);
+  for (let index = 40; index < 200; index += 1) {
+    luminance[index] = 10 + ((index + offset) % 7);
+    red[index] = 12 + ((index + offset) % 5);
+    green[index] = 9 + ((index + offset) % 3);
+    blue[index] = 7 + ((index + offset) % 11);
+  }
+  let sampleCount = 0;
+  for (let index = 0; index < bins; index += 1) sampleCount += luminance[index] ?? 0;
+  return { bins, luminance, red, green, blue, max: 32, sampleCount };
+}
+
+function installDocument(overrides: (document: Document) => Document = (document) => document): Document {
+  const layer = createRasterLayer({ name: 'Photo', width: 60, height: 48 });
+  useEditorStore.getState().setDocument(overrides(createDocument({ name: 'Look', width: 60, height: 48, layers: [layer] })));
+  const installed = useEditorStore.getState().document;
+  if (!installed) throw new Error('fixture document did not install');
+  return installed;
+}
+
+function inspection(scope: 'rect' | 'document', metrics: Record<string, unknown>): AgentImageInspectionV1 {
+  return { digest: '', metrics, sampleCount: 4_096, scope, version: 'agent-image-inspection-v1' } as AgentImageInspectionV1;
+}
+
+/** Cell 0 clips highlights hard; the rest are unremarkable. */
+const CLEAN_CELL = {
+  clipping: { highlights: 0, shadows: 0 },
+  'white-balance': { redGreen: 5_000, blueGreen: 5_000 },
+  contrast: { p01ToP99: 9_000 },
+};
+const CLIPPED_CELL = { ...CLEAN_CELL, clipping: { highlights: 900, shadows: 0 } };
+const BASELINE = { contrast: { p01ToP99: 4_000 }, 'white-balance': { redGreen: 5_000, blueGreen: 5_000 } };
+/** The Look check passes: the whole-image spread moved up by 1,000 bp. */
+const BASELINE_AFTER = { contrast: { p01ToP99: 5_000 }, 'white-balance': { redGreen: 5_000, blueGreen: 5_000 } };
+
+interface Harness {
+  readonly ports: AgentLookControllerPortsV1;
+  readonly inspections: AgentImageInspectionRequest[];
+  readonly previews: TransientDocumentPreviewRequest[];
+  readonly marks: TransientCanvasMarksRequestV1[];
+  readonly binding: AgentLookSourceBindingV1;
+}
+
+function harness(document: Document, options: {
+  readonly cells?: Record<string, unknown>[];
+  readonly baselineAfterCommit?: Record<string, unknown> | null;
+  readonly captureHistogram?: () => HistogramData | null;
+  readonly bindingIsLive?: () => boolean;
+} = {}): Harness {
+  const inspections: AgentImageInspectionRequest[] = [];
+  const previews: TransientDocumentPreviewRequest[] = [];
+  const marks: TransientCanvasMarksRequestV1[] = [];
+  let documentReads = 0;
+  const binding: AgentLookSourceBindingV1 = {
+    activeTabId: 'tab-1',
+    sourceDocument: document,
+    sourceHistory: useEditorStore.getState().history,
+    documentReplacementEpoch: 1,
+    documentId: document.id,
+    revision: document.revision,
+    activeLayerId: document.activeLayerId ?? '',
+    width: document.width,
+    height: document.height,
+    resourceBridge: Object.freeze({}),
+    compositorGeneration: 1,
+    operationGeneration: 1,
+  };
+  const cells = options.cells ?? [CLIPPED_CELL, ...Array.from({ length: AGENT_LOOK_CELL_COUNT - 1 }, () => CLEAN_CELL)];
+  return {
+    binding,
+    inspections,
+    marks,
+    previews,
+    ports: {
+      inspectImage: async (request) => {
+        inspections.push(request);
+        if (request.scope === 'rect') {
+          const index = inspections.filter((entry) => entry.scope === 'rect').length - 1;
+          const metrics = cells[index];
+          return metrics ? inspection('rect', metrics) : null;
+        }
+        documentReads += 1;
+        if (documentReads === 1) return inspection('document', BASELINE);
+        const after = options.baselineAfterCommit === undefined ? BASELINE_AFTER : options.baselineAfterCommit;
+        return after ? inspection('document', after) : null;
+      },
+      presentMarks: (request) => {
+        marks.push(request);
+        return request.kind === 'show'
+          ? Object.freeze({ code: 'presented' as const, leaseToken: `marks-${String(marks.length)}` })
+          : Object.freeze({ code: 'cleared' as const });
+      },
+      previewTransientDocument: (request) => {
+        previews.push(request);
+        return request.kind === 'show'
+          ? Object.freeze({ code: 'shown' as const, leaseToken: `preview-${String(previews.length)}` })
+          : Object.freeze({ code: 'cleared' as const });
+      },
+      readBinding: () => ({ ...binding, sourceDocument: useEditorStore.getState().document ?? binding.sourceDocument }),
+      execution: {
+        getState: () => useEditorStore.getState(),
+        captureHistogram: options.captureHistogram ?? (() => histogram()),
+        commandForDocument: commandPublishedForDocument,
+        bindingIsLive: options.bindingIsLive ?? (() => true),
+      },
+    },
+  };
+}
+
+beforeEach(() => {
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.getState().setResourceBridge(null);
+});
+afterEach(cleanup);
+
+async function renderLook(harnessValue: Harness, onDismiss = vi.fn()) {
+  render(<AgentLookController onDismiss={onDismiss} ports={harnessValue.ports} />);
+  return onDismiss;
+}
+
+/* ── The measurement pass ─────────────────────────────────────────────────── */
+
+describe('one gesture takes one bounded batch', () => {
+  it('issues nine sequential rect reads at the narrowed cap plus one whole-document baseline', async () => {
+    const document = installDocument();
+    const view = harness(document);
+    await renderLook(view);
+    await waitFor(() => { expect(screen.getAllByRole('button', { name: /Highlights are clipped/ })).toHaveLength(1); });
+
+    const rects = view.inspections.filter((request) => request.scope === 'rect');
+    expect(rects).toHaveLength(AGENT_LOOK_CELL_COUNT);
+    for (const request of rects) {
+      expect(request.maxReadbackSamples).toBe(AGENT_LOOK_CELL_MAX_READBACK_SAMPLES);
+      expect(request.expectedDocument).toBe(document);
+      expect(request.expectedRevision).toBe(document.revision);
+      expect([...request.metrics].sort()).toEqual(['clipping', 'contrast', 'white-balance']);
+    }
+    // Gap-free, non-overlapping, row-major, and exactly covering.
+    expect(rects.map((request) => `${String(request.rect?.x)},${String(request.rect?.y)}`)).toEqual([
+      '0,0', '20,0', '40,0', '0,16', '20,16', '40,16', '0,32', '20,32', '40,32',
+    ]);
+    const baseline = view.inspections.filter((request) => request.scope === 'document');
+    expect(baseline).toHaveLength(1);
+    expect(baseline[0]?.maxReadbackSamples).toBe(AGENT_LOOK_BASELINE_MAX_READBACK_SAMPLES);
+    // The whole batch: ten reads, and the document read comes last.
+    expect(view.inspections).toHaveLength(AGENT_LOOK_CELL_COUNT + 1);
+    expect(view.inspections[view.inspections.length - 1]?.scope).toBe('document');
+  });
+
+  it('presents at most three powerless marks bound to the measured frame', async () => {
+    const document = installDocument();
+    const view = harness(document);
+    await renderLook(view);
+    await waitFor(() => { expect(view.marks.length).toBeGreaterThan(0); });
+    const show = view.marks.find((request) => request.kind === 'show');
+    expect(show?.kind).toBe('show');
+    if (show?.kind !== 'show') return;
+    expect(show.documentId).toBe(document.id);
+    expect(show.sourceRevision).toBe(document.revision);
+    expect(show.marks.length).toBeLessThanOrEqual(3);
+    expect(show.activeMarkId).toBeNull();
+  });
+
+  it('refuses the whole batch when one cell is unavailable, and never mutates', async () => {
+    const document = installDocument();
+    const cells: Record<string, unknown>[] = [CLIPPED_CELL, ...Array.from({ length: AGENT_LOOK_CELL_COUNT - 1 }, () => CLEAN_CELL)];
+    cells[4] = { ...CLEAN_CELL, contrast: {} };
+    const view = harness(document, { cells });
+    await renderLook(view);
+    await screen.findByText(AGENT_LOOK_UNAVAILABLE_COPY);
+    expect(view.inspections.filter((request) => request.scope === 'document')).toHaveLength(0);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('refuses before any read when the document is not one full-canvas raster', async () => {
+    const document = installDocument((created) => ({
+      ...created,
+      layers: [...created.layers, createAdjustmentLayer({ name: 'Curves', width: 60, height: 48, effects: [] })],
+    }));
+    const view = harness(document);
+    await renderLook(view);
+    await screen.findByText(AGENT_LOOK_INELIGIBLE_COPY);
+    expect(view.inspections).toHaveLength(0);
+  });
+
+  it('says so honestly when nothing crossed a threshold', async () => {
+    const document = installDocument();
+    const view = harness(document, { cells: Array.from({ length: AGENT_LOOK_CELL_COUNT }, () => CLEAN_CELL) });
+    await renderLook(view);
+    await screen.findByText(AGENT_LOOK_EMPTY_COPY);
+    expect(screen.queryByRole('button', { name: /Preview Auto/ })).toBeNull();
+  });
+
+  it('refuses before mutation when the pre-edit baseline is missing', async () => {
+    const document = installDocument();
+    const view = harness(document);
+    // Make the FIRST document read fail: the baseline the Look check needs.
+    const ports: AgentLookControllerPortsV1 = {
+      ...view.ports,
+      inspectImage: async (request) => (request.scope === 'document' ? null : view.ports.inspectImage(request)),
+    };
+    render(<AgentLookController onDismiss={vi.fn()} ports={ports} />);
+    await screen.findByText(AGENT_LOOK_UNAVAILABLE_COPY);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
+
+/* ── The audition, and the one activation ─────────────────────────────────── */
+
+describe('activation', () => {
+  /**
+   * §11 arm A's named case. The FIRST activation of a finding may only
+   * audition: no document object, revision, History entry or checkpoint may
+   * move. The SECOND activation of the SAME finding is the one explicit
+   * request for the staged command, and it commits exactly once.
+   */
+  it('first touch activation auditions without document or History change; second same activation commits once', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document);
+    await renderLook(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+
+    await user.click(row);
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'show')).toBe(true); });
+    // The audition changed nothing that can be undone.
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().document?.revision).toBe(document.revision);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const shown = view.previews.find((request) => request.kind === 'show');
+    expect(shown?.kind === 'show' ? shown.sourceDocument : null).toBe(document);
+    expect(shown?.kind === 'show' ? shown.previewDocument.revision : null).toBe(document.revision);
+
+    await user.click(row);
+    await waitFor(() => { expect(useEditorStore.getState().history.undoStack).toHaveLength(1); });
+    const after = useEditorStore.getState().document!;
+    expect(after.revision).toBe(document.revision + 1);
+    expect(after.layers[0]?.effects).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack[0]?.label).toBe('Auto Levels');
+    await screen.findByText(new RegExp(agentLookKeptMessage('editor.image.auto-levels')));
+  });
+
+  it('does not double-commit when the activation is dispatched repeatedly', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document);
+    await renderLook(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+    await user.click(row);
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'show')).toBe(true); });
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    await user.click(approve);
+    await user.click(approve).catch(() => undefined);
+    await waitFor(() => { expect(useEditorStore.getState().history.undoStack).toHaveLength(1); });
+    expect(useEditorStore.getState().document?.revision).toBe(document.revision + 1);
+  });
+
+  it('reports the Look check verdict beside the kept edit', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document);
+    await renderLook(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+    await user.click(row);
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'show')).toBe(true); });
+    await user.click(row);
+    await screen.findByText(new RegExp(AGENT_LOOK_CHECK_PASS_COPY));
+  });
+
+  it('says the edit landed but the check was unavailable when the after evidence is lost', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document, { baselineAfterCommit: null });
+    await renderLook(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+    await user.click(row);
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'show')).toBe(true); });
+    await user.click(row);
+    await waitFor(() => { expect(useEditorStore.getState().history.undoStack).toHaveLength(1); });
+    // It never fabricates a pass.
+    await waitFor(() => { expect(screen.queryByText(new RegExp(AGENT_LOOK_CHECK_PASS_COPY))).toBeNull(); });
+  });
+
+  it('clears the audition and the preview when the audition is released', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document);
+    await renderLook(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+    await user.click(row);
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'show')).toBe(true); });
+    await user.keyboard('{Escape}');
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'clear')).toBe(true); });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('refuses to commit when the staged parameters drift under the audition', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    // The photograph the histogram describes changes AFTER the operator saw
+    // the preview and BEFORE they approve it.
+    const drift = { offset: 0 };
+    const view = harness(document, { captureHistogram: () => histogram(drift.offset) });
+    await renderLook(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+    await user.click(row);
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    drift.offset = 5;
+    await user.click(approve);
+    await screen.findByText(AGENT_LOOK_UNAVAILABLE_COPY);
+    // Drift never commits a different correction than the one that was shown.
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document).toBe(document);
+  });
+});
+
+/* ── Revocation ───────────────────────────────────────────────────────────── */
+
+describe('the presentation is revoked with the frame it described', () => {
+  it('drops findings and marks when the committed document is replaced', async () => {
+    const document = installDocument();
+    const view = harness(document);
+    await renderLook(view);
+    await screen.findByRole('button', { name: /Highlights are clipped/ });
+    installDocument();
+    await screen.findByText(AGENT_LOOK_STALE_COPY);
+    expect(view.marks.some((request) => request.kind === 'clear')).toBe(true);
+  });
+
+  it('clears everything on unmount without touching the document', async () => {
+    const document = installDocument();
+    const view = harness(document);
+    const { unmount } = render(<AgentLookController onDismiss={vi.fn()} ports={view.ports} />);
+    await screen.findByRole('button', { name: /Highlights are clipped/ });
+    unmount();
+    expect(view.marks.some((request) => request.kind === 'clear')).toBe(true);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('renders the unavailable sentence rather than reaching a null canvas port', async () => {
+    installDocument();
+    render(<AgentLookController onDismiss={vi.fn()} ports={null} />);
+    await screen.findByText(AGENT_LOOK_UNAVAILABLE_COPY);
+  });
+});
+
+describe('the out-of-model half of the binding fence', () => {
+  it('refuses a tab, epoch, generation or bridge change', () => {
+    const document = installDocument();
+    const view = harness(document);
+    const binding = view.binding;
+    expect(agentLookBindingIsLiveV1(binding, binding)).toBe(true);
+    expect(agentLookBindingIsLiveV1(binding, null)).toBe(false);
+    expect(agentLookBindingIsLiveV1(binding, { ...binding, activeTabId: 'tab-2' })).toBe(false);
+    expect(agentLookBindingIsLiveV1(binding, { ...binding, documentReplacementEpoch: 2 })).toBe(false);
+    expect(agentLookBindingIsLiveV1(binding, { ...binding, operationGeneration: 2 })).toBe(false);
+    expect(agentLookBindingIsLiveV1(binding, { ...binding, compositorGeneration: 2 })).toBe(false);
+    expect(agentLookBindingIsLiveV1(binding, { ...binding, resourceBridge: Object.freeze({}) })).toBe(false);
+    // And the model half still answers for the same binding.
+    expect(agentLookBindingIsExactV1(binding, view.ports.execution)).toBe(true);
+  });
+});

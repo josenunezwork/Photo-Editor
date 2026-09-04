@@ -10982,6 +10982,19 @@ export function AgentRunWorkspace({
               goal={goal}
               goalLocked={goalLocked}
               historyStore={historyStore}
+              /*
+                CR6 — the Look door's seat proof is cr4 Half A's, by name, not
+                a second copy of it: `instantAvailability !== null` is exactly
+                "this seat is PROVEN exact local-planner" (it answers `null`
+                for every provider seat and for the frames in which a companion
+                probe has not replied yet, and an `unavailable` REASON — never
+                `null` — for a keyless seat whose policy or Library row is in
+                the way). Look needs the seat proof and none of the Instant
+                preconditions, so it reads the same value and adds only whether
+                a document is open.
+              */
+              lookAvailable={instantAvailability !== null}
+              lookDocumentOpen={currentDocument !== null}
               localPlannerIntent={localPlannerIntent}
               localPlannerNotice={localPlannerNotice}
               now={now}

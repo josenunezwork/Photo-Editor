@@ -343,6 +343,25 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/canvas/agent/agentDisplayedTransientFrameInspection.ts' },
+  // CR6: the Look feature behind the reserved `agent-look` root (north-star
+  // §11 item 8; `.codex/cr6-marks-on-the-photo.md` §6). Only a human Look
+  // gesture in the already-open Agent Run workspace fetches these four, and
+  // the single value edge into them — `run/agentLookEntry.ts`'s dynamic
+  // `import()` — deliberately stays in `agent-run` beside the intake that
+  // calls it. These exact pins MUST precede the generic `agentRun` prefix pin
+  // below, which would otherwise absorb the two components.
+  //
+  // `look/agentLookCopy.ts` is deliberately NOT pinned here: the intake's
+  // door needs the button label and the contained-failure sentence before the
+  // root is fetched, and a static import of a pinned module from `agent-run`
+  // would make `agent-look` a dependency of the workspace chunk — fetched on
+  // open rather than on a gesture. It carries only `import type` edges into
+  // the feature graph, so the prefix pin below routes it to `agent-run` with
+  // no runtime edge in either direction.
+  { chunk: 'agent-look', match: 'exact', path: 'src/ui/automation/agentRun/look/AgentLookController.tsx' },
+  { chunk: 'agent-look', match: 'exact', path: 'src/ui/automation/agentRun/look/AgentLookFindings.tsx' },
+  { chunk: 'agent-look', match: 'exact', path: 'src/lib/automation/agent/agentLookFinding.ts' },
+  { chunk: 'agent-look', match: 'exact', path: 'src/lib/automation/agent/execution/agentLookExecution.ts' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
@@ -635,6 +654,15 @@ export default defineConfig(({ command }) => {
           // `evaluateSourcePathPinExistence`, so the pins land with their lanes.
           if (manualChunkForPinnedSource(id) === 'agent-project') return 'agent-project';
           if (manualChunkForPinnedSource(id) === 'agent-review') return 'agent-review';
+          // CR6. `agent-look` was reserved in chunk-policy.ts, sw-build.ts,
+          // check-bundle-budget.ts and the emitted-root map, but had no
+          // dispatch arm here — so the first pinned module fell straight
+          // through to an install-precached `assets/` chunk, exactly the AX3
+          // failure the comment above describes. Nothing caught it: the fourth
+          // registration test walks chunk NAME → emitted root, and this arm is
+          // the step before it, source → chunk name. Measured on the first
+          // build of this lane. `editor-coach` (cr8) still has no arm.
+          if (manualChunkForPinnedSource(id) === 'agent-look') return 'agent-look';
           // `src/lib/export/pdfProduction.ts` deliberately stays OUT of that
           // list: `pdf.ts` imports it statically, so naming it here would make
           // the ordinary PDF export path reach into a boot-forbidden on-demand
