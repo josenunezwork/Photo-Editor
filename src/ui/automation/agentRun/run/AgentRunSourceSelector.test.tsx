@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -140,6 +141,120 @@ describe('Agent Run source selector presentations', () => {
     const fieldset = screen.getByTestId<HTMLFieldSetElement>('agent-run-source-selector');
     expect(fieldset.disabled).toBe(true);
     expect(fieldset.contains(screen.getByTestId('agent-run-source-openai-browser'))).toBe(true);
+  });
+
+  /*
+    CR8c-wire follow-up — the radios render the operator's RETAINED CHOICE.
+
+    The defect these four cases close: `checked` was rendered from the
+    EFFECTIVE source, which `resolveAgentRunSourceV1` derives from `'auto'` the
+    moment no provider transport answers. On the free/offline static artifact
+    the local planner is the only card and is always the effective source, so it
+    rendered pre-checked, a press on it changed no checkedness and therefore
+    fired no change event, and `runSourceChoice` could never leave `'auto'` —
+    which is precisely the fact CR8 §2.1 constraint 1 binds the editor Guard to,
+    and it made that surface unreachable on the artifact with the fewest other
+    options. These cases hold the fixed rendering from both directions: nothing
+    is checked until a press, and a press on the already-effective source is a
+    real selection.
+  */
+  it('checks nothing while the choice is auto, and registers a press on the already-effective source', async () => {
+    const user = userEvent.setup();
+    const onChoose = vi.fn();
+    render(
+      <AgentRunSourceSelector
+        choice="auto"
+        companionReady={false}
+        disabled={false}
+        effective="local-planner"
+        onChoose={onChoose}
+        showCompanion={false}
+      />,
+    );
+
+    // The keyless-only artifact: one card, and the operator has chosen nothing.
+    // A checked radio here would be the picker claiming a selection nobody made
+    // — and would swallow the very press that makes it true.
+    const localPlanner = screen.getByTestId<HTMLInputElement>(
+      'agent-run-source-local-planner',
+    );
+    expect(localPlanner.checked).toBe(false);
+
+    await user.click(localPlanner);
+    expect(onChoose.mock.calls).toEqual([['local-planner']]);
+  });
+
+  it('fills the card once the keyless choice is the retained one', () => {
+    render(
+      <AgentRunSourceSelector
+        choice="local-planner"
+        companionReady={false}
+        disabled={false}
+        effective="local-planner"
+        onChoose={vi.fn()}
+        showCompanion={false}
+      />,
+    );
+
+    expect(
+      screen.getByTestId<HTMLInputElement>('agent-run-source-local-planner')
+        .checked,
+    ).toBe(true);
+  });
+
+  it('leaves an explicit provider seat exactly as it rendered before', () => {
+    // Where the operator HAS chosen, `resolveAgentRunSourceV1` returns that
+    // choice unchanged, so choice and effective already agreed and this seat is
+    // byte-identical to the pre-fix rendering: Gemini filled, local planner not.
+    render(
+      <AgentRunSourceSelector
+        choice="gemini"
+        companionReady
+        disabled={false}
+        effective="gemini"
+        onChoose={vi.fn()}
+        showCompanion
+      />,
+    );
+
+    expect(
+      screen.getByTestId<HTMLInputElement>('agent-run-source-gemini').checked,
+    ).toBe(true);
+    expect(
+      screen.getByTestId<HTMLInputElement>('agent-run-source-local-planner')
+        .checked,
+    ).toBe(false);
+    // An explicit choice also retires the automatic-fallback sentence, which is
+    // the auto state's only visible form on this seat.
+    expect(screen.queryByText(/chosen automatically/i)).toBeNull();
+  });
+
+  it('never pre-checks a BYO-key source that auto could not have selected', () => {
+    // ADR 0046: `auto` can never resolve to a browser provider. The rendering
+    // must not imply otherwise on the seat where one is merely offered.
+    render(
+      <AgentRunSourceSelector
+        browserProviderSources={['openai-browser']}
+        choice="auto"
+        companionReady={false}
+        disabled={false}
+        effective="local-planner"
+        onChoose={vi.fn()}
+        showCompanion={false}
+      />,
+    );
+
+    for (const testId of [
+      'agent-run-source-local-planner',
+      'agent-run-source-openai-browser',
+    ]) {
+      expect(screen.getByTestId<HTMLInputElement>(testId).checked).toBe(false);
+    }
+    // The summary still names the source actually in use, so an empty group is
+    // never an unanswered question about what a run would do.
+    expect(screen.getByTestId('agent-run-source-summary').textContent).toBe(
+      'Local planner',
+    );
   });
 
   it('projects starters from the planner intent identities rather than a copied list', () => {

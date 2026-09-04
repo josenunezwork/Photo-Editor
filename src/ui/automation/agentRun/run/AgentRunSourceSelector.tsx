@@ -143,13 +143,37 @@ export function AgentRunSourceSelector({
             A selectable card, not a bare radio with a `<br>`: the chosen source
             is legible from the row's own fill, and the detail sentence wraps
             under the label instead of hanging off a line break.
+
+            THE FILL IS THE OPERATOR'S CHOICE, NOT THE EFFECTIVE SOURCE. Until
+            CR8c-wire this row read `checked={effective === option.value}`, and
+            an effective source is a resolution, not an answer: with `'auto'`
+            and no provider transport — the free/offline static artifact, and
+            equally a companion build whose probe has not answered —
+            `resolveAgentRunSourceV1` returns the local planner, so the local
+            planner card rendered CHECKED before anyone had chosen anything.
+            A press on an already-checked radio changes no checkedness, so it
+            fires no change event, `onChoose` never ran, and `runSourceChoice`
+            could never leave `'auto'`. On the static artifact, where the local
+            planner is the only card, that made the explicit keyless choice
+            CR8 §2.1 constraint 1 requires literally unreachable (the Guard
+            never mounted); everywhere else it made the picker claim a
+            selection the operator had not made.
+
+            `'auto'` therefore checks nothing. This selector has no `auto`
+            radio to check — its visible form is the "Chosen automatically…"
+            sentence above, on the seats that can fall back — so the honest
+            rendering of "nothing has been chosen" is an empty group, with the
+            summary above still naming the source that is in fact in use. Every
+            explicit choice renders exactly as it did before: `resolveAgentRun-
+            SourceV1` returns a non-`'auto'` choice unchanged, so wherever the
+            operator has chosen, `choice` and `effective` already agreed.
           */
           <label
             className="flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:border-accent-muted has-[:checked]:bg-active has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55 has-[:disabled]:hover:bg-input motion-reduce:transition-none"
             key={option.value}
           >
             <input
-              checked={effective === option.value}
+              checked={choice === option.value}
               className="focus-ring mt-1 shrink-0"
               data-testid={`agent-run-source-${option.value}`}
               name="agent-run-source"
