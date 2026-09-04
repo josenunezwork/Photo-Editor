@@ -577,3 +577,157 @@ describe('Cut 1 is plan-bound, and says so when it is not', () => {
     expect(subject.approvedProposed.count).toBe(0);
   });
 });
+
+/* ------------------------------------------------------------------ *
+ * CR3c — the plan card seat
+ * ------------------------------------------------------------------ */
+
+const PLAN_SEAT_STEP = Object.freeze({
+  tool: 'gimpshop.set_layer_properties',
+}) as unknown as AgentPlanStepV1;
+const PLAN_PROPOSED = Object.freeze({
+  status: 'proposed',
+  steps: Object.freeze([PLAN_SEAT_STEP]),
+  cursor: 0,
+  runId: 'run-1',
+  documentId: 'doc-1',
+  teardownCode: null,
+}) as unknown as AgentRunPlanStateV1;
+
+/** The plan-seat harness: no approved capture, one proposed step, one fold. */
+function planSeatHarness(
+  overrides: Partial<AgentProposalStrengthBindingV1> = {},
+): Harness & { readonly discarded: { count: number }; readonly staged: Document[] } {
+  const discarded = { count: 0 };
+  const staged: Document[] = [];
+  const base = harness();
+  const document = base.binding.document;
+  const subject = harness({
+    plan: null,
+    planSeat: Object.freeze({ planProposed: PLAN_PROPOSED, step: PLAN_SEAT_STEP, stepIndex: 0 }),
+    planFold: Object.freeze({ requests: [previewRequest(document)], index: 0 }),
+    discardReleasedStrength: () => { discarded.count += 1; },
+    ...overrides,
+  });
+  const inner = subject.binding.showStrengthFrame;
+  const binding: AgentProposalStrengthBindingV1 = Object.freeze({
+    ...subject.binding,
+    showStrengthFrame: (
+      ownerToken: string,
+      previewDocument: Document,
+      affectedEffectNodeIds: readonly string[],
+      announceShown: string,
+    ) => {
+      staged.push(previewDocument);
+      return inner(ownerToken, previewDocument, affectedEffectNodeIds, announceShown);
+    },
+  });
+  return { ...subject, binding, discarded, staged };
+}
+
+describe('CR3c — the handle on the plan card seat', () => {
+  it('stages a released value without approving anything, and hands the strip back to Approve Plan', async () => {
+    const user = userEvent.setup();
+    const subject = planSeatHarness();
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    // While the displayed value is not the staged one, the strip's primary is
+    // the labelled twin of the release.
+    await waitFor(() => {
+      expect(subject.published[subject.published.length - 1]?.primaryLabel).toBeNull();
+    });
+    thumb.focus();
+    await user.keyboard('{ArrowUp}');
+    await waitFor(() => {
+      expect(subject.published[subject.published.length - 1]?.primaryLabel).toBe('Apply 101%');
+    });
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(subject.released.length).toBe(1));
+
+    const handoff = subject.released[0]!;
+    // A plan-seat token, sealed to the card that is still on screen.
+    expect(handoff.release.authority.kind).toBe('proposed-plan-step');
+    expect(handoff.percentText).toBe('101%');
+    expect(handoff.exactValues?.length).toBeGreaterThan(0);
+    // Nothing was approved: the plan card's own button is still the only way.
+    expect(subject.approvedProposed.count).toBe(0);
+    // And the strip hands its primary slot back, because the displayed value
+    // IS what Approve Plan would now approve.
+    await waitFor(() => {
+      expect(subject.published[subject.published.length - 1]?.primaryLabel).toBeNull();
+    });
+  });
+
+  it('ends the staged release when the handle moves off it', async () => {
+    const user = userEvent.setup();
+    const subject = planSeatHarness();
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    thumb.focus();
+    await user.keyboard('{ArrowUp}{Enter}');
+    await waitFor(() => expect(subject.released.length).toBe(1));
+    expect(subject.discarded.count).toBe(0);
+    await user.keyboard('{ArrowUp}');
+    await waitFor(() => expect(subject.discarded.count).toBe(1));
+    // …and the strip offers the new value again.
+    await waitFor(() => {
+      expect(subject.published[subject.published.length - 1]?.primaryLabel).toBe('Apply 102%');
+    });
+  });
+
+  it('treats a release at the proposed value as “the shipped values, please”', async () => {
+    const user = userEvent.setup();
+    const subject = planSeatHarness();
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    thumb.focus();
+    await user.keyboard('{Enter}');
+    // `approveProposedStrength` is the seat's own meaning of a release at
+    // 1000 per mille; the workspace binds it to dropping the staged row.
+    await waitFor(() => expect(subject.approvedProposed.count).toBe(1));
+    expect(subject.released).toHaveLength(0);
+  });
+
+  /**
+   * The base frame on this seat is the plan's STAGED WHOLE (cr2b), so a
+   * scrubbed value has to be re-derived the way it was staged. Deriving the
+   * scrubbed step alone would quietly show the operator less than `Approve
+   * Plan` grants — the sibling step would simply vanish from the canvas.
+   */
+  it('folds the whole staged plan, so a scrubbed step never drops its siblings', async () => {
+    const user = userEvent.setup();
+    const document = editorDocument();
+    const sibling: ProposalPreviewableRequestV1 = Object.freeze({
+      family: 'set-layer-properties' as const,
+      layerBinding: Object.freeze({
+        documentId: document.id,
+        revision: document.revision,
+        handle: 'layer-1',
+      }),
+      proposal: Object.freeze({ layer: 'layer-1', blendMode: 'multiply' }),
+    });
+    const subject = planSeatHarness({
+      planFold: Object.freeze({ requests: [previewRequest(document), sibling], index: 0 }),
+    });
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    thumb.focus();
+    await user.keyboard('{ArrowUp}');
+    await waitFor(() => {
+      const latest = subject.staged[subject.staged.length - 1];
+      // The scrubbed step's own value…
+      expect(latest?.layers[0]?.opacity).toBeCloseTo(0.495, 3);
+    });
+    // …and the sibling step, still there.
+    expect(subject.staged[subject.staged.length - 1]?.layers[0]?.blendMode).toBe('multiply');
+    expect(thumb.getAttribute('aria-valuetext')).toMatch(/^101% strength\./);
+  });
+});

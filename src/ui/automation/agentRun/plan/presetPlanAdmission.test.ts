@@ -5,13 +5,24 @@ import {
   admitAgentPresetPlanStepV1,
   admitAgentPresetPlanStepsV1,
   agentPresetPlanActMatchesV1,
+  agentPresetPlanReleasedResolutionV1,
   pinAgentPresetPlanEvaluationV1,
   type AgentPresetPlanRefusalCodeV1,
 } from './presetPlanAdmission';
 import {
+  deriveProposalStrengthVariants,
+  fingerprintProposalStrengthSourceV2,
+} from '@/automationRuntime/proposalPreviewCoordinator';
+import type { ProposalPreviewableRequestV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
+import { mintAgentProposalStrengthReleaseV1 } from '@/lib/automation/agent/trust/agentProposalStrengthRelease';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import {
+  AGENT_RUN_PLAN_VERSION,
   admitAgentRunPlanV1,
   approveAgentRunPlanV1,
   evaluateAgentRunPlanProposalV1,
+  type AgentRunPlanStateV1,
 } from '@/lib/automation/agent/run/agentRunPlan';
 import { createDefaultAgentOperationPolicyV1 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import {
@@ -479,5 +490,155 @@ describe('presetPlanAdmission', () => {
       if (!readEvaluation.state) throw new Error('fixture read step lost the plan state');
       return { advanced: readEvaluation.state, resolutions };
     }
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * CR3c — released strength, the ADR 0034 second amendment's superseding row
+ * ------------------------------------------------------------------ */
+
+describe('preset plan admission — a released strength supersedes the shipped values', () => {
+  const RELEASE_DOCUMENT_ID = 'release-doc';
+  const RELEASE_RUN_ID = 'release-run';
+  const RELEASE_ACTION_ID = 'release-plan-action';
+
+  function releaseDocument(): Document {
+    const layer = createRasterLayer({ id: 'l1', name: 'Layer', width: 8, height: 8 });
+    const document = createDocument({
+      id: RELEASE_DOCUMENT_ID, name: 'Doc', width: 8, height: 8, layers: [layer], activeLayerId: layer.id,
+    });
+    document.revision = 2;
+    return document;
+  }
+
+  function proposedPlanFor(preset: AgentPlanPresetV1): AgentRunPlanStateV1 {
+    // A real plan carries the grammar's non-mutating baseline read first, so
+    // the handle's step is at index 1 — exactly as it is in the browser.
+    const parsed = parseAgentRunPlanStepsV1([
+      { targetKind: 'none', tool: 'gimpshop.inspect_image' },
+      {
+        tool: preset.tool,
+        targetKind: preset.targetKind,
+        ...(preset.operation === undefined ? {} : { operation: preset.operation }),
+      },
+    ]);
+    if (!parsed.ok) throw new Error('expected parsed steps');
+    return Object.freeze({
+      version: AGENT_RUN_PLAN_VERSION,
+      status: 'proposed',
+      steps: parsed.steps,
+      cursor: 0,
+      documentId: RELEASE_DOCUMENT_ID,
+      runId: RELEASE_RUN_ID,
+      proposedAtMs: 3,
+      approvedAtMs: null,
+      teardownCode: null,
+      durability: 'in-memory-session-only',
+      authorityGranted: false,
+      budget: null,
+    }) as AgentRunPlanStateV1;
+  }
+
+  /** The 170% variant of the warm preset, derived exactly as the rail does. */
+  async function releasedWarmAct() {
+    const preset = AGENT_PLAN_PRESETS_V1['warm-subtle'];
+    const admission = admitAgentPresetPlanStepV1(wireStep(preset), GOAL);
+    if (!admission.ok) throw new Error('expected an admitted preset');
+    const resolution = admission.resolution;
+    const request: ProposalPreviewableRequestV1 = {
+      family: 'add-adjustment',
+      documentBinding: { documentId: RELEASE_DOCUMENT_ID, revision: 2 },
+      layerBinding: null,
+      proposal: resolution.act.args,
+    };
+    const derivation = await deriveProposalStrengthVariants(request, { strengthsPermille: [1_700] });
+    if (derivation.code !== 'derived') throw new Error(`expected derived, got ${derivation.code}`);
+    const variant = derivation.variants[0]!;
+    const sourceFingerprint = await fingerprintProposalStrengthSourceV2(request);
+    if (sourceFingerprint === null) throw new Error('expected a source fingerprint');
+    const plan = proposedPlanFor(preset);
+    const document = releaseDocument();
+    const minted = await mintAgentProposalStrengthReleaseV1({
+      source: 'local-planner',
+      family: 'add-adjustment',
+      authority: { kind: 'proposed-plan-step', planProposed: plan, step: plan.steps[1], stepIndex: 1 },
+      runId: RELEASE_RUN_ID,
+      actionId: RELEASE_ACTION_ID,
+      documentId: RELEASE_DOCUMENT_ID,
+      expectedDocument: document,
+      expectedRevision: 2,
+      documentGeneration: 1,
+      sourceProposal: resolution.act.args,
+      sourceProposalFingerprint: sourceFingerprint,
+      releasedProposal: variant.proposal,
+      releasedProposalFingerprint: variant.fingerprint,
+      strengthPermille: 1_700,
+      displayedFrameProof: Object.freeze({ lease: 'frame' }),
+      displayedFrameLive: true,
+    });
+    if (!minted.ok) throw new Error(`expected a token, got ${minted.code}`);
+    return { resolution, release: minted.release, args: variant.proposal, plan };
+  }
+
+  it('replaces the act values and the displayed rows, and nothing else', async () => {
+    const { resolution, release, args } = await releasedWarmAct();
+    const released = agentPresetPlanReleasedResolutionV1(resolution, {
+      release, args, strengthPermille: 1_700,
+    });
+    expect(released).not.toBeNull();
+    // Identity terms are unchanged: same preset, same plan step object, same
+    // tool, same closed arg shape, same expectation template.
+    expect(released?.presetId).toBe(resolution.presetId);
+    expect(released?.planStep).toBe(resolution.planStep);
+    expect(released?.act.tool).toBe(resolution.act.tool);
+    expect(released?.expectationTemplate).toBe(resolution.expectationTemplate);
+    expect(released?.actArgsNeedActiveLayer).toBe(false);
+    // The values moved, and the card's rows moved with them.
+    expect(released?.act.args).toEqual(args);
+    expect(released?.display.label).toBe(resolution.display.label);
+    expect(released?.display.values.map((row) => row.name))
+      .toEqual(resolution.display.values.map((row) => row.name));
+    expect(released?.display.values).not.toEqual(resolution.display.values);
+    // And the act check now holds the executed call to the RELEASED values:
+    // the shipped ones no longer match.
+    expect(agentPresetPlanActMatchesV1(released!, resolution.act.tool, args, null)).toBe(true);
+    expect(agentPresetPlanActMatchesV1(released!, resolution.act.tool, resolution.act.args, null)).toBe(false);
+  });
+
+  it('refuses anything that is not a minted token bound to a proposed plan step', async () => {
+    const { resolution, release, args, plan } = await releasedWarmAct();
+    const call = (overrides: Partial<Parameters<typeof agentPresetPlanReleasedResolutionV1>[1]>) =>
+      agentPresetPlanReleasedResolutionV1(resolution, {
+        release, args, strengthPermille: 1_700, ...overrides,
+      });
+    // A structurally identical copy of a real token is not a token.
+    expect(call({ release: { ...release } })).toBeNull();
+    expect(call({ release: null })).toBeNull();
+    expect(call({ release: JSON.parse(JSON.stringify(release)) as unknown })).toBeNull();
+    // The strength must be the one the token sealed.
+    expect(call({ strengthPermille: 1_699 })).toBeNull();
+    expect(call({ strengthPermille: 2_001 })).toBeNull();
+    expect(call({ strengthPermille: 1_700.5 })).toBeNull();
+    // Only a magnitude may move: extra keys, missing keys, or a changed
+    // non-numeric value are a different edit wearing the preset's name.
+    const record = args as Record<string, unknown>;
+    const params = record['params'] as Record<string, unknown>;
+    expect(call({ args: { ...record, extra: 1 } })).toBeNull();
+    expect(call({ args: { ...record, op: 'exposure' } })).toBeNull();
+    expect(call({ args: { ...record, target: 'layer' } })).toBeNull();
+    expect(call({ args: { ...record, params: { ...params, temperature: 'warm' } } })).toBeNull();
+    expect(call({ args: { ...record, params: { ...params, extra: 1 } } })).toBeNull();
+    expect(call({ args: { ...record, params: { temperature: params['temperature'] } } })).toBeNull();
+    expect(call({ args: null })).toBeNull();
+    // A layer-property preset never reaches the plan seat at all.
+    const layerAdmission = admitAgentPresetPlanStepV1(
+      wireStep(AGENT_PLAN_PRESETS_V1['layer-fade-subtle']),
+      GOAL,
+    );
+    if (!layerAdmission.ok) throw new Error('expected an admitted preset');
+    expect(agentPresetPlanReleasedResolutionV1(layerAdmission.resolution, {
+      release, args, strengthPermille: 1_700,
+    })).toBeNull();
+    expect(plan.steps[1]).toBe(release.authority.kind === 'proposed-plan-step' ? release.authority.step : null);
   });
 });

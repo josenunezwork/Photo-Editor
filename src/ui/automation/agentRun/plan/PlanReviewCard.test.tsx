@@ -33,9 +33,12 @@ import {
   AGENT_PLAN_MODE_FULL_EXPLANATION_COPY,
   AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
   AGENT_PLAN_PREDICTION_NOTE_COPY,
+  AGENT_PLAN_STEP_PRESET_REFERENCE_COPY,
+  AGENT_PLAN_STEP_RELEASED_VALUES_COPY,
   AGENT_PLAN_UNSERVED_SCOPE_COPY,
   agentPlanEditedScopeSentenceV1,
   agentPlanReviewTimingSentenceV1,
+  agentPlanStepReleasedAtV1,
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { admitAgentPresetPlanStepV1 } from './presetPlanAdmission';
@@ -548,6 +551,130 @@ describe('PlanReviewCard', () => {
     expect(block.textContent).toContain('0.18');
     expect(block.textContent).toContain('tint');
     expect(block.textContent).toContain('0.04');
+  });
+
+  it('re-displays a released strength in place of the shipped values, keeping them as the 100% reference', () => {
+    const preset = AGENT_PLAN_PRESETS_V1['warm-subtle'];
+    const admission = admitAgentPresetPlanStepV1(
+      {
+        tool: preset.tool,
+        targetKind: preset.targetKind,
+        operation: preset.operation,
+        presetId: preset.id,
+      },
+      'Warm this up a bit.',
+    );
+    if (!admission.ok) throw new Error('fixture preset refused: ' + admission.code);
+    const resolution = admission.resolution;
+    const planAdmission = admitAgentRunPlanV1({
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop.inspect_image' },
+        resolution.planStep,
+      ],
+      armed: true,
+      alreadyProposed: false,
+      policy: readyPolicy,
+      budget: {
+        maxTurns: MAX_AGENT_TURNS,
+        maxMutations: MAX_AGENT_MUTATIONS,
+        maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+        planTurn: 1,
+        mutationsConsumed: 0,
+        visualsConsumed: 0,
+      },
+      documentId: 'doc-1',
+      runId: 'run-1',
+      now: () => 1_000,
+    });
+    if (!planAdmission.ok) throw new Error('fixture plan refused: ' + planAdmission.code);
+    const view = agentRunPlanViewModelV1(planAdmission.state, planAdmission.fit, [
+      null,
+      resolution.display,
+    ]);
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        releasedStrength={{
+          stepIndex: 1,
+          values: [
+            { name: 'temperature', value: '0.31' },
+            { name: 'tint', value: '0.07' },
+          ],
+          percentText: '170%',
+        }}
+        view={view}
+      />,
+    );
+    const block = screen.getByTestId('agent-run-plan-step-preset');
+    expect(block.getAttribute('data-agent-plan-step-released')).toBe('true');
+    // The released values supersede the shipped ones as the statement of the act…
+    expect(block.textContent).toContain(AGENT_PLAN_STEP_RELEASED_VALUES_COPY.trim());
+    expect(block.textContent).not.toContain('shipped preset values');
+    expect(block.textContent).toContain('0.31');
+    expect(block.textContent).toContain('0.07');
+    expect(block.textContent).toContain(agentPlanStepReleasedAtV1('170%'));
+    // …and the shipped ones stay visible as the labelled 100% reference.
+    const reference = screen.getByTestId('agent-run-plan-step-preset-reference');
+    expect(reference.textContent).toContain(AGENT_PLAN_STEP_PRESET_REFERENCE_COPY);
+    expect(reference.textContent).toContain('temperature 0.18');
+    expect(reference.textContent).toContain('tint 0.04');
+  });
+
+  it('leaves every other step\u2019s preset row untouched when one step is released', () => {
+    const preset = AGENT_PLAN_PRESETS_V1['warm-subtle'];
+    const admission = admitAgentPresetPlanStepV1(
+      {
+        tool: preset.tool,
+        targetKind: preset.targetKind,
+        operation: preset.operation,
+        presetId: preset.id,
+      },
+      'Warm this up a bit.',
+    );
+    if (!admission.ok) throw new Error('fixture preset refused: ' + admission.code);
+    const resolution = admission.resolution;
+    const planAdmission = admitAgentRunPlanV1({
+      steps: [
+        { targetKind: 'none', tool: 'gimpshop.inspect_image' },
+        resolution.planStep,
+      ],
+      armed: true,
+      alreadyProposed: false,
+      policy: readyPolicy,
+      budget: {
+        maxTurns: MAX_AGENT_TURNS,
+        maxMutations: MAX_AGENT_MUTATIONS,
+        maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+        planTurn: 1,
+        mutationsConsumed: 0,
+        visualsConsumed: 0,
+      },
+      documentId: 'doc-1',
+      runId: 'run-1',
+      now: () => 1_000,
+    });
+    if (!planAdmission.ok) throw new Error('fixture plan refused: ' + planAdmission.code);
+    const view = agentRunPlanViewModelV1(planAdmission.state, planAdmission.fit, [
+      null,
+      resolution.display,
+    ]);
+    // A release bound to a DIFFERENT step index leaves this row exactly as the
+    // shipped preset row it has always been.
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        releasedStrength={{ stepIndex: 0, values: [{ name: 'temperature', value: '9' }], percentText: '900%' }}
+        view={view}
+      />,
+    );
+    const block = screen.getByTestId('agent-run-plan-step-preset');
+    expect(block.getAttribute('data-agent-plan-step-released')).toBe('false');
+    expect(block.textContent).toContain('shipped preset values');
+    expect(block.textContent).toContain('0.18');
+    expect(block.textContent).not.toContain('900%');
+    expect(screen.queryByTestId('agent-run-plan-step-preset-reference')).toBeNull();
   });
 
   it('renders a preset-free plan without any preset block (unchanged card)', () => {

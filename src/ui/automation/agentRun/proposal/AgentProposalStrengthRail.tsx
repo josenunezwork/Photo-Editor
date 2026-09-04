@@ -603,6 +603,22 @@ export function AgentProposalStrengthRail({
        */
       stagedPermilleRef.current = permille;
       setStagedPermille(permille);
+      /**
+       * …and the session goes back to `active` at the settled frame, because
+       * on this seat the rail OUTLIVES its own release: the card is still up,
+       * and the operator may keep scrubbing, release again, or drag back to
+       * 100%. `settling` is terminal — `requestAgentProposalStrengthV1`
+       * refuses to move a value that is being finalised — so leaving it there
+       * would freeze the handle at the value it just staged.
+       */
+      setSession(Object.freeze({
+        state: 'active' as const,
+        identity: current,
+        desiredPermille: permille,
+        displayed: settled.variant,
+        frame: settled.frame,
+        sequence: sequenceRef.current,
+      }));
     }
     // Staged, not consumed. The resumed run loop is the only thing that may
     // validate and spend this, immediately before the plan-proof exception.

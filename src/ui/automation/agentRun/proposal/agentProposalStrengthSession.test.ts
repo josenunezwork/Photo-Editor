@@ -133,6 +133,34 @@ describe('review identity', () => {
     expect(agentProposalStrengthIdentityIsCurrentV1(identity({ plan: null }), live({ plan: null }))).toBe(true);
   });
 
+  it('refuses a replaced plan CARD object, step, or index on the plan seat', () => {
+    // CR3c. Same discipline as the approved-step seat: object identity, so a
+    // card rebuilt from equal wire steps is a different plan and different
+    // pixels. The two seats are also mutually exclusive — a rail claiming both
+    // would be claiming two authorities for one release.
+    const seat = Object.freeze({
+      planProposed: Object.freeze({ status: 'proposed', cursor: 0 }) as unknown as AgentRunPlanStateV1,
+      step: STEP,
+      stepIndex: 1,
+    });
+    const seated = identity({ plan: null, planSeat: seat });
+    expect(agentProposalStrengthIdentityIsCurrentV1(seated, live({ plan: null, planSeat: seat }))).toBe(true);
+    expect(agentProposalStrengthIdentityIsCurrentV1(seated, live({ plan: null, planSeat: null }))).toBe(false);
+    expect(agentProposalStrengthIdentityIsCurrentV1(identity({ plan: null }), live({ plan: null, planSeat: seat }))).toBe(false);
+    expect(agentProposalStrengthIdentityIsCurrentV1(seated, live({
+      plan: null,
+      planSeat: Object.freeze({ ...seat, planProposed: Object.freeze({ status: 'proposed', cursor: 0 }) as unknown as AgentRunPlanStateV1 }),
+    }))).toBe(false);
+    expect(agentProposalStrengthIdentityIsCurrentV1(seated, live({
+      plan: null,
+      planSeat: Object.freeze({ ...seat, step: Object.freeze({ tool: 'add_adjustment' }) as unknown as AgentPlanStepV1 }),
+    }))).toBe(false);
+    expect(agentProposalStrengthIdentityIsCurrentV1(seated, live({
+      plan: null,
+      planSeat: Object.freeze({ ...seat, stepIndex: 0 }),
+    }))).toBe(false);
+  });
+
   it('refuses a missing identity or a missing live snapshot', () => {
     expect(agentProposalStrengthIdentityIsCurrentV1(null, live())).toBe(false);
     expect(agentProposalStrengthIdentityIsCurrentV1(identity(), null)).toBe(false);

@@ -175,8 +175,12 @@ describe('agent proposal strength release — shape and Cut 1 boundary', () => {
       .toEqual([...PROPOSAL_PREVIEWABLE_FAMILIES]);
   });
 
-  it('admits exactly one authority kind: ADR 0069s unplanned member is absent, not disabled', async () => {
-    expect([...AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1]).toEqual(['approved-plan-step']);
+  it('admits only plan-bound authority kinds: ADR 0069s unplanned member is absent, not disabled', async () => {
+    // Both members are halves of the ONE ADR 0034 second amendment: the seat
+    // where the plan step is already approved, and the plan card itself.
+    // ADR 0069's `unplanned-keyless` is in neither and has no type.
+    expect([...AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1])
+      .toEqual(['approved-plan-step', 'proposed-plan-step']);
     const subject = await fixture({ authority: { kind: 'unplanned-keyless' } });
     await expect(mintAgentProposalStrengthReleaseV1(subject.mint))
       .resolves.toEqual({ ok: false, code: 'release-authority-invalid' });
@@ -461,5 +465,191 @@ describe('agent proposal strength expectation narrowing', () => {
       ]),
     }) as AgentOutcomeExpectationV1;
     expect(narrowAgentProposalStrengthExpectationV1(onlyWithin, 1_700)).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * CR3c — the plan card seat
+ * ------------------------------------------------------------------ */
+
+describe('agent proposal strength release — the plan card seat (proposed-plan-step)', () => {
+  const PLAN_ACTION_ID = 'plan-action-1';
+
+  function proposedPlan(overrides: Partial<AgentRunPlanStateV1> = {}): AgentRunPlanStateV1 {
+    return planState({ status: 'proposed', cursor: 0, approvedAtMs: null, ...overrides });
+  }
+
+  /**
+   * What `approveAgentRunPlanV1` actually produces: a new state object that
+   * carries the SAME `steps` array and the same `proposedAtMs` forward. That
+   * shared array is the identity the plan-seat token is proved against.
+   */
+  function approvedFrom(
+    proposed: AgentRunPlanStateV1,
+    overrides: Partial<AgentRunPlanStateV1> = {},
+  ): AgentRunPlanStateV1 {
+    return planState({
+      status: 'approved',
+      steps: proposed.steps,
+      proposedAtMs: proposed.proposedAtMs,
+      cursor: 0,
+      approvedAtMs: 5,
+      ...overrides,
+    });
+  }
+
+  async function planSeatFixture(
+    proposed: AgentRunPlanStateV1,
+    overrides: Partial<AgentProposalStrengthReleaseMintRequestV1> = {},
+  ): Promise<Fixture> {
+    const base = await fixture();
+    return {
+      ...base,
+      mint: {
+        ...base.mint,
+        // The plan card's own action, not the executing step's.
+        actionId: PLAN_ACTION_ID,
+        authority: {
+          kind: 'proposed-plan-step',
+          planProposed: proposed,
+          step: proposed.steps[0],
+          stepIndex: 0,
+        },
+        ...overrides,
+      },
+    };
+  }
+
+  function planSeatConsume(
+    subject: Fixture,
+    token: unknown,
+    proposed: AgentRunPlanStateV1,
+    overrides: Partial<AgentProposalStrengthReleaseConsumeRequestV1> = {},
+  ): AgentProposalStrengthReleaseConsumeRequestV1 {
+    const approved = approvedFrom(proposed);
+    return consumeRequest(subject, token, {
+      // The executing step arrives on a LATER turn with its own action id.
+      actionId: 'step-action-9',
+      planActionId: PLAN_ACTION_ID,
+      planBefore: approved,
+      planAfter: planState({
+        status: 'approved',
+        steps: proposed.steps,
+        proposedAtMs: proposed.proposedAtMs,
+        cursor: 1,
+        approvedAtMs: 5,
+      }),
+      step: proposed.steps[0],
+      cursorBefore: 0,
+      cursorAfter: 1,
+      ...overrides,
+    });
+  }
+
+  it('mints against the proposed card and consumes against the approved plan it became', async () => {
+    const proposed = proposedPlan();
+    const subject = await planSeatFixture(proposed);
+    const release = await mintOk(subject);
+    expect(release.authority.kind).toBe('proposed-plan-step');
+    expect(release.actionId).toBe(PLAN_ACTION_ID);
+    const consumed = consumeAgentProposalStrengthReleaseV1(
+      planSeatConsume(subject, release, proposed),
+    );
+    expect(consumed.ok).toBe(true);
+    // One release, one use — the second attempt is spent, not retried.
+    expect(consumeAgentProposalStrengthReleaseV1(planSeatConsume(subject, release, proposed)))
+      .toEqual({ ok: false, code: 'release-already-consumed' });
+  });
+
+  it('refuses to mint against anything but the exact un-advanced card the operator saw', async () => {
+    const cases: ReadonlyArray<readonly [AgentRunPlanStateV1, Partial<{ step: unknown; stepIndex: unknown }>, string]> = [
+      // Already approved: that is the OTHER seat's authority, not this one.
+      [proposedPlan({ status: 'approved' }), {}, 'release-plan-transition-invalid'],
+      [proposedPlan({ cursor: 1 }), {}, 'release-plan-transition-invalid'],
+      [proposedPlan({ teardownCode: 'plan-drift' }), {}, 'release-plan-transition-invalid'],
+      [proposedPlan({ runId: 'another-run' }), {}, 'release-plan-transition-invalid'],
+      [proposedPlan({ documentId: 'another-document' }), {}, 'release-plan-transition-invalid'],
+      // A step that is not the plan's own frozen object at that index.
+      [proposedPlan(), { step: { ...STEP } }, 'release-plan-transition-invalid'],
+      [proposedPlan(), { stepIndex: 1 }, 'release-plan-transition-invalid'],
+      [proposedPlan(), { stepIndex: -1 }, 'release-authority-invalid'],
+      [proposedPlan(), { stepIndex: 0.5 }, 'release-authority-invalid'],
+      [proposedPlan(), { step: null }, 'release-authority-invalid'],
+    ];
+    for (const [proposed, authorityOverrides, code] of cases) {
+      const subject = await planSeatFixture(proposed, {
+        authority: {
+          kind: 'proposed-plan-step',
+          planProposed: proposed,
+          step: proposed.steps[0],
+          stepIndex: 0,
+          ...authorityOverrides,
+        },
+      });
+      await expect(mintAgentProposalStrengthReleaseV1(subject.mint))
+        .resolves.toEqual({ ok: false, code });
+    }
+  });
+
+  it('refuses a live transition that is not the approved continuation of that card', async () => {
+    const proposed = proposedPlan();
+    // Same wire steps, different admission: a different `steps` array object.
+    const impostorSteps = Object.freeze([{ ...STEP }]) as readonly AgentPlanStepV1[];
+    const cases: ReadonlyArray<readonly [Partial<AgentProposalStrengthReleaseConsumeRequestV1>, string]> = [
+      [{ planBefore: approvedFrom(proposed, { status: 'proposed' }) }, 'release-plan-transition-invalid'],
+      [{ planBefore: approvedFrom(proposed, { teardownCode: 'plan-drift' }) }, 'release-plan-transition-invalid'],
+      [{ planBefore: approvedFrom(proposed, { steps: impostorSteps }) }, 'release-plan-transition-invalid'],
+      [{ planBefore: approvedFrom(proposed, { proposedAtMs: 99 }) }, 'release-plan-transition-invalid'],
+      [{ cursorBefore: 1, cursorAfter: 2 }, 'release-plan-transition-invalid'],
+      [{ cursorAfter: 2 }, 'release-plan-transition-invalid'],
+      [{ step: { ...STEP } as AgentPlanStepV1 }, 'release-plan-transition-invalid'],
+      // The plan action id must come from the loop's own record of what it
+      // approved; a token can never supply it.
+      [{ planActionId: 'some-other-plan' }, 'release-drifted'],
+      [{ planActionId: undefined }, 'release-drifted'],
+      [{ actionId: '' }, 'release-drifted'],
+    ];
+    for (const [overrides, code] of cases) {
+      const subject = await planSeatFixture(proposed);
+      const release = await mintOk(subject);
+      expect(consumeAgentProposalStrengthReleaseV1(
+        planSeatConsume(subject, release, proposed, overrides),
+      )).toEqual({ ok: false, code });
+    }
+  });
+
+  it('still refuses every non-plan drift term, and any proposal but the released one', async () => {
+    const proposed = proposedPlan();
+    const otherDocument = documentFixture();
+    const cases: ReadonlyArray<readonly [Partial<AgentProposalStrengthReleaseConsumeRequestV1>, string]> = [
+      [{ runId: 'another-run' }, 'release-drifted'],
+      [{ currentDocument: otherDocument }, 'release-drifted'],
+      [{ currentRevision: 5 }, 'release-drifted'],
+      [{ documentGeneration: GENERATION + 1 }, 'release-drifted'],
+      [{ displayedFrameProof: Object.freeze({ lease: 'frame-2' }) }, 'release-drifted'],
+      [{ source: 'gemini' }, 'release-source-not-keyless'],
+    ];
+    for (const [overrides, code] of cases) {
+      const subject = await planSeatFixture(proposed);
+      const release = await mintOk(subject);
+      expect(consumeAgentProposalStrengthReleaseV1(
+        planSeatConsume(subject, release, proposed, overrides),
+      )).toEqual({ ok: false, code });
+    }
+    const subject = await planSeatFixture(proposed);
+    const release = await mintOk(subject);
+    const neighbour = await derivedAt(1_690);
+    expect(consumeAgentProposalStrengthReleaseV1(
+      planSeatConsume(subject, release, proposed, { approvedProposal: neighbour.proposal }),
+    )).toEqual({ ok: false, code: 'release-proposal-mismatch' });
+  });
+
+  it('dies on revoke, exactly as a proposal-seat token does', async () => {
+    const proposed = proposedPlan();
+    const subject = await planSeatFixture(proposed);
+    const release = await mintOk(subject);
+    expect(revokeAgentProposalStrengthReleaseV1(release)).toBe(true);
+    expect(consumeAgentProposalStrengthReleaseV1(planSeatConsume(subject, release, proposed)))
+      .toEqual({ ok: false, code: 'release-already-consumed' });
   });
 });
