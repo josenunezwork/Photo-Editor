@@ -408,6 +408,34 @@ numbered pins on the canvas, and every one of them has a twin you can reach with
   not measured on: a history scrub, a Before/After comparison, or Quick Mask. The rows stay
   reachable throughout; a mark drawn over unmeasured pixels would be a false statement.
 
+### Try These Options — the refusal fan
+
+When the on-device planner refuses a goal it cannot place, two of its refusals offer a small group
+of shipped Looks beneath the unchanged refusal sentence and its **Show What It Can Do** button.
+
+- The group is a `role="radiogroup"` named **Try These Options**. **Tab** enters it once; **Left**
+  and **Up**, **Right** and **Down** move between the two to four options and preview each one on
+  the canvas as they land; **Home** and **End** go to the first and last. Every option is an
+  ordinary ≥ 44 px control on both axes.
+- **Focus is the keyboard twin of hover**, and neither approves. The option's accessible name says
+  which act the next press performs: *Preview “Clarity Pop” on the canvas* before it is showing,
+  and *Approve “Clarity Pop” as one undoable edit* once it is.
+- **Enter on the option that is already showing approves it**, and so does the **Approve** button
+  beside the group. **Space is never a fan shortcut** — with canvas focus it pans, and here it is
+  only the focused control's own key. On a phone the first tap previews and a second tap on the
+  *same* option approves; tapping a different option starts the pair over.
+- **Escape** clears the preview and restores your document; a second **Escape** closes the group.
+  Moving focus between an option and the **Approve** button beside it does not flash the preview
+  off and on again — the group is one shared focus-within boundary.
+- The audition is announced through the canvas's existing transient-preview channel, so the five
+  live regions stay five. The fan's own sentence ends *“Press Enter to approve it, or Escape to
+  restore.”* — never the look-preset region's *“Enter or Space”*, because Space pans the canvas.
+  It also carries the position and the source: *Previewing “Clarity Pop” on the canvas, 1 of 2,
+  shipped Look. Nothing has been applied.*
+- The group carries **one** polite status line of its own, where the stale, unavailable and kept
+  sentences arrive. After a Look is approved the options retire and the line reads *Kept “Clarity
+  Pop” as one undoable edit.*
+
 ### Focus never interrupts typing
 
 Agent Run's focus handoffs — after a dialog closes, after a tab swaps, when a review surface mounts —

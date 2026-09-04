@@ -459,6 +459,29 @@ or reduced. Everything else still refuses honestly, and deliberately:
 Anything outside this list is unchanged: unrecognised, ambiguous, unsafe and multi-part goals refuse
 exactly as before, and "Make it pop somehow." is still a refusal with its usual redirect.
 
+### Try These Options — when a refusal can still offer something
+
+Two of the refusals — "this goal matches none of the closed set" and "no complete bounded command
+could be derived" — now carry a small **Try These Options** group underneath them, on the on-device
+planner only. The refusal itself is untouched: the same sentence, the same reason, the same **Show
+What It Can Do** button beneath it. What is new is two to four shipped local Looks, chosen by an
+exact word table in the app (there is no search, no ranking, and nothing is generated), each of
+which you can look at before deciding.
+
+- **Looking is free.** Hover an option with a mouse, or move to it with the arrow keys, and the
+  whole canvas shows what that Look would do. Nothing is applied, History does not move, and the
+  live caption says so — it ends "Press Enter to approve it, or Escape to restore." Escape puts
+  your document back; a second Escape closes the group.
+- **Applying is a separate press.** Enter on the option you are looking at, or the **Approve**
+  button beside the group, applies it as **one** undoable edit. On a phone the first tap shows the
+  Look and the second tap on the same option approves it; tapping a different option starts over.
+- **One edit per refusal.** After a Look is applied the group closes and says so. Undo works
+  normally, and asking again gives you a fresh group.
+- **If the document changes while you are looking** — you edit it in another tab, or the canvas is
+  busy with a History scrub or a Before/After comparison — nothing is applied and the group says
+  what happened. If no shipped option matches the goal at all, the group says so and **Show What It
+  Can Do** is still the route.
+
 Two things changed about the plans themselves. Every multi-step plan now **begins with one
 inspection step** — a bounded numeric read that costs an observation, never an edit — so the run
 has a baseline to measure its own work against. And steps whose effect is honestly predictable now

@@ -77,5 +77,6 @@ not a lost file — do not reuse the number.
 | 0068 | [Deliberate largeness: the seven biggest files earn their size](0068-deliberate-largeness.md) |
 | 0069 | [Gesture authorship — a handle release over an admissible proposal (keyless first)](0069-gesture-authored-proposal-strength.md) |
 | 0070 | [Keyless Instant Sessions With Restore-Backed Review Windows](0070-keyless-instant-sessions.md) |
+| 0071 | [Refusal Fan Candidate Admission](0071-refusal-fan-candidate-admission.md) |
 | 0072 | [Gesture-Bound Local Look Suggestions](0072-gesture-bound-local-look-suggestions.md) |
 | 0073 | [Reviewed Region Capability for Keyless Selection-Scoped Adjustments](0073-reviewed-region-masked-local-adjustments.md) |
