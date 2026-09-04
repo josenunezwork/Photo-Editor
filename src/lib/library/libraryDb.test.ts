@@ -2,6 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  MAX_DOCUMENT_VERSIONS,
   MAX_LIBRARY_PROJECT_DECISIONS,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
   MAX_LIBRARY_THUMBNAIL_BYTES,
@@ -27,6 +28,8 @@ import {
   loadTileMaintenanceRecords,
   materializeRemotePendingProjectDocument,
   mutateProject,
+  pushProjectDocumentVersion,
+  pushProjectDocumentVersionIfCapacityV1,
   reconcileTileIntegrity,
   removeProjectDocument,
   replaceProjectWithTileIntegrity,
@@ -1039,5 +1042,128 @@ describe('libraryDb recent assets', () => {
 
     expect(await loadRecentAssets()).toEqual([asset]);
     expect(await loadRecentAsset('corrupt')).toBeNull();
+  });
+});
+
+describe('pushProjectDocumentVersionIfCapacityV1 (CR4 — a restore point never evicts one)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  /** A ref whose archived-version list already holds `count` entries. */
+  function projectWithVersions(count: number): LibraryProject {
+    return makeProject({
+      documents: [
+        {
+          id: 'doc-1',
+          title: 'hero.png',
+          width: 1600,
+          height: 1000,
+          layerCount: 3,
+          thumbnail: 'data:image/png;base64,AAAA',
+          source: { kind: 'snapshot', tileDocumentId: 'library/doc-1' },
+          addedAt: 1_500,
+          storageBytes: 10,
+          revisionAtAdd: count,
+          versions: Array.from({ length: count }, (_unused, index) => ({
+            id: `version-${index.toString()}`,
+            tileDocumentId: `library/version-${index.toString()}`,
+            savedAt: 1_000 + index,
+            estimatedBytes: 10,
+            revisionAtSave: index,
+          })),
+        },
+      ],
+    });
+  }
+
+  const nextHead = { tileDocumentId: 'library/doc-1-next', estimatedBytes: 12, revision: 9 };
+
+  it('archives the head while a slot is free', async () => {
+    await saveProject(projectWithVersions(3));
+
+    const result = await pushProjectDocumentVersionIfCapacityV1(
+      'project-1', 'doc-1', nextHead, 'version-new', 5_000,
+    );
+
+    expect(result.status).toBe('changed');
+    const stored = await loadProject('project-1');
+    expect(stored?.documents[0]?.versions).toHaveLength(4);
+    expect(stored?.documents[0]?.source).toMatchObject({ tileDocumentId: 'library/doc-1-next' });
+  });
+
+  it('fills the last slot exactly, and then refuses instead of evicting', async () => {
+    await saveProject(projectWithVersions(MAX_DOCUMENT_VERSIONS - 1));
+
+    const filling = await pushProjectDocumentVersionIfCapacityV1(
+      'project-1', 'doc-1', nextHead, 'version-last', 5_000,
+    );
+    expect(filling.status).toBe('changed');
+    const full = await loadProject('project-1');
+    expect(full?.documents[0]?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
+
+    const refused = await pushProjectDocumentVersionIfCapacityV1(
+      'project-1', 'doc-1', { ...nextHead, tileDocumentId: 'library/doc-1-third' }, 'version-over', 6_000,
+    );
+    expect(refused).toEqual({ status: 'refused', reason: 'version-slots-full' });
+
+    // The refusal changed nothing at all: the oldest version is still there,
+    // the head is untouched, and no sixth entry was retained.
+    const after = await loadProject('project-1');
+    expect(after).toEqual(full);
+    expect(after?.documents[0]?.versions?.[0]?.id).toBe('version-0');
+  });
+
+  it('is the difference from the ordinary push, which evicts the oldest', async () => {
+    await saveProject(projectWithVersions(MAX_DOCUMENT_VERSIONS));
+
+    const evicting = await pushProjectDocumentVersion(
+      'project-1', 'doc-1', nextHead, 'version-evicting', 6_000,
+    );
+    expect(evicting.status).toBe('changed');
+    const stored = await loadProject('project-1');
+    expect(stored?.documents[0]?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
+    expect(stored?.documents[0]?.versions?.some((version) => version.id === 'version-0')).toBe(false);
+  });
+
+  it('refuses two racing admissions once the cap is reached, and never makes a sixth', async () => {
+    await saveProject(projectWithVersions(MAX_DOCUMENT_VERSIONS - 1));
+
+    const [first, second] = await Promise.all([
+      pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', nextHead, 'version-a', 5_000),
+      pushProjectDocumentVersionIfCapacityV1(
+        'project-1', 'doc-1', { ...nextHead, tileDocumentId: 'library/doc-1-b' }, 'version-b', 5_001,
+      ),
+    ]);
+
+    const outcomes = [first?.status, second?.status].sort();
+    expect(outcomes).toEqual(['changed', 'refused']);
+    const stored = await loadProject('project-1');
+    expect(stored?.documents[0]?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
+    expect(stored?.documents[0]?.versions?.[0]?.id).toBe('version-0');
+  });
+
+  it('separates a missing target from a full one, so only the second is retryable', async () => {
+    await saveProject(makeProject({
+      documents: [
+        {
+          id: 'doc-1',
+          title: 'hero.png',
+          width: 1600,
+          height: 1000,
+          layerCount: 3,
+          thumbnail: 'data:image/png;base64,AAAA',
+          source: { kind: 'placeholder', reason: 'remote-pending' },
+          addedAt: 1_500,
+        },
+      ],
+    }));
+
+    expect(await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-1', nextHead, 'v', 5_000))
+      .toEqual({ status: 'refused', reason: 'ref-not-snapshot' });
+    expect(await pushProjectDocumentVersionIfCapacityV1('project-1', 'doc-missing', nextHead, 'v', 5_000))
+      .toEqual({ status: 'unchanged' });
+    expect(await pushProjectDocumentVersionIfCapacityV1('project-missing', 'doc-1', nextHead, 'v', 5_000))
+      .toEqual({ status: 'unchanged' });
   });
 });

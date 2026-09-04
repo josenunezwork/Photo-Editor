@@ -851,6 +851,107 @@ export async function pushProjectDocumentVersion(
 }
 
 /**
+ * CR4 § 3.3 — the capacity-safe version push. It NEVER evicts.
+ *
+ * `pushProjectDocumentVersion` above archives the current head and then keeps
+ * only the newest `MAX_DOCUMENT_VERSIONS`, silently dropping the oldest. That
+ * is the right behaviour for an ordinary save: the operator asked to save, and
+ * a rolling window is what they expect.
+ *
+ * It is the wrong behaviour for a *recovery precondition*. A restore point
+ * exists so an unreviewed edit can be undone, and paying for the newest
+ * recovery point by destroying the oldest one is not a safe trade — it removes
+ * the recovery an operator may be relying on to get back further. So this
+ * variant refuses at the cap instead, and the caller falls back to asking for
+ * review rather than proceeding without a way back.
+ *
+ * The check and the mutation are one tile-reference transaction, which is the
+ * whole point: a precheck followed by the ordinary push can pass the check and
+ * then evict, because another writer filled the last slot in between.
+ *
+ * `unchanged` is reserved for a project or ref that is simply not there any
+ * more; it is deliberately distinct from `refused`, which is a full ref that
+ * still exists. A caller may retry after freeing a slot only in the second case.
+ */
+export type CapacitySafeVersionResultV1 =
+  | { readonly status: 'changed'; readonly project: LibraryProject }
+  | { readonly status: 'refused'; readonly reason: 'version-slots-full' | 'ref-not-snapshot' }
+  | { readonly status: 'unchanged' };
+
+export async function pushProjectDocumentVersionIfCapacityV1(
+  projectId: string,
+  refId: string,
+  next: {
+    tileDocumentId: string;
+    estimatedBytes: number;
+    fidelity?: SnapshotFidelity;
+    title?: string;
+    width?: number;
+    height?: number;
+    layerCount?: number;
+    revision?: number;
+  },
+  versionId: string,
+  savedAt: number,
+): Promise<CapacitySafeVersionResultV1> {
+  // The transform runs exactly once, inside the transaction, so this closure is
+  // the only way to tell "there was no room" apart from "there was no ref".
+  let refusal: 'version-slots-full' | 'ref-not-snapshot' | null = null;
+
+  const result = await mutateProjectTileReferences(projectId, (project) => {
+    refusal = null;
+    const ref = project.documents.find((document) => document.id === refId);
+    if (!ref) return null;
+    if (ref.source.kind !== 'snapshot') {
+      refusal = 'ref-not-snapshot';
+      return null;
+    }
+    const archivedHead: LibraryDocumentVersion = {
+      id: versionId,
+      tileDocumentId: ref.source.tileDocumentId,
+      savedAt,
+      estimatedBytes: ref.storageBytes ?? 0,
+      revisionAtSave: ref.revisionAtAdd ?? 0,
+      fidelity: ref.source.fidelity,
+      title: ref.title,
+      width: ref.width,
+      height: ref.height,
+      layerCount: ref.layerCount,
+    };
+    const combined = [...(ref.versions ?? []), archivedHead].sort(
+      (a, b) => (a.savedAt - b.savedAt) || a.id.localeCompare(b.id),
+    );
+    // The refusal, stated once: no slice, no eviction, no "keep the newest".
+    if (combined.length > MAX_DOCUMENT_VERSIONS) {
+      refusal = 'version-slots-full';
+      return null;
+    }
+    const updatedRef: LibraryDocumentRef = {
+      ...ref,
+      source: { kind: 'snapshot', tileDocumentId: next.tileDocumentId, fidelity: next.fidelity ?? ref.source.fidelity },
+      storageBytes: next.estimatedBytes,
+      title: next.title ?? ref.title,
+      width: next.width ?? ref.width,
+      height: next.height ?? ref.height,
+      layerCount: next.layerCount ?? ref.layerCount,
+      revisionAtAdd: next.revision ?? ref.revisionAtAdd,
+      versions: combined,
+    };
+    return {
+      ...project,
+      updatedAt: Math.max(savedAt, project.updatedAt + 1),
+      documents: project.documents.map((document) => (document.id === refId ? updatedRef : document)),
+    };
+  }, 'version-eviction', savedAt);
+
+  if (result.status === 'changed') return { status: 'changed', project: result.project };
+  // A refusal survives a `no-op`; a missing project or ref does not set one.
+  const reason: 'version-slots-full' | 'ref-not-snapshot' | null = refusal;
+  if (reason !== null) return { status: 'refused', reason };
+  return { status: 'unchanged' };
+}
+
+/**
  * Atomically swaps one archived version into the snapshot head. The outgoing
  * head replaces that version in-place, preserving every referenced tile and
  * its captured metadata. This must use the tile-aware mutation path: generic
