@@ -1036,3 +1036,133 @@ The implementation lane does not paste these into PLAN.md or .codex/README.md it
 Implementation is otherwise unblocked once CR1, the exact lazy-root reservation, and ADR 0072 land. Multilayer support and semantic segmentation are follow-ons, not hidden blockers.
 
 > **NOTE (orchestrator RENAME lane, 2026-09-04): the rename this spec is written against has LANDED. `prepareAndRunProviderGoal` is defined in `tests/e2e/agent-run.browser.spec.ts` with eleven provider call sites, and `runInstantLocalGoal` is defined in `tests/e2e/instant-local.agent-run.browser.spec.ts` and used by every admitted-window scenario there. `prepareAndRunAgentGoal` no longer exists anywhere in `tests/`; a rebased tree that still shows it is the wrong rebase point, exactly as this spec says.**
+
+## 15. Implementation deviations (Canvas Reply cr6-impl, 2026-09-04)
+
+Appended by the implementation lane under its brief's instruction to record every departure in
+this file. Each one names what the spec assumed, what the rebased source proves, and what was
+built instead. **Cut A landed; Cut B stopped before landing and is handed on as CR6b** — see the
+byte deviation below for the measured number that caused the split.
+
+> **DEVIATION (implementation, 2026-09-04):** § 8's negative list forbids `vite.config.ts` and § 6
+> assigns every pin to the orchestrator; the lane brief re-scoped the file to this lane "for the
+> exact pins". Built: four exact `agent-look` pins ahead of the generic `src/ui/automation/agentRun/`
+> prefix pin, plus one `manualChunks` dispatch arm — see the next deviation for why that arm was
+> not already there.
+
+> **DEVIATION (implementation, 2026-09-04):** § 6 and north-star § 11 item 8 assume the orchestrator's
+> reservation left `agent-look` fully wired. It did not: the root is registered in
+> `scripts/chunk-policy.ts:159`, `scripts/sw-build.ts:252`, `scripts/check-bundle-budget.ts:720/790/825`
+> and the emitted-root map (`vite.config.ts` `emittedChunkFileName`), but `manualChunks` had **no
+> `agent-look` arm**, so the first pinned module was emitted into the install-precached `assets/`
+> chunk. Measured on this lane's first build: the budget gate refused with
+> "Install-precached assets/AgentLookController-*.js STATICALLY imports agent-lazy/…". The arm was
+> added beside the `agent-project` / `agent-review` arms that document the identical AX3 failure.
+> **`editor-coach` (cr8) still has no arm**, and the fourth registration test cannot see the gap:
+> it walks chunk NAME → emitted root, and this is the step before it, source → chunk name.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.12 and § 6's table put every string in
+> `look/agentLookCopy.ts` behind the `agent-look` root. The door renders four of them — the button
+> label, the tooltip, the no-document reason and the contained-failure sentence — BEFORE the root
+> is fetched, so a static import from the intake would have made `agent-look` a static dependency
+> of the workspace chunk: fetched on open rather than on a gesture, which is the one property the
+> whole bridge exists to keep. Built: those four are defined in `run/agentLookEntry.ts` and
+> re-exported by `agentLookCopy.ts`, so a reader still finds the whole vocabulary in one module and
+> the edge runs root → workspace, which is free. Measured: leaving the copy module in `agent-lazy`
+> instead cost 0.86 kB of the lane's shared charge (shared delta 1.77 → 0.91 kB).
+
+> **DEVIATION (implementation, 2026-09-04):** § 2 row 9 states that "CanvasView gains no static
+> import from `src/lib/automation/agent/**`". Current source already has nine
+> (`src/ui/canvas/CanvasView.tsx:129, 150, 151, 224, 225, 226, 231, 232, 233, 234`), so that
+> sentence does not describe the shipped tree. The rule that is actually ENFORCED is the boundary
+> test's, which bans `@/automationRuntime/` and `@/ui/automation/agentRun/`
+> (`src/ui/canvas/CanvasView.agentCapability.test.ts:66-69`). Built to the enforced rule and
+> proven again for this seam in `CanvasView.agentLook.test.tsx`: CR6's two new Canvas modules
+> import no agent, runtime, store or annotation module at all, and the marks arrive as neutral
+> DTOs through the port.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.11 says the painter follows `quickMaskOverlay`'s
+> capped screen-resolution raster and nearest-sampled blit. A mark is an axis-aligned rectangle, so
+> it needs no raster: two clipped `fillRect`/`strokeRect` calls per mark allocate nothing at all
+> and are bounded by the canvas rather than by the document. That is strictly stronger than the
+> rule it was modelled on, and § 10 criterion 9's "no document-sized allocation" holds by
+> construction.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.8 states the hover rule inline ("Mouse/pen hover
+> requires `buttons === 0`. Touch never synthesizes hover."). jsdom's synthetic pointer events
+> carry neither `pointerType` nor `buttons` — both arrive as `null` — so an inline guard would be
+> untestable AND would read a real missing value as "a button is held", refusing every hover.
+> Extracted to `transientCanvasMarkHoverAuditionsV1`, which treats an unknown value as "mouse,
+> nothing held"; it is unit-tested directly and exercised for real by the touch browser spec.
+
+> **DEVIATION (implementation, 2026-09-04):** § 4.3 asks CR6 to fill CR1's composition slots.
+> `AgentCanvasReplyControls` also renders a chip and listbox on the DESKTOP column, which would put
+> a second listbox of the same three findings beside the "Look findings" region that already is
+> their accessible twin — a second surface this program does not add. Built: the host is mounted
+> only in effective peek, where the review column is out of the tree and something has to stand in
+> for it.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.3 names one controller module.
+> `useCanvasActionsRegistry` THROWS without a Canvas provider, so a component that resolves the
+> live ports unconditionally cannot be rendered in a test at all. Split into `AgentLookHost` (the
+> root's mounted entry point, which resolves the live ports) and `AgentLookController({ ports })`
+> (the state machine, which takes them). Both live in the same pinned file; the bridge's dynamic
+> import is unchanged.
+
+> **DEVIATION (implementation, 2026-09-04):** § 1.10 lists the door's visibility conditions as
+> runSource / stage / controller / blank goal. Since that was written, cr4 Half A proved that
+> `effectiveRunSource === 'local-planner'` is answered PROVISIONALLY while a companion probe is
+> unfinished, and that rendering a control on it flashes a keyless surface into a provider intake
+> (it broke the landed first-screen pin at `tests/e2e/agent-run.browser.spec.ts:1169`). Built:
+> `AgentRunWorkspace` hands the intake `lookAvailable={instantAvailability !== null}` — cr4 Half A's
+> own proof, by name, not a second copy of its four conditions — and a source-shape test pins that
+> the door reads that value and adds no seat test beside it.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.9 says to evaluate the Look check with
+> `evaluateAgentOutcomeExpectationV1`. That evaluator reads `AgentImageInspectionV1` records, while
+> the detector holds the two parsed whole-image scalars. Built: the scalars are re-wrapped in the
+> inspection shape and handed to the shipped evaluator unchanged, so ADR 0067's verdict semantics
+> and its powerless result are the repository's, not this lane's.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.6 assumes the request field alone narrows the
+> readback. `CanvasView` derives the whole-document max edge from the fixed shipped constant, so a
+> narrower whole-document read needed a second helper: `agentImageInspectionMaxEdgeForSamples`,
+> beside `agentImageInspectionBoundedMaxSamples`, which clamps in one direction only. The shipped
+> `agentImageInspectionMaxEdge` now delegates to it with the shipped cap and is byte-identical in
+> behaviour.
+
+> **DEVIATION (implementation, 2026-09-04):** § 11 arm B's named case, "copied source plus histogram
+> drift refuses before publication", is an EQUIVALENT MUTANT. With both named guards neutralised it
+> still passes, because `executeExactAgentDocumentCommand` independently refuses
+> `observed !== options.expectedDocument` — a third, shared, fail-closed guard this lane must not
+> touch. The non-equivalent named cases, verified individually and together, are "refuses a
+> parameter fingerprint that moved under the audition" (guard 2 alone → red, and the mutant
+> COMMITS an edit over a photograph that changed under the audition) and "refuses a revoked binding
+> and an expectation that is not the audited one" (guard 1 alone → red). Arm A was retargeted for
+> the same reason: a first activation cannot commit by removing a boolean, because there is no
+> staged model to publish; the faithful neutralisation is the "one-press Look and Apply" ADR 0072
+> decision 10 refuses — commit the staged fix at the end of the audition — and it turns the named
+> case red on its "no document change on the first activation" assertion.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.1's Cut B **did not land**. Measured, in this
+> order: Cut A alone charges the shared `agent-lazy` chunk +0.91 kB; adding only Cut B's bounded
+> connected-component pass took the shared charge to **+2.13 kB**, against the 2.00 kB stop
+> north-star § 11.17 places on the shared part. That 1.29 kB is irreducibly shared — the module's
+> only caller is `agentCheckpointDiffImage.ts`, which is reached from CanvasView's existing dynamic
+> checkpoint-diff group, and pinning it to `agent-look` would make the root load with every
+> checkpoint diff rather than with a Look gesture. Cut B's remaining halves (the workspace's
+> keyless hotspot request, the captions, the Pixel Provenance agent-step sidecar) are not written.
+> Per § 3.1 and § 14 item 3 this is the pre-approved fallback: **Cut A lands alone and Cut B is
+> handed on as CR6b**, with § 8's ownership unchanged. ADR 0072 decision 8 carries a matching
+> implementation note so no reader mistakes a drafted grant for a live one.
+
+> **DEVIATION (implementation, 2026-09-04):** four `file:line` pins this spec relies on had moved by
+> the time the lane rebased, and are repinned here. The verbatim keyless intake sentence is at
+> `src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx:331`, not `:197`. The rect path's
+> hard-coded 65,536 was at `src/ui/canvas/CanvasView.tsx:5014`, not `:4396` (it is now
+> `maxSamples`). CanvasView's five live regions are at `:7786-:7818`, not `:7016-:7037`.
+> `AGENT_RUN_HEADER_SUMMARY_COPY` and `AGENT_OUTCOME_ADVISORY_COPY` are at
+> `src/ui/automation/agentRun/workspace/copy.ts:1364` and `:1366`, not `:1099` and `:1101` — the
+> cr4 train grew that file. Every other pin the lane built on verified unchanged, including
+> `agentImageInspection.ts:10/:324/:433`, `Document.ts:168`, `editorStore.ts:1979-1996/2005-2031/4285-4310`
+> and the three reviewed-local rows at `agentCommandParityDecisions.ts:483-485`.
