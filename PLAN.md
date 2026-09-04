@@ -1229,3 +1229,34 @@ green. **Bytes:** entry 285.09 → 285.87 (+0.78), boot 511.12 → 511.97 (+0.85
 `agentInstantSurfacePort`, `AgentInstantRunHistoryFrames` — are not emitted until Half A mounts
 them; expect the rest then), non-Agent unmoved; shape guard clean, precache root set unchanged.
 Wave gate over the union tree at `05be6100`: typecheck, lint, build and both byte gates green (entry 285.88, boot 511.98, install-precache 1113.75, Agent on-demand 353.76 kB, WASM allowlist clean); agent config **99 passed** (cr3c's plan-seat scenario included, run for the first time here); `chromium-desktop` **106 passed** (the baseline Project Mission focus race did not recur this run). Landed in order, cr3c at `ea805288` then Half B at `05be6100`.
+
+## Canvas Reply — cr4-host: the three chip-host affordances (2026-09-03)  ✅
+
+Closes cr4 Half B's stop condition (north-star §11.16). cr1's single `AgentCanvasReplyControls`
+grows exactly three optional, generic affordances — a per-group `hold` (250 ms press on the trigger,
+pointer captured at pointer-down, `onHoldEnd` exactly once across pointerup / pointercancel / lost
+capture / blur / hidden tab / keyup / unmount, and a hold never fires `onClick` or `onCommit`), a
+per-group `action` rendered as one labelled button in both presentations and scoped fail-closed to
+that group's selected frame, and `disabled` on a frame descriptor (rendered, `aria-disabled`, stepped
+over by the arrows, never committed) — with no agent word, no CR4 identifier and no registration
+API. Half B's frames module consumes all three: the hold auditions the run-checkpoint before-source
+and every end restores current pixels; "Rewind to This Point…" is a two-press confirmation whose
+second press calls a caller-supplied `onConfirmRewind` (the live-rewind proof stays Half A's, in the
+file this lane may not touch); boundary frames set `disabled` instead of refusing inside their own
+`onCommit`, one enforcement point so the guard is provable. §3.12's copy relocation into `copy.ts` is
+complete. Ten dated deviations across the cr1 and cr4 specs (the matrix takes an entry point, not a
+row; pointer capture at pointer-down; a held Space/Enter suppresses native activation for the press;
+`description`/`onDismiss` added to §11.16's action shape). Opus lane, orchestrator audit; landed by
+fast-forward at `1c45180b` after a clean rebase over the same-day north-star commits.
+
+**Verification.** 29 host + 15 frames + 29 AX33 cases green; 66 files / 694 tests over the three
+touched directories; every gate but Vitest-full and Playwright green in the lane. Lane mutations
+3-red each and restored by sha256 (a hold that commits; a committable disabled frame; a first press
+that confirms); orchestrator mutant "drop the pointercancel release path" → 2 red (the host case and
+AX33 clause 6's one-destination pin), restored. Wave gate over the rebased tree: agent config
+**99 passed** (7.4 min; `chromium-desktop` not re-run — the lane touched no eager editor file). **Bytes:** Agent on-demand 353.77 → 354.67 kB (+0.90 of 430), everything
+else unmoved, zero new modules, roots or pins. **Handed to Half A by name:** `selectedCheckpointIndex`,
+`onReleaseCheckpoint`, `onConfirmRewind` on the frames module, the host's `selectedFrameId`, and the
+run-history group in `frameGroups`. **Handed to the RENAME/helper lane:** seven browser scenarios
+(Half B's four plus a hold ended by `visibilitychange`, a held Space/Enter that auditions without
+opening the listbox, and a press released off the chip that still ends the hold).
