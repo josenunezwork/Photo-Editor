@@ -162,6 +162,6 @@ describe('editor Guard suppression storage', () => {
     ));
     expect(clearEditorGuardSuppressionsV1(storage)).toMatchObject({ ok: true });
     expect(storage.getItem(EDITOR_GUARD_SUPPRESSION_STORAGE_KEY)).toBeNull();
-    expect(storage.writes.at(-1)).toBe('remove:' + EDITOR_GUARD_SUPPRESSION_STORAGE_KEY);
+    expect(storage.writes[storage.writes.length - 1]).toBe('remove:' + EDITOR_GUARD_SUPPRESSION_STORAGE_KEY);
   });
 });

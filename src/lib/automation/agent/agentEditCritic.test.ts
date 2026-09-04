@@ -426,6 +426,33 @@ const CR8A_CRITIC_REFERENCES: readonly Readonly<{
   // measured, and what § 6.4 forbids; the assertion is what makes the second
   // spelling safe rather than a second source of truth.
   { kind: 'test', path: 'src/ui/automation/jobs/AutomationJobCriticDisclosure.test.tsx' },
+  // ── cr8c additive lines (2026-09-04, spec §3.4/§3.5). Keep these when the
+  // cr8a evidence-feed lane rewrites the entries above; they name a different
+  // root. The editor Guard is the second production dynamic consumer: its
+  // controller owns `editor-coach-lazy`'s one memoised literal `import(...)`,
+  // and its two test files name the module only to assert that boundary — the
+  // commit test proves `editorGuardCommit.ts` never reaches the evaluator at
+  // all, and the controller test drives the injected loader. No production file
+  // under `src/ui/canvas/editor-coach-lazy/` other than the controller may name
+  // the critic, which the classification case below now also holds.
+  // The root's two `import type` files: the vocabulary module needs the code
+  // union so a rename there is a compile error here, and the correction
+  // compiler needs the report shape to gate an offer. `isolatedModules`
+  // guarantees both emit nothing.
+  { kind: 'type-only', path: 'src/ui/canvas/editor-coach-lazy/editorGuardTypes.ts' },
+  { kind: 'type-only', path: 'src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.ts' },
+  { kind: 'type-only', path: 'src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.ts' },
+  { kind: 'test', path: 'src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.test.ts' },
+  {
+    kind: 'dynamic-consumer',
+    path: 'src/ui/canvas/editor-coach-lazy/useEditorGuardController.ts',
+  },
+  { kind: 'test', path: 'src/ui/canvas/editor-coach-lazy/useEditorGuardController.test.tsx' },
+  { kind: 'test', path: 'src/ui/canvas/editor-coach-lazy/editorGuardCommit.test.ts' },
+  // Enumerates the closed code union to prove that six of the eight codes get
+  // no candidate at all; a static type-and-value import in a test file, never
+  // in production.
+  { kind: 'test', path: 'src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.test.ts' },
 ];
 
 /**
