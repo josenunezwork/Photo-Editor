@@ -1078,3 +1078,44 @@ repair cr1's phone-width case needed). **Process note:** the landing chain fast-
 that result gated it; fixed forward within the hour, and the rule is now written down. Bytes: entry
 283.26, boot 509.29, install-precache 1123.06, Agent on-demand 339.91 (+0.69), non-Agent 216.43 kB
 gzip; zero eager bytes; the new module landed in the existing `agent-lazy/agentRunReplay` chunk.
+
+## Canvas Reply — cr-fences: the two fence reprices and the whole-layer-filters root (2026-09-03)  ✅
+
+Applied the owner's two decisions from north-star §11.14/§11.15 ("go with your decisions, I agree",
+2026-09-03) and landed the root they depend on; Opus implementer lane, orchestrator audit, landed by
+fast-forward at `c3ec2fd9` after a rebase over the same-day docs commit (ADR 0069 accepted
+keyless-only; `CLAUDE.md` working agreement).
+- `ON_DEMAND_JS_GZIP_BUDGET_BYTES` 355 → 430 kB, with §11.15's measured argument written onto the
+  constant (350.81 kB measured with cr3b's rail; the sourcemap audit found no duplication and no dead
+  code worth deleting, largest candidate 0.26 kB, so bundle-audit §5.7's order is exhausted at step 2
+  and this is step iii; the fence prices the first-use fetch of an explicitly opened surface;
+  install-precache 1126 and boot 524 unmoved; the per-lane 2 kB stop-and-escalate clause unchanged).
+  The AX3 300 → 355 argument is kept beneath it as history, the shape `PRECACHED` already uses.
+- Reserved `whole-layer-filters` → `whole-layer-filters-lazy/` across all four registration files and
+  their four tests, and pinned `wholeLayerFilterRegistry.ts` plus the 21 `src/lib/pixelOps/` modules
+  only it imports into it. Layer › Merge's float-pyramid trio (`imagePyramid`, `exposureFusion`,
+  `focusStack`, 2.53 kB) stays install-precached because `CanvasView` reaches it through its own
+  `await import()`, not the registry door — so the drop is 12.22 kB, not §11.14's 14.84.
+- `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES` 220 → 232 kB to pay for the relocation (a move from
+  install cost to first-use cost, not a size win).
+
+**Measured** (five gate numbers, before → after): entry 283.27 → 283.31, boot 509.30 → 509.34,
+install-precache 1123.03 → **1110.81**, Agent on-demand 340.13 → 340.13 (this tree is without cr3b;
+§11.15's 350.81 is the live figure), non-Agent 216.42 → **229.12** kB gzip; every fence green, shape
+guard clean, precache static-import boundary clean (`wholeLayerFilterActions.ts:6` is `import type`;
+the dynamic door at `:117` is the only value edge). Two consecutive builds byte-identical.
+
+**Audit.** The lane's own mutation pass found a defect the registration machinery cannot see:
+hoisting the `src/lib/pixelOps/` prefix pin above the exact pins returns 10.95 kB to install
+precache with every fence green and every registry list agreeing — the four registration files
+prove a root is *wired*, never that the right *sources* resolve into it. Closed with three
+assertions over `manualChunkForPinnedSource`. Orchestrator mutations, each restored by sha256:
+delete one exact filter pin → 2 red; make the service-worker predicate return false → 3 red; and
+the surviving direction — a filter added to the registry without a pin — was closed by a fourth
+test that derives the pinned set from the registry's own `@/lib/pixelOps/*` value imports (an extra
+unpinned import → 1 red). 153 script tests green; `typecheck:scripts`, `lint`, `docs:check` green.
+
+**Warning carried forward:** non-Agent headroom is 2.88 kB against cr8's 4–8 kB `editor-coach`
+estimate; 232 is not room for it — cr8 needs an eviction of its own or a decision. The earlier
+landing note that the Agent fence was "349.40/355" in lane briefs is superseded: cr3c and later
+lanes measure against 430 but keep the 2 kB escalation.
