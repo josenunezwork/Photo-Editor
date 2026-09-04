@@ -1034,3 +1034,5 @@ The implementation lane does not paste these into PLAN.md or .codex/README.md it
    > **REVISION (review, 2026-09-03): item 3 was a stop, not a choice, and item 4 is new — the constraint-1 reading behind Cut B's provider reach had never been put to the owner.**
 
 Implementation is otherwise unblocked once CR1, the exact lazy-root reservation, and ADR 0072 land. Multilayer support and semantic segmentation are follow-ons, not hidden blockers.
+
+> **NOTE (orchestrator RENAME lane, 2026-09-04): the rename this spec is written against has LANDED. `prepareAndRunProviderGoal` is defined in `tests/e2e/agent-run.browser.spec.ts` with eleven provider call sites, and `runInstantLocalGoal` is defined in `tests/e2e/instant-local.agent-run.browser.spec.ts` and used by every admitted-window scenario there. `prepareAndRunAgentGoal` no longer exists anywhere in `tests/`; a rebased tree that still shows it is the wrong rebase point, exactly as this spec says.**
