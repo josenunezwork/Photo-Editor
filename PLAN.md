@@ -1764,3 +1764,71 @@ eager gates flat or down, no new root; the `agentFanCandidates` pin is handed up
 offers two shipped Looks` scenario red, its other scenario green — and `chromium-desktop` 105/106, the one
 red being the recurring in-suite Project Hub phone-width flake (passes alone on every tree; a task for the
 owner). **The fixer's verdict: test error, not a product defect** — the scenario auditioned by `hover()` and then pressed Escape with focus on `document.body`; the fan's Escape lives on its own section, the same shape as the Look list's and cr1's host, which deliberately does not swallow Escape from whatever else owns it. The scenario now presses through `locator.press()` and pins the negative half (an Escape addressed outside the fan leaves the audition alone); a unit case guards the window-listener boundary that every focused-target test was blind to; two mutations red. Handed up: the fan keeps the exclusive transient slot after `pointerleave` (deliberate, per §2's blur rule; a CR5b call), and a finished keyless run drops focus to `document.body` (pre-existing, not a fan file). Second gate over the repaired tree at `fa537783`: agent config **131 passed** in the lane after the repair with the product tree byte-identical to the fully gated one; six scans plus the strip suite 160 green; the desktop project was not repeated (its one red was the recorded hub flake).
+
+## Canvas Reply — cr8a + cr8a-feed: the critics speak on the displayed frame (2026-09-04)  ✅
+
+Landed as one union under north-star §11.33 (a mount and its evidence in one landing). **cr8a (Opus,
+no browser):** the shared projection (`agentCriticProjectionV1`), the calibration constant — the two
+clipping voices ship enabled and every other voice and every Guard offer stays off until a dated,
+blinded corpus says otherwise (`AGENT_CRITIC_GUARD_OFFERS_ENABLED_V1 = false`; §11.19 item 4) — the
+voice table in `copy.ts` §9 with its formatter, `CriticFrameVoices`, the one narrow
+`TONE_BANDING_TRIGGER_BP` export from the critic, the classified isolation scan
+(`CR8A_CRITIC_REFERENCES`, the reviewed-four ceiling declared), ADR 0074 Accepted (a new record
+clarifying ADR 0009's narration boundary; 0009 now points at it), and the host mount as one additive
+optional prop `frameMeasurements` plus one `aria-describedby`. Three deviations stand (§11.33): the
+adapter gains `codeOrder` because declared order without `Object.keys` needs it; `formatCriticVoiceV1`
+takes the finding, not `(code, magnitudeBp, runtime)`, because the spec's arity would have invented a
+severity §2.1 forbids; and a displayed run-history frame gets readings and **no control at all**,
+because §3.3's premise that history frames have no `onCommit` is false in source. **cr8a-feed:**
+the mount stopped being inert. `AgentRunWorkspace.tsx`
+measures the ONE frame CR1's host is displaying and supplies 8a's optional prop at the decision
+region's proposal and plan seats: the committed half through the shipped store-bound `inspectImage`
+against the review's own source document (cached per document identity), the speculative half
+through cr3b's displayed-frame readback — the consumer that seam's own docblock names — with the
+critic's own inspection groups fetched across 8a's memoised dynamic edge, so the workspace names no
+threshold, metric or code and the allowlist stays at four. Every capture is fenced by a monotonic
+generation and the live lease's owner token, and the readings are withdrawn *before* a new capture
+starts, so a reading never sits beside pixels it does not describe. AX33 gained clause 15 (a voice
+is copy: no program verb in the file, the reading paragraph's only child is the formatted sentence,
+one `onCommit` call, no role added to CR1's host), and cr8b's `thresholdBpByCriticId` got its
+supplier — the Jobs disclosure is now the fourth reviewed dynamic consumer. Seven deviations, of
+which two are refusals: the brief's premise that the run's before/after pair could feed a
+speculative frame is false (that pair is captured after the review resolves, around the approved
+mutation, under an outcome expectation), and neither the run-history host seat nor Look's mount is
+supplied — the first needs the run loop's capture gate widened and keyed to the marked command, the
+second needs `AgentLookController.tsx`, a cr6-owned file.
+
+**Verification (cr8a).** 136 tests across the seven §10.2 files; 48 files / 694 over the three touched
+directories; 43 / 426 over the host-consumer directories; six textual scans 153 green; every cheap
+`verify` step green; full serial Vitest on its tree **13,735 passed**. Lane mutation arms red and
+restored by sha256 (the memoised literal `import()` made a top-level value import → the scan names the
+file; the clipping-first sort clause deleted; the calibration gate on `voiceRows` neutralised → 3 red).
+Orchestrator mutant "Guard offers enabled" → 1 red (`ships measurement without suggestion`), restored.
+**Bytes (cr8a):** Agent on-demand 383.26 → 387.96 (+4.70: 2.92 its own code in `agent-lazy`, 1.77 the
+critic evaluator emitted for the first time in `agent-learn-lazy`; accepted, §11.33), zero eager
+delta, no duplication. **Verification (union).** the two browser arms RUN and green under
+`playwright.agent.config.ts` over a flat `#f0f0f0` raster chosen so the committed document clips
+nothing and a subtle brighten clips everything: the desktop arm reads the clipping voice beside the
+plan frame, moves the handle to neutral and watches the reading go, brings it back at 200% (which is
+what makes the withdrawal a measurement rather than a teardown), and ends by proving `Approve Plan`
+still produces exactly one undoable edit; the phone arm reads the same measurement inside CR1's
+non-modal peek. Full spec files: `agent-run.browser.spec.ts` **75 passed** (6.3 min; the two `✘`
+lines are the file's pre-existing documented expected-failures), `touch-agent-run.browser.spec.ts`
+**8 passed**; the Jobs pixel-check scenario re-run green on `chromium-desktop`. Mutations, restored
+by sha256: before/after swapped in the feed → the jsdom case and the browser scenario both red; a
+verb added to a reading → 2 red in AX33 clause 15. 257 targeted unit tests + the six textual scans
+(159) green; typecheck, typecheck:scripts, lint, lint:imports, docs:check, ui:contract, parity,
+automation, automation:artifacts, hosted all clean. **Bytes (before → after):** entry 288.55 →
+288.56, boot 515.05 → 515.06, install-precache 1121.65 → 1122.46 (+0.81), Agent on-demand 393.45 →
+394.07 (+0.62, all in `agent-lazy`), non-Agent 229.45 → 229.47; every delta under the 2 kB clause,
+precached URL count unchanged at 64, shape guard clean. The first cut of the Jobs wiring cost 2.03
+kB of install precache by loading `agentCriticRuntimeFromModuleV1` on the disclosure's dynamic edge
+— §6.4's exact prohibition — and was replaced by an inline trigger map with an equality assertion
+against the projection adapter.
+**Union gate (orchestrator, copied `node_modules`) over `c3c17f3a`:** full serial Vitest **13,865 passed**, byte
+gates green (install-precache 1122.40 of 1126, Agent on-demand 394.07 of 430), agent config **133 passed**
+(both critic arms included), `chromium-desktop` **107 passed**. Orchestrator mutant "the capture ignores the
+lease's owner token" **survived** 116 tests and is recorded as an equivalent mutant over layered guards (the
+monotonic generation and the live-lease check cover a stale owner); a discriminating case — a lease replaced
+by a different owner mid-capture — is handed to the cr8-evidence tail lane. Landed by fast-forward at `c3c17f3a`.
+
