@@ -147,6 +147,7 @@ export interface AgentRunCanvasReplyPresentation {
 function AgentCanvasReplyHost({
   canvasReply,
   instantFrameGroup,
+  instantSelectedFrameId,
   onApprove,
   onSelectCommittedFrame,
   onSelectProposalFrame,
@@ -160,6 +161,8 @@ function AgentCanvasReplyHost({
    * or select (AX33 § 3.5).
    */
   readonly instantFrameGroup?: AgentCanvasReplyFrameGroup | null;
+  /** CR4's selected rewind target, when it holds the listbox's selection. */
+  readonly instantSelectedFrameId?: string | null;
   readonly onApprove: () => void;
   readonly onSelectCommittedFrame: () => void;
   readonly onSelectProposalFrame: () => void;
@@ -211,7 +214,7 @@ function AgentCanvasReplyHost({
             : AGENT_CANVAS_REPLY_APPROVE_COPY,
           onActivate: onApprove,
         }}
-      selectedFrameId={canvasReply.frame}
+      selectedFrameId={instantSelectedFrameId ?? canvasReply.frame}
       status={canvasReply.status}
       triggerAccessibleName={agentCanvasReplyAccessibleNameV1(
         canvasReply.title,
@@ -275,6 +278,8 @@ export interface AgentRunDecisionRegionProps {
   readonly canvasReplyApprove: () => void;
   /** CR4 — the run-history group, or `null` outside an Instant session. */
   readonly instantFrameGroup?: AgentCanvasReplyFrameGroup | null;
+  /** CR4 — its selected rewind target's frame id, or `null`. */
+  readonly instantSelectedFrameId?: string | null;
   readonly canvasReplySelectCommittedFrame: () => void;
   readonly canvasReplySelectProposalFrame: () => void;
   readonly previewPendingProposal: () => Promise<void>;
@@ -353,6 +358,7 @@ export function AgentRunDecisionRegion({
   canvasReplySelectCommittedFrame,
   canvasReplySelectProposalFrame,
   instantFrameGroup = null,
+  instantSelectedFrameId = null,
   compareProposalOptions,
   declineRepairOffer,
   deferredResults,
@@ -485,6 +491,7 @@ export function AgentRunDecisionRegion({
           <AgentCanvasReplyHost
             canvasReply={canvasReply}
             instantFrameGroup={instantFrameGroup}
+            instantSelectedFrameId={instantSelectedFrameId}
             onApprove={canvasReplyApprove}
             onSelectCommittedFrame={canvasReplySelectCommittedFrame}
             onSelectProposalFrame={canvasReplySelectProposalFrame}
@@ -587,6 +594,7 @@ export function AgentRunDecisionRegion({
                 <AgentCanvasReplyHost
                   canvasReply={canvasReply}
                   instantFrameGroup={instantFrameGroup}
+                  instantSelectedFrameId={instantSelectedFrameId}
                   onApprove={canvasReplyApprove}
                   onSelectCommittedFrame={canvasReplySelectCommittedFrame}
                   onSelectProposalFrame={canvasReplySelectProposalFrame}

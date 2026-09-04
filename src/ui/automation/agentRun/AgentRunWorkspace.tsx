@@ -279,6 +279,7 @@ import {
   agentRunHistoryCommandId,
   createAgentInstantVerdictLedgerV1,
   markAgentRunHistoryCommandV1,
+  readAgentRunHistoryCommandIdV1,
   readAgentRunHistoryCommandProvenanceV1,
 } from '@/automationRuntime/agentRunDocumentWitness';
 // CR4 Half A — the Instant posture. Every import below is agent-lazy; nothing
@@ -299,11 +300,19 @@ import {
   type AgentInstantSessionGrantV1,
 } from '@/lib/automation/agent/trust/agentInstantSession';
 import { recordAgentTasteVerdictSerializedV2 } from '@/lib/automation/agent/operation/agentTasteLedgerStore';
+import {
+  AGENT_RUN_LIVE_REWIND_REFUSAL_COPY,
+  admitAgentRunLiveRewindStepV1,
+  planAgentRunLiveRewindV1,
+  settleAgentRunLiveRewindV1,
+  type AgentRunLiveRewindMarkV1,
+} from '@/lib/automation/agent/run/agentRunLiveRewind';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { admitAgentInstantWindowV1 } from '@/ui/automation/agentRun/run/agentInstantRestoreCoordinator';
 import type { AgentInstantPostureAvailabilityV1 } from '@/ui/automation/agentRun/run/AgentInstantPostureControl';
 import {
+  AGENT_INSTANT_RUN_HISTORY_BEFORE_FRAME_ID_V1,
   AgentInstantRunHistoryFrames,
   type AgentInstantRunHistoryEditV1,
 } from '@/ui/automation/agentRun/run/AgentInstantRunHistoryFrames';
@@ -1176,8 +1185,20 @@ export function AgentRunWorkspace({
    * to answer: is this still the same child run the operator admitted?
    */
   const instantChildRunIdRef = useRef<string | null>(null);
-  /** Selection only. Nothing reads this to execute anything (§ 4.12). */
-  const instantRewindTargetRef = useRef<number | null>(null);
+  /**
+   * Selection only. The frame group's `onCommit`, its drag and its arrow keys
+   * all land here and stop; nothing reads this ref to execute anything. Rewind
+   * needs the labelled action AND its second explicit confirmation (§ 4.12).
+   */
+  const [instantSelectedCheckpoint, setInstantSelectedCheckpoint] =
+    useState<number | null>(null);
+  /**
+   * The marked, still-applied edits of this window, in commit order — the
+   * evidence the live-rewind proof is planned against. Kept beside
+   * `instantEdits` because that presentation type carries no action id or
+   * revision, and the proof refuses without both.
+   */
+  const instantMarksRef = useRef<readonly AgentRunLiveRewindMarkV1[]>([]);
 
   /** Set synchronously by the exit, before any new dispatch can be decided. */
   const instantRevokingRef = useRef(false);
@@ -6834,6 +6855,18 @@ export function AgentRunWorkspace({
       });
       if (marked === null) return;
       instantVerdictLedgerRef.current.noteWitnessedCommit(command);
+      // The live-rewind proof plans against action ids and revisions, neither
+      // of which the presentation type below carries. Recorded here, at the one
+      // boundary where both are proven.
+      instantMarksRef.current = [
+        ...instantMarksRef.current,
+        Object.freeze({
+          actionId,
+          historyCommandId: marked,
+          revisionBefore: revisionAfter - 1,
+          revisionAfter,
+        }),
+      ];
       const spent = spendAgentInstantWindowSlotV1(grant);
       instantGrantRef.current = spent;
       setInstantGrant(spent);
@@ -6896,8 +6929,136 @@ export function AgentRunWorkspace({
    * (north-star § 11.16, lane cr4-host).
    */
   const selectInstantRewindTarget = useCallback((checkpointIndex: number) => {
-    instantRewindTargetRef.current = checkpointIndex;
+    setInstantSelectedCheckpoint(checkpointIndex);
   }, []);
+
+  /** Stops showing whatever before-source the hold or the audition put up. */
+  const releaseInstantComparison = useCallback(() => {
+    if (!actions) return;
+    actions.showTransientComparisonCheckpoint(null);
+    actions.previewHistorySnapshot(null);
+  }, [actions]);
+
+  /**
+   * The SECOND explicit press. Everything before this point previewed or
+   * selected; this is the only path that presses native Undo.
+   *
+   * It re-plans against the live store at press time — the rendered plan is
+   * display state, never execution authority — and re-admits every single step
+   * immediately before pressing it, so a foreign undo interleaved with ours
+   * stops the sequence rather than eating one more edit.
+   */
+  const confirmInstantRewind = useCallback(
+    (checkpointIndex: number) => {
+      const grant = instantGrantRef.current;
+      const live = useEditorStore.getState();
+      const document = live.document;
+      if (!grant || !document) return;
+      const marks = instantMarksRef.current;
+      const observedCommand = (index: number) => {
+        const stack = useEditorStore.getState().history.undoStack;
+        const command = stack[stack.length - marks.length + index];
+        const provenance = command
+          ? readAgentRunHistoryCommandProvenanceV1(command)
+          : null;
+        return {
+          historyCommandId: command ? readAgentRunHistoryCommandIdV1(command) : null,
+          provenance: provenance
+            ? {
+                actionId: provenance.actionId,
+                childRunId: provenance.childRunId,
+                parentSessionId: provenance.parentSessionId,
+                windowIndex: provenance.windowIndex,
+              }
+            : null,
+        };
+      };
+      const proof = planAgentRunLiveRewindV1(
+        {
+          current: {
+            childRunId: grant.childRunId,
+            documentEpoch: grant.admissionEpoch,
+            documentGeneration: agentRunDocumentGeneration(document),
+            documentId: document.id,
+            revision: document.revision,
+            windowIndex: grant.windowIndex,
+          },
+          executionOwnerActive: executionOwnerRef.current !== null,
+          fence: {
+            childRunId: grant.childRunId,
+            documentEpoch: grant.admissionEpoch,
+            documentGeneration: grant.documentGeneration,
+            documentId: grant.documentId,
+            parentSessionId: grant.parentSessionId,
+            windowIndex: grant.windowIndex,
+          },
+          history: {
+            redoDepth: live.history.redoStack.length,
+            topCommands: marks.map((_mark, index) => observedCommand(index)),
+            undoDepth: live.history.undoStack.length,
+          },
+          marks,
+          posture: instantRevokingRef.current ? 'ask' : 'instant',
+          quiescent:
+            controllerRef.current === null &&
+            executionOwnerRef.current === null &&
+            pendingProposalReviewRef.current === null,
+        },
+        checkpointIndex,
+      );
+      if (proof.status !== 'available') {
+        setCheckpointStatus(AGENT_RUN_LIVE_REWIND_REFUSAL_COPY[proof.reason]);
+        return;
+      }
+      let taken = 0;
+      for (let step = 0; step < proof.undoSteps; step += 1) {
+        const store = useEditorStore.getState();
+        const topIndex = marks.length - 1 - step;
+        const top = observedCommand(topIndex);
+        const admission = admitAgentRunLiveRewindStepV1(proof.token, {
+          executionOwnerActive: executionOwnerRef.current !== null,
+          redoDepthBeforeStep: store.history.redoStack.length,
+          topCommand: top,
+          topCommandActionId: top.provenance?.actionId ?? null,
+        });
+        if (admission.status !== 'undo') {
+          setCheckpointStatus(AGENT_RUN_LIVE_REWIND_REFUSAL_COPY[admission.reason]);
+          break;
+        }
+        store.undo();
+        taken += 1;
+      }
+      const after = useEditorStore.getState();
+      const outcome = settleAgentRunLiveRewindV1(proof.token, {
+        documentId: after.document?.id ?? null,
+        expectedDocumentId: grant.documentId,
+        revision: after.document?.revision ?? null,
+        undoStepsTaken: taken,
+      });
+      if (outcome.status !== 'rewound') {
+        setCheckpointStatus(AGENT_RUN_LIVE_REWIND_REFUSAL_COPY[outcome.reason]);
+      }
+      // `settleAgentRunLiveRewindV1` consumes the one-use proof on every path,
+      // success and drift alike, so no token can outlive this call and
+      // `discardAgentRunLiveRewindProofV1` has nothing to clean up here.
+      // Success or drift, a live rewind ENDS Instant. Native Redo still holds
+      // every command that came off, which is the recovery this leaves behind.
+      instantRevokingRef.current = true;
+      instantAdmissionEpochRef.current += 1;
+      setInstantPosture('ask');
+      releaseInstantComparison();
+      releaseInstantWindow();
+      instantMarksRef.current = [];
+      setInstantEdits([]);
+      setInstantSelectedCheckpoint(null);
+      addTimeline(
+        outcome.status === 'rewound' ? 'instant-live-rewound' : 'instant-live-rewind-drifted',
+        outcome.status === 'rewound' ? 'ok' : 'rejected',
+      );
+    },
+    [addTimeline, releaseInstantComparison, releaseInstantWindow],
+  );
+
 
   /*
    * CR4 § 3.11 — the ledger observer.
@@ -10181,8 +10342,11 @@ export function AgentRunWorkspace({
                 edits={instantEdits}
                 onAuditionCheckpoint={auditionInstantCheckpoint}
                 onAuditionEdit={auditionInstantEdit}
+                onConfirmRewind={confirmInstantRewind}
                 onGroupChange={setInstantFrameGroup}
+                onReleaseCheckpoint={releaseInstantComparison}
                 onSelectRewindTarget={selectInstantRewindTarget}
+                selectedCheckpointIndex={instantSelectedCheckpoint}
               />
             ) : null}
             <AgentRunIntakeRegion
@@ -10312,6 +10476,20 @@ export function AgentRunWorkspace({
                 and listbox semantics are unchanged.
               */
               instantFrameGroup={instantFrameGroup}
+              /*
+                The listbox's selected option follows CR4's rewind target while
+                one is selected, and otherwise stays CR1's own frame. Selecting
+                still executes nothing — it is a target, and the group's action
+                is the only thing that can act on it.
+              */
+              instantSelectedFrameId={
+                instantSelectedCheckpoint === null
+                  ? null
+                  : instantSelectedCheckpoint === 0
+                    ? AGENT_INSTANT_RUN_HISTORY_BEFORE_FRAME_ID_V1
+                    : 'agent-instant-run-history-edit-' +
+                      instantSelectedCheckpoint.toString()
+              }
               acceptedMutationLedger={acceptedMutationLedger}
               addCurrentToProjectAndOpen={addCurrentToProjectAndOpen}
               allowlistStateRef={allowlistStateRef}
