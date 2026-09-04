@@ -277,10 +277,41 @@ import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   agentRunDocumentGeneration,
   agentRunHistoryCommandId,
+  createAgentInstantVerdictLedgerV1,
+  markAgentRunHistoryCommandV1,
 } from '@/automationRuntime/agentRunDocumentWitness';
+// CR4 Half A — the Instant posture. Every import below is agent-lazy; nothing
+// here reaches an eager module, and the canvas seams it uses are the generic,
+// agent-agnostic ones Half B landed.
+import {
+  AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
+  parseAgentOperationClassV1,
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import type { Command } from '@/state/history';
+import {
+  agentInstantGrantAdmitsMutationV1,
+  agentInstantWindowExhaustedV1,
+  spendAgentInstantWindowSlotV1,
+  type AgentInstantAdmissionRefusalV1,
+  type AgentInstantPostureV1,
+  type AgentInstantSessionGrantV1,
+} from '@/lib/automation/agent/trust/agentInstantSession';
+import { recordAgentTasteVerdictSerializedV2 } from '@/lib/automation/agent/operation/agentTasteLedgerStore';
+import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { admitAgentInstantWindowV1 } from '@/ui/automation/agentRun/run/agentInstantRestoreCoordinator';
+import type { AgentInstantPostureAvailabilityV1 } from '@/ui/automation/agentRun/run/AgentInstantPostureControl';
+import {
+  AgentInstantRunHistoryFrames,
+  type AgentInstantRunHistoryEditV1,
+} from '@/ui/automation/agentRun/run/AgentInstantRunHistoryFrames';
+import type { TransientComparisonCheckpointHandleV1 } from '@/lib/effect/effectComparison';
 import { automationTransientBranchActive } from '@/ui/canvas/transientDocumentLifecycle';
 import type { ReviewedProcedureExecutionLease } from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace';
 import {
+  AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY,
+  AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
+  AGENT_INSTANT_EXIT_IN_FLIGHT_COPY,
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
@@ -435,7 +466,10 @@ import {
   useAgentWorkspacePeek,
   type AgentWorkspaceSheetMode,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
-import type { AgentCanvasReplyStatus } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
+import type {
+  AgentCanvasReplyFrameGroup,
+  AgentCanvasReplyStatus,
+} from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
 import {
   AGENT_PROPOSAL_STRENGTH_SOURCE_V1,
   agentProposalStrengthOperationClassV1,
@@ -1095,6 +1129,48 @@ export function AgentRunWorkspace({
   const deferredResultsRef = useRef<readonly DeferredMilestoneResult[]>([]);
   /** ADR 0010 session allowlist state mirrored from the trust dial. */
   const allowlistStateRef = useRef<AgentOperationAllowlistStateV1 | null>(null);
+
+  /* ── CR4 Half A — the Instant posture (ADR 0070) ─────────────────────────
+   *
+   * Ask is the state this workspace opens in, every time. Nothing persisted
+   * activates Instant: there is no codec, no storage key, and no graduation
+   * path, so a reload lands here at `'ask'` by construction rather than by
+   * a reset somebody has to remember to run.
+   *
+   * The grant lives in a ref because the dispatch loop reads it between
+   * awaits, and in state because the intake renders from it; the ref is the
+   * authority and the state is the picture of it.
+   * ──────────────────────────────────────────────────────────────────────── */
+  const [instantPosture, setInstantPosture] = useState<AgentInstantPostureV1>('ask');
+  const [instantAdmitting, setInstantAdmitting] = useState(false);
+  const [instantRefusal, setInstantRefusal] =
+    useState<AgentInstantAdmissionRefusalV1 | null>(null);
+  const [instantGrant, setInstantGrant] = useState<AgentInstantSessionGrantV1 | null>(null);
+  const instantGrantRef = useRef<AgentInstantSessionGrantV1 | null>(null);
+  /** Bumped by every cancellation, so a late admission can see it is stale. */
+  const instantAdmissionEpochRef = useRef(0);
+  const instantParentSessionIdRef = useRef<string | null>(null);
+  const instantWindowIndexRef = useRef(0);
+  const instantCheckpointIndexRef = useRef(0);
+  /**
+   * The child run id this grant is bound to, latched at FIRST use.
+   *
+   * Admission happens before `run()` mints the run id, so the grant cannot
+   * carry it. Latching it at the first proposal and requiring equality for
+   * every later one is what actually answers the question the fence exists
+   * to answer: is this still the same child run the operator admitted?
+   */
+  const instantChildRunIdRef = useRef<string | null>(null);
+  /** Selection only. Nothing reads this to execute anything (§ 4.12). */
+  const instantRewindTargetRef = useRef<number | null>(null);
+  /** Set synchronously by the exit, before any new dispatch can be decided. */
+  const instantRevokingRef = useRef(false);
+  const instantVerdictLedgerRef = useRef(createAgentInstantVerdictLedgerV1());
+  const [instantEdits, setInstantEdits] = useState<
+    readonly AgentInstantRunHistoryEditV1[]
+  >([]);
+  const [instantFrameGroup, setInstantFrameGroup] =
+    useState<AgentCanvasReplyFrameGroup | null>(null);
   /** The trust dial position last confirmed through its host boundary. */
   const trustDialModeRef = useRef<AgentTrustModeV1>('review-every-change');
   /**
@@ -5162,7 +5238,12 @@ export function AgentRunWorkspace({
               nowMs: Date.now(),
             },
           ) === 'defer-to-milestone' ||
-            planEvaluation.timing === 'defer-to-milestone');
+            planEvaluation.timing === 'defer-to-milestone' ||
+            // CR4 — the Instant relief source, placed INSIDE the ADR 0014
+            // policy guard exactly as the comment above requires, so a Block
+            // or an Ask the operator can see still wins over an admitted
+            // window.
+            instantWindowAdmitsProposal(observedDocument, policyOperationClass));
         // ADR 0023: a visual-check proposal asks for exactly what a live
         // plan preview-consent grant already consented to — preparing and
         // sharing one more bounded preview. It mutates nothing and grants
@@ -6100,6 +6181,16 @@ export function AgentRunWorkspace({
               committedDocument === useEditorStore.getState().document &&
               committedDocument.revision === mutation.revisionAfter
             ) {
+              // CR4 § 3.7 — the provenance mark, at the ONE boundary where the
+              // mutation checkpoint and the commit witness have just proven
+              // this exact newly published top command. Marking grants nothing
+              // and changes no document state; it is what later lets History
+              // label an agent row from a read-only lookup instead of from a
+              // label, an id spelling, or a guess.
+              //
+              // A hand command can never acquire a mark, because nothing but
+              // this proven branch calls `markAgentRunHistoryCommandV1`.
+              markInstantCommand(latestCommand, response.actionId, policyOperationClass, mutation.revisionAfter);
               // ADR 0010 milestone batching: the exact Keep/Undo review of
               // this allowlisted non-destructive edit moves to the milestone.
               // Its checkpoint, witness, and journal receipts already exist,
@@ -6381,6 +6472,366 @@ export function AgentRunWorkspace({
   ]);
 
   // ── 7. Run controls and derived presentation state ──
+
+  /* ── CR4 Half A — admission, revocation, and settlement ──────────────────
+   *
+   * Everything below is an ADDITIVE fork (ADR 0068): the ordinary Prepare →
+   * consent → Run path above is untouched, and no provider seat can reach a
+   * single line of it. `admitsAgentInstantWindowV1` is still the only thing
+   * that can say yes; this is the wiring around it.
+   * ──────────────────────────────────────────────────────────────────────── */
+
+  /**
+   * The fence Instant is bound to when no ADR 0013 plan is live.
+   *
+   * A keyless single-goal run has no plan object to digest, and the thing the
+   * operator actually approved is the goal text they typed, so that is what
+   * the window is fenced to. When a plan IS live its cursor joins the string,
+   * so advancing or tearing down a plan drifts the fence exactly as a changed
+   * goal does. This is a fence, not a cryptographic digest, and nothing reads
+   * it as one.
+   */
+  const instantPlanDigest = useCallback((): string => {
+    const live = planStateRef.current;
+    const text = (runGoalRef.current ?? goal).trim().slice(0, 200);
+    return live
+      ? 'plan:' + live.status + ':' + live.cursor.toString() + ':' + text
+      : 'goal:' + text;
+  }, [goal]);
+
+  /** Releases this window's GPU checkpoint and drops the grant. Idempotent. */
+  const releaseInstantWindow = useCallback(() => {
+    const held = instantGrantRef.current;
+    instantGrantRef.current = null;
+    setInstantGrant(null);
+    if (held && actions) actions.releaseTransientComparisonCheckpoint(held.comparisonHandle);
+  }, [actions]);
+
+  /**
+   * The always-visible exit. It marks the parent session revoking
+   * SYNCHRONOUSLY, before any following proposal can be decided, which is what
+   * makes "no next edit dispatches" true rather than eventually true.
+   *
+   * A witnessed command already mid-flight may finish — stopping between the
+   * mutation and its commit witness would leave History half-published, which
+   * is a worse outcome than one more reviewed edit.
+   */
+  const exitInstantToAsk = useCallback(() => {
+    instantRevokingRef.current = true;
+    instantAdmissionEpochRef.current += 1;
+    setInstantPosture('ask');
+    const inFlight = executionOwnerRef.current !== null || controllerRef.current !== null;
+    releaseInstantWindow();
+    setCheckpointStatus(
+      inFlight ? AGENT_INSTANT_EXIT_IN_FLIGHT_COPY : AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
+    );
+    addTimeline(inFlight ? 'instant-exit-after-current-edit' : 'instant-exit', 'ok');
+  }, [addTimeline, releaseInstantWindow]);
+
+  /**
+   * Drains the verdict ledger and writes each settled class row through the
+   * serialized adapter.
+   *
+   * Fire-and-forget on purpose: a refused Web Lock is a visible diagnostic and
+   * never a reason to hold up the operator's Keep. The ledger has already
+   * moved those marks to `settled`, so a refused write loses an aggregate
+   * count, not a decision.
+   */
+  const flushInstantVerdicts = useCallback(
+    (writes: readonly { readonly operationClass: string; readonly verdict: 'kept' | 'undone' }[]) => {
+      for (const write of writes) {
+        void recordAgentTasteVerdictSerializedV2(write.operationClass, write.verdict)
+          .then((result) => {
+            if (!result.ok && mountedRef.current) {
+              setCheckpointStatus(AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY);
+            }
+          });
+      }
+    },
+    [],
+  );
+
+  /**
+   * Why Instant is or is not offered, for the exact draft source on screen.
+   *
+   * `null` means ABSENT, not disabled: every provider seat renders the intake
+   * it renders today, byte for byte. The two `unavailable` cases are the ones
+   * an operator can act on — free a policy row, or add the document to a
+   * Library project. Version capacity is deliberately not among them: it is
+   * decided inside the atomic write, never guessed at render time.
+   */
+  const instantAvailability: AgentInstantPostureAvailabilityV1 | null = (() => {
+    if (effectiveRunSource !== 'local-planner') return null;
+    if (providerTransportKind !== null || browserProviderArmed) return null;
+    const policy = operationPolicyRef.current;
+    if (policy?.status === 'unreadable') {
+      return { kind: 'unavailable', reason: 'policy-unreadable' };
+    }
+    if (policy?.status === 'ready') {
+      for (const operationClass of AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1) {
+        const state = policy.policy.classes[operationClass];
+        if (state === 'block') return { kind: 'unavailable', reason: 'policy-blocked' };
+        if (state === 'ask') {
+          return { kind: 'unavailable', reason: 'persisted-ask-not-overridable' };
+        }
+      }
+    }
+    if (!currentDocument) return { kind: 'unavailable', reason: 'document-not-in-library' };
+    const link = getProjectDocumentLink(currentDocument.id);
+    if (!link) return { kind: 'unavailable', reason: 'document-not-in-library' };
+    const ref = libraryProjects
+      .find((project) => project.id === link.projectId)
+      ?.documents.find((candidate) => candidate.id === link.refId);
+    if (!ref || ref.source.kind !== 'snapshot') {
+      return { kind: 'unavailable', reason: 'document-source-not-snapshot' };
+    }
+    return { kind: 'available' };
+  })();
+
+  /**
+   * `Run Instantly`: begin admission, and dispatch only if it succeeds.
+   *
+   * The visible Prepare button and the consent checkbox are omitted for an
+   * admitted child, but nothing they PROVE is omitted: `prepareExactPreview`
+   * still runs as an internal awaited step, so the capture, hash, preview
+   * manifest, document binding, parser clamps, checkpoint epoch and commit
+   * witness are all exactly the ones an Ask run produces (§ 3.4).
+   */
+  const runInstantly = useCallback(async () => {
+    if (instantAdmitting || instantGrantRef.current || !actions) return;
+    if (!goal.trim()) return;
+    instantRevokingRef.current = false;
+    setInstantRefusal(null);
+    setInstantAdmitting(true);
+    const admissionEpoch = (instantAdmissionEpochRef.current += 1);
+    const parentSessionId = instantParentSessionIdRef.current ?? nowRunId();
+    instantParentSessionIdRef.current = parentSessionId;
+    const childRunId = nowRunId();
+    const windowIndex = instantWindowIndexRef.current;
+    const planDigest = instantPlanDigest();
+    const library = useLibraryStore.getState();
+    try {
+      const admission = await admitAgentInstantWindowV1({
+        mintDeps: {
+          findLink: getProjectDocumentLink,
+          readProjects: () => useLibraryStore.getState().projects,
+          assessCapacity: assessProjectSnapshotCapacity,
+          capture: actions.captureLibrarySnapshot,
+          now,
+        },
+        pushVersionIfCapacity: library.pushDocumentVersionIfCapacity,
+        readFence: () => {
+          const document = useEditorStore.getState().document;
+          return {
+            document,
+            documentGeneration: document ? agentRunDocumentGeneration(document) : -1,
+            runSource: effectiveRunSource,
+            providerTransportsPresent:
+              providerTransportKindRef.current !== null ||
+              runBrowserTransportRef.current !== null,
+            planDigest,
+          };
+        },
+        readPolicy: () => operationPolicyRef.current ?? null,
+        captureComparisonCheckpoint: (document) =>
+          actions.captureTransientComparisonCheckpoint({
+            expectedDocument: document,
+            expectedRevision: document.revision,
+            windowId: parentSessionId,
+          }),
+        releaseComparisonCheckpoint: (handle: TransientComparisonCheckpointHandleV1) => {
+          actions.releaseTransientComparisonCheckpoint(handle);
+        },
+        admissionEpoch,
+        currentAdmissionEpoch: () => instantAdmissionEpochRef.current,
+        parentSessionId,
+        childRunId,
+        windowIndex,
+      });
+      if (!mountedRef.current) return;
+      if (!admission.eligible) {
+        // Every refusal applies ZERO edits and lands on Ask. It is not a
+        // warning to click past, and no compensation deletes a version that
+        // may have been written by a late success.
+        setInstantPosture('ask');
+        setInstantRefusal(admission.reason);
+        addTimeline('instant-admission-refused', 'rejected');
+        return;
+      }
+      if (instantAdmissionEpochRef.current !== admissionEpoch || instantRevokingRef.current) {
+        actions.releaseTransientComparisonCheckpoint(admission.grant.comparisonHandle);
+        return;
+      }
+      instantGrantRef.current = admission.grant;
+      setInstantGrant(admission.grant);
+      instantCheckpointIndexRef.current = 0;
+      instantChildRunIdRef.current = null;
+      addTimeline('instant-admitted', 'ok');
+    } finally {
+      if (mountedRef.current) setInstantAdmitting(false);
+    }
+    // Dispatch only after the grant is published: the internal preparation
+    // below is the same call the Prepare button makes, so an admitted child
+    // never runs on less proof than an Ask run does.
+    const prepared = await prepareExactPreview();
+    if (!prepared || !mountedRef.current || instantRevokingRef.current) return;
+    consentGenerationRef.current = prepared.generation;
+    consentProfileRef.current = 'interactive-s';
+    setConsented(true);
+    await run();
+  }, [
+    actions,
+    addTimeline,
+    effectiveRunSource,
+    goal,
+    instantAdmitting,
+    instantPlanDigest,
+    now,
+    operationPolicyRef,
+    prepareExactPreview,
+    run,
+  ]);
+
+  /**
+   * Whether the live Instant window relieves this exact proposal of its pause.
+   *
+   * Every term is re-proven rather than remembered — the grant could have been
+   * minted several edits ago and the document, plan or window may have moved
+   * since. A `false` here is the shipped review, never an error.
+   */
+  const instantWindowAdmitsProposal = useCallback(
+    (observed: EditorDocument, operationClass: unknown): boolean => {
+      const grant = instantGrantRef.current;
+      if (!grant || instantRevokingRef.current) return false;
+      const runId = runIdRef.current;
+      if (!runId) return false;
+      if (instantChildRunIdRef.current === null) instantChildRunIdRef.current = runId;
+      if (instantChildRunIdRef.current !== runId) return false;
+      if (agentInstantWindowExhaustedV1(grant)) return false;
+      return agentInstantGrantAdmitsMutationV1(grant, {
+        operationClass,
+        documentId: observed.id,
+        documentGeneration: agentRunDocumentGeneration(observed),
+        planDigest: instantPlanDigest(),
+        childRunId: grant.childRunId,
+        admissionEpoch: instantAdmissionEpochRef.current,
+      });
+    },
+    [instantPlanDigest],
+  );
+
+  /**
+   * Marks one proven Instant commit, spends its window slot, and projects it
+   * into the run-history frame group.
+   *
+   * A no-op unless a live grant admitted this exact edit: `markInstantCommand`
+   * is called from the proven commit branch for EVERY deferred milestone edit,
+   * including ADR 0010 allowlist and ADR 0013 plan deferrals that have nothing
+   * to do with Instant, and those must not gain a mark.
+   */
+  const markInstantCommand = useCallback(
+    (
+      command: Command,
+      actionId: string,
+      operationClass: unknown,
+      revisionAfter: number,
+    ): void => {
+      const grant = instantGrantRef.current;
+      if (!grant || instantRevokingRef.current) return;
+      if (instantChildRunIdRef.current !== runIdRef.current) return;
+      const parsedClass = parseAgentOperationClassV1(operationClass);
+      if (!parsedClass || !grant.allowedClasses.includes(parsedClass)) return;
+      const checkpointIndex = (instantCheckpointIndexRef.current += 1);
+      const marked = markAgentRunHistoryCommandV1(command, {
+        version: 1,
+        parentSessionId: grant.parentSessionId,
+        childRunId: grant.childRunId,
+        windowIndex: grant.windowIndex,
+        actionId,
+        checkpointIndex,
+        operationClass: parsedClass,
+        // Derived from the proven transition itself — the exact command's
+        // opaque local identity plus the revision the witness confirmed —
+        // never from provider content or a label.
+        commitWitnessDigest:
+          agentRunHistoryCommandId(command) + ':' + revisionAfter.toString(),
+      });
+      if (marked === null) return;
+      instantVerdictLedgerRef.current.noteWitnessedCommit(command);
+      const spent = spendAgentInstantWindowSlotV1(grant);
+      instantGrantRef.current = spent;
+      setInstantGrant(spent);
+      setInstantEdits((edits) => [
+        ...edits,
+        Object.freeze({
+          historyLabel: command.label,
+          historyCommandId: marked,
+          pastHandBoundary: false,
+          thumbnailStatus: 'pending' as const,
+        }),
+      ]);
+    },
+    [],
+  );
+
+  /**
+   * Previews this window's exact before-source. Shows; never selects, keeps,
+   * approves or undoes anything.
+   */
+  const auditionInstantCheckpoint = useCallback(() => {
+    const grant = instantGrantRef.current;
+    if (!grant || !actions) return;
+    actions.showTransientComparisonCheckpoint(grant.comparisonHandle);
+  }, [actions]);
+
+  /**
+   * Previews one marked History state through the EXISTING scrub path.
+   *
+   * It captures the exact currently-installed state for the requested entry
+   * and displays it above the canvas without publishing a document, so a
+   * missing thumbnail is a missing preview and never a neighbouring frame
+   * standing in for the one that is gone.
+   */
+  const auditionInstantEdit = useCallback(
+    (checkpointIndex: number) => {
+      if (!actions) return;
+      const live = useEditorStore.getState();
+      const entryIndex = live.history.undoStack.length - instantEdits.length + checkpointIndex - 1;
+      const label = instantEdits[checkpointIndex - 1]?.historyLabel ?? '';
+      if (entryIndex < 0 || !label) return;
+      const controller = new AbortController();
+      void actions
+        .captureHistoryThumbnail({ entryIndex, signal: controller.signal })
+        .then((captured) => {
+          if (!mountedRef.current || !captured) return;
+          actions.previewHistorySnapshot({ dataUrl: captured.dataUrl, label });
+        });
+    },
+    [actions, instantEdits],
+  );
+
+  /**
+   * Records a rewind TARGET and stops there.
+   *
+   * AX33 § 3.5 and § 4.12: no hover, focus, arrow key, drag, tap or host
+   * `onCommit` may resolve a reversal. Rewind is the labelled action plus a
+   * second explicit confirmation, and this lane ships neither — Half B's
+   * copy and proof are landed and the host has no slot to render them in yet
+   * (north-star § 11.16, lane cr4-host).
+   */
+  const selectInstantRewindTarget = useCallback((checkpointIndex: number) => {
+    instantRewindTargetRef.current = checkpointIndex;
+  }, []);
+
+  /** The posture radio. Choosing it grants nothing and starts nothing. */
+  const chooseInstantPosture = useCallback((next: AgentInstantPostureV1) => {
+    setInstantRefusal(null);
+    if (next === 'ask') {
+      instantRevokingRef.current = true;
+      instantAdmissionEpochRef.current += 1;
+    }
+    setInstantPosture(next);
+  }, []);
 
   const pause = () => {
     pauseRequestedRef.current = true;
@@ -7332,12 +7783,28 @@ export function AgentRunWorkspace({
       return;
     }
     eligibility.used = true;
+    // CR4 § 3.6 — explicit Keep is a SETTLEMENT event, and in Instant it
+    // settles a window rather than ending the conversation. It records `kept`
+    // exactly once for each unresolved applied mark and then, if this is an
+    // Instant parent session, skips the two Keep-owned `finished` transitions
+    // below so the next child window can be admitted. The other eleven
+    // terminal transitions in this file keep their meanings untouched.
+    //
+    // A proposal that never produced a witnessed native command is not in the
+    // ledger, so it is neither kept nor counted: Keep is not blanket approval.
+    const instantParent = instantGrantRef.current !== null;
+    if (instantParent) {
+      flushInstantVerdicts(instantVerdictLedgerRef.current.settleKept());
+      instantWindowIndexRef.current += 1;
+      releaseInstantWindow();
+      instantChildRunIdRef.current = null;
+    }
     if (!rememberKeptResult) {
       if (mountedRef.current)
         setCheckpointStatus(CHECKPOINT_STATUS_COPY['result-kept-memory-off']);
       if (!mountedRef.current) return;
       setResultConversation(null);
-      setStage('finished');
+      if (!instantParent) setStage('finished');
       addTimeline('result-kept', 'ok');
       return;
     }
@@ -7380,10 +7847,12 @@ export function AgentRunWorkspace({
     }
     if (!mountedRef.current) return;
     setResultConversation(null);
-    setStage('finished');
+    if (!instantParent) setStage('finished');
     addTimeline('result-kept', 'ok');
   }, [
     addTimeline,
+    flushInstantVerdicts,
+    releaseInstantWindow,
     rememberKeptResult,
     // `setStage` is a useCallback([]) identity over a ref and state setter.
     setStage,
@@ -9545,8 +10014,39 @@ export function AgentRunWorkspace({
             setStarterRoute={setStarterRoute}
             updateGoal={updateGoal}
           >
+            {/*
+              CR4 Half A — the run-history frame group and the History row
+              badge. It renders NO DOM of its own: it publishes the frozen
+              group for whoever renders CR1's one chip host, and keeps the
+              agent-agnostic History annotation installed for as long as this
+              surface is mounted. A visit that never opens Agent Run renders
+              History exactly as it always has.
+            */}
+            {instantGrant !== null || instantEdits.length > 0 ? (
+              <AgentInstantRunHistoryFrames
+                edits={instantEdits}
+                onAuditionCheckpoint={auditionInstantCheckpoint}
+                onAuditionEdit={auditionInstantEdit}
+                onGroupChange={setInstantFrameGroup}
+                onSelectRewindTarget={selectInstantRewindTarget}
+              />
+            ) : null}
             <AgentRunIntakeRegion
               activeRunBudget={activeRunBudget}
+              /*
+                CR4 Half A — the posture surface. `instantPosture` is `null`
+                for every source but exact local-planner, and the intake then
+                renders exactly what it renders today: no element, no prop
+                branch the operator can see, no changed control tree.
+              */
+              admittedInstantChild={instantGrant !== null}
+              instantAdmitting={instantAdmitting}
+              instantAvailability={instantAvailability}
+              instantExit={instantGrant !== null ? exitInstantToAsk : null}
+              instantPosture={instantAvailability ? instantPosture : null}
+              instantRefusal={instantRefusal}
+              onChooseInstantPosture={chooseInstantPosture}
+              onRunInstantly={() => { void runInstantly(); }}
               agentExportRequest={agentExportRequest}
               browserProviderArmed={browserProviderArmed}
               canPrepare={canPrepare}
@@ -9601,6 +10101,7 @@ export function AgentRunWorkspace({
               updateGoal={updateGoal}
             />
             <AgentRunStreamRegion
+              admittedInstantChild={instantGrant !== null}
               activeRunBudget={activeRunBudget}
               availableContinuationSeed={availableContinuationSeed}
               availableSegmentHandoff={availableSegmentHandoff}
@@ -9650,6 +10151,13 @@ export function AgentRunWorkspace({
             />
             <AgentRunDecisionRegion
               acceptRepairOffer={acceptRepairOffer}
+              /*
+                CR4 Half A — the run-history group, appended to CR1's ONE chip
+                host as a second option group. CR4 renders no trigger, no
+                listbox and no accessible name of its own; the host's button
+                and listbox semantics are unchanged.
+              */
+              instantFrameGroup={instantFrameGroup}
               acceptedMutationLedger={acceptedMutationLedger}
               addCurrentToProjectAndOpen={addCurrentToProjectAndOpen}
               allowlistStateRef={allowlistStateRef}

@@ -1524,3 +1524,13 @@ export function agentInstantWindowRemainingSentenceV1(remaining: number): string
     ? '1 more edit in this window before your review.'
     : bounded.toString() + ' more edits in this window before your review.';
 }
+
+/**
+ * The one diagnostic CR4 shows when a durable taste write could not be
+ * serialized. It is deliberately not a `CHECKPOINT_STATUS_COPY` code: that
+ * table is policy-gated and orchestrator-owned, and this sentence carries no
+ * authority — the operator's Keep already happened, and what was lost is an
+ * aggregate count, not a decision.
+ */
+export const AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY =
+  'Your Keep was applied. This device could not update its edit-preference tally just now.';

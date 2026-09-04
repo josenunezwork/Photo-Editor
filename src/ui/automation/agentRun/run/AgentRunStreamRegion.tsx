@@ -68,6 +68,14 @@ export interface AgentRunStreamRegionProps {
   readonly companionState: CompanionState;
   readonly consentGenerationRef: MutableRefObject<number | null>;
   readonly consentProfileRef: MutableRefObject<AgentAuthorityProfileId | null>;
+  /**
+   * CR4 § 3.4 — true only while an ADMITTED Instant child window is live.
+   * It suppresses the consent checkbox and its detail line, and nothing else:
+   * the transfer sentence, the preview summary, and every provider branch are
+   * untouched, and forcing this prop on a non-local locked source cannot hide
+   * consent because no grant can exist for that seat.
+   */
+  readonly admittedInstantChild?: boolean;
   readonly consented: boolean;
   readonly diffHeatmapPartRef: MutableRefObject<AgentVerifyPreviewPartInputV1 | null>;
   /** ADR 0061 — the segment offer's onChange handler; branches on checked. */
@@ -124,6 +132,7 @@ export function AgentRunStreamRegion({
   companionState,
   consentGenerationRef,
   consentProfileRef,
+  admittedInstantChild = false,
   consented,
   diffHeatmapPartRef,
   grantSegmentPreviewConsent,
@@ -290,6 +299,15 @@ export function AgentRunStreamRegion({
                         : providerRecipientLabel
                     }
                   />
+                  {/*
+                    CR4 § 3.4 — inside an admitted Instant child the checkbox
+                    and its detail line are omitted; the explicit Run Instantly
+                    gesture IS the consent for that exact keyless window, and
+                    the operator can revoke it at any moment from the visible
+                    "Ask before each edit" exit. Every provider and Ask branch
+                    below keeps its checkbox and its sentence byte for byte.
+                  */}
+                  {admittedInstantChild ? null : (
                   <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
                     <input
                       aria-describedby="agent-run-provider-consent-detail"
@@ -336,6 +354,8 @@ export function AgentRunStreamRegion({
                       )
                     )}
                   </label>
+                  )}
+                  {admittedInstantChild ? null : (
                   <p
                     className="mt-1 text-[10px] leading-4 text-muted"
                     id="agent-run-provider-consent-detail"
@@ -344,6 +364,7 @@ export function AgentRunStreamRegion({
                       ? AGENT_RUN_LOCAL_PLANNER_CONSENT_DETAIL_COPY
                       : AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY}
                   </p>
+                  )}
                   {/*
                     ADR 0061 — the segment-scoped standing-consent offer. It
                     renders only on a post-commit consent card (`mutations >

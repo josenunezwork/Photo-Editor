@@ -45,6 +45,7 @@ import {
 import { deriveProposalConfidenceV1 } from '@/ui/automation/agentRun/proposal/proposalConfidence';
 import {
   AgentCanvasReplyControls,
+  type AgentCanvasReplyFrameGroup,
   type AgentCanvasReplyStatus,
 } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
 import {
@@ -145,12 +146,20 @@ export interface AgentRunCanvasReplyPresentation {
  */
 function AgentCanvasReplyHost({
   canvasReply,
+  instantFrameGroup,
   onApprove,
   onSelectCommittedFrame,
   onSelectProposalFrame,
   strength,
 }: {
   readonly canvasReply: AgentRunCanvasReplyPresentation;
+  /**
+   * CR4 — the run-history filmstrip, appended as one more GROUP inside the
+   * single listbox. It is never a second chip: the host's trigger, listbox and
+   * accessible name are unchanged, and this group's own callbacks only preview
+   * or select (AX33 § 3.5).
+   */
+  readonly instantFrameGroup?: AgentCanvasReplyFrameGroup | null;
   readonly onApprove: () => void;
   readonly onSelectCommittedFrame: () => void;
   readonly onSelectProposalFrame: () => void;
@@ -187,6 +196,7 @@ function AgentCanvasReplyHost({
           ],
         },
         ...(strength ? [strength.frameGroup] : []),
+        ...(instantFrameGroup ? [instantFrameGroup] : []),
       ]}
       onReturnToReview={onSelectCommittedFrame}
       // CR3c — a published `null` label means the rail has nothing to apply
@@ -263,6 +273,8 @@ export interface AgentRunDecisionRegionProps {
    */
   readonly canvasReply: AgentRunCanvasReplyPresentation | null;
   readonly canvasReplyApprove: () => void;
+  /** CR4 — the run-history group, or `null` outside an Instant session. */
+  readonly instantFrameGroup?: AgentCanvasReplyFrameGroup | null;
   readonly canvasReplySelectCommittedFrame: () => void;
   readonly canvasReplySelectProposalFrame: () => void;
   readonly previewPendingProposal: () => Promise<void>;
@@ -340,6 +352,7 @@ export function AgentRunDecisionRegion({
   canvasReplyApprove,
   canvasReplySelectCommittedFrame,
   canvasReplySelectProposalFrame,
+  instantFrameGroup = null,
   compareProposalOptions,
   declineRepairOffer,
   deferredResults,
@@ -471,6 +484,7 @@ export function AgentRunDecisionRegion({
         {canvasReply?.kind === 'plan' ? (
           <AgentCanvasReplyHost
             canvasReply={canvasReply}
+            instantFrameGroup={instantFrameGroup}
             onApprove={canvasReplyApprove}
             onSelectCommittedFrame={canvasReplySelectCommittedFrame}
             onSelectProposalFrame={canvasReplySelectProposalFrame}
@@ -572,6 +586,7 @@ export function AgentRunDecisionRegion({
               {canvasReply?.kind === 'proposal' ? (
                 <AgentCanvasReplyHost
                   canvasReply={canvasReply}
+                  instantFrameGroup={instantFrameGroup}
                   onApprove={canvasReplyApprove}
                   onSelectCommittedFrame={canvasReplySelectCommittedFrame}
                   onSelectProposalFrame={canvasReplySelectProposalFrame}

@@ -19,7 +19,13 @@ import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
 
+import type { AgentInstantPostureV1 } from '@/lib/automation/agent/trust/agentInstantSession';
+import type { AgentInstantAdmissionRefusalV1 } from '@/lib/automation/agent/trust/agentInstantSession';
 import type { AgentRunWorkspaceHistoryStore } from '@/ui/automation/agentRun/AgentRunWorkspace';
+import {
+  AgentInstantPostureControl,
+  type AgentInstantPostureAvailabilityV1,
+} from './AgentInstantPostureControl';
 import { AgentBriefAttachmentStrip } from '@/ui/automation/agentBrief/AgentBriefAttachmentStrip';
 import { AgentBriefScopePill } from '@/ui/automation/agentRun/workspace/AgentBriefScopePill';
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
@@ -41,6 +47,7 @@ import {
 } from '@/ui/automation/agentRun/provider/browserProviderTransport';
 import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
+  AGENT_INSTANT_EXIT_ACTION_COPY,
   AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
   CHECKPOINT_STATUS_COPY,
   agentRunProviderRecipientLabelV1,
@@ -77,6 +84,27 @@ export interface AgentRunIntakeRegionProps {
   /** AX16 — dormant until a later workspace owner supplies a staged ref. */
   readonly briefScopeRef?: AgentBriefScopeDraftRefV1 | null;
   readonly historyStore: AgentRunWorkspaceHistoryStore | undefined;
+  /*
+    CR4 Half A (ADR 0070). All six props are optional and default to the
+    shipped behaviour, and `instantPosture` is the switch: `null`/absent means
+    this seat has no Instant posture at all, so a provider intake renders the
+    identical tree it renders today.
+  */
+  /**
+   * True only while an ADMITTED Instant child window is live. It is the one
+   * flag that hides the Prepare control, and it is presentation state: forcing
+   * it on a non-local locked source cannot hide consent, because the authority
+   * model refuses that seat before a grant can exist at all.
+   */
+  readonly admittedInstantChild?: boolean;
+  readonly instantAdmitting?: boolean;
+  readonly instantAvailability?: AgentInstantPostureAvailabilityV1 | null;
+  /** The always-visible exit, present only while a window is live. */
+  readonly instantExit?: (() => void) | null;
+  readonly instantPosture?: AgentInstantPostureV1 | null;
+  readonly instantRefusal?: AgentInstantAdmissionRefusalV1 | null;
+  readonly onChooseInstantPosture?: (next: AgentInstantPostureV1) => void;
+  readonly onRunInstantly?: () => void;
   readonly localPlannerIntent: string | null;
   readonly localPlannerNotice: string | null;
   readonly now: () => number;
@@ -139,6 +167,14 @@ export function AgentRunIntakeRegion({
   goalLocked,
   briefScopeRef = null,
   historyStore,
+  admittedInstantChild = false,
+  instantAdmitting = false,
+  instantAvailability = null,
+  instantExit = null,
+  instantPosture = null,
+  instantRefusal = null,
+  onChooseInstantPosture,
+  onRunInstantly,
   localPlannerIntent,
   localPlannerNotice,
   now,
@@ -256,6 +292,40 @@ export function AgentRunIntakeRegion({
         run state and grants nothing; submitting still goes through the
         primary action's own gate below.
       */}
+      {/*
+        CR4 Half A § 3.2 — the posture question, before the goal. It is a mode
+        the operator chooses for the run they are about to describe, and it is
+        ABSENT (not disabled) for every source but exact local-planner, so a
+        provider seat's intake is byte-identical to today's.
+      */}
+      {instantPosture !== null && instantAvailability !== null && onChooseInstantPosture && onRunInstantly ? (
+        <AgentInstantPostureControl
+          admitting={instantAdmitting}
+          availability={instantAvailability}
+          disabled={goalLocked || Boolean(controllerRef.current)}
+          onChoosePosture={onChooseInstantPosture}
+          onRunInstantly={onRunInstantly}
+          posture={instantPosture}
+          refusal={instantRefusal}
+          runInstantlyEnabled={goal.trim().length > 0 && runSourceReady}
+        />
+      ) : null}
+      {/*
+        The exit stays beside the posture for as long as a window is live, so
+        it is reachable in every active, admitting and frame-listbox state
+        without hunting for it. Pressing it blocks the next dispatch
+        synchronously; an atomic edit already in flight may finish.
+      */}
+      {instantExit ? (
+        <button
+          className="focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center rounded border border-border bg-panel px-2 text-[12px] font-medium text-primary hover:bg-hover"
+          data-testid="agent-instant-exit"
+          onClick={instantExit}
+          type="button"
+        >
+          {AGENT_INSTANT_EXIT_ACTION_COPY}
+        </button>
+      ) : null}
       <GoalComposer
         canSubmit={
           rendererRecoveryRequired
@@ -355,7 +425,14 @@ export function AgentRunIntakeRegion({
               focus.afterFrame('startersSummary');
             }}
           />
-          {!rendererRecoveryRequired ? (
+          {/*
+            CR4 § 3.4 — the visible Prepare control is omitted inside an
+            admitted Instant child, and nothing it PROVES is: the coordinator
+            performs the same `prepareExactPreview` as an internal awaited step,
+            so capture, hash, preview manifest, document binding, parser clamps,
+            checkpoint epoch and commit witness are unchanged.
+          */}
+          {!rendererRecoveryRequired && !admittedInstantChild ? (
             <button
               aria-describedby={
                 !companionReady && activeRunSource === 'gemini'
