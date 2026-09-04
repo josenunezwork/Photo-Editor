@@ -395,9 +395,13 @@ function canvasActions(): CanvasActions {
 function diffImageCanvasActions() {
   const actions = canvasActions() as CanvasActions & {
     checkpointDiffImage: ReturnType<typeof vi.fn>;
+    presentTransientCanvasMarks: ReturnType<typeof vi.fn>;
   };
+  // CR6b: the marks port is present on every seat, so a seat that must not
+  // draw marks has to be REFUSING to call it rather than merely unable to.
+  actions.presentTransientCanvasMarks = vi.fn(() => ({ code: 'presented', leaseToken: 'lease-1' }) as never);
   actions.checkpointDiffImage = vi.fn(
-    async (request: { readonly mode: 'capture' | 'diff' }) =>
+    async (request: { readonly mode: 'capture' | 'diff'; readonly hotspots?: boolean }) =>
       request.mode === 'capture'
         ? null
         : ({
@@ -412,6 +416,26 @@ function diffImageCanvasActions() {
             maskPngByteLength: 4,
             heatmapPngDataUrl: 'data:image/png;base64,heat',
             heatmapPngByteLength: 4,
+            // CR6b: faithful to the shipped host — components exist only when
+            // the caller asked for them, so a seat that must draw no marks
+            // fails this fixture by ASKING, not by drawing.
+            hotspots: request.hotspots
+              ? [{
+                  version: 'agent-checkpoint-diff-hotspot-v1',
+                  rank: 1,
+                  sampleBounds: { x: 0, y: 0, width: 1, height: 1 },
+                  documentBounds: { x: 0, y: 0, width: 8, height: 8 },
+                  anchor: { x: 4, y: 4 },
+                  areaPixels: 1,
+                  coverageBp: 10_000,
+                  meanMagnitudeBp: 5_000,
+                  peakMagnitudeBp: 5_000,
+                  luminanceDeltaBp: 600,
+                  redGreenDeltaBp: null,
+                  blueGreenDeltaBp: null,
+                  executionAuthority: 'none',
+                }]
+              : [],
           } as never),
   );
   return actions;
@@ -2062,6 +2086,43 @@ describe('Agent Run operational authority', () => {
       name: 'Change heatmap',
     }) as HTMLImageElement;
     expect(heatmap.src).toContain('base64,heat');
+  }, 15000);
+
+  /*
+    CR6b criterion 13 — the provider seat's post-commit surface is unchanged.
+
+    Cut B is keyless-only (ADR 0072 decision 8, north-star constraint 1). This
+    companion run is a provider seat, so the component pass must not even be
+    ASKED for, and no mark may reach the photograph.
+  */
+  it('asks for no change hotspots and draws no marks on a provider seat', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    const actions = diffImageCanvasActions();
+    renderWorkspace(actions);
+
+    await runOneReviewedMutation(user);
+
+    const diffCalls = actions.checkpointDiffImage.mock
+      .calls as unknown as ReadonlyArray<readonly [{ mode: string; hotspots?: boolean }]>;
+    expect(diffCalls.length).toBeGreaterThan(0);
+    for (const [request] of diffCalls) expect(request.hotspots ?? false).toBe(false);
+    const shows = (
+      actions.presentTransientCanvasMarks.mock.calls as unknown as ReadonlyArray<
+        readonly [{ kind: string }]
+      >
+    ).filter(([request]) => request.kind === 'show');
+    expect(shows).toEqual([]);
+    // The pre-CR6 post-commit surface is still exactly what renders.
+    expect(
+      screen.getByRole('heading', { name: 'Checkpoint Visual Diff' }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Change hotspot/)).toBeNull();
   }, 15000);
 
   it('keeps the heatmap mode unavailable when no visual checkpoint diff was produced', async () => {

@@ -91,10 +91,13 @@ describe('the agent-look root is reached only by a gesture, through one dynamic 
     // The bridge's only importer is the Agent Run intake, which is itself
     // inside the on-demand workspace. Nothing on the document-open path names
     // the bridge or any root module.
-    // The intake reaches the bridge, and the copy module re-exports the
-    // door's four strings from it — the root -> workspace direction, which is
-    // free. Nothing else in the tree names it.
+    // The intake reaches the bridge; the copy module re-exports the door's
+    // four strings and CR6b's hotspot copy from it — the root -> workspace
+    // direction, which is free; and the run loop (CR6b) publishes the
+    // post-edit marks with that same copy, workspace -> workspace, also free.
+    // Nothing else in the tree names it, and nothing EAGER may.
     expect(productionMentioning('agentLookEntry')).toEqual([
+      'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
       'src/ui/automation/agentRun/look/agentLookCopy.ts',
       'src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx',
     ]);
@@ -209,5 +212,82 @@ describe('the Look sources resolve into agent-look, and the door does not', () =
       .filter((index) => index >= 0);
     expect(exactIndexes).toHaveLength(ROOT_MODULES.length);
     for (const index of exactIndexes) expect(index).toBeLessThan(prefixIndex);
+  });
+});
+
+/**
+ * CR6b — Cut B carries no execution authority at all.
+ *
+ * A post-edit hotspot is EVIDENCE. It is derived from two sample buffers, it
+ * is drawn through the agent-agnostic marks layer, and activating one opens
+ * the shipped human-only provenance reading — that is the whole chain. ADR
+ * 0072 decision 8 says a hotspot "cannot alter the document or run", and this
+ * is what makes that a property of the code rather than a promise in prose: a
+ * later edit that gave a pin an executing activation, or gave the compute
+ * module a route to a store or an executor, turns these red.
+ *
+ * A behavioural test cannot see this, because the absence of an executor
+ * cannot be exercised — only read.
+ */
+describe('a Cut B hotspot can never become an executed edit', () => {
+  const CUT_B_CHAIN = [
+    'src/lib/automation/agent/agentCheckpointDiffHotspots.ts',
+    'src/ui/canvas/overlay/transientCanvasMarkPainters.ts',
+    'src/ui/canvas/overlay/TransientCanvasMarksOverlay.tsx',
+  ] as const;
+
+  /** Names that ARE, or directly reach, a document mutation in this tree. */
+  const EXECUTION_NAMES = [
+    'executeExactAgentDocumentCommand',
+    'executeAgentReviewedSelectionMaskV1',
+    'agentExactStoreCommand',
+    'applyAutoLevels',
+    'applyAutoContrast',
+    'applyAutoWhiteBalance',
+    'useEditorStore',
+    'editorStore',
+    'annotationSlice',
+    'pushHistory',
+    'commitStaged',
+  ] as const;
+
+  it('gives the compute, painter and pin modules no route to an executor or a store', () => {
+    for (const path of CUT_B_CHAIN) {
+      const moduleSource = source(path);
+      for (const name of EXECUTION_NAMES) {
+        // Reported as an object so a failure names the file AND the route.
+        expect({ path, route: name, reachable: moduleSource.includes(name) })
+          .toEqual({ path, route: name, reachable: false });
+      }
+    }
+  });
+
+  it('publishes the hotspot marks with an activation that performs no action', () => {
+    const workspace = source('src/ui/automation/agentRun/AgentRunWorkspace.tsx');
+    const start = workspace.indexOf('marks: agentLookHotspotMarksV1(');
+    expect(start).toBeGreaterThan(-1);
+    const publication = workspace.slice(start, workspace.indexOf('ownerToken: hotspotMarksOwnerToken', start));
+    // The published `onActivate` body is empty: explaining is CanvasView's
+    // provenance branch, and there is nothing else a pin may do.
+    expect(/onActivate:\s*\(\)\s*=>\s*\{(\s*\/\/[^\n]*\n)*\s*\},/.test(publication)).toBe(true);
+    for (const name of EXECUTION_NAMES) expect(publication.includes(name)).toBe(false);
+  });
+
+  it('asks for the component pass only on a proven-keyless live run', () => {
+    const workspace = source('src/ui/automation/agentRun/AgentRunWorkspace.tsx');
+    // The live run's own recorded source, never `effectiveRunSource`, which is
+    // answered PROVISIONALLY while a companion probe is unfinished.
+    expect(workspace).toContain("hotspots: runSourceRef.current === 'local-planner',");
+    const start = workspace.indexOf('marks: agentLookHotspotMarksV1(');
+    const gate = workspace.slice(Math.max(0, start - 1200), start);
+    expect(gate).toContain("runSourceRef.current === 'local-planner'");
+    expect(gate.includes("effectiveRunSource === 'local-planner'")).toBe(false);
+  });
+
+  it('keeps the component pass off every seat that did not ask for it', () => {
+    const image = source('src/lib/automation/agent/agentCheckpointDiffImage.ts');
+    // No geometry, no pass: the default costs nothing on a provider seat.
+    expect(image).toContain('options.hotspots');
+    expect(image).toContain('computeAgentCheckpointDiffHotspotsV1(before, after, options.hotspots)');
   });
 });
