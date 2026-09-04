@@ -1016,3 +1016,90 @@ Circle It now turns an explicitly reviewed live selection into a masked duplicat
 5. **Face language:** confirm that automatic Face remains a refusal and that `Skin Estimate` may appear only as an honestly labelled ring candidate. Shipping a control named Face requires a new model/candidate decision outside CR7.
 
 > **NOTE (orchestrator RENAME lane, 2026-09-04): the rename this spec is written against has LANDED. `prepareAndRunProviderGoal` is defined in `tests/e2e/agent-run.browser.spec.ts` with eleven provider call sites, and `runInstantLocalGoal` is defined in `tests/e2e/instant-local.agent-run.browser.spec.ts` and used by every admitted-window scenario there. `prepareAndRunAgentGoal` no longer exists anywhere in `tests/`; a rebased tree that still shows it is the wrong rebase point, exactly as this spec says.**
+
+---
+
+## 15. Implementation deviations (cr7-impl lane, 2026-09-04)
+
+> **DEVIATION (implementation, 2026-09-04): assumed § 11's arm-A marker could precede every
+> selection-digest comparison; source now shows the perl substitution has no `/g` flag and § 11
+> itself requires each substitution to match "exactly once". `agentReviewedRegionAdjustmentCapability.ts`
+> makes that comparison twice — once at mint (approval binds the digest) and once at consume (every
+> stage re-proves it). Implemented the marker on the **consume** site alone, which is the one § 11's
+> own prose names ("the stage-capability selection digest comparison") and the load-bearing one: the
+> arm's negative case is a selection whose bytes moved *after* approval at the same dimensions, which
+> only the consume guard can catch. The mint site carries a plain comment pointing at it.**
+
+> **DEVIATION (implementation, 2026-09-04): § 8 Cut 1 permits "one optional `runSource` field on
+> `AgentExecutionPolicyOptions`"; § 3.2's own design requires the policy to see the WeakSet-minted
+> plan as well ("Both new conditional branches require `options.runSource === 'local-planner'` **and**
+> the WeakSet-minted plan"). Implemented **two** optional fields — `runSource?: AgentRunSourceV1` and
+> `selectionScopedAdjustmentPlan?: unknown`. The second is typed `unknown` on purpose: the only thing
+> the policy may conclude from it is what `isMintedSelectionScopedAdjustmentPlanV1` says, which no
+> deserialized or provider-supplied value can satisfy. `AgentRunSourceV1` is a **type-only** import so
+> the policy graph gains no runtime edge onto the planner, and the seat literal is compile-locked with
+> `satisfies`.**
+
+> **DEVIATION (implementation, 2026-09-04): § 3.2 describes stage 2 as "creates a mask resource,
+> uploads it, reads it back, and compares dimensions/digest" inside the exact command, which reads as
+> resource work performed *by* the command. Source shows `executeExactAgentDocumentCommand` reaches the
+> resource path through `commitCompletedDocumentResourceCommand`
+> (`src/lib/automation/agent/execution/agentExactStoreCommand.ts:257-259`), whose store implementation
+> pushes a **completed** command — `pushCompletedCommand` does not invoke `do()`
+> (`src/state/editorStore.ts:2716-2748`, and its own comment: "Resource callers may already have
+> performed a GPU mutation before publication"). `resourceRedo` therefore runs only on redo. Both stage
+> executors were implemented on the established apply-then-commit shape that
+> `agentExactResourceCommand.ts:275-345` already uses: the GPU work (and, for the mask, its readback
+> proof) happens before publication, the hooks own undo and redo, and any code short of `committed` —
+> `commit-state-uncertain` deliberately excluded — rolls the resource work back. The first draft
+> passed the work only as `resourceRedo` and its three "one GPU copy" tests went red, which is how the
+> mismatch was found.**
+
+> **DEVIATION (implementation, 2026-09-04): § 10.1 criterion 4 asks that "reverting the stage-2
+> checkpoint removes the mask and leaves the duplicate; reverting the stage-1 checkpoint removes the
+> duplicate", read as three reverts of one completed composite. Source shows a checkpoint reverts only
+> while its command is top of the undo stack with an **empty redo stack** —
+> `isCheckpointHistoryCurrent` (`src/lib/automation/agent/run/agentMutationCheckpoint.ts:287-291`) —
+> so reverting stage 3 leaves stage 3's command in the redo stack and stage 2's checkpoint then
+> refuses with `history-no-longer-current`. That is the right rule: a checkpoint is a proof about one
+> transition, not a time machine. Implemented the criterion's actual property instead, with five
+> assertions: each stage's checkpoint is exercised at the moment its command is newest (on runs that
+> stop after 1, 2 and 3 stages), and the completed composite is walked back by three ordinary undos,
+> one stage each. If any range covered more than its own stage, one of those assertions would see the
+> wrong document.**
+
+> **DEVIATION (implementation, 2026-09-04): § 3.2 requires one mutation checkpoint per stage but names
+> no key for them. Source shows `captureAgentMutationCheckpoint` refuses any `actionDigest` that is not
+> 64 lowercase hex (`isSafeActionDigest`, `agentMutationCheckpoint.ts:348-352`), so three stages cannot
+> share the run's one digest and cannot invent free-form ones. Implemented
+> `reviewedRegionStageActionDigestV1(base, stage)`: a deterministic, synchronous 64-hex derivation
+> mixing only the run's digest and a fixed stage word, so each stage gets its own checkpoint key while
+> keeping the property that digest safety rests on — it can encode no document name, path, or history
+> label. Synchronous because the publication window deliberately contains no awaits between a commit
+> and its checkpoint.**
+
+> **DEVIATION (implementation, 2026-09-04): § 3.2 names three required imports for
+> `agentSelectionInspectionPair.ts`; two were taken and one was not.
+> `agentImageInspectionReadbackIsBounded` and `maskAgentImageInspectionSelectionSample` are imported as
+> specified, and the complement arm is the same call with an inverted `Selection` built once from the
+> approved alpha8, exactly as § 3.2 requires. `computeAgentSelectionCoverageV1`
+> (`src/ui/canvas/agent/agentSelectionCoverageCompute.ts:45`) is **not** imported: it derives its own
+> grid from the document dimensions and walks the selection to report two coverage figures in basis
+> points, which answers a different question from "summarise this already-taken readback buffer inside
+> and outside the region". Importing it would have added a second grid derivation beside the one the
+> shipped sampler already performs — the exact duplication § 3.2's revision was written to prevent.
+> Coverage in basis points is computed once, at plan build time, by
+> `reviewedSelectionCoverageBpsV1`.**
+
+> **DEVIATION (implementation, 2026-09-04): the lane did NOT build Cut 1's planner-side compilation
+> (`agentLocalPlanner.ts` / `agentLocalToolExecution.ts` routing) or the `AgentRunWorkspace.tsx` mount,
+> and therefore built no Cut 2 and no Cut 3. Everything Cut 1 specifies below the run loop is built and
+> tested — the inert plan, the one-use capability, the two stage executors, the three-stage
+> coordinator with per-stage checkpoints, the keyless policy fence, the inverted inspection twin, the
+> CR1-slot consumer and its copy — but the composite is not yet operator-reachable, so **Cut 0's
+> eager seam has no production consumer**. § 6 states the dormant-code rule is satisfied "because Cut 1
+> mounts the plane in the same wave"; it is not, and the measured cost of that is entry/boot **+0.73 kB
+> gzip**. The refusal is deliberate: the mount is an integration into an 11,254-line file carrying
+> live cr1/cr2b/cr3/cr4/cr6 seams and a 1,159-line planner state machine, and this lane has no browser
+> and hands its scenarios up unrun (§ 10.4). A half-wired door is worse than an absent one. The
+> orchestrator's call is to accept the 0.73 kB pending CR7's next lane, or to hold Cut 0 with it.**
