@@ -351,14 +351,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // calls it. These exact pins MUST precede the generic `agentRun` prefix pin
   // below, which would otherwise absorb the two components.
   //
-  // `look/agentLookCopy.ts` is deliberately NOT pinned here: the intake's
-  // door needs the button label and the contained-failure sentence before the
-  // root is fetched, and a static import of a pinned module from `agent-run`
-  // would make `agent-look` a dependency of the workspace chunk — fetched on
-  // open rather than on a gesture. It carries only `import type` edges into
-  // the feature graph, so the prefix pin below routes it to `agent-run` with
-  // no runtime edge in either direction.
+  // `look/agentLookCopy.ts` is pinned WITH the feature, and the four strings
+  // the door itself renders before the root exists live in the bridge, which
+  // the copy module re-exports. The edge therefore runs root -> workspace,
+  // which is free (the workspace chunk is already loaded); the other
+  // direction would have made `agent-look` a static dependency of the
+  // workspace chunk — fetched on open rather than on a gesture.
   { chunk: 'agent-look', match: 'exact', path: 'src/ui/automation/agentRun/look/AgentLookController.tsx' },
+  { chunk: 'agent-look', match: 'exact', path: 'src/ui/automation/agentRun/look/agentLookCopy.ts' },
   { chunk: 'agent-look', match: 'exact', path: 'src/ui/automation/agentRun/look/AgentLookFindings.tsx' },
   { chunk: 'agent-look', match: 'exact', path: 'src/lib/automation/agent/agentLookFinding.ts' },
   { chunk: 'agent-look', match: 'exact', path: 'src/lib/automation/agent/execution/agentLookExecution.ts' },

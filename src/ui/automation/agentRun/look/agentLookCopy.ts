@@ -28,17 +28,26 @@ import type {
  */
 const BP_MAX = 10_000;
 
-export const AGENT_LOOK_BUTTON_COPY = 'Look';
+/*
+  The four DOOR strings are defined in the bridge and re-exported here, so a
+  reader still finds the whole vocabulary in one module. The bridge renders
+  them before the root exists; see `run/agentLookEntry.ts` for why that edge
+  runs in this direction and not the other.
+*/
+export {
+  AGENT_LOOK_BUTTON_COPY,
+  AGENT_LOOK_NO_DOCUMENT_COPY,
+  AGENT_LOOK_TOOLTIP_COPY,
+  AGENT_LOOK_UNAVAILABLE_COPY,
+} from '@/ui/automation/agentRun/run/agentLookEntry';
+
 export const AGENT_LOOK_APPROVE_COPY = 'Approve';
 export const AGENT_LOOK_CANCEL_COPY = 'Cancel';
-export const AGENT_LOOK_TOOLTIP_COPY = 'Check this photo locally for clipping, color cast, and low contrast';
-export const AGENT_LOOK_NO_DOCUMENT_COPY = 'Open or create a document to check its look';
 export const AGENT_LOOK_EXPLAINER_COPY =
   'Look checks this photo locally for clipping, color cast, and low contrast. Nothing changes until you approve a suggestion.';
 export const AGENT_LOOK_LOADING_COPY = 'Checking this photo locally. No changes yet.';
 export const AGENT_LOOK_READY_SINGULAR_COPY = 'One Look finding is ready. Focus it to preview the suggestion.';
 export const AGENT_LOOK_EMPTY_COPY = 'No automatic tone or white-balance suggestion crossed the Look thresholds.';
-export const AGENT_LOOK_UNAVAILABLE_COPY = 'Look could not complete a current local measurement. The photo is unchanged.';
 export const AGENT_LOOK_INELIGIBLE_COPY =
   'Look can suggest a correction when one unlocked, full-canvas photo layer is active. The photo is unchanged.';
 export const AGENT_LOOK_STALE_COPY = 'The document changed, so the Look findings were dismissed.';

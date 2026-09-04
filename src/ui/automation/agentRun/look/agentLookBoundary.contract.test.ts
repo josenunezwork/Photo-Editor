@@ -70,6 +70,7 @@ const ENTRY = 'src/ui/automation/agentRun/run/agentLookEntry.ts';
 const ROOT_MODULES = [
   'src/ui/automation/agentRun/look/AgentLookController.tsx',
   'src/ui/automation/agentRun/look/AgentLookFindings.tsx',
+  'src/ui/automation/agentRun/look/agentLookCopy.ts',
   'src/lib/automation/agent/agentLookFinding.ts',
   'src/lib/automation/agent/execution/agentLookExecution.ts',
 ] as const;
@@ -90,9 +91,11 @@ describe('the agent-look root is reached only by a gesture, through one dynamic 
     // The bridge's only importer is the Agent Run intake, which is itself
     // inside the on-demand workspace. Nothing on the document-open path names
     // the bridge or any root module.
-    // The bridge itself never names its own module id, so the whole set of
-    // production files that reach it is exactly the intake.
+    // The intake reaches the bridge, and the copy module re-exports the
+    // door's four strings from it — the root -> workspace direction, which is
+    // free. Nothing else in the tree names it.
     expect(productionMentioning('agentLookEntry')).toEqual([
+      'src/ui/automation/agentRun/look/agentLookCopy.ts',
       'src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx',
     ]);
     for (const eager of ['src/ui/layout/AppShell.tsx', 'src/ui/layout/MenuBar.tsx', 'src/ui/canvas/CanvasView.tsx']) {
@@ -176,17 +179,24 @@ describe('the Look sources resolve into agent-look, and the door does not', () =
     expect(pinned).toEqual([...ROOT_MODULES].sort());
   });
 
-  it('leaves the bridge and the copy module in the workspace chunk', () => {
-    // Both are reached by the intake BEFORE any gesture. Pinning either one
-    // to `agent-look` would make the root a static dependency of the already
-    // fetched workspace chunk — fetched on open, not on a gesture.
+  it('leaves the bridge — and only the bridge — in the workspace chunk', () => {
+    // The bridge is reached by the intake BEFORE any gesture. Pinning it to
+    // `agent-look` would make the root a static dependency of the already
+    // fetched workspace chunk: fetched on open, not on a gesture.
     expect(manualChunkForPinnedSource(`/${ENTRY}`)).toBe('agent-run');
-    expect(manualChunkForPinnedSource('/src/ui/automation/agentRun/look/agentLookCopy.ts')).toBe('agent-run');
-    // Which is only sound while the copy module has no VALUE edge into the
-    // feature graph.
-    const copySource = source('src/ui/automation/agentRun/look/agentLookCopy.ts');
-    const values = [...copySource.matchAll(/^import\s+(?!type\b)[^;]*?from\s+'([^']+)';/gm)];
-    expect(values).toHaveLength(0);
+    // Which is only sound while the bridge has no VALUE import of its own
+    // into the feature graph. Its one reference to the root is dynamic.
+    const entrySource = source(ENTRY);
+    const values = [...entrySource.matchAll(/^import\s+(?!type\b)[^;]*?from\s+'([^']+)';/gm)]
+      .map((match) => match[1] ?? '');
+    expect(values.filter((specifier) => specifier.includes('/look/'))).toEqual([]);
+    // And the door's four strings therefore live here, re-exported by the
+    // copy module rather than imported from it.
+    for (const constant of ['AGENT_LOOK_BUTTON_COPY', 'AGENT_LOOK_TOOLTIP_COPY', 'AGENT_LOOK_NO_DOCUMENT_COPY', 'AGENT_LOOK_UNAVAILABLE_COPY']) {
+      expect(entrySource).toContain(`export const ${constant} =`);
+    }
+    expect(source('src/ui/automation/agentRun/look/agentLookCopy.ts'))
+      .toContain("} from '@/ui/automation/agentRun/run/agentLookEntry';");
   });
 
   it('keeps every exact Look pin ahead of the generic agentRun prefix pin', () => {

@@ -19,6 +19,22 @@
 
 export type AgentLookModuleV1 = typeof import('@/ui/automation/agentRun/look/AgentLookController');
 
+/*
+  ── The door's four strings ───────────────────────────────────────────────
+
+  Every OTHER Look string lives in `look/agentLookCopy.ts`, behind the root
+  (§3.12), and that module re-exports these four so a reader still finds the
+  whole vocabulary in one place. They are defined HERE because the door has to
+  render them before the root has been fetched, and a static import of the
+  pinned copy module from the intake would make `agent-look` a dependency of
+  the workspace chunk — fetched on open rather than on a gesture, which is the
+  one property this whole bridge exists to keep.
+*/
+export const AGENT_LOOK_BUTTON_COPY = 'Look';
+export const AGENT_LOOK_TOOLTIP_COPY = 'Check this photo locally for clipping, color cast, and low contrast';
+export const AGENT_LOOK_NO_DOCUMENT_COPY = 'Open or create a document to check its look';
+export const AGENT_LOOK_UNAVAILABLE_COPY = 'Look could not complete a current local measurement. The photo is unchanged.';
+
 /** The scheduling ceiling before the browser must run the queued import. */
 export const AGENT_LOOK_IDLE_TIMEOUT_MS = 400;
 

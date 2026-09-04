@@ -60,8 +60,9 @@ import {
   AGENT_LOOK_NO_DOCUMENT_COPY,
   AGENT_LOOK_TOOLTIP_COPY,
   AGENT_LOOK_UNAVAILABLE_COPY,
-} from '@/ui/automation/agentRun/look/agentLookCopy';
-import { scheduleAgentLookImportV1, type AgentLookModuleV1 } from './agentLookEntry';
+  scheduleAgentLookImportV1,
+  type AgentLookModuleV1,
+} from './agentLookEntry';
 import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 
 const AgentOutputWorkspace = lazy(async () => ({

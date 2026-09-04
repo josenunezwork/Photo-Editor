@@ -13,7 +13,7 @@ import {
   AGENT_LOOK_NO_DOCUMENT_COPY,
   AGENT_LOOK_TOOLTIP_COPY,
   AGENT_LOOK_UNAVAILABLE_COPY,
-} from '@/ui/automation/agentRun/look/agentLookCopy';
+} from './agentLookEntry';
 
 /*
   CR6 — the bridge is stubbed so this file can prove WHEN a fetch is scheduled
@@ -25,8 +25,8 @@ const lookEntry = vi.hoisted(() => ({
   resolveWith: vi.fn<() => unknown>(() => null),
 }));
 
-vi.mock('./agentLookEntry', () => ({
-  AGENT_LOOK_IDLE_TIMEOUT_MS: 400,
+vi.mock('./agentLookEntry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./agentLookEntry')>()),
   defaultAgentLookSchedulerV1: () => (task: () => void) => { task(); return () => undefined; },
   scheduleAgentLookImportV1: (onResolved: (module: unknown) => void) => {
     lookEntry.schedule();
