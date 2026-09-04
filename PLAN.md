@@ -1404,3 +1404,37 @@ MutationObserver on quiet ground before the press and asserts the acknowledgemen
 Ask); deleting the acknowledgement turns it red. First gate over `616bfcc5` (copied `node_modules`):
 full Vitest 13,248, byte gates green, agent config 105/106 (this scenario), desktop 106/106. Second gate
 over the repaired tree at `2116b813`: six scan suites plus the two touched unit files **160 passed**; agent config **106 passed** (the phone scenario included); `chromium-desktop` not re-run — no product source changed after its 106/106.
+
+## Canvas Reply — cr4-window: an Instant window applies four edits, and Keep keeps its confirmation (2026-09-04)  ✅
+
+North-star §11.23 named one defect — the grant's `documentGeneration` fence, fixed at admission, refused the
+window's second proposal — and two more sat in front of it, both measured in Chromium: a grant is minted
+fenced to the goal before any ADR 0013 plan exists while Half A's digest carried the plan's cursor, so the
+window refused its own *first* plan step; and Instant's relief arm was short-circuited out of evaluation on
+every plan run (every plan step is plan-deferrable, `||` stops early), so no child-run latch, no mark, and the
+§3.11 observer revoked the window over its own first edit. The fences now re-arm where the proof is —
+generation at the mark (`advanceAgentInstantGrantGenerationV1`), plan identity once at the approval
+(`advanceAgentInstantGrantPlanFenceV1`, digest `runId:proposedAtMs:teardownCode`) — the window is asked first
+among the relief sources with the ADR 0014 policy guard still leading, records its answer for the mark, and
+arms the preview for its own next plan step so nothing pauses between its edits; an exhausted window hands
+the ordinary consent surfaces straight back. The only route to four edits over one admission is a multi-step
+keyless plan (`planSteppedLocalTurn`); a plan-less goal is one proposal and a new goal is a new child run.
+**§11.24 fixed too:** decision acknowledgements have their own `role="status"` channel the auto-save never
+writes (22 additive lines in `AgentRunStreamRegion.tsx`, accepted — the brief named the wrong file; ordering
+the receipt first cannot work because both setters batch into one render and the effect fires after its
+commit), so both Keeps keep their confirmation and cr4-peek's phone scenario asserts persistence again. Nine
+dated deviations plus the ADR 0023/0061 reading (north-star §11.25). Opus lane (the one lane allowed to run
+Playwright, with a copied `node_modules`), orchestrator audit; landed by fast-forward at `b969ef3e`.
+
+**Proven in Chromium:** four keyless edits in one window over one restore point (a four-clause ADR 0027
+synthesis, one `Approve Plan` press, the group reading "4 agent edits · undoable · hold to compare", undo
+depth 4); the fifth refused and, taken through its fallback, unmarked and window-ending; a hand edit
+mid-window still revoking; the whole `instant-local` spec (10) and the whole agent config (109) green in
+the lane. Five lane mutation arms red and restored by sha256 (the generation advance; the foreign
+predicate; the mark's admission gate; the plan fence; Keep back on the shared status line). Orchestrator
+mutant "the generation advance accepts a mark from another document" → 1 red (`refuses a generation the mark did not produce`), restored by sha256. Six textual
+scans plus touched units 202 green; every `verify` step green. **Bytes:** Agent on-demand 364.35 → 364.70
+(+0.35 of 430), everything else unmoved, no new module. **Handed up:** an Instant run writes two Library
+versions (ADR 0070 decision 3 says one) — lane cr4-restore; AX26's `tightenAgentRunPlanEvaluationV1` has no
+consumer; no `Edits N/4` surface exists (the group label is the counter). Wave gate over the rebased tree
+at `b969ef3e`: full serial Vitest **13,258 passed**, byte gates green (Agent on-demand 364.73 of 430), agent config **109 passed**, `chromium-desktop` 105/106 — the one failure, `projects-responsive.home-library.spec.ts:61` (Project Hub at phone widths), passes 2/2 alone on this tree and 2/2 alone on main: an in-suite timing flake in a file this lane never touches, recorded, not fixed here.
