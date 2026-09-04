@@ -707,3 +707,21 @@ cr1-owning edit of `AgentRunDecisionRegion.tsx` and is **deferred** to the tail 
 column strip is not enough. cr5a's M2 finding is recorded as the program's standing rule on layered
 guards: three guards, one observable result — count the executor's entries through a pass-through spy
 rather than trusting the outermost sentence.
+
+### 11.36 The critics speak on the reviewed frame; history and Look evidence are a tail item (orchestrator, 2026-09-04)
+
+cr8a-feed measured the one frame cr1's host displays at the proposal and plan seats — the committed half
+through the shipped store-bound `inspectImage` against the review's own source document, the speculative
+half through cr3b's `inspectDisplayedTransientFrame`, the critic's inspection groups fetched over 8a's
+memoised dynamic edge so the workspace names no threshold, metric or critic code — proven green in a desktop
+and a phone arm, with the allowlist held at four consumers. Its central premise was falsified honestly: the
+run's before/after pair is captured after a review resolves, around the approved mutation, and can never
+describe a pending frame, so the feed reads the two halves itself. Two seats are **not** fed, and the
+refusals are accepted: the run-history seat (honest predecessor evidence needs the run loop's capture gate
+widened to union the critic's metric groups and keyed to the marked History command — a run-authority
+change; two-null records would have printed "8 checks not measured" under every history frame) and Look's
+mount (its one speculative frame is admitted inside cr6's controller). Both are lane **cr8-evidence** in the
+program's tail (`lanes/cr8evidence.impl.md`), after cr7c. A rail-scrubbed frame's choice is `human-handle`,
+not a percentage the feed would have to invent. The first Jobs cut of the threshold supplier cost 2.03 kB
+of install precache by loading the projection adapter on the disclosure's edge — §6.4's exact prohibition —
+and was rewritten to name the eight triggers inline with an equality assertion against the adapter.
