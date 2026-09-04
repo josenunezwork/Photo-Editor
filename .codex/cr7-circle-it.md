@@ -1191,3 +1191,28 @@ Circle It now turns an explicitly reviewed live selection into a masked duplicat
 > decision record describing a reachability that had already changed. The measured shift is the
 > two rows § 7 predicts: 138 → 140 `reviewed-local`, 87 → 85 `manual-only`, 423 decisions
 > unchanged, `editor.select.sky` unchanged, no reachability row and no provider tool added.**
+
+> **DEVIATION (implementation, 2026-09-04): § 6 estimates Cut 1 at ≤ 1.8 kB gzip and says a delta
+> above 2 kB "stops review until explained and reduced or the owner explicitly accepts it". The
+> measured Cut 1 delta is **+6.96 kB gzip on the Agent on-demand aggregate** (374.28 → 381.24 kB,
+> all of it `agent-lazy` 348.10 → 355.06; budget 430.00, 48.76 kB headroom). It is reported, not
+> reduced, and here is why it is not a surprise so much as an accounting correction: the estimate
+> was written for "local plan/capability/execution modules", and every one of those modules
+> ALREADY existed on this branch — cr7's first lane landed them with no consumer, so Rollup shook
+> them out of the chunk entirely and the previous measurement charged them nothing. Making the
+> composite reachable is what puts them in the artifact. The lane adds no module that was not
+> already specified, nothing new is eager, and every eager number moved DOWN
+> (entry 288.12 → 288.11, boot 514.62 → 514.61, install-precache 1117.18 → 1117.12, non-Agent
+> on-demand 229.13 → 229.11). The dormant-code objection cr7's § 15 raised is resolved by the same
+> change: Cut 0's +0.73 kB eager seam now has a production consumer. **Owner call:** accept the
+> 6.96 kB on an on-demand root that nobody who never opens Agent Run fetches, or hold Cut 1.**
+
+> **DEVIATION (implementation, 2026-09-04): `src/ui/canvas/agent/agentSelectionInspectionPair.ts` is
+> NOT wired, so § 10.1 criterion 7's selected/complement evidence is not met by this lane. § 6 is
+> explicit about the order: the module needs the orchestrator's exact `vite.config.ts` pin, "if the
+> orchestrator's post-merge pin commit has not landed when Cut 1 measures, Cut 1 **stops and
+> reports** rather than moving the helper or editing `vite.config.ts` itself", and the AX5/AX30
+> comments beside those rows record that the budget gate fails a DEAD pin — so the pin cannot land
+> before a consumer exists, and the consumer must not land before the pin. That is the
+> orchestrator's to break, in the per-wave pin commit, with the module and its consumer in the same
+> wave. The module and its tests are unchanged and green; the pin request in § 13 stands.**
