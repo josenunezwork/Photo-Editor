@@ -1306,3 +1306,46 @@ de-collision rule. Cut A is unchanged except where Cut B plugs into it.
 > `src/lib/automation/agent/agentCheckpointDiff` prefix pin (`vite.config.ts:369`), and every other
 > new symbol landed in a module that is already pinned. The lane's brief re-scoped the file "for the
 > exact pins"; none were needed.
+
+
+## 17. Browser findings (Canvas Reply cr6b e2e, 2026-09-04)
+
+Appended after running CR6b's three handed-up scenarios in `chromium-agent-run`. The provider-seat
+scenario passed on its first run; the other two did not, for three separate reasons.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.8's "a press may not resolve its own audition" rule
+> was applied by `TransientCanvasMarksOverlay` to EVERY host, including one that does not audition at
+> all. Cut B's hotspots pass `onActivate` and no `onAudition` — a pin explains a frame that already
+> committed and stages nothing — so the overlay recorded a press-audition on the focus half of every
+> press and then read the click half as its tail. Every pointer click and every touch tap on a
+> hotspot was swallowed; the reading was reachable only by Tab then Enter, and both browser scenarios
+> pressed a pin and got no dialog. Fixed by recording a press-audition only for a host that supplies
+> `onAudition`, which is what makes a focus an audition in the first place. Cut A's rule is untouched
+> and still proven by `TransientCanvasMarksOverlay.test.tsx`.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.11's "starts the existing human-only Pixel
+> Provenance inspection at the anchor" is honoured exactly, and the existing inspection is EXPENSIVE:
+> `inspectPixelProvenance` walks up to 64 compositor stages synchronously and the spatial ones
+> re-render the whole document. Measured in Chromium on 2026-09-04 from the desktop scenario's own
+> pin on the 1600 x 1000 layered sample: 19,861 ms with the display-only sidecar and 20,447 ms
+> without it, so the sidecar is not the cost. `docs-screenshots.spec.ts` has budgeted 30 s for the
+> same dialog on the same document from the View menu since 2026-08-31. The desktop scenario's wait
+> still rides the dialog; only its budget is honest. Reducing the ~20 s main-thread block belongs to
+> `inspectPixelProvenance`, not to CR6, and is now reachable from a casual pin press rather than only
+> from a menu item — it is reported to the orchestrator, not fixed here.
+
+> **DEVIATION (implementation, 2026-09-04):** § 4 item 5 gives Cut B a phone form ("After commit,
+> post-edit pins are display-only. One tap focuses the caption; a deliberate Activate/Inspect action
+> opens Pixel Provenance"). It does not exist, and cannot be reached from what landed. Measured in
+> Chromium at 375 x 812 after a keyless commit: the sheet is back to `aria-modal="true"` and covers
+> the photograph outright (sheet 323 x 812 over a canvas of 323 x 672), so
+> `isolateAgentWorkspaceModalBackground` has marked all eight sibling branches `inert`. Every pin
+> therefore sits in an inert subtree, `elementFromPoint` at a pin's own centre returns a control
+> inside the sheet, and a pin cannot take focus. That isolation is CORRECT — it is precisely the
+> "no focusable background control under an aria-modal ancestor" rule § 4's stop paragraph demands —
+> and its consequence is that the only exit from the sheet is Close, which retires the marks with the
+> workspace. § 4 item 3's answer for Cut A was CR1's peek; Cut B has no equivalent, and registering a
+> post-commit peek owner is a CR1-contract decision (north-star § 11.22, one owner per kind) that no
+> e2e repair may take. The phone scenario now proves what is true there instead — the marks publish
+> with whole 44 px targets, no gesture reaches one, and they retire with the workspace — and the
+> reading is proven on the desktop seat.
