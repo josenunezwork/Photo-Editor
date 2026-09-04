@@ -121,4 +121,49 @@ describe('agent checkpoint diff image', () => {
     expect(result.version).toBe('checkpoint-diff-image-v1');
     expect('then' in result).toBe(false);
   });
+
+  /* ── CR6b Cut B: the component pass rides these same two buffers ───────── */
+
+  it('derives no hotspots at all unless the caller asked for them', () => {
+    const before = raster(4, 1, [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+    const after = raster(4, 1, [200, 0, 0, 255, 200, 0, 0, 255, 200, 0, 0, 255, 200, 0, 0, 255]);
+    // The default — and every seat but the keyless one — costs nothing.
+    expect(computeAgentCheckpointDiffImage(before, after)?.hotspots).toEqual([]);
+    const asked = computeAgentCheckpointDiffImage(before, after, {
+      hotspots: { documentWidth: 8, documentHeight: 2 },
+    });
+    expect(asked?.hotspots).toHaveLength(1);
+    expect(asked?.hotspots[0]?.executionAuthority).toBe('none');
+  });
+
+  it('derives the hotspots from the SAME pair the heatmap came from', () => {
+    const before = raster(4, 1, [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+    const after = raster(4, 1, [200, 0, 0, 255, 200, 0, 0, 255, 200, 0, 0, 255, 200, 0, 0, 255]);
+    const result = computeAgentCheckpointDiffImage(before, after, {
+      hotspots: { documentWidth: 4, documentHeight: 1 },
+    });
+    // Every changed pixel is in the heatmap AND in the one component: there is
+    // no second readback and no second sampling of the document anywhere.
+    expect(result?.changedPixelCount).toBe(4);
+    expect(result?.hotspots[0]?.areaPixels).toBe(4);
+    expect(result?.hotspots[0]?.coverageBp).toBe(10_000);
+  });
+
+  it('carries the hotspots across the exact port boundary frozen', () => {
+    const result = createExactAgentCheckpointDiffImageResult({
+      width: 1,
+      height: 1,
+      totalPixelCount: 1,
+      changedPixelCount: 1,
+      changedPixelCoverageBp: 10_000,
+      maxChannelDelta: 12,
+      maskPngDataUrl: '',
+      maskPngByteLength: 0,
+      heatmapPngDataUrl: 'data:image/png;base64,BBBB',
+      heatmapPngByteLength: 4,
+      hotspots: [],
+    });
+    expect(Object.isFrozen(result.hotspots)).toBe(true);
+    expect(result.hotspots).toEqual([]);
+  });
 });

@@ -1,11 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  AGENT_LOOK_HOTSPOT_REGION_NAME_COPY,
   AGENT_LOOK_IDLE_TIMEOUT_MS,
+  agentLookHotspotDeltaCopy,
+  agentLookHotspotMarksV1,
+  agentLookHotspotPinLabel,
+  agentLookPercentCopy,
+  agentLookProvenanceMarkerLabel,
+  agentLookProvenanceTargetV1,
   defaultAgentLookSchedulerV1,
   scheduleAgentLookImportV1,
   type AgentLookModuleV1,
 } from './agentLookEntry';
+import type { AgentCheckpointDiffHotspotV1 } from '@/lib/automation/agent/agentCheckpointDiffHotspots';
 
 const module = {} as AgentLookModuleV1;
 
@@ -112,5 +120,110 @@ describe('the default scheduler', () => {
     cancel();
     await Promise.resolve();
     expect(ran).toEqual([]);
+  });
+});
+
+/*
+  CR6b. Cut B's copy and mappers live in this bridge rather than behind the
+  `agent-look` root, because the keyless run loop renders them after a
+  witnessed commit whether or not anyone has ever pressed Look. A static import
+  the other way would fetch the whole Look feature on workspace open.
+*/
+function hotspot(overrides: Partial<AgentCheckpointDiffHotspotV1> = {}): AgentCheckpointDiffHotspotV1 {
+  return {
+    version: 'agent-checkpoint-diff-hotspot-v1',
+    rank: 1,
+    sampleBounds: { x: 0, y: 0, width: 4, height: 4 },
+    documentBounds: { x: 10, y: 20, width: 40, height: 40 },
+    anchor: { x: 30, y: 40 },
+    areaPixels: 16,
+    coverageBp: 420,
+    meanMagnitudeBp: 1_200,
+    peakMagnitudeBp: 2_400,
+    luminanceDeltaBp: 600,
+    redGreenDeltaBp: null,
+    blueGreenDeltaBp: null,
+    executionAuthority: 'none',
+    ...overrides,
+  };
+}
+
+describe('Cut B hotspot copy', () => {
+  it('names the largest honestly measured movement, signed', () => {
+    expect(agentLookHotspotDeltaCopy(hotspot())).toBe('Luminance +6.0%');
+    expect(agentLookHotspotDeltaCopy(hotspot({ luminanceDeltaBp: -600 }))).toBe('Luminance −6.0%');
+    expect(agentLookHotspotDeltaCopy(hotspot({ luminanceDeltaBp: 100, redGreenDeltaBp: -310 })))
+      .toBe('Red/green −3.1%');
+    expect(agentLookHotspotDeltaCopy(hotspot({ luminanceDeltaBp: 100, blueGreenDeltaBp: 900 })))
+      .toBe('Blue/green +9.0%');
+  });
+
+  it('falls back to coverage rather than naming a movement it did not measure', () => {
+    expect(agentLookHotspotDeltaCopy(hotspot({ luminanceDeltaBp: 0, coverageBp: 420 })))
+      .toBe('Changed pixels 4.2%');
+  });
+
+  it('never calls a changed area a defect', () => {
+    const sentence = agentLookHotspotPinLabel(1, 3, agentLookHotspotDeltaCopy(hotspot()));
+    expect(sentence).toBe('Change hotspot 1 of 3. Luminance +6.0%. Activate to inspect what contributed.');
+    for (const word of ['problem', 'wrong', 'error', 'defect', 'bad']) {
+      expect(sentence.toLowerCase()).not.toContain(word);
+    }
+    expect(AGENT_LOOK_HOTSPOT_REGION_NAME_COPY).toBe('Change hotspots');
+    expect(agentLookProvenanceMarkerLabel(2, 3)).toBe('Agent step 2 · checkpoint 3');
+    expect(agentLookPercentCopy(10_500)).toBe('100.0%');
+  });
+});
+
+describe('agentLookHotspotMarksV1', () => {
+  it('projects hotspots onto neutral marks: a rect, an anchor, an ordinal and a name', () => {
+    const marks = agentLookHotspotMarksV1([hotspot(), hotspot({ rank: 2, anchor: { x: 90, y: 90 } })]);
+    expect(marks).toHaveLength(2);
+    expect(marks[0]).toEqual({
+      anchor: { x: 30, y: 40 },
+      id: 'agent-look-hotspot-1',
+      label: 'Change hotspot 1 of 2. Luminance +6.0%. Activate to inspect what contributed.',
+      ordinal: 1,
+      rect: { x: 10, y: 20, width: 40, height: 40 },
+    });
+    expect(Object.isFrozen(marks)).toBe(true);
+  });
+
+  it('maps an empty list to an empty list, so a zero diff draws nothing', () => {
+    expect(agentLookHotspotMarksV1([])).toEqual([]);
+  });
+});
+
+describe('agentLookProvenanceTargetV1', () => {
+  const layer = (overrides: Partial<{
+    id: string; effects: { id: string }[]; opacity: number; blendMode: string; hasMask: boolean; maskEnabled: boolean;
+  }> = {}) => ({
+    id: 'photo', effects: [], opacity: 1, blendMode: 'normal', hasMask: false, maskEnabled: true, ...overrides,
+  });
+
+  it('names the one effect node the commit actually added', () => {
+    expect(agentLookProvenanceTargetV1(
+      { layers: [layer()] },
+      { layers: [layer({ effects: [{ id: 'node-9' }] })] },
+    )).toEqual({ kind: 'effect', layerId: 'photo', nodeId: 'node-9' });
+  });
+
+  it('refuses to name an ambiguous change', () => {
+    expect(agentLookProvenanceTargetV1(
+      { layers: [layer()] },
+      { layers: [layer({ effects: [{ id: 'a' }, { id: 'b' }] })] },
+    )).toBeNull();
+    expect(agentLookProvenanceTargetV1({ layers: [layer()] }, { layers: [layer()] })).toBeNull();
+    // A layer the before document never had cannot be compared at all.
+    expect(agentLookProvenanceTargetV1({ layers: [] }, { layers: [layer({ effects: [{ id: 'x' }] })] })).toBeNull();
+  });
+
+  it('names an opacity, blend or mask stage when no node was added', () => {
+    expect(agentLookProvenanceTargetV1({ layers: [layer()] }, { layers: [layer({ opacity: 0.5 })] }))
+      .toEqual({ kind: 'layer-stage', layerId: 'photo', stage: 'opacity' });
+    expect(agentLookProvenanceTargetV1({ layers: [layer()] }, { layers: [layer({ blendMode: 'multiply' })] }))
+      .toEqual({ kind: 'layer-stage', layerId: 'photo', stage: 'blend' });
+    expect(agentLookProvenanceTargetV1({ layers: [layer()] }, { layers: [layer({ hasMask: true })] }))
+      .toEqual({ kind: 'layer-stage', layerId: 'photo', stage: 'mask' });
   });
 });

@@ -75,4 +75,58 @@ describe('PixelProvenanceInspector', () => {
     expect(screen.getByText('quiet-one')).toBeTruthy();
     expect(screen.getByText('quiet-two')).toBeTruthy();
   });
+
+  /*
+    CR6b: the marker is a caption, not a checkpoint. It has no colour, no ΔE
+    and no contribution, because the compositor never rendered it, and the real
+    stage it precedes keeps its own value untouched.
+  */
+  it('renders the agent-step marker immediately before the stage it names', () => {
+    const result: PixelProvenanceInspection = {
+      ...inspection(),
+      agentStep: {
+        stageId: 'blend',
+        label: 'Agent step 2 · checkpoint 3',
+        actionId: 'action-7',
+        revisionBefore: 4,
+        revisionAfter: 5,
+        publicationGeneration: 3,
+      },
+    };
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={result} /></TooltipProvider>);
+
+    const marker = document.querySelector('[data-pixel-provenance-agent-step="blend"]');
+    expect(marker).toBeTruthy();
+    expect(marker?.textContent).toContain('Agent step 2 · checkpoint 3');
+    expect(marker?.textContent).toContain('revision 4');
+    expect(marker?.textContent).toContain('5');
+    // Immediately BEFORE the real stage, and that stage is unchanged.
+    const blendRow = document.getElementById('blend') ?? screen.getByText('blend').closest('tr');
+    expect(marker?.nextElementSibling).toBe(blendRow);
+    expect(screen.getAllByText(/ΔE 9\.75/).length).toBeGreaterThan(0);
+  });
+
+  it('renders no marker at all when no sidecar matched', () => {
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={inspection()} /></TooltipProvider>);
+    expect(document.querySelector('[data-pixel-provenance-agent-step]')).toBeNull();
+    expect(screen.queryByText(/Agent step/)).toBeNull();
+  });
+
+  it('shows the marker before a COLLAPSED run rather than hiding it inside one', () => {
+    const result: PixelProvenanceInspection = {
+      ...inspection(),
+      agentStep: {
+        stageId: 'quiet-two',
+        label: 'Agent step 1 · checkpoint 9',
+        actionId: 'action-1',
+        revisionBefore: 1,
+        revisionAfter: 2,
+        publicationGeneration: 9,
+      },
+    };
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={result} /></TooltipProvider>);
+    const marker = document.querySelector('[data-pixel-provenance-agent-step="quiet-two"]');
+    expect(marker).toBeTruthy();
+    expect(screen.getByRole('button', { name: /2 stages, no visible change/ })).toBeTruthy();
+  });
 });
