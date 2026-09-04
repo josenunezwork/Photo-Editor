@@ -1689,3 +1689,45 @@ pin is inert, and Close retires the marks; the isolation is correct, and its con
 cr6c in the program's tail (north-star §11.32). The phone scenario pins that truth for now with `aria-modal`,
 `inert` and `elementFromPoint`. Orchestrator mutant "a non-auditioning host's press is always its own tail" →
 2 red (`activates on the first press when the host does not audition at all`; `activates when the audition came from a hover or a Tab`), restored by sha256. Second gate over the repaired tree at `82f0d7f5`: six scans plus the overlay suites 243 green; agent config **129 passed** (all three Cut B scenarios); `chromium-desktop` **106 passed**.
+
+## Canvas Reply — cr8b: the Jobs receipt, in-transient capture, digest and session inbox row (2026-09-04)  ✅
+
+Cut C of the critics. Jobs landed the optional `AutomationJobCriticReceipt` — a closed contract and
+decoder (the eight ids in source order, `deltaBp` 0…20,000, `executionAuthority: 'none'`; unknown keys,
+duplicate or out-of-order ids, more than eight combined, non-integers, negatives and any authority but
+`none` rejected; receipts forbidden on pending, running, skipped and uncertain targets and settled
+atomically with `finishItem` on succeeded ones only) — in-transient before/after capture inside the exact
+transient lease for ordinary and adaptive targets (the after-state read at the lease's closing edge for
+ordinary targets, whose export step is inside the recipe; no raw evidence persisted; an import or
+inspection failure never blocks mutation, export or settlement), the one literal
+`await import('@/lib/automation/agent/agentEditCritic')` in `projectBatchExecutor.ts` (the allowlist
+entry and its dynamic-only assertion were the orchestrator's edit on main at `9c4aaf5b`, because two
+concurrent lanes needed one guard file), the pure unsure-first eight-row digest (rank: not fully
+measured → clipping → normalised excess → ordinal; categories summing to processed; an eight-row cap
+with exact overflow and corruption counts), the disclosure component, the aggregate sentence appended to
+the terminal status narration through one granted optional prop on `AutomationJobLiveRegion.tsx`, and
+`job-critic` as a session-only notification (deduplicated, opening the exact record, clearing for the
+session, never claiming waiting work — §11.19 items 5–6). Critic data is absent from adaptive decisions,
+outcome grading, repair, trust, Needs Attention, retry and Put Back. Six dated deviations, pasted into the
+cr8 spec by the orchestrator (the spec's rule 2 forbids the lane): the port ships `diff: null` in v1 (no
+port-private checkpoint-diff capability exists — cr8c's deliverable), `metrics` flows through the
+evidence identity, the ordinary-target after-state timing, the injected `thresholdBpByCriticId` (wired by
+the cr8a evidence-feed lane), the two ownership grants, and the documentation group left to the
+integration. Opus lane, orchestrator audit; landed by fast-forward at `eb215c96`, ahead of 8a
+(north-star §11.34).
+
+**Verification.** 28 files / 652 tests over the §10.4 list, the six textual scans and the four
+registration suites; every cheap `verify` step green. Lane mutation arms red and restored by sha256 (a
+static value import of the critic → the orchestrator's dynamic-only assertion; the editor-coach
+precache predicate → 4 red; a finding forcing `resumeSafety: 'uncertain'` → 2 red) — and one arm that
+**survived** and forced a fix: ranking `listItems` by finding count stayed green because every fixture
+settled in ordinal order, so a ledger whose cleanest target is ordinal 0 and noisiest ordinal 1 was
+added and the mutation now reverses it visibly. Orchestrator mutant "the receipt's delta bound is ten times looser" → 1 red (`bounds every delta to a safe integer from 0 through 20,000`), restored by sha256. A heavy-process
+breach (three sweeps overlapping cr8a's suite) was reported by the lane and re-run cold. **Bytes:**
+install-precache 1117.63 → 1121.76 (+4.13: 1.94 the feature, 2.33 Rollup regrouping `projectBatchPlan`
++ `projectIntentPlan` into `providerDefaults`), Agent on-demand +2.01 (the evaluator's first emission
+and one small channel), non-Agent −0.01; every fence green, shape guard clean, precache root set
+unchanged; accepted (north-star §11.34; headroom 4.24 kB against cr9's ≤ 1.5 kB eager cap). First wave gate (copied `node_modules`) over `f25a3b53`: full Vitest 13,726 green, byte gates green, agent
+config 129 green, `chromium-desktop` 106/107 — the one red is the lane's own blind Jobs scenario
+(`automation-jobs.home-library.spec.ts:1989`). **The fixer's verdict: spec debt, not a product defect** — the scenario asserted the metric outcome sentence, which `automationJobOutcomeSummary` emits only when the record carries a report artifact with metrics, and the shared fixture's job has none (the lane copied the string from another spec whose fixture does write a report); the assertion now reads the sentence the fixture produces, the "disclosure sits above the outcome" claim became a real adjacency assertion, and the "processed nothing → no disclosure, no ledger read" clause gained browser coverage; three mutations red (the disclosure moved above the outcome; the processed-zero guard dropped; laziness dropped → 7 hydration reads); the spec file 7/7; product tree byte-identical. Second gate over the repaired tree at
+`eb215c96`: the spec file 7/7 under `chromium-desktop` after the repair with the product tree byte-identical to the fully gated one, so the union gate was not repeated.
