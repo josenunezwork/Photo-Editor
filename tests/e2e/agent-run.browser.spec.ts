@@ -7751,3 +7751,153 @@ test('a keyless local adjustment over an existing selection auditions, approves 
   expect(await reviewedRegionLayerState(page)).toEqual(beforeLayers);
   browserErrors.assertClean();
 });
+
+/* --------------------------------------------------------------------------
+ * CR5a — the refusal fan (`.codex/cr5-the-fan.md` §10.15, §10.18)
+ * -------------------------------------------------------------------------- */
+
+const FAN_REFUSED_GOAL = 'Make it pop somehow.';
+
+/**
+ * Runs the keyless planner against a goal it cannot place, and returns the fan.
+ *
+ * `hover()` before every press is not politeness. The Agent Run column is
+ * taller than the viewport, and a raw press at a `boundingBox()` neither
+ * scrolls nor complains — it presses empty viewport and the scenario fails on
+ * its first assertion with no locator error.
+ */
+async function refuseAndOpenFan(page: Page, name: string): Promise<Locator> {
+  await openLookEligibleEditor(page, name);
+  const workspace = agentRunWorkspaceRegion(page);
+  await chooseLocalPlanner(workspace);
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(FAN_REFUSED_GOAL);
+  const prepare = workspace.getByRole('button', { name: 'Prepare Exact Preview' });
+  await expect(prepare).toBeEnabled();
+  await prepare.hover();
+  await prepare.click();
+  const consent = workspace.getByTestId('agent-run-interactive-s-consent');
+  await expect(consent).toBeVisible();
+  await expect(consent).toBeEnabled();
+  await consent.check();
+  await waitForAgentRunQuietGround(workspace);
+  const ask = primaryAgentAction(workspace);
+  await ask.hover();
+  await ask.click();
+  // The refusal itself, unchanged, is the precondition for everything below.
+  const notice = workspace.getByTestId('agent-run-local-planner-notice');
+  await expect(notice).toContainText('closed set of explicit non-destructive commands');
+  await expect(workspace.getByTestId('agent-run-refusal-redirect')).toBeVisible();
+  return workspace.locator('[data-agent-fan-region="true"]');
+}
+
+test('a refused goal keeps its refusal and offers two shipped Looks that change nothing', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const fan = await refuseAndOpenFan(page, 'CR5a fan audition');
+  const canvas = page.locator('#canvas-workspace');
+  await expect(fan).toBeVisible();
+
+  // The exact `look:` half of the versioned table's `pop` row, in order.
+  const optionLocator = fan.locator('[data-agent-fan-candidate-id]');
+  await expect.poll(async () => optionLocator.count()).toBe(2);
+  await expect(optionLocator.first()).toHaveAttribute('data-agent-fan-candidate-id', 'look:clarity-pop');
+  await expect(optionLocator.nth(1)).toHaveAttribute('data-agent-fan-candidate-id', 'look:vivid');
+  // Quiet ground: nothing has been shown and nothing has been applied.
+  await expect(canvas).not.toHaveAttribute('data-transient-document-preview-active', 'true');
+  const before = await editorMutationState(page);
+
+  /*
+   * The audition sentence is transient by design, so a retrying matcher can
+   * sample the DOM after it has been replaced. Install a MutationObserver on
+   * the live region on quiet ground, BEFORE the press, and assert over what it
+   * recorded rather than over what happens to be there later.
+   */
+  await fan.locator('[data-agent-fan-status="true"]').evaluate((node) => {
+    const seen: string[] = [];
+    Reflect.set(window, '__fanAnnouncements', seen);
+    new MutationObserver(() => {
+      const text = node.textContent ?? '';
+      if (text.length > 0 && seen[seen.length - 1] !== text) seen.push(text);
+    }).observe(node, { characterData: true, childList: true, subtree: true });
+  });
+
+  await optionLocator.first().hover();
+  // The compositor is showing a speculative frame under a Canvas-minted lease.
+  await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
+  // And the document has not moved a byte: no revision, no History, no effect.
+  expect(await editorMutationState(page)).toEqual(before);
+  // The control's own name now says which act the next press performs.
+  await expect(optionLocator.first()).toHaveAttribute('aria-label', /^Approve /u);
+
+  // Escape restores the committed photograph and applies nothing.
+  await page.keyboard.press('Escape');
+  await expect(canvas).not.toHaveAttribute('data-transient-document-preview-active', 'true');
+  expect(await editorMutationState(page)).toEqual(before);
+
+  await expect
+    .poll(async () => page.evaluate(() => Reflect.get(window, '__fanAnnouncements') as string[]))
+    .toEqual(expect.arrayContaining([
+      expect.stringContaining('Previewing “Clarity Pop” on the canvas, 1 of 2, shipped Look.'),
+      expect.stringContaining('Nothing has been applied.'),
+    ]));
+  // Never the shipped look-preset region's ending: canvas Space pans.
+  const announced = await page.evaluate(() => Reflect.get(window, '__fanAnnouncements') as string[]);
+  expect(announced.join(' ')).not.toContain('Enter or Space');
+  browserErrors.assertClean();
+});
+
+test('approving the Look that is showing lands exactly one undoable edit and closes the fan', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const fan = await refuseAndOpenFan(page, 'CR5a fan commit');
+  const canvas = page.locator('#canvas-workspace');
+  const optionLocator = fan.locator('[data-agent-fan-candidate-id]');
+  await expect.poll(async () => optionLocator.count()).toBe(2);
+
+  await fan.locator('[data-agent-fan-status="true"]').evaluate((node) => {
+    const seen: string[] = [];
+    Reflect.set(window, '__fanAnnouncements', seen);
+    new MutationObserver(() => {
+      const text = node.textContent ?? '';
+      if (text.length > 0 && seen[seen.length - 1] !== text) seen.push(text);
+    }).observe(node, { characterData: true, childList: true, subtree: true });
+  });
+
+  const before = await editorMutationState(page);
+  const option = optionLocator.first();
+  await option.hover();
+  await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // The separate, labelled activation of the option that is already showing.
+  await option.click();
+  await expect.poll(async () => (await editorMutationState(page)).undo).toBe(before.undo + 1);
+  const after = await editorMutationState(page);
+  expect(after.revision).toBe((before.revision ?? 0) + 1);
+  expect(after.effects).toBeGreaterThan(before.effects);
+  expect(after.redo).toBe(0);
+  const label = await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const stack = editor.useEditorStore.getState().history.undoStack;
+    return stack[stack.length - 1]?.label ?? null;
+  });
+  expect(label).toBe('Apply Clarity Pop');
+  // The canvas released the speculative frame before the real command landed.
+  await expect(canvas).not.toHaveAttribute('data-transient-document-preview-active', 'true');
+  // One session, one commit: the options retire with the frame they described.
+  await expect.poll(async () => optionLocator.count()).toBe(0);
+  // The refusal and its redirect are exactly where they were.
+  await expect(agentRunWorkspaceRegion(page).getByTestId('agent-run-refusal-redirect')).toBeVisible();
+
+  await expect
+    .poll(async () => page.evaluate(() => Reflect.get(window, '__fanAnnouncements') as string[]))
+    .toEqual(expect.arrayContaining([
+      expect.stringContaining('Kept “Clarity Pop” as one undoable edit.'),
+    ]));
+  // And it survives: the acknowledgement is the region's standing sentence.
+  await expect(fan.locator('[data-agent-fan-status="true"]'))
+    .toContainText('Kept “Clarity Pop” as one undoable edit.');
+  browserErrors.assertClean();
+});
