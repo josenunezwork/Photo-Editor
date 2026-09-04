@@ -1086,9 +1086,15 @@ const COMPARISON_CHECKPOINT_ANNOUNCEMENT =
 /**
  * The announcement, as a locator: present exactly while the hold is showing the
  * before-source, and absent the moment any release path restores the document.
+ *
+ * `exact` matters. The region is one of CanvasView's five persistent live
+ * regions and it renders the empty string when nothing is being auditioned, so
+ * an exact match resolves to that one element and to no ancestor whose own text
+ * merely contains it — which is what lets the count below be an assertion
+ * rather than an existence check.
  */
 function comparingHold(page: Page) {
-  return page.getByText(COMPARISON_CHECKPOINT_ANNOUNCEMENT);
+  return page.getByText(COMPARISON_CHECKPOINT_ANNOUNCEMENT, { exact: true });
 }
 
 /** The one witnessed edit every hold scenario below is taken over. */
