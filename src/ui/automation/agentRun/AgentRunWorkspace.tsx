@@ -279,6 +279,7 @@ import {
   agentRunHistoryCommandId,
   createAgentInstantVerdictLedgerV1,
   markAgentRunHistoryCommandV1,
+  readAgentRunHistoryCommandProvenanceV1,
 } from '@/automationRuntime/agentRunDocumentWitness';
 // CR4 Half A — the Instant posture. Every import below is agent-lazy; nothing
 // here reaches an eager module, and the canvas seams it uses are the generic,
@@ -290,6 +291,7 @@ import {
 import type { Command } from '@/state/history';
 import {
   agentInstantGrantAdmitsMutationV1,
+  agentInstantGrantAdmitsReadV1,
   agentInstantWindowExhaustedV1,
   spendAgentInstantWindowSlotV1,
   type AgentInstantAdmissionRefusalV1,
@@ -878,6 +880,19 @@ export function resetAgentRunPrepareTeachingSessionState(): void {
  * preview, or provider output outside component memory; each proposal is
  * re-fenced against the local document before it can use editor authority.
  */
+/**
+ * CR4 § 3.4 — the closed inspect vocabulary an admitted window may auto-approve.
+ *
+ * A literal, named set rather than a `sideEffect` lookup: the two tools below
+ * return bounded numeric statistics from one scoped local readback and create
+ * no file, network, UI or spatial authority. Anything not in this set is
+ * `'other'` and pauses, so adding a tool here is a deliberate, reviewable act.
+ */
+const AGENT_INSTANT_READ_TOOLS_V1: ReadonlySet<string> = new Set([
+  'gimpshop.inspect_image',
+  'gimpshop.inspect_rect',
+]);
+
 export function AgentRunWorkspace({
   executionAvailable,
   historyStore,
@@ -1163,6 +1178,7 @@ export function AgentRunWorkspace({
   const instantChildRunIdRef = useRef<string | null>(null);
   /** Selection only. Nothing reads this to execute anything (§ 4.12). */
   const instantRewindTargetRef = useRef<number | null>(null);
+
   /** Set synchronously by the exit, before any new dispatch can be decided. */
   const instantRevokingRef = useRef(false);
   const instantVerdictLedgerRef = useRef(createAgentInstantVerdictLedgerV1());
@@ -5291,7 +5307,31 @@ export function AgentRunWorkspace({
               }),
             })
             : null;
-        if (!deferredToMilestone && !visualCheckCoveredByPlanConsent && !finishCoveredByCompletedPlan) {
+        /*
+          CR4 § 3.4 — a CLOSED inspect read that the accepted plan itself lists
+          may auto-approve inside an admitted window. Every other read still
+          pauses: a read outside the plan is not covered by the gesture that
+          admitted the plan's own steps, and the fail-closed default is the
+          shipped review. Nothing here creates file, network, UI or spatial
+          authority — the local planner's returned value stays the only result
+          source, with no DOM scraping and no fixed delay.
+        */
+        const instantReadAutoApproved =
+          policyDecision === 'no-policy-opinion' &&
+          !proposalConsumesMutation &&
+          response.proposal.kind === 'tool-call' &&
+          instantWindowAdmitsReadOfPlanStep(
+            observedDocument,
+            response.proposal.tool,
+            livePlan,
+            approvedPlanStep,
+          );
+        if (
+          !deferredToMilestone &&
+          !instantReadAutoApproved &&
+          !visualCheckCoveredByPlanConsent &&
+          !finishCoveredByCompletedPlan
+        ) {
           setStage('paused');
           decision = await awaitProposalReview(
             response.actionId,
@@ -6693,6 +6733,42 @@ export function AgentRunWorkspace({
   ]);
 
   /**
+   * Whether an admitted window auto-approves this exact closed inspect READ.
+   *
+   * Deliberately narrower than the mutation arm: the read must be the step the
+   * operator's own accepted plan is currently on. With no live approved plan
+   * there is no list, so `listedByAcceptedPlan` is false and the read pauses —
+   * which is exactly today's behaviour, and exactly what ADR 0070 decision 2
+   * says ("closed inspect reads needed by the accepted plan").
+   */
+  const instantWindowAdmitsReadOfPlanStep = useCallback(
+    (
+      observed: EditorDocument,
+      toolId: string,
+      livePlan: { readonly steps: readonly { readonly tool: string }[]; readonly cursor: number } | null,
+      approvedStep: { readonly tool: string } | undefined,
+    ): boolean => {
+      const grant = instantGrantRef.current;
+      if (!grant || instantRevokingRef.current) return false;
+      const runId = runIdRef.current;
+      if (!runId || instantChildRunIdRef.current !== runId) return false;
+      const step = approvedStep ?? livePlan?.steps[livePlan.cursor] ?? null;
+      return agentInstantGrantAdmitsReadV1(grant, {
+        toolId,
+        sideEffect: AGENT_INSTANT_READ_TOOLS_V1.has(toolId) ? 'visual-inspection' : 'other',
+        listedByAcceptedPlan: approvedStep !== undefined && step?.tool === toolId,
+        documentId: observed.id,
+        documentGeneration: agentRunDocumentGeneration(observed),
+        planDigest: instantPlanDigest(),
+        childRunId: grant.childRunId,
+        admissionEpoch: instantAdmissionEpochRef.current,
+        policyBlocksRead: false,
+      });
+    },
+    [instantPlanDigest],
+  );
+
+  /**
    * Whether the live Instant window relieves this exact proposal of its pause.
    *
    * Every term is re-proven rather than remembered — the grant could have been
@@ -6821,6 +6897,84 @@ export function AgentRunWorkspace({
    */
   const selectInstantRewindTarget = useCallback((checkpointIndex: number) => {
     instantRewindTargetRef.current = checkpointIndex;
+  }, []);
+
+  /*
+   * CR4 § 3.11 — the ledger observer.
+   *
+   * It watches native History and does exactly three things, all of them
+   * consequences of an event the OPERATOR caused:
+   *
+   * - a foreign commit (a hand edit, or another automation) settles every
+   *   still-applied mark as `kept` and revokes Instant — the operator moved
+   *   on, and the edits they left standing are the ones they kept;
+   * - a native Undo of an exact marked command makes that mark *pending*, and
+   *   a native Redo of the same object cancels it. Nothing durable is written
+   *   while Redo can still make the record false;
+   * - a divergent commit that retires the redo branch makes `undone` durable.
+   *
+   * No timer reaches this code, and abandonment writes nothing.
+   */
+  useEffect(() => {
+    let previousUndo = useEditorStore.getState().history.undoStack;
+    let previousRedo = useEditorStore.getState().history.redoStack;
+    return useEditorStore.subscribe((state) => {
+      const undo = state.history.undoStack;
+      const redo = state.history.redoStack;
+      if (undo === previousUndo && redo === previousRedo) return;
+      const ledger = instantVerdictLedgerRef.current;
+      const shrank = undo.length < previousUndo.length;
+      const grew = undo.length > previousUndo.length;
+
+      if (shrank) {
+        // Every command that left the undo stack. An Undo of a marked command
+        // is provisional; an Undo of anything else is not ours to interpret.
+        for (const command of previousUndo.slice(undo.length)) {
+          ledger.observeUndo(command);
+        }
+      }
+      if (grew) {
+        const added = undo.slice(previousUndo.length);
+        const restored = added.filter(
+          (command) => ledger.stateOf(command)?.state === 'pending-undone',
+        );
+        for (const command of restored) ledger.observeRedo(command);
+        // A commit is DIVERGENT when it is not one of the redone commands and
+        // the redo branch it replaced is gone. That retirement is what makes a
+        // pending `undone` finally true.
+        const divergent = added.length > restored.length;
+        if (divergent && redo.length === 0) {
+          flushInstantVerdicts(ledger.settleUndoneOnDivergentCommit());
+        }
+        // A foreign top command ends Instant: the operator has taken the
+        // document somewhere the window's proof no longer describes.
+        const top = undo[undo.length - 1];
+        const foreign =
+          top !== undefined && readAgentRunHistoryCommandProvenanceV1(top) === null;
+        if (foreign && instantGrantRef.current !== null) {
+          flushInstantVerdicts(ledger.settleKept());
+          instantRevokingRef.current = true;
+          instantAdmissionEpochRef.current += 1;
+          setInstantPosture('ask');
+          releaseInstantWindow();
+          setInstantEdits((edits) =>
+            edits.map((edit) => Object.freeze({ ...edit, pastHandBoundary: true })),
+          );
+        }
+      }
+      previousUndo = undo;
+      previousRedo = redo;
+    });
+  }, [flushInstantVerdicts, releaseInstantWindow]);
+
+  /**
+   * Stop, unmount, pagehide and abandonment write NOTHING. The ledger is
+   * discarded rather than settled, because a session nobody finished is not a
+   * preference anybody expressed.
+   */
+  useEffect(() => {
+    const ledger = instantVerdictLedgerRef.current;
+    return () => { ledger.discard(); };
   }, []);
 
   /** The posture radio. Choosing it grants nothing and starts nothing. */
