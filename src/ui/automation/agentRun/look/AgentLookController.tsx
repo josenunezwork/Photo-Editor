@@ -233,7 +233,28 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
 
   /* ── The one measurement pass ───────────────────────────────────────────── */
 
+  /*
+    ONE measurement per mount, and the mount is the gesture.
+
+    This effect deliberately has no dependency array entries — not even
+    `ports`. `useAgentLookPortsV1` rebuilds its wrapper whenever the Canvas
+    actions object changes identity, and CanvasView rebuilds that object on an
+    ordinary re-render, including the one its OWN commit causes. With `ports`
+    in the deps this effect re-ran after Look's own approval and silently took
+    a second, ungestured ten-read batch of the new document — the ambient
+    variant ADR 0072 decision 10 refuses — overwriting the kept sentence and
+    the Look check with a fresh "findings are ready". Found in a real browser
+    on 2026-09-04; jsdom never changes the ports identity, so nothing here
+    could see it.
+
+    The ref is read once inside the body rather than closed over, so the
+    async batch always drives the live port; only the SCHEDULING is pinned to
+    the mount.
+  */
+  const portsRef = useRef(ports);
+  portsRef.current = ports;
   useEffect(() => {
+    const ports = portsRef.current;
     if (!ports) {
       setStatus('unavailable');
       setStatusMessage(AGENT_LOOK_UNAVAILABLE_COPY);
@@ -317,12 +338,19 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
     })();
 
     return () => { cancelled = true; };
-  }, [ports]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ONE measurement per mount; see the note above. A changed Canvas-actions identity is not a new gesture, and re-running this effect would take a second, ungestured readback batch.
+  }, []);
 
   /* ── Presentation: the marks follow the findings and the active id ─────── */
 
+  const liveDocument = useEditorStore((state) => state.document);
   useEffect(() => {
     if (!ports || !measurement || measurement.findings.length === 0) return;
+    // The committed frame the findings were measured on is what they describe.
+    // Once it is gone — after this Look's own commit, or after any other edit
+    // — there is nothing honest to present, and re-publishing would only ask
+    // the Canvas to refuse.
+    if (liveDocument !== measurement.binding.sourceDocument) return;
     const result = ports.presentMarks({
       activeMarkId: activeFindingId,
       documentId: measurement.binding.documentId,
@@ -341,11 +369,10 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
       sourceRevision: measurement.binding.revision,
     });
     markLeaseRef.current = result.code === 'presented' ? result.leaseToken : null;
-  }, [activeFindingId, measurement, ports, sentences]);
+  }, [activeFindingId, liveDocument, measurement, ports, sentences]);
 
   /* ── Revocation ─────────────────────────────────────────────────────────── */
 
-  const liveDocument = useEditorStore((state) => state.document);
   useEffect(() => {
     if (!measurement || status === 'kept' || status === 'committing') return;
     if (liveDocument === measurement.binding.sourceDocument) return;
@@ -357,7 +384,22 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
     setStatusMessage(AGENT_LOOK_STALE_COPY);
   }, [liveDocument, measurement, revoke, status]);
 
-  useEffect(() => () => { revoke(); }, [revoke]);
+  /*
+    Unmount means unmount.
+
+    `revoke` is rebuilt whenever `ports` changes identity, and CanvasView
+    rebuilds its actions object on an ordinary re-render — including the one
+    Look's OWN commit causes. With `revoke` in this effect's dependency list
+    its cleanup ran on that re-render and bumped the generation, so the Look
+    check's answer arrived against a stale generation and was silently
+    dropped: the operator saw "kept as one undoable step" and never learned
+    whether the edit matched. Found in a real browser on 2026-09-04 with the
+    generation printed on both sides of the after-read (2 → 3).
+  */
+  const revokeRef = useRef(revoke);
+  revokeRef.current = revoke;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Teardown only: see the note above. A changed Canvas-actions identity is not an unmount.
+  useEffect(() => () => { revokeRef.current(); }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -372,6 +414,14 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
   const audition = useCallback((findingId: string | null) => {
     if (!ports || !measurement) return;
     if (findingId === null) {
+      // Nothing is auditioning, so there is nothing to return from. Found in a
+      // real browser: after a commit the Approve button unmounts, focus falls
+      // to the body, and the region's focus-within boundary fires one last
+      // clear — which used to overwrite the kept sentence with the ready one
+      // and bump the generation that the Look check's own answer was waiting
+      // on. jsdom never moves focus out after a click, so only the browser
+      // could see it.
+      if (activeFindingId === null) return;
       generationRef.current += 1;
       clearPreview();
       setStaged(null);
@@ -423,7 +473,7 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
       previewLeaseRef.current = shown.leaseToken;
       setStaged(result.staged);
     })();
-  }, [clearPreview, measurement, ports, previewOwnerToken]);
+  }, [activeFindingId, clearPreview, measurement, ports, previewOwnerToken]);
 
   /* ── The one explicit activation ────────────────────────────────────────── */
 
@@ -456,6 +506,19 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
         return;
       }
       clearMarks();
+      setActiveFindingId(null);
+      setStaged(null);
+      /*
+        The findings described the frame this commit just replaced, so they are
+        retired with it — not left on screen offering to preview a correction
+        for a photograph that no longer exists. Dropping the measurement also
+        makes every later `audition` and every revocation a no-op by
+        construction, which is what closes the defect a real browser found: the
+        Approve button unmounts, focus falls to the body, and the region's
+        focus-within boundary fires one last clear whose closure may still be
+        holding the pre-commit render's ids.
+      */
+      setMeasurement(null);
       setStatus('kept');
       setStatusMessage(agentLookKeptMessage(staged.finding.actionId));
 

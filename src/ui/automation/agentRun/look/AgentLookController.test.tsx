@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -220,6 +220,36 @@ describe('one gesture takes one bounded batch', () => {
     expect(show.activeMarkId).toBeNull();
   });
 
+  /**
+   * Found in a real browser (2026-09-04). `useAgentLookPortsV1` rebuilds its
+   * wrapper whenever the Canvas actions object changes identity, and
+   * CanvasView rebuilds that object on an ordinary re-render — including the
+   * one Look's own approval causes. With `ports` in the measurement effect's
+   * dependency list, Look silently took a SECOND, ungestured ten-read batch
+   * and overwrote its own kept sentence with a fresh "findings are ready".
+   * ADR 0072 decision 10 refuses exactly that ambient variant.
+   */
+  it('takes one batch per mount, however often the canvas port is rebuilt', async () => {
+    const document = installDocument();
+    const view = harness(document);
+    const { rerender } = render(<AgentLookController onDismiss={vi.fn()} ports={view.ports} />);
+    await screen.findByRole('button', { name: /Highlights are clipped/ });
+    const first = view.inspections.length;
+    expect(first).toBe(AGENT_LOOK_CELL_COUNT + 1);
+    // A NEW ports object with the same underlying callbacks: exactly what a
+    // CanvasView re-render hands down.
+    rerender(<AgentLookController onDismiss={vi.fn()} ports={{ ...view.ports }} />);
+    rerender(<AgentLookController onDismiss={vi.fn()} ports={{ ...view.ports }} />);
+    await waitFor(() => { expect(screen.getAllByRole('button', { name: /Highlights are clipped/ })).toHaveLength(1); });
+    expect(view.inspections).toHaveLength(first);
+    // And the same rebuild must not REVOKE the presentation either: the
+    // teardown that clears it belongs to unmount, not to a changed port
+    // identity. In the browser this bump was what silently dropped the Look
+    // check's own answer.
+    expect(view.marks.filter((request) => request.kind === 'clear')).toEqual([]);
+    expect(view.previews.filter((request) => request.kind === 'clear')).toEqual([]);
+  });
+
   it('refuses the whole batch when one cell is unavailable, and never mutates', async () => {
     const document = installDocument();
     const cells: Record<string, unknown>[] = [CLIPPED_CELL, ...Array.from({ length: AGENT_LOOK_CELL_COUNT - 1 }, () => CLEAN_CELL)];
@@ -313,6 +343,41 @@ describe('activation', () => {
     await user.click(approve).catch(() => undefined);
     await waitFor(() => { expect(useEditorStore.getState().history.undoStack).toHaveLength(1); });
     expect(useEditorStore.getState().document?.revision).toBe(document.revision + 1);
+  });
+
+  /**
+   * Found in a real browser (2026-09-04), not here: after the commit the
+   * Approve button unmounts, focus falls to the document body, and the
+   * region's focus-within boundary fires one last "clear the audition". That
+   * used to overwrite the kept sentence with the ready one AND bump the
+   * generation the Look check's own answer was waiting on, so the operator saw
+   * an edit land and then be described as if nothing had happened.
+   * `userEvent.click` never moves focus out afterwards, which is why only the
+   * browser could see it; the blur is fired explicitly here so it cannot come
+   * back.
+   */
+  it('keeps the post-commit answer when focus leaves the region afterwards', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document);
+    await renderLook(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+    await user.click(row);
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'show')).toBe(true); });
+    await user.click(row);
+    await waitFor(() => { expect(useEditorStore.getState().history.undoStack).toHaveLength(1); });
+    const kept = await screen.findByText(new RegExp(agentLookKeptMessage('editor.image.auto-levels')));
+
+    fireEvent.blur(screen.getByRole('region', { name: 'Look findings' }), { relatedTarget: window.document.body });
+    // The answer survives, and the check still arrives afterwards.
+    expect(kept.textContent).toContain(agentLookKeptMessage('editor.image.auto-levels'));
+    await screen.findByText(new RegExp(AGENT_LOOK_CHECK_PASS_COPY));
+    // And nothing was re-presented onto the frame the findings never measured.
+    const republished = view.marks.filter((request) => request.kind === 'show');
+    for (const request of republished) {
+      if (request.kind !== 'show') continue;
+      expect(request.sourceRevision).toBe(document.revision);
+    }
   });
 
   it('reports the Look check verdict beside the kept edit', async () => {
