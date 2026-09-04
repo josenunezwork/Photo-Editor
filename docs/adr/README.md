@@ -81,3 +81,4 @@ not a lost file — do not reuse the number.
 | 0072 | [Gesture-Bound Local Look Suggestions](0072-gesture-bound-local-look-suggestions.md) |
 | 0073 | [Reviewed Region Capability for Keyless Selection-Scoped Adjustments](0073-reviewed-region-masked-local-adjustments.md) |
 | 0074 | [Critic Voices as Closed Local Copy](0074-critic-voices-as-closed-local-copy.md) |
+| 0075 | [Counted Keyless Project-Look Rollout After a Kept Canary](0075-counted-keyless-project-look-rollout.md) |

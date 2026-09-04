@@ -34,11 +34,20 @@ import type {
 } from './types';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '@/lib/automation/recipe/executionGate';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Coordinator Contracts           — Options, run results, and lease constants define what a runner may be handed.
+//   2. Plan and Ledger Predicates       — Adaptive support and V3 ledger integrity decide what may be claimed at all.
+//   3. The Coordinator                  — Claim, checkpointed target loop, reports, cancellation, and controls share one fence.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
 export {
   projectBatchCancellationReportSummary,
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
 } from './projectBatchReport';
+
+// ── 1. Coordinator Contracts ───────────────────────────────────────────────
 
 export interface AutomationJobCoordinatorOptions {
   database: AutomationJobsDatabase;
@@ -92,6 +101,8 @@ const RESERVED_SYSTEM_EVENT_SLOTS = 4;
 const GARBAGE_COLLECTION_INTERVAL_MS = 30_000;
 
 /** Current writer supports only the measured opacity proof family. */
+// ── 2. Plan and Ledger Predicates ──────────────────────────────────────────
+
 function adaptivePlanSupported(job: AutomationJobRecord): boolean {
   const decoded = decodeProjectBatchPlan(job.plan);
   const envelope = decoded?.goalEnvelopeSnapshot;
@@ -276,6 +287,8 @@ function batchLedgerProblem(
  * Browser-neutral foreground worker. The jobs DB claim/fence is the authority
  * for origin-wide exclusivity; this class intentionally owns no UI state.
  */
+// ── 3. The Coordinator ─────────────────────────────────────────────────────
+
 export class AutomationJobCoordinator {
   private readonly leaseMs: number;
   private readonly heartbeatMs: number;
