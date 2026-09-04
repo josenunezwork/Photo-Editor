@@ -576,3 +576,16 @@ until the static-import gate caught it. `scripts/vite.config.chunk-policy.test.t
 and cannot see the step before it. The orchestrator closes it on main: the reserved-roots test also asserts
 that every reserved chunk name with an exact pin is what `manualChunks` returns for that pin's path, and
 cr8c's `editor-coach` — reserved, no arm today — is thereby red until 8c adds its arm.
+
+### 11.28 Look's pins must not share a point (orchestrator, 2026-09-04)
+
+cr6's browser repair found four product defects in Cut A's phone path (a phantom `pointerenter` from the
+tap's leftover cursor auditioned a finding nobody chose; the same press that created an audition then
+committed it — the one-press "Look and Apply" ADR 0072 §10 refuses; peek's inert column read as a
+departure and revoked the audition 110 ms after it began; Cancel focused `document.body`), all fixed and
+pinned. It also flagged a design gap: `agentLookFinding.ts` anchors every mark at its cell centre and §3.7
+never de-collides findings that share a cell, so two 44 px pins can draw at one point and the covered one
+has no touch target — none at all once a phone is in peek. Decision: **CR6b adds a deterministic
+de-collision rule** — findings sharing a cell fan out around the centre in finding order, each keeping a
+full 44 px target inside the cell, the geometry pinned by the reprojection scenario — as part of its marks
+work, since it owns the marks layer's next change anyway.
