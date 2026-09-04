@@ -43,6 +43,7 @@ import {
 
 import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
+import { createProjectLookRolloutGateV1 } from '@/automationRuntime/agentProjectLookRolloutController';
 import {
   AutomationJobCoordinatorContext,
   publishAutomationJobCoordinator,
@@ -502,6 +503,23 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       // Explicit writer rollout: this host supplies transient isolation,
       // local measurement, native mutation, and browser export plumbing.
       adaptiveExecutionCapability: true,
+      // CR9 — the session grant gate. Every dependency is read LIVE at call
+      // time rather than captured here, because this coordinator is built once
+      // and the canvas actions, the projects, and the open document all change
+      // underneath it. Without a grant in this tab, the gate answers "no" and
+      // a queued rollout stays parked.
+      projectLookRolloutGate: createProjectLookRolloutGateV1({
+        readProjects: () => useLibraryStore.getState().projects,
+        readDocument: () => useEditorStore.getState().document,
+        pushVersionMode: (projectId, refId, next, versionId, options) =>
+          useLibraryStore.getState().pushDocumentVersionModeV1(projectId, refId, next, versionId, options),
+        get captureLibrarySnapshot() {
+          const actions = runtimeRef.current.actions as { captureLibrarySnapshot?: unknown } | null;
+          return typeof actions?.captureLibrarySnapshot === 'function'
+            ? actions.captureLibrarySnapshot as NonNullable<Parameters<typeof createProjectLookRolloutGateV1>[0]['captureLibrarySnapshot']>
+            : null;
+        },
+      }),
       onChanged: (jobId, change) => publishJobChange(jobId, change?.urgent ?? true),
     });
   }
