@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -198,7 +199,10 @@ import type { AutomationExecutionGate } from '@/lib/automation/recipe/executionG
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import {
+  publishEditorCoachKeylessSessionV1,
+  useCanvasActions,
+} from '@/ui/canvas/CanvasActionsContext';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import {
   reviewedProcedureV3RunCoordinator,
@@ -1080,6 +1084,47 @@ export function AgentRunWorkspace({
   // planner; the source is locked per run and never switches mid-run.
   const [runSourceChoice, setRunSourceChoice] =
     useState<AgentRunSourceChoiceV1>('auto');
+  /*
+    CR8c-wire — the editor coach's one eligibility fact, published from the
+    only place that knows it (north-star §11.37, CR8 §2.1 constraint 1).
+
+    THE EXPRESSION IS THE LITERAL CHOICE, NOT A RESOLVED SOURCE. The rule the
+    Guard is bound to is "the session retains an EXPLICITLY SELECTED literal
+    `runSource === 'local-planner'`", and it forbids inferring keyless from a
+    missing key, an absent companion, a transport failure, or a default. Three
+    nearby expressions would each have broken that:
+
+      · `effectiveRunSource === 'local-planner'` resolves `'auto'` through
+        `resolveAgentRunSourceV1`, so it reads an unanswered probe or a build
+        with no provider compiled in as a keyless CHOICE — the default and the
+        absent companion, both named in the rule;
+      · `instantAvailability !== null` is cr4's PROVEN-keyless seat, and proves
+        something else: that no provider transport exists in this session. It
+        is the right gate for offering a keyless posture and the wrong one for
+        a fact about what the operator selected, and it additionally carries
+        policy and Library conditions the coach has no business reading;
+      · `runSourceRef.current` is the LIVE RUN's locked source. The Guard
+        speaks about a hand edit made outside any run, so a value that only
+        exists once a run has started cannot be its predicate.
+
+    IT GRANTS NOTHING, AND IT LEAVES WITH THE WORKSPACE. The published boolean
+    can only make a local, advisory, measurement-only line appear on the
+    canvas; the seam it writes to holds no callback and no authority, and it is
+    session state that is never persisted or serialised. The cleanup publishes
+    `false`, so closing the workspace, unmounting it, or moving to any provider
+    source removes the coach.
+
+    WHY `useLayoutEffect`. §3.4 requires that clearing or changing the source
+    "synchronously restores any preview and removes the line before provider UI
+    mounts". A passive effect runs after paint, which would leave one painted
+    frame carrying a provider intake and a keyless coach together; a layout
+    effect publishes inside the same commit, so the canvas re-renders before
+    the browser paints the new source.
+  */
+  useLayoutEffect(() => {
+    publishEditorCoachKeylessSessionV1(runSourceChoice === 'local-planner');
+    return () => { publishEditorCoachKeylessSessionV1(false); };
+  }, [runSourceChoice]);
   const [runSourceLive, setRunSourceLive] = useState<AgentRunSourceV1>(
     localAiCompanionEnabled ? 'gemini' : 'local-planner',
   );
