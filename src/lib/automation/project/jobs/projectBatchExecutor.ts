@@ -16,7 +16,14 @@ import {
   type ProjectDocumentMaterializationDeps,
   materializeProjectDocuments,
   runAutomationRecipeWhileExclusive,
+  runProjectLookExecutableRecipeV1,
+  type LibraryVersionOutputCapabilityV1,
 } from '@/lib/automation/recipe/runtime';
+import type {
+  ProjectLookExecutableRecipeV1,
+  ProjectLookTargetBindingV1,
+  ProjectLookVersionPreparationV1,
+} from '@/lib/automation/recipe/libraryVersionOutput';
 import type { AutomationTransientDocumentLease } from '@/lib/automation/agent/canvasPort';
 import {
   AUTOMATION_JOB_CRITIC_IDS,
@@ -25,6 +32,7 @@ import {
   type AutomationJobCriticDelta,
   type AutomationJobCriticId,
   type AutomationJobCriticReceipt,
+  type AutomationJobLibraryVersionReceiptV1,
   type AutomationJobPlan,
 } from './types';
 import { assertAdaptiveEnvelopeFingerprint, assertProjectBatchProjectCurrent, decodeProjectBatchPlan, type ProjectBatchPlan } from './projectBatchPlan';
@@ -382,4 +390,197 @@ export function prepareProjectBatchExecution(
     // only the refs that were durably reviewed and queued.
     project: { ...project, documents: project.documents.filter((document) => selectedDocumentRefIds.has(document.id)) },
   };
+}
+
+/*
+ * ─────────────────────────────────────────────────────────────────────────────
+ * CR9 § 3A — one rollout target, in the only order that is safe.
+ *
+ * intent → open the exact editable source → reserve the version → mutate →
+ * capture → compare-and-swap the head → commit receipt.
+ *
+ * The reservation is deliberately INSIDE the lease and BEFORE the first
+ * mutation. Outside it, the capacity gate would be assessed against a document
+ * that is not open; after the mutation, the road back would be a promise made
+ * about work already done. Every refusal before the mutation is a skip that
+ * changed nothing; every failure after it is uncertain and stops.
+ *
+ * Every Library operation arrives injected. This module is UI-neutral and must
+ * stay that way: the AX21 arm lives in Agent Run UI, and a static import from
+ * here would drag that graph into Jobs.
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
+
+/** The pre-run reservation, injected so Jobs never imports Agent Run UI. */
+export type ProjectLookMintTargetRestorePointV1 = (input: Readonly<{
+  target: Readonly<{
+    projectId: string;
+    documentRefId: string;
+    expectedHeadTileDocumentId: string;
+    expectedProjectUpdatedAt: number;
+  }>;
+  versionId: string;
+}>) => Promise<
+  | { readonly status: 'minted'; readonly preparation: ProjectLookVersionPreparationV1 }
+  | { readonly status: 'refused'; readonly reason: string }
+>;
+
+/** The head compare-and-swap, injected for the same reason. */
+export type ProjectLookCommitHeadV1 = (input: Readonly<{
+  preparation: ProjectLookVersionPreparationV1;
+  next: Readonly<{ tileDocumentId: string; estimatedBytes: number; fidelity?: 'editable' | 'flattened'; width?: number; height?: number; layerCount?: number; revision?: number }>;
+}>) => Promise<
+  | { readonly status: 'committed'; readonly projectUpdatedAt: number }
+  | { readonly status: 'refused'; readonly reason: string }
+>;
+
+export interface ProjectLookRolloutTargetPortV1 {
+  readonly mintTargetRestorePoint: ProjectLookMintTargetRestorePointV1;
+  readonly commitHead: ProjectLookCommitHeadV1;
+  /** Exact editable capture of the open transient document. */
+  readonly captureEditableSnapshot: () => Promise<Readonly<{ tileDocumentId: string; estimatedBytes: number; fidelity: 'editable' | 'flattened' }>>;
+  readonly createVersionId: () => string;
+  readonly now: () => number;
+}
+
+export interface ProjectLookRolloutTargetInputV1 {
+  readonly executable: ProjectLookExecutableRecipeV1;
+  readonly binding: ProjectLookTargetBindingV1;
+  readonly title: string;
+  readonly expectedHeadTileDocumentId: string;
+  readonly expectedProjectUpdatedAt: number;
+  /** Written before the transient tab opens, so a crash names its own side. */
+  readonly recordIntent: (receipt: AutomationJobLibraryVersionReceiptV1) => Promise<void>;
+  readonly recordPrepared: (receipt: AutomationJobLibraryVersionReceiptV1) => Promise<void>;
+}
+
+export type ProjectLookRolloutTargetResultV1 =
+  | { readonly status: 'committed'; readonly receipt: AutomationJobLibraryVersionReceiptV1 }
+  | { readonly status: 'skipped'; readonly reason: string };
+
+/**
+ * Runs one target. It throws only where the outcome is genuinely unknown; a
+ * refusal that provably changed nothing returns `skipped` so the ledger records
+ * a retry-safe fact instead of an uncertainty that stops the whole rollout.
+ */
+export async function executeProjectLookRolloutTargetV1(
+  input: ProjectLookRolloutTargetInputV1,
+  port: ProjectLookRolloutTargetPortV1,
+  deps: ProjectBatchExecutorDeps,
+  guard?: AutomationRunGuard,
+): Promise<ProjectLookRolloutTargetResultV1> {
+  const openTransient = deps.runtime.actions?.withTransientLibrarySnapshotDocument;
+  if (!openTransient) {
+    // No flattened fallback. A `File` route would replace a layered, masked
+    // source with one raster and then save that over the person's document.
+    return { status: 'skipped', reason: 'This local editor cannot open a Library snapshot for exact editing.' };
+  }
+  const versionId = port.createVersionId();
+  await input.recordIntent({
+    version: 1,
+    state: 'intent',
+    versionId,
+    priorTileId: input.expectedHeadTileDocumentId,
+    currentTileId: null,
+    alternateVersionId: null,
+    projectUpdatedAt: input.expectedProjectUpdatedAt,
+    at: port.now(),
+  });
+  guard?.assertActive();
+
+  let skipped: string | null = null;
+  let committed: AutomationJobLibraryVersionReceiptV1 | null = null;
+
+  await openTransient(
+    { tileDocumentId: input.expectedHeadTileDocumentId, title: input.title },
+    async (lease) => {
+      guard?.assertActive();
+      lease.mutationAuthority.assertActive();
+      await deps.criticEvidence?.begin(lease);
+      const minted = await port.mintTargetRestorePoint({
+        target: {
+          projectId: input.binding.projectId,
+          documentRefId: input.binding.documentRefId,
+          expectedHeadTileDocumentId: input.expectedHeadTileDocumentId,
+          expectedProjectUpdatedAt: input.expectedProjectUpdatedAt,
+        },
+        versionId,
+      });
+      if (minted.status !== 'minted') {
+        // Nothing has been mutated yet, so this is a clean skip. The lease
+        // closes and discards the transient tab on the way out.
+        deps.criticEvidence?.revoke();
+        skipped = minted.reason;
+        return;
+      }
+      const preparation = minted.preparation;
+      await input.recordPrepared({
+        version: 1,
+        state: 'prepared',
+        versionId: preparation.versionId,
+        priorTileId: preparation.priorTileId,
+        currentTileId: null,
+        alternateVersionId: null,
+        projectUpdatedAt: preparation.projectUpdatedAtAfter,
+        at: preparation.preparedAt,
+      });
+      guard?.assertActive();
+
+      const capability: LibraryVersionOutputCapabilityV1 = {
+        target: input.binding,
+        commitPreparedHead: async () => {
+          // Capture happens INSIDE the lease, on the document the recipe just
+          // changed, at editable fidelity. A flattened capture here would be a
+          // silent downgrade of the person's layer stack.
+          const saved = await port.captureEditableSnapshot();
+          if (saved.fidelity !== 'editable') {
+            throw new Error('This rollout target could not be captured as an editable Library snapshot.');
+          }
+          const result = await port.commitHead({ preparation, next: { ...saved } });
+          if (result.status !== 'committed') {
+            throw new Error(result.reason);
+          }
+          return {
+            version: 1,
+            state: 'committed',
+            projectId: preparation.projectId,
+            documentRefId: preparation.documentRefId,
+            versionId: preparation.versionId,
+            priorTileId: preparation.priorTileId,
+            currentTileId: saved.tileDocumentId,
+            projectUpdatedAt: result.projectUpdatedAt,
+            committedAt: port.now(),
+          };
+        },
+      };
+
+      const executed = await runProjectLookExecutableRecipeV1(
+        input.executable,
+        deps.runtime,
+        lease,
+        preparation,
+        capability,
+        guard,
+        async (step) => { await deps.stepObserver?.({ file: new File([], input.title), index: input.binding.ordinal, step, documentId: lease.documentId, title: input.title }); },
+      );
+      await deps.criticEvidence?.finish(lease);
+      committed = {
+        version: 1,
+        state: 'committed',
+        versionId: executed.libraryVersion.versionId,
+        priorTileId: executed.libraryVersion.priorTileId,
+        currentTileId: executed.libraryVersion.currentTileId,
+        alternateVersionId: null,
+        projectUpdatedAt: executed.libraryVersion.projectUpdatedAt,
+        at: executed.libraryVersion.committedAt,
+      };
+    },
+    { isolateDocument: true },
+  );
+
+  if (skipped !== null) return { status: 'skipped', reason: skipped };
+  if (!committed) {
+    throw new Error('This rollout target ended without a Library commit receipt.');
+  }
+  return { status: 'committed', receipt: committed };
 }

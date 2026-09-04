@@ -9,6 +9,7 @@ import {
   createInteractiveAgentRunJobPlan,
   hasAutomationJobAttentionCondition,
   INTERACTIVE_AGENT_RUN_JOB_KIND,
+  PROJECT_LOOK_ROLLOUT_JOB_KIND,
   isTerminalAutomationJob,
   utf8AutomationBytes,
   type AutomationJobEventPayload,
@@ -21,6 +22,8 @@ import {
   type AutomationJobResolvedDecision,
   type AutomationJobAdaptiveVerificationReceipt,
   type AutomationJobCriticReceipt,
+  type AutomationJobLibraryVersionReceiptV1,
+  type AutomationJobReviewDecisionV1,
   type AutomationJobsPolicy,
   type AutomationJobStatus,
   type AutomationJobSubmission,
@@ -488,8 +491,26 @@ function checkpointAdvancesMonotonically(
   return true;
 }
 
+/**
+ * CR9 — the two job kinds that walk a per-target item ledger.
+ *
+ * Everything below that says "project batch" — the checkpoint summary, the
+ * cancellation report, the resume-safety rule, the pause boundary — is really
+ * about that ledger, not about the batch recipe. A rollout has the same ledger
+ * and the same crash surface, so it gets the same discipline rather than a
+ * second, subtly different copy of it.
+ */
+const CHECKPOINTED_PROJECT_JOB_KINDS: ReadonlySet<string> = new Set([
+  'project-batch-v1',
+  PROJECT_LOOK_ROLLOUT_JOB_KIND,
+]);
+
+function isCheckpointedProjectJobKind(kind: string): boolean {
+  return CHECKPOINTED_PROJECT_JOB_KINDS.has(kind);
+}
+
 function hasSafeProjectBatchBoundary(record: AutomationJobRecord): boolean {
-  return record.plan.kind === 'project-batch-v1'
+  return isCheckpointedProjectJobKind(record.plan.kind)
     && record.batchSummary?.activeOrdinal === null
     && record.batchSummary.resumeSafety === 'safe';
 }
@@ -682,7 +703,7 @@ export class AutomationJobsDatabase {
         control: { kind: 'none' },
         nextEventSequence: 0,
         fencingEpoch: 0,
-        ...(valid.plan.kind === 'project-batch-v1' ? { batchSummary: {
+        ...(isCheckpointedProjectJobKind(valid.plan.kind) ? { batchSummary: {
           total: valid.plan.attachments.length, completed: 0, processed: 0, skipped: 0, exported: 0,
           nextOrdinal: 0, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' as const,
         } } : {}),
@@ -1075,7 +1096,7 @@ export class AutomationJobsDatabase {
     cancelledAt: number,
     projectName?: string,
   ): Promise<AutomationJobRecord> {
-    if (record.plan.kind !== 'project-batch-v1') return record;
+    if (!isCheckpointedProjectJobKind(record.plan.kind)) return record;
     const ledger = await this.loadTransactionItems(itemsStore, record.id);
     if (record.batchSummary && ledger.corruptCount > 0) throw new Error('The project batch cancellation ledger contains corrupt targets.');
     const report = buildProjectBatchCancellationReport(record, ledger.items, cancelledAt, projectName);
@@ -1147,7 +1168,7 @@ export class AutomationJobsDatabase {
     return this.mutateFenced(jobId, fence, (record, now) => {
       if (record.control.kind === 'cancel' && completion.status !== 'cancelled') return null;
       if (completion.status === 'cancelled') {
-        if (record.plan.kind === 'project-batch-v1') return null;
+        if (isCheckpointedProjectJobKind(record.plan.kind)) return null;
         const reason = completion.reason ?? null;
         if (reason !== null) assertTextSafe(reason, 'cancellation reason');
         return cancelRunningRecord(record, now, reason);
@@ -1304,12 +1325,116 @@ export class AutomationJobsDatabase {
    * advisory write could survive on a running or uncertain target and read as
    * authoritative about work that never finished.
    */
-  async finishItem(jobId: string, fence: AutomationJobFence, ordinal: number, exportCount: number, criticReceipt?: AutomationJobCriticReceipt): Promise<AutomationJobMutationResult> {
+  async finishItem(jobId: string, fence: AutomationJobFence, ordinal: number, exportCount: number, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1): Promise<AutomationJobMutationResult> {
     if (!Number.isInteger(exportCount) || exportCount < 0) throw new Error('Item export count must be non-negative.');
     if (criticReceipt !== undefined && !decodeAutomationJobItem({ jobId, ordinal, attachmentId: 'validation', documentRefId: 'validation', status: 'succeeded', startedAt: 0, endedAt: 1, exportCount: 0, skipReason: null, criticReceipt })) {
       throw new Error('Automation job critic receipt is invalid.');
     }
-    return this.settleItem(jobId, fence, ordinal, 'succeeded', exportCount, null, criticReceipt);
+    if (libraryVersion !== undefined && !decodeAutomationJobItem({ jobId, ordinal, attachmentId: 'validation', documentRefId: 'validation', status: 'succeeded', startedAt: 0, endedAt: 1, exportCount: 0, skipReason: null, libraryVersion })) {
+      throw new Error('Automation job library version receipt is invalid.');
+    }
+    if (libraryVersion !== undefined && libraryVersion.state !== 'committed') {
+      throw new Error('A rollout target settles as succeeded only with a committed Library version.');
+    }
+    return this.settleItem(jobId, fence, ordinal, 'succeeded', exportCount, null, criticReceipt, libraryVersion);
+  }
+
+  /**
+   * CR9 — the pre-terminal Library receipt, written INSIDE the fenced attempt.
+   *
+   * Unlike CR8's advisory receipt, this one must exist before the work it
+   * describes: `intent` is written before the version is reserved and
+   * `prepared` after it, so a crash between the two leaves a record that says
+   * which side of the reservation it died on. That is the whole reconciliation
+   * story, and it is worth the pre-terminal write that CR8's advisory evidence
+   * deliberately avoids.
+   *
+   * Transitions are exact: nothing → `intent` → `prepared`, on a running item
+   * of a rollout job, with the same version and prior-head ids throughout.
+   * Repeating a write with identical ids is accepted (a retry after an
+   * ambiguous failure), and anything else is `invalid-transition`.
+   */
+  async recordItemLibraryVersion(jobId: string, fence: AutomationJobFence, ordinal: number, receipt: AutomationJobLibraryVersionReceiptV1): Promise<AutomationJobMutationResult> {
+    if (!decodeAutomationJobItem({ jobId, ordinal, attachmentId: 'validation', documentRefId: 'validation', status: 'running', startedAt: 0, endedAt: null, exportCount: 0, skipReason: null, libraryVersion: receipt })) {
+      throw new Error('Automation job library version receipt is invalid.');
+    }
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      if (record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND) return { status: 'invalid-transition' };
+      const summary = record.batchSummary;
+      if (!summary || summary.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE);
+      const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
+      if (!item || item.status !== 'running') return { status: 'invalid-transition' };
+      const existing = item.libraryVersion;
+      if (existing) {
+        // The ids are the identity of one reservation. A receipt naming a
+        // different version or a different pre-run head is a different attempt
+        // and must not overwrite the evidence of this one.
+        if (existing.versionId !== receipt.versionId || existing.priorTileId !== receipt.priorTileId) return { status: 'invalid-transition' };
+        if (existing.state === receipt.state) return { status: 'updated', job: record };
+        if (!(existing.state === 'intent' && receipt.state === 'prepared')) return { status: 'invalid-transition' };
+      } else if (receipt.state !== 'intent') {
+        return { status: 'invalid-transition' };
+      }
+      const nextItem: AutomationJobItem = { ...item, libraryVersion: receipt };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now) }, this.policy);
+      await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  /**
+   * CR9 — the Morning Review verdict, recorded after the job is terminal.
+   *
+   * This is the one item write with no lease fence, because the work it
+   * annotates is finished and no attempt owns the job any more. It is narrowed
+   * instead by exact expectations: only a rollout job, only a succeeded item,
+   * only a settled receipt whose current pointers are exactly the ones the
+   * caller read before it acted, and only a next receipt that keeps the same
+   * reservation identity. A stale caller — one that read the row, then someone
+   * else swapped it — refuses rather than writing a verdict about a head that
+   * has since moved.
+   */
+  async recordItemLibraryReviewV1(
+    jobId: string,
+    ordinal: number,
+    input: Readonly<{
+      expectedState: 'committed' | 'put-back';
+      expectedCurrentTileId: string;
+      receipt: AutomationJobLibraryVersionReceiptV1;
+      decision: AutomationJobReviewDecisionV1;
+    }>,
+  ): Promise<AutomationJobMutationResult> {
+    if (!decodeAutomationJobItem({ jobId, ordinal, attachmentId: 'validation', documentRefId: 'validation', status: 'succeeded', startedAt: 0, endedAt: 1, exportCount: 0, skipReason: null, libraryVersion: input.receipt, reviewDecision: input.decision })) {
+      throw new Error('Automation job review decision is invalid.');
+    }
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND) return { status: 'invalid-transition' };
+      // A review happens after the run. A job still holding a live lease is
+      // still writing heads, and a verdict on a moving target is not a verdict.
+      if (record.status === 'running') return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE);
+      const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
+      if (!item || item.status !== 'succeeded') return { status: 'invalid-transition' };
+      const existing = item.libraryVersion;
+      if (!existing || existing.state !== input.expectedState || existing.currentTileId !== input.expectedCurrentTileId) {
+        return { status: 'invalid-transition' };
+      }
+      // The reservation is what makes this row THIS target's history. A
+      // verdict may move the head between the two saved tiles; it may not
+      // rewrite which version was reserved or which head preceded the run.
+      if (existing.versionId !== input.receipt.versionId && input.receipt.state !== 'committed') return { status: 'invalid-transition' };
+      if (existing.priorTileId !== input.receipt.priorTileId) return { status: 'invalid-transition' };
+      const nextItem: AutomationJobItem = { ...item, libraryVersion: input.receipt, reviewDecision: input.decision };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now) }, this.policy);
+      await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
   }
 
   /** Fenced, immutable pre-execution receipt for an adaptive target. */
@@ -1418,7 +1543,7 @@ export class AutomationJobsDatabase {
   async markItemUncertain(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string): Promise<AutomationJobMutationResult> {
     assertTextSafe(reason, 'item uncertainty reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'uncertain', 0, reason);
   }
-  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt): Promise<AutomationJobMutationResult> {
+  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1): Promise<AutomationJobMutationResult> {
     // Canonical replay uses WebCrypto and therefore cannot run inside the
     // short-lived IDB write transaction. Capture the complete adaptive state,
     // validate it before opening that transaction, then require those exact
@@ -1458,7 +1583,16 @@ export class AutomationJobsDatabase {
       // Advisory evidence rides the exact running → succeeded transition and
       // is dropped on every other settlement, so no non-succeeded ledger row
       // can ever carry one.
-      const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}) };
+      // CR9 — a rollout target settles as succeeded only against the exact
+      // reservation it recorded before it mutated anything. Without this a
+      // commit receipt could be attached to a target whose version belongs to
+      // a different attempt, and the road back would point at the wrong tile.
+      if (libraryVersion && (!item.libraryVersion
+        || item.libraryVersion.versionId !== libraryVersion.versionId
+        || item.libraryVersion.priorTileId !== libraryVersion.priorTileId
+        || item.libraryVersion.state !== 'prepared')) return { status: 'invalid-transition' };
+      if (status === 'succeeded' && record.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND && !libraryVersion) return { status: 'invalid-transition' };
+      const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}) };
       const completed = status === 'uncertain' ? summary.completed : summary.completed + 1;
       const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);
       await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next)); return { status: 'updated', job: next };
@@ -1484,7 +1618,7 @@ export class AutomationJobsDatabase {
       if (!record) return { status: 'corrupt' };
       const now = this.now;
       if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
-      if (record.plan.kind !== 'project-batch-v1' || record.control.kind !== 'cancel') return { status: 'invalid-transition' };
+      if (!isCheckpointedProjectJobKind(record.plan.kind) || record.control.kind !== 'cancel') return { status: 'invalid-transition' };
       const items = store(AUTOMATION_JOB_ITEMS_STORE);
       const ledger = await this.loadTransactionItems(items, jobId);
       if (record.batchSummary && ledger.corruptCount > 0) return { status: 'corrupt' };
@@ -1560,7 +1694,7 @@ export class AutomationJobsDatabase {
           if (record.control.kind === 'cancel') return { status: 'updated', job: record };
           next = { ...record, updatedAt: bumpedTime(record, now), control: { kind: 'cancel', requestedAt: now, requestedBy } };
         } else if (record.status === 'cancelled') {
-          if (record.plan.kind !== 'project-batch-v1') return { status: 'updated', job: record };
+          if (!isCheckpointedProjectJobKind(record.plan.kind)) return { status: 'updated', job: record };
           try {
             const withReport = await this.withProjectBatchCancellationReport(
               record,
@@ -1576,7 +1710,7 @@ export class AutomationJobsDatabase {
           }
         } else if (!isTerminalAutomationJob(record.status)) {
           next = { ...record, status: 'cancelled', updatedAt: bumpedTime(record, now), control: { kind: 'none' }, lease: null, outcome: { kind: 'cancelled', completedAt: now, reason: `Cancelled by ${requestedBy}.` } } as AutomationJobRecord;
-          if (next.plan.kind === 'project-batch-v1') {
+          if (isCheckpointedProjectJobKind(next.plan.kind)) {
             try {
               next = await this.withProjectBatchCancellationReport(next, store(AUTOMATION_JOB_ITEMS_STORE), now);
             } catch {
@@ -1588,7 +1722,7 @@ export class AutomationJobsDatabase {
         // Project batches can have uncertain external exports or partially
         // materialized sources. A pause before the first claim is harmless;
         // after any attempt or step progress, recovery requires review.
-        if (record.plan.kind === 'project-batch-v1'
+        if (isCheckpointedProjectJobKind(record.plan.kind)
           && (!record.batchSummary || record.batchSummary.resumeSafety !== 'safe')) {
           return { status: 'invalid-transition' };
         }

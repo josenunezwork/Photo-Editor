@@ -17,14 +17,22 @@ import {
   executeProjectBatchPlan,
   executeProjectBatchTarget,
   executeAdaptiveProjectBatchTarget,
+  executeProjectLookRolloutTargetV1,
   prepareProjectBatchCriticEvidence,
   prepareProjectBatchExecution,
+  type ProjectLookRolloutTargetPortV1,
 } from './projectBatchExecutor';
 import { decodeProjectBatchPlan } from './projectBatchPlan';
+import {
+  assertProjectLookRolloutCurrentV1,
+  decodeProjectLookRolloutPlanV1,
+  expectedHeadTileFor,
+} from './projectLookRolloutPlan';
 import {
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
 } from './projectBatchReport';
+import { PROJECT_LOOK_ROLLOUT_JOB_KIND } from './types';
 import type {
   AutomationJobFence,
   AutomationJobPlannerProvenance,
@@ -55,6 +63,26 @@ export interface AutomationJobCoordinatorOptions {
   resolveLookPreset?: (presetId: string) => OpPreset | undefined;
   /** Reader-first rollout gate: an older runner observes but never claims adaptive records. */
   adaptiveExecutionCapability?: boolean;
+  /**
+   * CR9 — the ONLY thing that makes a `project-look-rollout-v1` job runnable.
+   *
+   * The durable record says `executionAuthority: 'none'` and means it: without
+   * this gate — a fresh tab, a reload, an expired grant, a Stop — the job is
+   * never claimed and its remaining targets stay parked. The item ledger is
+   * evidence of what happened, never permission to continue.
+   */
+  projectLookRolloutGate?: ProjectLookRolloutGateV1;
+}
+
+/** CR9 — the in-memory grant, seen by the coordinator as three questions. */
+export interface ProjectLookRolloutGateV1 {
+  /** Is a live, unexpired grant bound to this exact job right now? */
+  hasLiveGrant(jobId: string): boolean;
+  /** Spend one count on one exact target. `false` means do not mutate it. */
+  claimTarget(jobId: string, documentRefId: string): boolean;
+  /** The per-target Library operations, or `null` when they are unavailable. */
+  createTargetPort(jobId: string): ProjectLookRolloutTargetPortV1 | null;
+  revoke(jobId: string, reason: string): void;
 }
 
 export type AutomationCoordinatorRunResult =
@@ -306,9 +334,20 @@ export class AutomationJobCoordinator {
             job.status === 'queued' && job.plan.kind === 'project-batch-v1'
             && (job.notBeforeAt === undefined || job.notBeforeAt <= now),
         );
+      // CR9 — a rollout job becomes a candidate only while its session grant
+      // is alive in THIS tab. Everything else about it — the plan, the ledger,
+      // the receipts — survives a reload; the permission does not.
+      const grantedRollouts = listing.jobs.filter(
+        (job) => job.status === 'queued' && job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
+          && (job.notBeforeAt === undefined || job.notBeforeAt <= now)
+          && this.options.projectLookRolloutGate?.hasLiveGrant(job.id) === true,
+      );
       const unsupportedAdaptive = queuedProjectJobs.find((job) => job.plan.goalEnvelopeSnapshot !== undefined && (this.options.adaptiveExecutionCapability !== true || !adaptivePlanSupported(job)));
-      const candidate = queuedProjectJobs
-        .filter((job) => (job.plan.goalEnvelopeSnapshot === undefined) || (this.options.adaptiveExecutionCapability === true && adaptivePlanSupported(job)))
+      const candidate = [
+        ...queuedProjectJobs
+          .filter((job) => (job.plan.goalEnvelopeSnapshot === undefined) || (this.options.adaptiveExecutionCapability === true && adaptivePlanSupported(job))),
+        ...grantedRollouts,
+      ]
         .sort(
           (left, right) =>
             left.createdAt - right.createdAt || left.id.localeCompare(right.id),
@@ -508,7 +547,7 @@ export class AutomationJobCoordinator {
         );
         if (terminalLedgerProblem) throw new Error(terminalLedgerProblem);
         if (
-          claimed.job.plan.kind !== 'project-batch-v1' ||
+          !(claimed.job.plan.kind === 'project-batch-v1' || claimed.job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND) ||
           claimed.job.plan.target.kind !== 'project'
         ) {
           return { status: 'ineligible', jobId: job.id };
@@ -610,21 +649,37 @@ export class AutomationJobCoordinator {
       const project = await this.options.getProject(
         job.plan.target.kind === 'project' ? job.plan.target.projectId : '',
       );
-      const prepared = prepareProjectBatchExecution(
-        job.plan,
-        project,
-        this.options.resolveLookPreset,
-      );
+      // CR9 — a rollout is prepared from its own closed scope. It shares this
+      // whole loop's fencing, pause/cancel handling and ledger discipline; only
+      // the per-target work below differs.
+      const rollout = job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
+        ? decodeProjectLookRolloutPlanV1(job.plan)
+        : null;
+      if (job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND && !rollout) {
+        throw new Error('This look rollout job has an invalid durable plan.');
+      }
+      const rolloutPort = rollout ? this.options.projectLookRolloutGate?.createTargetPort(job.id) ?? null : null;
+      if (rollout && !rolloutPort) {
+        // The grant vanished between claim and execution. Park rather than run.
+        return { status: 'ineligible', jobId: job.id };
+      }
+      const prepared = rollout
+        ? null
+        : prepareProjectBatchExecution(
+          job.plan,
+          project,
+          this.options.resolveLookPreset,
+        );
       const cancellationReportInput = {
-        projectName: prepared.project.name,
-        projectId: prepared.project.id,
+        projectName: prepared?.project.name ?? (job.plan.target.kind === 'project' ? job.plan.target.projectName ?? 'Deleted Project' : 'Deleted Project'),
+        projectId: prepared?.project.id ?? (job.plan.target.kind === 'project' ? job.plan.target.projectId : ''),
         recipeName: job.plan.recipeSnapshot.name,
         ...(job.plan.plannerProvenance
           ? { plannerProvenance: job.plan.plannerProvenance }
           : {}),
       };
       // Preflight the approved source bytes before any other target may mutate.
-      if (prepared.plan.approvedCanaryDocumentRefId) {
+      if (prepared && prepared.plan.approvedCanaryDocumentRefId) {
         const canary = prepared.project.documents.find(
           (item) => item.id === prepared.plan.approvedCanaryDocumentRefId,
         );
@@ -784,6 +839,76 @@ export class AutomationJobCoordinator {
               executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
               ...(criticEvidence ? { criticEvidence } : {}),
             };
+            if (rollout && rolloutPort) {
+              // CR9 — one rollout target. Every precondition is rechecked HERE,
+              // against live state, no matter what the preflight said when the
+              // person pressed the button.
+              const witness = rollout.scope.targetWitnesses.find((entry) => entry.documentRefId === item.documentRefId);
+              const liveProject = await this.options.getProject(rollout.scope.projectId);
+              const ledgerNow = await this.options.database.listItems(job.id);
+              const currentness = assertProjectLookRolloutCurrentV1(rollout.scope, liveProject, ledgerNow.items);
+              if (!witness || currentness.status !== 'current') {
+                this.options.projectLookRolloutGate?.revoke(job.id, currentness.status === 'current' ? 'target-missing' : currentness.reason);
+                requireMutation(
+                  await this.options.database.skipItem(job.id, fence, item.ordinal, 'This project changed after the rollout was queued, so this photo was not run.'),
+                  'record a skipped target',
+                );
+              } else if (!this.options.projectLookRolloutGate?.claimTarget(job.id, item.documentRefId)) {
+                // The count is spent, expired, or revoked. Park by skipping
+                // this target with a truthful sentence; nothing was mutated.
+                requireMutation(
+                  await this.options.database.skipItem(job.id, fence, item.ordinal, 'This rollout permission ended before this photo ran.'),
+                  'record a skipped target',
+                );
+              } else {
+                const targetRef = liveProject?.documents.find((document) => document.id === item.documentRefId);
+                const result = await executeProjectLookRolloutTargetV1({
+                  executable: rollout.executable,
+                  binding: { jobId: job.id, ordinal: item.ordinal, projectId: rollout.scope.projectId, documentRefId: item.documentRefId },
+                  title: targetRef?.title ?? item.documentRefId,
+                  expectedHeadTileDocumentId: expectedHeadTileFor(witness, item.libraryVersion),
+                  expectedProjectUpdatedAt: liveProject?.updatedAt ?? rollout.scope.projectUpdatedAt,
+                  recordIntent: async (receipt) => {
+                    requireMutation(await this.options.database.recordItemLibraryVersion(job.id, fence, item.ordinal, receipt), 'record the Library version intent');
+                  },
+                  recordPrepared: async (receipt) => {
+                    requireMutation(await this.options.database.recordItemLibraryVersion(job.id, fence, item.ordinal, receipt), 'record the prepared Library version');
+                  },
+                }, rolloutPort, executorDeps, guard);
+                await renewAndObserve('target-boundary');
+                if (result.status === 'skipped') {
+                  requireMutation(
+                    await this.options.database.skipItem(job.id, fence, item.ordinal, result.reason),
+                    'record a skipped target',
+                  );
+                } else {
+                  requireMutation(
+                    await this.options.database.finishItem(job.id, fence, item.ordinal, 0, criticEvidence?.receipt(), result.receipt),
+                    'finish a target',
+                  );
+                }
+              }
+              this.changed(job.id, 'coalesced');
+              const afterRollout = await this.options.database.load(job.id);
+              if (afterRollout.job?.status === 'running' && afterRollout.job.control.kind === 'cancel') {
+                requireMutation(
+                  await this.finalizeCheckpointedCancellation(job.id, fence, 'Cancelled at a confirmed target boundary.', cancellationReportInput.projectName),
+                  'cancel the batch',
+                );
+                this.changed(job.id);
+                return { status: 'ran', jobId: job.id };
+              }
+              if (afterRollout.job?.status === 'running' && afterRollout.job.control.kind === 'pause') {
+                requireMutation(
+                  await this.options.database.transition(job.id, fence, { status: 'paused' }),
+                  'pause the batch',
+                );
+                this.changed(job.id);
+                return { status: 'ran', jobId: job.id };
+              }
+              continue;
+            }
+            if (!prepared) return { status: 'ineligible', jobId: job.id };
             const adaptive = prepared.plan.goalEnvelopeSnapshot !== null;
             const run = adaptive
               ? await executeAdaptiveProjectBatchTarget(prepared, item.documentRefId, executorDeps, async (decision) => {
@@ -990,8 +1115,8 @@ export class AutomationJobCoordinator {
             id: `report:${job.id}`,
             name: 'Project Batch Report',
             summary: projectBatchReportSummary({
-              projectName: prepared.project.name,
-              projectId: prepared.project.id,
+              projectName: cancellationReportInput.projectName,
+              projectId: cancellationReportInput.projectId,
               recipeName: job.plan.recipeSnapshot.name,
               processed: summary.processed,
               skipped: summary.skipped,
@@ -1070,7 +1195,7 @@ export class AutomationJobCoordinator {
     if (fresh.job?.status !== 'running' || fresh.job.control.kind !== 'cancel')
       return null;
     const cancelled =
-      fresh.job.plan.kind === 'project-batch-v1'
+      fresh.job.plan.kind === 'project-batch-v1' || fresh.job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
         ? await this.options.database.finalizeProjectBatchCancellation(
             jobId,
             fence,
@@ -1423,7 +1548,7 @@ export class AutomationJobCoordinator {
       const requested =
         fresh.job?.status === 'running' ? fresh.job.control.kind : 'none';
       const result =
-        requested === 'cancel' && fresh.job?.plan.kind === 'project-batch-v1'
+        requested === 'cancel' && (fresh.job?.plan.kind === 'project-batch-v1' || fresh.job?.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND)
           ? await this.options.database.finalizeProjectBatchCancellation(
               job.id,
               fence,
