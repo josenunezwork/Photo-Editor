@@ -43,11 +43,13 @@ import {
   AGENT_INSTANT_POSTURE_INSTANT_COPY,
   AGENT_INSTANT_POSTURE_LEGEND_COPY,
   AGENT_INSTANT_REWIND_ACTION_LABEL_V1,
+  AGENT_INSTANT_REWIND_CONFIRM_LABEL_V1,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
   AGENT_RUN_RESTORE_POINT_SAVED_COPY,
   AGENT_INSTANT_RUN_ACTION_COPY,
   AGENT_INSTANT_WINDOW_KEPT_COPY,
   agentInstantCanvasReplyAccessibleNameV1,
+  agentInstantRewindConfirmationCopyV1,
   agentInstantRunHistoryGroupLabelV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
@@ -186,6 +188,74 @@ async function openInstantEligibleAgentRun(page: Page, name: string): Promise<vo
   await expect(agentRunWorkspace(page)).toBeVisible();
 }
 
+/**
+ * The canonical KEYLESS INSTANT intake — the twin of
+ * `prepareAndRunProviderGoal` in `tests/e2e/agent-run.browser.spec.ts`.
+ *
+ * CR4's RENAME lane (2026-09-04). The provider helper's third statement ticks a
+ * checkbox whose accessible name is
+ * `agentRunDirectProviderConsentSentenceV1('Google Gemini', …)`; this seat has
+ * no such checkbox and no Prepare control at all, because the gesture that
+ * opens the window IS the consent (ADR 0070). Two helpers, two seats, and
+ * neither one branches on a build default:
+ *
+ * - the source is CHOSEN here rather than inherited. On a keyless build
+ *   `resolveAgentRunSourceV1` already answers `local-planner`, so this is a
+ *   no-op on the seat it is written for — and a loud failure on any build where
+ *   a provider is offered, which is exactly the silence a defaulted helper
+ *   would buy;
+ * - the wait is on the admission actually SETTLING (§ 3.3's awaited durable
+ *   write), not on a sleep: `Saving Restore Point…` may be gone by the time the
+ *   first poll runs, so the race-tolerant read below accepts either the pending
+ *   label or the exit control that only exists once the grant is published;
+ * - and both consent surfaces are asserted ABSENT, so a scenario that thinks it
+ *   is testing Instant cannot quietly be testing Ask.
+ *
+ * It is for ADMITTED windows. A scenario about a refusal (`version-slots-full`)
+ * must drive the intake itself — this helper would time out on the exit that a
+ * refused admission never publishes, which is the correct failure.
+ */
+async function runInstantLocalGoal(page: Page, goal: string): Promise<void> {
+  const workspace = agentRunWorkspace(page);
+
+  const source = workspace.getByTestId('agent-run-source-disclosure');
+  const summary = source.locator("summary[aria-label='Run source']");
+  await expect(summary).toBeVisible();
+  await summary.click();
+  const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
+  await expect(localPlanner).toBeEnabled();
+  await localPlanner.check();
+  await expect(localPlanner).toBeChecked();
+
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(goal);
+  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
+  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
+  // Gate on quiet ground: the readiness poll happens BEFORE the click that
+  // saturates the main thread with admission, capture and the local turn.
+  await expect(run).toBeEnabled();
+  await run.click();
+
+  const exit = workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY });
+  await expect
+    .poll(async () => {
+      const pending = await workspace
+        .getByText(AGENT_INSTANT_ADMISSION_PENDING_COPY)
+        .count();
+      return pending + (await exit.count());
+    })
+    .toBeGreaterThan(0);
+  // Settled: the exit exists for exactly as long as the grant does.
+  await expect(exit).toBeVisible();
+
+  // Neither consent surface belongs to this seat.
+  await expect(
+    workspace.getByRole('button', { name: 'Prepare Exact Preview' }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.locator('[data-testid="agent-run-interactive-s-consent"]'),
+  ).toHaveCount(0);
+}
+
 test('a keyless seat offers the posture, and Ask is what it opens in', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openInstantEligibleAgentRun(page, 'Instant posture default');
@@ -239,44 +309,18 @@ test('an admitted window saves a restore point first, then hides Prepare and the
   const workspace = agentRunWorkspace(page);
   const versionsBefore = await savedVersionCount(page);
 
-  await workspace
-    .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill('make the layer a little more opaque');
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
-  await expect(run).toBeEnabled();
-  await run.click();
-
-  // The pending label is the visible proof that dispatch WAITS for the write.
-  // It may settle quickly, so this is a race-tolerant observation of either the
-  // pending label or the state that only exists after it.
-  await expect
-    .poll(async () => {
-      const pending = await workspace
-        .getByText(AGENT_INSTANT_ADMISSION_PENDING_COPY)
-        .count();
-      const exit = await workspace
-        .getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY })
-        .count();
-      return pending + exit;
-    })
-    .toBeGreaterThan(0);
+  /*
+    The intake, the wait on the admission actually settling, and the absence of
+    both consent surfaces are `runInstantLocalGoal`'s — this is the scenario
+    that documents what the helper asserts, so it calls it rather than keeping
+    a second copy of the same six statements beside it. The pending label is
+    still the visible proof that dispatch WAITS for the durable write; the
+    helper reads it race-tolerantly, because it may already have settled.
+  */
+  await runInstantLocalGoal(page, 'make the layer a little more opaque');
 
   // Exactly one durable version was written, before anything ran.
   await expect.poll(() => savedVersionCount(page)).toBe(versionsBefore + 1);
-
-  // The two visible consent surfaces are gone — and only these two.
-  await expect(
-    workspace.getByRole('button', { name: 'Prepare Exact Preview' }),
-  ).toHaveCount(0);
-  await expect(
-    workspace.locator('[data-testid="agent-run-interactive-s-consent"]'),
-  ).toHaveCount(0);
-
-  // The exit is reachable for as long as the window is.
-  await expect(
-    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
-  ).toBeVisible();
 
   /*
     North-star § 11.21's refusal half, in the browser: this window is live and
@@ -382,15 +426,7 @@ test('one witnessed Instant edit gives the run-history group the one chip host',
     `goal-unmatched`, so it can never produce a mark, a group, or a host. This
     is the closed-set phrasing the provider-free specs already run on.
   */
-  await workspace
-    .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill('Set the active layer opacity to 50%.');
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
-  // Gate on quiet ground: the readiness poll happens BEFORE the click that
-  // saturates the main thread with admission, capture and the local turn.
-  await expect(run).toBeEnabled();
-  await run.click();
+  await runInstantLocalGoal(page, 'Set the active layer opacity to 50%.');
 
   // Before the edit lands there is nothing to keep, so there is no host. After
   // it lands there is exactly one, and the group's own summary says so.
@@ -506,16 +542,10 @@ test('four keyless edits apply in one window, over one restore point', async ({
     twice: ADR 0070 decision 2 admits reads only when the accepted plan lists
     them, and a read step would spend a turn this scenario does not need.
   */
-  await workspace
-    .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill(
-      'Add a sepia effect to the whole image with amount 0.8, add a posterize effect to the whole image with levels 4, add a solarize effect to the whole image with threshold 0.5, and apply an invert filter to the whole image.',
-    );
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
-  // Gate on quiet ground, before the click that saturates the main thread.
-  await expect(run).toBeEnabled();
-  await run.click();
+  await runInstantLocalGoal(
+    page,
+    'Add a sepia effect to the whole image with amount 0.8, add a posterize effect to the whole image with levels 4, add a solarize effect to the whole image with threshold 0.5, and apply an invert filter to the whole image.',
+  );
 
   // The plan is the operator's decision and stays one: ADR 0013 approval is not
   // something Instant may skip, and this is the only press in the scenario.
@@ -613,13 +643,7 @@ test('a hand edit mid-window revokes the window it did not belong to', async ({
   await openInstantEligibleAgentRun(page, 'Instant hand-edit revocation');
   const workspace = agentRunWorkspace(page);
 
-  await workspace
-    .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill('Set the active layer opacity to 50%.');
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
-  await expect(run).toBeEnabled();
-  await run.click();
+  await runInstantLocalGoal(page, 'Set the active layer opacity to 50%.');
 
   // One witnessed edit, marked, with the window still live around it.
   const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
@@ -676,15 +700,10 @@ test('the window admits four and refuses the fifth', async ({ page }) => {
   const workspace = agentRunWorkspace(page);
 
   // The four-edit goal plus one more clause the closed lexicon serves.
-  await workspace
-    .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill(
-      'Add a sepia effect to the whole image with amount 0.8, add a posterize effect to the whole image with levels 4, add a solarize effect to the whole image with threshold 0.5, apply an invert filter to the whole image, and set the active layer opacity to 50%.',
-    );
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
-  await expect(run).toBeEnabled();
-  await run.click();
+  await runInstantLocalGoal(
+    page,
+    'Add a sepia effect to the whole image with amount 0.8, add a posterize effect to the whole image with levels 4, add a solarize effect to the whole image with threshold 0.5, apply an invert filter to the whole image, and set the active layer opacity to 50%.',
+  );
 
   const card = workspace.getByTestId('agent-run-plan-review');
   await expect(card).toBeVisible();
@@ -789,14 +808,7 @@ test('the run-history seat reaches the phone strip, and Keep settles the window 
   // The same served goal the § 11.21 scenario uses: only a real witnessed edit
   // turns the group on, and the closed-set phrasing is what the on-device
   // planner actually serves.
-  await workspace
-    .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill('Set the active layer opacity to 50%.');
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
-  // Gate on quiet ground, before the click that saturates the main thread.
-  await expect(run).toBeEnabled();
-  await run.click();
+  await runInstantLocalGoal(page, 'Set the active layer opacity to 50%.');
 
   const groupLabel = agentInstantRunHistoryGroupLabelV1(1);
   await expect(workspace.locator('[data-agent-canvas-reply-controls="true"]')).toContainText(
@@ -895,14 +907,9 @@ test('the exit revokes the window and hands the ordinary control back', async ({
   await openInstantEligibleAgentRun(page, 'Instant exit');
   const workspace = agentRunWorkspace(page);
 
-  await workspace
-    .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill('make the layer a little more opaque');
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  await workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY }).click();
+  await runInstantLocalGoal(page, 'make the layer a little more opaque');
 
   const exit = workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY });
-  await expect(exit).toBeVisible();
   await exit.click();
 
   await expect(exit).toHaveCount(0);
@@ -978,14 +985,7 @@ test('one Instant window leaves exactly one new Library version', async ({ page 
   // The served closed-set goal: one witnessed edit is enough to prove a run
   // that actually reached `requesting`, and a longer window is a different
   // scenario's job.
-  await workspace
-    .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill('Set the active layer opacity to 50%.');
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
-  // Gate on quiet ground, before the click that saturates the main thread.
-  await expect(run).toBeEnabled();
-  await run.click();
+  await runInstantLocalGoal(page, 'Set the active layer opacity to 50%.');
 
   // The window applied its edit, so the run is past `requesting` and AX21's
   // trigger has had its turn.
@@ -1047,5 +1047,307 @@ test('an ordinary consented run still saves exactly one restore point', async ({
   await expect(notice).toHaveText(AGENT_RUN_RESTORE_POINT_SAVED_COPY);
   await expect.poll(() => savedVersionCount(page)).toBe(versionsBefore + 1);
   expect(await savedVersionCount(page)).toBe(versionsBefore + 1);
+  browserErrors.assertClean();
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
+   CR4's RENAME lane (2026-09-04) — the browser scenarios cr4 Half B and
+   cr4-host handed up as PROSE.
+
+   ## Status: HANDED UP UNRUN
+   Both lanes were forbidden `tests/e2e/**` by the cr4 spec's § 8 negative list,
+   so each described the browser proof its own unit tests could not give and
+   left it to this lane; the five below are those descriptions written as
+   scenarios. They have NOT been run — this lane is forbidden Playwright too —
+   and the orchestrator's e2e gate owns their first execution. Anything here is
+   a claim about the implementation until that run dates it, exactly like the
+   rest of this file was before 2026-09-04.
+
+   ## What only a browser can say about a hold
+   Every one of them turns on a real, captured press. `element.click()` and a
+   window-dispatched `KeyboardEvent` both skip pointer capture, both skip the
+   250 ms the audition has to outlast, and neither can lose a tab — which is
+   why cr4-host's three release paths (`pointerup` off the trigger, the hidden
+   tab, the held key) are exactly the paths a synthetic test cannot reach.
+
+   The signal they all read is the accessible one: while the run-checkpoint
+   before-source holds the canvas, CanvasView's comparison live region carries
+   the sentence pinned below, and every end of the hold empties it. It is a
+   literal in `src/ui/canvas/CanvasView.tsx` (the `comparisonActive` ternary's
+   `transientComparisonCheckpointShowing` arm) rather than an exported constant,
+   so it is restated here; promoting it into `workspace/copy.ts` is CR4 product
+   code and belongs to whoever owns that file next, not to a pin lane.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/** CanvasView's comparison channel while a run checkpoint is being auditioned. */
+const COMPARISON_CHECKPOINT_ANNOUNCEMENT =
+  'Showing the saved comparison point. Release to return to the current canvas.';
+
+/**
+ * The announcement, as a locator: present exactly while the hold is showing the
+ * before-source, and absent the moment any release path restores the document.
+ */
+function comparingHold(page: Page) {
+  return page.getByText(COMPARISON_CHECKPOINT_ANNOUNCEMENT);
+}
+
+/** The one witnessed edit every hold scenario below is taken over. */
+async function oneWitnessedInstantEdit(page: Page, name: string): Promise<void> {
+  await openInstantEligibleAgentRun(page, name);
+  await runInstantLocalGoal(page, 'Set the active layer opacity to 50%.');
+  await expect(
+    agentRunWorkspace(page).locator('[data-agent-canvas-reply-controls="true"]'),
+  ).toContainText(agentInstantRunHistoryGroupLabelV1(1));
+}
+
+/**
+ * cr4 Half B, handed up: "a drag release over the run-history frame group
+ * performs no Undo".
+ *
+ * The group lives inside a SHARED host whose other callers — cr1's proposal
+ * frames, cr2b's plan frames, cr3b's strength frames — legitimately commit on
+ * selection. So "a release resolves nothing" cannot be a property of the host;
+ * it has to be a property of these callbacks, and `touchConsentInvariant.test.ts`
+ * clause 5 pins that at the source level. This is the same claim measured
+ * through a real pointer, which is the only place the browser's own
+ * mousedown/mouseup → click target rule is in play.
+ */
+test('a drag released across the run-history frames undoes nothing', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await oneWitnessedInstantEdit(page, 'Instant drag release');
+  const workspace = agentRunWorkspace(page);
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  const before = await editorFacts(page);
+
+  const trigger = host.locator('[data-agent-canvas-reply-trigger="true"]');
+  await trigger.click();
+  const frames = workspace.getByRole('listbox');
+  await expect(frames).toBeVisible();
+  const action = host.locator('[data-agent-canvas-reply-group-action="true"]');
+  // Nothing is selected yet, so the one reversal control cannot even be armed.
+  await expect(action).toHaveAttribute('aria-disabled', 'true');
+
+  const from = await frames
+    .getByRole('option', { name: AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1 })
+    .boundingBox();
+  const to = await frames
+    .getByRole('option', { name: /Agent edit 1/ })
+    .boundingBox();
+  if (!from || !to) throw new Error('The run-history frames have no layout.');
+
+  // The gesture a touch surface makes by accident: press on one frame, release
+  // over another. The browser dispatches its `click` to the two targets' common
+  // ancestor — the listbox — so no frame's `onCommit` runs at all, and the
+  // hover the drag passes through auditions without selecting.
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+
+  // No undo, no redo, no revision — and no selection either, which is the
+  // discriminator: a release that HAD committed would have closed the listbox
+  // and enabled the action.
+  expect(await editorFacts(page)).toEqual(before);
+  await expect(action).toHaveAttribute('aria-disabled', 'true');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
+  await expect(
+    workspace.locator('[data-testid="agent-instant-posture-instant"]'),
+  ).toBeChecked();
+  browserErrors.assertClean();
+});
+
+/**
+ * cr4 Half B, handed up: "the two-press confirmed rewind exposes Redo".
+ *
+ * The whole authority argument of ADR 0070 rests on this being true: an
+ * unreviewed edit is admissible because it is visibly reversible, and the
+ * reversal is a labelled press plus a second explicit confirmation — never a
+ * gesture, never a selection. What the second press leaves behind is native
+ * Redo, which is why the confirmation sentence says so.
+ */
+test('two labelled presses rewind the window, and Redo still holds the edit', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await oneWitnessedInstantEdit(page, 'Instant two-press rewind');
+  const workspace = agentRunWorkspace(page);
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  const before = await editorFacts(page);
+  expect(before.redo).toBe(0);
+
+  // Selection is not execution: a press on a frame records a target and stops.
+  await host.locator('[data-agent-canvas-reply-trigger="true"]').click();
+  await workspace
+    .getByRole('listbox')
+    .getByRole('option', { name: AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1 })
+    .click();
+  expect(await editorFacts(page)).toEqual(before);
+
+  const action = host.locator('[data-agent-canvas-reply-group-action="true"]');
+  await expect(action).toHaveText(AGENT_INSTANT_REWIND_ACTION_LABEL_V1);
+  await expect(action).toHaveAttribute('aria-disabled', 'false');
+
+  // The first press asks the question — in the group's own words, naming the
+  // count and the target — and changes no document.
+  await action.click();
+  await expect(action).toHaveText(AGENT_INSTANT_REWIND_CONFIRM_LABEL_V1);
+  await expect(host).toContainText(
+    agentInstantRewindConfirmationCopyV1(1, AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1),
+  );
+  expect(await editorFacts(page)).toEqual(before);
+
+  // The second press is the only path in the product that presses native Undo.
+  await action.click();
+  await expect.poll(async () => (await editorFacts(page)).undo).toBe(before.undo - 1);
+  const after = await editorFacts(page);
+  expect(after.redo).toBe(1);
+
+  // A live rewind ENDS Instant — success or drift — and the recovery it leaves
+  // behind is the Redo the confirmation promised.
+  await expect(
+    workspace.locator('[data-testid="agent-instant-posture-ask"]'),
+  ).toBeChecked();
+  await expect(host).toHaveCount(0);
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
+  ).toHaveCount(0);
+  browserErrors.assertClean();
+});
+
+/**
+ * cr4-host, handed up: "a hold ended by switching tabs restores current pixels".
+ *
+ * `onHoldEnd` fires exactly once across seven paths, and a hidden tab is the
+ * one no synthetic test can reach: it is the browser, not the page, that
+ * decides the press is over. Failing to restore here is the worst of the seven,
+ * because the operator comes back to a stale image and believes it is current.
+ *
+ * If this scenario fails at the `visibilityState` poll rather than at the
+ * announcement, the environment — not the product — refused to background the
+ * page; the honest repair is a real second tab, never a redefinition of
+ * `document.visibilityState` dressed up as one.
+ */
+test('a hold ended by switching tabs restores the current canvas', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await oneWitnessedInstantEdit(page, 'Instant hold tab switch');
+  const workspace = agentRunWorkspace(page);
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  const trigger = host.locator('[data-agent-canvas-reply-trigger="true"]');
+  const before = await editorFacts(page);
+
+  const box = await trigger.boundingBox();
+  if (!box) throw new Error('The run-history chip has no layout.');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  // The 250 ms is waited out by polling the signal it produces, never slept.
+  await expect(comparingHold(page)).toHaveCount(1);
+
+  const other = await page.context().newPage();
+  await other.bringToFront();
+  await expect
+    .poll(() => page.evaluate(() => document.visibilityState))
+    .toBe('hidden');
+
+  // The press is still physically down, and the audition is already over.
+  await expect(comparingHold(page)).toHaveCount(0);
+
+  await other.close();
+  await page.bringToFront();
+  await page.mouse.up();
+
+  // Ending a hold twice ends it once: the release path is idempotent, and a
+  // hold has never resolved anything in either direction.
+  await expect(comparingHold(page)).toHaveCount(0);
+  expect(await editorFacts(page)).toEqual(before);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
+  browserErrors.assertClean();
+});
+
+/**
+ * cr4-host, handed up: "a held Space/Enter on the chip auditions without the
+ * browser's synthesized click opening the listbox, and a short press still
+ * opens it".
+ *
+ * A `<button>` synthesizes a click from Enter on keydown and from Space on
+ * keyup, so without suppression no key could ever be HELD on this trigger —
+ * the first keydown would open the listbox over the frame the hold is about to
+ * show. Suppressing native activation for the press is what buys the keyboard
+ * the same audition the pointer has, and the cost of getting it wrong is a
+ * chip that no longer opens at all, so both halves are asserted here.
+ */
+test('a held key on the chip auditions, and a short press still opens the listbox', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await oneWitnessedInstantEdit(page, 'Instant held key audition');
+  const workspace = agentRunWorkspace(page);
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  const trigger = host.locator('[data-agent-canvas-reply-trigger="true"]');
+  const before = await editorFacts(page);
+
+  await trigger.focus();
+  await page.keyboard.down('Space');
+  await expect(comparingHold(page)).toHaveCount(1);
+  // The audition is showing and the listbox is not: the synthesized activation
+  // was suppressed for the whole press.
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(workspace.getByRole('listbox')).toHaveCount(0);
+
+  await page.keyboard.up('Space');
+  await expect(comparingHold(page)).toHaveCount(0);
+  // And the release is not a late click either.
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(workspace.getByRole('listbox')).toHaveCount(0);
+  expect(await editorFacts(page)).toEqual(before);
+
+  // A press shorter than the hold delay is the click it always was.
+  await trigger.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(workspace.getByRole('listbox')).toBeVisible();
+  expect(await editorFacts(page)).toEqual(before);
+  browserErrors.assertClean();
+});
+
+/**
+ * cr4-host, handed up: "a press that begins on the chip and releases off it
+ * still ends the hold (real pointer capture)".
+ *
+ * The trigger captures the pointer at pointer-DOWN, not when the delay
+ * elapses, precisely so a press that wanders off it is still delivered here.
+ * An uncaptured trigger never sees that release, and a hold nobody ends leaves
+ * audition pixels standing in for the document — the same failure as the
+ * hidden tab, reached by the commonest gesture there is.
+ */
+test('a press released off the chip still ends the hold', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await oneWitnessedInstantEdit(page, 'Instant hold released off chip');
+  const workspace = agentRunWorkspace(page);
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  const trigger = host.locator('[data-agent-canvas-reply-trigger="true"]');
+  const before = await editorFacts(page);
+
+  const box = await trigger.boundingBox();
+  if (!box) throw new Error('The run-history chip has no layout.');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(comparingHold(page)).toHaveCount(1);
+
+  // Well clear of the chip, and released there. Capture is what makes this a
+  // release of THIS press rather than an event some other element swallows.
+  await page.mouse.move(box.x + box.width / 2, Math.max(box.y - 220, 4), { steps: 10 });
+  await page.mouse.up();
+
+  await expect(comparingHold(page)).toHaveCount(0);
+  // The activation that trails a completed hold is the tail of the press, so
+  // it opens nothing — and it undoes nothing.
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(await editorFacts(page)).toEqual(before);
+  await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
   browserErrors.assertClean();
 });
