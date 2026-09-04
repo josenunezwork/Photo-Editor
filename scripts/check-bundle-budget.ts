@@ -404,11 +404,11 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
 // Reserving `whole-layer-filters` (chunk-policy.ts) and pinning them into it
 // measured, on this tree:
 //
-//   install-precache   1123.03 -> 1110.83 kB gzip  (-12.20)
+//   install-precache   1123.03 -> 1110.81 kB gzip  (-12.22)
 //   non-Agent on-demand 216.42 ->  229.12 kB gzip  (+12.70)
 //
 // So this is a **relocation from install cost to first-use cost, not a size
-// win**: the 0.50 kB the sum grew is per-chunk framing, exactly as
+// win**: the 0.48 kB the sum grew is per-chunk framing, exactly as
 // docs/agents/bundle-audit.md §3 says splitting always behaves. What changes
 // for a person is that a visitor who never opens Image > Filters stops paying
 // ~12 kB gzip at install, and a visitor who does opens it pays one fetch that

@@ -862,9 +862,9 @@ describe('evaluatePrecacheManifest', () => {
     }
     // Repriced 220 -> 232 kB on 2026-09-03 (owner decision, north-star §11.14)
     // in the same change that moved the 22 whole-layer CPU filters out of
-    // install precache: install-precache 1123.03 -> 1110.83 and this aggregate
+    // install precache: install-precache 1123.03 -> 1110.81 and this aggregate
     // 216.42 -> 229.12 kB gzip. A relocation from install cost to first-use
-    // cost, not a size win — the sum grew 0.50 kB of chunk framing. 232 is
+    // cost, not a size win — the sum grew 0.48 kB of chunk framing. 232 is
     // sized to restore the headroom the move consumed (2.88 kB) and nothing
     // more; it is explicitly NOT room for `editor-coach-lazy`, which is charged
     // to the same aggregate and needs its own answer.
