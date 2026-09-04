@@ -1030,9 +1030,19 @@ export async function pushProjectDocumentVersionIfCapacityV1(
       return null;
     }
     if (mode === 'preserve-head') {
+      // `next` describes the head AFTER the call, and this mode does not move
+      // it, so it must name the tile that is already installed. Stating it
+      // twice is the point: a caller that has lost track of the head cannot
+      // reserve a version against a photo it is not looking at.
+      if (next.tileDocumentId !== ref.source.tileDocumentId) {
+        refusal = 'head-moved';
+        return null;
+      }
       // The head is not touched at all — not its tile, not its bytes, not its
-      // title. Only the version list grows, by one record pointing at the tile
-      // that is still installed.
+      // title, not its revision. Only the version list grows, by one record
+      // pointing at the tile that is still installed. Every other field of
+      // `next` is deliberately ignored here; the archive mode below is the one
+      // that adopts them.
       const reservedRef: LibraryDocumentRef = { ...ref, versions: combined };
       return {
         ...project,

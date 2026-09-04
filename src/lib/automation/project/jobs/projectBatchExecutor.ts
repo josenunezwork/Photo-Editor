@@ -1,4 +1,5 @@
 import type { LibraryProject } from '@/lib/library/types';
+import { MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
 import type { OpPreset } from '@/engine/ops/presets';
 
 import {
@@ -435,6 +436,19 @@ export type ProjectLookCommitHeadV1 = (input: Readonly<{
 >;
 
 export interface ProjectLookRolloutTargetPortV1 {
+  /**
+   * The live ref, read immediately before the transient tab opens.
+   *
+   * This is a courtesy, not the guard: the AX21 arm rechecks all of it inside
+   * one transaction. It exists so a target that provably cannot run — deleted,
+   * no longer a snapshot, already holding five versions, head moved — is
+   * refused without hydrating a full document first.
+   */
+  readonly readTargetRef: (documentRefId: string) => Readonly<{
+    isSnapshot: boolean;
+    headTileDocumentId: string;
+    versionCount: number;
+  }> | null;
   readonly mintTargetRestorePoint: ProjectLookMintTargetRestorePointV1;
   readonly commitHead: ProjectLookCommitHeadV1;
   /** Exact editable capture of the open transient document. */
@@ -474,6 +488,15 @@ export async function executeProjectLookRolloutTargetV1(
     // No flattened fallback. A `File` route would replace a layered, masked
     // source with one raster and then save that over the person's document.
     return { status: 'skipped', reason: 'This local editor cannot open a Library snapshot for exact editing.' };
+  }
+  const ref = port.readTargetRef(input.binding.documentRefId);
+  if (!ref) return { status: 'skipped', reason: 'This photo is no longer in the project.' };
+  if (!ref.isSnapshot) return { status: 'skipped', reason: 'This photo is not a saved Library snapshot, so it was skipped.' };
+  if (ref.versionCount >= MAX_DOCUMENT_VERSIONS) {
+    return { status: 'skipped', reason: 'This photo already has the maximum number of saved versions, so it was skipped.' };
+  }
+  if (ref.headTileDocumentId !== input.expectedHeadTileDocumentId) {
+    return { status: 'skipped', reason: 'This photo changed after the rollout was queued, so it was skipped.' };
   }
   const versionId = port.createVersionId();
   await input.recordIntent({
