@@ -1996,11 +1996,27 @@ test('discloses local pixel checks lazily, unsure first, without touching the jo
 
   const large = jobs.locator('[data-automation-job="large-artifacts"]');
   await expect(large).toBeVisible();
-  // The truthful outcome sentence is unchanged and still sits above the
-  // disclosure.
+  // The truthful outcome sentence is unchanged, and the disclosure is its
+  // immediate next sibling rather than anything above it. This fixture's job
+  // carries no report artifact, so `automationJobOutcomeSummary` states the
+  // non-metric outcome; the adjacent-sibling selector is what proves the
+  // ordering, so a disclosure that floated above the sentence would go red.
   await expect(large).toContainText(
-    'Succeeded: 1 processed · 1 browser download requests initiated · 0 skipped.',
+    'Project batch succeeded with 1 selected target.',
   );
+  await expect(
+    large.locator(
+      'p:has-text("Project batch succeeded with 1 selected target.") + details > summary',
+    ),
+  ).toHaveText('Pixel checks');
+
+  // A job that processed nothing has nothing to disclose, so it renders no
+  // disclosure at all — and therefore never reads a ledger to discover that.
+  const queued = jobs.locator('[data-automation-job="queued-second"]');
+  await expect(queued).toBeVisible();
+  await expect(
+    queued.locator('summary').filter({ hasText: 'Pixel checks' }),
+  ).toHaveCount(0);
 
   // Hydration read no target ledger: the disclosure is closed, and Jobs still
   // never scans ledgers to render a card.
