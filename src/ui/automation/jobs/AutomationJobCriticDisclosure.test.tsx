@@ -51,6 +51,7 @@ function job(overrides: Partial<Pick<AutomationJobRecord, 'id' | 'status' | 'upd
     status: 'succeeded' as const,
     updatedAt: 100,
     plan: { kind: 'project-batch-v1' } as AutomationJobRecord['plan'],
+    batchSummary: { processed: 1 } as AutomationJobRecord['batchSummary'],
     ...overrides,
   };
 }
@@ -185,12 +186,23 @@ describe('AutomationJobCriticDisclosure', () => {
     expect(screen.getByText(AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.failed)).toBeTruthy();
   });
 
-  it('renders nothing for a job that is not a project batch', () => {
-    const { container } = render(<AutomationJobCriticDisclosure
+  it('renders nothing for a job that is not a project batch, or has processed nothing', () => {
+    const notABatch = render(<AutomationJobCriticDisclosure
       job={{ ...job(), plan: { kind: 'generic-v1' } as AutomationJobRecord['plan'] }}
       listItems={vi.fn()}
     />);
-    expect(container.querySelector('details')).toBeNull();
+    expect(notABatch.container.querySelector('details')).toBeNull();
+    cleanup();
+
+    // The durable summary already says nothing was processed; no ledger read
+    // is needed to discover that there is nothing to disclose.
+    const listItems = vi.fn();
+    const nothingProcessed = render(<AutomationJobCriticDisclosure
+      job={{ ...job(), batchSummary: { processed: 0 } as AutomationJobRecord['batchSummary'] }}
+      listItems={listItems}
+    />);
+    expect(nothingProcessed.container.querySelector('details')).toBeNull();
+    expect(listItems).not.toHaveBeenCalled();
   });
 
   it('lists critic ids without severity, persona, or an action affordance', async () => {

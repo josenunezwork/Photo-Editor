@@ -33,7 +33,7 @@ import {
  */
 
 export interface AutomationJobCriticDisclosureProps {
-  readonly job: Pick<AutomationJobRecord, 'id' | 'status' | 'updatedAt' | 'plan'>;
+  readonly job: Pick<AutomationJobRecord, 'id' | 'status' | 'updatedAt' | 'plan' | 'batchSummary'>;
   /** Test seam. Production reads the shared local Jobs database. */
   readonly listItems?: typeof automationJobsDatabase.listItems;
   /** Emitted once per loaded digest that is not clear. Session-only. */
@@ -117,7 +117,10 @@ export default function AutomationJobCriticDisclosure({
     if (open && loadedKeyRef.current !== cacheKey) void read();
   }, [cacheKey, open, read]);
 
-  if (job.plan.kind !== 'project-batch-v1') return null;
+  // No processed target means there is nothing measured to disclose, and the
+  // card already knows that from its durable summary — so no ledger is read
+  // to discover it.
+  if (job.plan.kind !== 'project-batch-v1' || (job.batchSummary?.processed ?? 0) === 0) return null;
 
   const digest = state.kind === 'ready' ? state.digest : null;
 
