@@ -716,6 +716,31 @@ test('the window admits four and refuses the fifth', async ({ page }) => {
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
   ).toBeVisible();
+
+  /*
+    Now take the fallback: consent, and press. The fifth step applies — ADR
+    0013's plan deferral is a separate, shipped relief source and it is what
+    still re-times an approved step — and the window refuses to own it. That
+    refusal is what these three assertions are: no fifth frame, no fifth slot,
+    and § 3.11 ending the window over a commit it holds no mark for.
+
+    This is also where `markInstantCommand`'s admission gate is load-bearing.
+    Marking every witnessed edit of a run that merely HAS a live grant would
+    put an edit the window refused into the window's own ledger, count and
+    rewind proof — the group would read five over a four-slot window — and
+    would silence the § 3.11 revocation that is the operator's signal that
+    Instant is over.
+  */
+  await workspace.locator('[data-testid="agent-run-interactive-s-consent"]').check();
+  const primary = workspace.getByRole('button', { name: 'Review & Continue' });
+  await expect(primary).toBeEnabled();
+  await primary.click();
+  await expect.poll(async () => (await editorFacts(page)).undo).toBe(5);
+  await expect(workspace).not.toContainText(agentInstantRunHistoryGroupLabelV1(5));
+  await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
+  ).toHaveCount(0);
   browserErrors.assertClean();
 });
 
