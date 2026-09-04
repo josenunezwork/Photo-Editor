@@ -62,7 +62,30 @@ export const EDITOR_GUARD_COPY_V1 = Object.freeze({
   /** The single control that clears every suppression row. */
   clearSuppressions: 'Show All Guard Notices',
   clearSuppressionsAnnouncement: 'Guard notices are available again.',
-  /** No before/after pair existed for this command. */
+  /*
+   * CR8c-wire (2026-09-04) — the three sentences a command with no speakable
+   * line may get, kept apart because they are three different facts.
+   *
+   * `clean` is the common one and it was missing: every critic that could run
+   * reported no movement past its trigger, which is a MEASUREMENT. Rendering
+   * `missingEvidence` there told a person their edit had not been checked when
+   * in fact six of eight checks had just cleared it — the one failure mode
+   * §1.2's fail-closed rule exists to prevent, inverted.
+   *
+   * `measuredNotSpoken` covers a report that DOES carry findings none of which
+   * this build speaks as a line — a code outside the four line codes, or a
+   * non-clipping code while its calibration is unapproved (§3.1 rule 3). The
+   * readings are rendered under the status either way, so the sentence points
+   * at them rather than claiming a clean result.
+   *
+   * `missingEvidence` keeps its original meaning and nothing else: no critic
+   * could be evaluated at all.
+   */
+  clean: `${EDITOR_GUARD_STATUS_PREFIX}Measured. No check reported a movement.`,
+  cleanAnnouncement: 'Guard: measured. No check reported a movement.',
+  measuredNotSpoken: `${EDITOR_GUARD_STATUS_PREFIX}Measured. The readings are below.`,
+  measuredNotSpokenAnnouncement: 'Guard: measured. The readings are below.',
+  /** No critic could be evaluated for this command. */
   missingEvidence: `${EDITOR_GUARD_STATUS_PREFIX}This edit was not measured.`,
   missingEvidenceAnnouncement: 'Guard: this edit was not measured.',
   /** A candidate existed, was staged, and did not earn the offer. */
