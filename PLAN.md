@@ -1591,3 +1591,59 @@ pin, so the covered one has no touch target — decided as CR6b's de-collision r
 Fixer mutations red and restored (five arms); orchestrator mutant "a press born of its own audition
 activates" → 3 red (the pure press rule, the overlay pin, the findings row), restored by sha256. Second gate over the repaired tree at `3539492e`:
 full serial Vitest **13,435 passed**, byte gates green (Agent on-demand 373.97 of 430), agent config **124 passed** (all six Look scenarios), `chromium-desktop` **106 passed**.
+
+## Canvas Reply — cr7: Circle It (2026-09-04)  ✅
+
+Landed as one union of two lanes under north-star §11.29 (a seam and its consumer in one landing).
+**cr7 (Opus, no browser):** Cut 0's lease-keyed transient resource plane (`transientResourcePlane.ts`,
+CR7's one additive CanvasView/CanvasActionsContext seam — the plane's only store touch is three reads of
+`resourceBridge`, and it calls none of the commit paths, pinned by the wiring contract); ADR 0073
+Accepted (2026-09-03); Cut 1's substrate — the inert plan, a one-use capability, the duplicate executor,
+the reviewed-mask executor whose mask is read *back* and digest-compared before anything commits (a
+bridge that corrupts one texel commits nothing — the guard that separates it from the shipped
+metadata-only mask executor), the three-stage coordinator with one mutation checkpoint per stage, the
+keyless fence at the two conditioned policy sites (a live read, never a literal: a plan alone never
+suffices), `agentSelectionInspectionPair`, `CircleItReviewStrip` with its copy, AX33 clause 14 — and
+seven dated deviations; it then refused the planner routing and the workspace mount without a browser
+and stopped, correctly, at a cut boundary. **cr7b (Opus, Playwright in-lane from cr7's tip):**
+the reviewed-region route in `agentLocalPlanner.ts`
+(the keyless planner's ordinary `add_adjustment` proposal over a live selection compiles to the inert
+plan; the *unchanged* policy is asked about the compiled call), the exact-preview preparation (cr1's
+Document lease plus Cut 0's plane, in that order) and the `AgentRunWorkspace.tsx` mount; the lexicon's
+document-target adjustment rebound to the reviewed raster (the lexicon emits only `target:
+'document'`, so without the rebinding the composite is permanently unreachable); the parity re-tier of
+`select.subject` / `select.background` → `reviewed-local` (423 decisions, exactly §7's two-row shift);
+`CircleItReviewStrip` portalling its own controls into the peek host (the shared chip is asserted to
+have one owning module outside §8); and **two defects in the shipped mask readback that no unit test
+could see**: `readMaskPixels` returns RGBA8 with coverage in R, not a packed plane, and its rows are the
+reverse of the uploaded rows (measured on 1600 × 1000: 113,202 differing bytes direct, zero
+row-reversed) — stage 2 had refused `mask-readback-mismatch` on every real run while every unit stayed
+green, because cr7's two fake bridges returned a shape the real one never produces. Fixed in
+`reviewedMaskReadbackAlpha8V1`; both fakes now return the shipped shape. The same flip lives in the
+shipped `selectFromActiveLayerMask` (Mask → Selection appears vertically inverted), reported as a task
+outside this program. cr7b stopped at the Cut 1/Cut 2 boundary (an unaccepted byte breach must not be
+widened; Cut 2's ≤ 1.8 kB estimate against 2.89 kB of non-Agent headroom; Cut 3 dormant without Cut
+2's host): **Cuts 2 and 3 are the tail lane cr7c** (north-star §11.30). `agentSelectionInspectionPair`
+stays unwired and unemitted until cr7c wires it with its pin. Nine dated deviations (§16). Landed as
+the union at `df7dd4b8`.
+
+**Verification (cr7).** 233 tests across 15 files green; full serial Vitest on its tree 13,585 green;
+every cheap `verify` step green; provider snapshots 59/59; the 54 pre-existing policy tests unchanged.
+Lane mutation arms 2 red each and restored by sha256 (`selectionDigestMatches`,
+`maskResourceDigestMatches`, `transientLayerIdIsUncommitted`). Orchestrator mutant "the keyless fence
+names a provider source" → 2 red (`admits the composite only when the live source and the minted plan
+agree`; `the keyless fence is a live read, not a literal`), restored. Bytes for the substrate alone:
+entry +0.73, boot +0.73, install-precache +0.68 (Cut 0's seam, inside §6's ≤ 1.0 kB estimate), Agent
+on-demand +0.29, non-Agent 0.00 (the 2.88 kB headroom preserved).
+**Verification (cr7b).** 21 vitest files / 481 tests green including the six scans; typecheck, lint,
+lint:imports, docs:check, ui:contract, automation, parity, build clean; the two spec files under the
+agent config 76 passed in the lane (a desktop arm: exact preview, zero mutation while auditioning, three
+History entries, one masked duplicate above the original, the effect only on the copy, the selection
+still live, three undos back to identical; a 375 × 812 touch arm: non-modal peek, no dialog, the review
+column inert, controls portalled beside the peek host at ≥ 44 px, a canvas touch resolves nothing, one
+labelled press costs three steps). The three-arm mutation script red-then-green with byte-identical
+restores; orchestrator mutant "the readback is read top-down again" → 5 red (every commit-path case of `executeAgentReviewedSelectionMaskV1`, including `refuses to commit when the uploaded bytes do not read back as the approved region`), restored by sha256.
+**Bytes (union):** entry 288.11, boot 514.61, install-precache 1117.12 (eager flat or down), Agent
+on-demand 374.28 → **381.24** (+6.96: cr7's already-audited substrate emitted now that it has a
+consumer — accepted, north-star §11.30), non-Agent 229.11. Wave gate over the union at `df7dd4b8`:
+full serial Vitest **13,604 passed**, byte gates green (Agent on-demand 381.22 of 430), agent config **126 passed** (both Circle It arms included), `chromium-desktop` **106 passed**.
