@@ -117,7 +117,10 @@ import {
 import {
   evaluateAgentOperationPolicyV1,
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
-import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
+import type {
+  AgentImageInspectionMetric,
+  AgentImageInspectionV1,
+} from '@/lib/automation/agent/agentImageInspection';
 import {
   stageAgentLocalRegionHandoffV1,
   stageAgentSelectRectLocalRegionReviewV2,
@@ -537,6 +540,10 @@ import type {
   AgentCanvasReplyStatus,
 } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
 import {
+  loadAgentCriticInspectionGroupsV1,
+  type CanvasReplyMeasuredFrameV1,
+} from '@/ui/automation/agentRun/workspace/CriticFrameVoices';
+import {
   AGENT_PROPOSAL_STRENGTH_SOURCE_V1,
   agentProposalStrengthOperationClassV1,
   agentProposalStrengthSourceAdmissibleV1,
@@ -569,6 +576,16 @@ type AgentCanvasReplyFrameId = 'proposal' | 'committed';
  * CR1's single speculative source. A plan card and a proposal review are never
  * pending at the same time.
  */
+/**
+ * CR8a-feed — the unscrubbed frame's magnitude, as a share of the proposed one.
+ *
+ * cr3a calls 1,000 per mille the proposed position, so the frame CR1 admits
+ * before any handle exists is that derivation at 100%. It is stated as a named
+ * constant rather than a literal `100` inside a record, because the number is a
+ * claim about which pixels were measured.
+ */
+const CANVAS_REPLY_PROPOSED_SCALE_PERCENT_V1 = 100;
+
 type CanvasReplyOfferV1 =
   | Readonly<{
       kind: 'proposal';
@@ -2600,6 +2617,55 @@ export function AgentRunWorkspace({
   const canvasReplyStateRef = useRef<typeof canvasReply>(null);
   canvasReplyStateRef.current = canvasReply;
 
+  /*
+    CR8a-feed § 3.2 — the evidence the critics speak from, for the ONE frame
+    the host is displaying.
+
+    ## Why the workspace produces it
+    A voice is a reading of a before/after pair, and only this file holds both
+    halves of the pair for a speculative frame: the committed source document
+    the review was derived from, and the exact lease under which the Canvas is
+    presenting the derived one. `CriticFrameVoices` is deliberately unable to
+    capture it — `inspectImage` samples the INSTALLED document, so a component
+    that measured on its own would label committed pixels as the frame's
+    (§ 3.2), which is the one mistake this feed exists to make impossible.
+
+    ## Both halves are existing ports, and neither is a new capability
+    The `after` half is cr3b's displayed-frame readback, whose own module
+    docblock names this consumer: it re-validates the lease four times and has
+    no fallback to the store. The `before` half is the shipped store-bound
+    `inspectImage` against the review's own source document, cached per
+    document identity so scrubbing cr3b's rail re-reads only the half that
+    actually moved. The metric groups are the evaluator's own
+    `AGENT_EDIT_CRITIC_INSPECTION_GROUPS_V1`, asked for across the same
+    memoised dynamic edge the voices use, so this file names no threshold, no
+    metric, and no critic code.
+
+    ## What it may never become
+    It produces readings and nothing else. No branch here approves, keeps,
+    undoes, reverts, retries, or resolves anything; a failed import, a refused
+    inspection, or a frame that moved mid-capture publishes nothing and the
+    surface says so. Every capture is fenced by a monotonic generation and by
+    the live lease's owner token, so a late result can never describe a frame
+    that has been replaced.
+  */
+  const [canvasReplyFrameMeasurements, setCanvasReplyFrameMeasurements] =
+    useState<readonly CanvasReplyMeasuredFrameV1[]>([]);
+  /** Monotonic; every capture checks it before it publishes. */
+  const canvasReplyMeasurementGenerationRef = useRef(0);
+  /**
+   * The committed half, cached by the source document's own identity.
+   *
+   * The rail can settle a dozen frames over one review, and all of them are
+   * derived from the same committed document — re-reading it each time would
+   * pay for a readback that cannot have changed. A different document or
+   * revision misses the cache and is read again.
+   */
+  const canvasReplyBeforeInspectionRef = useRef<Readonly<{
+    key: string;
+    inspection: AgentImageInspectionV1 | null;
+  }> | null>(null);
+
   /**
    * Ends the speculative frame, guarded by the exact owner AND lease tokens, so
    * a late cleanup can never clear a frame a re-admission just installed.
@@ -2608,6 +2674,12 @@ export function AgentRunWorkspace({
   const clearCanvasReplyFrame = useCallback((): void => {
     const lease = canvasReplyLeaseRef.current;
     canvasReplyLeaseRef.current = null;
+    // CR8a-feed — the readings go with the frame they describe, before anything
+    // else happens. Bumping the generation also strands any capture still in
+    // flight, so a reading for pixels that have just left the screen can never
+    // arrive after this.
+    canvasReplyMeasurementGenerationRef.current += 1;
+    if (mountedRef.current) setCanvasReplyFrameMeasurements([]);
     if (lease) {
       actionsRef.current?.previewTransientDocument?.({
         kind: 'clear',
@@ -2622,6 +2694,102 @@ export function AgentRunWorkspace({
   // CR2b — see the ref's own note: the plan resolver above ends this exact
   // lease through here rather than through a duplicate of it.
   clearCanvasReplyFrameRef.current = clearCanvasReplyFrame;
+
+  /**
+   * Measures one exact displayed frame and publishes the reading, or nothing.
+   *
+   * Fire-and-forget on purpose: it is called from the admission effect and from
+   * the rail's settle, and neither may wait on a readback. In particular the
+   * rail's own duration fuse is measured around `showStrengthFrame`, so a
+   * measurement that blocked it could withdraw the handle for the whole tab —
+   * a reading must never cost the operator a control.
+   */
+  const measureCanvasReplyFrameV1 = useCallback((input: {
+    /**
+     * What the displayed frame IS, in § 3.2's closed vocabulary.
+     *
+     * The unscrubbed frame is the proposal at its own proposed magnitude — a
+     * shipped derivation at 100% — and a scrubbed one is wherever the hand has
+     * put the handle, which is opaque by construction and deliberately not
+     * offerable as an alternative to anybody.
+     */
+    readonly choice: CanvasReplyMeasuredFrameV1['choice'];
+    readonly frame: DisplayedTransientFrameV1;
+    readonly ownerToken: string;
+    readonly sourceDocument: EditorDocument;
+  }): void => {
+    const canvasActions = actionsRef.current;
+    const inspectCommitted = canvasActions?.inspectImage;
+    const inspectDisplayed = canvasActions?.inspectDisplayedTransientFrame;
+    if (!inspectCommitted || !inspectDisplayed) return;
+    const generation = (canvasReplyMeasurementGenerationRef.current += 1);
+    // The readings on screen describe the frame that has just been replaced,
+    // so they are withdrawn before this capture starts rather than left to be
+    // overwritten. A short gap is honest; a stale reading beside new pixels is
+    // not.
+    if (mountedRef.current) setCanvasReplyFrameMeasurements([]);
+    /**
+     * Every await below is a place the frame can be replaced, the review
+     * resolved, or the workspace unmounted, so each one is followed by this.
+     */
+    const stillLive = (): boolean => mountedRef.current
+      && canvasReplyMeasurementGenerationRef.current === generation
+      && canvasReplyLeaseRef.current?.ownerToken === input.ownerToken;
+    void (async () => {
+      let metrics: readonly AgentImageInspectionMetric[];
+      try {
+        metrics = await loadAgentCriticInspectionGroupsV1();
+      } catch {
+        // Offline before first use, or a failed chunk. The surface says the
+        // checks are not measured; editing and review are untouched.
+        return;
+      }
+      if (!stillLive()) return;
+      // The displayed half first. It is the half a newer frame replaces, and
+      // cr3b's readback refuses outright rather than substituting the store's
+      // committed pixels for the speculative ones.
+      const afterInspection = await inspectDisplayed(input.frame, { metrics, scope: 'document' });
+      if (!stillLive() || afterInspection === null) return;
+      const sourceKey = input.sourceDocument.id
+        + ':' + input.sourceDocument.revision.toString();
+      let cached = canvasReplyBeforeInspectionRef.current;
+      if (cached === null || cached.key !== sourceKey) {
+        const inspection = await inspectCommitted({
+          documentId: input.sourceDocument.id,
+          expectedDocument: input.sourceDocument,
+          expectedRevision: input.sourceDocument.revision,
+          metrics,
+          scope: 'document',
+        });
+        if (!stillLive()) return;
+        cached = Object.freeze({ inspection, key: sourceKey });
+        canvasReplyBeforeInspectionRef.current = cached;
+      }
+      const beforeInspection = cached.inspection;
+      if (!stillLive() || beforeInspection === null) return;
+      setCanvasReplyFrameMeasurements([Object.freeze({
+        afterInspection,
+        beforeInspection,
+        // The perceptual pair needs the ADR 0031 checkpoint diff, and the one
+        // capability slot belongs to the run's own observation loop. Absent, the
+        // two perceptual critics report "not measured" — cr8b's same reading of
+        // the same shared capability.
+        checkpointDiff: null,
+        choice: input.choice,
+        documentGeneration: agentRunDocumentGeneration(input.sourceDocument),
+        documentId: input.sourceDocument.id,
+        documentRevision: input.sourceDocument.revision,
+        // CR1's frame id for the speculative option in its own group. The host
+        // renders readings only for the frame it is displaying, so this is the
+        // key it looks the evidence up by.
+        frameId: 'proposal' as AgentCanvasReplyFrameId,
+        // The offer's own token: it names run, action, document and revision,
+        // which is exactly the lineage a reading may not cross.
+        proposalFingerprint: input.ownerToken,
+        reportGeneration: generation,
+      })]);
+    })();
+  }, []);
 
   const resolvePendingProposalReview = useCallback(
     (decision: ProposalDecision) => {
@@ -9837,12 +10005,35 @@ export function AgentRunWorkspace({
     if (outcome.code === 'shown') {
       canvasReplyLeaseRef.current = Object.freeze({ ownerToken: offer.ownerToken, leaseToken: outcome.leaseToken });
       setCanvasReply(describe('showing', 'proposal'));
+      // CR8a-feed § 3.2 — measure the pixels once the compositor has actually
+      // presented them. `awaitDisplayedTransientFrame` resolves with this exact
+      // lease's frame or `null`; a refused or replaced presentation measures
+      // nothing rather than describing the committed canvas.
+      const awaitFrame = actionsRef.current?.awaitDisplayedTransientFrame;
+      if (awaitFrame) {
+        void awaitFrame(offer.ownerToken, outcome.leaseToken).then(
+          (frame) => {
+            if (frame === null) return;
+            measureCanvasReplyFrameV1({
+              choice: Object.freeze({
+                id: offer.ownerToken,
+                kind: 'shipped-scale' as const,
+                scalePercent: CANVAS_REPLY_PROPOSED_SCALE_PERCENT_V1,
+              }),
+              frame,
+              ownerToken: offer.ownerToken,
+              sourceDocument,
+            });
+          },
+          () => undefined,
+        );
+      }
       return;
     }
     // `occupied` is not a failure: a History scrub or a Before/After
     // comparison owns the canvas, and the person can ask again.
     setCanvasReply(describe(outcome.code === 'occupied' ? 'idle' : 'failed', 'committed'));
-  }, [canvasReplyAttempt, canvasReplyOffer, canvasReplyReady]);
+  }, [canvasReplyAttempt, canvasReplyOffer, canvasReplyReady, measureCanvasReplyFrameV1]);
 
   // The proposal was resolved, replaced, or the source stopped being keyless.
   useEffect(() => {
@@ -9908,8 +10099,28 @@ export function AgentRunWorkspace({
     }
     if (outcome.code !== 'shown') return Promise.resolve(null);
     canvasReplyLeaseRef.current = Object.freeze({ ownerToken, leaseToken: outcome.leaseToken });
-    return awaitFrame(ownerToken, outcome.leaseToken);
-  }, []);
+    return awaitFrame(ownerToken, outcome.leaseToken).then((frame) => {
+      // CR8a-feed — the readings follow the handle. Scheduling is deliberately
+      // OUTSIDE the promise this returns: the rail measures its own settle
+      // duration around this call and withdraws for the tab when it is slow, so
+      // a reading may add a microtask and must never add a readback.
+      if (frame !== null) {
+        measureCanvasReplyFrameV1({
+          // A scrubbed frame is where the hand is, not a scale anybody may be
+          // offered: § 3.2's alternative rule admits shipped scales and presets
+          // only, and this is neither.
+          choice: Object.freeze({
+            fingerprint: frame.leaseToken + ':' + frame.frameSequence.toString(),
+            kind: 'human-handle' as const,
+          }),
+          frame,
+          ownerToken,
+          sourceDocument,
+        });
+      }
+      return frame;
+    });
+  }, [measureCanvasReplyFrameV1]);
 
   /**
    * Stages the atomic pair and resolves the review as an ordinary approve.
@@ -11572,6 +11783,7 @@ export function AgentRunWorkspace({
               allowlistStateRef={allowlistStateRef}
               canvasReply={canvasReplyPresentation}
               canvasReplyApprove={approveFromCanvasReply}
+              canvasReplyFrameMeasurements={canvasReplyFrameMeasurements}
               canvasReplySelectCommittedFrame={selectCommittedCanvasFrame}
               canvasReplySelectProposalFrame={selectProposalCanvasFrame}
               compareProposalOptions={compareProposalOptions}

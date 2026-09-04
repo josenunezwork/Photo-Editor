@@ -48,6 +48,7 @@ import {
   type AgentCanvasReplyFrameGroup,
   type AgentCanvasReplyStatus,
 } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
+import type { CanvasReplyMeasuredFrameV1 } from '@/ui/automation/agentRun/workspace/CriticFrameVoices';
 import {
   AGENT_CANVAS_REPLY_APPROVE_COPY,
   AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
@@ -150,6 +151,7 @@ export interface AgentRunCanvasReplyPresentation {
  */
 function AgentCanvasReplyHost({
   canvasReply,
+  frameMeasurements,
   instantFrameGroup,
   instantSelectedFrameId,
   onApprove,
@@ -158,6 +160,17 @@ function AgentCanvasReplyHost({
   strength,
 }: {
   readonly canvasReply: AgentRunCanvasReplyPresentation;
+  /**
+   * CR8a-feed — the workspace's reading of whichever speculative frame the
+   * Canvas is presenting, keyed by CR1's own frame id.
+   *
+   * It is forwarded and nothing else: this region derives no evidence, holds no
+   * inspection port, and cannot tell a reading from any other prop. The host
+   * renders readings only for the frame it is displaying, so a group whose
+   * frames carry no measurement — the run-history group below, whose evidence
+   * would have to be predecessor-bound — simply shows none.
+   */
+  readonly frameMeasurements?: readonly CanvasReplyMeasuredFrameV1[];
   /**
    * CR4 — the run-history filmstrip, appended as one more GROUP inside the
    * single listbox. It is never a second chip: the host's trigger, listbox and
@@ -181,6 +194,7 @@ function AgentCanvasReplyHost({
   const staged = canvasReply.kind === 'plan';
   return (
     <AgentCanvasReplyControls
+      {...(frameMeasurements === undefined ? {} : { frameMeasurements })}
       frameGroups={[
         {
           id: staged ? 'canvas-reply-plan' : 'canvas-reply',
@@ -362,6 +376,14 @@ export interface AgentRunDecisionRegionProps {
    */
   readonly canvasReply: AgentRunCanvasReplyPresentation | null;
   readonly canvasReplyApprove: () => void;
+  /**
+   * CR8a-feed — the workspace's reading of the displayed speculative frame.
+   *
+   * Empty until the Canvas has actually presented a frame and both halves of
+   * its before/after pair have been read; the workspace withdraws it the
+   * instant the frame moves. This region only forwards it.
+   */
+  readonly canvasReplyFrameMeasurements?: readonly CanvasReplyMeasuredFrameV1[];
   /** CR4 — the run-history group, or `null` outside an Instant session. */
   readonly instantFrameGroup?: AgentCanvasReplyFrameGroup | null;
   /** CR4 — its selected rewind target's frame id, or `null`. */
@@ -450,6 +472,7 @@ export function AgentRunDecisionRegion({
   allowlistStateRef,
   canvasReply,
   canvasReplyApprove,
+  canvasReplyFrameMeasurements,
   canvasReplySelectCommittedFrame,
   canvasReplySelectProposalFrame,
   instantFrameGroup = null,
@@ -597,6 +620,7 @@ export function AgentRunDecisionRegion({
         {canvasReply?.kind === 'plan' ? (
           <AgentCanvasReplyHost
             canvasReply={canvasReply}
+            frameMeasurements={canvasReplyFrameMeasurements}
             instantFrameGroup={instantFrameGroup}
             instantSelectedFrameId={instantSelectedFrameId}
             onApprove={canvasReplyApprove}
@@ -700,6 +724,7 @@ export function AgentRunDecisionRegion({
               {canvasReply?.kind === 'proposal' ? (
                 <AgentCanvasReplyHost
                   canvasReply={canvasReply}
+                  frameMeasurements={canvasReplyFrameMeasurements}
                   instantFrameGroup={instantFrameGroup}
                   instantSelectedFrameId={instantSelectedFrameId}
                   onApprove={canvasReplyApprove}

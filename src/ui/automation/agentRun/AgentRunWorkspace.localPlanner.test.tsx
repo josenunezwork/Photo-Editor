@@ -23,6 +23,11 @@ import { deriveAgentProposalPreviewDocumentV1 } from '@/lib/automation/agent/rev
 import { createBlankDocument, createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { proposalPreviewableRequest } from '@/ui/automation/agentRun/proposal/proposalReview';
+import {
+  AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+  AGENT_CRITIC_NO_ALTERNATIVE_COPY,
+  CRITIC_VOICE_COPY_V1,
+} from '@/ui/automation/agentRun/workspace/copy';
 import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
@@ -218,6 +223,40 @@ function railCapableCanvasActions(): CanvasActions & {
       transientRenderRevision: -1 - frames,
     }));
   };
+  return actions;
+}
+
+/**
+ * CR8a-feed — the two inspection ports the evidence feed reads, and nothing
+ * else added to the rail-capable Canvas above.
+ *
+ * `clipping.highlights` is the only field either side varies: the committed
+ * document is clean and the DISPLAYED speculative frame is not, which is the
+ * exact asymmetry a critic exists to notice. `displayedHighlightsBp` is
+ * mutable so a test can move the handle to a position that no longer clips and
+ * watch the reading go with it.
+ */
+function criticCapableCanvasActions(state: { displayedHighlightsBp: number }): CanvasActions & {
+  previewTransientDocument: ReturnType<typeof vi.fn>;
+  inspectImage: ReturnType<typeof vi.fn>;
+  inspectDisplayedTransientFrame: ReturnType<typeof vi.fn>;
+} {
+  const actions = railCapableCanvasActions() as CanvasActions & {
+    previewTransientDocument: ReturnType<typeof vi.fn>;
+    inspectImage: ReturnType<typeof vi.fn>;
+    inspectDisplayedTransientFrame: ReturnType<typeof vi.fn>;
+  };
+  const inspection = (highlightsBp: number) => Object.freeze({
+    version: 'agent-image-inspection-v1' as const,
+    scope: 'document' as const,
+    sampleCount: 4_096,
+    metrics: { clipping: { highlights: highlightsBp, shadows: 0 } },
+    digest: 'd'.repeat(64),
+  });
+  actions.inspectImage = vi.fn(async () => inspection(0));
+  actions.inspectDisplayedTransientFrame = vi.fn(
+    async () => inspection(state.displayedHighlightsBp),
+  );
   return actions;
 }
 
@@ -1325,6 +1364,104 @@ describe('Agent Run local planner wiring', () => {
     await waitFor(() =>
       expect(useEditorStore.getState().document?.revision).toBe(before.revision + 1));
     expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history + 1);
+  });
+
+  // ── CR8a-feed: the critics speak about the frame the host is displaying ──
+  /**
+   * The evidence half of cr8a. cr8a landed the projection, the voices and the
+   * one mount, inert because nothing supplied `frameMeasurements`; this is the
+   * workspace supplying them from the two ports that already exist — the
+   * committed document through the shipped store-bound `inspectImage`, and the
+   * SPECULATIVE frame through cr3b's displayed-frame readback, which is the
+   * consumer that seam's own docblock names.
+   *
+   * The asymmetry is the whole test: the committed document clips nothing and
+   * the displayed frame clips 2.4% of its highlights, so a reading may only
+   * appear if the feed read the right document for each half. Swapping the two
+   * halves inverts the subtraction and the finding disappears — the mutation
+   * this lane's verification runs.
+   */
+  it('speaks a measured clipping reading about the displayed frame, and withdraws it when the handle moves', async () => {
+    installDocument();
+    installLocalToolExecution({
+      'channel-means': { red: 6000, green: 5000, blue: 4500 },
+    });
+    const displayed = { displayedHighlightsBp: 240 };
+    const actions = criticCapableCanvasActions(displayed);
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    const before = {
+      revision: useEditorStore.getState().document?.revision ?? 0,
+      history: useEditorStore.getState().history.undoStack.length,
+    };
+
+    await typeGoalAndPrepare(user, 'Make it a little warmer.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    await screen.findByTestId('agent-run-plan-review');
+
+    // The reading, in the region CR8 owns — outside CR1's listbox.
+    const voice = await screen.findByText(
+      (_text, element) => element?.getAttribute('data-critic-code')
+        === 'highlight-clipping-introduced',
+      {},
+      { timeout: 5_000 },
+    );
+    const printer = CRITIC_VOICE_COPY_V1['highlight-clipping-introduced'];
+    expect(voice.textContent).toContain(printer.label);
+    expect(voice.textContent).toContain(printer.stance);
+    // 240 bp of newly clipped highlights, spoken by the evaluator's own clause.
+    expect(voice.textContent).toContain('2.4%');
+    const region = screen.getByRole('region', {
+      name: AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+    });
+    expect(region.contains(voice)).toBe(true);
+    // One frame is measured, so there is no honest alternative to offer and the
+    // reading is text rather than a control (§ 5.1).
+    expect(within(region).queryByRole('button')).toBeNull();
+    expect(within(region).getByText(AGENT_CRITIC_NO_ALTERNATIVE_COPY)).toBeTruthy();
+
+    // The committed half was read against the review's own source document,
+    // and the displayed half against the exact presented frame.
+    expect(actions.inspectImage).toHaveBeenCalled();
+    expect(actions.inspectDisplayedTransientFrame).toHaveBeenCalled();
+
+    // Move the handle. The reading is re-derived from the NEW frame's pixels,
+    // which is the half a withdrawal alone would not prove.
+    const thumb = await screen.findByRole('slider', {
+      name: AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY,
+    });
+    thumb.focus();
+    displayed.displayedHighlightsBp = 500;
+    await user.keyboard('{ArrowUp}');
+    await waitFor(
+      () => expect(
+        window.document
+          .querySelector('[data-critic-code="highlight-clipping-introduced"]')
+          ?.textContent,
+      ).toContain('5.0%'),
+      { timeout: 5_000 },
+    );
+
+    // And a position whose pixels no longer clip at all takes it away: the
+    // reading goes with the frame it described.
+    displayed.displayedHighlightsBp = 0;
+    await user.keyboard('{ArrowUp}');
+    await waitFor(
+      () => expect(
+        window.document.querySelector('[data-critic-code="highlight-clipping-introduced"]'),
+      ).toBeNull(),
+      { timeout: 5_000 },
+    );
+
+    // A reading is copy. Nothing above executed, committed, or approved.
+    expect(localExecution.execute.mock.calls.some(
+      ([input]) => (input as { tool: string }).tool === 'gimpshop.add_adjustment',
+    )).toBe(false);
+    expect(useEditorStore.getState().document?.revision).toBe(before.revision);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history);
   });
 
   it('ends the staged frame when the plan is declined, without a revision or history change', async () => {

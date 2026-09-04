@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { AgentEditCriticCodeV1 } from '@/lib/automation/agent/agentEditCritic';
-import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
+import type {
+  AgentImageInspectionMetric,
+  AgentImageInspectionV1,
+} from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 import type { AgentPlanPresetIdV1 } from '@/lib/automation/agent/plan/agentPlanPresets';
 import {
@@ -103,6 +106,22 @@ let criticModulePromise: Promise<AgentEditCriticModuleV1> | null = null;
 export function loadAgentCriticRuntimeV1(): Promise<AgentCriticRuntimeV1> {
   criticModulePromise ??= import('@/lib/automation/agent/agentEditCritic');
   return criticModulePromise.then(agentCriticRuntimeFromModuleV1);
+}
+
+/**
+ * The metric groups a frame's evidence must carry, off the same memoised edge.
+ *
+ * The evaluator names them itself — "a capture host unions these with whatever
+ * the outcome expectation already requests, so the critics ride the same single
+ * readback rather than adding one" (`agentEditCritic.ts`) — and a lane that
+ * retyped the five group names in the capturing file would become a second
+ * source of truth for what the critics read. So the producer of
+ * `CanvasReplyMeasuredFrameV1` asks here, and the one literal `import(...)`
+ * above stays the only edge to the evaluator in this tree's UI.
+ */
+export function loadAgentCriticInspectionGroupsV1(): Promise<readonly AgentImageInspectionMetric[]> {
+  criticModulePromise ??= import('@/lib/automation/agent/agentEditCritic');
+  return criticModulePromise.then((module) => module.AGENT_EDIT_CRITIC_INSPECTION_GROUPS_V1);
 }
 
 /** Two frames describe the same pixels-before state, so they are comparable. */
