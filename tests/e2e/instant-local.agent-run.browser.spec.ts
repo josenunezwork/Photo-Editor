@@ -28,16 +28,23 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
+  AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
   AGENT_INSTANT_ADMISSION_PENDING_COPY,
   AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY,
   AGENT_INSTANT_ADMISSION_REFUSED_COPY,
+  AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1,
+  AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY,
   AGENT_INSTANT_EXIT_ACTION_COPY,
   AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
   AGENT_INSTANT_POSTURE_ASK_COPY,
   AGENT_INSTANT_POSTURE_DETAIL_COPY,
   AGENT_INSTANT_POSTURE_INSTANT_COPY,
   AGENT_INSTANT_POSTURE_LEGEND_COPY,
+  AGENT_INSTANT_REWIND_ACTION_LABEL_V1,
   AGENT_INSTANT_RUN_ACTION_COPY,
+  agentInstantCanvasReplyAccessibleNameV1,
+  agentInstantRunHistoryGroupLabelV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
 
@@ -250,6 +257,99 @@ test('a full version history refuses admission and applies no edit', async ({ pa
   await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
   await expect(
     workspace.getByRole('button', { name: 'Prepare Exact Preview' }),
+  ).toBeVisible();
+  browserErrors.assertClean();
+});
+
+/**
+ * CR4-mount (north-star § 11.21) — the one chip host, rendering for a live
+ * run-history group.
+ *
+ * Also handed up UNRUN; the header's status note governs this scenario too.
+ *
+ * This is the state cr1's host could not cover: an admitted Instant window
+ * applies its edits without pausing, so nothing is ever pending review, so
+ * `canvasReply` is null and the host never mounted — leaving Half B's
+ * filmstrip, cr4-host's hold-to-compare and the two-press rewind with nowhere
+ * to render during ordinary Instant work. One witnessed edit is what turns the
+ * group on, and only a real run produces one: the marks come from the commit
+ * witness, so jsdom can assert the absence but never the presence.
+ *
+ * ## What it deliberately does NOT assert, and why
+ * `Keep` is the strip's primary label, and the strip is EFFECTIVE-PEEK ONLY —
+ * cr1 §4.3's gate, which this lane was told to leave unchanged. Peek is entered
+ * only while a canvas-reply owner is registered (`registerPeek` is called from
+ * the `canvasReplyOffer` effect in `AgentRunWorkspace.tsx`), and this seat is
+ * by definition the state where there is no such owner. So on every viewport
+ * reachable today this host renders its DESKTOP form, and `Keep`, `Back to
+ * Review` and the exit slot render nowhere. The primary's own contract is
+ * proven under an injected peek context in
+ * `src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.test.tsx`; the
+ * two `toHaveCount(0)` assertions below pin the honest browser truth so that a
+ * later lane which teaches peek about this seat has to change this file
+ * deliberately rather than by accident.
+ */
+test('one witnessed Instant edit gives the run-history group the one chip host', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openInstantEligibleAgentRun(page, 'Instant run-history host');
+  const workspace = agentRunWorkspace(page);
+
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('make the layer a little more opaque');
+  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
+  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
+  // Gate on quiet ground: the readiness poll happens BEFORE the click that
+  // saturates the main thread with admission, capture and the local turn.
+  await expect(run).toBeEnabled();
+  await run.click();
+
+  // Before the edit lands there is nothing to keep, so there is no host. After
+  // it lands there is exactly one, and the group's own summary says so.
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  await expect(host).toBeVisible();
+  await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
+  await expect(host).toContainText(AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY);
+
+  // One chip, named for what it opens, and it is the trigger for one listbox.
+  const trigger = workspace.getByRole('button', {
+    name: agentInstantCanvasReplyAccessibleNameV1(agentInstantRunHistoryGroupLabelV1(1)),
+  });
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'listbox');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+  // The group's own frames and its one reversal control, exactly as cr4-host
+  // built them. Opening the listbox selects nothing and undoes nothing.
+  await trigger.click();
+  const frames = workspace.getByRole('listbox');
+  await expect(frames).toBeVisible();
+  await expect(
+    frames.getByRole('option', { name: AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1 }),
+  ).toBeVisible();
+  await expect(frames.getByRole('option', { name: /Agent edit 1/ })).toBeVisible();
+  await expect(
+    workspace.getByRole('button', {
+      name: new RegExp('^' + AGENT_INSTANT_REWIND_ACTION_LABEL_V1),
+    }),
+  ).toBeVisible();
+
+  // The strip is peek-only and this seat never enters peek — see the block
+  // comment above. Neither the post-commit verb nor the fixed return control
+  // is on the desktop column, so the host adds no second decision surface.
+  await expect(
+    workspace.getByRole('button', { exact: true, name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole('button', { name: AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY }),
+  ).toHaveCount(0);
+
+  // And the always-visible exit is still Half A's, in the intake where it has
+  // always been.
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
   ).toBeVisible();
   browserErrors.assertClean();
 });
