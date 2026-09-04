@@ -726,6 +726,25 @@ export interface PendingPlanReview {
 }
 
 /**
+ * CR3c — the plan rail's seat rule, stated once so it can be falsified once.
+ *
+ * The rail is a single-value control, so it seats only on a plan with EXACTLY
+ * ONE mutating step: a handle that silently scaled one step of several would
+ * misdescribe what `Approve Plan` grants, and there is no second rail to say
+ * which step moved. Returns that step's plan-step index, or `-1` for no seat.
+ *
+ * Pure, and it grants nothing. It reads only the two index-aligned lists the
+ * staging builder has already gathered from the admitted resolutions, and its
+ * whole output is one index the caller uses to look a frozen step up.
+ */
+export function agentPlanRailSeatStepIndexV1(
+  requests: readonly ProposalPreviewableRequestV1[],
+  mutatingStepIndices: readonly number[],
+): number {
+  return requests.length === 1 ? mutatingStepIndices[0] ?? -1 : -1;
+}
+
+/**
  * CR2b — builds a pending plan's canvas staging from the same admitted preset
  * resolutions the card renders, or refuses with null.
  *
@@ -740,7 +759,7 @@ export interface PendingPlanReview {
  * Read-only steps contribute nothing: they are absent from the request list,
  * which is exactly how the fold treats them.
  */
-function agentPlanCanvasStagingV1(
+export function agentPlanCanvasStagingV1(
   actionId: string,
   view: AgentRunPlanViewV1,
   resolutions: readonly (AgentPresetPlanResolutionV1 | null)[],
@@ -779,8 +798,8 @@ function agentPlanCanvasStagingV1(
   if (requests.length === 0) return null;
   // CR3c — the handle seat. Exactly one mutating step, a class the closed
   // family map knows, and the exact step object of the plan the card renders.
-  const seatStepIndex = requests.length === 1 ? mutatingStepIndices[0] ?? -1 : -1;
-  const seatClass = requests.length === 1
+  const seatStepIndex = agentPlanRailSeatStepIndexV1(requests, mutatingStepIndices);
+  const seatClass = seatStepIndex >= 0
     ? agentProposalStrengthOperationClassV1(families[0])
     : null;
   const seatStep = planProposed && seatStepIndex >= 0
