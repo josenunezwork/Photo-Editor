@@ -556,3 +556,23 @@ cr4-host's chip hold uses, key-up / blur / hidden tab / unmount restore current 
 that browser scenario with the new helper, and runs it. Small, before cr6. The three components that own a
 local `status` sentence fed from neither copy table (`AgentExportRequestCard.tsx:52` hardcodes its initial
 value) are a copy-policy debt outside this program — recorded as a task, not a lane.
+
+### 11.27 cr6 Cut B (CR6b) accepted at its measured charge; every reserved root needs a dispatch arm (orchestrator, 2026-09-04)
+
+cr6 landed Cut A alone under §3.1's pre-approved split: Cut A's shared `agent-lazy` charge is +0.92 kB and its
+own root 7.98 kB; adding only Cut B's connected-component pass took the shared charge to +2.13 kB against
+§11.17's 2.00 kB stop, and that 1.29 kB is irreducibly shared (its only caller is the checkpoint-diff group
+CanvasView reaches dynamically, so pinning it to `agent-look` would load the root on every diff). The lane
+spent the available de-duplication first. Decision: the 0.13 kB overrun is noise on a fence with 56 kB of
+room; **CR6b is accepted at its measured charge** and runs as lane `cr6b` (`lanes/cr6b.impl.md`) after cr7,
+building exactly the Cut B the lane reverted (hotspots, captions, provenance sidecar; keyless-seat only) with
+its 14 tests, and turning ADR 0072 decision 8's "accepted but unimplemented" note into a dated implementation
+note. Cut A's eager delta (entry +1.43, boot +1.45 kB: the agent-agnostic marks layer in CanvasView's graph)
+is inside §4.9's measured rule and accepted.
+
+**A registration gap.** `agent-look` was reserved in all four registration files and the emitted-root map,
+and still had no `manualChunks` dispatch arm, so its first pinned module landed in install-precached `assets/`
+until the static-import gate caught it. `scripts/vite.config.chunk-policy.test.ts` walks chunk name → root
+and cannot see the step before it. The orchestrator closes it on main: the reserved-roots test also asserts
+that every reserved chunk name with an exact pin is what `manualChunks` returns for that pin's path, and
+cr8c's `editor-coach` — reserved, no arm today — is thereby red until 8c adds its arm.
