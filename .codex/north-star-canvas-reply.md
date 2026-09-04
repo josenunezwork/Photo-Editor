@@ -372,3 +372,25 @@ that disagrees with this section is wrong and is corrected, not argued with.
 - Library-version sink: refuse-with-reason at the cap, or one restore point per batch?
 - Where the single Look gesture lives (canvas-edge button, Cmd+K, collapsed header) given the
   PM-first shell and the landing-contract e2e pins.
+
+### 11.16 The single chip host grows three generic affordances (orchestrator decision, 2026-09-03)
+
+cr4 Half B built its run-history frame group against cr1's `AgentCanvasReplyControls` exactly as landed and
+stopped on §11 item 2: the host takes `frameGroups` as a prop, its trigger's only handler is `onClick`, it has no
+press-and-hold audition, no group-scoped action slot, and the frame descriptor has no `disabled` member. So
+hold-to-compare on the chip does not exist yet (Backslash is the only hold), "Rewind to This Point…" ships as copy
+with nowhere to render, and boundary frames refuse inside their own `onCommit`. Decision: the host stays single and
+prop-composed (no registration API), and grows exactly three generic affordances — a per-group `hold` (250 ms
+press captures the pointer, auditions, and every release path ends it; a hold never commits, per AX33 §3.5), a
+per-group `action` slot rendered by the host as one labelled button (the two-press rewind confirmation mounts
+there; the group owns the state machine), and `disabled` on the descriptor (rendered, announced, unselectable,
+skipped by arrows, never committed). The host carries no agent word or CR4 identifier. This is lane **cr4-host**
+(`lanes/cr4host.impl.md`), file-disjoint from cr4 Half A and run alongside it; the RENAME/helper lane receives Half
+B's four browser scenarios afterwards.
+
+Two smaller records from the same day. **cr3c's byte escalation is accepted:** +2.42 kB on the Agent on-demand fence
+(350.86 → 353.28 of 430) for the plan-seat handle, above the 2 kB per-lane clause; the two trims the lane named are
+worth well under half a kilobyte and a third build, so they were not taken — the clause worked as written (stop,
+report, decide). **`libraryDb.ts` ownership:** cr4 §8 lists it under Half A, but §8's own sentence gives CR4's
+`pushProjectDocumentVersionIfCapacityV1` to Half B, which built it there; Half A adds only the `libraryStore.ts`
+wrapper. No dual writer occurred; the list is read as amended.
