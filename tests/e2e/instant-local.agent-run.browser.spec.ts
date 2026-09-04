@@ -32,6 +32,7 @@ import {
   AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY,
   AGENT_INSTANT_ADMISSION_REFUSED_COPY,
   AGENT_INSTANT_EXIT_ACTION_COPY,
+  AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
   AGENT_INSTANT_POSTURE_ASK_COPY,
   AGENT_INSTANT_POSTURE_DETAIL_COPY,
   AGENT_INSTANT_POSTURE_INSTANT_COPY,
@@ -270,8 +271,24 @@ test('the exit revokes the window and hands the ordinary control back', async ({
 
   await expect(exit).toHaveCount(0);
   await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
+  await expect(workspace).toContainText(AGENT_INSTANT_EXIT_IMMEDIATE_COPY);
+
+  /*
+    The gesture bought a window, an internally prepared exact preview, and the
+    consent for that preview's generation — `runInstantly` writes the ordinary
+    `consentGenerationRef` / `consentProfileRef` / `consented` state, because
+    for that keyless window the gesture IS the consent. Revoking the window has
+    to revoke all three, or Ask resumes over a preview nobody pressed Prepare
+    for and a consent nobody ticked. `Prepare Exact Preview` rather than
+    `Refresh Exact Preview` is the visible difference between the two, and this
+    is a browser-only proof: in jsdom `prepareExactPreview` cannot produce a
+    preview at all, so the unit-level exit test passes either way.
+  */
   await expect(
     workspace.getByRole('button', { name: 'Prepare Exact Preview' }),
   ).toBeVisible();
+  await expect(
+    workspace.getByRole('button', { name: 'Refresh Exact Preview' }),
+  ).toHaveCount(0);
   browserErrors.assertClean();
 });

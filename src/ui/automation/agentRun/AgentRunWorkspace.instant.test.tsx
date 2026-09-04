@@ -277,7 +277,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
       project: libraryProject(1),
     }));
     trackDocumentInLibrary(0, push);
-    renderWorkspace();
+    await renderSettledKeylessWorkspace();
     await user.type(
       screen.getByRole('textbox', { name: 'Agent Run goal' }),
       'brighten the sky',
@@ -308,7 +308,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     }));
     trackDocumentInLibrary(0, push);
     const revisionBefore = useEditorStore.getState().document?.revision;
-    renderWorkspace();
+    await renderSettledKeylessWorkspace();
     await user.type(
       screen.getByRole('textbox', { name: 'Agent Run goal' }),
       'brighten the sky',
@@ -338,7 +338,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
       0,
       vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
     );
-    renderWorkspace();
+    await renderSettledKeylessWorkspace();
     await user.type(
       screen.getByRole('textbox', { name: 'Agent Run goal' }),
       'brighten the sky',

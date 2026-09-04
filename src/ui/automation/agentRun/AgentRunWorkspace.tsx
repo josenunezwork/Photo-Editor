@@ -6583,11 +6583,30 @@ export function AgentRunWorkspace({
     setInstantPosture('ask');
     const inFlight = executionOwnerRef.current !== null || controllerRef.current !== null;
     releaseInstantWindow();
+    /*
+      The window is not the only thing the Run Instantly gesture bought.
+      `runInstantly` prepares the exact preview internally and then writes
+      `consentGenerationRef` / `consentProfileRef` and `setConsented(true)` —
+      the ordinary consent state — because the gesture IS the consent for that
+      exact keyless window. Leaving it standing after the revocation handed the
+      Ask posture a preview the operator never pressed Prepare for and a consent
+      they never ticked: the intake came back reading "Refresh Exact Preview"
+      over an already-consented generation, so the next ordinary run would have
+      spent an Instant-scoped decision. Ask has to be Ask again, from the top.
+
+      Only when nothing is in flight. § 3.6 lets one already-witnessed command
+      finish rather than leave History half-published, and that command owns the
+      live preview generation it was dispatched under; bumping the generation
+      underneath it would break the very publication the exit promises to allow.
+      The grant is revoked either way, so no following proposal auto-approves —
+      the in-flight case pauses for ordinary review at its next boundary.
+    */
+    if (!inFlight) invalidatePreviewAuthority();
     setCheckpointStatus(
       inFlight ? AGENT_INSTANT_EXIT_IN_FLIGHT_COPY : AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
     );
     addTimeline(inFlight ? 'instant-exit-after-current-edit' : 'instant-exit', 'ok');
-  }, [addTimeline, releaseInstantWindow]);
+  }, [addTimeline, invalidatePreviewAuthority, releaseInstantWindow]);
 
   /**
    * Drains the verdict ledger and writes each settled class row through the
