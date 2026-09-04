@@ -604,3 +604,19 @@ and landed together — the seam and its consumer in one landing. The parity re-
 `select.background` happens only once they are reachable. This is the general rule from here: a lane that
 cannot reach its own surface in a browser branches a browser-enabled successor from its tip rather than
 landing a dormant seam.
+
+### 11.30 cr7's Cut 1 charge accepted; Cuts 2–3 become a tail lane (orchestrator, 2026-09-04)
+
+cr7b made Cut 1 reachable and proved it in Chromium, and measured +6.96 kB on the Agent fence (374.28 →
+381.24 of 430) — not new code but cr7's already-audited substrate being emitted now that it has a consumer;
+nothing eager moved. **Accepted.** cr7b stopped at the Cut 1/Cut 2 boundary for three stated reasons (an
+unaccepted breach must not be widened; Cut 2's ≤ 1.8 kB estimate against 2.89 kB of non-Agent headroom;
+Cut 3 is dormant without Cut 2's candidate host). Decision: **Cuts 2 and 3 are lane cr7c**
+(`lanes/cr7c.impl.md`), browser-enabled, run after cr9 with cr3d as the program's tail — the headline
+Circle It moment (a reviewed live selection becomes a masked local adjustment) ships now, and the ring
+assist and the nouns are additive. `agentSelectionInspectionPair.ts` stays unwired and unemitted until
+cr7c wires it with its exact pin in the same wave. The two browser-only readback defects cr7b fixed
+(`readMaskPixels` is RGBA8 with coverage in R, and row-reversed relative to the upload: 113,202 differing
+bytes direct, zero row-reversed) also expose a shipped defect outside this program — `editorStore`'s
+`selectFromActiveLayerMask` reads the same readback top-down, so Mask → Selection is vertically inverted —
+recorded as a task for the owner, not a lane.
