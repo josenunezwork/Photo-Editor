@@ -163,6 +163,7 @@ export interface AgentCanvasReplyAction {
  *    never committed.
  */
 export function AgentCanvasReplyControls({
+  detail,
   frameGroups,
   identity,
   onReturnToReview,
@@ -172,10 +173,25 @@ export function AgentCanvasReplyControls({
   status,
   triggerAccessibleName,
 }: {
+  /**
+   * CR4-mount — the desktop sentence, when the caller's seat is not a pending
+   * proposal. Omitted, the host keeps CR1's own two sentences, which describe
+   * an uncommitted view that Approve still has to resolve.
+   */
+  readonly detail?: string;
   readonly frameGroups: readonly AgentCanvasReplyFrameGroup[];
   /** The caller's identity/summary slot; the strip fixes no summary of its own. */
   readonly identity?: ReactNode;
-  readonly onReturnToReview: () => void;
+  /**
+   * Release the frame and go back to the review that owns it, or `null` when
+   * there is no review to go back to.
+   *
+   * `null` is CR4-mount's seat (north-star § 11.21): the host is showing a
+   * committed run-history group and nothing is pending, so the strip's fixed
+   * second control is ABSENT rather than rendered over a no-op, and Escape
+   * leaves the host alone instead of pretending to close something.
+   */
+  readonly onReturnToReview: (() => void) | null;
   readonly primaryAction: AgentCanvasReplyAction;
   /** An optional third control. The return control's label is fixed here. */
   readonly secondaryAction?: AgentCanvasReplyAction;
@@ -449,9 +465,11 @@ export function AgentCanvasReplyControls({
       // travel with the portal, since ownership is decided by DOM ancestry.
       data-automation-workspace-host="true"
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || open) return;
+        if (event.key !== 'Escape' || open || onReturnToReview === null) return;
         // Escape here means "stop showing this frame and return to review".
         // It never rejects, revises, stops, closes the workspace, or undoes.
+        // With no review to return to it is not this host's key at all, and
+        // swallowing it would take Escape away from whatever else owns it.
         event.preventDefault();
         event.stopPropagation();
         onReturnToReview();
@@ -533,14 +551,22 @@ export function AgentCanvasReplyControls({
           >
             {primaryAction.label}
           </button>
-          <button
-            className="focus-ring min-h-11 min-w-11 shrink-0 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-            data-agent-canvas-reply-back="true"
-            onClick={onReturnToReview}
-            type="button"
-          >
-            {AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY}
-          </button>
+          {/*
+            The fixed second control, present only while a review is pending.
+            CR4-mount's run-history seat passes `null` (north-star § 11.21):
+            there is nothing to go back to, and a control that returns to
+            nowhere is worse than no control at all.
+          */}
+          {onReturnToReview === null ? null : (
+            <button
+              className="focus-ring min-h-11 min-w-11 shrink-0 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+              data-agent-canvas-reply-back="true"
+              onClick={onReturnToReview}
+              type="button"
+            >
+              {AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY}
+            </button>
+          )}
           {secondaryAction ? (
             <button
               className="focus-ring min-h-11 min-w-11 shrink-0 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
@@ -555,7 +581,9 @@ export function AgentCanvasReplyControls({
       ) : null}
       {peekActive ? null : (
         <p className="w-full text-[12px] leading-5 text-muted">
-          {status === 'failed' ? AGENT_CANVAS_REPLY_FAILURE_COPY : AGENT_CANVAS_REPLY_DETAIL_COPY}
+          {detail ?? (status === 'failed'
+            ? AGENT_CANVAS_REPLY_FAILURE_COPY
+            : AGENT_CANVAS_REPLY_DETAIL_COPY)}
         </p>
       )}
     </div>

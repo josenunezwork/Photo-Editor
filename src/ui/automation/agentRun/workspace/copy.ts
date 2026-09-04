@@ -1263,6 +1263,27 @@ export function agentInstantRewindConfirmationCopyV1(
     + '? This ends Instant. You can still use Redo in History.';
 }
 
+/**
+ * CR4-mount — the two strings the one chip host needs when the run-history
+ * group is the ONLY group it is showing (north-star § 11.21).
+ *
+ * Both exist because the host's own defaults describe a pending proposal, and
+ * on this seat there is not one. `AGENT_CANVAS_REPLY_DETAIL_COPY` says the view
+ * is uncommitted and that Approve is still required; here the edits are applied
+ * and the only decisions left are Keep, compare, and a two-press rewind. Saying
+ * the proposal sentence over committed pixels would be the copy defect this
+ * program is least able to afford, so the caller supplies its own.
+ *
+ * Neither string says “Undo” (§ 3.12's first rule) and neither claims a frame
+ * is unapplied.
+ */
+export const AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY =
+  'These agent edits are applied and stay undoable. Choosing a frame only compares it; rewinding takes two labelled presses.';
+/** The chip trigger's accessible name for that seat; the group label carries N. */
+export function agentInstantCanvasReplyAccessibleNameV1(groupLabel: string): string {
+  return `Agent run history: ${groupLabel}. Choosing a frame compares it; nothing is undone here.`;
+}
+
 // ── 7. Procedure recovery, repair, and grep-stable presentation copy ──
 
 export const REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY =

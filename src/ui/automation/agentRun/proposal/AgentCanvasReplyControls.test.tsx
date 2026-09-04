@@ -24,7 +24,13 @@ import {
   AGENT_CANVAS_REPLY_FRAME_PROPOSAL_COPY,
   AGENT_CANVAS_REPLY_RESHOW_COPY,
   AGENT_CANVAS_REPLY_TRIGGER_COPY,
+  AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
+  AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY,
+  AGENT_INSTANT_EXIT_ACTION_COPY,
+  AGENT_INSTANT_REWIND_ACTION_LABEL_V1,
   agentCanvasReplyAccessibleNameV1,
+  agentInstantCanvasReplyAccessibleNameV1,
+  agentInstantRunHistoryGroupLabelV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 
 const peekHosts: HTMLElement[] = [];
@@ -609,5 +615,105 @@ describe('AgentCanvasReplyControls disabled frames', () => {
     fireEvent.keyDown(listbox, { key: 'Enter' });
     expect(onBoundary).not.toHaveBeenCalled();
     expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+});
+
+/**
+ * CR4-mount — the seat where the run-history group is the ONLY group in the
+ * host (north-star § 11.21). Nothing is pending review there, so two of CR1's
+ * defaults would be false: the fixed `Back to Review` control would return to
+ * nowhere, and the desktop sentence would call applied edits an uncommitted
+ * view that Approve still has to resolve.
+ */
+describe('AgentCanvasReplyControls run-history-only seat', () => {
+  const runHistoryGroups = (onSelect: () => void): readonly AgentCanvasReplyFrameGroup[] => [{
+    id: 'agent-instant-run-history',
+    label: agentInstantRunHistoryGroupLabelV1(1),
+    action: { label: AGENT_INSTANT_REWIND_ACTION_LABEL_V1, onInvoke: () => undefined },
+    frames: [
+      { id: 'agent-instant-run-history-before', label: 'Before this window', onCommit: onSelect },
+      { id: 'agent-instant-run-history-edit-1', label: 'Agent edit 1 · Brightness', onCommit: onSelect },
+    ],
+  }];
+
+  function renderRunHistorySeat(
+    peek: Partial<AgentWorkspacePeekContextValue> = {},
+    overrides: Partial<Parameters<typeof AgentCanvasReplyControls>[0]> = {},
+  ) {
+    return renderControls(
+      {
+        detail: AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY,
+        frameGroups: runHistoryGroups(() => undefined),
+        onReturnToReview: null,
+        primaryAction: { label: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, onActivate: () => undefined },
+        secondaryAction: { label: AGENT_INSTANT_EXIT_ACTION_COPY, onActivate: () => undefined },
+        selectedFrameId: 'agent-instant-run-history-before',
+        status: 'idle',
+        triggerAccessibleName: agentInstantCanvasReplyAccessibleNameV1(
+          agentInstantRunHistoryGroupLabelV1(1),
+        ),
+        ...overrides,
+      },
+      peek,
+    );
+  }
+
+  it('renders no Back to Review when the caller has no review to return to', () => {
+    const { peekHost } = peekContext();
+    renderRunHistorySeat({ effectiveSheetMode: 'peek', sheetPresentation: true, peekHost });
+
+    expect(peekHost.querySelector('[data-agent-canvas-reply-back]')).toBeNull();
+    expect(
+      within(peekHost).queryByRole('button', { name: AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY }),
+    ).toBeNull();
+    peekHost.remove();
+  });
+
+  it('makes Keep the strip primary and the Instant exit the third control', () => {
+    const keep = vi.fn();
+    const exit = vi.fn();
+    const { peekHost } = peekContext();
+    renderRunHistorySeat(
+      { effectiveSheetMode: 'peek', sheetPresentation: true, peekHost },
+      {
+        primaryAction: { label: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, onActivate: keep },
+        secondaryAction: { label: AGENT_INSTANT_EXIT_ACTION_COPY, onActivate: exit },
+      },
+    );
+
+    const primary = peekHost.querySelector<HTMLButtonElement>('[data-agent-canvas-reply-primary]');
+    expect(primary?.textContent).toBe(AGENT_CANVAS_REPLY_VERB_KEEP_COPY);
+    const secondary = peekHost.querySelector<HTMLButtonElement>('[data-agent-canvas-reply-secondary]');
+    expect(secondary?.textContent).toBe(AGENT_INSTANT_EXIT_ACTION_COPY);
+    // Both are labelled presses, and neither fires until one arrives.
+    expect(keep).not.toHaveBeenCalled();
+    fireEvent.click(primary!);
+    expect(keep).toHaveBeenCalledTimes(1);
+    expect(exit).not.toHaveBeenCalled();
+    fireEvent.click(secondary!);
+    expect(exit).toHaveBeenCalledTimes(1);
+    peekHost.remove();
+  });
+
+  it('keeps Keep off the desktop column and states the applied-edit sentence there', () => {
+    const { container } = renderRunHistorySeat();
+
+    expect(container.querySelector('[data-agent-canvas-reply-primary]')).toBeNull();
+    expect(container.querySelector('[data-agent-canvas-reply-back]')).toBeNull();
+    expect(screen.queryByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY })).toBeNull();
+    // The chip, its listbox and the group's own action are what desktop gets.
+    expect(screen.getByRole('button', { name: /Agent run history:/ })).toBeTruthy();
+    expect(container.querySelector('[data-agent-canvas-reply-group-action]')).toBeTruthy();
+    expect(screen.getByText(AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY)).toBeTruthy();
+    expect(screen.queryByText(AGENT_CANVAS_REPLY_DETAIL_COPY)).toBeNull();
+  });
+
+  it('leaves Escape alone when there is no review to return to', () => {
+    const { container } = renderRunHistorySeat();
+    const strip = container.querySelector('[data-agent-canvas-reply-controls]')!;
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+
+    strip.dispatchEvent(escape);
+    expect(escape.defaultPrevented, 'the host does not swallow a key it cannot answer').toBe(false);
   });
 });

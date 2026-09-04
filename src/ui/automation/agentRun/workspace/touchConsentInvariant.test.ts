@@ -407,3 +407,26 @@ describe('the touch-consent invariant (clause 6: the hold auditions, the action 
     expect(source).toContain('aria-label={`${action.label} — ${group.label}`}');
   });
 });
+
+describe('the touch-consent invariant (clause 7: the return control needs a review)', () => {
+  const HOST = 'agentRun/proposal/AgentCanvasReplyControls.tsx';
+
+  it('renders the fixed second control only when the caller supplied a return', () => {
+    const source = surface(HOST);
+    // CR4-mount (north-star §11.21): when the run-history group is the only
+    // group in the host, nothing is pending and `Back to Review` would return
+    // to nowhere. Making it conditional is the whole change — so the condition
+    // is pinned here, beside the peek gate that keeps the primary off desktop.
+    // The behavioural proof is in `AgentCanvasReplyControls.test.tsx`.
+    expect(source).toContain('{onReturnToReview === null ? null : (');
+    expect(
+      source.match(/onClick=\{onReturnToReview\}/gu),
+      'exactly one control returns to the review',
+    ).toHaveLength(1);
+    // And the key that means the same thing declines to act, rather than
+    // preventing default over a handler that does not exist.
+    expect(source).toContain(
+      "if (event.key !== 'Escape' || open || onReturnToReview === null) return;",
+    );
+  });
+});
