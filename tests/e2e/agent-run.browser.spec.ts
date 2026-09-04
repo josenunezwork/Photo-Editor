@@ -7367,13 +7367,38 @@ test('Look marks stay on the pixels they were measured on across a zoom and a pa
 });
 
 test('a whole Look, up to and including the applied edit, issues no provider request', async ({
+  baseURL,
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
+  /*
+   * What counts as a provider request, and why a URL substring does not.
+   *
+   * Under the dev server every module is fetched over HTTP by its source path,
+   * so `/openai|anthropic|googleapis/` matched four of the app's OWN modules
+   * (`/src/lib/automation/provider/openaiBrowser.ts` and friends, pulled in by
+   * the workspace's stored-provider read) and failed a scenario in which
+   * nothing whatsoever had left the device. The two signals that actually mean
+   * "a provider was asked something" are: a request to another ORIGIN, and a
+   * request to the companion proxy that is not one of its two seat probes —
+   * `/__gimpshop/local-ai/status` and `/__gimpshop/local-ai/agent/status` are
+   * how the app learns the seat is keyless in the first place, and they carry
+   * neither goal nor pixels. A turn, a plan, a region suggestion or an inbox
+   * poll on that prefix is a provider request and fails this test.
+   */
+  const appOrigin = new URL(baseURL ?? 'http://127.0.0.1:4193').origin;
   const outbound: string[] = [];
   page.on('request', (request) => {
-    const url = request.url();
-    if (/googleapis|generativelanguage|openai|anthropic/i.test(url)) outbound.push(url);
+    const url = new URL(request.url());
+    // `data:` and `blob:` never leave the device; everything else is counted.
+    if (url.protocol === 'data:' || url.protocol === 'blob:') return;
+    if (url.origin !== appOrigin) {
+      outbound.push(request.url());
+      return;
+    }
+    if (!url.pathname.startsWith('/__gimpshop/')) return;
+    if (url.pathname === PLANNING_STATUS_PATH || url.pathname === STATUS_PATH) return;
+    outbound.push(request.url());
   });
   await openLookEligibleEditor(page, 'CR6 look is local');
   const workspace = agentRunWorkspaceRegion(page);
