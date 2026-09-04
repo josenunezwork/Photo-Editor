@@ -1076,12 +1076,25 @@ test('Look on a phone: the first tap auditions, and only a second tap on the sam
    * `keeps the canvas reachable in phone peek` above pins that topology), so
    * the pins ARE the phone's finding surface, which is the reachability claim
    * this scenario exists to make. Both findings measure the same upper-left
-   * cell on this flat fixture, so their two pins share one anchor and the
-   * second-ranked one is the one a finger reaches.
+   * cell on this flat fixture, so before CR6b's fan (north-star §11.28) their
+   * two 44 px pins drew at exactly ONE point and only the later-painted one
+   * could be touched — here, in peek, with the rows inert, that left the
+   * covered finding with no target at all. They must now be two whole targets
+   * apart, and the second-ranked one is the one this scenario reaches.
    *
    * A tap on a DIFFERENT finding is that finding's FIRST tap, not the second
    * tap of the pair: it switches the audition and applies nothing.
    */
+  const centres = await pins.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }),
+  );
+  expect(centres).toHaveLength(2);
+  expect(Math.hypot(centres[0]!.x - centres[1]!.x, centres[0]!.y - centres[1]!.y))
+    .toBeGreaterThanOrEqual(44);
+
   const second = pins.nth(1);
   await touchTap(page, second);
   await expect(second).toHaveAttribute('data-transient-canvas-mark-active', 'true');
@@ -1295,6 +1308,82 @@ test('Circle It on a phone: the review takes the non-modal peek, and only the la
   // not left on a control that no longer exists.
   await expect(strip).toHaveCount(0);
   await expect(peekSheet).toHaveCount(0);
+  await assertNoViewportOverflow(page);
+  browserErrors.assertClean();
+});
+
+/*
+ * CR6b / ADR 0072 decision 8 — the post-edit marks on a phone.
+ *
+ * A hotspot explains and does nothing else. On a phone that claim is sharper
+ * than on a desktop, because the result card that would otherwise carry the
+ * caption is inside the review column, and a tap is the same gesture that
+ * commits everywhere else in this workspace. Neither tap of a double tap may
+ * move the document.
+ */
+test('post-edit change marks on a phone explain, and no tap of any pair mutates', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await openAgentRunOnLayeredSample(page);
+  const canvas = page.locator('#canvas-workspace');
+  // Quiet ground: opening a document and the workspace marks nothing.
+  await expect(canvas.locator('[data-transient-canvas-marks="true"]')).toHaveCount(0);
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 60%.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  const primary = primaryAgentAction(workspace);
+  await expect(primary).toBeEnabled();
+  await primary.click();
+
+  // The keyless proposal shows on the canvas, which drops the sheet into
+  // CR1's non-modal peek; its primary control is the Approve this run needs.
+  const strip = page.locator('[data-agent-canvas-reply-controls="true"]');
+  const approve = strip.locator('[data-agent-canvas-reply-primary="true"]');
+  await expect(approve).toBeVisible();
+  const before = await editorHistoryState(page);
+  await touchTap(page, approve);
+  await expect
+    .poll(async () => (await editorHistoryState(page)).undo)
+    .toBe(before.undo + 1);
+  const committed = await editorHistoryState(page);
+
+  // The marks describe the frame that just committed.
+  const host = canvas.locator('[data-transient-canvas-marks="true"]');
+  await expect(host).toHaveAttribute('aria-label', 'Change hotspots');
+  const pins = host.locator('[data-transient-canvas-mark-id]');
+  await expect.poll(async () => pins.count()).toBeGreaterThan(0);
+  expect(await pins.count()).toBeLessThanOrEqual(3);
+  for (const pin of await pins.all()) {
+    const box = await visibleBox(pin);
+    expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+  }
+
+  // --- the first tap. It opens the shipped human-only reading, and the step
+  // that made the change is named inside it.
+  const pin = pins.first();
+  await touchTap(page, pin);
+  const inspector = page.getByRole('dialog', { name: 'Pixel Provenance Inspector' });
+  await expect(inspector).toBeVisible();
+  await expect(inspector.locator('[data-pixel-provenance-agent-step]'))
+    .toContainText(/Agent step \d+ · checkpoint \d+/);
+  expect(await editorHistoryState(page)).toEqual(committed);
+
+  // --- close it and tap the SAME pin again. On a phone a second tap on the
+  // same target is the gesture that commits everywhere else in this
+  // workspace; on a hotspot it explains again and moves nothing.
+  await page.keyboard.press('Escape');
+  await expect(inspector).toHaveCount(0);
+  await touchTap(page, pin);
+  await expect(inspector).toBeVisible();
+  expect(await editorHistoryState(page)).toEqual(committed);
+
+  await page.keyboard.press('Escape');
   await assertNoViewportOverflow(page);
   browserErrors.assertClean();
 });

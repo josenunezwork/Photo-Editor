@@ -7338,10 +7338,49 @@ test('Look marks stay on the pixels they were measured on across a zoom and a pa
   await openLookEligibleEditor(page, 'CR6 look reprojection');
   const canvas = page.locator('#canvas-workspace');
   await pressLook(page);
-  const pin = canvas.locator('[data-transient-canvas-marks="true"] [data-transient-canvas-mark-id]').first();
+  const pins = canvas.locator('[data-transient-canvas-marks="true"] [data-transient-canvas-mark-id]');
+  const pin = pins.first();
   await expect(pin).toBeVisible();
   const before = await pin.boundingBox();
   expect(before).not.toBeNull();
+
+  /*
+   * North-star §11.28, pinned here because this is where the geometry lives.
+   *
+   * This fixture is uniformly white, so its worst clipping and its worst tone
+   * spread fall in the SAME 3 x 3 cell, and `agentLookFinding.ts` anchors every
+   * finding at its cell centre. Before the fan both 44 px pins drew at exactly
+   * one point and only the later-painted one could be touched — and once a
+   * phone entered peek, where the rows that are their other surface are inert,
+   * the covered finding had no target at all. The pins must be two whole
+   * targets apart, and must stay that way through a reprojection.
+   */
+  const pinCentres = async () => {
+    const boxes = await pins.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }),
+    );
+    return boxes;
+  };
+  const separation = (centres: readonly { x: number; y: number }[]) => {
+    let smallest = Number.POSITIVE_INFINITY;
+    for (let left = 0; left < centres.length; left += 1) {
+      for (let right = left + 1; right < centres.length; right += 1) {
+        const a = centres[left]!;
+        const b = centres[right]!;
+        smallest = Math.min(smallest, Math.hypot(a.x - b.x, a.y - b.y));
+      }
+    }
+    return smallest;
+  };
+  await expect.poll(async () => pins.count()).toBe(2);
+  expect(separation(await pinCentres())).toBeGreaterThanOrEqual(44);
+  for (const box of await pins.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()))) {
+    expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+  }
 
   await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
@@ -7363,6 +7402,112 @@ test('Look marks stay on the pixels they were measured on across a zoom and a pa
   expect(moved).not.toBeNull();
   expect(moved!.x).toBeGreaterThanOrEqual(canvasBox!.x - 1);
   expect(moved!.x).toBeLessThanOrEqual(canvasBox!.x + canvasBox!.width + 1);
+  // The fan is in SCREEN pixels, so the separation survives the zoom rather
+  // than shrinking with the document: a pin is 44 CSS px at every zoom.
+  expect(separation(await pinCentres())).toBeGreaterThanOrEqual(44);
+  browserErrors.assertClean();
+});
+
+/* ---------------------------------------------------------------------------
+ * CR6b / ADR 0072 decision 8 — After: where the edit actually landed
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The post-edit change marks, on the keyless seat only.
+ *
+ * Cut B rides the checkpoint diff a keyless run already takes: the same two
+ * bounded sample buffers that make the heatmap also yield at most three
+ * connected components, and those become marks on the photograph. This is the
+ * running proof of ADR 0072 decision 8's two halves — a hotspot may explain,
+ * and it may not touch the document or the run.
+ */
+test('a keyless edit marks the photograph where it changed, and a mark opens the reading', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openAgentRun(page, 'CR6b change hotspots', true);
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  const canvas = page.locator('#canvas-workspace');
+
+  // Quiet ground: opening a document and the workspace marks nothing.
+  await expect(canvas.locator('[data-transient-canvas-marks="true"]')).toHaveCount(0);
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 60%.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await primaryAgentAction(workspace).click();
+  await approvePendingAgentProposal(page, workspace);
+  await expect(
+    workspace.getByRole('heading', { name: 'Applied — Review Result' }),
+  ).toBeVisible();
+
+  // The marks describe the frame that just committed. At most three, and this
+  // whole-layer opacity change is one smooth region rather than three invented
+  // zones — the component policy's own claim, on a real readback.
+  const host = canvas.locator('[data-transient-canvas-marks="true"]');
+  await expect(host).toHaveAttribute('aria-label', 'Change hotspots');
+  const pins = host.locator('[data-transient-canvas-mark-id]');
+  await expect.poll(async () => pins.count()).toBeGreaterThan(0);
+  expect(await pins.count()).toBeLessThanOrEqual(3);
+  const first = pins.first();
+  await expect(first).toHaveAttribute('aria-label', /^Change hotspot 1 of \d\. .+\. Activate to inspect what contributed\.$/);
+
+  // Activating a pin is an explaining act. `hover()` before the press is not
+  // politeness: a raw press at a stale box lands on empty viewport and fails
+  // with no locator error.
+  const before = await editorMutationState(page);
+  await first.hover();
+  await first.click();
+
+  const inspector = page.getByRole('dialog', { name: 'Pixel Provenance Inspector' });
+  await expect(inspector).toBeVisible();
+  // The step that made the change is NAMED inside the ordinary reading, and
+  // the real stage it precedes keeps its own value and delta.
+  await expect(inspector.locator('[data-pixel-provenance-agent-step]')).toContainText(/Agent step \d+ · checkpoint \d+/);
+  // And the reading changed nothing: a mark carries no authority at all.
+  expect(await editorMutationState(page)).toEqual(before);
+  browserErrors.assertClean();
+});
+
+/**
+ * The provider seat's post-commit surface is unchanged (ADR 0072 decision 8).
+ *
+ * Cut B is keyless-only. A companion run reaches the identical checkpoint diff
+ * and the identical result review, and must reach no marks: the component pass
+ * is not even asked for.
+ */
+test('a provider-seat edit adds no change marks to the photograph', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  let targetHandle = '';
+  await installReadyCompanion(page, () => ({
+    args: { layer: targetHandle, opacityBps: 6_000 },
+    intent: 'Soften the active layer slightly.',
+    kind: 'tool-call',
+    tool: 'gimpshop.set_layer_properties',
+  }));
+  await openAgentRun(page, 'CR6b provider seat has no marks', true);
+  targetHandle = await activeAgentLayerHandle(page);
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  const canvas = page.locator('#canvas-workspace');
+  await expect(canvas.locator('[data-transient-canvas-marks="true"]')).toHaveCount(0);
+
+  await prepareAndRunProviderGoal(
+    page,
+    workspace,
+    'Set the active layer opacity to 60%.',
+  );
+
+  await expect(
+    workspace.getByRole('heading', { name: 'Applied — Review Result' }),
+  ).toBeVisible();
+  // The pre-CR6 surface, exactly: the diff viewer is there and the photograph
+  // is unmarked. A poll, not an instant read, so a late publication would fail
+  // this rather than slip through between renders.
+  await expect(workspace.getByRole('heading', { name: 'Checkpoint Visual Diff' })).toBeVisible();
+  await expect(canvas.locator('[data-transient-canvas-marks="true"]')).toHaveCount(0);
   browserErrors.assertClean();
 });
 
