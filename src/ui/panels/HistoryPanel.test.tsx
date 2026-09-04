@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect, type ReactNode } from 'react';
 
-import { HistoryPanel, HistoryRow } from './HistoryPanel';
+import { HistoryPanel, HistoryRow, installHistoryRowAnnotationSourceV1 } from './HistoryPanel';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -50,6 +50,7 @@ describe('HistoryRow visual scrub interaction', () => {
     render(
       <TooltipProvider>
         <HistoryRow
+        annotation={null}
         command={null}
         currentIndex={1}
         focusable
@@ -92,6 +93,7 @@ describe('HistoryRow visual scrub interaction', () => {
     render(
       <TooltipProvider>
         <HistoryRow
+          annotation={null}
           command={null}
           currentIndex={1}
           focusable
@@ -392,5 +394,87 @@ describe('HistoryRow visual scrub interaction', () => {
     });
     expect(previewHistorySnapshot).toHaveBeenNthCalledWith(2, null);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(119);
+  });
+});
+
+describe('CR4 — the row-annotation slot', () => {
+  it('renders nothing extra with no source installed, and appends the supplied words when one is', () => {
+    const row = (annotation: { accessibleSuffix: string; badge: string } | null) => (
+      <TooltipProvider>
+        <HistoryRow
+          annotation={annotation}
+          command={null}
+          currentIndex={1}
+          focusable
+          index={0}
+          label="Brightness"
+          onJump={() => undefined}
+          onFocus={() => undefined}
+          onKeyDown={() => undefined}
+          onPreview={() => undefined}
+          onPreviewClear={() => undefined}
+          onRequestThumbnail={() => undefined}
+          thumbnail={null}
+          thumbnailKey="test-command"
+          thumbnailStatus="placeholder"
+        />
+      </TooltipProvider>
+    );
+
+    const bare = render(row(null));
+    expect(screen.getByRole('option').getAttribute('aria-label')).toBe('Undo to this state: Brightness');
+    expect(bare.container.querySelector('[data-history-row-annotation]')).toBeNull();
+    bare.unmount();
+
+    render(row({ accessibleSuffix: 'Agent edit', badge: 'Agent' }));
+    const annotated = screen.getByRole('option');
+    expect(annotated.getAttribute('aria-label')).toBe('Undo to this state: Brightness. Agent edit');
+    const badge = annotated.querySelector('[data-history-row-annotation]');
+    expect(badge?.textContent).toBe('Agent');
+    // The badge is a visible marker only; the row's accessible name already
+    // carries the same fact, and a second announcement would be noise.
+    expect(badge?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('labels only the marked command, and re-renders when a source is installed', async () => {
+    const document = createBlankDocument(8, 8, 'annotated');
+    const marked = { label: 'Brightness', do: () => undefined, undo: () => undefined };
+    const hand = { label: 'Brush stroke', do: () => undefined, undo: () => undefined };
+    act(() => {
+      useEditorStore.getState().setDocument(document);
+      useEditorStore.setState((state) => ({
+        history: { ...state.history, undoStack: [hand, marked], redoStack: [] },
+      }));
+    });
+
+    render(
+      <TooltipProvider>
+        <CanvasActionsProvider>
+          <HistoryPanel />
+        </CanvasActionsProvider>
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole('option', { name: /Brightness/ }).getAttribute('aria-label'))
+      .not.toContain('Agent edit');
+
+    // Installing must reach an already-mounted panel: the slot publishes.
+    const uninstall = installHistoryRowAnnotationSourceV1(
+      (command) => (command === marked ? { accessibleSuffix: 'Agent edit', badge: 'Agent' } : null),
+    );
+    try {
+      await waitFor(() => {
+        expect(screen.getByRole('option', { name: /Brightness/ }).getAttribute('aria-label'))
+          .toContain('Agent edit');
+      });
+      expect(screen.getByRole('option', { name: /Brush stroke/ }).getAttribute('aria-label'))
+        .not.toContain('Agent edit');
+    } finally {
+      uninstall();
+    }
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /Brightness/ }).getAttribute('aria-label'))
+        .not.toContain('Agent edit');
+    });
   });
 });

@@ -28,6 +28,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
 } from 'react';
 import { clsx } from 'clsx';
@@ -96,6 +97,81 @@ type HistoryBookmarkDialogState =
   | { bookmarkId: string; kind: 'rename' }
   | null;
 
+// ---------------------------------------------------------------------------
+// The row-annotation slot (CR4 §3.7)
+//
+// One nullable, caller-neutral slot. A later-loaded module may install a
+// projection that turns a `Command` into a badge and an accessible suffix; with
+// nothing installed — the default, and the state this panel ships in — rendering
+// is behaviourally identical to what it has always been.
+//
+// The annotation arrives as DATA. This panel appends exactly the two strings it
+// is handed and writes no word, prefix, or identifier of its own, and it never
+// parses a command label or an id to decide anything. That is what keeps this
+// eager module free of any concept it should not know about, while a lazy one
+// can still say "this row was not you".
+// ---------------------------------------------------------------------------
+
+/** What one installed source may say about one History row. */
+export interface HistoryRowAnnotationV1 {
+  /** Short visible marker, e.g. a badge word. Rendered `aria-hidden`. */
+  readonly badge: string;
+  /** Appended to the row's accessible name, so AT is told the same thing. */
+  readonly accessibleSuffix: string;
+}
+
+/** Pure and side-effect free: it must never mint an identity while rendering. */
+export type HistoryRowAnnotationSourceV1 = (command: Command) => HistoryRowAnnotationV1 | null;
+
+let historyRowAnnotationSource: HistoryRowAnnotationSourceV1 | null = null;
+let historyRowAnnotationVersion = 0;
+const historyRowAnnotationListeners = new Set<() => void>();
+
+function publishHistoryRowAnnotationChange(): void {
+  historyRowAnnotationVersion += 1;
+  for (const listener of [...historyRowAnnotationListeners]) listener();
+}
+
+/**
+ * Installs the one row-annotation source and returns its uninstall.
+ *
+ * Last writer wins, and uninstalling is scoped: a departing owner that is no
+ * longer the installed source cannot blank a newer one. Installing grants
+ * nothing — the source is read during render and can only add two strings.
+ */
+export function installHistoryRowAnnotationSourceV1(
+  source: HistoryRowAnnotationSourceV1,
+): () => void {
+  historyRowAnnotationSource = source;
+  publishHistoryRowAnnotationChange();
+  return () => {
+    if (historyRowAnnotationSource !== source) return;
+    historyRowAnnotationSource = null;
+    publishHistoryRowAnnotationChange();
+  };
+}
+
+function subscribeHistoryRowAnnotations(listener: () => void): () => void {
+  historyRowAnnotationListeners.add(listener);
+  return () => {
+    historyRowAnnotationListeners.delete(listener);
+  };
+}
+
+function historyRowAnnotationSnapshot(): number {
+  return historyRowAnnotationVersion;
+}
+
+function historyRowAnnotation(command: Command | null): HistoryRowAnnotationV1 | null {
+  if (!command || !historyRowAnnotationSource) return null;
+  try {
+    return historyRowAnnotationSource(command);
+  } catch {
+    // A broken projection must never take the History panel down with it.
+    return null;
+  }
+}
+
 export function HistoryPanel() {
   const history = useEditorStore((state) => state.history);
   const undo = useEditorStore((state) => state.undo);
@@ -108,6 +184,14 @@ export function HistoryPanel() {
   // part of React state; the cache itself belongs to the active document store.
   useEditorStore((state) => state.historyThumbnailVersion);
   const actions = useCanvasActions();
+  // Re-render when the row-annotation slot is installed or released. The
+  // version integer is the whole snapshot: the projection itself is read per
+  // row during render, from a source that mints nothing.
+  useSyncExternalStore(
+    subscribeHistoryRowAnnotations,
+    historyRowAnnotationSnapshot,
+    historyRowAnnotationSnapshot,
+  );
   const hasDocument = Boolean(document);
   // The panel re-renders on every document revision — including every coalesced
   // drag-preview frame — so the timeline walks below are memoized on the state
@@ -570,6 +654,7 @@ export function HistoryPanel() {
             {filteredEntries.map((entry) => {
               const thumbnailKey = document ? historyThumbnailKey(document.id, entry.command, entry.index) : '';
               return <HistoryRow
+                annotation={historyRowAnnotation(entry.command)}
                 command={entry.command}
                 currentIndex={currentIndex}
                 focusable={entry.index === focusableHistoryIndex}
@@ -967,6 +1052,8 @@ function historyMemoryBarClass(percent: number): string {
 }
 
 interface HistoryRowProps {
+  /** Supplied by the installed slot as data; `null` is the shipped default. */
+  annotation: HistoryRowAnnotationV1 | null;
   command: Command | null;
   currentIndex: number;
   focusable: boolean;
@@ -984,6 +1071,7 @@ interface HistoryRowProps {
 }
 
 export function HistoryRow({
+  annotation,
   command,
   currentIndex,
   focusable,
@@ -1022,7 +1110,7 @@ export function HistoryRow({
     <Tooltip content={actionLabel} side="left">
       <button
         aria-current={current ? 'step' : undefined}
-        aria-label={actionLabel + ': ' + label}
+        aria-label={actionLabel + ': ' + label + (annotation ? '. ' + annotation.accessibleSuffix : '')}
         aria-selected={current}
         className={clsx(
           'focus-ring flex h-10 w-full items-center gap-2 border-b border-border px-2 text-left last:border-b-0',
@@ -1071,6 +1159,15 @@ export function HistoryRow({
         <HistoryThumbnail thumbnail={thumbnail} status={thumbnailStatus} />
         <Icon aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
         <span className="min-w-0 flex-1 truncate text-[12px]">{label}</span>
+        {annotation ? (
+          <span
+            aria-hidden="true"
+            className="shrink-0 rounded border border-border px-1 text-[10px] uppercase tracking-wide text-muted"
+            data-history-row-annotation="true"
+          >
+            {annotation.badge}
+          </span>
+        ) : null}
         <HistoryPhaseBadge phase={phase} />
       </button>
     </Tooltip>
