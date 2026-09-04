@@ -343,7 +343,20 @@ export function useEditorGuardController(
       if (cancelled || !inspection) return;
       cache.beginSession(observation.documentSessionId, inspection);
     })();
-    return () => { cancelled = true; };
+    /*
+     * CR8c-wire (2026-09-04): the cleanup must RELEASE the one-shot latch.
+     *
+     * `seededRef` is set before the evaluator import is awaited, so a cleanup
+     * that only sets `cancelled` leaves a session marked seeded that never was:
+     * `cache.baseline` stays null and every committed command is dropped by the
+     * capture effect below. React StrictMode's development mount → unmount →
+     * mount does exactly that on the first mount, which made the Guard
+     * unreachable in every dev session; in a production build the same
+     * interleaving happens whenever one of this effect's deps moves while the
+     * import is in flight, and silences the Guard for the rest of the document
+     * session. Clearing the latch here lets the re-run seed.
+     */
+    return () => { cancelled = true; seededRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [observation.documentSessionId, observation.eligible, observation.pointerActive, observation.document !== null]);
 
@@ -395,18 +408,46 @@ export function useEditorGuardController(
       const projection = projectAgentCriticReportV1({
         calibration, report: entry.report, runtime: runtime.adapter,
       });
-      const detail = [
+      /*
+       * CR8c-wire (2026-09-04): two of the eight critics describe the SAME
+       * absent receipt ("Perceptual change: not measured (no ΔE receipt).")
+       * because the Guard carries no checkpoint diff, so the raw list renders
+       * one sentence twice — and, since `EditorGuardLine` keys detail rows by
+       * their text, React warned about duplicate keys on every measured edit.
+       * A repeated sentence is noise either way: each distinct reading is
+       * stated once.
+       */
+      const detail = [...new Set([
         ...projection.rows.map((row) => runtime.adapter.describeFinding({
           code: row.code, magnitudeBp: row.magnitudeBp, severity: row.severity,
         })),
         ...projection.notMeasured.map((code) => runtime.adapter.describeNotMeasured(code)),
-      ];
+      ])];
       const finding = lineCode === null
         ? null
         : entry.report.findings.find((candidate) => candidate.code === lineCode) ?? null;
+      /*
+       * CR8c-wire (2026-09-04): a clean report is a MEASUREMENT, and used to
+       * render as `missingEvidence`.
+       *
+       * Three different facts reach this branch and they were collapsed into
+       * one sentence that was false for two of them. `rows` carries every valid
+       * finding (the projection filters only the two-row VOICE list), and
+       * `notMeasured` carries every code whose evidence was absent, so the
+       * three cases separate exactly:
+       *   · findings exist but none is speakable here — point at the readings;
+       *   · every code is unmeasured — the original "not measured" sentence;
+       *   · otherwise something ran and reported nothing — say so.
+       */
+      const everyCodeUnmeasured =
+        projection.notMeasured.length >= runtime.adapter.codeOrder.length;
       const statusText = finding
         ? editorGuardStatusLineV1(runtime.adapter.describeFinding(finding))
-        : EDITOR_GUARD_COPY_V1.missingEvidence;
+        : projection.rows.length > 0
+          ? EDITOR_GUARD_COPY_V1.measuredNotSpoken
+          : everyCodeUnmeasured
+            ? EDITOR_GUARD_COPY_V1.missingEvidence
+            : EDITOR_GUARD_COPY_V1.clean;
 
       setStaged(false);
       setState({
@@ -417,7 +458,15 @@ export function useEditorGuardController(
         refusal: null,
         statusText,
       });
-      if (!finding) ports.announce(EDITOR_GUARD_COPY_V1.missingEvidenceAnnouncement);
+      if (!finding) {
+        ports.announce(
+          statusText === EDITOR_GUARD_COPY_V1.measuredNotSpoken
+            ? EDITOR_GUARD_COPY_V1.measuredNotSpokenAnnouncement
+            : statusText === EDITOR_GUARD_COPY_V1.missingEvidence
+              ? EDITOR_GUARD_COPY_V1.missingEvidenceAnnouncement
+              : EDITOR_GUARD_COPY_V1.cleanAnnouncement,
+        );
+      }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

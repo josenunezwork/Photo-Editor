@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as evaluator from '@/lib/automation/agent/agentEditCritic';
@@ -10,7 +11,7 @@ import type { HistogramData } from '@/model/Histogram';
 import type { HistoryThumbnailCaptureTarget } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 
-import { EDITOR_GUARD_COPY_V1 } from './EditorGuardLine.copy';
+import { EDITOR_GUARD_COPY_V1, editorGuardStatusLineV1 } from './EditorGuardLine.copy';
 import { EDITOR_GUARD_SUPPRESSION_STORAGE_KEY } from './editorGuardSuppressionStore';
 import {
   selectEditorGuardLineCodeV1,
@@ -324,9 +325,21 @@ describe('useEditorGuardController', () => {
     await waitFor(() => expect(fixture.inspectCommitted).toHaveBeenCalled());
     rerender(base);
 
-    await waitFor(() => expect(result.current.statusText).toBe(EDITOR_GUARD_COPY_V1.missingEvidence));
+    /*
+     * CR8c-wire (2026-09-04): the sentence moved, the behaviour did not.
+     *
+     * Suppression still produces neither a line about the condition nor an
+     * offer (§3.6), which is what the two assertions below hold. What changed
+     * is the sentence in its place: the edit WAS measured — a highlight-
+     * clipping finding is in this report and is rendered in the detail — so
+     * claiming it was not measured was false. `measuredNotSpoken` is the case
+     * for a report whose findings this build does not speak as a line, which
+     * is exactly what a suppressed condition produces.
+     */
+    await waitFor(() => expect(result.current.statusText).toBe(EDITOR_GUARD_COPY_V1.measuredNotSpoken));
+    expect(result.current.suppressibleCode).toBeNull();
     expect(result.current.offer).toBeNull();
-    expect(fixture.announce).toHaveBeenCalledWith(EDITOR_GUARD_COPY_V1.missingEvidenceAnnouncement);
+    expect(fixture.announce).toHaveBeenCalledWith(EDITOR_GUARD_COPY_V1.measuredNotSpokenAnnouncement);
   });
 
   describe('with the calibration constant forced approved and offers forced on (test-only)', () => {
@@ -437,5 +450,139 @@ describe('useEditorGuardController', () => {
       await waitFor(() => expect(result.current.visible).toBe(false));
       expect(fixture.announce).toHaveBeenCalledWith('White-balance drift Guard notices are hidden for seven days.');
     });
+  });
+});
+
+/*
+ * CR8c-wire (2026-09-04) — two product fixes the browser proof forced out.
+ *
+ * Both were found by driving the shipped Guard in Chromium rather than by
+ * reading it: the first made it unreachable in every development session, and
+ * the second made it tell a person their edit had not been checked when six of
+ * eight checks had just cleared it.
+ */
+describe('the editor Guard after CR8c-wire', () => {
+  afterEach(() => { cleanup(); });
+
+  it('re-seeds when its effects are remounted while the evaluator import is in flight', async () => {
+    /*
+     * The one-shot latch, held.
+     *
+     * `seededRef` is set BEFORE the evaluator is awaited, so a cleanup that
+     * only cancels leaves a session marked seeded that never seeded: the cache
+     * keeps a null baseline and every committed command is dropped. React's
+     * StrictMode mount → unmount → mount is the shape that hits it on the very
+     * first mount (the app mounts under `StrictMode`, `src/main.tsx:53`), and
+     * in a production build the same interleaving happens whenever one of the
+     * effect's dependencies moves while the import is in flight. The wrapper
+     * below is the real double-invoke, not a simulation of one.
+     */
+    let release: (module: EditorGuardEvaluatorModuleV1) => void = () => undefined;
+    const pending = new Promise<EditorGuardEvaluatorModuleV1>((resolve) => { release = resolve; });
+    const document = createBlankDocument(32, 32, 'Guard fixture');
+    const fixture = harness({
+      committed: [inspection({ highlights: 0, shadows: 0 }), inspection({ highlights: 400, shadows: 0 })],
+      loadEvaluator: () => pending,
+      target: targetFor(document, command('Brush'), 1),
+    });
+    const base = { ...fixture.observation, document };
+    const { rerender, result } = renderHook(
+      (props: EditorGuardObservationV1) => useEditorGuardController(props, fixture.ports),
+      { initialProps: { ...base, target: null } as EditorGuardObservationV1, wrapper: StrictMode },
+    );
+
+    // The import resolves only AFTER the remount, which is the whole point: the
+    // first mount's attempt is already cancelled by then.
+    await act(async () => { release(MODULE); await Promise.resolve(); });
+    await waitFor(() => expect(fixture.inspectCommitted).toHaveBeenCalled());
+    rerender(base);
+
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.statusText).toBe(
+      editorGuardStatusLineV1(evaluator.describeAgentEditCriticFindingV1({
+        code: 'highlight-clipping-introduced', magnitudeBp: 400, severity: 'caution',
+      })),
+    );
+  });
+
+  it('says a clean report was measured, and keeps every reading it states distinct', async () => {
+    /*
+     * Nothing moved past a trigger. That is a MEASUREMENT and it used to render
+     * as "This edit was not measured." — the fail-closed rule inverted, telling
+     * a person nothing had been checked at the exact moment everything had.
+     */
+    const document = createBlankDocument(32, 32, 'Guard fixture');
+    const fixture = harness({
+      committed: [inspection({ highlights: 0, shadows: 0 }), inspection({ highlights: 0, shadows: 0 })],
+      target: targetFor(document, command('Exposure'), 1),
+    });
+    const base = { ...fixture.observation, document };
+    const { rerender, result } = renderHook(
+      (props: EditorGuardObservationV1) => useEditorGuardController(props, fixture.ports),
+      { initialProps: { ...base, target: null } as EditorGuardObservationV1 },
+    );
+    await waitFor(() => expect(fixture.inspectCommitted).toHaveBeenCalled());
+    rerender(base);
+
+    await waitFor(() => expect(result.current.statusText).toBe(EDITOR_GUARD_COPY_V1.clean));
+    expect(fixture.announce).toHaveBeenCalledWith(EDITOR_GUARD_COPY_V1.cleanAnnouncement);
+    expect(result.current.offer).toBeNull();
+    // The two perceptual critics describe the same absent ΔE receipt, so the
+    // raw list carried one sentence twice — noise, and a duplicate React key.
+    expect(new Set(result.current.detail).size).toBe(result.current.detail.length);
+    expect(result.current.detail.length).toBeGreaterThan(0);
+  });
+
+  it('keeps “not measured” for the report in which nothing could be measured', async () => {
+    const bare = Object.freeze({
+      digest: 'bare',
+      metrics: Object.freeze({}),
+      sampleCount: 1024,
+      scope: 'document' as const,
+      version: 'agent-image-inspection-v1' as const,
+    }) as unknown as AgentImageInspectionV1;
+    const document = createBlankDocument(32, 32, 'Guard fixture');
+    const fixture = harness({
+      committed: [bare, bare],
+      target: targetFor(document, command('Brush'), 1),
+    });
+    const base = { ...fixture.observation, document };
+    const { rerender, result } = renderHook(
+      (props: EditorGuardObservationV1) => useEditorGuardController(props, fixture.ports),
+      { initialProps: { ...base, target: null } as EditorGuardObservationV1 },
+    );
+    await waitFor(() => expect(fixture.inspectCommitted).toHaveBeenCalled());
+    rerender(base);
+
+    await waitFor(() => expect(result.current.statusText).toBe(EDITOR_GUARD_COPY_V1.missingEvidence));
+    expect(fixture.announce).toHaveBeenCalledWith(EDITOR_GUARD_COPY_V1.missingEvidenceAnnouncement);
+  });
+
+  it('points at the readings when a finding exists that this build does not speak', async () => {
+    /*
+     * A white-balance drift under the shipped calibration: the bench measured
+     * it, the detail renders it, and §3.1 rule 3 withholds it from the line.
+     * "Clean" would be false and "not measured" would be false; the sentence
+     * has to send the reader to the reading.
+     */
+    const document = createBlankDocument(32, 32, 'Guard fixture');
+    const fixture = harness({
+      committed: [
+        inspection({ highlights: 0, shadows: 0 }, { blueGreen: 0, redGreen: 0 }),
+        inspection({ highlights: 0, shadows: 0 }, { blueGreen: 1_000, redGreen: 1_000 }),
+      ],
+      target: targetFor(document, command('Color Temperature'), 1),
+    });
+    const base = { ...fixture.observation, document };
+    const { rerender, result } = renderHook(
+      (props: EditorGuardObservationV1) => useEditorGuardController(props, fixture.ports),
+      { initialProps: { ...base, target: null } as EditorGuardObservationV1 },
+    );
+    await waitFor(() => expect(fixture.inspectCommitted).toHaveBeenCalled());
+    rerender(base);
+
+    await waitFor(() => expect(result.current.statusText).toBe(EDITOR_GUARD_COPY_V1.measuredNotSpoken));
+    expect(fixture.announce).toHaveBeenCalledWith(EDITOR_GUARD_COPY_V1.measuredNotSpokenAnnouncement);
+    expect(result.current.detail.some((line) => /white-balance/iu.test(line))).toBe(true);
   });
 });
