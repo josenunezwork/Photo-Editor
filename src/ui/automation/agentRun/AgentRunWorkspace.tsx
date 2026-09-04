@@ -124,6 +124,14 @@ import {
 } from '@/lib/automation/agent/local/agentLocalRegionHandoff';
 import { executeAgentLocalToolV1 } from '@/lib/automation/agent/local/agentLocalToolExecution';
 import {
+  deriveAgentFanRefusalPresentationV1,
+  type AgentFanRefusalPresentationV1,
+} from '@/lib/automation/agent/local/agentFanCandidates';
+import {
+  AgentFanMountProvider,
+  type AgentFanMountV1,
+} from '@/ui/automation/agentRun/fan/AgentFanLazySurface';
+import {
   captureAgentMutationCheckpoint,
   revertAgentMutationCheckpoint,
   verifyAgentMutationCheckpointTransition,
@@ -1063,6 +1071,25 @@ export function AgentRunWorkspace({
   );
   const [localPlannerNotice, setLocalPlannerNotice] = useState<string | null>(
     null,
+  );
+  /*
+    CR5a — the refusal fan's local presentation wrapper (ADR 0071 decision 1).
+
+    It is constructed ONLY from a finished keyless refusal whose reason is one
+    of the two eligible codes, it nests the planner's exact refusal object
+    rather than replacing it, and it carries a literal
+    `executionAuthority: 'none'`. It is session state and nothing else: it never
+    enters a request, a proposal, a receipt, a checkpoint, a saved run, or a
+    durable job, and every path that clears the refusal notice clears it too.
+  */
+  const [fanPresentation, setFanPresentation] =
+    useState<AgentFanRefusalPresentationV1 | null>(null);
+  const dismissFan = useCallback(() => { setFanPresentation(null); }, []);
+  const fanMount = useMemo<AgentFanMountV1 | null>(
+    () => (fanPresentation === null
+      ? null
+      : Object.freeze({ onDismiss: dismissFan, presentation: fanPresentation })),
+    [dismissFan, fanPresentation],
   );
   /**
    * IMP35 (ux lens #3/#6): the Starters & Recent Goals disclosure is
@@ -2346,6 +2373,7 @@ export function AgentRunWorkspace({
     revokePreviewConsentGrants();
     setLocalPlannerIntent(null);
     setLocalPlannerNotice(null);
+    setFanPresentation(null);
     // ADR 0046: the arming acknowledgement described one specific route. A
     // changed source means it no longer describes what would be sent, so it is
     // withdrawn rather than carried over — the same reasoning that tears down
@@ -3904,6 +3932,7 @@ export function AgentRunWorkspace({
       runBrowserTransportRef.current = null;
     }
     setLocalPlannerNotice(null);
+    setFanPresentation(null);
     if (continuingRun && runDocumentRef.current !== reviewedPreview.document) {
       invalidatePreviewAuthority();
       setStatusCode('document-changed-during-action');
@@ -4677,6 +4706,30 @@ export function AgentRunWorkspace({
             );
             setLocalPlannerIntent(null);
             setLocalPlannerNotice(planned.copy);
+            /*
+              CR5a — the one place the fan is offered.
+
+              The refusal above is untouched: same object, same reason code,
+              same sentence, same terminal status. This adds a local wrapper
+              beside it, and only for the two eligible reasons on the keyless
+              seat with a live document and active layer. Every other refusal —
+              unsafe, negated, ambiguous, too many steps, plan decision,
+              observation, capability, budget — answers `null` here, because a
+              friendlier surface cannot obscure why those boundaries stopped.
+            */
+            setFanPresentation(
+              observedDocument === null || observedDocument.activeLayerId === null
+                ? null
+                : deriveAgentFanRefusalPresentationV1({
+                  activeLayerId: observedDocument.activeLayerId,
+                  documentId: observedDocument.id,
+                  goal: runGoal,
+                  revision: observedDocument.revision,
+                  runId: runIdRef.current ?? '',
+                  runSource: 'local-planner',
+                  turn: planned,
+                }),
+            );
             addTimeline('local-planner-refused', 'rejected', turn);
             // The terminal status carries the refusal's own reason code (IMP35, slate 2.3): a
             // stored refusal used to keep whatever status preceded it, so `goal-unmatched`
@@ -11284,6 +11337,19 @@ export function AgentRunWorkspace({
       />
       {workspaceMode === 'gemini' && authorityProfile === 'interactive-s' ? (
         <AgentRunCoreContext.Provider value={runCore}>
+          {/*
+            CR5a — the fan's mount, published rather than drilled.
+
+            The refusal is rendered five files down, inside the intake's own
+            local-planner presentation; the wrapper that decorates it is derived
+            here, where the goal, the run id and the observed document live. A
+            context carries it the whole way rather than five new props, and it
+            mints nothing: the value is one frozen `executionAuthority: 'none'`
+            record plus the callback that closes the surface. With no eligible
+            refusal it is `null` and the intake renders exactly what it renders
+            today.
+          */}
+          <AgentFanMountProvider value={fanMount}>
           <AgentRunWorkspaceOverlays
             addTimeline={addTimeline}
             capabilityBrowserContext={capabilityBrowserContext}
@@ -11614,6 +11680,7 @@ export function AgentRunWorkspace({
               timeline={timeline}
             />
           </AgentRunWorkspaceOverlays>
+          </AgentFanMountProvider>
         </AgentRunCoreContext.Provider>
       ) : null}
       <AgentRunSettingsRegion

@@ -1,5 +1,6 @@
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
+import { AgentFanLazySurface } from '@/ui/automation/agentRun/fan/AgentFanLazySurface';
 import {
   AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY,
   AGENT_INTAKE_EXACT_SNAPSHOT_COPY,
@@ -141,6 +142,18 @@ export function AgentLocalPlannerPresentation({
           >
             Show What It Can Do
           </button>
+          {/*
+            CR5a — the refusal fan, beneath the unchanged refusal and its
+            redirect (ADR 0071).
+
+            It renders nothing at all unless the workspace published an
+            eligible keyless refusal, and it fetches nothing until it does. The
+            two closed sentences above and the redirect beside them are
+            untouched: the fan is an additive recovery under a refusal that
+            stays exactly what it was, and "Show What It Can Do" remains the
+            route when no shipped option matches the goal.
+          */}
+          <AgentFanLazySurface />
         </>
       ) : null}
       {intent && active ? (
