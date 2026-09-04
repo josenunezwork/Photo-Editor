@@ -663,6 +663,7 @@ export default defineConfig(({ command }) => {
           // the step before it, source → chunk name. Measured on the first
           // build of this lane. `editor-coach` (cr8) still has no arm.
           if (manualChunkForPinnedSource(id) === 'agent-look') return 'agent-look';
+          if (manualChunkForPinnedSource(id) === 'editor-coach') return 'editor-coach';
           // `src/lib/export/pdfProduction.ts` deliberately stays OUT of that
           // list: `pdf.ts` imports it statically, so naming it here would make
           // the ordinary PDF export path reach into a boot-forbidden on-demand
