@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AgentCanvasReplyControls,
   AGENT_CANVAS_REPLY_FRAMES_LISTBOX_ID,
+  AGENT_CANVAS_REPLY_HOLD_DELAY_MS,
   type AgentCanvasReplyFrameGroup,
 } from './AgentCanvasReplyControls';
 import {
@@ -306,5 +307,307 @@ describe('AgentCanvasReplyControls phone peek', () => {
       expect(button.className.split(' '), button.textContent ?? '').toContain('min-h-11');
     }
     peekHost.remove();
+  });
+});
+
+describe('AgentCanvasReplyControls press-and-hold audition', () => {
+  function holdGroup(
+    onHoldStart: (frame: { readonly id: string }) => void,
+    onHoldEnd: () => void,
+    frames?: readonly AgentCanvasReplyFrameGroup['frames'][number][],
+  ): AgentCanvasReplyFrameGroup {
+    return {
+      id: 'history',
+      label: 'Run history',
+      frames: frames ?? [
+        { id: 'before', label: 'Before this window', onCommit: () => undefined },
+        { id: 'edit-1', label: 'Edit 1', onCommit: () => undefined },
+      ],
+      hold: { onHoldEnd, onHoldStart },
+    };
+  }
+
+  function trigger(): HTMLElement {
+    return screen.getByRole('button', { name: /Agent preview:/ });
+  }
+
+  it('auditions the group’s nominated frame once the press outlasts the delay', () => {
+    vi.useFakeTimers();
+    try {
+      const onHoldStart = vi.fn();
+      const onHoldEnd = vi.fn();
+      const onCommit = vi.fn();
+      renderControls({
+        frameGroups: [holdGroup(onHoldStart, onHoldEnd, [
+          { id: 'before', label: 'Before this window', onCommit },
+        ])],
+      });
+      const button = trigger();
+      button.setPointerCapture = vi.fn();
+
+      fireEvent.pointerDown(button, { pointerId: 7 });
+      // jsdom has no PointerEvent, so the id it forwards is `undefined`; what
+      // this pins is that the press asks for the capture at all.
+      expect(button.setPointerCapture, 'the press owns the pointer').toHaveBeenCalledTimes(1);
+      expect(onHoldStart, 'a press shorter than the delay auditions nothing').not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(AGENT_CANVAS_REPLY_HOLD_DELAY_MS);
+      expect(onHoldStart).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: 'before' }),
+      );
+      // The audition shows a frame. It selects nothing and opens nothing.
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(screen.queryByRole('listbox')).toBeNull();
+
+      fireEvent.pointerUp(button, { pointerId: 7 });
+      expect(onHoldEnd).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never lets a completed hold fall through to the click that opens the listbox', () => {
+    vi.useFakeTimers();
+    try {
+      renderControls({ frameGroups: [holdGroup(() => undefined, () => undefined)] });
+      const button = trigger();
+
+      fireEvent.pointerDown(button, { pointerId: 1 });
+      vi.advanceTimersByTime(AGENT_CANVAS_REPLY_HOLD_DELAY_MS);
+      fireEvent.pointerUp(button, { pointerId: 1 });
+      fireEvent.click(button);
+      expect(screen.queryByRole('listbox'), 'a hold is not a click').toBeNull();
+
+      // The press after it is an ordinary click again.
+      fireEvent.pointerDown(button, { pointerId: 2 });
+      fireEvent.pointerUp(button, { pointerId: 2 });
+      fireEvent.click(button);
+      expect(screen.getByRole('listbox')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['pointerup', (button: HTMLElement) => fireEvent.pointerUp(button, { pointerId: 3 })],
+    ['pointercancel', (button: HTMLElement) => fireEvent.pointerCancel(button, { pointerId: 3 })],
+    ['lostpointercapture', (button: HTMLElement) => fireEvent.lostPointerCapture(button, { pointerId: 3 })],
+    ['blur', (button: HTMLElement) => fireEvent.blur(button)],
+  ])('ends the hold exactly once on %s', (_name, release) => {
+    vi.useFakeTimers();
+    try {
+      const onHoldEnd = vi.fn();
+      renderControls({ frameGroups: [holdGroup(() => undefined, onHoldEnd)] });
+      const button = trigger();
+
+      fireEvent.pointerDown(button, { pointerId: 3 });
+      vi.advanceTimersByTime(AGENT_CANVAS_REPLY_HOLD_DELAY_MS);
+      release(button);
+      expect(onHoldEnd).toHaveBeenCalledTimes(1);
+
+      // Every other release path arrives behind it and finds nothing to end.
+      fireEvent.pointerUp(button, { pointerId: 3 });
+      fireEvent.pointerCancel(button, { pointerId: 3 });
+      fireEvent.lostPointerCapture(button, { pointerId: 3 });
+      fireEvent.blur(button);
+      expect(onHoldEnd, 'exactly one end per hold').toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends the hold when the tab is hidden and when the host unmounts', () => {
+    vi.useFakeTimers();
+    try {
+      const onHoldEnd = vi.fn();
+      const view = renderControls({ frameGroups: [holdGroup(() => undefined, onHoldEnd)] });
+      const button = trigger();
+
+      fireEvent.pointerDown(button, { pointerId: 4 });
+      vi.advanceTimersByTime(AGENT_CANVAS_REPLY_HOLD_DELAY_MS);
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      fireEvent(document, new Event('visibilitychange'));
+      expect(onHoldEnd).toHaveBeenCalledTimes(1);
+      visibility.mockRestore();
+
+      fireEvent.pointerDown(button, { pointerId: 5 });
+      vi.advanceTimersByTime(AGENT_CANVAS_REPLY_HOLD_DELAY_MS);
+      view.unmount();
+      expect(onHoldEnd, 'an unmount mid-hold leaves no audition standing').toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('auditions on a held Space or Enter and ends on keyup, and a short key press is a click', () => {
+    vi.useFakeTimers();
+    try {
+      const onHoldStart = vi.fn();
+      const onHoldEnd = vi.fn();
+      renderControls({ frameGroups: [holdGroup(onHoldStart, onHoldEnd)] });
+      const button = trigger();
+
+      for (const key of [' ', 'Enter']) {
+        fireEvent.keyDown(button, { key });
+        fireEvent.keyDown(button, { key, repeat: true });
+        vi.advanceTimersByTime(AGENT_CANVAS_REPLY_HOLD_DELAY_MS);
+        fireEvent.keyUp(button, { key });
+      }
+      expect(onHoldStart).toHaveBeenCalledTimes(2);
+      expect(onHoldEnd).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('listbox'), 'a held key opens nothing').toBeNull();
+
+      fireEvent.keyDown(button, { key: 'Enter' });
+      fireEvent.keyUp(button, { key: 'Enter' });
+      expect(screen.getByRole('listbox'), 'a short key press still opens the listbox').toBeTruthy();
+      expect(onHoldStart, 'and auditions nothing').toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves the trigger’s native activation alone when no group offers a hold', () => {
+    renderControls();
+    const button = trigger();
+    fireEvent.pointerDown(button, { pointerId: 9 });
+    fireEvent.pointerUp(button, { pointerId: 9 });
+    fireEvent.click(button);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+});
+
+describe('AgentCanvasReplyControls group action', () => {
+  const actionGroup = (
+    onInvoke: (frame: { readonly id: string }) => void,
+    overrides: Partial<NonNullable<AgentCanvasReplyFrameGroup['action']>> = {},
+  ): AgentCanvasReplyFrameGroup => ({
+    id: 'history',
+    label: 'Run history',
+    frames: [
+      { id: 'before', label: 'Before this window', onCommit: () => undefined },
+      { id: 'edit-1', label: 'Edit 1', onCommit: () => undefined },
+    ],
+    action: { label: 'Rewind to This Point…', onInvoke, ...overrides },
+  });
+
+  it('renders one labelled button per group, named for its action and its group', () => {
+    const onInvoke = vi.fn();
+    renderControls({ frameGroups: [actionGroup(onInvoke)], selectedFrameId: 'before' });
+
+    const button = screen.getByRole('button', { name: 'Rewind to This Point… — Run history' });
+    expect(button.getAttribute('type')).toBe('button');
+    expect(button.textContent).toBe('Rewind to This Point…');
+    expect(button.className.split(' ')).toContain('min-h-11');
+
+    fireEvent.click(button);
+    expect(onInvoke, 'it acts on the group’s selected frame').toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'before' }),
+    );
+  });
+
+  it('reads its sentence as the button’s description', () => {
+    renderControls(
+      { frameGroups: [actionGroup(() => undefined, { description: 'Rewind 2 agent edits?' })], selectedFrameId: 'before' },
+    );
+    const button = screen.getByRole('button', { name: /^Rewind to This Point…/ });
+    const description = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+    expect(description?.textContent).toBe('Rewind 2 agent edits?');
+  });
+
+  it('refuses to invoke when the group asks, and when the selection is outside the group', () => {
+    const onInvoke = vi.fn();
+    const { rerender } = renderControls(
+      { frameGroups: [actionGroup(onInvoke, { disabled: true })], selectedFrameId: 'before' },
+    );
+    const disabledByGroup = screen.getByRole('button', { name: /^Rewind to This Point…/ });
+    expect(disabledByGroup.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(disabledByGroup);
+    expect(onInvoke).not.toHaveBeenCalled();
+
+    rerender(
+      <AgentWorkspacePeekProvider
+        value={Object.freeze({
+          effectiveSheetMode: 'review' as const,
+          sheetPresentation: false,
+          peekHost: null,
+          registerPeek: () => () => undefined,
+        })}
+      >
+        <AgentCanvasReplyControls
+          frameGroups={[actionGroup(onInvoke)]}
+          onReturnToReview={() => undefined}
+          primaryAction={{ label: AGENT_CANVAS_REPLY_APPROVE_COPY, onActivate: () => undefined }}
+          selectedFrameId="a-frame-in-another-group"
+          status="showing"
+          triggerAccessibleName="x"
+        />
+      </AgentWorkspacePeekProvider>,
+    );
+    const unselected = screen.getByRole('button', { name: /^Rewind to This Point…/ });
+    expect(unselected.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(unselected);
+    expect(onInvoke, 'a group action always acts on a frame chosen inside it').not.toHaveBeenCalled();
+  });
+
+  it('tells the group when its control loses focus', () => {
+    const onDismiss = vi.fn();
+    renderControls({ frameGroups: [actionGroup(() => undefined, { onDismiss })], selectedFrameId: 'before' });
+    fireEvent.blur(screen.getByRole('button', { name: /^Rewind to This Point…/ }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders in phone peek too, where the review column has left the tree', () => {
+    const { peekHost } = peekContext();
+    renderControls(
+      { frameGroups: [actionGroup(() => undefined)], selectedFrameId: 'before' },
+      { effectiveSheetMode: 'peek', sheetPresentation: true, peekHost },
+    );
+    expect(peekHost.querySelector('[data-agent-canvas-reply-group-action]')).toBeTruthy();
+    for (const button of Array.from(peekHost.querySelectorAll('button')))
+      expect(button.className.split(' '), button.textContent ?? '').toContain('min-h-11');
+    peekHost.remove();
+  });
+});
+
+describe('AgentCanvasReplyControls disabled frames', () => {
+  const boundaryGroups = (onBoundary: () => void, onOpen: () => void): readonly AgentCanvasReplyFrameGroup[] => [{
+    id: 'history',
+    label: 'Run history',
+    frames: [
+      { id: 'before', label: 'Before this window', onCommit: onOpen },
+      { id: 'boundary', label: 'Hand edit after this', disabled: true, onCommit: onBoundary },
+      { id: 'edit-2', label: 'Edit 2', onCommit: onOpen },
+    ],
+  }];
+
+  it('renders and announces a disabled frame without ever committing it', () => {
+    const onBoundary = vi.fn();
+    renderControls({ frameGroups: boundaryGroups(onBoundary, () => undefined), selectedFrameId: 'before' });
+    fireEvent.click(screen.getByRole('button', { name: /Agent preview:/ }));
+
+    const boundary = screen.getByRole('option', { name: 'Hand edit after this' });
+    expect(boundary.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(boundary);
+    expect(onBoundary, 'a tap on a disabled frame commits nothing').not.toHaveBeenCalled();
+    expect(screen.getByRole('listbox'), 'and the listbox stays open on the explanation').toBeTruthy();
+  });
+
+  it('steps over a disabled frame with the arrow keys, and Enter never reaches one', () => {
+    const onBoundary = vi.fn();
+    renderControls({ frameGroups: boundaryGroups(onBoundary, () => undefined), selectedFrameId: 'before' });
+    fireEvent.click(screen.getByRole('button', { name: /Agent preview:/ }));
+    const listbox = screen.getByRole('listbox');
+
+    fireEvent.keyDown(listbox, { key: 'ArrowDown' });
+    expect(listbox.getAttribute('aria-activedescendant')).toBe('agent-canvas-reply-frame-edit-2');
+    fireEvent.keyDown(listbox, { key: 'ArrowUp' });
+    expect(listbox.getAttribute('aria-activedescendant')).toBe('agent-canvas-reply-frame-before');
+
+    // Hover can still put the active option on it — comparing is safe — but
+    // the commit key cannot take it.
+    fireEvent.pointerEnter(screen.getByRole('option', { name: 'Hand edit after this' }));
+    fireEvent.keyDown(listbox, { key: 'Enter' });
+    expect(onBoundary).not.toHaveBeenCalled();
+    expect(screen.getByRole('listbox')).toBeTruthy();
   });
 });
