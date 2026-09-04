@@ -134,6 +134,20 @@ export const TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER = 3;
 // Each of the 16 luminance-histogram bins spans 625 bp of the 0..10,000
 // domain; banding magnitude is the newly emptied share of that domain.
 const LUMINANCE_HISTOGRAM_BIN_SPAN_BP = 625;
+/**
+ * The tone-banding trigger in the bp domain the other seven thresholds use.
+ *
+ * Every other critic's trigger is directly comparable to the magnitude it
+ * reports, so a presentation surface can say how far past its own trigger a
+ * finding sits. This one is not: the trigger counts bins and the magnitude is
+ * a bp span. The product of the two factors is exported here, beside them,
+ * because the bin span is module-private and a consumer that multiplied its
+ * own copy of either number would become a second source of truth for a
+ * threshold this module owns. It changes no value, code, order, severity or
+ * sentence — it names one that was already being computed at line 300.
+ */
+export const TONE_BANDING_TRIGGER_BP =
+  TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER * LUMINANCE_HISTOGRAM_BIN_SPAN_BP;
 
 const CLEAN: AgentEditCriticOutcomeV1 = Object.freeze({ status: 'clean' } as const);
 const UNVERIFIABLE: AgentEditCriticOutcomeV1 = Object.freeze({ status: 'unverifiable' } as const);

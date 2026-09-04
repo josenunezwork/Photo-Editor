@@ -16,6 +16,7 @@ import {
   PERCEPTUAL_NEGLIGIBLE_CEILING_BP,
   SHADOW_CLIPPING_TRIGGER_BP,
   TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER,
+  TONE_BANDING_TRIGGER_BP,
   WHITE_BALANCE_DRIFT_TRIGGER_BP,
   ZONE_CONTRAST_COLLAPSE_TRIGGER_BP,
   criticChromaGamutClippedV1,
@@ -373,6 +374,48 @@ describe('agent edit critics — measurement voice, no taste', () => {
   });
 });
 
+/**
+ * cr8a's six allowlisted files, each classified by the ONLY shape in which it
+ * is allowed to name this module.
+ *
+ * A bare allowlist stops being a guard the moment it has entries: it says
+ * "these files may mention the critic" and nothing about how. The classes
+ * below are what keeps the AX30 M8 property alive with consumers in the tree —
+ * `dynamic-consumer` may load the evaluator, but only through a literal
+ * `import(...)` that Rollup can see and split; `type-only` may not load it at
+ * all; `test` may do as it likes, because a test is not shipped.
+ */
+const CR8A_CRITIC_REFERENCES: readonly Readonly<{
+  path: string;
+  kind: 'dynamic-consumer' | 'type-only' | 'test';
+}>[] = [
+  {
+    kind: 'type-only',
+    path: 'src/lib/automation/agent/review/agentCriticProjectionV1.ts',
+  },
+  { kind: 'test', path: 'src/lib/automation/agent/review/agentCriticProjectionV1.test.ts' },
+  { kind: 'type-only', path: 'src/ui/automation/agentRun/workspace/copy.ts' },
+  { kind: 'type-only', path: 'src/ui/automation/agentRun/workspace/criticVoiceCopy.ts' },
+  { kind: 'test', path: 'src/ui/automation/agentRun/workspace/criticVoiceCopy.test.ts' },
+  {
+    kind: 'dynamic-consumer',
+    path: 'src/ui/automation/agentRun/workspace/CriticFrameVoices.tsx',
+  },
+  { kind: 'test', path: 'src/ui/automation/agentRun/workspace/CriticFrameVoices.test.tsx' },
+];
+
+/**
+ * The complete reviewed set of production consumers that may load the
+ * evaluator at runtime, across all three CR8 lanes (spec §3.1). A fifth name
+ * is a contract failure, not a merge detail.
+ */
+const CR8_REVIEWED_DYNAMIC_CONSUMERS = new Set([
+  'CriticFrameVoices.tsx',
+  'useEditorGuardController.ts',
+  'projectBatchExecutor.ts',
+  'AutomationJobCriticDisclosure.tsx',
+]);
+
 describe('agent edit critics — purity and authority isolation', () => {
   it('contains no nondeterminism, network, storage, or environment reads', () => {
     expect(MODULE_SOURCE).not.toMatch(
@@ -406,6 +449,16 @@ describe('agent edit critics — purity and authority isolation', () => {
       // added this line on main because the file is lane 8a's and 8b ran
       // concurrently; the assertion below holds the dynamic-only shape.
       'src/lib/automation/project/jobs/projectBatchExecutor.ts',
+      // cr8a (2026-09-04, spec §3.1/§3.2). Six files, one production dynamic
+      // consumer among them. `CriticFrameVoices.tsx` owns the frame surface's
+      // memoised literal `import(...)`; the other three production files reach
+      // this module ONLY through `import type`, which `isolatedModules`
+      // guarantees emits nothing — the projection needs the code union and the
+      // report shape, the copy table is keyed by the code union so a rename
+      // there is a compile error here, and the formatter validates a finding.
+      // The next case classifies every one of them and holds the shape, so
+      // this list widening does not weaken what the scan proves.
+      ...CR8A_CRITIC_REFERENCES.map((entry) => entry.path),
     ]);
     const srcRoot = join(process.cwd(), 'src');
     const files: string[] = [];
@@ -443,6 +496,60 @@ describe('agent edit critics — purity and authority isolation', () => {
         'the critic mention is not a literal dynamic import',
       ).toBe(true);
     }
+  });
+
+  it('reaches every cr8a consumer as a type or a literal dynamic import, never a static value import', () => {
+    // The shape guard behind the widened allowlist. A static value import from
+    // any of these would drag the eight critics into whatever chunk the file
+    // lives in — for `copy.ts` that is the whole Agent Run surface — which is
+    // exactly the AX30 M8 failure the `agent-learn-lazy` pin exists to prevent.
+    const staticValueImport =
+      /^import\s+(?!type\s)[^;]*from\s+'@\/lib\/automation\/agent\/agentEditCritic'/m;
+    // `typeof import(...)` is a type query and emits nothing, so it must not be
+    // mistaken for the real dynamic edge.
+    const literalDynamicImport =
+      /(?<!typeof\s)import\('@\/lib\/automation\/agent\/agentEditCritic'\)/;
+    for (const entry of CR8A_CRITIC_REFERENCES) {
+      const source = readFileSync(join(process.cwd(), entry.path), 'utf8');
+      expect(/agentEditCritic/.test(source), `${entry.path} no longer names the critic`)
+        .toBe(true);
+      if (entry.kind === 'test') continue;
+      expect(
+        staticValueImport.test(source),
+        `${entry.path} statically imports the critic as a value`,
+      ).toBe(false);
+      expect(
+        literalDynamicImport.test(source),
+        `${entry.path} should be ${entry.kind}`,
+      ).toBe(entry.kind === 'dynamic-consumer');
+    }
+  });
+
+  it('admits no production dynamic consumer outside the reviewed CR8 set', () => {
+    for (const entry of CR8A_CRITIC_REFERENCES) {
+      if (entry.kind !== 'dynamic-consumer') continue;
+      const segments = entry.path.split('/');
+      const basename = segments[segments.length - 1] ?? '';
+      expect(
+        CR8_REVIEWED_DYNAMIC_CONSUMERS.has(basename),
+        `${basename} is not one of CR8's four reviewed dynamic consumers`,
+      ).toBe(true);
+    }
+  });
+
+  it('derives the tone-banding trigger here rather than in a consumer (cr8a)', () => {
+    // §3.1 rule 4: the bin span is module-private, so a presentation surface
+    // could not build this threshold without copying one of its two factors —
+    // a second source of truth for a number this module owns. Exporting the
+    // product is the one narrow evaluator change CR8 is allowed to make.
+    expect(TONE_BANDING_TRIGGER_BP).toBe(1875);
+    expect(TONE_BANDING_TRIGGER_BP % TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER).toBe(0);
+    // It is the magnitude the tone-banding critic reports at exactly its own
+    // trigger, so "how far past the trigger" is a question with an answer.
+    const banding = criticToneBandingSuspectedV1(
+      inspection(), inspection({ emptyInteriorBins: TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER }),
+    );
+    expect(findingOf(banding).magnitudeBp).toBe(TONE_BANDING_TRIGGER_BP);
   });
 
   it('stays out of the outcome-assertion grading vocabulary', () => {
