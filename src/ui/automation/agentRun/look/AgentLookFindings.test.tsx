@@ -243,6 +243,30 @@ describe('the Look findings region', () => {
     expect(onAudition).toHaveBeenCalledWith(null);
   });
 
+  /*
+    The blur the product itself caused.
+
+    On a phone the audition is what puts the canvas in CR1's peek, and peek
+    makes the whole review column `inert`, so the browser blurs the row the tap
+    had just focused. Measured in Chromium at 375 x 812 on 2026-09-04: tap 5045,
+    audition 5062, frame 5066, peek 5178, blur 5193 — and this boundary revoked
+    the audition at 5195, which took peek back down at 5206. Tapping a finding
+    produced a 110 ms flash and nothing else.
+  */
+  it('keeps the preview when the blur is the peek inerting this column', () => {
+    const { onAudition } = renderFindings({ activeFindingId: 'a', auditionReady: true });
+    const region = screen.getByRole('region', { name: AGENT_LOOK_REGION_NAME_COPY });
+    // The review column the Shell inerts is an ancestor of this region.
+    const column = region.parentElement!;
+    column.setAttribute('inert', '');
+    fireEvent.blur(region, { relatedTarget: null });
+    expect(onAudition).not.toHaveBeenCalled();
+    // And an ordinary departure, with the column live again, still clears.
+    column.removeAttribute('inert');
+    fireEvent.blur(region, { relatedTarget: window.document.body });
+    expect(onAudition).toHaveBeenCalledWith(null);
+  });
+
   it('offers Cancel and never an unapproved commit path', async () => {
     const user = userEvent.setup();
     const { onCancel, onApprove } = renderFindings();

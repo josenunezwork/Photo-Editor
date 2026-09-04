@@ -143,6 +143,20 @@ export function AgentLookFindings({
         if (busy) return;
         const next = event.relatedTarget;
         if (next instanceof Node && regionRef.current?.contains(next)) return;
+        /*
+          A focus loss the operator did not choose is not a departure.
+
+          On a phone the audition is what puts the canvas in CR1's peek, and
+          peek makes this whole review column `inert` — at which point the
+          browser blurs whatever the tap had just focused. Measured in Chromium
+          at 375 x 812 on 2026-09-04: tap 5045, audition 5062, frame on the
+          canvas 5066, peek 5178, blur 5193, and this boundary revoked the
+          audition at 5195, which took peek back down at 5206 and dropped focus
+          into the goal field. The operator tapped a finding and got a 110 ms
+          flash. The column being inert is the proof that the blur is the
+          product's own doing, so it is not a request to stop looking.
+        */
+        if (regionRef.current?.closest('[inert]')) return;
         onAudition(null);
       }}
       onKeyDown={onKeyDown}
