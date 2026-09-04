@@ -103,9 +103,15 @@ export interface AgentInstantDocumentFenceV1 {
 /**
  * The coordinator's evidence, assembled BEFORE this predicate is called.
  *
- * The parameter name below is `input`, and the spellings `input.runSource` and
- * `input.restoreProof.status === 'minted'` are load-bearing: § 11's mutation
- * script greps both literals under `set -eu` and aborts if either is absent.
+ * The parameter name below is `input`, and two exact spellings inside
+ * `admitsAgentInstantWindowV1` are load-bearing for § 11's mutation script:
+ * the locked-source comparison against the local planner, and the restore
+ * proof's status comparison against a minted point. The script greps both
+ * literals under `set -eu` and aborts if either is absent — so neither may be
+ * restated anywhere else in this file, comments included, or a non-global
+ * substitution would mutate the prose and leave the guard untouched. (It
+ * happened once during implementation; that is why this paragraph no longer
+ * quotes them.)
  */
 export interface AgentInstantAdmissionInputV1 {
   readonly version: typeof AGENT_INSTANT_SESSION_VERSION;
