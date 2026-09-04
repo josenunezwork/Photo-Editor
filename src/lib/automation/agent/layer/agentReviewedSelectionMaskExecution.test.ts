@@ -66,12 +66,16 @@ function bridge(options: { distort?: (data: Float32Array) => Float32Array; readb
         // returns a packed `w × h` plane cannot fail the way the real one can,
         // and that lie is what let a shape mismatch reach the browser.
         const data = new Uint8Array(mask.data.length * 4);
-        for (let index = 0; index < mask.data.length; index += 1) {
-          const value = Math.round(mask.data[index]! * 255);
-          data[index * 4] = value;
-          data[index * 4 + 1] = value;
-          data[index * 4 + 2] = value;
-          data[index * 4 + 3] = 255;
+        for (let row = 0; row < mask.height; row += 1) {
+          for (let column = 0; column < mask.width; column += 1) {
+            // Row-reversed, like the shipped readback.
+            const value = Math.round(mask.data[(mask.height - 1 - row) * mask.width + column]! * 255);
+            const offset = (row * mask.width + column) * 4;
+            data[offset] = value;
+            data[offset + 1] = value;
+            data[offset + 2] = value;
+            data[offset + 3] = 255;
+          }
         }
         return { width: mask.width, height: mask.height, data };
       }),
@@ -300,13 +304,17 @@ describe('executeAgentReviewedSelectionMaskV1', () => {
  * which is why this arm exists beside the behavioural tests above.
  */
 describe('reviewedMaskReadbackAlpha8V1', () => {
-  it('takes the coverage value out of R and refuses any other shape', () => {
+  it('takes the coverage value out of R, restores the uploaded row order, and refuses any other shape', () => {
     const data = new Uint8Array(4 * 4);
     for (let index = 0; index < 4; index += 1) {
       data[index * 4] = index * 17;
       data[index * 4 + 3] = 255;
     }
-    expect(Array.from(reviewedMaskReadbackAlpha8V1({ width: 2, height: 2, data })!)).toEqual([0, 17, 34, 51]);
+    // Rows come back reversed, so a 2 x 2 readback of [0, 17 | 34, 51] is an
+    // upload of [34, 51 | 0, 17]. Measured in Chromium: a direct comparison of
+    // a 1600 x 1000 region differed in 113,202 bytes; the row-reversed one in
+    // zero.
+    expect(Array.from(reviewedMaskReadbackAlpha8V1({ width: 2, height: 2, data })!)).toEqual([34, 51, 0, 17]);
     // A tightly packed plane is not this bridge's contract, and guessing at a
     // layout is how the two shapes silently become one.
     expect(reviewedMaskReadbackAlpha8V1({ width: 2, height: 2, data: new Uint8Array(4) })).toBeNull();

@@ -73,12 +73,15 @@ function bridge() {
       if (!mask) return null;
       // RGBA8, like the shipped bridge (see the mask executor's readback note).
       const data = new Uint8Array(mask.length * 4);
-      for (let index = 0; index < mask.length; index += 1) {
-        const value = Math.round(mask[index]! * 255);
-        data[index * 4] = value;
-        data[index * 4 + 1] = value;
-        data[index * 4 + 2] = value;
-        data[index * 4 + 3] = 255;
+      for (let row = 0; row < HEIGHT; row += 1) {
+        for (let column = 0; column < WIDTH; column += 1) {
+          const value = Math.round(mask[(HEIGHT - 1 - row) * WIDTH + column]! * 255);
+          const offset = (row * WIDTH + column) * 4;
+          data[offset] = value;
+          data[offset + 1] = value;
+          data[offset + 2] = value;
+          data[offset + 3] = 255;
+        }
       }
       return { width: WIDTH, height: HEIGHT, data };
     }),
@@ -367,9 +370,12 @@ describe('executeSelectionScopedAdjustmentV1', () => {
         const mask = masks.get(layer.id);
         if (!mask) return null;
         const bytes = new Uint8Array(mask.length * 4);
-        for (let index = 0; index < mask.length; index += 1) {
-          bytes[index * 4] = Math.round(mask[index]! * 255);
-          bytes[index * 4 + 3] = 255;
+        for (let row = 0; row < HEIGHT; row += 1) {
+          for (let column = 0; column < WIDTH; column += 1) {
+            const offset = (row * WIDTH + column) * 4;
+            bytes[offset] = Math.round(mask[(HEIGHT - 1 - row) * WIDTH + column]! * 255);
+            bytes[offset + 3] = 255;
+          }
         }
         return { width: WIDTH, height: HEIGHT, data: bytes };
       }),

@@ -102,31 +102,45 @@ export function maskResourceDigestMatches(approvedDigest: string, readbackDigest
 }
 
 /**
- * The mask bytes a `readMaskPixels` readback actually carries.
+ * The uploaded mask bytes, recovered from what `readMaskPixels` actually
+ * returns — two facts, both measured in Chromium rather than assumed.
  *
- * The bridge's readback is **RGBA8**, not a tightly packed coverage plane: the
- * compositor renders the mask through its thumbnail program into an RGBA8
- * target and reads `w × h × 4` bytes back, with the coverage value replicated
- * into R (the mask arm of that shader writes `vec4(vec3(source.r), 1.0)` and
- * applies no sRGB encoding, so R is the value and not a gamma-encoded twin).
- * The shipped `selectFromActiveLayerMask` reads it the same way, at
- * `data[index * 4]`.
+ * **It is RGBA8, not a packed coverage plane.** The compositor renders the
+ * mask through its thumbnail program into an RGBA8 target and reads
+ * `w × h × 4` bytes back, with coverage replicated into R (that shader's mask
+ * arm writes `vec4(vec3(source.r), 1.0)` and applies no sRGB encoding, so R is
+ * the value and not a gamma-encoded twin). The shipped
+ * `selectFromActiveLayerMask` reads it the same way, at `data[index * 4]`.
  *
- * Digesting the raw readback would compare a `w × h` array against a
- * `w × h × 4` one and refuse every single time — a refusal that no fake bridge
- * returning a packed plane can reproduce, which is exactly why it survived to
- * the browser. Returns `null` for a readback of any other shape rather than
- * guessing at a layout.
+ * **Its rows are the reverse of the uploaded rows.** `uploadMask` lays row 0
+ * out first with no `UNPACK_FLIP`, the thumbnail shader samples at
+ * `1.0 - vUv.y`, and `readPixels` fills the buffer from the framebuffer's
+ * bottom row — so the returned buffer is the vertical mirror of what went in.
+ * Measured, not inferred: against a 1600 × 1000 reviewed region, a direct
+ * comparison differed in 113,202 bytes and the row-reversed comparison
+ * differed in **zero**.
+ *
+ * Both facts are invisible to a fake bridge, which is why they survived every
+ * unit test and refused every single time in the browser. Returns `null` for a
+ * readback of any other shape rather than guessing at a layout.
  */
 export function reviewedMaskReadbackAlpha8V1(
   readback: Readonly<{ width: number; height: number; data: Uint8Array }> | null,
 ): Uint8Array | null {
   if (!readback || !(readback.data instanceof Uint8Array)) return null;
   if (!Number.isSafeInteger(readback.width) || !Number.isSafeInteger(readback.height)) return null;
-  const pixels = readback.width * readback.height;
+  const width = readback.width;
+  const height = readback.height;
+  const pixels = width * height;
   if (pixels <= 0 || readback.data.length !== pixels * 4) return null;
   const alpha8 = new Uint8Array(pixels);
-  for (let index = 0; index < pixels; index += 1) alpha8[index] = readback.data[index * 4]!;
+  for (let row = 0; row < height; row += 1) {
+    const source = (height - 1 - row) * width;
+    const destination = row * width;
+    for (let column = 0; column < width; column += 1) {
+      alpha8[destination + column] = readback.data[(source + column) * 4]!;
+    }
+  }
   return alpha8;
 }
 
