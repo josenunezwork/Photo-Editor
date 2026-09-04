@@ -213,3 +213,5 @@ receipt-redaction proofs (receipt tests), and the stream grammar's
 fail-closed matrix (companion-boundary and dev-plugin tests). This ADR makes
 no provider-quality or deployment claim, and no contract in this document is
 runtime execution evidence.
+
+> **Pointer (2026-09-04):** ADR 0074 (`0074-*.md`, Canvas Reply cr8) clarifies this record's narration boundary for measured critic voices on displayed frames; it adds no authority.

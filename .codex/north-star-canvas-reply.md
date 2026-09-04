@@ -656,3 +656,21 @@ blocks the main thread for ~20 s on the 1600 × 1000 layered sample (19,861 ms w
 without — the shipped 64-stage walk is the cost, budgeted at 30 s by the screenshot spec since 2026-08-31);
 newly reachable from a casual pin press, but a `pixelProvenance.ts` defect outside this program — recorded as
 a task for the owner, and the two scenarios carry a named 45 s budget with both measurements in their comment.
+
+### 11.33 cr8a lands with its evidence feed; its byte delta is accepted (orchestrator, 2026-09-04)
+
+cr8a built the critics' projection, the calibration constant (clipping voice only, per §11.19), the voice
+copy, `CriticFrameVoices` and the host mount, minted ADR 0074, and measured +4.70 kB on the Agent fence —
+2.92 its own code and 1.77 the critic evaluator being emitted for the first time now that it has a consumer
+(cr7b's pattern; no duplication; 42 kB of headroom). **Accepted.** But Cut A renders nothing today: §3.2's
+`CanvasReplyMeasuredFrameV1` exists in no lane, CR4's history frames carry no measurements, and the one
+before/after inspection pair lives in `AgentRunWorkspace.tsx` — cr5a's file while cr5a runs — with the host's
+render sites in files 8a does not own. cr8a mounted one additive optional prop (`frameMeasurements`), fully
+tested, inert. Under §11.29, **cr8a does not fast-forward alone**: after cr5a lands, lane **cr8a-feed**
+(`lanes/cr8afeed.impl.md`) branches from cr8a's rebased tip with a copied `node_modules`, supplies the
+measured frames from the workspace's inspection pair into the decision region's and Look's host render
+sites, extends the AX33 scan with the `Frame suggestions` surface, writes the browser scenario and runs it;
+the union lands together. Three of 8a's deviations are read as follows: the adapter's `codeOrder` (declared
+order without `Object.keys`) stands; `formatCriticVoiceV1(finding)` stands (the spec's arity would have
+invented a severity §2.1 forbids); and a displayed run-history frame gets readings and no control at all
+(§3.3's premise that history frames have no `onCommit` is false in source; CR1's descriptor requires it).
