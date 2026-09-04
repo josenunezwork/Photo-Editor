@@ -34,6 +34,12 @@ describe('agent decision region membership', () => {
       // the thing CR1 §5.2's composition contract exists to prevent — fails
       // here first.
       '<AgentCanvasReplyControls',
+      // CR3 / CR3c — the strength handle mounts in Decision and nowhere else,
+      // on both of its seats: beside an eligible keyless proposal review, and
+      // beside the plan card whose one preset-born step it scrubs. A rail
+      // mounted anywhere else would be a second value control over the same
+      // canvas, which is the thing the one-host contract exists to prevent.
+      '<AgentProposalStrengthRail',
     ]);
   });
 });

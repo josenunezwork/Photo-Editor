@@ -6953,3 +6953,145 @@ test('keeps the provider seat on Compare Options with no strength handle', async
   await expect(page.getByRole('slider', { name: 'Proposal strength' })).toHaveCount(0);
   browserErrors.assertClean();
 });
+
+/**
+ * CR3c — the program's headline moment, on the seat that actually produces it.
+ *
+ * "warmer" → the photo warms → drag the handle → release → the card states what
+ * will run → `Approve Plan` → one edit, one undo.
+ *
+ * What this proves that jsdom cannot: the rail draws into `CanvasView`'s own
+ * overlay host over a live compositor while the plan card is pending, a drag
+ * repaints the canvas from the plan's re-folded staged document, and the
+ * released values reach the executor instead of the shipped preset ones —
+ * without any of it touching the store, the revision, or History before the
+ * labelled `Approve Plan` press.
+ *
+ * **Why this seat and not cr3b's.** cr2's preset-born step is
+ * `defer-to-milestone` under ADR 0021 Decision 4 and merges click-free after
+ * approval, so no proposal review ever exists for it (cr3b's blocker 1, closed
+ * at both altitudes by the same policy guard). The plan card is therefore the
+ * LAST review at which a magnitude can still be authored, and the ADR 0034
+ * second amendment is what authorizes authoring one there.
+ *
+ * **Handed up unrun** — the cr3c lane is forbidden from running Playwright.
+ */
+test('releases one exact strength on the plan card, and Approve Plan applies it', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openAgentRun(page, 'CR3c plan-seat strength proof', true);
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  const canvas = page.locator('#canvas-workspace');
+  // Quiet ground first: no lease, no host, no rail, nothing staged.
+  await expect(canvas).toHaveCount(1);
+  await expect(canvas).not.toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  await expect(
+    page.locator('[data-agent-proposal-strength-rail="true"]'),
+  ).toHaveCount(0);
+  const before = await editorMutationState(page);
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Make it a little warmer.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+
+  // The plan card, with the shipped preset values it has always shown.
+  const card = workspace.getByTestId('agent-run-plan-review');
+  await expect.poll(async () => card.count()).toBe(1);
+  const presetRow = card.getByTestId('agent-run-plan-step-preset');
+  await expect(presetRow).toContainText('Warm slightly');
+  await expect(presetRow).toHaveAttribute('data-agent-plan-step-released', 'false');
+  await expect(presetRow).toContainText('0.18');
+  await expect(canvas).toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+
+  // The rail mounts on the plan seat, in the Canvas's own overlay host.
+  const host = page.locator('[data-canvas-edge-overlay-host="true"]');
+  await expect(host).toHaveCount(1);
+  await expect(host).toHaveCSS('pointer-events', 'none');
+  const thumb = page.getByRole('slider', { name: 'Proposal strength' });
+  await expect(thumb).toBeVisible();
+  await expect(thumb).toHaveAttribute('aria-valuenow', '1');
+  await expect(thumb).toHaveAttribute('aria-valuetext', /^100% strength\./);
+  await expect(thumb).toHaveAttribute('aria-valuetext', /Not applied\.$/);
+
+  // A drag over ten positions. The canvas follows; the document does not.
+  const lane = page
+    .locator('[data-agent-proposal-strength-rail="true"] [style*="touch-action"]')
+    .first();
+  const box = await lane.boundingBox();
+  expect(box, 'the rail has a measured band').not.toBeNull();
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  for (let step = 0; step < 10; step += 1) {
+    await page.mouse.move(
+      box!.x + box!.width / 2,
+      box!.y + box!.height / 2 - step * (box!.height / 40),
+    );
+  }
+  await expect
+    .poll(async () => (await thumb.getAttribute('aria-valuenow')) !== '1')
+    .toBe(true);
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // The captured release authors the value — and resolves no decision at all.
+  await page.mouse.up();
+  await expect(presetRow).toHaveAttribute('data-agent-plan-step-released', 'true');
+  await expect(presetRow).toContainText(/released at \d/);
+  await expect(
+    card.getByTestId('agent-run-plan-step-preset-reference'),
+  ).toContainText('temperature 0.18');
+  // Nothing applied, and the plan card is still the pending review it was.
+  expect(await editorMutationState(page)).toEqual(before);
+  await expect(card).toHaveCount(1);
+  await expect(workspace.getByRole('button', { name: 'Approve Plan' })).toHaveCount(1);
+
+  // The released number the card is displaying, read from the row itself.
+  const releasedTemperature = await presetRow.evaluate((row) => {
+    const match = /Temperature\s+([0-9.]+)/u.exec(row.textContent ?? '');
+    return match ? Number.parseFloat(match[1]!) : Number.NaN;
+  });
+  expect(Number.isFinite(releasedTemperature)).toBe(true);
+  expect(releasedTemperature).not.toBeCloseTo(0.18, 6);
+
+  // One labelled press approves the plan; its baseline read pauses for the
+  // ordinary review, and the preset-born step then merges click-free.
+  await card.getByRole('button', { name: 'Approve Plan' }).click();
+  await expect(canvas).not.toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  await approvePendingAgentProposal(page, workspace);
+
+  // One ordinary edit: one revision, one undo entry — and the values that
+  // landed are the released ones, not the shipped preset's.
+  await expect
+    .poll(async () => (await editorMutationState(page)).revision)
+    .toBe((before.revision ?? 0) + 1);
+  const after = await editorMutationState(page);
+  expect(after.undo).toBe(before.undo + 1);
+  const applied = await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const document = editor.useEditorStore.getState().document;
+    const nodes = (document?.layers ?? []).flatMap((layer) => layer.effects);
+    const node = nodes.find((effect) => effect.type === 'color-temperature');
+    return (node?.params as Record<string, number> | undefined)?.['temperature'] ?? null;
+  });
+  expect(applied).not.toBeNull();
+  expect(applied).toBeCloseTo(releasedTemperature, 4);
+  browserErrors.assertClean();
+});
