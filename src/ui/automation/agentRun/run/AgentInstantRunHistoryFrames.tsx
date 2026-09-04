@@ -1,9 +1,19 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type {
   AgentCanvasReplyFrameDescriptor,
   AgentCanvasReplyFrameGroup,
 } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
+import {
+  AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1,
+  AGENT_INSTANT_FRAME_THUMBNAIL_UNAVAILABLE_V1,
+  AGENT_INSTANT_HAND_BOUNDARY_COPY_V1,
+  AGENT_INSTANT_REWIND_ACTION_LABEL_V1,
+  AGENT_INSTANT_REWIND_CONFIRM_LABEL_V1,
+  agentInstantRewindConfirmationCopyV1,
+  agentInstantRunHistoryCheckpointNameV1,
+  agentInstantRunHistoryGroupLabelV1,
+} from '@/ui/automation/agentRun/workspace/copy';
 import { installAgentInstantHistorySurfaceV1 } from '@/automationRuntime/agentInstantSurfacePort';
 
 /**
@@ -24,47 +34,24 @@ import { installAgentInstantHistorySurfaceV1 } from '@/automationRuntime/agentIn
  * revisions and action ids (`agentRunLiveRewind.ts`).
  *
  * ## Selection is not execution (AX33, § 4.12)
- * Every interaction this group exposes — hover, focus, arrow keys, drag,
- * tap, and the host's own `onCommit` — **previews or selects a rewind
- * target and stops there**. That matters especially inside a shared host
- * whose other callers legitimately do commit on selection: the safety of the
- * gesture is a property of this group's callbacks, not of the host. Rewind
- * happens only through the labelled "Rewind to This Point…" action and its
- * second explicit confirmation, which this module supplies copy for and does
- * not perform.
+ * Every interaction the *frames* expose — hover, focus, arrow keys, drag,
+ * tap, the host's own `onCommit`, and the press-and-hold audition — **previews
+ * or selects a rewind target and stops there**. That matters especially inside
+ * a shared host whose other callers legitimately do commit on selection: the
+ * safety of the gesture is a property of this group's callbacks, not of the
+ * host.
+ *
+ * Reversal has exactly one route, and it is two labelled presses on the host's
+ * group action: the first asks the question, the second answers it, and only
+ * the second reaches `onConfirmRewind` — the caller's live-rewind proof. A
+ * captured release can never arrive there, because the hold's callbacks and
+ * the action's are different callbacks (AX33 § 3.5).
  */
 
 export const AGENT_INSTANT_RUN_HISTORY_GROUP_ID_V1 = 'agent-instant-run-history';
 
 /** The before-checkpoint descriptor's stable id, so callers can address it. */
 export const AGENT_INSTANT_RUN_HISTORY_BEFORE_FRAME_ID_V1 = 'agent-instant-run-history-before';
-
-export const AGENT_INSTANT_FRAMES_IDLE_LABEL_V1 = 'Instant is on';
-export const AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1 = 'Before this window';
-export const AGENT_INSTANT_FRAME_THUMBNAIL_UNAVAILABLE_V1 = 'Preview unavailable for this edit.';
-export const AGENT_INSTANT_HAND_BOUNDARY_COPY_V1 =
-  'Hand edit after this — agent rewind ends here. Native History is still available.';
-export const AGENT_INSTANT_REWIND_ACTION_LABEL_V1 = 'Rewind to This Point…';
-export const AGENT_INSTANT_REWIND_CONFIRM_LABEL_V1 = 'Rewind to This Point';
-
-/** “1 agent edit · undoable · hold to compare”, and its plural and zero forms. */
-export function agentInstantRunHistoryGroupLabelV1(appliedEditCount: number): string {
-  if (!Number.isSafeInteger(appliedEditCount) || appliedEditCount <= 0) {
-    return AGENT_INSTANT_FRAMES_IDLE_LABEL_V1;
-  }
-  const noun = appliedEditCount === 1 ? 'agent edit' : 'agent edits';
-  return appliedEditCount.toString() + ' ' + noun + ' · undoable · hold to compare';
-}
-
-/** The second explicit confirmation's question. Never says “Undo”. */
-export function agentInstantRewindConfirmationCopyV1(
-  removedEditCount: number,
-  checkpointLabel: string,
-): string {
-  const noun = removedEditCount === 1 ? 'agent edit' : 'agent edits';
-  return 'Rewind ' + removedEditCount.toString() + ' ' + noun + ' to ' + checkpointLabel
-    + '? This ends Instant. You can still use Redo in History.';
-}
 
 export type AgentInstantRunHistoryThumbnailStatusV1 = 'ready' | 'pending' | 'missing';
 
@@ -86,12 +73,24 @@ export interface AgentInstantRunHistoryEditV1 {
 
 export interface AgentInstantRunHistoryFrameGroupInputV1 {
   readonly edits: readonly AgentInstantRunHistoryEditV1[];
+  /** The rewind target this window has recorded, or `null` while there is none. */
+  readonly selectedCheckpointIndex: number | null;
+  /** True once the first press has asked the confirmation question. */
+  readonly armed: boolean;
   /** Previews the exact run-checkpoint before-source. Shows; never selects. */
   readonly onAuditionCheckpoint: () => void;
   /** Previews one History state through the existing scrub path. */
   readonly onAuditionEdit: (checkpointIndex: number) => void;
+  /** Ends any audition of the checkpoint and restores the current pixels. */
+  readonly onReleaseCheckpoint: () => void;
   /** Records a rewind TARGET. Must not undo, keep, approve, or dispatch. */
   readonly onSelectRewindTarget: (checkpointIndex: number) => void;
+  /** The first press. Asks the question; changes no document. */
+  readonly onArmRewind: () => void;
+  /** The question is withdrawn — focus left the control, or the window moved. */
+  readonly onDisarmRewind: () => void;
+  /** The confirmed second press. The caller owns the live-rewind proof. */
+  readonly onConfirmRewind: (checkpointIndex: number) => void;
 }
 
 function frameId(checkpointIndex: number): string {
@@ -112,7 +111,18 @@ function frameId(checkpointIndex: number): string {
 export function buildAgentInstantRunHistoryFrameGroupV1(
   input: AgentInstantRunHistoryFrameGroupInputV1,
 ): AgentCanvasReplyFrameGroup {
-  const { edits, onAuditionCheckpoint, onAuditionEdit, onSelectRewindTarget } = input;
+  const {
+    armed,
+    edits,
+    onArmRewind,
+    onAuditionCheckpoint,
+    onAuditionEdit,
+    onConfirmRewind,
+    onDisarmRewind,
+    onReleaseCheckpoint,
+    onSelectRewindTarget,
+    selectedCheckpointIndex,
+  } = input;
 
   // ONE audition path and ONE selection path for every descriptor in the
   // group. A per-frame callback would be a place for a future edit to make
@@ -126,12 +136,18 @@ export function buildAgentInstantRunHistoryFrameGroupV1(
     onAuditionEdit(checkpointIndex);
   };
   const select = (checkpointIndex: number): void => {
-    // Past a hand edit there is no agent rewind to target. The frame stays
-    // auditionable above; selecting it would offer a rewind that the live
-    // proof will refuse anyway, and offering it would be the lie.
-    if (checkpointIndex > 0 && edits[checkpointIndex - 1]?.pastHandBoundary === true) return;
     onSelectRewindTarget(checkpointIndex);
   };
+
+  /**
+   * Past a hand edit there is no agent rewind to target. The frame is marked
+   * `disabled` rather than refusing inside its own `onCommit`, so the host
+   * announces the boundary, steps the arrows over it, and never delivers the
+   * commit at all — a refusal the person only discovers *after* pressing reads
+   * as a broken control, and the label already says why.
+   */
+  const pastBoundary = (checkpointIndex: number): boolean =>
+    checkpointIndex > 0 && edits[checkpointIndex - 1]?.pastHandBoundary === true;
 
   const frames: AgentCanvasReplyFrameDescriptor[] = [
     Object.freeze({
@@ -147,7 +163,7 @@ export function buildAgentInstantRunHistoryFrameGroupV1(
     // The descriptor carries one string, and it is the accessible name the
     // host reads out. It therefore has to say both things a person needs:
     // which agent edit this is, and what the edit was.
-    const parts = ['Agent edit ' + checkpointIndex.toString(), edit.historyLabel];
+    const parts = [agentInstantRunHistoryCheckpointNameV1(checkpointIndex), edit.historyLabel];
     if (edit.thumbnailStatus === 'missing') parts.push(AGENT_INSTANT_FRAME_THUMBNAIL_UNAVAILABLE_V1);
     if (edit.pastHandBoundary) parts.push(AGENT_INSTANT_HAND_BOUNDARY_COPY_V1);
     frames.push(Object.freeze({
@@ -155,12 +171,55 @@ export function buildAgentInstantRunHistoryFrameGroupV1(
       label: parts.join(' · '),
       onAudition: () => { audition(checkpointIndex); },
       onCommit: () => { select(checkpointIndex); },
+      ...(edit.pastHandBoundary ? { disabled: true } : {}),
       ...(edit.thumbnailUrl === undefined ? {} : { thumbnailUrl: edit.thumbnailUrl }),
     }));
   });
 
+  const target = selectedCheckpointIndex;
+  const removedEditCount = target === null ? 0 : edits.length - target;
+  // The action is available only for a target this window can actually reach:
+  // one that exists, removes at least one edit, and is not itself past a hand
+  // boundary. The same predicate the frames use, asked once more here.
+  const unavailable = target === null
+    || !Number.isSafeInteger(target)
+    || target < 0
+    || removedEditCount <= 0
+    || pastBoundary(target);
+
+  const confirmOrArm = (): void => {
+    if (unavailable || target === null) return;
+    if (!armed) {
+      onArmRewind();
+      return;
+    }
+    onConfirmRewind(target);
+  };
+
   return Object.freeze({
+    action: Object.freeze({
+      disabled: unavailable,
+      label: armed ? AGENT_INSTANT_REWIND_CONFIRM_LABEL_V1 : AGENT_INSTANT_REWIND_ACTION_LABEL_V1,
+      onDismiss: () => { onDisarmRewind(); },
+      onInvoke: () => { confirmOrArm(); },
+      ...(armed && !unavailable && target !== null
+        ? {
+          description: agentInstantRewindConfirmationCopyV1(
+            removedEditCount,
+            agentInstantRunHistoryCheckpointNameV1(target),
+          ),
+        }
+        : {}),
+    }),
     frames: Object.freeze(frames),
+    // Holding the chip shows the exact run-checkpoint before-source for as
+    // long as the press lasts, and every way the press can end restores the
+    // current pixels. It shows; it selects nothing and confirms nothing.
+    hold: Object.freeze({
+      frameId: frameId(0),
+      onHoldEnd: () => { onReleaseCheckpoint(); },
+      onHoldStart: () => { audition(0); },
+    }),
     id: AGENT_INSTANT_RUN_HISTORY_GROUP_ID_V1,
     // N counts the still-applied marked edits of the ACTIVE parent session,
     // not every agent command that has ever been in this History.
@@ -173,25 +232,54 @@ export function buildAgentInstantRunHistoryFrameGroupV1(
  * the History row badge installed for as long as this surface is mounted.
  *
  * It renders `null` on purpose. Everything visible belongs to the host; this
- * is the projection and the port's lifetime, nothing else.
+ * is the projection, the two-press confirmation's own state, and the port's
+ * lifetime, nothing else.
  */
 export function AgentInstantRunHistoryFrames({
   edits,
   onAuditionCheckpoint,
   onAuditionEdit,
+  onConfirmRewind,
   onGroupChange,
+  onReleaseCheckpoint,
   onSelectRewindTarget,
-}: AgentInstantRunHistoryFrameGroupInputV1 & {
+  selectedCheckpointIndex,
+}: Omit<AgentInstantRunHistoryFrameGroupInputV1, 'armed' | 'onArmRewind' | 'onDisarmRewind'> & {
   readonly onGroupChange: (group: AgentCanvasReplyFrameGroup | null) => void;
 }): null {
+  const [armed, setArmed] = useState(false);
+  const onArmRewind = useCallback(() => { setArmed(true); }, []);
+  const onDisarmRewind = useCallback(() => { setArmed(false); }, []);
+
+  // The second press must answer the question the first press asked. A moved
+  // target or a changed window is a different question, so it starts over.
+  useEffect(() => { setArmed(false); }, [edits, selectedCheckpointIndex]);
+
   const group = useMemo(
     () => buildAgentInstantRunHistoryFrameGroupV1({
+      armed,
       edits,
+      onArmRewind,
       onAuditionCheckpoint,
       onAuditionEdit,
+      onConfirmRewind,
+      onDisarmRewind,
+      onReleaseCheckpoint,
       onSelectRewindTarget,
+      selectedCheckpointIndex,
     }),
-    [edits, onAuditionCheckpoint, onAuditionEdit, onSelectRewindTarget],
+    [
+      armed,
+      edits,
+      onArmRewind,
+      onAuditionCheckpoint,
+      onAuditionEdit,
+      onConfirmRewind,
+      onDisarmRewind,
+      onReleaseCheckpoint,
+      onSelectRewindTarget,
+      selectedCheckpointIndex,
+    ],
   );
 
   useEffect(() => {

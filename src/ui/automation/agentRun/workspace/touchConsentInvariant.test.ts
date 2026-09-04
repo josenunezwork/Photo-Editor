@@ -135,10 +135,27 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   // CR1: `onKeyDown=` is the listbox's arrow/Enter/Escape contract and the
   // strip's Escape return; `onPointerEnter=` only *auditions* a frame — it
   // changes which frame is displayed and can never commit one.
+  //
+  // CR4-host adds the trigger's press-and-hold AUDITION, which is why a
+  // pointer vocabulary appears on a review surface for the second time (the
+  // first is the diff viewer's wipe divider). Every entry below either starts
+  // a display (`onPointerDown=`, the held `onKeyDown=`) or ends one
+  // (`onPointerUp=`, `onPointerCancel=`, `onLostPointerCapture=`, `onKeyUp=`,
+  // `onBlur=`); `onBlur=` additionally tells a group its action control lost
+  // focus. None of them can reach a commit, an approval, or a reversal —
+  // clause 6 pins that at the source level, because "a captured release
+  // resolves no decision" (AX33 §3.5) is exactly the property a later hold
+  // could quietly take away.
   'agentRun/proposal/AgentCanvasReplyControls.tsx': [
+    'onBlur=',
     'onClick=',
     'onKeyDown=',
+    'onKeyUp=',
+    'onLostPointerCapture=',
+    'onPointerCancel=',
+    'onPointerDown=',
     'onPointerEnter=',
+    'onPointerUp=',
   ],
   // `onClose=`/`onOpenChange=` are the confirm dialog's own props, and
   // `onRequestSheetMode=` is a presentation request, not a decision: it can
@@ -296,6 +313,29 @@ describe('the touch-consent invariant (clause 5: run-history frames select, neve
     ).toHaveLength(1);
   });
 
+  it('holds to compare and confirms in two presses, and never mixes the two', () => {
+    const source = surface(FRAMES);
+    // The hold shows the checkpoint and every end restores current pixels.
+    // Neither callback can select, arm, or confirm anything.
+    expect(source).toContain('onHoldStart: () => { audition(0); },');
+    expect(source).toContain('onHoldEnd: () => { onReleaseCheckpoint(); },');
+
+    // The group's ONE reversal route: a labelled press that arms, and a
+    // second labelled press that answers. `onInvoke` reaches exactly one
+    // function, and that function cannot confirm while it is unarmed.
+    const invokes = source.match(/onInvoke: [^\n]*/gu) ?? [];
+    expect(invokes).toHaveLength(1);
+    expect(invokes[0]).toBe('onInvoke: () => { confirmOrArm(); },');
+    expect(source.match(/const confirmOrArm = \(\): void => \{/gu)).toHaveLength(1);
+    expect(source.match(/onConfirmRewind\(/gu), 'one confirmed call site').toHaveLength(1);
+    expect(source).toContain(`    if (unavailable || target === null) return;
+    if (!armed) {
+      onArmRewind();
+      return;
+    }
+    onConfirmRewind(target);`);
+  });
+
   it('names no rewind-execution entry point and binds no pointer or touch handler', () => {
     const source = surface(FRAMES);
     for (const banned of [
@@ -310,5 +350,60 @@ describe('the touch-consent invariant (clause 5: run-history frames select, neve
     ])
       expect(source, `${banned} would let a gesture resolve a reversal`).not.toContain(banned);
     expect(source.match(/\bon[A-Z][A-Za-z]*=/gu) ?? [], 'the group binds no JSX handler').toEqual([]);
+  });
+});
+
+describe('the touch-consent invariant (clause 6: the hold auditions, the action is a press)', () => {
+  const HOST = 'agentRun/proposal/AgentCanvasReplyControls.tsx';
+
+  it('gives every pointer and key release path one destination: ending the display', () => {
+    const source = surface(HOST);
+    // The hold's whole vocabulary, listed. A future edit that points one of
+    // these at a commit, an approval, or a reversal has to change a line here.
+    for (const binding of [
+      'onLostPointerCapture={endHold}',
+      'onPointerCancel={endHold}',
+      'onPointerUp={endHold}',
+      'onPointerDown={onTriggerPointerDown}',
+      'onKeyDown={onTriggerKeyDown}',
+      'onKeyUp={onTriggerKeyUp}',
+      'onBlur={onTriggerBlur}',
+    ])
+      expect(source, `${binding} is the trigger's declared hold wiring`).toContain(binding);
+    // One place shows a held frame, one place stops showing it.
+    expect(source.match(/onHoldStart\(/gu), 'exactly one audition site').toHaveLength(1);
+    expect(source.match(/\.onHoldEnd\(\)/gu), 'exactly one release site').toHaveLength(1);
+  });
+
+  it('keeps the hold and the commit on opposite sides of the file', () => {
+    const source = surface(HOST);
+    // No line may both run a hold callback and resolve something. This is the
+    // AX33 §3.5 clause in its narrowest testable form: a press that is merely
+    // held can display a frame and can do nothing else.
+    for (const line of source.split('\n')) {
+      if (!/onHoldStart\(|onHoldEnd\(/u.test(line)) continue;
+      for (const resolving of ['onCommit', 'onInvoke', 'onActivate', 'setOpen'])
+        expect(line, `a hold callback shares a line with ${resolving}`).not.toContain(resolving);
+    }
+    // The commit itself refuses a frame the caller marked unselectable, so a
+    // boundary is enforced by the host rather than by the caller's own
+    // callback — a refusal after the press reads as a broken control.
+    expect(source).toContain('if (frame === undefined || frame.disabled === true) return;');
+  });
+
+  it('reaches a group action only through a labelled button press', () => {
+    const source = surface(HOST);
+    expect(
+      source.match(/onInvoke\(/gu),
+      'exactly one control may invoke a group action',
+    ).toHaveLength(1);
+    expect(source).toContain(`onClick={() => {
+                if (frame === undefined || action.disabled === true) return;
+                action.onInvoke(frame);
+              }}`);
+    expect(source.match(/data-agent-canvas-reply-group-action="true"/gu)).toHaveLength(1);
+    // The action is in the accessible name, the group is its context, and the
+    // control is a real button — not a captured release, not a menu item.
+    expect(source).toContain('aria-label={`${action.label} — ${group.label}`}');
   });
 });

@@ -1189,6 +1189,55 @@ export function agentPlanStrengthReleasedRowsV1(
   })));
 }
 
+/**
+ * CR4 — the run-history frame group, its hold, and its confirmed rewind.
+ *
+ * Every sentence here describes a *reversal* of work the agent already applied,
+ * which is the moment copy is most tempting to soften and most dangerous to get
+ * wrong. Three rules hold the wording:
+ *
+ * - it never says “Undo”. Native Undo is a different act with a different
+ *   scope, and borrowing its name would make an agent-scoped rewind read as the
+ *   editor-wide one the person already knows;
+ * - it never claims a preview it does not have. A missing thumbnail says so
+ *   rather than showing a neighbouring frame;
+ * - it states the boundary in the frame's own label. Past a hand edit there is
+ *   no agent rewind, and that has to be legible before the press, not after it.
+ */
+export const AGENT_INSTANT_FRAMES_IDLE_LABEL_V1 = 'Instant is on';
+export const AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1 = 'Before this window';
+export const AGENT_INSTANT_FRAME_THUMBNAIL_UNAVAILABLE_V1 = 'Preview unavailable for this edit.';
+export const AGENT_INSTANT_HAND_BOUNDARY_COPY_V1 =
+  'Hand edit after this — agent rewind ends here. Native History is still available.';
+export const AGENT_INSTANT_REWIND_ACTION_LABEL_V1 = 'Rewind to This Point…';
+export const AGENT_INSTANT_REWIND_CONFIRM_LABEL_V1 = 'Rewind to This Point';
+
+/** “1 agent edit · undoable · hold to compare”, and its plural and zero forms. */
+export function agentInstantRunHistoryGroupLabelV1(appliedEditCount: number): string {
+  if (!Number.isSafeInteger(appliedEditCount) || appliedEditCount <= 0) {
+    return AGENT_INSTANT_FRAMES_IDLE_LABEL_V1;
+  }
+  const noun = appliedEditCount === 1 ? 'agent edit' : 'agent edits';
+  return appliedEditCount.toString() + ' ' + noun + ' · undoable · hold to compare';
+}
+
+/** What one checkpoint is called, in a frame label and in the confirmation. */
+export function agentInstantRunHistoryCheckpointNameV1(checkpointIndex: number): string {
+  return checkpointIndex <= 0
+    ? AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1
+    : 'Agent edit ' + checkpointIndex.toString();
+}
+
+/** The second explicit confirmation's question. Never says “Undo”. */
+export function agentInstantRewindConfirmationCopyV1(
+  removedEditCount: number,
+  checkpointLabel: string,
+): string {
+  const noun = removedEditCount === 1 ? 'agent edit' : 'agent edits';
+  return 'Rewind ' + removedEditCount.toString() + ' ' + noun + ' to ' + checkpointLabel
+    + '? This ends Instant. You can still use Redo in History.';
+}
+
 export const REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY =
   'Further Gemini and Procedure acquisition is blocked. Revert the exact native History span, or inspect History if recovery becomes quarantined.';
 export const REVIEWED_PROCEDURE_RECOVERY_QUARANTINED_COPY =
