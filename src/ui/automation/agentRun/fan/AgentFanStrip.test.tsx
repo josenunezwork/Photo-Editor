@@ -269,6 +269,31 @@ describe('the fan strip', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  /*
+   * The other half of that key, proven in Chromium first (`tests/e2e/
+   * agent-run.browser.spec.ts`, the CR5a audition scenario): a mouse hover
+   * moves no focus, so an Escape typed after one is delivered to
+   * `document.body` and belongs to whatever else owns it — a canvas placement,
+   * a tool gesture, the workspace shell. The fan takes Escape only inside
+   * itself, exactly as CR1's chip host does (`AgentCanvasReplyControls.tsx`:
+   * "swallowing it would take Escape away from whatever else owns it"), and a
+   * window listener here would be invisible to every focused-target test.
+   */
+  it('leaves an Escape addressed outside itself alone, and keeps the audition', async () => {
+    const document = fixture();
+    const { ports, preview } = harness(document);
+    renderFan(document, ports);
+    const user = userEvent.setup();
+    await user.hover(options()[0]!);
+    expect(preview.mock.calls.filter(([request]) => request.kind === 'show')).toHaveLength(1);
+    // A hover leaves the keyboard where it was: outside the group.
+    expect(document_activeId()).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(preview.mock.calls.some(([request]) => request.kind === 'clear')).toBe(false);
+    expect(options()[0]!.getAttribute('aria-checked')).toBe('true');
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
   it('says what happened and applies nothing when the canvas refuses the frame', async () => {
     const document = fixture();
     const occupied = harness(document, {

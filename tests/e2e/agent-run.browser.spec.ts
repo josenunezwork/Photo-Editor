@@ -7830,8 +7830,26 @@ test('a refused goal keeps its refusal and offers two shipped Looks that change 
   // The control's own name now says which act the next press performs.
   await expect(optionLocator.first()).toHaveAttribute('aria-label', /^Approve /u);
 
-  // Escape restores the committed photograph and applies nothing.
+  /*
+   * Escape is the fan region's own key, and a bare `keyboard.press` is the
+   * keyboard half of the press-onto-nothing trap: a mouse hover moves no
+   * focus, so Chromium delivers the key to `document.body` and it reaches no
+   * handler at all. The fan installs no window listener on purpose — the
+   * shipped Look list's Escape is its button's (`PropertiesPanel.tsx:764-779`)
+   * and CR1's chip host says in as many words that swallowing Escape would
+   * take it away from whatever else owns it
+   * (`AgentCanvasReplyControls.tsx:468-476`) — so the unaddressed press must
+   * leave the audition exactly where it is.
+   */
+  expect(await fan.evaluate((element) => element.contains(document.activeElement))).toBe(false);
   await page.keyboard.press('Escape');
+  await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
+
+  // Addressed to the option, the same key restores the committed photograph
+  // and applies nothing. This is also the only proof that the key arrives at
+  // all: the fan is dock-mounted inside the workspace's keymap boundary, above
+  // a canvas that owns Escape for its own placements.
+  await optionLocator.first().press('Escape');
   await expect(canvas).not.toHaveAttribute('data-transient-document-preview-active', 'true');
   expect(await editorMutationState(page)).toEqual(before);
 
