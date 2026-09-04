@@ -156,6 +156,16 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
     'agentRun/workspace/CentaurTurnCard.tsx',
     reviewSurface('agentRun/workspace/CentaurTurnCard.tsx'),
   ],
+  // CR7 — the reviewed-region review strip. It is the consent boundary for a
+  // three-command composite that writes a duplicate, a pixel mask and an
+  // effect, so "the pointer-up that finished the ring accepted it" is the
+  // single most tempting shortcut in the feature. ADR 0073 already refuses it
+  // in words ("Pointer-up stages; a labelled action accepts"); clause 14
+  // refuses it in source.
+  [
+    'agentRun/workspace/CircleItReviewStrip.tsx',
+    reviewSurface('agentRun/workspace/CircleItReviewStrip.tsx'),
+  ],
 ] as const;
 
 const surface = (name: string): string => {
@@ -267,6 +277,9 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   'agentRun/plan/PlanStepBoard.tsx': ['onChange='],
   // ADR 0066: four labelled buttons and no other event of any kind.
   'agentRun/workspace/CentaurTurnCard.tsx': ['onClick='],
+  // CR7: three labelled buttons, plus `onKeyDown=` for Escape only — which
+  // cancels, and by clause 14 can never reach the apply callback.
+  'agentRun/workspace/CircleItReviewStrip.tsx': ['onClick=', 'onKeyDown='],
 };
 
 describe('the touch-consent invariant (clause 1: no gesture vocabulary)', () => {
@@ -777,5 +790,52 @@ describe('the touch-consent invariant (clause 14: the held key auditions, and is
     // two holds can never show different things or leave different residue.
     expect(source).toContain('onAuditionCheckpoint={auditionInstantCheckpoint}');
     expect(source).toContain('onReleaseCheckpoint={releaseInstantComparison}');
+  });
+});
+
+/**
+ * Clause 14 — CR7's reviewed-region strip (ADR 0073).
+ *
+ * The composite this strip approves is three native commands that duplicate a
+ * layer, upload a pixel mask, and append an effect. ADR 0073's "Human region"
+ * paragraph says a pointer-up stages and a labelled action accepts; this reads
+ * the file and holds it to that, so the sentence cannot become decorative.
+ */
+describe('the touch-consent invariant (clause 14: the reviewed-region strip)', () => {
+  const strip = surface('agentRun/workspace/CircleItReviewStrip.tsx');
+
+  it('reaches the apply callback from exactly one labelled press', () => {
+    // `onApply` appears in the props type, the destructure, and one onClick.
+    // Anything more is a second route to a three-command mutation.
+    expect(strip.match(/onApply/gu)).toHaveLength(3);
+    expect(strip).toContain('onClick={onApply}');
+  });
+
+  it('gives Escape the cancel path and never the apply path', () => {
+    const keyDown = strip.slice(strip.indexOf('onKeyDown={'), strip.indexOf('}}', strip.indexOf('onKeyDown={')));
+    expect(keyDown).toContain("event.key !== 'Escape'");
+    expect(keyDown).toContain('cancel()');
+    expect(keyDown).not.toContain('onApply');
+  });
+
+  it('binds no hold, capture, or release vocabulary at all', () => {
+    for (const banned of [
+      'onPointerDown',
+      'onPointerUp',
+      'onPointerCancel',
+      'onLostPointerCapture',
+      'setPointerCapture',
+      'onKeyUp',
+      'setTimeout',
+    ]) {
+      expect(strip, `${banned} has no place on this surface`).not.toContain(banned);
+    }
+  });
+
+  it('keeps every control a 44 px labelled button', () => {
+    const buttons = strip.match(/type="button"/gu) ?? [];
+    expect(buttons.length).toBeGreaterThanOrEqual(3);
+    // One `min-h-[44px]` per rendered control, the unavailable state included.
+    expect((strip.match(/min-h-\[44px\]/gu) ?? []).length).toBe(buttons.length);
   });
 });

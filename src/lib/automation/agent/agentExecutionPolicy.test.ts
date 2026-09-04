@@ -1220,10 +1220,11 @@ describe('the reviewed-region adjustment exception', () => {
 
   it('admits only the exact adjustment the plan was compiled for', () => {
     // A plan for a different operation, and a plan for a different value.
-    for (const adjustment of [
-      { ...REVIEWED_ADJUSTMENT, op: 'vibrance' as const, params: { vibrance: 0.4 } },
+    const variants: readonly AgentAddAdjustmentV1[] = [
+      { ...REVIEWED_ADJUSTMENT, op: 'vibrance', params: { vibrance: 0.4 } },
       { ...REVIEWED_ADJUSTMENT, params: { exposure: 0.9 } },
-    ]) {
+    ];
+    for (const adjustment of variants) {
       expect(classifyAgentExecutionCall(CALL, options({
         goal: SPATIAL_GOAL,
         approvedPlanStep: APPROVED_STEP,
