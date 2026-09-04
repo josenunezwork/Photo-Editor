@@ -725,3 +725,24 @@ program's tail (`lanes/cr8evidence.impl.md`), after cr7c. A rail-scrubbed frame'
 not a percentage the feed would have to invent. The first Jobs cut of the threshold supplier cost 2.03 kB
 of install precache by loading the projection adapter on the disclosure's edge — §6.4's exact prohibition —
 and was rewritten to name the eight triggers inline with an equality assertion against the adapter.
+
+### 11.37 cr8c's pins and reprice accepted; the Guard lands with its publisher (orchestrator, 2026-09-04)
+
+cr8c built the Guard root (`editor-coach-lazy/`, 7.62 kB gzip, nine pinned modules and nothing else), repriced
+`NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES` 232 → **240** (N = ceil(229.45 + 7.79 + 2.55), headroom-neutral,
+with §11.31's argument on the constant), and added the private checkpoint-diff capability cr8b's evidence
+port needed — a Jobs run can now yield a real ΔE receipt and reach the digest's "clear batch" copy. Two
+readings stand. (1) **Three pins outside the lane's granted vite scope are accepted**: the Guard became the
+second importer of `agentCriticProjectionV1` and `agentMutationCheckpoint`, and Rollup extracts a module
+shared by two manual chunks into `assets/`, which is warmed at install — the first build measured +3.96 kB
+of install precache against 4.35 kB of headroom; pinning the projection and calibration beside the
+evaluator in `agent-learn` and the checkpoint in `agent-run` (where four of its five importers live) took
+that to +0.93 and the Agent fence to −0.14. Chosen by fetcher, which is §5.3's rule. (2) **The Guard is inert
+until one line lands** in `AgentRunWorkspace.tsx` — the feed lane's file while it ran — publishing the
+keyless-session fact through the authority-free `publishEditorCoachKeylessSessionV1` seam cr8c declared in
+`CanvasActionsContext.tsx`, which fails closed to `false`. Under §11.29, lane **cr8c-wire**
+(`lanes/cr8cwire.impl.md`) branches from cr8c's tip after the cr8a union lands, publishes the fact from the
+run source the workspace already knows, extends the AX33 scan with the Guard composite, and proves in
+Chromium that a keyless clipping edit shows the Guard line and, with offers calibrated off, renders no
+correction control; the union of cr8c and its wire lands together. The seven additive critic-isolation
+entries cr8c added are kept by the feed lane's rewrite (already landed in the union) and by the wire lane.
