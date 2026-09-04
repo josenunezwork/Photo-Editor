@@ -477,6 +477,105 @@ describe('useLibraryStore', () => {
     }
   });
 
+  // CR4 § 3.3 — the capacity-safe sibling. Its whole reason for existing is
+  // that the method above evicts, so these cases sit deliberately beside it.
+  it('pushDocumentVersionIfCapacity fills the five slots and then refuses without evicting', async () => {
+    let clock = 4_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1));
+    try {
+      const project = await useLibraryStore.getState().createProject('Capacity');
+      await useLibraryStore.getState().addDocumentToProject(
+        project.id,
+        snapshotRef({ id: 'doc-c', source: { kind: 'snapshot', tileDocumentId: 'tile-head-0' }, storageBytes: 100 }),
+      );
+      for (let i = 1; i <= 5; i += 1) {
+        const result = await useLibraryStore.getState().pushDocumentVersionIfCapacity(
+          project.id,
+          'doc-c',
+          { tileDocumentId: `tile-head-${i}`, estimatedBytes: 100 },
+        );
+        expect(result.status).toBe('changed');
+      }
+
+      const refused = await useLibraryStore.getState().pushDocumentVersionIfCapacity(
+        project.id,
+        'doc-c',
+        { tileDocumentId: 'tile-head-6', estimatedBytes: 100 },
+      );
+      expect(refused).toEqual({ status: 'refused', reason: 'version-slots-full' });
+
+      const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-c');
+      // The head never moved, the five saved versions are all still there, and
+      // nothing was journalled for eviction.
+      expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-head-5' });
+      expect(stored?.versions?.map((v) => v.tileDocumentId)).toEqual([
+        'tile-head-0',
+        'tile-head-1',
+        'tile-head-2',
+        'tile-head-3',
+        'tile-head-4',
+      ]);
+      expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('pushDocumentVersionIfCapacity refuses a full ref under two racing admissions', async () => {
+    let clock = 5_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1));
+    try {
+      const project = await useLibraryStore.getState().createProject('Race');
+      await useLibraryStore.getState().addDocumentToProject(
+        project.id,
+        snapshotRef({ id: 'doc-r', source: { kind: 'snapshot', tileDocumentId: 'tile-head-0' }, storageBytes: 100 }),
+      );
+      for (let i = 1; i <= 4; i += 1) {
+        await useLibraryStore.getState().pushDocumentVersionIfCapacity(project.id, 'doc-r', {
+          tileDocumentId: `tile-head-${i}`,
+          estimatedBytes: 100,
+        });
+      }
+      // Four archived versions plus one free slot. Two admissions race for it;
+      // exactly one may win and the loser must not evict to make room.
+      const [first, second] = await Promise.all([
+        useLibraryStore.getState().pushDocumentVersionIfCapacity(project.id, 'doc-r', {
+          tileDocumentId: 'tile-race-a',
+          estimatedBytes: 100,
+        }),
+        useLibraryStore.getState().pushDocumentVersionIfCapacity(project.id, 'doc-r', {
+          tileDocumentId: 'tile-race-b',
+          estimatedBytes: 100,
+        }),
+      ]);
+      const statuses = [first.status, second.status].sort();
+      expect(statuses).toEqual(['changed', 'refused']);
+
+      const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-r');
+      expect(stored?.versions).toHaveLength(5);
+      // Never a sixth retained version, and the orphaned tile of the refused
+      // call is referenced by nothing.
+      const referenced = new Set([
+        stored?.source.kind === 'snapshot' ? stored.source.tileDocumentId : null,
+        ...(stored?.versions ?? []).map((v) => v.tileDocumentId),
+      ]);
+      expect(referenced.has('tile-race-a') && referenced.has('tile-race-b')).toBe(false);
+      expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('pushDocumentVersionIfCapacity reports a missing ref as unchanged, not refused', async () => {
+    const project = await useLibraryStore.getState().createProject('Missing');
+    const result = await useLibraryStore.getState().pushDocumentVersionIfCapacity(
+      project.id,
+      'doc-absent',
+      { tileDocumentId: 'tile-x', estimatedBytes: 10 },
+    );
+    expect(result).toEqual({ status: 'unchanged' });
+  });
+
   // AX21: a restore point stores the pushed tile's id as its durable pointer.
   // After the push those bytes are the ref's HEAD; a later Save Version swaps
   // them into `versions[]`. Prove the id resolves in either position — the

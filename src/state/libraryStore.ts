@@ -30,11 +30,13 @@ import {
   materializeRemotePendingProjectDocument,
   mutateProject,
   pushProjectDocumentVersion,
+  pushProjectDocumentVersionIfCapacityV1,
   restoreProjectDocumentVersion,
   removeProjectDocument,
   replaceProjectWithTileIntegrity,
   saveProject,
   saveRecentAsset,
+  type CapacitySafeVersionResultV1,
   type ProjectMutationResult,
 } from '@/lib/library/libraryDb';
 import { reconcileProjectDocumentTileIntegrity } from '@/lib/library/projectDocuments';
@@ -221,6 +223,37 @@ interface LibraryState {
       revision?: number;
     },
   ) => Promise<ProjectMutationResult>;
+  /**
+   * CR4 § 3.3 — the capacity-safe sibling of `pushDocumentVersion`, for a
+   * caller saving a *recovery precondition* rather than an ordinary version.
+   *
+   * `pushDocumentVersion` above prunes beyond `MAX_DOCUMENT_VERSIONS`, oldest
+   * first. That is right for a save the operator asked for and wrong for a
+   * restore point, because paying for the newest way back by destroying the
+   * oldest one is not a safety net. This method refuses at the cap instead,
+   * atomically — the check and the write are one tile-reference transaction,
+   * so a precheck cannot pass and then evict when another writer fills the
+   * last slot in between.
+   *
+   * It exposes only `CapacitySafeVersionResultV1`. `refused` names a full or
+   * non-snapshot ref that still exists (a caller may retry after a slot is
+   * freed); `unchanged` means the project or ref is simply gone. Nothing but
+   * `changed` proves the captured tile is referenced by anything.
+   */
+  pushDocumentVersionIfCapacity: (
+    projectId: string,
+    refId: string,
+    next: {
+      tileDocumentId: string;
+      estimatedBytes: number;
+      fidelity?: SnapshotFidelity;
+      title?: string;
+      width?: number;
+      height?: number;
+      layerCount?: number;
+      revision?: number;
+    },
+  ) => Promise<CapacitySafeVersionResultV1>;
   /**
    * Restores an archived version to head. Non-destructive: the outgoing head is
    * archived into the slot the restored version vacated (a head↔version swap), so
@@ -514,6 +547,27 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const versionId = createId('library-doc-version');
     const result = await pushProjectDocumentVersion(projectId, refId, next, versionId, now);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
+  },
+
+  pushDocumentVersionIfCapacity: async (projectId, refId, next) => {
+    const now = Date.now();
+    const versionId = createId('library-doc-version');
+    const result = await pushProjectDocumentVersionIfCapacityV1(
+      projectId,
+      refId,
+      next,
+      versionId,
+      now,
+    );
+    // A refusal changed nothing durable, so it must change nothing in the
+    // cache either: reconciling a refusal against `applyProjectMutation`
+    // would need a project object this result deliberately does not carry.
+    if (result.status === 'changed') {
+      set((state) => ({
+        projects: applyProjectMutation(state.projects, projectId, result, true),
+      }));
+    }
     return result;
   },
 
