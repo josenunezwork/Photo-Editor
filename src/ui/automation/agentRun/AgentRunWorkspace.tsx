@@ -291,6 +291,8 @@ import {
 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { Command } from '@/state/history';
 import {
+  advanceAgentInstantGrantGenerationV1,
+  advanceAgentInstantGrantPlanFenceV1,
   agentInstantGrantAdmitsMutationV1,
   agentInstantGrantAdmitsReadV1,
   agentInstantWindowExhaustedV1,
@@ -1189,6 +1191,17 @@ export function AgentRunWorkspace({
    * to answer: is this still the same child run the operator admitted?
    */
   const instantChildRunIdRef = useRef<string | null>(null);
+  /**
+   * CR4-window — whether the LAST proposal decided was one this window
+   * admitted, written by `instantWindowAdmitsProposal` and read by
+   * `markInstantCommand` at the commit boundary.
+   *
+   * The two run several awaits apart, across the executor's commit, and the
+   * document generation the admission fenced on has moved by then — so the
+   * mark cannot re-decide, only remember. It is a memory of a decision, never
+   * a decision: nothing here can make an unadmitted edit admissible.
+   */
+  const instantAdmittedProposalRef = useRef(false);
   /**
    * Selection only. The frame group's `onCommit`, its drag and its arrow keys
    * all land here and stop; nothing reads this ref to execute anything. Rewind
@@ -4882,6 +4895,22 @@ export function AgentRunWorkspace({
             turn = 0;
             setTurns(0);
           }
+          // CR4-window § 11.23 — an admitted Instant window re-fences onto the
+          // plan the operator just accepted. Admission necessarily precedes any
+          // plan (§ 3.3 awaits the durable restore before the child's first
+          // turn), so the window is minted fenced to the goal; without this
+          // move its own first plan step would fail the fence it was admitted
+          // with. The transition itself refuses a second plan and refuses any
+          // window that has already spent a slot, and it grants nothing new:
+          // the classes, the four slots and the document fence are untouched.
+          if (approved && instantGrantRef.current && !instantRevokingRef.current) {
+            const rebound = advanceAgentInstantGrantPlanFenceV1(
+              instantGrantRef.current,
+              { acceptedPlanDigest: instantPlanDigest() },
+            );
+            instantGrantRef.current = rebound;
+            setInstantGrant(rebound);
+          }
           const planPreviewGrant = approved
             ? grantAgentPlanPreviewConsentV1(
                 pendingPlanSharePreviewsRef.current,
@@ -5291,22 +5320,33 @@ export function AgentRunWorkspace({
           // beside it.
           policyDecision === 'no-policy-opinion' &&
           proposalConsumesMutation &&
-          (evaluateAgentProposalReviewV1(
-            proposalOperationClass,
-            allowlistStateRef.current,
-            trustDialModeRef.current,
-            {
-              documentId: observedDocument.id,
-              runId: runIdRef.current ?? '',
-              nowMs: Date.now(),
-            },
-          ) === 'defer-to-milestone' ||
-            planEvaluation.timing === 'defer-to-milestone' ||
-            // CR4 — the Instant relief source, placed INSIDE the ADR 0014
-            // policy guard exactly as the comment above requires, so a Block
-            // or an Ask the operator can see still wins over an admitted
-            // window.
-            instantWindowAdmitsProposal(observedDocument, policyOperationClass));
+          // CR4 — the Instant relief source, placed INSIDE the ADR 0014 policy
+          // guard exactly as the comment above requires, so a Block or an Ask
+          // the operator can see still wins over an admitted window.
+          //
+          // CR4-window § 11.23 — it is asked FIRST among the three, because it
+          // is the only one whose answer is also RECORDED. `||` short-circuits,
+          // and every plan step is plan-deferrable by construction
+          // (`agentRunPlan.ts` refuses `plan-step-forbidden` otherwise), so
+          // behind the plan's own arm this call never ran on a plan run: the
+          // window never latched its child run id, `markInstantCommand`
+          // therefore returned early, and the ledger observer then read the
+          // window's own unmarked edit as a hand edit and revoked it. Measured
+          // in Chromium against a four-step keyless plan. The three arms are
+          // pure booleans, so asking them in a different order cannot change
+          // the value of the disjunction — only which of them is evaluated.
+          (instantWindowAdmitsProposal(observedDocument, policyOperationClass) ||
+            evaluateAgentProposalReviewV1(
+              proposalOperationClass,
+              allowlistStateRef.current,
+              trustDialModeRef.current,
+              {
+                documentId: observedDocument.id,
+                runId: runIdRef.current ?? '',
+                nowMs: Date.now(),
+              },
+            ) === 'defer-to-milestone' ||
+            planEvaluation.timing === 'defer-to-milestone');
         // ADR 0023: a visual-check proposal asks for exactly what a live
         // plan preview-consent grant already consented to — preparing and
         // sharing one more bounded preview. It mutates nothing and grants
@@ -6277,7 +6317,13 @@ export function AgentRunWorkspace({
               //
               // A hand command can never acquire a mark, because nothing but
               // this proven branch calls `markAgentRunHistoryCommandV1`.
-              markInstantCommand(latestCommand, response.actionId, policyOperationClass, mutation.revisionAfter);
+              markInstantCommand(
+                latestCommand,
+                response.actionId,
+                policyOperationClass,
+                mutation.revisionAfter,
+                committedDocument,
+              );
               // ADR 0010 milestone batching: the exact Keep/Undo review of
               // this allowlisted non-destructive edit moves to the milestone.
               // Its checkpoint, witness, and journal receipts already exist,
@@ -6317,6 +6363,42 @@ export function AgentRunWorkspace({
                 deferredDecision.repaired
               )
                 addTimeline('repair-repaired', 'ok', turn);
+              /*
+                CR4-window § 11.23 — the SECOND pause cause, and the one the
+                fence alone does not remove.
+
+                A deferred milestone edit has just prepared a fresh exact
+                preview (`purpose: 'post-commit-review'`, above) and then parks
+                at `paused` waiting for the operator's Review & Continue —
+                because that preview is unconsented. On an Ask run that press
+                is the point. Inside an admitted Instant window it is not: ADR
+                0070 decision 5 makes the Run Instantly gesture the consent for
+                this exact keyless child window, and the ADR 0023 / 0061
+                amendment counts that consent "to one child window and at most
+                four mutations", which is only true if the window's own next
+                step rides it. So the window arms its next dispatch the same
+                way `runInstantly` armed its first: the exact generation it
+                just prepared, spent one render later by the effect beside ADR
+                0023's plan-consent auto-continue, under the same `canRun`.
+
+                Every conjunct is a re-proof, not a memory. The window must
+                have ADMITTED the edit that just landed (so a plan- or
+                allowlist-deferred edit outside the window arms nothing), the
+                grant must still be live and un-revoked, it must still hold a
+                slot — the fifth proposal therefore pauses for the ordinary
+                review exactly as today — the child run must still be this one,
+                and the preview must still be the newest.
+              */
+              if (
+                instantAdmittedProposalRef.current &&
+                instantGrantRef.current !== null &&
+                !instantRevokingRef.current &&
+                !agentInstantWindowExhaustedV1(instantGrantRef.current) &&
+                instantChildRunIdRef.current === runIdRef.current &&
+                previewGenerationRef.current === prepared.generation
+              ) {
+                armInstantWindowDispatch(prepared.generation);
+              }
               setStage('paused');
               return;
             }
@@ -6573,16 +6655,36 @@ export function AgentRunWorkspace({
    *
    * A keyless single-goal run has no plan object to digest, and the thing the
    * operator actually approved is the goal text they typed, so that is what
-   * the window is fenced to. When a plan IS live its cursor joins the string,
-   * so advancing or tearing down a plan drifts the fence exactly as a changed
-   * goal does. This is a fence, not a cryptographic digest, and nothing reads
-   * it as one.
+   * the window is fenced to. This is a fence, not a cryptographic digest, and
+   * nothing reads it as one.
+   *
+   * CR4-window § 11.23 — when a plan IS live the fence is the plan's IDENTITY,
+   * not its progress. Half A joined the status and the cursor, so every step
+   * the operator approved drifted the fence and the window refused its own
+   * second edit; measured in Chromium, a four-step keyless plan under an
+   * admitted window marked nothing and was then revoked by its own first edit.
+   * A plan advancing through the steps on its card is the plan doing exactly
+   * what was approved, and completing is not drift either. What IS drift is
+   * `agentRunPlan.ts` tearing the plan down, which the teardown code carries —
+   * and a torn-down plan changes this string, so the window refuses and the
+   * proposal takes the ordinary review.
    */
   const instantPlanDigest = useCallback((): string => {
     const live = planStateRef.current;
     const text = (runGoalRef.current ?? goal).trim().slice(0, 200);
+    // Sliced to the 256 the grant's own `boundedText` admits, identity first,
+    // so a long goal can never push the plan's identity out of the fence.
     return live
-      ? 'plan:' + live.status + ':' + live.cursor.toString() + ':' + text
+      ? (
+          'plan:' +
+          live.runId +
+          ':' +
+          live.proposedAtMs.toString() +
+          ':' +
+          (live.teardownCode ?? 'live') +
+          ':' +
+          text
+        ).slice(0, 256)
       : 'goal:' + text;
   }, [goal]);
 
@@ -6756,6 +6858,25 @@ export function AgentRunWorkspace({
   })();
 
   /**
+   * CR4-window — one arming, used by both of the window's dispatches.
+   *
+   * `runInstantly` wrote these four lines inline for the window's FIRST edit
+   * (Half A / CR4-mount); its own next step needs exactly the same four, so
+   * they are one function rather than two copies that could drift. It writes
+   * the ordinary consent state for one exact preview generation and arms the
+   * dispatch effect — it proves nothing and decides nothing. Every eligibility
+   * question is the caller's, and the effect re-proves the grant, the
+   * revocation flag, the generation and `canRun` before it spends the arm, so
+   * an arm can only ever buy one dispatch of the preview it was minted for.
+   */
+  const armInstantWindowDispatch = useCallback((generation: number): void => {
+    consentGenerationRef.current = generation;
+    consentProfileRef.current = 'interactive-s';
+    setConsented(true);
+    setInstantDispatchGeneration(generation);
+  }, []);
+
+  /**
    * `Run Instantly`: begin admission, and dispatch only if it succeeds.
    *
    * The visible Prepare button and the consent checkbox are omitted for an
@@ -6842,16 +6963,14 @@ export function AgentRunWorkspace({
     // never runs on less proof than an Ask run does.
     const prepared = await prepareExactPreview();
     if (!prepared || !mountedRef.current || instantRevokingRef.current) return;
-    consentGenerationRef.current = prepared.generation;
-    consentProfileRef.current = 'interactive-s';
-    setConsented(true);
     // ARM, never call: `run()` reads the preview from state, and this closure
     // predates the preview just prepared. The arm carries that preview's exact
     // generation, so it can only ever spend the one it was minted for.
-    setInstantDispatchGeneration(prepared.generation);
+    armInstantWindowDispatch(prepared.generation);
   }, [
     actions,
     addTimeline,
+    armInstantWindowDispatch,
     effectiveRunSource,
     goal,
     instantAdmitting,
@@ -6906,21 +7025,33 @@ export function AgentRunWorkspace({
    */
   const instantWindowAdmitsProposal = useCallback(
     (observed: EditorDocument, operationClass: unknown): boolean => {
-      const grant = instantGrantRef.current;
-      if (!grant || instantRevokingRef.current) return false;
-      const runId = runIdRef.current;
-      if (!runId) return false;
-      if (instantChildRunIdRef.current === null) instantChildRunIdRef.current = runId;
-      if (instantChildRunIdRef.current !== runId) return false;
-      if (agentInstantWindowExhaustedV1(grant)) return false;
-      return agentInstantGrantAdmitsMutationV1(grant, {
-        operationClass,
-        documentId: observed.id,
-        documentGeneration: agentRunDocumentGeneration(observed),
-        planDigest: instantPlanDigest(),
-        childRunId: grant.childRunId,
-        admissionEpoch: instantAdmissionEpochRef.current,
-      });
+      const admitted = ((): boolean => {
+        const grant = instantGrantRef.current;
+        if (!grant || instantRevokingRef.current) return false;
+        const runId = runIdRef.current;
+        if (!runId) return false;
+        if (instantChildRunIdRef.current === null) instantChildRunIdRef.current = runId;
+        if (instantChildRunIdRef.current !== runId) return false;
+        if (agentInstantWindowExhaustedV1(grant)) return false;
+        return agentInstantGrantAdmitsMutationV1(grant, {
+          operationClass,
+          documentId: observed.id,
+          documentGeneration: agentRunDocumentGeneration(observed),
+          planDigest: instantPlanDigest(),
+          childRunId: grant.childRunId,
+          admissionEpoch: instantAdmissionEpochRef.current,
+        });
+      })();
+      // CR4-window — the answer, recorded for the mark that comes later.
+      // `markInstantCommand` runs at the commit boundary, several awaits after
+      // this decision, by which time the document generation this call fenced
+      // on has already moved. Re-deciding there would either have to re-fence
+      // (and so admit an edit this window refused) or guess. It reads this
+      // instead: the mark is exactly the set of edits the window ADMITTED, and
+      // an edit some other relief source deferred gets no mark, no slot and no
+      // frame — which is what Half A's own comment asked for.
+      instantAdmittedProposalRef.current = admitted;
+      return admitted;
     },
     [instantPlanDigest],
   );
@@ -6940,9 +7071,18 @@ export function AgentRunWorkspace({
       actionId: string,
       operationClass: unknown,
       revisionAfter: number,
+      publishedDocument: EditorDocument,
     ): void => {
       const grant = instantGrantRef.current;
       if (!grant || instantRevokingRef.current) return;
+      // CR4-window — the window ADMITTED this exact proposal. Half A's own
+      // comment says an ADR 0010 allowlist or ADR 0013 plan deferral "must not
+      // gain a mark", and the child-run latch was standing in for that; it is
+      // now stated directly, because § 11.23's fence makes the difference
+      // observable (an edit the fence refused still lands through the plan's
+      // deferral, and it must not enter the window's ledger, its slot count or
+      // its rewind proof).
+      if (!instantAdmittedProposalRef.current) return;
       if (instantChildRunIdRef.current !== runIdRef.current) return;
       const parsedClass = parseAgentOperationClassV1(operationClass);
       if (!parsedClass || !grant.allowedClasses.includes(parsedClass)) return;
@@ -6979,7 +7119,19 @@ export function AgentRunWorkspace({
           revisionAfter,
         }),
       ];
-      const spent = spendAgentInstantWindowSlotV1(grant);
+      // CR4-window § 11.23 — the slot is spent AND the generation fence is
+      // re-armed, in that order, on the one grant object. The mark is the
+      // proof this edit was the agent's own, so it is exactly here — and
+      // nowhere else — that the window may fence on the generation this edit
+      // published. An unmarked generation change reaches no line of this
+      // function, so § 3.11's foreign-commit revocation is untouched.
+      const spent = advanceAgentInstantGrantGenerationV1(
+        spendAgentInstantWindowSlotV1(grant),
+        {
+          documentId: publishedDocument.id,
+          markedGeneration: agentRunDocumentGeneration(publishedDocument),
+        },
+      );
       instantGrantRef.current = spent;
       setInstantGrant(spent);
       setInstantEdits((edits) => [
