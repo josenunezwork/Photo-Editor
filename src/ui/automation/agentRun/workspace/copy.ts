@@ -17,6 +17,7 @@ import type {
   ProposalStrengthVariantExactValueV1,
   ProposalStrengthVariantPreviewOutcomeV1,
 } from '@/automationRuntime/proposalPreviewCoordinator';
+import type { AgentInstantAdmissionRefusalV1 } from '@/lib/automation/agent/trust/agentInstantSession';
 import type { AgentPresetPlanDisplayValueV1 } from '@/ui/automation/agentRun/plan/presetPlanAdmission';
 import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipes';
 
@@ -1426,4 +1427,100 @@ export function agentRunProviderShortLabelV1(
   runSource: AgentRunSourceV1,
 ): string {
   return runSource === 'openai-browser' ? 'OpenAI' : 'Gemini';
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+ * CR4 Half A § 3.12 — the Instant posture's copy table.
+ *
+ * Appended at the END of this file on purpose: `copy.ts` is shared with the
+ * concurrent cr4-host lane, whose own block sits above, so keeping additions
+ * strictly at the tail is what lets both lanes rebase without a conflict.
+ *
+ * Every string here describes a NARROWED, COUNTED, REVOCABLE decision — the
+ * three words ADR 0066's consent doctrine asks for — and none of them promises
+ * that a Library version restores the live tab. Reopening a saved version
+ * opens a new document tab; native Undo works in this one. Copy must not
+ * conflate the two (§ 12 risk 18).
+ * ───────────────────────────────────────────────────────────────────────── */
+
+/** The posture fieldset's legend. A question, because it is the operator's. */
+export const AGENT_INSTANT_POSTURE_LEGEND_COPY = 'How should this run apply edits?';
+
+/** Selected on every workspace open and after every revocation. */
+export const AGENT_INSTANT_POSTURE_ASK_COPY = 'Ask before each edit';
+
+export const AGENT_INSTANT_POSTURE_INSTANT_COPY = 'Instant';
+
+export const AGENT_INSTANT_POSTURE_DETAIL_COPY =
+  'Apply up to four supported local edits without pausing. A Library restore point is saved first.';
+
+/** The gesture that begins admission. Selecting the radio grants nothing. */
+export const AGENT_INSTANT_RUN_ACTION_COPY = 'Run Instantly';
+
+/** While the capture and the atomic Library write are in flight. */
+export const AGENT_INSTANT_ADMISSION_PENDING_COPY = 'Saving Restore Point…';
+
+/**
+ * The complete fallback sentence, identical for every cause. A refusal names
+ * its detail separately (below) rather than by rewriting this.
+ */
+export const AGENT_INSTANT_ADMISSION_REFUSED_COPY =
+  'Instant is unavailable because a restore point could not be saved. Ask before each edit is on. No edit was applied.';
+
+export const AGENT_INSTANT_VERSION_SLOTS_FULL_DETAIL_COPY =
+  'This project already has five saved versions.';
+
+/** Why the posture control is visible but cannot be chosen. */
+export const AGENT_INSTANT_POLICY_BLOCKED_DETAIL_COPY =
+  'A saved operation policy blocks or asks about one of the edits Instant would apply, so Instant is unavailable for this run.';
+
+export const AGENT_INSTANT_POLICY_UNREADABLE_DETAIL_COPY =
+  'Your saved operation policy could not be read, so Instant is unavailable for this run.';
+
+export const AGENT_INSTANT_DOCUMENT_UNTRACKED_DETAIL_COPY =
+  'Add this document to a Library project to use Instant — a restore point needs somewhere to be saved.';
+
+export const AGENT_INSTANT_DOCUMENT_NOT_SNAPSHOT_DETAIL_COPY =
+  'This document’s Library entry is file-backed, not a stored snapshot, so no restore point can be saved for it.';
+
+/** The always-visible exit, and the two sentences its two states say. */
+export const AGENT_INSTANT_EXIT_ACTION_COPY = 'Ask before each edit';
+
+export const AGENT_INSTANT_EXIT_IMMEDIATE_COPY =
+  'Ask before each edit is on. Future edits will wait for your review.';
+
+export const AGENT_INSTANT_EXIT_IN_FLIGHT_COPY =
+  'Finishing the current edit. Future edits will wait for your review.';
+
+/** Every closed admission refusal, in one exhaustive table. */
+export const AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY: Readonly<
+  Record<AgentInstantAdmissionRefusalV1, string>
+> = Object.freeze({
+  'source-not-local':
+    'Instant is available only on the on-device planner, with no provider connected.',
+  'provider-transport-present':
+    'Instant is available only on the on-device planner, with no provider connected.',
+  'policy-blocked': AGENT_INSTANT_POLICY_BLOCKED_DETAIL_COPY,
+  'policy-unreadable': AGENT_INSTANT_POLICY_UNREADABLE_DETAIL_COPY,
+  'persisted-ask-not-overridable': AGENT_INSTANT_POLICY_BLOCKED_DETAIL_COPY,
+  'document-not-in-library': AGENT_INSTANT_DOCUMENT_UNTRACKED_DETAIL_COPY,
+  'document-source-not-snapshot': AGENT_INSTANT_DOCUMENT_NOT_SNAPSHOT_DETAIL_COPY,
+  'version-slots-full': AGENT_INSTANT_VERSION_SLOTS_FULL_DETAIL_COPY,
+  'snapshot-capacity-unavailable':
+    'This document is too large for this device’s Library snapshot storage, so no restore point was saved.',
+  'capture-failed': 'The pre-run capture failed, so no restore point was saved.',
+  'library-write-refused':
+    'The Library refused the version write, so no restore point was recorded.',
+  'document-drifted':
+    'The document changed while the restore point was being saved, so nothing was applied.',
+  'comparison-checkpoint-refused':
+    'The before-and-after comparison could not be captured, so Instant did not start.',
+});
+
+/** “N of 4 edits left in this window”, for the counted half of the doctrine. */
+export function agentInstantWindowRemainingSentenceV1(remaining: number): string {
+  const bounded = Number.isSafeInteger(remaining) && remaining > 0 ? remaining : 0;
+  return bounded === 1
+    ? '1 more edit in this window before your review.'
+    : bounded.toString() + ' more edits in this window before your review.';
 }
