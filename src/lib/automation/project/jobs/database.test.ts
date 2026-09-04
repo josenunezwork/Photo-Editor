@@ -13,6 +13,7 @@ import {
 import {
   decodeAutomationJobArtifact,
   decodeAutomationJobRecord,
+  type AutomationJobCriticReceipt,
   type AutomationJobPlan,
   type AutomationJobSubmission,
 } from './types';
@@ -1438,5 +1439,101 @@ describe('AutomationJobsDatabase', () => {
     now += 20;
     expect((await shortRetention.garbageCollect()).deletedJobs).toBe(1);
     expect((await shortRetention.load('job-review-gc')).job).toBeNull();
+  });
+  it('settles an advisory critic receipt atomically with the running to succeeded transition only', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [
+        { kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' },
+        { kind: 'project-document', id: 'b', projectId: 'project-1', documentRefId: 'b', name: 'B' },
+        { kind: 'project-document', id: 'c', projectId: 'project-1', documentRefId: 'c', name: 'C' },
+      ],
+      steps: [{ id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    };
+    await database.submit({ id: 'critic-ledger', dedupeKey: 'critic-ledger', plan: projectPlan });
+    const claim = await database.claim('critic-ledger', 'worker', 10_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('critic-ledger', claim.fence, 'run-batch', { status: 'running' });
+
+    const receipt: AutomationJobCriticReceipt = {
+      kind: 'automation-job-critic-v1',
+      executionAuthority: 'none',
+      deltas: [{ criticId: 'highlight-clipping-introduced', deltaBp: 240 }],
+      notMeasured: ['perceptual-change-negligible', 'perceptual-change-large'],
+    };
+
+    // The ledger row carries no advisory evidence while the target runs.
+    await database.beginItem('critic-ledger', claim.fence, 0);
+    expect((await database.listItems('critic-ledger')).items[0]?.criticReceipt).toBeUndefined();
+    await database.finishItem('critic-ledger', claim.fence, 0, 1, receipt);
+    const settled = (await database.listItems('critic-ledger')).items;
+    expect(settled[0]).toMatchObject({ status: 'succeeded', criticReceipt: receipt });
+    expect(settled.map((item) => item.ordinal)).toEqual([0, 1, 2]);
+
+    // A skip and an uncertain settlement keep the ledger row receipt-free.
+    await database.beginItem('critic-ledger', claim.fence, 1);
+    await database.skipItem('critic-ledger', claim.fence, 1, 'Project source was unavailable.');
+    await database.beginItem('critic-ledger', claim.fence, 2);
+    await database.markItemUncertain('critic-ledger', claim.fence, 2, 'The lease was lost.');
+    const after = (await database.listItems('critic-ledger')).items;
+    expect(after[1]).toMatchObject({ status: 'skipped' });
+    expect(after[1]?.criticReceipt).toBeUndefined();
+    expect(after[2]).toMatchObject({ status: 'uncertain' });
+    expect(after[2]?.criticReceipt).toBeUndefined();
+
+    // Findings change no job state: status, ordinals, and the batch summary
+    // are exactly what the same run without a receipt would have produced.
+    expect((await database.load('critic-ledger')).job).toMatchObject({
+      batchSummary: { processed: 1, skipped: 1, completed: 2, nextOrdinal: 2, resumeSafety: 'uncertain' },
+    });
+  });
+
+  it('refuses to settle a malformed critic receipt instead of storing or repairing it', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [{ kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' }],
+      steps: [{ id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    };
+    await database.submit({ id: 'critic-invalid', dedupeKey: 'critic-invalid', plan: projectPlan });
+    const claim = await database.claim('critic-invalid', 'worker', 10_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('critic-invalid', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('critic-invalid', claim.fence, 0);
+
+    const malformed = { kind: 'automation-job-critic-v1', executionAuthority: 'local', deltas: [], notMeasured: [] } as unknown as AutomationJobCriticReceipt;
+    await expect(database.finishItem('critic-invalid', claim.fence, 0, 1, malformed)).rejects.toThrow(/critic receipt is invalid/i);
+    expect((await database.listItems('critic-invalid')).items[0]).toMatchObject({ status: 'running' });
+  });
+
+  it('rejects a stored ledger row whose critic receipt was tampered with, without an unsafe resume', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [{ kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' }],
+      steps: [{ id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    };
+    await database.submit({ id: 'critic-corrupt', dedupeKey: 'critic-corrupt', plan: projectPlan });
+    const claim = await database.claim('critic-corrupt', 'worker', 10_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('critic-corrupt', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('critic-corrupt', claim.fence, 0);
+    await database.finishItem('critic-corrupt', claim.fence, 0, 1, {
+      kind: 'automation-job-critic-v1', executionAuthority: 'none', deltas: [], notMeasured: [],
+    });
+
+    const stored = (await database.listItems('critic-corrupt')).items[0];
+    expect(stored).toBeDefined();
+    await putRaw(factory, name, AUTOMATION_JOB_ITEMS_STORE, { ...stored, criticReceipt: { kind: 'automation-job-critic-v1', executionAuthority: 'none', deltas: [{ criticId: 'invented-critic', deltaBp: 1 }], notMeasured: [] } });
+    const reread = await database.listItems('critic-corrupt');
+    expect(reread.items).toEqual([]);
+    expect(reread.corruptCount).toBe(1);
   });
 });
