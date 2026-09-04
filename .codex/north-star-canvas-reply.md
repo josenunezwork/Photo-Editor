@@ -485,3 +485,25 @@ means the canvas-reply owner wins the registration whenever both exist — third
 exit). Peek entry, exit, focus hand-back and the 375-px rules stay cr1's; the owner kind only decides who may
 request the strip and what its primary is. The two `toHaveCount(0)` assertions cr4-mount pinned are replaced
 by the positive scenario. This is lane **cr4-peek** (`lanes/cr4peek.impl.md`), before RENAME.
+
+### 11.23 An Instant window must actually be a window (orchestrator, 2026-09-04)
+
+cr4-mount's browser repair proved two shipped Half A defects nothing in jsdom could see — an admitted window
+never dispatched (a stale closure read the pre-preview state) and the §3.11 foreign-commit watchdog revoked the
+window on its own first edit, because a command reaches the undo stack before the mutation-checkpoint boundary
+marks it — and then flagged a third from source: `agentInstantGrantAdmitsMutationV1` fences on the
+`documentGeneration` fixed at admission, `spendAgentInstantWindowSlotV1` only decrements, and every applied edit
+publishes a new generation, so the second proposal in a window cannot match the grant and falls back to ordinary
+review. "Apply up to four supported local edits without pausing" is at most one in the landed code. Decision:
+this is a defect against ADR 0070 as accepted, not a scoping choice. Lane **cr4-window** (`lanes/cr4window.impl.md`)
+re-arms the grant's generation fence on each *marked* own edit (the mark is the proof the edit was the agent's,
+so the fence advances exactly there and nowhere else), keeps the foreign-commit revocation for any unmarked
+generation change, proves four consecutive edits in one window in the browser and the refusal of the fifth, and
+distinguishes the two pause causes the fixer could not (the fence, and the fresh-preview pause after each
+edit — the latter is §3.5's design only if the next proposal's preview is prepared without a press). It runs
+after cr4-peek and before RENAME.
+
+Two process rules from the same repair, binding on every later lane and gate: a worktree that boots a dev
+server (any Playwright run) must hold a **copied** `node_modules` (`cp -Rc`, an APFS clone), never the symlink
+the lane recipe uses for unit work — `docs/agents/e2e-discipline.md` §4 already says so; and a browser scenario
+that asserts a surface exists is worth more than ten jsdom cases that inject the state the surface needs.
