@@ -589,3 +589,18 @@ has no touch target — none at all once a phone is in peek. Decision: **CR6b ad
 de-collision rule** — findings sharing a cell fan out around the centre in finding order, each keeping a
 full 44 px target inside the cell, the geometry pinned by the reprojection scenario — as part of its marks
 work, since it owns the marks layer's next change anyway.
+
+### 11.29 cr7 lands only with its consumer (orchestrator, 2026-09-04)
+
+The first cr7 lane built Cut 0 (the lease-keyed transient resource plane, one additive CanvasView seam) and
+Cut 1's whole substrate — inert plan, one-use capability, the reviewed-mask executor with a read-back digest
+guard, the three-stage coordinator, the keyless fence, the review strip — fully tested, and then refused the
+planner routing and the `AgentRunWorkspace.tsx` mount without a browser, so nothing is operator-reachable and
+Cut 0's +0.73 kB of boot is charged for code nobody can reach: AGENTS.md's dormant-code rule names that the
+worst trade the repo can make. Decision: **cr7 does not fast-forward alone.** Lane **cr7b**
+(`lanes/cr7b.impl.md`) branches from cr7's tip with a copied `node_modules`, runs Playwright itself, finishes
+Cut 1's routing and mount (proven in Chromium), then Cuts 2 and 3 at cut boundaries, and the union is gated
+and landed together — the seam and its consumer in one landing. The parity re-tier of `select.subject` /
+`select.background` happens only once they are reachable. This is the general rule from here: a lane that
+cannot reach its own surface in a browser branches a browser-enabled successor from its tip rather than
+landing a dormant seam.
