@@ -190,3 +190,112 @@ export function readAgentRunHistoryCommandIdV1(command: Command): string | null 
   if (!commandProvenance.has(command)) return null;
   return commandIds.get(command) ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// CR4 § 3.11 — the verdict state machine
+//
+// The ledger's first production writer needs one thing the pure ledger cannot
+// give it: a notion of *when* a verdict has actually settled. An observed Undo
+// is not yet a preference, because native Redo can restore the edit and make
+// the record false; a walked-away session is not a verdict at all.
+//
+// So this holds the in-between state, keyed on the exact `Command` object, and
+// it RETURNS the durable writes rather than performing them. That separation is
+// deliberate: the transition table is the part worth testing exhaustively, and
+// it stays free of storage, locks, clocks and failure modes. The caller hands
+// each returned write to the serialized adapter and may drop it on the floor
+// without corrupting this state.
+//
+// Timers, Stop, unmount, reload and abandonment write nothing, and there is no
+// code path here that can be reached by a clock.
+// ---------------------------------------------------------------------------
+
+export type AgentInstantVerdictStateV1 =
+  | { readonly state: 'unresolved-applied' }
+  | { readonly state: 'pending-undone'; readonly redoCommand: Command }
+  | { readonly state: 'settled'; readonly verdict: 'kept' | 'undone' };
+
+/** One durable row to write. The caller performs it; this module never does. */
+export interface AgentInstantVerdictWriteV1 {
+  readonly operationClass: AgentOperationClassV1;
+  readonly verdict: 'kept' | 'undone';
+}
+
+export interface AgentInstantVerdictLedgerV1 {
+  /** A witnessed Instant commit enters as unresolved. Writes nothing. */
+  readonly noteWitnessedCommit: (command: Command) => void;
+  /** Explicit Keep, or the next unrelated same-document commit. */
+  readonly settleKept: () => readonly AgentInstantVerdictWriteV1[];
+  /** Native Undo of an exact marked command. Provisional; writes nothing. */
+  readonly observeUndo: (command: Command) => void;
+  /** Native Redo of that exact command. Cancels the pending state. */
+  readonly observeRedo: (command: Command) => void;
+  /** A divergent commit retires the redo branch, making `undone` durable. */
+  readonly settleUndoneOnDivergentCommit: () => readonly AgentInstantVerdictWriteV1[];
+  /** Stop, unmount, pagehide, abandonment. Writes nothing, ever. */
+  readonly discard: () => void;
+  readonly stateOf: (command: Command) => AgentInstantVerdictStateV1 | null;
+  readonly unresolvedCount: () => number;
+}
+
+/**
+ * One parent Instant session's verdict ledger.
+ *
+ * A factory rather than a module singleton: two sessions must not be able to
+ * settle each other's marks, and a discarded session must leave nothing behind
+ * for the next one to find.
+ */
+export function createAgentInstantVerdictLedgerV1(): AgentInstantVerdictLedgerV1 {
+  // Insertion-ordered, so writes come back in commit order rather than in a
+  // hash order that would vary between runs.
+  const tracked = new Map<Command, AgentInstantVerdictStateV1>();
+
+  const classOf = (command: Command): AgentOperationClassV1 | null =>
+    readAgentRunHistoryCommandProvenanceV1(command)?.operationClass ?? null;
+
+  const drain = (
+    from: AgentInstantVerdictStateV1['state'],
+    verdict: 'kept' | 'undone',
+  ): readonly AgentInstantVerdictWriteV1[] => {
+    const writes: AgentInstantVerdictWriteV1[] = [];
+    for (const [command, current] of tracked) {
+      if (current.state !== from) continue;
+      const operationClass = classOf(command);
+      // A command whose mark has gone is not ours to have an opinion about.
+      if (!operationClass) {
+        tracked.delete(command);
+        continue;
+      }
+      tracked.set(command, Object.freeze({ state: 'settled' as const, verdict }));
+      writes.push(Object.freeze({ operationClass, verdict }));
+    }
+    return Object.freeze(writes);
+  };
+
+  return Object.freeze({
+    noteWitnessedCommit: (command: Command) => {
+      // Only a command a commit witness actually marked may be tracked; this
+      // is what stops a hand edit from ever reaching the ledger.
+      if (!classOf(command) || tracked.has(command)) return;
+      tracked.set(command, Object.freeze({ state: 'unresolved-applied' as const }));
+    },
+    settleKept: () => drain('unresolved-applied', 'kept'),
+    observeUndo: (command: Command) => {
+      if (tracked.get(command)?.state !== 'unresolved-applied') return;
+      // The undone command IS the redo command: it is what native Redo would
+      // restore, and holding the object is how a later Redo is recognised as
+      // *this* edit returning rather than a lookalike.
+      tracked.set(command, Object.freeze({ state: 'pending-undone' as const, redoCommand: command }));
+    },
+    observeRedo: (command: Command) => {
+      const current = tracked.get(command);
+      if (current?.state !== 'pending-undone' || current.redoCommand !== command) return;
+      tracked.set(command, Object.freeze({ state: 'unresolved-applied' as const }));
+    },
+    settleUndoneOnDivergentCommit: () => drain('pending-undone', 'undone'),
+    discard: () => { tracked.clear(); },
+    stateOf: (command: Command) => tracked.get(command) ?? null,
+    unresolvedCount: () => [...tracked.values()]
+      .filter((current) => current.state === 'unresolved-applied').length,
+  });
+}

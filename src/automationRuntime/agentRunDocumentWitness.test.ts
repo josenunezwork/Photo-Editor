@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   adjacentPlaceDocumentCompositeWitness,
   agentRunDocumentGeneration,
+  createAgentInstantVerdictLedgerV1,
   agentRunHistoryCommandId,
   markAgentRunHistoryCommandV1,
   readAgentRunHistoryCommandIdV1,
@@ -103,5 +104,108 @@ describe('CR4 — command provenance is written at the witness boundary, never o
     expect(agentRunHistoryCommandId(hand)).toMatch(/^agent-history-\d+$/u);
     expect(readAgentRunHistoryCommandProvenanceV1(hand)).toBeNull();
     expect(readAgentRunHistoryCommandIdV1(hand)).toBeNull();
+  });
+});
+
+describe('CR4 — the verdict state machine (§ 3.11)', () => {
+  function markedCommand(actionId: string, operationClass: AgentRunCommandProvenanceV1['operationClass'] = 'non-destructive-effects') {
+    const target = command('Brightness ' + actionId);
+    markAgentRunHistoryCommandV1(target, { ...PROVENANCE, actionId, operationClass });
+    return target;
+  }
+
+  it('tracks only witnessed commands — a hand edit can never reach the ledger', () => {
+    const ledger = createAgentInstantVerdictLedgerV1();
+    const hand = command('Brush stroke');
+    ledger.noteWitnessedCommit(hand);
+    expect(ledger.stateOf(hand)).toBeNull();
+    expect(ledger.unresolvedCount()).toBe(0);
+
+    const marked = markedCommand('action-a');
+    ledger.noteWitnessedCommit(marked);
+    ledger.noteWitnessedCommit(marked);
+    expect(ledger.stateOf(marked)).toEqual({ state: 'unresolved-applied' });
+    expect(ledger.unresolvedCount()).toBe(1);
+  });
+
+  it('writes kept exactly once per unresolved mark on explicit Keep', () => {
+    const ledger = createAgentInstantVerdictLedgerV1();
+    ledger.noteWitnessedCommit(markedCommand('action-a'));
+    ledger.noteWitnessedCommit(markedCommand('action-b', 'layer-properties'));
+
+    expect(ledger.settleKept()).toEqual([
+      { operationClass: 'non-destructive-effects', verdict: 'kept' },
+      { operationClass: 'layer-properties', verdict: 'kept' },
+    ]);
+    // A second Keep settles nothing: the marks are already settled.
+    expect(ledger.settleKept()).toEqual([]);
+    expect(ledger.unresolvedCount()).toBe(0);
+  });
+
+  it('makes an observed Undo provisional, and Redo cancels it', () => {
+    const ledger = createAgentInstantVerdictLedgerV1();
+    const marked = markedCommand('action-a');
+    ledger.noteWitnessedCommit(marked);
+
+    ledger.observeUndo(marked);
+    expect(ledger.stateOf(marked)).toMatchObject({ state: 'pending-undone' });
+    // The whole point: an Undo alone writes nothing, because Redo can still
+    // make the preference claim false.
+    expect(ledger.settleKept()).toEqual([]);
+
+    ledger.observeRedo(marked);
+    expect(ledger.stateOf(marked)).toEqual({ state: 'unresolved-applied' });
+    expect(ledger.settleKept()).toEqual([{ operationClass: 'non-destructive-effects', verdict: 'kept' }]);
+  });
+
+  it('writes undone only when a divergent commit retires the redo branch', () => {
+    const ledger = createAgentInstantVerdictLedgerV1();
+    const undone = markedCommand('action-a');
+    const kept = markedCommand('action-b', 'selection-algebra');
+    ledger.noteWitnessedCommit(undone);
+    ledger.noteWitnessedCommit(kept);
+    ledger.observeUndo(undone);
+
+    expect(ledger.settleUndoneOnDivergentCommit())
+      .toEqual([{ operationClass: 'non-destructive-effects', verdict: 'undone' }]);
+    // A still-applied mark is not swept up by the divergent commit.
+    expect(ledger.stateOf(kept)).toEqual({ state: 'unresolved-applied' });
+    expect(ledger.settleUndoneOnDivergentCommit()).toEqual([]);
+  });
+
+  it('ignores an Undo or Redo of a command it is not tracking', () => {
+    const ledger = createAgentInstantVerdictLedgerV1();
+    const tracked = markedCommand('action-a');
+    const foreign = markedCommand('action-b');
+    ledger.noteWitnessedCommit(tracked);
+
+    ledger.observeUndo(foreign);
+    ledger.observeRedo(tracked);
+    expect(ledger.stateOf(foreign)).toBeNull();
+    expect(ledger.stateOf(tracked)).toEqual({ state: 'unresolved-applied' });
+  });
+
+  it('writes nothing on discard — abandonment is not a verdict', () => {
+    const ledger = createAgentInstantVerdictLedgerV1();
+    const marked = markedCommand('action-a');
+    ledger.noteWitnessedCommit(marked);
+    ledger.observeUndo(markedCommand('action-b'));
+
+    ledger.discard();
+
+    expect(ledger.stateOf(marked)).toBeNull();
+    expect(ledger.unresolvedCount()).toBe(0);
+    expect(ledger.settleKept()).toEqual([]);
+    expect(ledger.settleUndoneOnDivergentCommit()).toEqual([]);
+  });
+
+  it('keeps two sessions from settling each other\u2019s marks', () => {
+    const first = createAgentInstantVerdictLedgerV1();
+    const second = createAgentInstantVerdictLedgerV1();
+    const marked = markedCommand('action-a');
+    first.noteWitnessedCommit(marked);
+
+    expect(second.settleKept()).toEqual([]);
+    expect(first.settleKept()).toHaveLength(1);
   });
 });
