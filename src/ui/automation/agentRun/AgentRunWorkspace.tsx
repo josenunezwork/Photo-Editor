@@ -6623,6 +6623,24 @@ export function AgentRunWorkspace({
    */
   const instantAvailability: AgentInstantPostureAvailabilityV1 | null = (() => {
     if (effectiveRunSource !== 'local-planner') return null;
+    /*
+      A seat is not keyless because a provider probe has not answered yet.
+      `resolveAgentRunSourceV1` reads an unfinished probe as "not ready" and so
+      resolves `auto` to local-planner PROVISIONALLY, which on a companion or
+      hosted build is a value the operator never selected and which flips to
+      `gemini` a moment later. Rendering the posture on that provisional value
+      flashed a keyless control into a provider intake for the length of the
+      probe — visible, and 245 px tall at the phone width, which is enough to
+      push the goal field under the fold and make the workspace's own
+      focus-then-scrollIntoView scroll the first screen away (it broke the
+      landed first-screen pin, tests/e2e/agent-run.browser.spec.ts:1169).
+      § 4.1's "byte-identical provider intake" is a claim about every frame,
+      not just the settled one: while the answer is unknown, Instant is absent.
+      `companionState` always leaves 'checking' — ready, incompatible, or
+      unavailable — so this withholds the control, it does not withhold it
+      forever, and a build with no provider source at all never enters here.
+    */
+    if (providerSourceOffered && companionState === 'checking') return null;
     if (providerTransportKind !== null || browserProviderArmed) return null;
     const policy = operationPolicyRef.current;
     if (policy?.status === 'unreadable') {

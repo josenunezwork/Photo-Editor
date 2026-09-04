@@ -138,6 +138,25 @@ function renderWorkspace(actions: CanvasActions = canvasActions()) {
   );
 }
 
+/**
+ * Render, then wait for the seat to be PROVEN keyless before reading Instant.
+ *
+ * The provider probe answers asynchronously, and `resolveAgentRunSourceV1`
+ * reads an unfinished probe as "not ready" — so the first paint of a build that
+ * offers a provider source carries a provisional `local-planner` that may flip
+ * to `gemini` a moment later. The posture is deliberately absent for exactly
+ * those frames, so every assertion about it waits on the control's own arrival,
+ * which is the settled seat's signal. The "withholds the posture entirely while
+ * the provider probe is unanswered" test below pins the other side of the fork.
+ */
+async function renderSettledKeylessWorkspace(
+  actions: CanvasActions = canvasActions(),
+) {
+  const rendered = renderWorkspace(actions);
+  await screen.findByTestId('agent-instant-posture-ask');
+  return rendered;
+}
+
 /** Puts a Library-tracked, snapshot-backed ref behind the live document. */
 function trackDocumentInLibrary(
   versionCount: number,
@@ -180,8 +199,8 @@ afterEach(() => {
 });
 
 describe('AgentRunWorkspace — the Instant posture', () => {
-  it('opens on Ask before each edit, with Prepare and no restore point in sight', () => {
-    renderWorkspace();
+  it('opens on Ask before each edit, with Prepare and no restore point in sight', async () => {
+    await renderSettledKeylessWorkspace();
     expect(screen.getByText(AGENT_INSTANT_POSTURE_LEGEND_COPY)).toBeTruthy();
     expect(
       screen.getByTestId<HTMLInputElement>('agent-instant-posture-ask').checked,
@@ -198,8 +217,26 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     expect(screen.queryByTestId('agent-instant-exit')).toBeNull();
   });
 
-  it('disables Instant for a document with nowhere to save a restore point', () => {
+  it('withholds the posture entirely while the provider probe is unanswered', async () => {
+    trackDocumentInLibrary(0, vi.fn());
     renderWorkspace();
+    /*
+      First paint. The probe is a dynamic import plus a request, so it cannot
+      have answered inside `render`, and `resolveAgentRunSourceV1` is therefore
+      resolving `auto` to local-planner PROVISIONALLY. A control offered on that
+      frame and withdrawn on the next is a keyless posture flashed into what is
+      about to be a provider intake — 245 px of it at the phone width, enough to
+      push the goal under the fold and leave the workspace's own
+      focus-then-scrollIntoView holding a scrolled first screen.
+    */
+    expect(screen.queryByTestId('agent-instant-posture')).toBeNull();
+    // And it does arrive — once the seat is settled, which is the only moment
+    // at which this build is provably keyless.
+    expect(await screen.findByTestId('agent-instant-posture')).toBeTruthy();
+  });
+
+  it('disables Instant for a document with nowhere to save a restore point', async () => {
+    await renderSettledKeylessWorkspace();
     expect(
       screen.getByTestId<HTMLInputElement>('agent-instant-posture-instant').disabled,
     ).toBe(true);
@@ -211,7 +248,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
   it('choosing Instant runs nothing and leaves Prepare exactly where it was', async () => {
     const user = userEvent.setup();
     trackDocumentInLibrary(0, vi.fn());
-    renderWorkspace();
+    await renderSettledKeylessWorkspace();
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     expect(
       screen.getByTestId<HTMLInputElement>('agent-instant-posture-instant').checked,
@@ -226,7 +263,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
   it('cannot be run before a goal exists', async () => {
     const user = userEvent.setup();
     trackDocumentInLibrary(0, vi.fn());
-    renderWorkspace();
+    await renderSettledKeylessWorkspace();
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     expect(
       screen.getByTestId<HTMLButtonElement>('agent-instant-run').disabled,
