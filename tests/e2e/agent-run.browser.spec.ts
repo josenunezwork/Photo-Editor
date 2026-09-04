@@ -445,7 +445,27 @@ async function approvePendingAgentProposal(
   ).toHaveCount(0);
 }
 
-async function prepareAndRunAgentGoal(
+/**
+ * The canonical PROVIDER intake: fill the goal, prepare the exact preview, tick
+ * the direct-provider consent, press the primary action, and approve the one
+ * proposal it returns.
+ *
+ * ## Why the name says "Provider" (CR4's RENAME lane, 2026-09-04)
+ * It was `prepareAndRunAgentGoal` until CR4 gave the keyless seat a second
+ * intake with no consent checkbox at all (ADR 0070's Instant posture). A helper
+ * whose third statement checks a checkbox named
+ * `agentRunDirectProviderConsentSentenceV1('Google Gemini', …)` was never
+ * source-neutral — every one of its eleven callers installs the scripted
+ * companion — and a source-neutral NAME over a provider-only body is exactly
+ * how a keyless regression hides inside a green provider suite. So the name
+ * states the seat, and the keyless seat has its own helper
+ * (`runInstantLocalGoal`, `tests/e2e/instant-local.agent-run.browser.spec.ts`),
+ * which asserts that neither of these two consent surfaces appears.
+ *
+ * Neither helper branches on a build default: the seat is chosen by which one
+ * the scenario calls, and each one fails loudly on the other seat's surfaces.
+ */
+async function prepareAndRunProviderGoal(
   page: Page,
   workspace: ReturnType<Page['getByRole']>,
   goal: string,
@@ -1761,7 +1781,7 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
     exact: true,
     name: 'Interactive Agent Run',
   });
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Apply a brightness contrast adjustment to the overall photo with contrast 0.2.',
@@ -2132,7 +2152,7 @@ test('returns latest-first bounded numeric inspection receipts to the next Gemin
     name: 'Interactive Agent Run',
   });
 
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Inspect the overall image contrast before deciding whether any adjustment is needed.',
@@ -2217,7 +2237,7 @@ test('reads a bounded rect through the mounted Canvas and preserves document his
     exact: true,
     name: 'Interactive Agent Run',
   });
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Inspect the bounded rectangle at x 8 y 8 with width 32 and height 24 before deciding whether any edit is needed.',
@@ -2274,7 +2294,7 @@ test('routes a provider rectangle selection to Local Region Review without mutat
     exact: true,
     name: 'Interactive Agent Run',
   });
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Select the rectangle at x 8 y 8 with width 32 and height 24 for a local region review.',
@@ -2410,7 +2430,7 @@ test('adds one explicit non-destructive adjustment and pauses on an unchecked fr
   });
   const ledger = await openAgentRunLedger(page);
 
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Apply a brightness contrast adjustment to the overall photo with contrast 0.2.',
@@ -2875,7 +2895,7 @@ test('adds a visible text layer through the local WebGL bridge with one undoable
   });
   const ledger = await openAgentRunLedger(page);
 
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Add a text layer “Agent Text Proof”.',
@@ -2985,7 +3005,7 @@ test('reverts the exact preceding Agent mutation and pauses for a fresh review',
     name: 'Interactive Agent Run',
   });
   const ledger = await openAgentRunLedger(page);
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Apply a brightness contrast adjustment to the overall photo with contrast 0.2, then revert the last agent change.',
@@ -3227,7 +3247,7 @@ test('invalidates the Agent revert checkpoint when a human edit intervenes', asy
     exact: true,
     name: 'Interactive Agent Run',
   });
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Apply a brightness contrast adjustment to the overall photo with contrast 0.2, then revert the last agent change.',
@@ -5035,7 +5055,7 @@ test('auto-undoes a milestone-deferred mutation whose expectation failed and sur
     name: 'Interactive Agent Run',
   });
   const ledger = await openAgentRunLedger(page);
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Set the active layer opacity to 42%, then hide the active layer.',
@@ -5413,7 +5433,7 @@ test('steps the wipe divider comparator with real arrow keys', async ({
     name: 'Interactive Agent Run',
   });
   const ledger = await openAgentRunLedger(page);
-  await prepareAndRunAgentGoal(
+  await prepareAndRunProviderGoal(
     page,
     workspace,
     'Reduce noise across the whole photo.',
@@ -5475,7 +5495,7 @@ test('stores a terminal run in history, drafts Use as New Goal without starting 
   const ledger = await openAgentRunLedger(page);
   const storedGoal =
     'Inspect the overall image contrast before deciding whether any adjustment is needed.';
-  await prepareAndRunAgentGoal(page, workspace, storedGoal);
+  await prepareAndRunProviderGoal(page, workspace, storedGoal);
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
     AGENT_COMPLETED_STATUS_COPY,
