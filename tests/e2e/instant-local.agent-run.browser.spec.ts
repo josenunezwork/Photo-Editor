@@ -44,6 +44,7 @@ import {
   AGENT_INSTANT_POSTURE_LEGEND_COPY,
   AGENT_INSTANT_REWIND_ACTION_LABEL_V1,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
+  AGENT_RUN_RESTORE_POINT_SAVED_COPY,
   AGENT_INSTANT_RUN_ACTION_COPY,
   AGENT_INSTANT_WINDOW_KEPT_COPY,
   agentInstantCanvasReplyAccessibleNameV1,
@@ -539,14 +540,15 @@ test('four keyless edits apply in one window, over one restore point', async ({
 
   // Four native History commands for one admission: the window admitted ONCE
   // and never re-admitted (§ 3.5's boundary is still unimplemented, and no
-  // fifth edit was attempted here). Two Library versions exist, not four and
-  // not one — the awaited Instant admission's (§ 3.3) and the ordinary AX21
-  // per-run-id trigger's, which Half A deliberately left running unchanged.
-  // The number that matters here is that four edits added no third: nothing in
-  // this window re-admitted, so no edit bought its own restore point.
+  // fifth edit was attempted here). ONE Library version exists, not four and
+  // not two: the awaited admission's (§ 3.3), which AX21's per-run-id trigger
+  // now adopts instead of writing a second (CR4-restore, north-star § 11.25 —
+  // this line read `+ 2` when CR4-window measured the defect). Four edits
+  // added no second either: nothing in this window re-admitted, so no edit
+  // bought its own restore point.
   expect((await editorFacts(page)).undo).toBe(4);
-  await expect.poll(() => savedVersionCount(page)).toBe(versionsBefore + 2);
-  expect(await savedVersionCount(page)).toBe(versionsBefore + 2);
+  await expect.poll(() => savedVersionCount(page)).toBe(versionsBefore + 1);
+  expect(await savedVersionCount(page)).toBe(versionsBefore + 1);
 
   /*
     The four edits landed with no press between them, which IS the proof that
@@ -924,5 +926,106 @@ test('the exit revokes the window and hands the ordinary control back', async ({
   await expect(
     workspace.getByRole('button', { name: 'Refresh Exact Preview' }),
   ).toHaveCount(0);
+  browserErrors.assertClean();
+});
+
+/**
+ * CR4-restore (north-star § 11.25) — one restore point per Instant run.
+ *
+ * ## What was broken, and how it was measured
+ * ADR 0070 decision 3: "the client must atomically save exactly one editable
+ * Library version." CR4-window measured two, stably: § 3.3's awaited admission
+ * saved one before any pixel moved, and AX21's ordinary per-run-id trigger
+ * (`AgentRunRestorePoint.tsx`) then saved another when the child reached
+ * `requesting`. Two of the five capacity slots per run, on a feature whose
+ * whole promise is that undo is the consent — and `version-slots-full`, the
+ * admission's own refusal, arriving twice as fast.
+ *
+ * ## Why this needs a browser
+ * The count is only real in the real Library. In jsdom `prepareExactPreview`
+ * cannot produce a preview, so no Instant run ever reaches stage `requesting`
+ * and the second write is unreachable — the seam is unit-tested on both sides
+ * (`AgentRunWorkspace.instant.test.tsx`, `run/AgentRunRestorePoint.test.tsx`)
+ * and only this file can add them up.
+ *
+ * ## The gate
+ * The restore-point notice is the trigger's own answer, rendered whether it
+ * adopted or minted, so waiting for it is what makes the count below settled
+ * rather than early. Under the mutation this scenario is written against — the
+ * trigger mints anyway — the notice still appears and the count is
+ * `versionsBefore + 2`.
+ */
+test('one Instant window leaves exactly one new Library version', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openInstantEligibleAgentRun(page, 'Instant one restore point');
+  const workspace = agentRunWorkspace(page);
+  const versionsBefore = await savedVersionCount(page);
+
+  // The served closed-set goal: one witnessed edit is enough to prove a run
+  // that actually reached `requesting`, and a longer window is a different
+  // scenario's job.
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 50%.');
+  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
+  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
+  // Gate on quiet ground, before the click that saturates the main thread.
+  await expect(run).toBeEnabled();
+  await run.click();
+
+  // The window applied its edit, so the run is past `requesting` and AX21's
+  // trigger has had its turn.
+  await expect(workspace.locator('[data-agent-canvas-reply-controls="true"]')).toContainText(
+    agentInstantRunHistoryGroupLabelV1(1),
+  );
+  const notice = workspace.locator('[data-testid="agent-run-restore-point-notice"]');
+  await expect(notice).toHaveText(AGENT_RUN_RESTORE_POINT_SAVED_COPY);
+
+  // Exactly one. Taken twice, with the second read after the group label and
+  // the notice have both settled, so a late second write cannot hide behind a
+  // poll that stopped as soon as it saw the number it wanted.
+  await expect.poll(() => savedVersionCount(page)).toBe(versionsBefore + 1);
+  expect(await savedVersionCount(page)).toBe(versionsBefore + 1);
+  browserErrors.assertClean();
+});
+
+/**
+ * CR4-restore (north-star § 11.25) — the pin the fix owes every other run.
+ *
+ * The adoption branch is claimed by ONE run id and proved against the live
+ * document's Library ref; an ordinary consented run has no such proof, so it
+ * reaches AX21's mint on the path it has always taken and saves its own single
+ * restore point. This scenario is what goes red if the branch ever widens into
+ * "skip the mint whenever anything was minted recently" — the shape that would
+ * leave an Ask run silently unprotected.
+ *
+ * It runs on the same keyless, Library-tracked fixture as the Instant
+ * scenarios, and takes the ordinary route through it: Prepare, the preview
+ * consent checkbox, and the primary action.
+ */
+test('an ordinary consented run still saves exactly one restore point', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openInstantEligibleAgentRun(page, 'Ask run restore point');
+  const workspace = agentRunWorkspace(page);
+  const versionsBefore = await savedVersionCount(page);
+
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 50%.');
+  // Ask is the posture a workspace opens in, and nothing here changes it.
+  await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
+  const prepare = workspace.getByRole('button', { name: 'Prepare Exact Preview' });
+  await expect(prepare).toBeEnabled();
+  await prepare.click();
+  await workspace.locator('[data-testid="agent-run-interactive-s-consent"]').check();
+  const primary = workspace.locator('[data-agent-run-primary-action]');
+  await expect(primary).toBeEnabled();
+  await primary.click();
+
+  // The trigger's own answer, then the count it produced.
+  const notice = workspace.locator('[data-testid="agent-run-restore-point-notice"]');
+  await expect(notice).toHaveText(AGENT_RUN_RESTORE_POINT_SAVED_COPY);
+  await expect.poll(() => savedVersionCount(page)).toBe(versionsBefore + 1);
+  expect(await savedVersionCount(page)).toBe(versionsBefore + 1);
   browserErrors.assertClean();
 });
