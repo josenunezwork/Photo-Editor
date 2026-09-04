@@ -1464,3 +1464,45 @@ Orchestrator mutant "any run id may claim the admitted restore point" → 1 red 
 green; typecheck, lint, lint:imports, docs:check green. **Bytes:** Agent on-demand 364.73 → 364.94
 (+0.21 of 430), install-precache +0.04, entry and boot 0.00, no new module. Wave gate over `0668072b`:
 full serial Vitest **13,265 passed**, byte gates green (Agent on-demand 364.94 of 430), agent config **111 passed**, `chromium-desktop` **106 passed**. This closes the cr4 train: Half B, Half A, host, mount, peek, window, restore.
+
+## Canvas Reply — the RENAME lane (2026-09-04)  ✅
+
+The canonical e2e helper now states its seat: `prepareAndRunProviderGoal` (11 provider call sites in
+`agent-run.browser.spec.ts`, body unchanged — its third statement ticks the direct-provider consent
+checkbox) and `runInstantLocalGoal` (9 call sites reaching 13 scenarios in
+`instant-local.agent-run.browser.spec.ts`; it chooses local-planner, waits on the admission settling and
+asserts neither consent surface exists), so a keyless regression can no longer hide inside a green
+provider suite. cr4 §1.14's "82 expectation changes" was falsified by measurement: the 87-file inventory
+(the 85 plus two the cr4 train added) ran 1,448 tests green before the lane touched anything, because
+Half A shipped provider and Ask consent byte-identical; the seat ambiguity is closed once — the helper
+split and AX33 clause 10 (the checkbox has one suppression condition, `admittedInstantChild`) — rather
+than restated 87 times. AX33's scan list is exhaustive at 15 surfaces (29 → 49 cases): the consent
+checkbox's own file, the Instant gesture, cr3b's rail with ADR 0069's carve-out bounded to three declared
+routes, the plan board and the centaur card. The program's final copy pass found two hand-copies of one
+refusal sentence (now one constant, no rendered byte changes), a status channel that had escaped the
+inline-sentence scan for a whole landing (`setDecisionStatus`, now scanned with a usage-derived coverage
+test), and six of eight `copy.ts` SECTION MAP banners buried inside the doc comments that follow them
+(the guard now reads comment ranges from the parse tree). Five of Half B's and cr4-host's seven prose
+scenarios are now code; **Half B's Backslash hold is refused and handed up — dormant in the product**
+(the workspace never supplies its gate or handlers and binds key-up nowhere; north-star §11.26, lane
+cr4-hold). Seven dated deviations in the cr4 spec and a helper-name note in seven other specs. Opus lane,
+orchestrator audit; landed by fast-forward at `7ff4b3bf`.
+
+**Verification.** 87 inventory files 1,448 green; `src/ui/automation/agentRun/` 122 files 1,395 green;
+six textual scans 141 green; typecheck, typecheck:scripts, lint, lint:imports, docs:check green. Seven
+lane mutation arms killed and restored by sha256 (the seat gate; an uncaptured pointerup on the rail;
+Run Instantly on `onPointerUp` → 2 red; a hardcoded sentence in `setDecisionStatus`; a banner back inside
+a doc comment → 3 red; the section-map header row deleted; the verb table relabelling Keep).
+Orchestrator mutant "drop `setDecisionStatus` from the inline-sentence scan" → 1 red (`scans every setter that is fed from these tables, so no channel escapes it`), restored by sha256. **Bytes:** Agent on-demand 364.94 → 364.93 (the
+de-duplication, the only bundled change), everything else unmoved. First wave gate (copied `node_modules`) over `76624725`: full Vitest 13,291 green, byte gates green
+(Agent on-demand 364.91 of 430), `chromium-desktop` 106 green, agent config 114/116 — the two reds were
+two of the five new scenarios, both **test bugs** proven in Chromium by the fixer: the chip sits below
+the fold of the 1000-px viewport and `boundingBox()` neither scrolls nor complains, so the raw press hit
+empty viewport (fixed by gating the press on `hover()`); and Playwright cannot background a tab
+(`newPage()` + `bringToFront()` occludes nothing; the emulation command does not exist), so the
+visibility transition is now driven honestly — the properties overridden before a bubbling
+`visibilitychange`, deleted afterwards — with the pointer still physically captured. No product change;
+cr4-host's contract is confirmed by two browser mutations (delete the `visibilitychange` listener →
+red; delete `setPointerCapture` at pointer-down → the audition strands on the canvas, exactly the
+failure cr1's §11.16 deviation predicted). Second gate over the repaired tree at `7ff4b3bf`:
+agent config **116 passed** (all five new scenarios green on their second run).
