@@ -2,6 +2,33 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import type { AgentCanvasReplyFrameGroup } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
+import {
+  agentInstantCanvasReplyHostV1,
+  type AgentRunCanvasReplyPresentation,
+} from '@/ui/automation/agentRun/run/AgentRunDecisionRegion';
+
+/** The two shapes the chip-host matrix below is written over. */
+const PROPOSAL_REPLY: AgentRunCanvasReplyPresentation = Object.freeze({
+  kind: 'proposal' as const,
+  status: 'showing' as const,
+  frame: 'proposal' as const,
+  title: 'Add Non-destructive Adjustment',
+  target: 'Current document',
+});
+const PLAN_REPLY: AgentRunCanvasReplyPresentation = Object.freeze({
+  ...PROPOSAL_REPLY,
+  kind: 'plan' as const,
+});
+const RUN_HISTORY_GROUP: AgentCanvasReplyFrameGroup = Object.freeze({
+  id: 'agent-instant-run-history',
+  label: '1 agent edit · undoable · hold to compare',
+  frames: Object.freeze([
+    Object.freeze({ id: 'agent-instant-run-history-before', label: 'Before this window', onCommit: () => undefined }),
+  ]),
+});
+const KEEP = (): void => undefined;
+
 /**
  * CR1's Canvas seam, read as source.
  *
@@ -242,5 +269,114 @@ describe('the one speculative canvas source', () => {
     for (const marker of ['clearEffectSoloPreview(false)', 'clearLookPresetPreview()', 'layerBlendPreviewRef.current = null'] as const) {
       expect(action).toContain(marker);
     }
+  });
+});
+
+/**
+ * The one CHIP host's occupants, as data — the second half of §3.2's
+ * render-precedence matrix, added by CR4-mount (north-star §11.21).
+ *
+ * The table above answers "what is the canvas showing"; this one answers "who
+ * is the single `AgentCanvasReplyControls` host rendering for", which until
+ * CR4-mount had exactly one answer: a pending review with a canvas frame. An
+ * admitted Instant window is the state in which nothing is pending, so the
+ * run-history filmstrip, its hold-to-compare and its two-press rewind had no
+ * host on screen during ordinary Instant work. The rule that fixes it is a
+ * function rather than a paragraph, so a later lane's row is a row here.
+ *
+ * `null` means the host does not render at all — which is what a window with
+ * zero witnessed edits gets, because there is nothing to keep.
+ */
+const CHIP_HOST_OCCUPANT_MATRIX = [
+  {
+    id: 'pending review with a canvas frame',
+    owner: 'cr1 / cr2b',
+    canvasReply: PROPOSAL_REPLY,
+    instantFrameGroup: RUN_HISTORY_GROUP,
+    instantKeep: KEEP,
+    occupant: 'canvas-reply',
+  },
+  {
+    id: 'pending review, no Instant window',
+    owner: 'cr1',
+    canvasReply: PROPOSAL_REPLY,
+    instantFrameGroup: null,
+    instantKeep: null,
+    occupant: 'canvas-reply',
+  },
+  {
+    id: 'admitted window, edits witnessed, nothing pending',
+    owner: 'cr4-mount',
+    canvasReply: null,
+    instantFrameGroup: RUN_HISTORY_GROUP,
+    instantKeep: KEEP,
+    occupant: 'instant-run-history',
+  },
+  {
+    id: 'admitted window, zero witnessed edits',
+    owner: 'cr4-mount',
+    canvasReply: null,
+    instantFrameGroup: null,
+    instantKeep: KEEP,
+    occupant: null,
+  },
+  {
+    id: 'run history without a proven keyless seat or a live grant',
+    owner: 'cr4-mount',
+    canvasReply: null,
+    instantFrameGroup: RUN_HISTORY_GROUP,
+    instantKeep: null,
+    occupant: null,
+  },
+  {
+    id: 'no review and no Instant window',
+    owner: '—',
+    canvasReply: null,
+    instantFrameGroup: null,
+    instantKeep: null,
+    occupant: null,
+  },
+] as const;
+
+describe('the one chip host', () => {
+  it.each(CHIP_HOST_OCCUPANT_MATRIX)(
+    'renders for $occupant when the state is: $id ($owner)',
+    ({ canvasReply, instantFrameGroup, instantKeep, occupant }) => {
+      const host = agentInstantCanvasReplyHostV1({
+        canvasReply,
+        instantFrameGroup,
+        instantKeep,
+      });
+      // One question, one answer: does the run-history seat render? Both
+      // "cr1 owns the host" and "nobody does" answer no, and the row's own
+      // `occupant` is what says which of the two this state is.
+      expect(host !== null).toBe(occupant === 'instant-run-history');
+      // A run-history seat hands back exactly the group and the Keep it was
+      // given: the host never reconstructs either, so a group the workspace
+      // withheld can never reappear here.
+      if (occupant !== 'instant-run-history') return;
+      expect(host?.group).toBe(instantFrameGroup);
+      expect(host?.keep).toBe(instantKeep);
+    },
+  );
+
+  it('gives a pending review the host, so a second Keep primary is impossible', () => {
+    // The one state both callers want at once. cr1 wins it and appends CR4's
+    // group to its own listbox (CR4 Half A's 25 lines in the region), which is
+    // why `Keep` can never stand beside `Approve` over the same canvas.
+    expect(
+      agentInstantCanvasReplyHostV1({
+        canvasReply: PROPOSAL_REPLY,
+        instantFrameGroup: RUN_HISTORY_GROUP,
+        instantKeep: KEEP,
+      }),
+    ).toBeNull();
+    expect(
+      agentInstantCanvasReplyHostV1({
+        canvasReply: PLAN_REPLY,
+        instantFrameGroup: RUN_HISTORY_GROUP,
+        instantKeep: KEEP,
+      }),
+    ).toBeNull();
   });
 });
