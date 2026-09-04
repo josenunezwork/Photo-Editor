@@ -1532,3 +1532,62 @@ the audition also refuses without a grant). Orchestrator mutant "the key's hold-
 plus touched units 287 green (AX33 49 → 51); every `verify` step green. **Bytes:** Agent on-demand
 364.93 → 364.95 (+0.02 of 430), everything else flat or down, no new module. Wave gate over `72ae1169`:
 full serial Vitest **13,296 passed**, byte gates green (Agent on-demand 364.94 of 430), agent config **118 passed**, `chromium-desktop` **106 passed**. The cr4 train is closed: Half B, Half A, host, mount, peek, window, restore, hold; the five `CHANGELOG` rows for the whole train land with this entry.
+
+## Canvas Reply — cr6 Cut A: Look, the photo points back (2026-09-04)  ✅  ·  Cut B → CR6b ⬜
+
+A gesture-only **Look** at the blank idle keyless Agent Run intake, after the primary action and before
+Plan Mode (north-star §11.17's door), keyless-seat only and absent until the seat is proven keyless (the
+same proof cr4 Half A's posture uses, so the landed first-screen pin holds). It loads the reserved
+`agent-look` root only after a human Look gesture — document-open issues no fetch — and before an edit
+takes nine sequential 3,640-sample rect reads plus one 32,768-sample whole-document baseline (65,528
+pixels for the batch) to produce at most three local findings (clipping, colour cast, low contrast),
+drawn on the photograph through a new agent-agnostic transient marks layer in CanvasView's graph
+(`TransientCanvasMarksOverlay`, `transientCanvasMarkPainters`, a narrowable readback cap). A finding
+auditions through cr1's one transient-document slot and approves `editor.image.auto-levels` /
+`auto-contrast` / `auto-white-balance` only after a separate gesture, with one exact witness and one
+mutation checkpoint; findings retire with the frame they measured. ADR 0072 minted Accepted
+(2026-09-03, decision 8 carrying the "accepted but unimplemented" note for Cut B), manual and
+accessibility sections, a CHANGELOG row, thirteen dated deviations. **Cut B stopped as CR6b** under the
+spec's §3.1 split: Cut A's shared `agent-lazy` charge is +0.92 kB, and adding only Cut B's
+connected-component pass took it to +2.13 kB against §11.17's 2.00 kB stop — irreducibly shared, since
+its only caller is the checkpoint-diff group CanvasView reaches dynamically — after the available
+de-duplication had been spent (the copy module moved behind the root, −0.86 kB); north-star §11.27
+accepts CR6b at that charge as a later lane. Opus lane, orchestrator audit; landed by fast-forward at
+`3539492e`.
+
+**Three defects only a real browser could find** (the lane drove the flow by hand in Chromium, which
+lanes may do; Playwright it may not): the ports hook rebuilt on every identity change of CanvasView's
+actions object — including the re-render Look's own approval causes — so Look silently took a second,
+ungestured ten-read batch (pinned to the mount); the same rebuild ran the unmount teardown and bumped
+the generation the Look check's answer waited on, so an operator saw an edit land and never learned
+whether it matched; and the post-commit focus fall overwrote the kept sentence. Each fixed and pinned
+by a regression test. **A registration gap:** `agent-look` was reserved in all four registration files
+and the emitted-root map yet had no `manualChunks` dispatch arm, so its first pinned module landed in
+install-precached `assets/` until the static-import gate caught it; the lane added the arm, and the
+orchestrator closes the class on main (north-star §11.27).
+
+**Verification.** 137 focused tests across eleven files green; six textual scans 143 green; every
+`verify` step green. Lane mutation arm A (commit the staged fix at the end of the audition — one-press
+Look-and-Apply, which ADR 0072 §10 refuses) red and restored; arm B found the spec's named case to be an
+**equivalent mutant** (`executeExactAgentDocumentCommand` refuses a copied source independently) and
+replaced it with the two non-equivalent guards (a parameter fingerprint that moved under the audition —
+the mutant commits; a revoked binding), 4 red together; three more on the browser-found fixes.
+Orchestrator mutant "remove the `stale-source` refusal alone" **survived** 14 tests and is recorded as an equivalent mutant over layered guards: `executeExactAgentDocumentCommand` refuses the same copied source downstream, which is precisely the layering the lane's arm B documented (both guards together → 4 red; the fingerprint guard alone → red and the mutant commits). The property that matters — no execution on a stale source — is held by the pair, not by either line. **Bytes:** entry 285.86 → 287.29 (+1.43), boot 512.34 →
+513.79 (+1.45), install-precache 1114.86 → 1116.35 (the marks layer; inside §4.9's measured eager
+rule), Agent on-demand 364.93 → 373.84 (+8.91 = the 7.98 kB `agent-look-lazy/` root + 0.92 shared),
+non-Agent unmoved; every fence green, shape guard clean, precache root set unchanged. **What the first gate found** (full Vitest 13,423 green; byte gates green; desktop 106 green; agent
+config 121/124 — three of the six blind Look scenarios): one test bug (the "no provider request"
+filter matched the dev server's own module URLs, `…/provider/openaiBrowser.ts`; it now matches
+cross-origin or non-probe `/__gimpshop/` routes, proven live by deleting the probe exclusion) and
+**four product defects on the phone path**, each fixed and pinned: a tap leaves a mouse cursor, and
+when Look's findings render where the door was, Chromium re-hit-tests and fires `pointerenter` with no
+`pointermove`, auditioning a finding nobody chose (hover now rides `pointermove` at both sites); the
+same press that created an audition then committed it on `click` — the one-press "Look and Apply"
+ADR 0072 §10 refuses (`transientCanvasMarkPressActivatesV1`: a press may not resolve its own
+audition); peek's inert column read as a departure and revoked the audition 110 ms after it began (an
+inert ancestor is an imposed blur); and Cancel focused `document.body` because the door's button was
+unmounted when the focus call ran. The fixer flagged a design gap — two findings in one cell draw one
+pin, so the covered one has no touch target — decided as CR6b's de-collision rule (north-star §11.28).
+Fixer mutations red and restored (five arms); orchestrator mutant "a press born of its own audition
+activates" → 3 red (the pure press rule, the overlay pin, the findings row), restored by sha256. Second gate over the repaired tree at `3539492e`:
+full serial Vitest **13,435 passed**, byte gates green (Agent on-demand 373.97 of 430), agent config **124 passed** (all six Look scenarios), `chromium-desktop` **106 passed**.
