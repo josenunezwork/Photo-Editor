@@ -167,3 +167,25 @@ failure notes as potential product bugs, not spec debt.
   (shared `.vite/deps` + one re-optimize = a second React instance, app dead at boot). Clone:
   `cp -Rc node_modules <worktree>/` (APFS copy-on-write, ~2 s). This is also in AGENTS.md
   session hygiene.
+
+## Traps proven in the browser by the Canvas Reply program (2026-09-04)
+
+1. **A press onto nothing is silent.** The Agent Run column is taller than the default viewport;
+   `locator.boundingBox()` neither scrolls nor complains, so `page.mouse.down()` at that box presses
+   empty viewport and the scenario fails on its first assertion with no locator error. Gate every raw
+   pointer press on `await locator.hover()` first — it scrolls, waits for the box to settle, and waits
+   for the element to be the event target — on quiet ground, before the press.
+2. **Playwright cannot background a tab.** `context.newPage()` plus `bringToFront()` opens a separate
+   window that occludes nothing (the opener stays `visible`, headed or headless), and the CDP
+   visibility emulation command does not exist. Drive the one signal the browser would deliver:
+   override `document.hidden` and `document.visibilityState` before dispatching a bubbling
+   `visibilitychange`, then `Reflect.deleteProperty` both. Say so in the scenario's doc comment; what
+   the test no longer owns is Chromium's contract to fire the event.
+3. **A transient sentence cannot be sampled by a retrying matcher.** Install a `MutationObserver` on
+   the live region on quiet ground before the press and assert with `expect.poll`; if the product
+   should keep the sentence, assert persistence as well.
+4. **A `chromium-desktop` run wipes `test-results/agent-run/`.** Read the agent config's
+   `error-context.md` files before starting the desktop project, or regenerate them with `-g`.
+5. **Blind scenarios fail about half the time on first run.** A lane that may not run Playwright
+   hands its scenarios up; the orchestrator budgets a fixer per lane and reads the error context
+   before touching code.
