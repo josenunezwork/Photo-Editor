@@ -1362,3 +1362,45 @@ removed; zero-edit gate dropped — the last now caught in the browser); orchest
 armed generation is never spent" → the scenario red, restored by sha256. First wave gate over `c4f28c36`:
 full Vitest 13,226 green + the critic-scan red above, agent config 104/105 (this scenario), desktop
 106/106. Second wave gate over the repaired tree at `776310c3`: full serial Vitest **13,227 passed**, byte gates green (Agent on-demand 364.19 of 430), agent config **105 passed**, `chromium-desktop` **106 passed**.
+
+## Canvas Reply — cr4-peek: the peek substrate learns the run-history owner (2026-09-04)  ✅
+
+Closes cr4-mount's handed-up blocker (north-star §11.22). cr1's phone-peek registration now carries an
+owner **kind** (a discriminated union; the run-history member is `{ kind, ownerToken, active }` and
+deliberately carries no verb — a second route to the settlement path would be a decision surface
+outside every scan guarding the first). An admitted Instant window holding at least one witnessed
+edit asks for the peek strip through exactly the rule that decides whether the seat exists at all
+(`agentInstantCanvasReplyHostV1`), so on a phone `Keep` is a labelled press for the first time and the
+"Ask before each edit" exit rides beside it; a pending review always outranks a settled window
+(`agentWorkspacePeekOwnerV1` decides by kind, never by registration order), which makes §11.21's
+"`Back to Review` only if a review is pending" true by construction. The Shell holds one registration
+per kind instead of one slot, because a proposal arriving inside a live window would otherwise
+silently evict the seat (ADR 0070 decision 2's fifth-proposal fallback). Peek entry, exit, focus
+hand-back, the re-entry guard and the 375-px geometry stay cr1's; two additive sibling effects give
+this seat the focus rule cr1's `status !== 'showing'` clause cannot see. The chip-host matrix gains a
+`stripOwner` column; AX33 gains clause 9. Eight dated deviations across the cr1 and cr4 specs,
+including one read the orchestrator accepts: the desktop scenario keeps its two `toHaveCount(0)`
+assertions with their meaning narrowed (the desktop half is true and is clause 4's echo), and the
+positive 375 × 812 scenario is added beside it. Opus lane, Opus e2e fixer, orchestrator audit; landed by fast-forward at `2116b813`.
+
+**Verification.** Six textual scan suites 127 green; 65 workspace, 11 Instant, 33 host and 158
+layout cases green; every `verify` step green in the lane. Four lane mutation arms killed and restored
+by sha256 (kind precedence; the Shell's unregister; the seat gate; a verb added to the run-history
+owner → AX33 clause 9). Orchestrator mutant "the Shell is a single slot again" **survived** 53 tests: with a single slot every
+standing arrangement looks identical, and the eviction the per-kind registry exists to prevent is
+observable only on a departure — the later arrival overwrote the earlier, and the leaver's cleanup then
+empties the slot while an owner that never left still holds the strip. The fixer added both departure
+orders to `AgentWorkspaceShell.test.tsx`; the same mutation is now 2 red, restored by sha256.
+**Bytes:** entry 0.00, boot 0.00, install-precache +0.06, Agent on-demand +0.16 (364.34 of 430),
+non-Agent +0.01; no new module. **What the browser found:** the phone scenario's substrate held on the first run — peek entry, the
+non-modal render with the review column inert, the strip's three slots, focus on the peek host, the
+hand-back to the decision heading, the settlement. The failure was the last assertion: Keep's
+acknowledgement is destroyed 22 ms after it appears, because `checkpointStatus` is one shared
+`role="status"` line and Keep's own receipt re-fires the safe-boundary auto-checkpoint, whose sentence
+ends "nothing in your document changed" — a pre-existing defect that costs the desktop result-card Keep
+its confirmation too (north-star §11.24; fixed in cr4-window). The scenario now installs a
+MutationObserver on quiet ground before the press and asserts the acknowledgement was emitted
+(`expect.poll`), plus a durable discriminator (the posture stays Instant, where the exit flips it to
+Ask); deleting the acknowledgement turns it red. First gate over `616bfcc5` (copied `node_modules`):
+full Vitest 13,248, byte gates green, agent config 105/106 (this scenario), desktop 106/106. Second gate
+over the repaired tree at `2116b813`: six scan suites plus the two touched unit files **160 passed**; agent config **106 passed** (the phone scenario included); `chromium-desktop` not re-run — no product source changed after its 106/106.
