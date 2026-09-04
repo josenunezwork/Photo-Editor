@@ -123,6 +123,16 @@ export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
   showToast?: AutomationCanvasActions['showToast'];
   withRevertedDocumentState?: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
   withTransientImageDocument?: <T>(file: File, callback: (lease: AutomationTransientDocumentLease) => Promise<T>, options?: { isolateDocument?: boolean }) => Promise<T>;
+  /**
+   * CR9 § 3A — the exact editable transient lease. Optional so every existing
+   * runtime fixture stays assignable; a host that cannot serve it makes every
+   * snapshot target refuse rather than falling back to a flattened `File`.
+   */
+  withTransientLibrarySnapshotDocument?: <T>(
+    request: { readonly tileDocumentId: string; readonly title: string },
+    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
+    options?: { isolateDocument?: boolean },
+  ) => Promise<T>;
   /** CR8 — optional local pixel-check evidence. Existing fixtures stay assignable. */
   criticEvidence?: AutomationCriticEvidencePortV1;
 }

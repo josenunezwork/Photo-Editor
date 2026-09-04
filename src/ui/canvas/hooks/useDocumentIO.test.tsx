@@ -126,6 +126,7 @@ describe('useDocumentIO', () => {
       setLoadedDocument: vi.fn(),
       showToast: vi.fn(),
       snapshotRgbaToMask: () => new Float32Array(),
+      withTransientDocumentLease: vi.fn(),
     }));
 
     await result.current.openPickedFiles([rejected, accepted, second], 'place');
@@ -149,7 +150,7 @@ describe('useDocumentIO', () => {
       recentCapturePredecessorsRef: { current: new WeakMap() },
       recentCaptureStatesRef: { current: new Map() },
       remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }),
-      runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(),
+      runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
     }));
     const first = new File(['a'], 'poster.gimpshop', { type: 'application/x-gimpshop' });
     const second = new File(['b'], 'poster.gimpshop', { type: 'application/x-gimpshop' });
@@ -179,7 +180,7 @@ describe('useDocumentIO', () => {
       recentCapturePredecessorsRef: { current: new WeakMap() },
       recentCaptureStatesRef: { current: new Map() },
       remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true),
-      setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(),
+      setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
     }));
 
     await result.current.openFileByMode(file, 'open', {}, handle);
@@ -213,7 +214,7 @@ describe('useDocumentIO', () => {
       isProjectArchive: () => false, librarySnapshotIdentityMatches: () => true, openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject,
       pendingHandlesRef, latestRecentCaptureTokensRef, activeRecentCaptureTokensRef, recentCapturePredecessorsRef, recentCaptureStatesRef,
       remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true),
-      setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(),
+      setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
     }));
 
     await result.current.openFileByMode(first, 'open', {}, firstHandle);
@@ -242,13 +243,55 @@ describe('useDocumentIO', () => {
       openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn().mockResolvedValue(undefined), pendingHandlesRef: { current: new Map() },
       latestRecentCaptureTokensRef, activeRecentCaptureTokensRef, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef,
       remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true),
-      setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(),
+      setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
     }));
 
     await result.current.openFileByMode(file, 'open', { recordRecent: false });
     expect(latestRecentCaptureTokensRef.current).toHaveLength(0);
     expect(activeRecentCaptureTokensRef.current).toHaveLength(0);
     expect(recentCaptureStatesRef.current).toHaveLength(0);
+  });
+
+  it('CR9 — leases a Library snapshot through the exact editable path, not a flattened File', async () => {
+    const leased: Array<{ opened: boolean }> = [];
+    const withTransientDocumentLease = vi.fn(async (
+      open: (token: unknown) => Promise<void>,
+      callback: (lease: unknown) => Promise<unknown>,
+    ) => {
+      await open('transition-token');
+      leased.push({ opened: true });
+      return callback({ documentId: 'transient', leaseId: 'lease-1' });
+    });
+    const runAsNewDocumentTab = vi.fn().mockResolvedValue(true);
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(),
+      // No compositor: hydration refuses BEFORE any tab is opened, which is
+      // exactly what a snapshot target must do — it never falls back to a
+      // flattened raster.
+      compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' },
+      importProjectArchiveFile: vi.fn(), isOpenable: () => true, isOpenableName: () => true, isPhotoshop: () => false,
+      isProjectArchive: () => false, librarySnapshotIdentityMatches: () => true, openImage: vi.fn(), openOpenRaster: vi.fn(),
+      openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() },
+      recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab,
+      setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(),
+      withTransientDocumentLease: withTransientDocumentLease as unknown as never,
+    }));
+
+    const callback = vi.fn().mockResolvedValue('never reached');
+    await expect(result.current.withTransientLibrarySnapshotDocument(
+      { tileDocumentId: 'library/tile-1', title: 'Hero' },
+      callback,
+    )).rejects.toThrow(/WebGL editor is not ready/);
+
+    // The hydration's own reason survives, no tab was opened, and the callback
+    // never ran on a substitute document.
+    expect(withTransientDocumentLease).toHaveBeenCalledTimes(1);
+    expect(runAsNewDocumentTab).not.toHaveBeenCalled();
+    expect(callback).not.toHaveBeenCalled();
+    expect(leased).toHaveLength(0);
   });
 });
 

@@ -246,6 +246,24 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<AuthoritativeSavedProjectDocumentSnapshot>;
   /** Reopen a durable Library snapshot without a canvas/PNG conversion boundary. */
   openLibrarySnapshotInTab: (tileDocumentId: string, title: string) => Promise<OpenLibrarySnapshotResult>;
+  // ── CR9 § 3A — exact editable transient lease ──────────────────────────────
+  /**
+   * Opens one durable Library snapshot into an automation-owned transient tab
+   * through the exact editable path, and guarantees that tab is discarded
+   * after the callback settles.
+   *
+   * `withTransientImageDocument` above is unchanged and still takes a `File`.
+   * This exists because a cross-document rollout must read AND rewrite an
+   * editable source: the `File` route would flatten every layer and mask before
+   * the first edit and then save the result over the person's layered document.
+   * A corrupt or incomplete snapshot refuses rather than degrading to a raster.
+   */
+  withTransientLibrarySnapshotDocument: <T>(
+    request: { readonly tileDocumentId: string; readonly title: string },
+    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
+    options?: { isolateDocument?: boolean },
+  ) => Promise<T>;
+  // ── end CR9 § 3A ──────────────────────────────────────────────────────────
   openProjectFile: (file: File) => Promise<void>;
   openOpenRasterFile: (file: File) => Promise<void>;
   openPhotoshopFile: (file: File) => Promise<void>;

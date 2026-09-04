@@ -4412,6 +4412,7 @@ export function CanvasView() {
     switchDocumentTab,
     syncLiveDocumentTab,
     withRevertedDocumentState,
+    withTransientDocumentLease,
     withTransientImageDocument,
   } = documentLifecycle;
   // Crash recovery is intentionally separate from ordinary live tab switching.
@@ -7666,6 +7667,8 @@ export function CanvasView() {
     openLibrarySnapshotInTab,
     openPickedFiles,
     openRecentEntry,
+    // CR9 § 3A — one additive action: the exact-editable transient lease.
+    withTransientLibrarySnapshotDocument,
   } = useDocumentIO({
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
@@ -7691,6 +7694,7 @@ export function CanvasView() {
     recentCaptureStatesRef,
     remapImportedProjectIds,
     runAsNewDocumentTab,
+    withTransientDocumentLease,
     setLoadedDocument,
     showToast,
     snapshotRgbaToMask,
@@ -7784,6 +7788,7 @@ export function CanvasView() {
       openDocumentInTab,
       captureLibrarySnapshot,
       openLibrarySnapshotInTab,
+      withTransientLibrarySnapshotDocument,
       openProjectFile: openProjectInDocumentTab,
       openOpenRasterFile: openOpenRasterInDocumentTab,
       openPhotoshopFile: openPhotoshopInDocumentTab,

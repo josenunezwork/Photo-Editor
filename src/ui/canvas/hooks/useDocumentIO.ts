@@ -185,7 +185,22 @@ export interface DocumentIOPorts {
   readonly runAsNewDocumentTab: (
     title: string,
     operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
+    options?: {
+      retainBusyOnSuccess?: boolean;
+      executionGateAlreadyOwned?: boolean;
+      transitionToken?: DocumentTransitionToken;
+    },
   ) => Promise<boolean>;
+  /**
+   * CR9 § 3A — the source-agnostic transient lease from the lifecycle hook, so
+   * a Library snapshot can use the same fenced, guaranteed-discarded tab the
+   * `File` path already uses.
+   */
+  readonly withTransientDocumentLease: <T>(
+    open: (transitionToken: DocumentTransitionToken) => Promise<void>,
+    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
+    options?: { isolateDocument?: boolean; openFailureMessage?: string },
+  ) => Promise<T>;
   readonly setLoadedDocument: (
     document: EditorDocument,
     options: { dirty?: boolean; savedProjectName?: string | null; transitionToken?: DocumentTransitionToken },
@@ -210,6 +225,11 @@ export interface DocumentIOActions {
     requestOrDocumentId?: string | LibrarySnapshotCaptureRequest,
   ) => Promise<AuthoritativeSavedProjectDocumentSnapshot>;
   readonly openLibrarySnapshotInTab: (tileDocumentId: string, title: string) => Promise<OpenLibrarySnapshotResult>;
+  readonly withTransientLibrarySnapshotDocument: <T>(
+    request: { readonly tileDocumentId: string; readonly title: string },
+    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
+    options?: { isolateDocument?: boolean },
+  ) => Promise<T>;
   readonly openDocumentInTab: (document: EditorDocument, title: string) => Promise<void>;
 }
 
@@ -1290,10 +1310,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [openImage, runAsNewDocumentTab]);
 
-  const withTransientImageDocument = useCallback(async <T,>(
-    file: File,
+  /**
+   * CR9 § 3A — the transient lease, made independent of what opened the tab.
+   *
+   * Everything below this line was already source-agnostic: the busy/transition
+   * fences, the isolation capability, the lease, the exact-source restoration
+   * proof and the guaranteed disposal. Only the FIRST await knew it was opening
+   * an image file. Parameterising that one step lets a Library snapshot be
+   * hydrated into the same fenced, guaranteed-discarded tab through its exact
+   * editable path, instead of being flattened into a PNG `File` first — which
+   * would replace a layered, masked source with one raster.
+   */
+  const withTransientDocumentLease = useCallback(async <T,>(
+    open: (transitionToken: DocumentTransitionToken) => Promise<void>,
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options: { isolateDocument?: boolean } = {},
+    options: { isolateDocument?: boolean; openFailureMessage?: string } = {},
   ): Promise<T> => {
     if (tabOperationBusyRef.current) {
       throw new Error('Another document tab is still loading.');
@@ -1334,13 +1365,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const sourceSession = useEditorStore.getState().captureDocumentSession();
 
     try {
-      await openImageInDocumentTab(
-        file,
-        'open',
-        { recordRecent: false, executionGateAlreadyOwned: true },
-        true,
-        transitionToken,
-      );
+      await open(transitionToken);
     } catch (error) {
       sourceState.releaseDocumentTransition(transitionToken);
       transitionActive = false;
@@ -1357,7 +1382,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       setDocumentTabsBusy(false);
       sourceState.releaseDocumentTransition(transitionToken);
       transitionActive = false;
-      throw new Error('The image could not be opened into a document tab.');
+      throw new Error(options.openFailureMessage ?? 'The image could not be opened into a document tab.');
     }
 
     // From this point every exit is owned by this unwind boundary.  It starts
@@ -1519,7 +1544,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       },
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The tab and spatial-authority facades read live store state; their per-render identities would churn transient-document orchestration.
-  }, [acquireTabBusy, commitDocumentTabState, compositorRef, deferHeavyWorkRef, dirtyRef, inlineTextEditRef, openImageInDocumentTab, releaseTabBusy, restoreLiveDocumentTab, setDocument, setDocumentTabsBusy, setHubOpen, sourceDocumentEditIsActive, syncLiveDocumentTab]);
+  }, [acquireTabBusy, commitDocumentTabState, compositorRef, deferHeavyWorkRef, dirtyRef, inlineTextEditRef, releaseTabBusy, restoreLiveDocumentTab, setDocument, setDocumentTabsBusy, setHubOpen, sourceDocumentEditIsActive, syncLiveDocumentTab]);
+
+  const withTransientImageDocument = useCallback(<T,>(
+    file: File,
+    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
+    options: { isolateDocument?: boolean } = {},
+  ): Promise<T> => withTransientDocumentLease<T>(
+    (transitionToken) => openImageInDocumentTab(
+      file,
+      'open',
+      { recordRecent: false, executionGateAlreadyOwned: true },
+      true,
+      transitionToken,
+    ),
+    callback,
+    options,
+  ), [openImageInDocumentTab, withTransientDocumentLease]);
 
   const withRevertedDocumentState = useCallback(async <T,>(
     callback: (lease: AutomationDocumentLease) => Promise<T>,
@@ -2398,6 +2439,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     switchDocumentTab,
     syncLiveDocumentTab,
     withRevertedDocumentState,
+    withTransientDocumentLease,
     withTransientImageDocument,
   };
 }
@@ -2432,6 +2474,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     setLoadedDocument,
     showToast,
     snapshotRgbaToMask,
+    withTransientDocumentLease,
   } = ports;
   const openFileByMode = useCallback(
     async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}, handle?: FileSystemFileHandle) => {
@@ -2762,9 +2805,23 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     return saved as AuthoritativeSavedProjectDocumentSnapshot;
   }, [compositorRef, librarySnapshotIdentityMatches]);
 
-  const openLibrarySnapshotInTab = useCallback(async (
+  /**
+   * CR9 § 3A — the exact editable hydration, callable with tab options.
+   *
+   * `openLibrarySnapshotInTab` below is this with no options, byte-identical in
+   * behaviour. The transient rollout lease needs the same hydration under an
+   * already-held transition token and busy fence, and a second copy of a
+   * serial resource-upload loop that must stay in step with the snapshot
+   * format is exactly the duplication that rots.
+   */
+  const hydrateLibrarySnapshotIntoTab = useCallback(async (
     tileDocumentId: string,
     title: string,
+    tabOptions: {
+      retainBusyOnSuccess?: boolean;
+      executionGateAlreadyOwned?: boolean;
+      transitionToken?: DocumentTransitionToken;
+    } = {},
   ): Promise<OpenLibrarySnapshotResult> => {
     const compositor = compositorRef.current;
     if (!compositor) {
@@ -2865,12 +2922,49 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         throw error;
       }
-    });
+    }, tabOptions);
 
     return opened
       ? { opened: true, fidelity: header.fidelity }
       : { opened: false, reason: 'The Library snapshot could not be opened into a document tab.' };
   }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, snapshotRgbaToMask]);
+
+  const openLibrarySnapshotInTab = useCallback(
+    (tileDocumentId: string, title: string): Promise<OpenLibrarySnapshotResult> =>
+      hydrateLibrarySnapshotIntoTab(tileDocumentId, title),
+    [hydrateLibrarySnapshotIntoTab],
+  );
+
+  /**
+   * Opens one Library snapshot into an automation-owned transient tab through
+   * the exact editable path, and guarantees that tab is discarded afterwards.
+   *
+   * The `File` lifecycle beside it stays exactly as it is. This one exists
+   * because a rollout must read and rewrite an editable source: routing it
+   * through `projectDocumentToFile` would flatten the layer stack and every
+   * mask before the first edit, and then honestly claim to have saved "the"
+   * document. A corrupt or incomplete snapshot refuses here rather than
+   * degrading to one raster.
+   */
+  const withTransientLibrarySnapshotDocument = useCallback(<T,>(
+    request: { readonly tileDocumentId: string; readonly title: string },
+    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
+    options: { isolateDocument?: boolean } = {},
+  ): Promise<T> => withTransientDocumentLease<T>(
+    async (transitionToken) => {
+      const result = await hydrateLibrarySnapshotIntoTab(request.tileDocumentId, request.title, {
+        retainBusyOnSuccess: true,
+        executionGateAlreadyOwned: true,
+        transitionToken,
+      });
+      // The reason is the hydration's own: "corrupt", "unavailable on this
+      // device", "exceeds the GPU texture limit". Replacing it with a generic
+      // failure would cost the person the one sentence that says what to do.
+      if (!result.opened) throw new Error(result.reason);
+    },
+    callback,
+    { ...options, openFailureMessage: 'The Library snapshot could not be opened into a document tab.' },
+  ), [hydrateLibrarySnapshotIntoTab, withTransientDocumentLease]);
 
   // Hydrate an already-constructed document (resources uploaded by the caller)
   // into a fresh tab. Wave-2 ProjectPanel uses this to reopen project documents.
@@ -3047,5 +3141,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     openPickedFiles,
     openRecentEntry,
     replaceLayerContents,
+    withTransientLibrarySnapshotDocument,
   };
 }
