@@ -14,6 +14,8 @@
  * DPR and resize never invalidate them.
  */
 
+import type { PixelProvenanceAgentStepBindingV1 } from '@/lib/pixelOps/pixelProvenance';
+
 export interface TransientCanvasMarkRectV1 {
   readonly x: number;
   readonly y: number;
@@ -76,6 +78,16 @@ export type TransientCanvasMarksRequestV1 =
       activeMarkId: string | null;
       onActivate: (markId: string) => void;
       onAudition?: (markId: string | null) => void;
+      /**
+       * CR6b: activating one of these marks additionally opens the shipped
+       * human-only Pixel Provenance reading at the mark's anchor, carrying
+       * this sidecar so the step that made the change can be NAMED inside it.
+       *
+       * This is a presentation act on both halves. The sidecar contributes a
+       * label beside a stage the compositor renders anyway; it can change no
+       * value and start no inspection that a human did not just ask for.
+       */
+      inspectProvenance?: PixelProvenanceAgentStepBindingV1;
     }>
   | Readonly<{ kind: 'clear'; ownerToken: object; leaseToken: string }>;
 
@@ -95,6 +107,7 @@ export interface TransientCanvasMarksPresentationV1 {
   readonly activeMarkId: string | null;
   readonly onActivate: (markId: string) => void;
   readonly onAudition?: (markId: string | null) => void;
+  readonly inspectProvenance?: PixelProvenanceAgentStepBindingV1;
 }
 
 /** How many marks one presentation may carry. Three findings, three hotspots. */
@@ -129,14 +142,96 @@ export function createTransientCanvasMarksPresentationV1(
       documentId: request.documentId,
       sourceRevision: request.sourceRevision,
       regionLabel: request.regionLabel,
-      marks: Object.freeze([...request.marks]),
+      // §11.28: two marks may not draw at one point, because the covered one
+      // has no touch target — and none at all once a phone is in peek. The
+      // rule lives HERE, in the host's admission, so no caller can forget it.
+      marks: Object.freeze(transientCanvasMarkDeCollidedMarksV1(request.marks)),
       activeMarkId: request.activeMarkId,
       onActivate: request.onActivate,
       ...(typeof request.onAudition === 'function' ? { onAudition: request.onAudition } : {}),
+      ...(request.inspectProvenance ? { inspectProvenance: request.inspectProvenance } : {}),
     });
   } catch {
     return null;
   }
+}
+
+/** Pins are >= 44 px so a finger can hit one. */
+export const TRANSIENT_CANVAS_MARK_PIN_SIZE_PX = 44;
+
+/**
+ * The smallest fan radius that still separates two anchors into two distinct
+ * document points. Below this the rounding collapses them again, which is the
+ * defect the fan exists to remove.
+ */
+export const TRANSIENT_CANVAS_MARK_FAN_MIN_RADIUS_PX = 2;
+
+/**
+ * Pulls marks that would draw at ONE point apart into a deterministic fan
+ * (north-star §11.28).
+ *
+ * `agentLookFinding.ts` anchors every finding at its cell centre, so a
+ * photograph whose worst clipping and worst contrast fall in the same 3 x 3
+ * cell produced two 44 px pins stacked at exactly one point: only the
+ * later-painted one could be touched, and once a phone entered peek — where
+ * the review column is inert — the covered finding had no target at all. Cut
+ * B's hotspots can collide the same way, because two magnitude-weighted
+ * centroids can round to the same document pixel.
+ *
+ * The rule is deliberately boring, because it has to survive re-renders
+ * without moving a pin under a finger: marks that share an anchor are fanned
+ * around it in the order they arrived, starting straight up and going
+ * clockwise. The radius is the smallest that keeps two 44 px targets from
+ * overlapping at 1:1 zoom, shrunk when the mark's own rect cannot hold a full
+ * target at that distance, and never below the point where two anchors would
+ * round back together. Marks that already stand alone are returned untouched.
+ */
+export function transientCanvasMarkFanRadiusV1(
+  rect: TransientCanvasMarkRectV1,
+  count: number,
+): number {
+  if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height) || count < 2) return 0;
+  // Two pin centres this far apart cannot overlap: the chord of the fan at
+  // `count` evenly spaced points is 2 * r * sin(pi / count).
+  const ideal = Math.ceil(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / (2 * Math.sin(Math.PI / count)));
+  // ... and this is as far as a full target can go and stay inside the rect.
+  const room = Math.floor(Math.min(rect.width, rect.height) / 2) - TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / 2;
+  return Math.max(TRANSIENT_CANVAS_MARK_FAN_MIN_RADIUS_PX, Math.min(ideal, room));
+}
+
+export function transientCanvasMarkDeCollidedMarksV1(
+  marks: readonly TransientCanvasMarkV1[],
+): readonly TransientCanvasMarkV1[] {
+  const groups = new Map<string, TransientCanvasMarkV1[]>();
+  for (const mark of marks) {
+    const key = `${String(mark.anchor.x)},${String(mark.anchor.y)}`;
+    const group = groups.get(key);
+    if (group) group.push(mark); else groups.set(key, [mark]);
+  }
+  let collided = false;
+  for (const group of groups.values()) if (group.length > 1) collided = true;
+  if (!collided) return marks;
+  const placed = new Map<string, Readonly<{ x: number; y: number }>>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    for (let index = 0; index < group.length; index += 1) {
+      const mark = group[index]!;
+      const radius = transientCanvasMarkFanRadiusV1(mark.rect, group.length);
+      // Straight up first, then clockwise. The first mark in a pair therefore
+      // sits above the shared point and the second below it.
+      const angle = -Math.PI / 2 + (index * 2 * Math.PI) / group.length;
+      const x = Math.round(mark.anchor.x + radius * Math.cos(angle));
+      const y = Math.round(mark.anchor.y + radius * Math.sin(angle));
+      placed.set(mark.id, Object.freeze({
+        x: Math.max(mark.rect.x, Math.min(mark.rect.x + Math.max(0, mark.rect.width - 1), x)),
+        y: Math.max(mark.rect.y, Math.min(mark.rect.y + Math.max(0, mark.rect.height - 1), y)),
+      }));
+    }
+  }
+  return marks.map((mark) => {
+    const anchor = placed.get(mark.id);
+    return anchor ? Object.freeze({ ...mark, anchor }) : mark;
+  });
 }
 
 /**
@@ -235,9 +330,6 @@ export function transientCanvasMarkPressActivatesV1(
 ): boolean {
   return !auditionBornOfThisPress;
 }
-
-/** Pins are ≥ 44 px so a finger can hit one. */
-export const TRANSIENT_CANVAS_MARK_PIN_SIZE_PX = 44;
 
 /**
  * Projects a document point into the canvas viewport, or null when it falls

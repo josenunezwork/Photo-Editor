@@ -182,6 +182,13 @@ export interface AgentCheckpointDiffRequest {
  */
 export type AgentCheckpointDiffImageRequest = AgentCheckpointDiffRequest & {
   rasters?: 'heatmap' | 'both';
+  /**
+   * CR6 Cut B: also derive at most three change hotspots from the same two
+   * sample buffers (`mode: 'diff'` only). Like `maxReadbackSamples` above it
+   * is deliberately absent from every provider DTO parser, so no provider
+   * request can reach it; the keyless run loop is its only caller.
+   */
+  hotspots?: boolean;
 };
 
 export interface SizeRequest {

@@ -113,6 +113,7 @@ describe('agent checkpoint diff image', () => {
       maskPngDataUrl: 'data:image/png;base64,AAAA',
       maskPngByteLength: 4,
       heatmapPngDataUrl: 'data:image/png;base64,BBBB',
+      hotspots: [],
       heatmapPngByteLength: 4,
     });
     expect(Object.getPrototypeOf(result)).toBeNull();

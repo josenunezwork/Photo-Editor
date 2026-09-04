@@ -70,6 +70,45 @@ export interface PixelProvenanceLargestContributor {
   readonly deltaE: number;
 }
 
+/**
+ * CR6b — the process-local sidecar that lets ONE witnessed automation step be
+ * named inside an ordinary human provenance reading.
+ *
+ * Provenance stage ids are serial-position strings and are not stable across
+ * revisions, so a sidecar can never be matched by id. It is matched by exact
+ * identity — the layer and effect-node the step created, on the revision the
+ * step produced — and if any part of that identity has moved (an undo, a
+ * reorder, another edit) the marker is simply omitted and the reading is the
+ * ordinary one. The sidecar carries no authority whatsoever: it contributes a
+ * LABEL beside a stage the compositor rendered anyway, and it cannot change a
+ * value, a delta, a stage order, or whether an inspection runs at all.
+ */
+export interface PixelProvenanceAgentStepBindingV1 {
+  readonly actionId: string;
+  readonly stepOrdinal: number;
+  readonly toolOrFixId: string;
+  readonly revisionBefore: number;
+  readonly revisionAfter: number;
+  readonly checkpointDigest: string;
+  readonly publicationGeneration: number;
+  /** The exact display label, supplied by the caller that owns the copy. */
+  readonly markerLabel: string;
+  readonly target:
+    | Readonly<{ kind: 'effect'; layerId: string; nodeId: string }>
+    | Readonly<{ kind: 'layer-stage'; layerId: string; stage: 'mask' | 'opacity' | 'blend' }>;
+}
+
+/** Where a matched sidecar's display-only marker belongs. */
+export interface PixelProvenanceAgentStepMarkerV1 {
+  /** The real stage the marker is rendered immediately BEFORE. */
+  readonly stageId: string;
+  readonly label: string;
+  readonly actionId: string;
+  readonly revisionBefore: number;
+  readonly revisionAfter: number;
+  readonly publicationGeneration: number;
+}
+
 export interface PixelProvenanceInspection {
   readonly status: 'ok';
   readonly coordinate: Readonly<{ x: number; y: number }>;
@@ -77,6 +116,8 @@ export interface PixelProvenanceInspection {
   readonly layers: readonly PixelProvenanceLayer[];
   readonly largestContributor: PixelProvenanceLargestContributor | null;
   readonly stageCap: Readonly<{ limit: number; evaluated: number; omitted: number; hit: boolean }>;
+  /** Null unless a sidecar was supplied AND its exact identity still holds. */
+  readonly agentStep: PixelProvenanceAgentStepMarkerV1 | null;
 }
 
 export interface PixelProvenanceUnavailable {
@@ -413,6 +454,7 @@ export function inspectPixelProvenance(
   x: number,
   y: number,
   stageCap = PIXEL_PROVENANCE_STAGE_CAP,
+  agentStepBinding: PixelProvenanceAgentStepBindingV1 | null = null,
 ): PixelProvenanceResult {
   if (!document) return { status: 'nothing-composited', message: 'Open or create a document before inspecting a pixel.' };
   if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= document.width || y >= document.height) {
@@ -423,6 +465,13 @@ export function inspectPixelProvenance(
 
   try {
     const layers: PixelProvenanceLayer[] = [];
+    // The sidecar is admitted only against the revision its own publication
+    // produced. An undo, a reorder, or any later edit moves the revision, and
+    // the marker is then absent rather than wrong.
+    const binding = agentStepBinding && agentStepBinding.revisionAfter === document.revision
+      ? agentStepBinding
+      : null;
+    let agentStepStageId: string | null = null;
     let serial = 0;
     let evaluated = 0;
     let omitted = 0;
@@ -447,8 +496,15 @@ export function inspectPixelProvenance(
         const deep = compositor.sampleCompositePixelSrgb16(variant, pointX, pointY);
         const value = rgbaToColor(color, deep);
         const spatial = isSpatialStage(checkpoint, layer, document);
+        const stageId = `${layer.id}:${checkpoint.kind}:${serial}`;
+        if (binding && agentStepStageId === null && layer.id === binding.target.layerId) {
+          const matched = binding.target.kind === 'effect'
+            ? checkpoint.node !== null && checkpoint.node.id === binding.target.nodeId
+            : checkpoint.kind === binding.target.stage;
+          if (matched) agentStepStageId = stageId;
+        }
         stages.push({
-          id: `${layer.id}:${checkpoint.kind}:${serial}`,
+          id: stageId,
           kind: checkpoint.kind,
           label: checkpoint.label,
           layerId: layer.id,
@@ -486,6 +542,16 @@ export function inspectPixelProvenance(
       status: 'ok', coordinate: { x: pointX, y: pointY }, final, layers,
       largestContributor: largestContributor(layers),
       stageCap: { limit: safeCap, evaluated, omitted, hit: omitted > 0 },
+      agentStep: binding && agentStepStageId !== null
+        ? {
+            stageId: agentStepStageId,
+            label: binding.markerLabel,
+            actionId: binding.actionId,
+            revisionBefore: binding.revisionBefore,
+            revisionAfter: binding.revisionAfter,
+            publicationGeneration: binding.publicationGeneration,
+          }
+        : null,
     };
   } catch (error) {
     return {

@@ -314,6 +314,19 @@ import {
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { admitAgentInstantWindowV1 } from '@/ui/automation/agentRun/run/agentInstantRestoreCoordinator';
+/*
+  CR6b — Cut B's copy and mappers live in the agent-lazy bridge, NOT behind the
+  `agent-look` root. This import is a value edge from the workspace chunk, and
+  pointing it at `look/agentLookCopy.ts` instead would make the whole Look
+  feature a static dependency of the workspace — fetched on open rather than on
+  a Look gesture, which is the one property the bridge exists to keep.
+*/
+import {
+  AGENT_LOOK_HOTSPOT_REGION_NAME_COPY,
+  agentLookHotspotMarksV1,
+  agentLookProvenanceMarkerLabel,
+  agentLookProvenanceTargetV1,
+} from '@/ui/automation/agentRun/run/agentLookEntry';
 import type { AgentInstantPostureAvailabilityV1 } from '@/ui/automation/agentRun/run/AgentInstantPostureControl';
 import {
   AGENT_INSTANT_RUN_HISTORY_BEFORE_FRAME_ID_V1,
@@ -1644,6 +1657,15 @@ export function AgentRunWorkspace({
   /** In-memory object-identity proof for the one immediately preceding Agent edit. */
   const mutationCheckpointRef = useRef<AgentMutationCheckpoint | null>(null);
   /**
+   * CR6b — the lease on the post-edit change marks (`.codex/cr6-marks-on-the-photo.md`
+   * §3.10). Keyless seat only, presentation only, and scoped to one owner
+   * token so a late clear can never erase a newer presentation. The marks
+   * describe exactly the committed frame they were measured on, and the marks
+   * host stops drawing them the moment the canvas shows any other frame.
+   */
+  const hotspotMarksOwnerToken = useRef<object>({}).current;
+  const hotspotMarksLeaseRef = useRef<string | null>(null);
+  /**
    * Exact-object authority for a single local result capture. It exists only
    * after the latest non-skipped mutation receipt proves the current document
    * revision, and never grants a provider turn or another mutation.
@@ -2658,6 +2680,22 @@ export function AgentRunWorkspace({
     setPreauthorizeRepairChecked(checked);
   }, []);
 
+  /**
+   * CR6b — retires the post-edit change marks. Idempotent, and lease-scoped:
+   * both the owner token and the lease token must still match, so a late clear
+   * cannot take down a presentation published after it.
+   */
+  const clearHotspotMarks = useCallback(() => {
+    const lease = hotspotMarksLeaseRef.current;
+    hotspotMarksLeaseRef.current = null;
+    if (!lease) return;
+    actionsRef.current?.presentTransientCanvasMarks({
+      kind: 'clear',
+      leaseToken: lease,
+      ownerToken: hotspotMarksOwnerToken,
+    });
+  }, [hotspotMarksOwnerToken]);
+
   const clearRunForDocumentChange = useCallback(() => {
     revokePreviewConsentGrants();
     // A same-id/revision replacement is still a different authority object.
@@ -2665,6 +2703,8 @@ export function AgentRunWorkspace({
     // dispatch a provider turn; the redacted Jobs record remains durable.
     providerExecutionGenerationRef.current += 1;
     stopRequestedRef.current = true;
+    // CR6b: a document replacement means the measured frame is gone.
+    clearHotspotMarks();
     resolvePendingProposalReview('stop');
     controllerRef.current?.abort();
     runIdRef.current = null;
@@ -2725,6 +2765,7 @@ export function AgentRunWorkspace({
   }, [
     // Both additions are useCallback([]) identities over refs/setters; listing
     // them cannot change when this document-boundary callback is recreated.
+    clearHotspotMarks,
     clearModelFeedbackState,
     commitDeferredResults,
     discardPlanStrengthRelease,
@@ -2853,8 +2894,12 @@ export function AgentRunWorkspace({
       // cooperatively and proves restore before resolving.
       proposalPreviewCoordinatorRef.current?.dispose();
       proposalPreviewCoordinatorRef.current = null;
+      // CR6b: the change marks are transient and workspace-scoped, so closing
+      // the workspace takes them off the photograph. The clear needs BOTH
+      // tokens, so a stale one can never erase a newer presentation.
+      clearHotspotMarks();
     },
-    [discardPlanStrengthRelease],
+    [clearHotspotMarks, discardPlanStrengthRelease],
   );
 
   // ── 4. Exact preview preparation ──
@@ -6079,6 +6124,13 @@ export function AgentRunWorkspace({
                   samplerVersion: 'canvas-sample-v1',
                   scope: 'document',
                   mode: 'diff',
+                  // CR6b: the connected-component pass is asked for ONLY on the
+                  // keyless seat, and `runSourceRef` is the live run's own
+                  // source rather than the provisional `effectiveRunSource` a
+                  // companion probe may still be resolving. On every other seat
+                  // the field is absent, no components are computed, and the
+                  // post-commit surface is byte-for-byte the pre-CR6 one.
+                  hotspots: runSourceRef.current === 'local-planner',
                 });
               } catch {
                 visualDiff = null;
@@ -6091,6 +6143,71 @@ export function AgentRunWorkspace({
                 height: visualDiff?.height ?? null,
                 parameterDeltas: proposalParameterDeltas(approvedProposal),
               });
+            /*
+              CR6b Cut B — the photograph points at what just changed.
+
+              Three gates, all of them live reads: the keyless seat, the exact
+              committed document still on screen, and at least one component
+              that survived the threshold and minimum-area policy. A zero diff
+              publishes nothing rather than inventing a zone. The provenance
+              sidecar is derived from the exact before/after DOCUMENTS, never
+              from the proposal's arguments, and is omitted entirely when the
+              change is not one it can name exactly.
+
+              Nothing here can mutate: `presentTransientCanvasMarks` shows
+              bounded rectangles over an already-committed frame, and every
+              hotspot carries `executionAuthority: 'none'`.
+            */
+            if (
+              runSourceRef.current === 'local-planner' &&
+              visualDiff &&
+              visualDiff.hotspots.length > 0 &&
+              actions?.presentTransientCanvasMarks &&
+              committedDocument &&
+              committedDocument === useEditorStore.getState().document
+            ) {
+              const provenanceTarget = agentLookProvenanceTargetV1(
+                observedDocument,
+                committedDocument,
+              );
+              const shown = actions.presentTransientCanvasMarks({
+                activeMarkId: null,
+                documentId: committedDocument.id,
+                kind: 'show',
+                marks: agentLookHotspotMarksV1(visualDiff.hotspots),
+                onActivate: () => {
+                  // A post-edit pin explains; it never applies, keeps or
+                  // reverts. The canvas host opens the human-only provenance
+                  // reading when the sidecar below is present.
+                },
+                ownerToken: hotspotMarksOwnerToken,
+                regionLabel: AGENT_LOOK_HOTSPOT_REGION_NAME_COPY,
+                sourceRevision: committedDocument.revision,
+                ...(provenanceTarget
+                  ? {
+                      inspectProvenance: {
+                        actionId: response.actionId,
+                        stepOrdinal: mutationsRef.current,
+                        toolOrFixId:
+                          approvedProposal.kind === 'tool-call'
+                            ? approvedProposal.tool
+                            : approvedProposal.kind,
+                        revisionBefore: observedDocument.revision,
+                        revisionAfter: committedDocument.revision,
+                        checkpointDigest: response.actionDigest,
+                        publicationGeneration: observedDocumentGeneration,
+                        markerLabel: agentLookProvenanceMarkerLabel(
+                          mutationsRef.current,
+                          observedDocumentGeneration,
+                        ),
+                        target: provenanceTarget,
+                      },
+                    }
+                  : {}),
+              });
+              hotspotMarksLeaseRef.current =
+                shown.code === 'presented' ? shown.leaseToken : null;
+            }
             // ADR 0033: retain the locally computed heatmap as the `diff`
             // part of the next verify observation — the identical raster the
             // human reviewer sees, under the same consent as the preview.
@@ -7729,6 +7846,9 @@ export function AgentRunWorkspace({
     addTimeline('pause-requested', 'ok', turns);
   };
   const stopOrClear = () => {
+    // CR6b: Stop and Clear both retire the change marks. They describe a frame
+    // the operator is no longer being told anything about.
+    clearHotspotMarks();
     if (controllerRef.current) {
       stopRequestedRef.current = true;
       resolvePendingProposalReview('stop');

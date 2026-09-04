@@ -1,8 +1,9 @@
-import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Fragment, useState, type ErrorInfo, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 import {
   collapsePixelProvenanceStages,
+  type PixelProvenanceAgentStepMarkerV1,
   type PixelProvenanceColor,
   type PixelProvenanceDisplayStage,
   type PixelProvenanceInspection,
@@ -107,8 +108,33 @@ function CollapsedRows({ stage }: { readonly stage: Extract<PixelProvenanceDispl
   );
 }
 
+/**
+ * CR6b — the display-only agent-step marker, rendered immediately BEFORE the
+ * real stage the automation step created.
+ *
+ * It is a caption, not a checkpoint: it has no colour, no ΔE, and no
+ * contribution, because the compositor did not render it. The real stage below
+ * keeps its own value and delta exactly as it would without a sidecar.
+ */
+function AgentStepMarkerRow({ marker }: { readonly marker: PixelProvenanceAgentStepMarkerV1 }) {
+  return (
+    <tr className="border-t border-border" data-pixel-provenance-agent-step={marker.stageId}>
+      <td className="py-2" colSpan={3}>
+        <span className="inline-flex items-center gap-2 rounded border border-accent-muted bg-accent-surface px-2 py-1 text-[11px] tabular-nums text-primary">
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-accent" />
+          {marker.label}
+          <span className="text-secondary">
+            revision {marker.revisionBefore} → {marker.revisionAfter}
+          </span>
+        </span>
+      </td>
+    </tr>
+  );
+}
+
 function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspection }) {
   const largestStageId = inspection.largestContributor?.stageId ?? null;
+  const agentStep = inspection.agentStep;
   return (
     <div className="space-y-4">
       {inspection.layers.map((layer) => {
@@ -129,9 +155,22 @@ function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspec
                   <tr><th className="py-2 pr-3">Stage</th><th className="py-2 pr-3">Contribution</th><th className="py-2">Output</th></tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => row.kind === 'collapsed'
-                    ? <CollapsedRows key={row.id} stage={row} />
-                    : <StageRow key={row.id} stage={row} />)}
+                  {rows.map((row) => {
+                    // The marker precedes the matched stage wherever it sits —
+                    // including inside a collapsed run of no-visible-change
+                    // stages, where it precedes the run rather than hiding.
+                    const marked = agentStep !== null && (row.kind === 'collapsed'
+                      ? row.stages.some((stage) => stage.id === agentStep.stageId)
+                      : row.id === agentStep.stageId);
+                    return (
+                      <Fragment key={row.id}>
+                        {marked && agentStep ? <AgentStepMarkerRow marker={agentStep} /> : null}
+                        {row.kind === 'collapsed'
+                          ? <CollapsedRows stage={row} />
+                          : <StageRow stage={row} />}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

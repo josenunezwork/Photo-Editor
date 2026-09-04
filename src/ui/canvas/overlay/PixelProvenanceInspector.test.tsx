@@ -39,6 +39,7 @@ function inspection(): PixelProvenanceInspection {
     final: { srgb8: [60, 90, 120, 255], srgb16: [15420, 23130, 30840, 65535] },
     largestContributor: { stageId: 'blend', label: 'Blend With Backdrop', layerName: 'Sky', deltaE: 9.75 },
     stageCap: { limit: 3, evaluated: 3, omitted: 4, hit: true },
+    agentStep: null,
     layers: [{
       id: 'layer',
       name: 'Sky',

@@ -33,12 +33,26 @@ const BP_MAX = 10_000;
   reader still finds the whole vocabulary in one module. The bridge renders
   them before the root exists; see `run/agentLookEntry.ts` for why that edge
   runs in this direction and not the other.
+
+  CR6b's post-edit HOTSPOT strings are there for the same reason and no other:
+  the hotspot marks are published by the run loop after a witnessed keyless
+  commit, and that loop lives in the workspace chunk. A static import of this
+  module from there would make `agent-look` a dependency of the workspace and
+  fetch the whole Look feature on open. `agentLookPercentCopy` moved with them
+  because they format with it; it is pure arithmetic and has no root ties.
 */
+import { agentLookPercentCopy } from '@/ui/automation/agentRun/run/agentLookEntry';
+
 export {
   AGENT_LOOK_BUTTON_COPY,
+  AGENT_LOOK_HOTSPOT_REGION_NAME_COPY,
   AGENT_LOOK_NO_DOCUMENT_COPY,
   AGENT_LOOK_TOOLTIP_COPY,
   AGENT_LOOK_UNAVAILABLE_COPY,
+  agentLookHotspotDeltaCopy,
+  agentLookHotspotPinLabel,
+  agentLookPercentCopy,
+  agentLookProvenanceMarkerLabel,
 } from '@/ui/automation/agentRun/run/agentLookEntry';
 
 export const AGENT_LOOK_APPROVE_COPY = 'Approve';
@@ -71,11 +85,6 @@ export const AGENT_LOOK_ACTION_LABELS: Readonly<Record<AgentLookFixIdV1, string>
   'editor.image.auto-contrast': 'Auto Contrast',
   'editor.image.auto-white-balance': 'Auto White Balance',
 });
-
-/** A basis-point integer rendered as a percentage with one decimal place. */
-export function agentLookPercentCopy(basisPoints: number): string {
-  return `${(Math.max(0, Math.min(BP_MAX, basisPoints)) / 100).toFixed(1)}%`;
-}
 
 /** A gray-world ratio (basis points of 2.0) rendered as its ×1.00 reading. */
 export function agentLookRatioCopy(basisPoints: number): string {
@@ -130,41 +139,4 @@ export function agentLookIneligibleMessage(_reason: AgentLookIneligibleReasonV1)
   // One honest sentence for every excluded shape: v1 refuses to imply that
   // some other arrangement of the same document would have worked.
   return AGENT_LOOK_INELIGIBLE_COPY;
-}
-
-/* ── Cut B: post-edit change marks ────────────────────────────────────────── */
-
-export const AGENT_LOOK_HOTSPOT_REGION_NAME_COPY = 'Change hotspots';
-
-/**
- * The delta clause for one hotspot. It always uses the largest honestly
- * measured movement and never calls a changed area a defect.
- */
-export function agentLookHotspotDeltaCopy(hotspot: Readonly<{
-  luminanceDeltaBp: number;
-  redGreenDeltaBp: number | null;
-  blueGreenDeltaBp: number | null;
-  coverageBp: number;
-}>): string {
-  const signed = (label: string, value: number): string =>
-    `${label} ${value >= 0 ? '+' : '−'}${agentLookPercentCopy(Math.abs(value))}`;
-  const candidates: readonly (readonly [string, number])[] = [
-    ['Luminance', hotspot.luminanceDeltaBp],
-    ...(hotspot.redGreenDeltaBp === null ? [] : [['Red/green', hotspot.redGreenDeltaBp] as const]),
-    ...(hotspot.blueGreenDeltaBp === null ? [] : [['Blue/green', hotspot.blueGreenDeltaBp] as const]),
-  ];
-  let best: readonly [string, number] | null = null;
-  for (const candidate of candidates) {
-    if (!best || Math.abs(candidate[1]) > Math.abs(best[1])) best = candidate;
-  }
-  if (!best || best[1] === 0) return `Changed pixels ${agentLookPercentCopy(hotspot.coverageBp)}`;
-  return signed(best[0], best[1]);
-}
-
-export function agentLookHotspotPinLabel(rank: number, count: number, delta: string): string {
-  return `Change hotspot ${String(rank)} of ${String(count)}. ${delta}. Activate to inspect what contributed.`;
-}
-
-export function agentLookProvenanceMarkerLabel(stepOrdinal: number, generation: number): string {
-  return `Agent step ${String(stepOrdinal)} · checkpoint ${String(generation)}`;
 }

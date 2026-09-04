@@ -12,6 +12,11 @@
  * rasters are derived diagnostics: neither the baseline bytes nor the current
  * sample bytes are ever returned.
  */
+import {
+  computeAgentCheckpointDiffHotspotsV1,
+  type AgentCheckpointDiffHotspotGeometryV1,
+  type AgentCheckpointDiffHotspotV1,
+} from './agentCheckpointDiffHotspots';
 import type { AgentImageInspectionPixels } from './agentImageInspection';
 
 export const AGENT_CHECKPOINT_DIFF_IMAGE_V1 = 'checkpoint-diff-image-v1';
@@ -30,6 +35,14 @@ export type AgentCheckpointDiffImageRastersModeV1 = 'heatmap' | 'both';
 
 export interface AgentCheckpointDiffImageComputeOptionsV1 {
   readonly rasters?: AgentCheckpointDiffImageRastersModeV1;
+  /**
+   * CR6 Cut B: derive at most three change hotspots from the SAME two sample
+   * buffers, before this function returns and their scope ends. Absent — the
+   * default, and every seat but the keyless one — costs nothing at all and
+   * yields an empty list. The geometry is the document the samples were
+   * bounded down from; hotspot bounds are projected back onto it.
+   */
+  readonly hotspots?: AgentCheckpointDiffHotspotGeometryV1;
 }
 
 export interface AgentCheckpointDiffImageRastersV1 {
@@ -53,6 +66,11 @@ export interface AgentCheckpointDiffImageRastersV1 {
    * perceptual (viridis-style) ramp; unchanged pixels stay transparent.
    */
   readonly heatmap: Uint8ClampedArray;
+  /**
+   * CR6 Cut B: at most three connected change regions over the same samples.
+   * Empty unless `hotspots` geometry was requested.
+   */
+  readonly hotspots: readonly AgentCheckpointDiffHotspotV1[];
 }
 
 /** The encoded, bounded form a canvas host returns across the automation port. */
@@ -69,6 +87,8 @@ export interface AgentCheckpointDiffImageResultV1 {
   readonly maskPngByteLength: number;
   readonly heatmapPngDataUrl: string;
   readonly heatmapPngByteLength: number;
+  /** CR6 Cut B: bounded, display-only change regions. Empty unless requested. */
+  readonly hotspots: readonly AgentCheckpointDiffHotspotV1[];
 }
 
 /**
@@ -148,6 +168,13 @@ export function computeAgentCheckpointDiffImage(
     heatmap[offset + 2] = RAMP[rampOffset + 2] ?? 0;
     heatmap[offset + 3] = 255;
   }
+  // CR6 Cut B: the component pass runs HERE, over the two buffers this
+  // function already holds, because they are the only place the pre-commit
+  // baseline and the post-commit sample coexist. No render, no readback, no
+  // PNG decode — and nothing at all when the caller did not ask.
+  const hotspots = options.hotspots
+    ? computeAgentCheckpointDiffHotspotsV1(before, after, options.hotspots)
+    : Object.freeze([] as readonly AgentCheckpointDiffHotspotV1[]);
   // Freeze the wrapper only: freezing a non-empty typed array is a TypeError.
   return Object.freeze({
     version: AGENT_CHECKPOINT_DIFF_IMAGE_V1,
@@ -159,6 +186,7 @@ export function computeAgentCheckpointDiffImage(
     maxChannelDelta: maxDelta,
     mask,
     heatmap,
+    hotspots,
   });
 }
 
@@ -183,6 +211,7 @@ export function createExactAgentCheckpointDiffImageResult(
     maskPngByteLength: { configurable: false, enumerable: true, value: fields.maskPngByteLength, writable: false },
     heatmapPngDataUrl: { configurable: false, enumerable: true, value: fields.heatmapPngDataUrl, writable: false },
     heatmapPngByteLength: { configurable: false, enumerable: true, value: fields.heatmapPngByteLength, writable: false },
+    hotspots: { configurable: false, enumerable: true, value: Object.freeze([...fields.hotspots]), writable: false },
   });
   return Object.freeze(result);
 }

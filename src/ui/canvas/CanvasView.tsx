@@ -4143,7 +4143,15 @@ export function CanvasView() {
     showToast('Click the image to inspect its pixel provenance.', 'info');
   }, [showToast]);
 
-  const inspectPixelProvenanceAt = useCallback((expectedDocument: EditorDocument, x: number, y: number) => {
+  const inspectPixelProvenanceAt = useCallback((
+    expectedDocument: EditorDocument,
+    x: number,
+    y: number,
+    // CR6b: an optional, display-only sidecar naming one witnessed automation
+    // step. It is carried, never interpreted, by this file: the pure module
+    // decides whether the step's exact identity still holds.
+    agentStepBinding: import('@/lib/pixelOps/pixelProvenance').PixelProvenanceAgentStepBindingV1 | null = null,
+  ) => {
     const compositor = compositorRef.current;
     if (!compositor) {
       setPixelProvenanceResult({
@@ -4157,7 +4165,7 @@ export function CanvasView() {
     // armed the one-shot tool and pressed the primary pointer button. In
     // particular, pointer movement cannot schedule GPU work or a readback.
     void import('@/lib/pixelOps/pixelProvenance').then(({ inspectPixelProvenance }) => {
-      const result = inspectPixelProvenance(compositor, expectedDocument, x, y);
+      const result = inspectPixelProvenance(compositor, expectedDocument, x, y, undefined, agentStepBinding);
       const current = useEditorStore.getState().document;
       if (current === expectedDocument && current.revision === expectedDocument.revision) {
         setPixelProvenanceResult(result);
@@ -5366,7 +5374,7 @@ export function CanvasView() {
   }, [resolveAgentCheckpointDiffStores, resolveAgentInspectionSampleModule]);
 
   const agentCheckpointDiffImageCapabilityRef = useRef<AgentCheckpointDiffCapabilityV1 | null>(null);
-  const checkpointDiffImage = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode, rasters: rastersMode }: import('./CanvasActionsContext').AgentCheckpointDiffImageRequest) => {
+  const checkpointDiffImage = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode, rasters: rastersMode, hotspots: hotspotsRequested }: import('./CanvasActionsContext').AgentCheckpointDiffImageRequest) => {
     const stores = await resolveAgentCheckpointDiffStores();
     const store = stores?.image;
     const sampleModule = await resolveAgentInspectionSampleModule();
@@ -5395,7 +5403,15 @@ export function CanvasView() {
       const capability = agentCheckpointDiffImageCapabilityRef.current;
       agentCheckpointDiffImageCapabilityRef.current = null;
       const rasters = capability
-        ? store.diffImageWithCapability(capability, input, { rasters: rastersMode ?? 'heatmap' })
+        ? store.diffImageWithCapability(capability, input, {
+            rasters: rastersMode ?? 'heatmap',
+            // CR6 Cut B: the component pass rides the SAME buffers the heatmap
+            // is derived from, inside the one call that holds both. Asking for
+            // it costs no render and no readback; not asking costs nothing.
+            ...(hotspotsRequested
+              ? { hotspots: { documentHeight: currentDocument.height, documentWidth: currentDocument.width } }
+              : {}),
+          })
         : null;
       if (!rasters) return null;
       // Encode the rasters, then let every snapshot buffer leave scope: the
@@ -5417,6 +5433,7 @@ export function CanvasView() {
         maskPngByteLength: mask?.byteLength ?? 0,
         heatmapPngDataUrl: heatmap.dataUrl,
         heatmapPngByteLength: heatmap.byteLength,
+        hotspots: rasters.hotspots,
       });
     } catch { return null; }
   }, [resolveAgentCheckpointDiffStores, resolveAgentInspectionSampleModule]);
@@ -7807,6 +7824,29 @@ export function CanvasView() {
   useEffect(() => {
     transientCanvasMarksPaintRef.current = transientCanvasMarksVisible ? transientCanvasMarks : null;
   }, [transientCanvasMarks, transientCanvasMarksVisible]);
+  /*
+    CR6b — the post-edit half of the marks seam.
+
+    A pre-edit finding's activation is the owner's alone. A post-edit hotspot
+    additionally opens the SHIPPED human-only Pixel Provenance reading at its
+    anchor, carrying the owner's sidecar so the step that made the change can
+    be named inside it — the only way an operator can ask "what contributed
+    here?" without leaving the photograph. Both halves are presentation: the
+    owner's callback moves an active id, and the reading is the same one the
+    Inspect tool starts, begun by the same human press.
+  */
+  const activateTransientCanvasMark = useCallback((markId: string) => {
+    const held = transientCanvasMarks;
+    if (!held) return;
+    held.onActivate(markId);
+    const binding = held.inspectProvenance;
+    if (!binding) return;
+    const current = useEditorStore.getState().document;
+    if (!current || !transientCanvasMarksAreCurrentV1(held, current)) return;
+    const mark = held.marks.find((candidate) => candidate.id === markId);
+    if (!mark) return;
+    inspectPixelProvenanceAt(current, mark.anchor.x, mark.anchor.y, binding);
+  }, [inspectPixelProvenanceAt, transientCanvasMarks]);
 
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
   const recentPreview = recentFiles.slice(0, 12);
@@ -8014,7 +8054,7 @@ export function CanvasView() {
           activeMarkId={transientCanvasMarks.activeMarkId}
           canvasSize={canvasSize}
           marks={transientCanvasMarks.marks}
-          onActivate={transientCanvasMarks.onActivate}
+          onActivate={activateTransientCanvasMark}
           {...(transientCanvasMarks.onAudition ? { onAudition: transientCanvasMarks.onAudition } : {})}
           regionLabel={transientCanvasMarks.regionLabel}
           viewport={viewport}
