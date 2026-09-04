@@ -262,7 +262,7 @@ import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult 
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -447,6 +447,16 @@ const InlineTextEditorLazy = lazy(() => import('./overlay/InlineTextEditor').the
 const ProjectArchiveResultDialogLazy = lazy(() => import('@/ui/projects/ProjectArchiveResultDialog').then((module) => ({ default: module.ProjectArchiveResultDialog })));
 const AnnotationOverlayLazy = lazy(() => import('./overlay/AnnotationOverlay').then((module) => ({ default: module.AnnotationOverlay })));
 const NotificationCenterLazy = lazy(() => import('./overlay/NotificationCenter').then((module) => ({ default: module.NotificationCenter })));
+/*
+ * CR8 Cut B — the editor coach's one lazy seam.
+ *
+ * `editor-coach-lazy/` is a reserved first-use root charged to the non-Agent
+ * on-demand fence: nothing under it is fetched at boot or warmed at install,
+ * and this `lazy()` payload is created only after the eligibility fact is
+ * retained AND a committed history target exists. The eager cost in this file
+ * is the loader plus one hook read; everything the Guard is lives behind it.
+ */
+const EditorGuardSurfaceLazy = lazy(() => import('./editor-coach-lazy/EditorGuardSurface').then((module) => ({ default: module.EditorGuardSurface })));
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
@@ -5124,6 +5134,39 @@ export function CanvasView() {
     };
   }, [captureHistoryThumbnail, historyThumbnailCache, historyThumbnailCaptureTarget]);
 
+  /*
+   * ── CR8 Cut B: the editor coach's one additive seam ──────────────────────
+   *
+   * Everything below is inputs. The coach itself — the evidence cache, the
+   * evaluator edge, the correction compiler, the copy, the commit — lives under
+   * `editor-coach-lazy/` and is fetched from a committed editor edit.
+   *
+   * The eligibility fact is the retained, explicit, session-only keyless choice
+   * (§2.1 constraint 1). It is published into `CanvasActionsContext` by the
+   * surface that owns the run-source control; when nothing has published it the
+   * value is `false` and the whole seam below is inert.
+   */
+  const editorCoachEligible = useEditorCoachKeylessSessionV1();
+  const editorGuardObservation = useMemo(() => ({
+    activeLayerId: document?.activeLayerId ?? null,
+    document,
+    // One opened document per tab. A tab switch or a document replace is a new
+    // session id, and the cache discards every entry rather than attaching a
+    // true measurement to the wrong photo.
+    documentSessionId: `${activeDocumentTabId}:${document?.id ?? 'none'}`,
+    eligible: editorCoachEligible,
+    liveCommands: [...history.undoStack, ...history.redoStack],
+    // A composite readback while a pointer owns the canvas competes with the
+    // tool for the same GPU. This is the same predicate the transient-document
+    // seam already uses to decide that a gesture is mid-flight.
+    pointerActive: sourceDocumentEditIsActive(),
+    target: historyThumbnailCaptureTarget,
+  }), [
+    activeDocumentTabId, document, editorCoachEligible, history.redoStack, history.undoStack,
+    historyThumbnailCaptureTarget, sourceDocumentEditIsActive,
+  ]);
+
+
   const previewHistorySnapshot = useCallback((preview: HistoryScrubPreview | null) => {
     const current = historyScrubPreviewRef.current;
     if (current?.dataUrl === preview?.dataUrl && current?.label === preview?.label) return;
@@ -5259,6 +5302,39 @@ export function CanvasView() {
     },
     [resolveAgentInspectionSampleModule],
   );
+
+  const editorGuardPorts = useMemo(() => ({
+    announce: (message: string) => { setTransientDocumentPreviewAnnouncement(message); },
+    captureHistogram: () => {
+      const state = useEditorStore.getState();
+      const layer = activeLayerOf(state.document);
+      return !layer || layer.type === 'group' ? null : state.resourceBridge?.captureHistogram(layer) ?? null;
+    },
+    inspectCommitted: async (metrics: readonly AgentImageInspectionRequest['metrics'][number][]) => {
+      const current = useEditorStore.getState().document;
+      if (!current) return null;
+      return inspectImage({
+        documentId: current.id,
+        expectedDocument: current,
+        expectedRevision: current.revision,
+        metrics,
+        scope: 'document',
+      });
+    },
+    /*
+     * The offer half's two ports, refused at the seam.
+     *
+     * Staging a candidate means showing a speculative document through cr1's
+     * ONE canvas slot, which is `{ owner, lease }`-keyed: the Guard holds no
+     * owner token and minting a second slot is exactly what binding rule 7
+     * forbids. `AGENT_CRITIC_GUARD_OFFERS_ENABLED_V1` ships `false`, so the
+     * verification pass that would need these never runs in this build; the
+     * controller's own tests drive both through injected ports. Wiring them to
+     * a real registration is the lane that owns cr1's slot registration.
+     */
+    inspectStaged: async () => null,
+    showStagedDocument: () => false,
+  }), [inspectImage]);
 
   /**
    * CR3 — the displayed-frame readback port.
@@ -8708,6 +8784,19 @@ export function CanvasView() {
         history={notificationHistory}
         onClearHistory={clearNotificationHistory}
         onDismiss={dismissNotification}
+      /></Suspense> : null}
+      {/*
+        CR8 Cut B — the editor coach.
+
+        It mounts only while the session retains an explicitly selected keyless
+        run source (§2.1 constraint 1: never inferred from a missing key, an
+        absent companion, a transport failure, or a default), so a provider seat
+        renders byte-identically to before this lane. The surface renders
+        nothing at all until the controller has a measured sentence.
+      */}
+      {editorCoachEligible ? <Suspense fallback={null}><EditorGuardSurfaceLazy
+        observation={editorGuardObservation}
+        ports={editorGuardPorts}
       /></Suspense> : null}
       {engineError ? (
         <div

@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import type {
@@ -514,6 +514,59 @@ export interface CanvasActions extends AutomationCanvasActions {
   beginAnnotationPlacement: () => void;
   /** Starts the human-only, one-shot read-only pixel provenance inspector. */
   beginPixelProvenanceInspection: () => void;
+}
+
+/*
+ * CR8 §2.1 constraint 1 / north-star §11.19 item 1 — the editor coach's one
+ * eligibility fact.
+ *
+ * The Guard speaks about hand edits made "outside any run", and v1 binds that
+ * phrase to ONE thing: a session in which the operator has explicitly selected
+ * the keyless local planner as the run source and still retains that choice.
+ * It is never inferred from a missing key, an absent companion, a transport
+ * failure, or a default — inference is how a provider seat would quietly grow a
+ * surface it must not have (§2.1 constraint 1 forbids exactly those four).
+ *
+ * WHY THE SIGNAL LIVES HERE. The run-source choice is state inside the Agent
+ * Run workspace, and the canvas may not import that graph. This is the eager,
+ * agent-agnostic, canvas-owned contract file the workspace already consumes for
+ * `useCanvasActions`, so the workspace can publish one boolean into it in one
+ * line with no new edge in the forbidden direction.
+ *
+ * IT GRANTS NOTHING. The value can only make a local, advisory, measurement-
+ * only surface appear; it cannot approve, keep, commit, arm, or spend anything,
+ * and nothing reads it but the coach. It is session-only: never persisted,
+ * never serialised, never in a request, a receipt, or a job record.
+ */
+let editorCoachKeylessSessionRetained = false;
+const editorCoachKeylessSessionListeners = new Set<() => void>();
+
+/**
+ * Publishes the retained keyless choice. `false` — including on unmount, on a
+ * source change, and on a cleared choice — synchronously removes the coach.
+ */
+export function publishEditorCoachKeylessSessionV1(retained: boolean): void {
+  if (editorCoachKeylessSessionRetained === retained) return;
+  editorCoachKeylessSessionRetained = retained;
+  for (const listener of [...editorCoachKeylessSessionListeners]) listener();
+}
+
+export function editorCoachKeylessSessionRetainedV1(): boolean {
+  return editorCoachKeylessSessionRetained;
+}
+
+export function subscribeEditorCoachKeylessSessionV1(listener: () => void): () => void {
+  editorCoachKeylessSessionListeners.add(listener);
+  return () => { editorCoachKeylessSessionListeners.delete(listener); };
+}
+
+/** Reads the fact in render. Fails closed: absent means the coach does not mount. */
+export function useEditorCoachKeylessSessionV1(): boolean {
+  return useSyncExternalStore(
+    subscribeEditorCoachKeylessSessionV1,
+    editorCoachKeylessSessionRetainedV1,
+    () => false,
+  );
 }
 
 interface CanvasActionsRegistry {

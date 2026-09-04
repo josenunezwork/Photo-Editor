@@ -325,6 +325,22 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/evaluators/designColorMetrics.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/evaluators/designRenderSampling.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/grammar/designSpecV2.ts' },
+  // CR8 Cut B — the editor coach. Exact paths, one line per module, and NOT a
+  // `src/ui/canvas/editor-coach-lazy/` prefix rule: a prefix would silently
+  // adopt whatever a later lane drops into the directory, and this root is
+  // charged to the non-Agent on-demand fence that CR8c repriced by measurement.
+  // The whole graph is reached through exactly one door — CanvasView's
+  // `lazy(() => import('./editor-coach-lazy/EditorGuardSurface'))` — after a
+  // committed editor edit, so nothing here is warmed at install.
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/EditorGuardSurface.tsx' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/EditorGuardLine.tsx' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/EditorGuardLine.copy.ts' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/useEditorGuardController.ts' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.ts' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.ts' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardCommit.ts' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardSuppressionStore.ts' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardTypes.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
