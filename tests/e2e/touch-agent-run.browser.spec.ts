@@ -10,7 +10,9 @@ import {
   AGENT_CANVAS_REPLY_APPROVE_COPY,
   AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
   AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY,
+  AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
   AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY,
+  CRITIC_VOICE_COPY_V1,
   agentDeferredMilestoneWaitingSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
 } from '@/ui/automation/agentRun/workspace/copy';
@@ -1445,5 +1447,106 @@ test('post-edit change marks on a phone publish behind the modal sheet, and no t
     .toBe('live');
   expect(await editorHistoryState(page)).toEqual(committed);
   await assertNoViewportOverflow(page);
+  browserErrors.assertClean();
+});
+
+
+/* ── CR8a-feed — the reading, on a phone ─────────────────────────────────────
+ *
+ * The desktop arm proves the measurement; this proves it is legible where the
+ * review column is not. At 375 x 812 a pending plan drops CR1's sheet to peek,
+ * which takes the whole review column out of the tree — so if the readings
+ * lived anywhere but inside the chip host, a phone would show pixels that clip
+ * and say nothing about them.
+ *
+ * The fixture is the flat `#f0f0f0` raster the desktop arm explains: bright
+ * enough that a subtle brighten clips every pixel, dark enough that the
+ * committed document clips none, so the finding does not depend on the content
+ * of a photograph.
+ */
+async function openCriticFixtureTouchEditor(page: Page): Promise<Locator> {
+  await openFreshEditor(page);
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation)))
+    .toBe(true);
+  const canvas = page.locator('#canvas-workspace');
+  await expect(canvas).toBeVisible();
+  const dataTransfer = await page.evaluateHandle(async () => {
+    const transfer = new DataTransfer();
+    const source = document.createElement('canvas');
+    source.width = 96;
+    source.height = 96;
+    const context = source.getContext('2d');
+    if (!context) throw new Error('No 2D context for the critic fixture.');
+    context.fillStyle = '#f0f0f0';
+    context.fillRect(0, 0, 96, 96);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      source.toBlob((result) => resolve(result), 'image/png');
+    });
+    if (!blob) throw new Error('The critic fixture PNG did not encode.');
+    transfer.items.add(new File([blob], 'cr8a-feed-touch.png', { type: 'image/png' }));
+    return transfer;
+  });
+  await canvas.dispatchEvent('dragover', { dataTransfer });
+  await canvas.dispatchEvent('drop', { dataTransfer });
+  await dataTransfer.dispose();
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().setExperienceMode('pro');
+  });
+  await expect
+    .poll(async () => page.evaluate(async () => {
+      const editor = await import('/src/state/editorStore.ts');
+      return editor.useEditorStore.getState().document?.layers.length ?? 0;
+    }))
+    .toBe(1);
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  await expect(workspace).toBeVisible();
+  return workspace;
+}
+
+test('reads the critics\u2019 measurement in phone peek at 375 by 812', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await openCriticFixtureTouchEditor(page);
+  const canvas = page.locator('#canvas-workspace');
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+  const before = await editorHistoryState(page);
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Make it a little brighter.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await primaryAgentAction(workspace).click();
+
+  // Peek, and genuinely non-modal: the photograph the reading is about is the
+  // thing on screen.
+  await expect(peekSheet).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveCount(0);
+  await expect(canvas).toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+
+  const suggestions = page.getByRole('region', {
+    name: AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+  });
+  await expect(suggestions).toHaveCount(1);
+  await expect(suggestions).toBeVisible();
+  const printer = CRITIC_VOICE_COPY_V1['highlight-clipping-introduced'];
+  const clipping = suggestions.locator(
+    '[data-critic-code="highlight-clipping-introduced"]',
+  );
+  await expect(clipping).toHaveCount(1);
+  await expect(clipping).toContainText(printer.label);
+  await expect(clipping).toContainText(printer.stance);
+  await expect(clipping).toContainText(/\d+\.\d%/u);
+
+  // A reading is copy on a phone too: no control, no gesture, nothing applied.
+  await expect(suggestions.getByRole('button')).toHaveCount(0);
+  await assertNoViewportOverflow(page);
+  expect(await editorHistoryState(page)).toEqual(before);
   browserErrors.assertClean();
 });

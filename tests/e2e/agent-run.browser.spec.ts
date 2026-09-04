@@ -23,6 +23,9 @@ import {
   AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY,
   AGENT_CANVAS_REPLY_TRIGGER_COPY,
   AGENT_COMPLETED_STATUS_COPY,
+  AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+  AGENT_CRITIC_NO_ALTERNATIVE_COPY,
+  CRITIC_VOICE_COPY_V1,
   AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
   AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
   AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
@@ -7917,5 +7920,141 @@ test('approving the Look that is showing lands exactly one undoable edit and clo
   // And it survives: the acknowledgement is the region's standing sentence.
   await expect(fan.locator('[data-agent-fan-status="true"]'))
     .toContainText('Kept “Clarity Pop” as one undoable edit.');
+  browserErrors.assertClean();
+});
+
+
+/* ── CR8a-feed — the critics speak about the frame on the canvas ─────────────
+ *
+ * ## What only a browser can prove
+ * Everything load-bearing about this feed is a GPU readback of two different
+ * documents. jsdom can prove the plumbing (and does, in
+ * `AgentRunWorkspace.localPlanner.test.tsx`), but only a real compositor can
+ * show that the committed half and the DISPLAYED SPECULATIVE half are actually
+ * different pixels: `inspectImage` samples the installed document while the
+ * canvas is showing a negative transient revision, and cr3b's displayed-frame
+ * readback samples the frame itself. If the feed ever read the same document
+ * twice, every reading would be "nothing changed" — and in jsdom, with both
+ * ports doubled, that mistake is invisible.
+ *
+ * ## The fixture, and why it is what it is
+ * One flat opaque `#f0f0f0` raster: 240/255 is bright enough that a subtle
+ * brighten pushes every pixel past the 253/255 clip threshold, and far enough
+ * below it that the committed document clips nothing at all. So the before
+ * half measures 0 bp of clipped highlights and the after half measures the
+ * whole image, which makes the finding deterministic instead of dependent on
+ * the content of a photograph. Any flat colour in that band would do; the
+ * point is the asymmetry, not the number.
+ *
+ * "Make it a little brighter." routes through cr2's word table to the shipped
+ * `brighten-subtle` preset, so this lands on the plan seat — the same seat
+ * cr3c's rail mounts on, which is what lets one scenario prove the reading is
+ * re-derived when the handle moves.
+ */
+async function openCriticFixtureEditor(page: Page, name: string): Promise<void> {
+  await openFreshEditor(page);
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation)))
+    .toBe(true);
+  await page.evaluate(async (fileName) => {
+    const api = (window as Window & {
+      gimpshopAutomation?: { openImageDataUrl: (request: { dataUrl: string; name: string }) => Promise<unknown> };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+    const source = document.createElement('canvas');
+    source.width = 96;
+    source.height = 96;
+    const context = source.getContext('2d');
+    if (!context) throw new Error('No 2D context for the critic fixture.');
+    // Bright, opaque, and deliberately BELOW the clip threshold.
+    context.fillStyle = '#f0f0f0';
+    context.fillRect(0, 0, 96, 96);
+    await api.openImageDataUrl({ dataUrl: source.toDataURL('image/png'), name: fileName });
+  }, `${name}.png`);
+  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
+  await settleRender(page);
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await expect(agentRunWorkspaceRegion(page)).toBeVisible();
+}
+
+test('speaks a measured clipping reading about the displayed frame, and re-derives it with the handle', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openCriticFixtureEditor(page, 'CR8a-feed critic voices');
+  const workspace = agentRunWorkspaceRegion(page);
+  const canvas = page.locator('#canvas-workspace');
+  await expect(canvas).not.toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  await expect(
+    page.getByRole('region', { name: AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY }),
+  ).toHaveCount(0);
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Make it a little brighter.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const card = workspace.getByTestId('agent-run-plan-review');
+  await expect.poll(async () => card.count()).toBe(1);
+  await expect(canvas).toHaveAttribute(
+    'data-transient-document-preview-active',
+    'true',
+  );
+  const before = await editorMutationState(page);
+
+  // The reading, about the frame the compositor is presenting.
+  const suggestions = page.getByRole('region', {
+    name: AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+  });
+  await expect(suggestions).toHaveCount(1);
+  const printer = CRITIC_VOICE_COPY_V1['highlight-clipping-introduced'];
+  const clipping = suggestions.locator(
+    '[data-critic-code="highlight-clipping-introduced"]',
+  );
+  await expect(clipping).toHaveCount(1);
+  await expect(clipping).toContainText(printer.label);
+  await expect(clipping).toContainText(printer.stance);
+  // A magnitude the evaluator wrote, not a word this surface chose.
+  await expect(clipping).toContainText(/\d+\.\d%/u);
+  // One measured frame means no honest alternative, so the reading is text.
+  await expect(suggestions.getByRole('button')).toHaveCount(0);
+  await expect(suggestions).toContainText(AGENT_CRITIC_NO_ALTERNATIVE_COPY);
+  // A reading is copy: nothing has been staged, committed, or approved.
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // Move the handle to the neutral end. The frame changes, so the reading is
+  // re-derived from the new pixels — and those pixels no longer clip.
+  const thumb = page.getByRole('slider', { name: 'Proposal strength' });
+  await expect(thumb).toBeVisible();
+  await expect(thumb).toHaveAttribute('aria-valuetext', /^100% strength\./);
+  // `locator.press` addresses the rail's own tab stop. A bare `keyboard.press`
+  // here would land on `document.body`, which owns no rail.
+  await thumb.press('Home');
+  await expect(thumb).toHaveAttribute('aria-valuetext', /^0% strength\./);
+  await expect(clipping).toHaveCount(0);
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // And back up: the reading returns for the frame that does clip, which is
+  // what proves the withdrawal above was a measurement and not a teardown.
+  await thumb.press('End');
+  await expect(thumb).toHaveAttribute('aria-valuetext', /^200% strength\./);
+  await expect(clipping).toHaveCount(1);
+
+  // The voice changed no commit path: `Approve Plan` is still the one press
+  // that approves a plan, and it still produces exactly one undoable edit.
+  await thumb.press('Escape');
+  await card.getByRole('button', { name: 'Approve Plan' }).click();
+  await approvePendingAgentProposal(page, workspace);
+  await expect
+    .poll(async () => (await editorMutationState(page)).revision)
+    .toBe((before.revision ?? 0) + 1);
+  expect((await editorMutationState(page)).undo).toBe(before.undo + 1);
   browserErrors.assertClean();
 });
