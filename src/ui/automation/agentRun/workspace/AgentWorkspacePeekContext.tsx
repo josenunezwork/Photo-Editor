@@ -28,9 +28,33 @@ export interface AgentWorkspaceSheetModeRequest {
   readonly insetPx: number;
 }
 
-export interface AgentWorkspacePeekRegistration {
+/**
+ * Who is asking for the strip (north-star § 11.22).
+ *
+ * CR1 shipped one kind: a proposal whose speculative pixels are on the canvas.
+ * CR4-mount then put the same chip host on screen for a live run-history group
+ * — the state in which nothing is pending review — and that seat had no way to
+ * ask for peek at all, so on a phone its Keep and its exit rendered nowhere.
+ *
+ * The kind decides exactly two things and nothing else: who may request the
+ * strip, and which owner wins when both exist. It mints no authority, carries
+ * no verb, and does not change peek entry, exit, focus hand-back, the re-entry
+ * guard, or the 375-px geometry — all of which stay CR1's.
+ */
+export type AgentWorkspacePeekOwnerKind = 'canvas-reply' | 'run-history';
+
+/** What every owner supplies, whatever it is presenting. */
+interface AgentWorkspacePeekOwnerIdentityV1 {
   /** The stable proposal/source fingerprint. Never a lease, never persisted. */
   readonly ownerToken: string;
+  /** False once the owner has released the canvas but is still under review. */
+  readonly active: boolean;
+}
+
+/** CR1's owner: a derived proposal or plan showing on the canvas. */
+export interface AgentWorkspaceCanvasReplyPeekOwnerV1
+  extends AgentWorkspacePeekOwnerIdentityV1 {
+  readonly kind: 'canvas-reply';
   /**
    * The Canvas-minted lease, or `null` while the transition is still being
    * requested: peek has to commit before the canvas is reachable enough to
@@ -39,12 +63,59 @@ export interface AgentWorkspacePeekRegistration {
   readonly leaseToken: string | null;
   readonly title: string;
   readonly target: string;
-  /** False once the owner has released the canvas but is still under review. */
-  readonly active: boolean;
   readonly requestCommittedFrame: () => void;
   readonly requestProposalFrame: () => void;
   readonly approve: () => void;
   readonly returnToReview: () => void;
+}
+
+/**
+ * CR4-peek's owner: an admitted Instant window whose witnessed edits are
+ * already applied.
+ *
+ * It deliberately carries none of CR1's callbacks. There is no lease, because
+ * nothing speculative is on the canvas; no `approve`, because nothing is
+ * pending; and — most importantly — no `keep`, because the window's one
+ * settlement path reaches the strip through the host's single `primaryAction`
+ * slot, and a second route to it here would be a second decision surface.
+ */
+export interface AgentWorkspaceRunHistoryPeekOwnerV1
+  extends AgentWorkspacePeekOwnerIdentityV1 {
+  readonly kind: 'run-history';
+}
+
+export type AgentWorkspacePeekRegistration =
+  | AgentWorkspaceCanvasReplyPeekOwnerV1
+  | AgentWorkspaceRunHistoryPeekOwnerV1;
+
+/**
+ * Which registered owner holds the strip (north-star § 11.22).
+ *
+ * A pending review outranks a settled window, always: its strip's primary is
+ * `Approve` over pixels that are not applied yet, and the run-history seat's is
+ * `Keep` over pixels that are. Showing the second while the first is waiting
+ * would put the post-commit verb over an uncommitted view — so `canvas-reply`
+ * wins whenever both are active, which is also what makes § 11.21's "second
+ * control is `Back to Review` only if a review is pending" true by
+ * construction rather than by a second condition somewhere else.
+ *
+ * An inactive owner is not an owner: CR1 sets `active: false` once its frame
+ * is released but its review is still up, and that state must hand the strip
+ * back rather than hold it empty.
+ *
+ * Exported as a rule rather than written inline so a later lane's owner kind is
+ * a row in a table instead of a paragraph in a component.
+ */
+export function agentWorkspacePeekOwnerV1(
+  registrations: readonly AgentWorkspacePeekRegistration[],
+): AgentWorkspacePeekRegistration | null {
+  let runHistory: AgentWorkspacePeekRegistration | null = null;
+  for (const registration of registrations) {
+    if (!registration.active) continue;
+    if (registration.kind === 'canvas-reply') return registration;
+    runHistory ??= registration;
+  }
+  return runHistory;
 }
 
 export interface AgentWorkspacePeekContextValue {
@@ -62,7 +133,12 @@ export interface AgentWorkspacePeekContextValue {
    * content that peek marks `inert`.
    */
   readonly peekHost: HTMLElement | null;
-  /** Returns its own unregister cleanup. */
+  /**
+   * Returns its own unregister cleanup. One registration per owner KIND: a
+   * second `canvas-reply` replaces the first, and a `run-history` owner stands
+   * beside it rather than evicting it, so the precedence above is what decides
+   * between them instead of registration order.
+   */
   readonly registerPeek: (registration: AgentWorkspacePeekRegistration) => () => void;
 }
 

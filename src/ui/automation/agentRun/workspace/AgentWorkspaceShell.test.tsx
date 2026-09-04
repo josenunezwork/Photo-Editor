@@ -10,6 +10,7 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
     // so the Shell's peek transition can be exercised without the run loop.
     const peek = useAgentWorkspacePeek();
     useEffect(() => peek.registerPeek({
+      kind: 'canvas-reply',
       ownerToken: 'canvas-reply:test',
       leaseToken: null,
       title: 'Add Non-destructive Adjustment',
@@ -20,6 +21,17 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
       requestProposalFrame: () => undefined,
       returnToReview: () => undefined,
     }), [peek]);
+    // CR4-peek — the second owner kind, registered exactly as the run loop
+    // does it: an admitted Instant window whose witnessed edits are applied,
+    // with no lease, no proposal and no verb of its own.
+    useEffect(() => {
+      if (!runHistoryOwnerActive.value) return;
+      return peek.registerPeek({
+        kind: 'run-history',
+        ownerToken: 'agent-instant-run-history:test',
+        active: true,
+      });
+    }, [peek]);
     return (
       <>
         <textarea
@@ -36,6 +48,8 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
 
 /** Flipped by a test before rendering to simulate "a proposal wants the canvas". */
 const peekOwnerActive = { value: false };
+/** CR4-peek — "an admitted Instant window has applied at least one edit". */
+const runHistoryOwnerActive = { value: false };
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { TooltipProvider } from '@/ui/primitives';
@@ -55,6 +69,7 @@ vi.stubGlobal(
 afterEach(() => {
   cleanup();
   peekOwnerActive.value = false;
+  runHistoryOwnerActive.value = false;
   useAgentWorkspaceStore.setState({
     focusRequest: 0,
     ledgerHost: null,
@@ -481,6 +496,103 @@ describe('AgentWorkspaceShell phone peek', () => {
       expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
     });
     // With no owner the sheet is the ordinary modal again.
+    expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('role')).toBe('dialog');
+  });
+});
+
+/**
+ * CR4-peek — the second owner kind at the Shell seam (north-star § 11.22).
+ *
+ * The precedence itself is a pure rule with its own table
+ * (`transientDocumentPreviewWiring.contract.test.ts`); these are the two things
+ * only the Shell can answer: that a run-history owner alone is enough to reach
+ * peek at all, and that two owners can be held at once rather than one
+ * silently evicting the other.
+ */
+describe('AgentWorkspaceShell phone peek — the run-history owner', () => {
+  function renderSheet(sheetMode: 'review' | 'peek', onRequestSheetMode = vi.fn()) {
+    render(
+      <TooltipProvider>
+        <AgentWorkspaceShell
+          onClose={vi.fn()}
+          onRequestSheetMode={onRequestSheetMode}
+          presentation="sheet"
+          sheetMode={sheetMode}
+        />
+      </TooltipProvider>,
+    );
+    return onRequestSheetMode;
+  }
+
+  it('reaches peek with no canvas-reply offer at all', async () => {
+    // The state CR4-mount could not reach: an admitted Instant window applies
+    // its edits without pausing, so nothing is ever pending review and CR1's
+    // owner never registers. Before § 11.22 that meant no strip, so `Keep` and
+    // the exit rendered nowhere on a phone.
+    peekOwnerActive.value = false;
+    runHistoryOwnerActive.value = true;
+    const onRequestSheetMode = renderSheet('review');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'peek', insetPx: expect.any(Number) });
+    });
+  });
+
+  it('drops dialog semantics for it exactly as it does for a proposal', async () => {
+    peekOwnerActive.value = false;
+    runHistoryOwnerActive.value = true;
+    renderSheet('peek');
+
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('data-agent-workspace-sheet'),
+      ).toBe('peek');
+    });
+    const sheet = document.querySelector('[data-agent-workspace-sheet]')!;
+    // § 11.22: the owner kind decides who may ask. Peek's own rules — non-modal,
+    // inert review subtree, sibling host — are CR1's and are unchanged.
+    expect(sheet.getAttribute('role')).toBeNull();
+    expect(sheet.getAttribute('aria-modal')).toBeNull();
+    for (const selector of ['[data-agent-workspace-column]', '[data-agent-workspace-ledger]']) {
+      expect(document.querySelector(selector)!.hasAttribute('inert')).toBe(true);
+    }
+  });
+
+  it('holds both owners at once, so neither unregisters the other', async () => {
+    // A proposal arriving inside a live Instant window registers CR1's owner
+    // beside this one. With a single slot the later arrival replaced the
+    // earlier, and the survivor's own cleanup then dropped peek from under a
+    // registration that was still live.
+    peekOwnerActive.value = true;
+    runHistoryOwnerActive.value = true;
+    const onRequestSheetMode = renderSheet('peek');
+
+    await waitFor(() => {
+      expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'peek', insetPx: expect.any(Number) });
+    });
+    // The standing request is peek, and it stays peek: with a single slot the
+    // second registration's arrival evicted the first, whose cleanup then asked
+    // for review while a live owner still held the strip.
+    const calls = onRequestSheetMode.mock.calls;
+    expect(calls[calls.length - 1]?.[0]).toMatchObject({ mode: 'peek' });
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+  });
+
+  it('hands the sheet back once the window settles', async () => {
+    // Keep, the exit, a revocation and an emptied group all end the seat the
+    // same way: the owner unregisters, and with nothing left the sheet is the
+    // ordinary modal review again.
+    peekOwnerActive.value = false;
+    runHistoryOwnerActive.value = false;
+    const onRequestSheetMode = renderSheet('peek');
+
+    await waitFor(() => {
+      expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
+    });
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
     expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('role')).toBe('dialog');
   });
 });

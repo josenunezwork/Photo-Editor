@@ -463,7 +463,10 @@ import {
 import { AgentRunWorkspaceOverlays } from '@/ui/automation/agentRun/run/AgentRunWorkspaceOverlays';
 import { AgentRunIntakeRegion } from '@/ui/automation/agentRun/run/AgentRunIntakeRegion';
 import { AgentRunStreamRegion } from '@/ui/automation/agentRun/run/AgentRunStreamRegion';
-import { AgentRunDecisionRegion } from '@/ui/automation/agentRun/run/AgentRunDecisionRegion';
+import {
+  agentInstantCanvasReplyHostV1,
+  AgentRunDecisionRegion,
+} from '@/ui/automation/agentRun/run/AgentRunDecisionRegion';
 import { deriveAgentPlanPreviewDocumentV1 } from '@/lib/automation/agent/review/agentPlanPreviewDocument';
 import { deriveAgentProposalPreviewDocumentV1 } from '@/lib/automation/agent/review/agentProposalPreviewDocument';
 import {
@@ -8907,6 +8910,7 @@ export function AgentRunWorkspace({
     const offer = canvasReplyOffer;
     if (!offer) return;
     return registerCanvasReplyPeek({
+      kind: 'canvas-reply',
       ownerToken: offer.ownerToken,
       leaseToken: canvasReplyLeaseRef.current?.leaseToken ?? null,
       title: offer.title,
@@ -8926,6 +8930,52 @@ export function AgentRunWorkspace({
     selectProposalCanvasFrame,
   ]);
 
+  /*
+    ── CR4-peek: the second peek owner (north-star § 11.22) ─────────────────
+
+    CR4-mount put CR1's one chip host on screen for a live run-history group,
+    but the phone strip never appeared there: peek was requested only through
+    the canvas-reply registration above, and this seat is by definition the
+    state with no such offer. So on a phone during ordinary Instant work the
+    person could compare and rewind from the chip but could not press Keep from
+    it, and the exit lived in the review column the sheet was covering.
+
+    The condition is not re-derived here. It is `agentInstantCanvasReplyHostV1`
+    — the same exported rule the decision region's render gate calls with the
+    same three values — so the owner that asks for the strip and the seat that
+    renders into it can never disagree about whether this seat exists. A window
+    with no witnessed edit, a settled window, a revoked grant and an unproven
+    keyless seat all answer `null` there, which is also the whole release rule:
+    Keep, the exit, a foreign-commit revocation and a rewind that empties the
+    group each drop one of those three facts.
+  */
+  const instantStripKeep = instantAvailability !== null
+    && instantGrant !== null
+    && instantEdits.length > 0
+    ? keepInstantWindow
+    : null;
+  const instantStripSeat = agentInstantCanvasReplyHostV1({
+    canvasReply: canvasReplyPresentation,
+    instantFrameGroup,
+    instantKeep: instantStripKeep,
+  });
+  // The rule mints a fresh frozen object per call, so the effects below key off
+  // the two plain values instead: an object dependency would re-register — and
+  // therefore re-render — on every single render.
+  const instantStripActive = instantStripSeat !== null;
+  const instantStripOwnerToken = instantStripSeat === null
+    ? ''
+    : 'agent-instant-run-history:' + (runIdRef.current ?? 'no-run') + ':' + instantStripSeat.group.id;
+
+  useEffect(() => {
+    if (!instantStripActive) return;
+    return registerCanvasReplyPeek({
+      kind: 'run-history',
+      ownerToken: instantStripOwnerToken,
+      active: true,
+    });
+  }, [instantStripActive, instantStripOwnerToken, registerCanvasReplyPeek]);
+
   /**
    * Peek entry deliberately moves focus out of the soon-inert review subtree —
    * to the peek host region, never to Approve, so a key still being pressed to
@@ -8940,6 +8990,42 @@ export function AgentRunWorkspace({
     if (canvasReplyPeekHost.contains(window.document.activeElement)) return;
     canvasReplyPeekHost.focus({ preventScroll: true });
   }, [canvasReplyEffectiveSheetMode, canvasReplyPeekHost, canvasReplyPresentation?.status]);
+
+  /**
+   * CR4-peek — the same hand-off, on the seat CR1 has no presentation for.
+   *
+   * A separate effect rather than a second clause in CR1's, because the two are
+   * mutually exclusive by construction (this seat exists only while
+   * `canvasReplyPresentation` is null) and because CR1's rule — focus the host
+   * region, never a decision control — is the one thing § 11.22 says must not
+   * change. Without it the Shell marks the review column `inert` under whatever
+   * had focus and strands it on `<body>`.
+   */
+  useEffect(() => {
+    if (canvasReplyEffectiveSheetMode !== 'peek' || !canvasReplyPeekHost) return;
+    if (!instantStripActive) return;
+    if (canvasReplyPeekHost.contains(window.document.activeElement)) return;
+    canvasReplyPeekHost.focus({ preventScroll: true });
+  }, [canvasReplyEffectiveSheetMode, canvasReplyPeekHost, instantStripActive]);
+
+  /**
+   * CR4-peek — and the hand-back, on the falling edge of the same seat.
+   *
+   * Keep, the "Ask before each edit" exit, a foreign-commit revocation and a
+   * rewind that empties the group all end this seat, and every one of them ends
+   * it while the strip that carries them holds focus. One place flags all four:
+   * the seat was there on the previous render and is not there now. CR1's
+   * ordered exit does the rest — it already waits for the render in which peek
+   * is gone and for the frame after it, because the review subtree loses
+   * `inert` in the Shell's own (parent) effect.
+   */
+  const instantStripActiveRef = useRef(false);
+  useEffect(() => {
+    const held = instantStripActiveRef.current;
+    instantStripActiveRef.current = instantStripActive;
+    if (!held || instantStripActive) return;
+    if (canvasReplyPeekModeRef.current === 'peek') canvasReplyPeekExitPendingRef.current = true;
+  }, [instantStripActive]);
 
   /**
    * §4.2's ordered exit, second half. The release itself restores the review
@@ -10706,8 +10792,11 @@ export function AgentRunWorkspace({
               /*
                 CR4-mount — the two strip slots that turn the run-history group
                 into a seat the one host can render on its own (north-star
-                § 11.21). `instantKeep` carries the WHOLE admissibility proof,
-                decided here where the window lives:
+                § 11.21). `instantStripKeep` carries the WHOLE admissibility
+                proof, decided in the run loop above where the window lives, and
+                CR4-peek reads that same value to decide who owns the phone
+                strip — one expression, two readers, so the seat and its strip
+                cannot disagree:
 
                   · `instantAvailability !== null` — the seat is PROVEN
                     keyless. It is the same predicate Half A's posture is gated
@@ -10722,13 +10811,7 @@ export function AgentRunWorkspace({
                     nothing has nothing to keep, compare, or rewind, and shows
                     no host at all.
               */
-              instantKeep={
-                instantAvailability !== null &&
-                instantGrant !== null &&
-                instantEdits.length > 0
-                  ? keepInstantWindow
-                  : null
-              }
+              instantKeep={instantStripKeep}
               instantExit={instantGrant !== null ? exitInstantToAsk : null}
               acceptedMutationLedger={acceptedMutationLedger}
               addCurrentToProjectAndOpen={addCurrentToProjectAndOpen}

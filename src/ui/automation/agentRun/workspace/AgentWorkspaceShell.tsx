@@ -44,6 +44,7 @@ import {
 } from '@/lib/shell/focusLayer';
 import { AgentRunWorkspace } from '@/ui/automation/agentRun/AgentRunWorkspace';
 import {
+  agentWorkspacePeekOwnerV1,
   AgentWorkspacePeekProvider,
   type AgentWorkspacePeekContextValue,
   type AgentWorkspacePeekRegistration,
@@ -561,20 +562,37 @@ export function AgentWorkspaceShell({
   const ledgerRef = useRef<HTMLElement>(null);
   const bindLedgerHost = useAgentRunLedgerHost();
   const executionAvailable = automationExecutionGate.getCapability().available;
-  const [peekRegistration, setPeekRegistration] = useState<AgentWorkspacePeekRegistration | null>(null);
+  /**
+   * CR4-peek — the registered owners, at most one per kind (north-star
+   * § 11.22). A single slot could not hold both: the run-history seat and a
+   * canvas-reply offer overlap whenever a proposal arrives inside a live
+   * Instant window, and whichever registered last would have silently evicted
+   * the other. Precedence is decided by `agentWorkspacePeekOwnerV1`, never by
+   * arrival order.
+   */
+  const [peekRegistrations, setPeekRegistrations] = useState<
+    readonly AgentWorkspacePeekRegistration[]
+  >([]);
   const [peekHost, setPeekHost] = useState<HTMLElement | null>(null);
   const peekHostRef = useRef<HTMLElement | null>(null);
   const sheetPresentation = presentation === 'sheet' && active;
-  const peekRequested = sheetPresentation && peekRegistration !== null && peekRegistration.active;
+  const peekOwner = agentWorkspacePeekOwnerV1(peekRegistrations);
+  const peekRequested = sheetPresentation && peekOwner !== null;
   const peekActive = sheetPresentation && sheetMode === 'peek' && peekRequested;
   // In peek the sheet is NOT a dialog: no backdrop, no aria-modal, no focus
   // containment — because the canvas behind it is the thing under review.
   const modalActive = sheetPresentation && !peekActive;
 
   const registerPeek = useCallback((registration: AgentWorkspacePeekRegistration) => {
-    setPeekRegistration(registration);
+    setPeekRegistrations((current) => [
+      ...current.filter((held) => held.kind !== registration.kind),
+      registration,
+    ]);
     return () => {
-      setPeekRegistration((current) => (current === registration ? null : current));
+      // By identity, not by kind: a re-registration under the same kind has
+      // already replaced this one, and its cleanup must not remove the
+      // successor that took its place.
+      setPeekRegistrations((current) => current.filter((held) => held !== registration));
     };
   }, []);
 
