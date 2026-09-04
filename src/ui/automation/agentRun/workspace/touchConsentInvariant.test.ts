@@ -95,6 +95,13 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
     'agentRun/workspace/AgentWorkspaceShell.tsx',
     reviewSurface('agentRun/workspace/AgentWorkspaceShell.tsx'),
   ],
+  // CR4 — the run-history frame group. It renders no DOM of its own, but it
+  // supplies the callbacks the shared host invokes on selection, so it is
+  // exactly where a "release the drag to rewind" shortcut would be written.
+  [
+    'agentRun/run/AgentInstantRunHistoryFrames.tsx',
+    reviewSurface('agentRun/run/AgentInstantRunHistoryFrames.tsx'),
+  ],
 ] as const;
 
 const surface = (name: string): string => {
@@ -142,6 +149,9 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
     'onOpenChange=',
     'onRequestSheetMode=',
   ],
+  // CR4: the frame group binds NO JSX handler at all — it returns null and
+  // hands descriptors to CR1's host. The empty list is the assertion.
+  'agentRun/run/AgentInstantRunHistoryFrames.tsx': [],
   'agentRun/AgentDiffViewer.tsx': [
     'onChange=',
     'onClick=',
@@ -260,5 +270,45 @@ describe('coarse-pointer target floors on the review disclosures', () => {
       /<summary className="focus-ring min-h-11 cursor-pointer content-center /u,
     );
     expect(source).not.toMatch(/<summary className="focus-ring cursor-pointer /u);
+  });
+});
+
+describe('the touch-consent invariant (clause 5: run-history frames select, never execute)', () => {
+  const FRAMES = 'agentRun/run/AgentInstantRunHistoryFrames.tsx';
+
+  it('routes every frame\u2019s onCommit through the one select-only path', () => {
+    const source = surface(FRAMES);
+    // CR4 §3.8: this group lives inside a SHARED host whose other callers
+    // legitimately commit on selection. The safety of the gesture is therefore
+    // a property of these callbacks, not of the host, and it has to be pinned
+    // where it is written. A drag release, an arrow key, Enter, Space, or a tap
+    // all arrive here as `onCommit`; every one of them may only record a
+    // target index.
+    const commits = source.match(/onCommit: [^\n]*/gu) ?? [];
+    expect(commits.length).toBeGreaterThan(0);
+    for (const commit of commits)
+      expect(commit, 'onCommit may only call the local select path').toMatch(
+        /^onCommit: \(\) => \{ select\([A-Za-z0-9]+\); \},$/u,
+      );
+    expect(
+      source.match(/const select = \(checkpointIndex: number\): void => \{/gu),
+      'exactly one selection path, so no frame can behave differently from its neighbours',
+    ).toHaveLength(1);
+  });
+
+  it('names no rewind-execution entry point and binds no pointer or touch handler', () => {
+    const source = surface(FRAMES);
+    for (const banned of [
+      'admitAgentRunLiveRewindStep',
+      'settleAgentRunLiveRewind',
+      'planAgentRunLiveRewind',
+      'executeRewind',
+      'onExecuteRewind',
+      'onUndo',
+      'onPointer',
+      'onTouch',
+    ])
+      expect(source, `${banned} would let a gesture resolve a reversal`).not.toContain(banned);
+    expect(source.match(/\bon[A-Z][A-Za-z]*=/gu) ?? [], 'the group binds no JSX handler').toEqual([]);
   });
 });
