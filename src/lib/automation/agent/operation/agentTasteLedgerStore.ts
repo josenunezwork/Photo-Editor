@@ -56,6 +56,7 @@ import {
   type AgentTasteVerdictV1,
 } from './agentTasteLedger';
 import type { AgentOperationClassV1 } from './agentOperationAllowlist';
+import type { AutomationLockManager } from '@/lib/automation/recipe/executionGate';
 
 /** `gimpshop:camelCase`, matching `agentOperationPolicyStore.ts` / `agentAssignmentStore.ts`. */
 export const AGENT_TASTE_LEDGER_STORAGE_KEY = 'gimpshop:agentTasteLedger';
@@ -542,4 +543,114 @@ export function inspectAgentTasteLedgerV2(
   );
   if (rows.length === 0) return Object.freeze({ status: 'empty' as const, rows });
   return Object.freeze({ status: 'ready' as const, rows });
+}
+
+// ---------------------------------------------------------------------------
+// CR4 § 3.11 — the serialized adapter for the ledger's FIRST production writer
+//
+// Every V1/V2 entry point above is a same-realm read-modify-write over one
+// `localStorage` key. That was safe while nothing wrote it: the ledger had no
+// production caller, so a lost update was hypothetical. CR4 makes it real —
+// Keep and a proven Undo now write — and two tabs of the same document are an
+// ordinary way to work here, so the interleaving `load → record → save` /
+// `load → record → save` silently discards one person's verdict.
+//
+// So durable writes serialize on a named Web Lock, using the same
+// `AutomationLockManager` shape the execution gate already established, and
+// they re-read INSIDE the lock rather than merging a value that was read
+// outside it.
+//
+// Fail closed, and say so. No Web Locks, an inaccessible `navigator`, a lock
+// that could not be acquired inside the wait, a malformed stored document, or
+// a quota error all return a coded refusal and write nothing. A dropped tally
+// is a diagnostic, never a silent success and never an authority question: the
+// documented fallback for every one of these is the empty ledger, which is
+// exactly today's behaviour.
+//
+// The synchronous adapters above are deliberately untouched. They keep their
+// current callers and tests until an owner retires them.
+// ---------------------------------------------------------------------------
+
+/** One name for the one key, so every writer on this device queues together. */
+export const AGENT_TASTE_LEDGER_LOCK_NAME_V1 = 'gimpshop-agent-taste-ledger';
+
+/** How long a writer waits for its turn before refusing rather than hanging. */
+export const AGENT_TASTE_LEDGER_LOCK_TIMEOUT_MS_V1 = 2_000;
+
+export type AgentTasteLedgerSerializedRefusalCodeV1 =
+  | AgentTasteLedgerRefusalCodeV1
+  /** No usable Web Locks channel, or the lock could not be taken in time. */
+  | 'taste-lock-unavailable';
+
+export type AgentTasteLedgerSerializedResultV2 =
+  | Readonly<{ readonly ok: true; readonly ledger: AgentTasteLedgerV2 }>
+  | Readonly<{ readonly ok: false; readonly code: AgentTasteLedgerSerializedRefusalCodeV1 }>;
+
+export interface AgentTasteLedgerSerializedOptionsV1 {
+  /** Explicit `null` refuses rather than falling back to the ambient manager. */
+  readonly lockManager?: AutomationLockManager | null;
+  readonly lockTimeoutMs?: number;
+  readonly storage?: Storage | null;
+}
+
+function ambientLockManager(): AutomationLockManager | null {
+  try {
+    if (typeof navigator === 'undefined' || !('locks' in navigator)) return null;
+    const locks: unknown = navigator.locks;
+    return locks && typeof (locks as AutomationLockManager).request === 'function'
+      ? (locks as AutomationLockManager)
+      : null;
+  } catch {
+    // Some privacy modes throw on the property access itself.
+    return null;
+  }
+}
+
+function lockRefusal(): AgentTasteLedgerSerializedResultV2 {
+  return Object.freeze({ ok: false as const, code: 'taste-lock-unavailable' as const });
+}
+
+function timeoutSignal(ms: number): AbortSignal | undefined {
+  try {
+    return AbortSignal.timeout(ms);
+  } catch {
+    // Without a timeout the request would wait for a holder that may be gone.
+    return undefined;
+  }
+}
+
+/**
+ * Records one Keep or one proven Undo through the V2 row type, serialized
+ * across tabs.
+ *
+ * CR4 writes only `kept` and `undone`. The `strength` aggregate on the same
+ * row belongs to CR3 and is never touched here — CR4 sets no starting
+ * position, orders nothing, and stores no free text about a person.
+ *
+ * The caller owes the precondition this cannot check: exactly one call per
+ * settled verdict on an exact marked command (§ 3.11's state machine). Never
+ * throws; every non-recorded outcome is a code.
+ */
+export async function recordAgentTasteVerdictSerializedV2(
+  operationClass: unknown,
+  verdict: AgentTasteVerdictV1,
+  options: AgentTasteLedgerSerializedOptionsV1 = {},
+): Promise<AgentTasteLedgerSerializedResultV2> {
+  const lockManager = options.lockManager === undefined ? ambientLockManager() : options.lockManager;
+  if (!lockManager) return lockRefusal();
+  const signal = timeoutSignal(options.lockTimeoutMs ?? AGENT_TASTE_LEDGER_LOCK_TIMEOUT_MS_V1);
+
+  try {
+    return await lockManager.request(
+      AGENT_TASTE_LEDGER_LOCK_NAME_V1,
+      signal === undefined ? { mode: 'exclusive' } : { mode: 'exclusive', signal },
+      // The read happens HERE, inside the lock. Reading outside it and merging
+      // inside would reintroduce exactly the lost update this exists to stop.
+      () => recordAgentTasteVerdictDurablyV2(operationClass, verdict, options.storage),
+    );
+  } catch {
+    // An aborted wait, a rejected request, or a callback that threw. None of
+    // them is a write, and none of them may reach the run.
+    return lockRefusal();
+  }
 }
