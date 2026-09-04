@@ -1,4 +1,4 @@
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
 
 import {
   TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
@@ -43,6 +43,15 @@ export function TransientCanvasMarksOverlay({
   onActivate,
   onAudition,
 }: TransientCanvasMarksOverlayProps) {
+  /*
+    Which pin this pointer has already asked about, for the current stay over
+    it. `pointermove` — not `pointerenter` — is what may audition (see
+    `transientCanvasMarkHoverAuditionsV1`), and a move repeats at the pointer's
+    sample rate, so without this the pin would re-ask on every sample and each
+    ask costs the owner a fresh readback. Reset when the pointer leaves, so
+    returning to the same pin auditions it again.
+  */
+  const askedRef = useRef<string | null>(null);
   if (marks.length === 0) return null;
   const stop = (event: ReactPointerEvent<HTMLButtonElement>) => event.stopPropagation();
   return (
@@ -80,13 +89,16 @@ export function TransientCanvasMarksOverlay({
             }}
             onFocus={() => onAudition?.(mark.id)}
             onPointerDown={stop}
-            onPointerEnter={(event) => {
-              if (!transientCanvasMarkHoverAuditionsV1(event.pointerType, event.buttons)) return;
-              onAudition?.(mark.id);
-            }}
             onPointerLeave={(event) => {
+              if (askedRef.current === mark.id) askedRef.current = null;
               if (event.pointerType === 'touch') return;
               onAudition?.(null);
+            }}
+            onPointerMove={(event) => {
+              if (askedRef.current === mark.id) return;
+              if (!transientCanvasMarkHoverAuditionsV1(event.pointerType, event.buttons)) return;
+              askedRef.current = mark.id;
+              onAudition?.(mark.id);
             }}
             onPointerUp={stop}
             style={{

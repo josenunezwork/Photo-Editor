@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 
 import { TransientCanvasMarksOverlay } from './TransientCanvasMarksOverlay';
 import {
+  TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1,
   TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
   type TransientCanvasMarkV1,
 } from './transientCanvasMarkPainters';
@@ -94,14 +95,45 @@ describe('the transient marks overlay', () => {
     expect(onAudition).toHaveBeenLastCalledWith('a');
     fireEvent.blur(first!);
     expect(onAudition).toHaveBeenLastCalledWith(null);
-    // React synthesises pointerenter/pointerleave from pointerover/pointerout,
-    // which is what a real browser delivers and what jsdom can dispatch.
-    fireEvent.pointerOver(first!, { pointerType: 'mouse', buttons: 0 });
+    // React synthesises pointerleave from pointerout, which is what a real
+    // browser delivers and what jsdom can dispatch.
+    fireEvent.pointerMove(first!, { pointerType: 'mouse', buttons: 0 });
     expect(onAudition).toHaveBeenLastCalledWith('a');
     fireEvent.pointerOut(first!, { pointerType: 'mouse' });
     expect(onAudition).toHaveBeenLastCalledWith(null);
     // An audition is never an activation.
     expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  /*
+    The phantom cursor a tap leaves behind. Chromium re-hit-tests when the DOM
+    changes under a resting pointer and fires `pointerover`/`pointerenter` with
+    `pointerType: 'mouse'` and NO movement — measured at 375 x 812 on
+    2026-09-04, where it auditioned a Look finding nobody had chosen and left
+    the operator's genuine first tap as the pair's committing second gesture.
+  */
+  it('does not audition for a boundary event that carries no movement', () => {
+    const { onAudition } = renderOverlay();
+    const [first] = screen.getAllByRole('button');
+    fireEvent.pointerOver(first!, { pointerType: 'mouse', buttons: 0 });
+    fireEvent.pointerEnter(first!, { pointerType: 'mouse', buttons: 0 });
+    expect(onAudition).not.toHaveBeenCalled();
+    // The move that a genuine hover always carries with it still auditions.
+    fireEvent.pointerMove(first!, { pointerType: 'mouse', buttons: 0 });
+    expect(onAudition).toHaveBeenLastCalledWith('a');
+  });
+
+  it('asks once per stay, not once per pointer sample', () => {
+    const { onAudition } = renderOverlay();
+    const [first] = screen.getAllByRole('button');
+    for (let sample = 0; sample < 5; sample += 1) {
+      fireEvent.pointerMove(first!, { pointerType: 'mouse', buttons: 0 });
+    }
+    expect(onAudition.mock.calls.filter(([id]) => id === 'a')).toHaveLength(1);
+    // Leaving and coming back is a new stay, and auditions again.
+    fireEvent.pointerOut(first!, { pointerType: 'mouse' });
+    fireEvent.pointerMove(first!, { pointerType: 'mouse', buttons: 0 });
+    expect(onAudition.mock.calls.filter(([id]) => id === 'a')).toHaveLength(2);
   });
 
   /*
@@ -113,6 +145,10 @@ describe('the transient marks overlay', () => {
   */
   it('consults the hover rule rather than auditioning on any pointer', () => {
     expect(OVERLAY_SOURCE).toContain('transientCanvasMarkHoverAuditionsV1(event.pointerType, event.buttons)');
+    // And it asks from the one event that proves the pointer actually moved.
+    expect(TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1).toBe('onPointerMove');
+    expect(OVERLAY_SOURCE).toContain(`${TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1}={(event) => {`);
+    expect(OVERLAY_SOURCE).not.toContain('onPointerEnter');
   });
 
   it('activates once per click and never captures the pointer or drags', () => {

@@ -85,6 +85,32 @@ describe('the Look findings region', () => {
     expect(onApprove).not.toHaveBeenCalled();
   });
 
+  /*
+    The phantom cursor a tap leaves behind, and why this row must not answer it.
+
+    Pressing Look renders this list exactly where the door was, so on a
+    touchscreen the tap's residual mouse position is already inside the first
+    row. Chromium re-hit-tests on the layout change and fires
+    `pointerover`/`pointerenter` with `pointerType: 'mouse'` and no movement at
+    all (measured at 375 x 812 on 2026-09-04). An enter-driven audition staged
+    a correction the operator never chose — and worse, made their genuine first
+    tap on that finding the SECOND gesture of the pair, which commits. Every
+    real hover carries the move that produced it.
+  */
+  it('ignores a boundary event with no movement, and auditions once per stay', () => {
+    const { onAudition } = renderFindings();
+    const [row] = screen.getAllByRole('button');
+    fireEvent.pointerOver(row!, { pointerType: 'mouse', buttons: 0 });
+    fireEvent.pointerEnter(row!, { pointerType: 'mouse', buttons: 0 });
+    expect(onAudition).not.toHaveBeenCalled();
+    fireEvent.pointerMove(row!, { pointerType: 'mouse', buttons: 0 });
+    fireEvent.pointerMove(row!, { pointerType: 'mouse', buttons: 0 });
+    expect(onAudition.mock.calls.filter(([id]) => id === 'a')).toHaveLength(1);
+    fireEvent.pointerOut(row!, { pointerType: 'mouse' });
+    fireEvent.pointerMove(row!, { pointerType: 'mouse', buttons: 0 });
+    expect(onAudition.mock.calls.filter(([id]) => id === 'a')).toHaveLength(2);
+  });
+
   it('makes a first activation an audition and a second on the SAME finding the approval', async () => {
     const user = userEvent.setup();
     const first = renderFindings();

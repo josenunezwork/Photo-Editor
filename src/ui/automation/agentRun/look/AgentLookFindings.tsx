@@ -71,11 +71,25 @@ export function AgentLookFindings({
     onAudition(finding.id);
   };
 
+  /*
+    Which row this pointer has already asked about, for the current stay over
+    it. The audition rides `pointermove` rather than `pointerenter` — a tap
+    leaves a phantom mouse cursor behind, and pressing Look renders this list
+    under it, so an enter-driven audition staged a correction nobody chose and
+    turned the operator's genuine first tap into the pair's second gesture
+    (`transientCanvasMarkHoverAuditionsV1`, measured in Chromium at 375 x 812
+    on 2026-09-04). A move repeats at the pointer's sample rate, so the ref
+    keeps one ask per stay; leaving resets it.
+  */
+  const askedRef = useRef<string | null>(null);
+
   const hover = (event: ReactPointerEvent<HTMLButtonElement>, finding: AgentLookFindingV1) => {
     // A commit in flight owns the canvas until it answers: a hover must not
     // move the preview out from under a publication.
     if (busy) return;
+    if (askedRef.current === finding.id) return;
     if (!transientCanvasMarkHoverAuditionsV1(event.pointerType, event.buttons)) return;
+    askedRef.current = finding.id;
     onAudition(finding.id);
   };
 
@@ -135,7 +149,8 @@ export function AgentLookFindings({
                   disabled={busy}
                   onClick={() => activate(finding)}
                   onFocus={() => { if (!busy) onAudition(finding.id); }}
-                  onPointerEnter={(event) => hover(event, finding)}
+                  onPointerLeave={() => { if (askedRef.current === finding.id) askedRef.current = null; }}
+                  onPointerMove={(event) => hover(event, finding)}
                   type="button"
                 >
                   <span aria-hidden="true" className="mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-accent-muted text-[10px] font-semibold tabular-nums text-accent-hover">

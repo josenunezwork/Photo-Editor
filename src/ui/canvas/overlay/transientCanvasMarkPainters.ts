@@ -169,7 +169,7 @@ export const TRANSIENT_CANVAS_MARK_TINT_STYLE = 'rgba(90,152,255,0.18)';
 export const TRANSIENT_CANVAS_MARK_ACTIVE_STROKE_STYLE = 'rgba(90,152,255,0.95)';
 export const TRANSIENT_CANVAS_MARK_STROKE_STYLE = 'rgba(90,152,255,0.45)';
 /**
- * Whether a pointer entering a pin may audition it.
+ * Whether a pointer over a pin may audition it.
  *
  * Two rules, and both are §3.8's: touch NEVER synthesises hover — on a phone
  * the first tap is the audition and the second is the commit — and a hover
@@ -178,6 +178,23 @@ export const TRANSIENT_CANVAS_MARK_STROKE_STYLE = 'rgba(90,152,255,0.45)';
  * unknown value is read as "mouse, nothing held" rather than refused, so the
  * rule stays a statement about touch and drags instead of about event
  * fidelity.
+ *
+ * A THIRD rule cannot live in this function, because it is a rule about which
+ * event may ask at all: a hover audition must ride `pointermove`, never
+ * `pointerenter`. A tap on a touchscreen leaves a phantom mouse cursor at the
+ * tapped point, so when the DOM changes underneath it — pressing Look replaces
+ * the door with the findings, in the same place — Chromium re-hit-tests and
+ * fires `pointerover`/`pointerenter` with `pointerType: 'mouse'` and no
+ * movement whatsoever. Measured in Chromium at 375 x 812 on 2026-09-04: after
+ * one tap on Look the first finding received `pointerover:mouse`,
+ * `pointerenter:mouse` and nothing else — no `pointermove`, no `pointerdown`,
+ * no `focusin` — which auditioned and staged a correction the operator had not
+ * chosen, and left their genuine first tap on it as the SECOND gesture of the
+ * pair, which commits. A real hover always carries the move that produced it
+ * (the pointer-events spec fires `pointerover` before that `pointermove`), so
+ * requiring the move admits every genuine hover and no phantom.
+ * {@link TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1} names the event both
+ * call sites must use, and their contract tests assert it by text.
  */
 export function transientCanvasMarkHoverAuditionsV1(
   pointerType: string | null | undefined,
@@ -186,6 +203,12 @@ export function transientCanvasMarkHoverAuditionsV1(
   if (pointerType === 'touch') return false;
   return !(typeof buttons === 'number' && buttons !== 0);
 }
+
+/**
+ * The one React prop a hover audition may hang off. See the note above: an
+ * `onPointerEnter` audition fires for a phantom cursor a tap left behind.
+ */
+export const TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1 = 'onPointerMove';
 
 /** Pins are ≥ 44 px so a finger can hit one. */
 export const TRANSIENT_CANVAS_MARK_PIN_SIZE_PX = 44;
