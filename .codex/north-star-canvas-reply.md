@@ -620,3 +620,23 @@ cr7c wires it with its exact pin in the same wave. The two browser-only readback
 bytes direct, zero row-reversed) also expose a shipped defect outside this program — `editorStore`'s
 `selectFromActiveLayerMask` reads the same readback top-down, so Mask → Selection is vertically inverted —
 recorded as a task for the owner, not a lane.
+
+### 11.31 The non-Agent fence is repriced to a measured N by cr8c, not evicted (orchestrator, 2026-09-04)
+
+A read-only attribution of the non-Agent on-demand family at cr6b's build (229.47 of 232) found no eviction
+set: 133.38 kB (58 %) is LiteRT's two hash-pinned emscripten glue files, selected at runtime by LiteRT itself
+and unmovable by any lane; the authored, lane-influenceable code is ~87.6 kB; no source path appears in two
+chunks anywhere in the build; the dead `studio/delivery/` graph is already tree-shaken to 0.00 kB; every
+intra-family move is fence-neutral by construction (ten roots, one number) and costs ~0.17 kB of framing per
+new chunk. The only ≥ 5 kB line item — dropping the LiteRT compat pair, 66.72 kB — removes local segmentation
+from every browser without relaxed SIMD, a product cut a byte gate may not make. Decision, per bundle-audit
+§5.7's order (gesture-gated: already; duplication: absent; escalate: here): **cr8c builds, measures its
+`editor-coach-lazy/` root, and reprices `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES` from 232 to N =
+ceil(229.47 + measured + 2.53)** — today's headroom carried forward unchanged, so the reprice is
+headroom-neutral and sized for chunk-hash churn, not for the feature after cr8 — writing the attribution
+argument onto the constant in the shape of the 2026-09-03 Agent reprice. Charging the Guard to `agent-lazy`
+(46.76 kB free) is refused as dishonest — §5.3 routes by fetcher and no workspace is open — and charging it
+to install-precache reverses the 2026-09-03 trade. cr8c's 2 kB per-lane escalation clause still stands for
+its own delta. **Recorded for later, outside this program:** split the constant into a vendor-runtime fence
+(`litert-wasm` + `raw-wasm`, ~135 kB) and an editor-first-use fence (the ten `*-lazy` roots, ~100 kB), so a
+LiteRT security patch and an editor feature stop consuming each other's room.
