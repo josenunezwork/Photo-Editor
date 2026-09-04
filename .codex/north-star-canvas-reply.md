@@ -471,3 +471,17 @@ third control is the always-visible "Ask before each edit" exit. The render-prec
 peek rules are cr1's unchanged. This is lane **cr4-mount** (`lanes/cr4mount.impl.md`), before RENAME. Not decided
 here: automatic child-window re-admission (a fifth proposal still falls back to Ask; Keep + Run Instantly reaches
 the next window) and plan-less inspect reads, which pause per ADR 0070 decision 2's own words.
+
+### 11.22 The peek substrate learns a second owner: the run-history seat (orchestrator, 2026-09-03)
+
+cr4-mount put cr1's host on screen for a live run-history group, but the phone strip never appears there: peek
+is requested only through the canvas-reply owner registration in `AgentRunWorkspace.tsx`, and the run-history
+seat is by definition the state with no such offer. So on a phone during ordinary Instant work a person can
+compare and rewind from the chip but cannot press Keep from it, and Back to Review is unreachable in every
+state. Decision under §11 item 2: **cr1's peek registration gains a second owner kind, `run-history`**, requested
+while an admitted Instant window holds at least one witnessed edit and no review is pending; the strip then
+composes exactly as §11.21 says (primary **Keep**, second **Back to Review** only with a pending review — which
+means the canvas-reply owner wins the registration whenever both exist — third the "Ask before each edit"
+exit). Peek entry, exit, focus hand-back and the 375-px rules stay cr1's; the owner kind only decides who may
+request the strip and what its primary is. The two `toHaveCount(0)` assertions cr4-mount pinned are replaced
+by the positive scenario. This is lane **cr4-peek** (`lanes/cr4peek.impl.md`), before RENAME.
