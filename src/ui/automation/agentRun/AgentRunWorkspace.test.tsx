@@ -39,6 +39,8 @@ import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
+  editorCoachKeylessSessionRetainedV1,
+  publishEditorCoachKeylessSessionV1,
   useCanvasActionsRegistry,
   type CanvasActions,
 } from '@/ui/canvas/CanvasActionsContext';
@@ -3838,5 +3840,75 @@ describe('the CR6 Look door reads cr4 Half A’s seat proof', () => {
       WORKSPACE_SOURCE.indexOf('lookAvailable=') + 200,
     );
     expect(seam.includes("effectiveRunSource === 'local-planner'")).toBe(false);
+  });
+});
+
+/*
+ * CR8c-wire — the editor coach's keyless-session publication (north-star §11.37).
+ *
+ * The seam under test is authority-free by construction: a boolean the canvas
+ * reads to decide whether an advisory, measurement-only line may mount. What
+ * these cases hold is the PREDICATE — CR8 §2.1 constraint 1 binds the coach to
+ * an explicitly selected literal `local-planner`, and forbids inferring it from
+ * a missing key, an absent companion, a transport failure, or a default. The
+ * provider case below is the one that fails first if the wire is ever loosened
+ * to the resolved source, because `'auto'` resolves to the local planner
+ * whenever the companion has not answered.
+ */
+describe('the CR8 editor-coach keyless-session publication', () => {
+  afterEach(() => {
+    cleanup();
+    publishEditorCoachKeylessSessionV1(false);
+  });
+
+  beforeEach(() => {
+    companion.getStatus.mockReset();
+    companion.getStatus.mockResolvedValue({ ready: true });
+    browserProvider.available.mockReset();
+    browserProvider.available.mockReturnValue(false);
+    browserProvider.keyStored.mockReset();
+    browserProvider.keyStored.mockResolvedValue(false);
+    useEditorStore.getState().setDocument(null);
+    publishEditorCoachKeylessSessionV1(false);
+  });
+
+  it('publishes nothing on a mounted provider seat, and publishes on the retained keyless choice', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    renderWorkspace();
+
+    // A mount alone is not a choice: the coach stays absent while the source
+    // is still `'auto'`, whatever that would resolve to.
+    expect(editorCoachKeylessSessionRetainedV1()).toBe(false);
+
+    // An explicit provider seat. This is the case that catches a wire keyed on
+    // the RESOLVED source: `resolveAgentRunSourceV1` reads an unready
+    // companion as the local planner, so a loosened predicate publishes `true`
+    // here even though the operator selected Gemini.
+    await user.click(await screen.findByTestId('agent-run-source-gemini'));
+    expect(editorCoachKeylessSessionRetainedV1()).toBe(false);
+
+    // The retained, explicit, session-only keyless choice.
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    await waitFor(() => expect(editorCoachKeylessSessionRetainedV1()).toBe(true));
+
+    // Moving back to a provider seat removes it again, with no unmount.
+    await user.click(screen.getByTestId('agent-run-source-gemini'));
+    await waitFor(() => expect(editorCoachKeylessSessionRetainedV1()).toBe(false));
+  });
+
+  it('unpublishes when the workspace unmounts', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const view = renderWorkspace();
+
+    await user.click(await screen.findByTestId('agent-run-source-gemini'));
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    await waitFor(() => expect(editorCoachKeylessSessionRetainedV1()).toBe(true));
+
+    // Closing the workspace ends the session that carried the choice. Nothing
+    // persists it, so the coach cannot outlive the surface that published it.
+    view.unmount();
+    expect(editorCoachKeylessSessionRetainedV1()).toBe(false);
   });
 });
