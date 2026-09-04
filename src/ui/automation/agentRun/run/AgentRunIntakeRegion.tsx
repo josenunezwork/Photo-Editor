@@ -188,8 +188,28 @@ function AgentLookDoor({ documentOpen }: { readonly documentOpen: boolean }) {
   const [pending, setPending] = useState(false);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const handleRef = useRef<{ cancel: () => void } | null>(null);
+  /*
+    Focus cannot be handed back inside the dismiss handler.
+
+    While the host is mounted this button is NOT in the tree — the two are
+    branches of the same ternary — so React has already nulled `buttonRef` and
+    a `focus()` beside `setModule(null)` calls nothing at all. A real browser
+    showed the cost: after Cancel the operator was left on `document.body`,
+    which on a phone means the next swipe starts from the top of the page
+    (`touch-agent-run.browser.spec.ts`, "Cancel hands focus back"). jsdom never
+    reported it because the unit test only asked whether the button had come
+    back, not whether it had focus. The flag is read in an effect, which runs
+    after the button is committed again.
+  */
+  const returnFocusRef = useRef(false);
 
   useEffect(() => () => { handleRef.current?.cancel(); }, []);
+
+  useEffect(() => {
+    if (module !== null || !returnFocusRef.current) return;
+    returnFocusRef.current = false;
+    buttonRef.current?.focus();
+  }, [module]);
 
   const open = () => {
     if (pending || module) return;
@@ -209,8 +229,8 @@ function AgentLookDoor({ documentOpen }: { readonly documentOpen: boolean }) {
       {LookController ? (
         <LookController
           onDismiss={() => {
+            returnFocusRef.current = true;
             setModule(null);
-            buttonRef.current?.focus();
           }}
         />
       ) : (

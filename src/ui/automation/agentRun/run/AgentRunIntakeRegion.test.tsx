@@ -312,5 +312,16 @@ describe('the CR6 Look door', () => {
     const host = await screen.findByTestId('look-host');
     fireEvent.click(host);
     await waitFor(() => { expect(screen.getByTestId('agent-look-door')).toBeTruthy(); });
+    /*
+      Focus, not merely presence. The host and the button are two branches of
+      one ternary, so a `focus()` called beside `setModule(null)` runs while the
+      button is still unmounted and its ref is null — the operator is left on
+      `document.body`. A real browser caught that at 390 x 420
+      (`tests/e2e/touch-agent-run.browser.spec.ts`, "Cancel hands focus back");
+      the presence-only assertion above passed straight through it.
+    */
+    await waitFor(() => {
+      expect(window.document.activeElement).toBe(screen.getByTestId('agent-look-door'));
+    });
   });
 });
