@@ -909,6 +909,30 @@ The chosen option still returns to the separate proposal review; it is not appro
 Some proposals cannot be previewed, and the surface says so rather than pretending: "This kind of
 change cannot be previewed on this device. Review its exact values before approving."
 
+### Frame suggestions: what the frame did to the pixels
+
+While a frame is on the canvas, a **Frame suggestions** region beneath the frame chip carries at
+most two measured readings of that exact frame — for example `Printer — Highlight clipping
+increased 2.4%. Protect.` Each reading is taken on this device by comparing the committed
+photograph with the speculative frame you are looking at, and it is re-taken when the frame
+changes: move the strength handle and the readings describe the position you moved to, while a
+position that clips nothing has nothing to say. Checks that could not be measured are stated
+("2 checks not measured") rather than reported as clean, and the region carries the evaluator's
+own standing sentence: these checks measure whether the pixels moved as the run claimed, not the
+photograph.
+
+The readings are advisory and carry no authority. Nothing in this region keeps, reverts, rewinds,
+re-scrubs, or approves anything; **Approve** is still the only press that applies a frame, and
+`Approve Plan` is still the only press that approves a plan. A reading offers to switch you to
+another frame only when one is already registered in the same list, would actually reduce the
+measurement it names, and introduces no new clipping — otherwise it is plain text rather than a
+control, because a greyed button would imply an action exists.
+
+The first release speaks about clipped highlights and clipped shadows only. The other six checks
+are measured and available in detail, but stay out of the two-reading line until their accuracy has
+been established against a dated review corpus. Nothing measured here leaves the device, and
+provider runs are unchanged.
+
 ### Why this step?
 
 A collapsed, locally derived disclosure titled **Why this step?**. It states, in words, the facts a
