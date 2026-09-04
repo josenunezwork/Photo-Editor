@@ -15,7 +15,11 @@ import {
   effectComparisonStatusMeta,
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
+  isTransientComparisonCheckpointHandle,
   normalizeEffectComparisonSplit,
+  transientComparisonCheckpointBindingKey,
+  transientComparisonCheckpointHandle,
+  type TransientComparisonCheckpointBindingV1,
 } from './effectComparison';
 
 function effect(id: string, enabled = true, opacity?: number): Layer['effects'][number] {
@@ -458,6 +462,69 @@ describe('effectComparisonCaptureKey', () => {
       viewport: { zoom: 1, panX: 0, panY: 0 },
       canvas: { width: 0, height: 0, dpr: 1 },
       drawingBuffer: { width: 0, height: 0 },
+    });
+  });
+});
+
+describe('the transient comparison checkpoint fence (CR4)', () => {
+  const binding: TransientComparisonCheckpointBindingV1 = {
+    canvasSize: { width: 800, height: 600, dpr: 2 },
+    contextGeneration: 4,
+    documentId: 'doc|with delimiters',
+    drawingBuffer: { width: 1600, height: 1200 },
+    viewport: { panX: 25, panY: -10, zoom: 1.25 },
+    windowId: 'tab-1',
+  };
+
+  it('mints an opaque handle that only this module recognises', () => {
+    const handle = transientComparisonCheckpointHandle('nonce-1');
+    expect(isTransientComparisonCheckpointHandle(handle)).toBe(true);
+    expect(transientComparisonCheckpointHandle('nonce-2')).not.toBe(handle);
+    for (const value of ['', 'transient-checkpoint:', 'agent-history-1', 42, null, undefined, {}])
+      expect(isTransientComparisonCheckpointHandle(value)).toBe(false);
+  });
+
+  it('is deterministic and carries every presentation dependency', () => {
+    const key = transientComparisonCheckpointBindingKey(binding);
+    expect(transientComparisonCheckpointBindingKey({ ...binding, canvasSize: { ...binding.canvasSize } }))
+      .toBe(key);
+    for (const variant of [
+      { ...binding, windowId: 'tab-2' },
+      { ...binding, documentId: 'other' },
+      { ...binding, contextGeneration: 5 },
+      { ...binding, viewport: { ...binding.viewport, zoom: 2 } },
+      { ...binding, viewport: { ...binding.viewport, panX: 26 } },
+      { ...binding, viewport: { ...binding.viewport, panY: -9 } },
+      { ...binding, canvasSize: { ...binding.canvasSize, width: 801 } },
+      { ...binding, canvasSize: { ...binding.canvasSize, height: 601 } },
+      { ...binding, canvasSize: { ...binding.canvasSize, dpr: 1 } },
+      { ...binding, drawingBuffer: { ...binding.drawingBuffer, width: 1601 } },
+      { ...binding, drawingBuffer: { ...binding.drawingBuffer, height: 1201 } },
+    ])
+      expect(transientComparisonCheckpointBindingKey(variant)).not.toBe(key);
+  });
+
+  it('deliberately has NO document-revision dependency', () => {
+    // The whole purpose of a checkpoint is that the document moves on beneath
+    // it. Binding the revision would refuse the first comparison the operator
+    // asks for — after the first edit — which is the moment it is most wanted.
+    expect(transientComparisonCheckpointBindingKey(binding)).not.toContain('revision');
+  });
+
+  it('normalises hostile numeric input rather than producing NaN keys', () => {
+    const key = transientComparisonCheckpointBindingKey({
+      ...binding,
+      canvasSize: { width: Number.NaN, height: 600, dpr: Number.NaN },
+      contextGeneration: Number.POSITIVE_INFINITY,
+      drawingBuffer: { width: -5, height: 1_200.4 },
+      viewport: { panX: Number.NaN, panY: -0, zoom: Number.NaN },
+    });
+    expect(key).not.toContain('null');
+    expect(JSON.parse(key)).toMatchObject({
+      canvas: { dpr: 1, height: 600, width: 0 },
+      contextGeneration: 0,
+      drawingBuffer: { height: 1200, width: 0 },
+      viewport: { panX: 0, panY: 0, zoom: 1 },
     });
   });
 });
