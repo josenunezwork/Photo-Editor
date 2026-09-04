@@ -1,0 +1,322 @@
+// @vitest-environment jsdom
+/**
+ * CR4 Half A — the Instant posture, at the workspace seam.
+ *
+ * The pure authority model is falsified in
+ * `src/lib/automation/agent/trust/agentInstantSession.test.ts`; this file
+ * proves the wiring around it: that Ask is what a fresh workspace opens in,
+ * that choosing the radio starts nothing, that a refused admission applies zero
+ * edits and lands back on Ask, and that an ADMITTED child is the only state in
+ * which the Prepare control and the consent checkbox are absent.
+ */
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument, type Document } from '@/model/Document';
+import type { LibraryProject } from '@/lib/library/types';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import {
+  CanvasActionsProvider,
+  useCanvasActionsRegistry,
+  type CanvasActions,
+} from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+
+import { AgentRunWorkspace } from './AgentRunWorkspace';
+import {
+  AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY,
+  AGENT_INSTANT_ADMISSION_REFUSED_COPY,
+  AGENT_INSTANT_EXIT_ACTION_COPY,
+  AGENT_INSTANT_POSTURE_LEGEND_COPY,
+} from '@/ui/automation/agentRun/workspace/copy';
+
+const linkage = vi.hoisted(() => ({ get: vi.fn() }));
+const snapshotCapacity = vi.hoisted(() => ({ assess: vi.fn() }));
+
+vi.mock('@/ui/projects/projectDocumentLinkage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/projects/projectDocumentLinkage')>()),
+  getProjectDocumentLink: (documentId: string) => linkage.get(documentId),
+}));
+
+vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/library/projectDocuments')>()),
+  assessProjectSnapshotCapacity: (...args: readonly unknown[]) =>
+    snapshotCapacity.assess(...args),
+}));
+
+const PNG_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
+const PNG_BYTES = Uint8Array.from(
+  atob(PNG_DATA_URL.slice('data:image/png;base64,'.length)),
+  (character) => character.charCodeAt(0),
+);
+
+function libraryProject(versionCount: number): LibraryProject {
+  return {
+    id: 'project-1',
+    name: 'Project',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: [
+      {
+        id: 'ref-1',
+        title: 'hero.png',
+        width: 32,
+        height: 32,
+        layerCount: 1,
+        thumbnail: null,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-head' },
+        addedAt: 1,
+        versions: Array.from({ length: versionCount }, (_unused, index) => ({
+          id: 'version-' + index.toString(),
+          tileDocumentId: 'tile-' + index.toString(),
+          savedAt: index + 1,
+          estimatedBytes: 10,
+          revisionAtSave: index,
+        })),
+      },
+    ],
+  };
+}
+
+function canvasActions(): CanvasActions {
+  return {
+    renderPrecision: 'uint8',
+    snapshotComposite: vi.fn(async () => ({
+      blob: new Blob([PNG_BYTES], { type: 'image/png' }),
+      dataUrl: PNG_DATA_URL,
+      height: 1,
+      width: 1,
+    })),
+    captureLibrarySnapshot: vi.fn(async () => ({
+      tileDocumentId: 'tile-new',
+      estimatedBytes: 32,
+      fidelity: 'editable' as const,
+    })),
+    captureTransientComparisonCheckpoint: vi.fn(() => 'transient-checkpoint:one'),
+    showTransientComparisonCheckpoint: vi.fn(() => true),
+    releaseTransientComparisonCheckpoint: vi.fn(),
+    withRevertedDocumentState: vi.fn(
+      async (run: (lease: unknown) => Promise<unknown>) => run({}),
+    ),
+  } as unknown as CanvasActions;
+}
+
+function CanvasHarness({
+  actions,
+  children,
+}: {
+  readonly actions: CanvasActions;
+  readonly children: ReactNode;
+}) {
+  const { setActions } = useCanvasActionsRegistry();
+  useEffect(() => {
+    setActions(actions);
+    return () => setActions(null);
+  }, [actions, setActions]);
+  return <>{children}</>;
+}
+
+function installDocument(): Document {
+  const document = createBlankDocument(32, 32, 'Instant Run');
+  useEditorStore.getState().setDocument(document);
+  return document;
+}
+
+function renderWorkspace(actions: CanvasActions = canvasActions()) {
+  return render(
+    <TooltipProvider>
+      <CanvasActionsProvider>
+        <CanvasHarness actions={actions}>
+          <AgentRunWorkspace executionAvailable />
+        </CanvasHarness>
+      </CanvasActionsProvider>
+    </TooltipProvider>,
+  );
+}
+
+/** Puts a Library-tracked, snapshot-backed ref behind the live document. */
+function trackDocumentInLibrary(
+  versionCount: number,
+  push: (
+    ...args: readonly unknown[]
+  ) => Promise<
+    | { status: 'changed'; project: LibraryProject }
+    | { status: 'refused'; reason: 'version-slots-full' | 'ref-not-snapshot' }
+    | { status: 'unchanged' }
+  >,
+) {
+  linkage.get.mockImplementation((documentId: string) => ({
+    documentId,
+    projectId: 'project-1',
+    refId: 'ref-1',
+  }));
+  useLibraryStore.setState({
+    projects: [libraryProject(versionCount)],
+    pushDocumentVersionIfCapacity: push,
+  } as never);
+}
+
+beforeEach(() => {
+  linkage.get.mockReset();
+  linkage.get.mockReturnValue(undefined);
+  snapshotCapacity.assess.mockReset();
+  snapshotCapacity.assess.mockResolvedValue({
+    decision: 'save-requested',
+    aggregateBytes: 0,
+    requested: { estimatedBytes: 32, canSave: true },
+    flattenedAlternative: null,
+  });
+  useLibraryStore.setState({ projects: [] } as never);
+  installDocument();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('AgentRunWorkspace — the Instant posture', () => {
+  it('opens on Ask before each edit, with Prepare and no restore point in sight', () => {
+    renderWorkspace();
+    expect(screen.getByText(AGENT_INSTANT_POSTURE_LEGEND_COPY)).toBeTruthy();
+    expect(
+      screen.getByTestId<HTMLInputElement>('agent-instant-posture-ask').checked,
+    ).toBe(true);
+    expect(
+      screen.getByTestId<HTMLInputElement>('agent-instant-posture-instant').checked,
+    ).toBe(false);
+    expect(screen.queryByTestId('agent-instant-run')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Prepare Exact Preview' })).toBeTruthy();
+  });
+
+  it('offers no Instant exit until a window has actually been admitted', () => {
+    renderWorkspace();
+    expect(screen.queryByTestId('agent-instant-exit')).toBeNull();
+  });
+
+  it('disables Instant for a document with nowhere to save a restore point', () => {
+    renderWorkspace();
+    expect(
+      screen.getByTestId<HTMLInputElement>('agent-instant-posture-instant').disabled,
+    ).toBe(true);
+    expect(screen.getByTestId('agent-instant-posture-unavailable').textContent).toBe(
+      AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY['document-not-in-library'],
+    );
+  });
+
+  it('choosing Instant runs nothing and leaves Prepare exactly where it was', async () => {
+    const user = userEvent.setup();
+    trackDocumentInLibrary(0, vi.fn());
+    renderWorkspace();
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    expect(
+      screen.getByTestId<HTMLInputElement>('agent-instant-posture-instant').checked,
+    ).toBe(true);
+    // The gesture appears; nothing has started, and the ordinary control is
+    // still the one that would start it.
+    expect(screen.getByTestId('agent-instant-run')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Prepare Exact Preview' })).toBeTruthy();
+    expect(screen.queryByTestId('agent-instant-exit')).toBeNull();
+  });
+
+  it('cannot be run before a goal exists', async () => {
+    const user = userEvent.setup();
+    trackDocumentInLibrary(0, vi.fn());
+    renderWorkspace();
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    expect(
+      screen.getByTestId<HTMLButtonElement>('agent-instant-run').disabled,
+    ).toBe(true);
+  });
+
+  it('an admitted window hides Prepare, shows the exit, and writes exactly one version', async () => {
+    const user = userEvent.setup();
+    const push = vi.fn(async () => ({
+      status: 'changed' as const,
+      project: libraryProject(1),
+    }));
+    trackDocumentInLibrary(0, push);
+    renderWorkspace();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+      'brighten the sky',
+    );
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    await waitFor(() => expect(run.disabled).toBe(false));
+    await user.click(run);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Prepare Exact Preview' })).toBeNull(),
+    );
+    // The consent checkbox is gone with it — and only for this admitted child.
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    // The exit is visible for as long as the window is.
+    expect(screen.getByTestId('agent-instant-exit').textContent).toBe(
+      AGENT_INSTANT_EXIT_ACTION_COPY,
+    );
+    // Exactly one capacity-safe write; never the ordinary evicting push.
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused restore applies zero edits, states the fixed sentence, and lands on Ask', async () => {
+    const user = userEvent.setup();
+    const push = vi.fn(async () => ({
+      status: 'refused' as const,
+      reason: 'version-slots-full' as const,
+    }));
+    trackDocumentInLibrary(0, push);
+    const revisionBefore = useEditorStore.getState().document?.revision;
+    renderWorkspace();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+      'brighten the sky',
+    );
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    await waitFor(() => expect(run.disabled).toBe(false));
+    await user.click(run);
+
+    const notice = await screen.findByTestId('agent-instant-admission-refused');
+    expect(notice.textContent).toContain(AGENT_INSTANT_ADMISSION_REFUSED_COPY);
+    expect(notice.textContent).toContain(
+      AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY['version-slots-full'],
+    );
+    expect(
+      screen.getByTestId<HTMLInputElement>('agent-instant-posture-ask').checked,
+    ).toBe(true);
+    // Zero edits, and the ordinary control is back in charge.
+    expect(useEditorStore.getState().document?.revision).toBe(revisionBefore);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Prepare Exact Preview' })).toBeTruthy();
+  });
+
+  it('the exit revokes the window and restores the ordinary control', async () => {
+    const user = userEvent.setup();
+    trackDocumentInLibrary(
+      0,
+      vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
+    );
+    renderWorkspace();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+      'brighten the sky',
+    );
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    await waitFor(() => expect(run.disabled).toBe(false));
+    await user.click(run);
+    const exit = await screen.findByTestId('agent-instant-exit');
+    await user.click(exit);
+
+    await waitFor(() => expect(screen.queryByTestId('agent-instant-exit')).toBeNull());
+    expect(
+      screen.getByTestId<HTMLInputElement>('agent-instant-posture-ask').checked,
+    ).toBe(true);
+    expect(screen.getByRole('button', { name: 'Prepare Exact Preview' })).toBeTruthy();
+  });
+});
