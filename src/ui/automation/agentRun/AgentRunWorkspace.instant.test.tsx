@@ -27,6 +27,11 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 import { AgentRunWorkspace } from './AgentRunWorkspace';
 import {
+  AgentWorkspacePeekProvider,
+  type AgentWorkspacePeekContextValue,
+  type AgentWorkspacePeekRegistration,
+} from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
+import {
   AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY,
   AGENT_INSTANT_ADMISSION_REFUSED_COPY,
   AGENT_INSTANT_EXIT_ACTION_COPY,
@@ -132,6 +137,49 @@ function renderWorkspace(actions: CanvasActions = canvasActions()) {
       <CanvasActionsProvider>
         <CanvasHarness actions={actions}>
           <AgentRunWorkspace executionAvailable />
+        </CanvasHarness>
+      </CanvasActionsProvider>
+    </TooltipProvider>,
+  );
+}
+
+/**
+ * CR4-peek — a phone-shaped peek context that records who asks for the strip.
+ *
+ * `sheetPresentation` is what the narrow sheet publishes, and `review` is the
+ * mode it publishes until an owner registers and AppShell commits the
+ * transition. The value is built once per probe on purpose: `registerPeek` is
+ * a dependency of the registration effects, so a fresh identity per render
+ * would re-register on every render.
+ */
+function peekProbe() {
+  const registrations: AgentWorkspacePeekRegistration[] = [];
+  const value: AgentWorkspacePeekContextValue = Object.freeze({
+    effectiveSheetMode: 'review' as const,
+    sheetPresentation: true,
+    peekHost: null,
+    registerPeek: (registration: AgentWorkspacePeekRegistration) => {
+      registrations.push(registration);
+      return () => {
+        const held = registrations.indexOf(registration);
+        if (held >= 0) registrations.splice(held, 1);
+      };
+    },
+  });
+  return { registrations, value };
+}
+
+function renderPhoneWorkspace(
+  probe: ReturnType<typeof peekProbe>,
+  actions: CanvasActions = canvasActions(),
+) {
+  return render(
+    <TooltipProvider>
+      <CanvasActionsProvider>
+        <CanvasHarness actions={actions}>
+          <AgentWorkspacePeekProvider value={probe.value}>
+            <AgentRunWorkspace executionAvailable />
+          </AgentWorkspacePeekProvider>
         </CanvasHarness>
       </CanvasActionsProvider>
     </TooltipProvider>,
@@ -366,6 +414,45 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     expect(container.querySelector('[data-agent-canvas-reply-controls]')).toBeNull();
     expect(document.querySelector('[data-agent-canvas-reply-trigger]')).toBeNull();
     expect(screen.queryByRole('button', { name: /Agent run history:/ })).toBeNull();
+  });
+
+  /*
+    CR4-peek (north-star § 11.22) — the same boundary, one layer down.
+
+    The run-history seat now asks for the phone strip, and it asks through
+    exactly the rule that decides whether the seat exists at all. So the state
+    that renders no chip must also register no owner: a window that has applied
+    nothing would otherwise collapse the review column to `inert` and put a
+    `Keep` over a document it has not changed.
+
+    The positive half needs a witnessed, marked commit, which only a full local
+    run produces (cr4-mount's e2e repair is the record of that). It is proven as
+    a rule in `src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts`, at
+    the Shell seam in `workspace/AgentWorkspaceShell.test.tsx`, and end to end in
+    `tests/e2e/instant-local.agent-run.browser.spec.ts`.
+  */
+  it('an admitted window with no witnessed edits asks for no peek strip', async () => {
+    const user = userEvent.setup();
+    const probe = peekProbe();
+    trackDocumentInLibrary(
+      0,
+      vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
+    );
+    renderPhoneWorkspace(probe);
+    await screen.findByTestId('agent-instant-posture-ask');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+      'brighten the sky',
+    );
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    await waitFor(() => expect(run.disabled).toBe(false));
+    await user.click(run);
+
+    expect(await screen.findByTestId('agent-instant-exit')).toBeTruthy();
+    expect(
+      probe.registrations.filter((registration) => registration.kind === 'run-history'),
+    ).toHaveLength(0);
   });
 
   it('the exit revokes the window and restores the ordinary control', async () => {

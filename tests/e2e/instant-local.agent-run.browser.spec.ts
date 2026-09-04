@@ -43,6 +43,7 @@ import {
   AGENT_INSTANT_POSTURE_LEGEND_COPY,
   AGENT_INSTANT_REWIND_ACTION_LABEL_V1,
   AGENT_INSTANT_RUN_ACTION_COPY,
+  AGENT_INSTANT_WINDOW_KEPT_COPY,
   agentInstantCanvasReplyAccessibleNameV1,
   agentInstantRunHistoryGroupLabelV1,
 } from '@/ui/automation/agentRun/workspace/copy';
@@ -288,19 +289,16 @@ test('a full version history refuses admission and applies no edit', async ({ pa
  * group on, and only a real run produces one: the marks come from the commit
  * witness, so jsdom can assert the absence but never the presence.
  *
- * ## What it deliberately does NOT assert, and why
- * `Keep` is the strip's primary label, and the strip is EFFECTIVE-PEEK ONLY —
- * cr1 §4.3's gate, which this lane was told to leave unchanged. Peek is entered
- * only while a canvas-reply owner is registered (`registerPeek` is called from
- * the `canvasReplyOffer` effect in `AgentRunWorkspace.tsx`), and this seat is
- * by definition the state where there is no such owner. So on every viewport
- * reachable today this host renders its DESKTOP form, and `Keep`, `Back to
- * Review` and the exit slot render nowhere. The primary's own contract is
- * proven under an injected peek context in
- * `src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.test.tsx`; the
- * two `toHaveCount(0)` assertions below pin the honest browser truth so that a
- * later lane which teaches peek about this seat has to change this file
- * deliberately rather than by accident.
+ * ## What it asserts about the strip, and where the rest of it lives
+ * `Keep` is the strip's primary label, and the strip is EFFECTIVE-PEEK ONLY
+ * (cr1 §4.3). This scenario is the DESKTOP column, where the review card beside
+ * the host already carries the one approval control, so the two `toHaveCount(0)`
+ * assertions below say what they have always said at this width: the host adds
+ * no second decision surface here. What they no longer say — and what cr4-mount
+ * wrote them to say — is "and nowhere else, in any state": cr4-peek (north-star
+ * §11.22) gave the peek registration a `run-history` owner kind, so on a phone
+ * this seat now reaches the strip and Keep is a labelled press on it. That is
+ * proven in `the run-history seat reaches the phone strip` below.
  */
 test('one witnessed Instant edit gives the run-history group the one chip host', async ({
   page,
@@ -357,9 +355,9 @@ test('one witnessed Instant edit gives the run-history group the one chip host',
     }),
   ).toBeVisible();
 
-  // The strip is peek-only and this seat never enters peek — see the block
-  // comment above. Neither the post-commit verb nor the fixed return control
-  // is on the desktop column, so the host adds no second decision surface.
+  // The strip is peek-only, and this is the desktop column. Neither the
+  // post-commit verb nor the fixed return control renders here, so the host
+  // adds no second decision surface beside a card that already has one.
   await expect(
     workspace.getByRole('button', { exact: true, name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY }),
   ).toHaveCount(0);
@@ -372,6 +370,114 @@ test('one witnessed Instant edit gives the run-history group the one chip host',
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
   ).toBeVisible();
+  browserErrors.assertClean();
+});
+
+/**
+ * CR4-peek (north-star § 11.22) — the run-history seat on a phone.
+ *
+ * ## Status: WRITTEN BUT NOT RUN
+ * Same as the header's: this lane is forbidden from running Playwright, and it
+ * is handed to the orchestrator's e2e lane with the rest of the file.
+ *
+ * cr4-mount rendered the one chip host for a live run-history group, but the
+ * strip that carries `Keep` and the Instant exit is effective-peek only, and
+ * peek could be requested by exactly one owner kind: a proposal whose
+ * speculative pixels are on the canvas. An admitted Instant window is by
+ * definition the state with no such proposal, so on a phone a person could
+ * compare and rewind from the chip and could not keep from it, while the exit
+ * sat in the review column the sheet was covering.
+ *
+ * ## Why it crosses the breakpoint mid-test rather than starting narrow
+ * `openInstantEligibleAgentRun` drives Hub, the project panel and the document
+ * add — surfaces with their own narrow forms. Doing the setup at the file's
+ * width and resizing after the edit lands keeps this scenario about peek, and
+ * it exercises cr1 §4.2's breakpoint-crossing rule for free: the same run, the
+ * same window, the same witnessed edit on the other side of 900 px.
+ *
+ * ## What only a browser can say here
+ * The peek host is a SIBLING of the review column, and in peek that column is
+ * `inert` — so every locator below is page-scoped rather than workspace-scoped.
+ * A jsdom test can inject a peek context; it cannot prove that the real Shell,
+ * the real AppShell snapshot and a real witnessed edit line up to put a
+ * reachable `Keep` on screen.
+ */
+test('the run-history seat reaches the phone strip, and Keep settles the window from it', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openInstantEligibleAgentRun(page, 'Instant peek strip');
+  const workspace = agentRunWorkspace(page);
+
+  // The same served goal the § 11.21 scenario uses: only a real witnessed edit
+  // turns the group on, and the closed-set phrasing is what the on-device
+  // planner actually serves.
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 50%.');
+  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
+  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
+  // Gate on quiet ground, before the click that saturates the main thread.
+  await expect(run).toBeEnabled();
+  await run.click();
+
+  const groupLabel = agentInstantRunHistoryGroupLabelV1(1);
+  await expect(workspace.locator('[data-agent-canvas-reply-controls="true"]')).toContainText(
+    groupLabel,
+  );
+
+  await page.setViewportSize({ height: 812, width: 375 });
+
+  // Peek, requested by an owner that did not exist before § 11.22.
+  const sheet = page.locator('[data-agent-workspace-sheet="peek"]');
+  await expect(sheet).toBeVisible();
+  // Non-modal in the same render (§ 11.4): no dialog, and the review column
+  // and its ledger have left the accessibility tree.
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveCount(0);
+  await expect(page.locator('[data-agent-workspace-column]')).toHaveAttribute('inert', '');
+
+  const strip = page.locator('[data-agent-canvas-reply-peek-host="true"]');
+  await expect(strip).toBeVisible();
+  // Focus lands on the peek host region, never on the primary: a key still
+  // being pressed to dismiss the on-screen keyboard must not settle a window.
+  await expect(strip).toBeFocused();
+
+  // § 11.21's composition, now that it has somewhere to render. The identity
+  // slot is the group's own summary, the primary is the post-commit verb, the
+  // fixed return control is ABSENT because nothing is pending review, and the
+  // third control is Half A's always-visible exit.
+  await expect(strip).toContainText(groupLabel);
+  const keep = strip.locator('[data-agent-canvas-reply-primary="true"]');
+  await expect(keep).toHaveText(AGENT_CANVAS_REPLY_VERB_KEEP_COPY);
+  await expect(keep).not.toBeFocused();
+  await expect(strip.locator('[data-agent-canvas-reply-back="true"]')).toHaveCount(0);
+  await expect(strip.locator('[data-agent-canvas-reply-secondary="true"]')).toHaveText(
+    AGENT_INSTANT_EXIT_ACTION_COPY,
+  );
+  // The chip is still the one chip, and it is still the only thing that opens
+  // the listbox. Nothing about cr1's host semantics changed to get here.
+  await expect(
+    strip.getByRole('button', {
+      name: agentInstantCanvasReplyAccessibleNameV1(groupLabel),
+    }),
+  ).toHaveAttribute('aria-haspopup', 'listbox');
+
+  // One labelled press settles the window: the marks are recorded kept, the
+  // grant and its comparison checkpoint are released, and with the seat gone
+  // there is no owner left to hold peek.
+  await keep.click();
+
+  await expect(page.locator('[data-agent-workspace-sheet="peek"]')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toBeVisible();
+  await expect(page.locator('[data-agent-canvas-reply-controls="true"]')).toHaveCount(0);
+  // Focus is handed back into the restored review subtree — never stranded on
+  // `<body>` by the host that just unmounted under it.
+  await expect(page.locator('#agent-run-region-decision-heading')).toBeFocused();
+  await expect(workspace).toContainText(AGENT_INSTANT_WINDOW_KEPT_COPY);
+  // The window is closed: Half A's exit goes with the grant it revoked.
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
+  ).toHaveCount(0);
   browserErrors.assertClean();
 });
 
