@@ -21,7 +21,10 @@ import {
   type Viewport,
 } from '@/model/EditorValueTypes';
 import type { RgbaColor } from '@/lib/color/color';
-import { effectComparisonCaptureKey } from '@/lib/effect/effectComparison';
+import {
+  effectComparisonCaptureKey,
+  type TransientComparisonCheckpointHandleV1,
+} from '@/lib/effect/effectComparison';
 import { homographyFromRect, homographyToColumnMajor } from '@/lib/homography';
 import { quadCorners, quadTransform } from '@/lib/layer/layerQuad';
 import {
@@ -673,6 +676,16 @@ export class Compositor {
   private comparisonCaptureKey: string | null = null;
   private comparisonCaptureLayers: Document['layers'] | null = null;
   private comparisonCaptureSelection: Document['selection'] = null;
+  /**
+   * CR4 § 3.9 — the run-checkpoint before-source, deliberately NOT the effects
+   * snapshot above. That one is invalidated by `render()` on every frame
+   * because it is derived from the current document; this one is captured once
+   * by an explicit caller and must survive every subsequent composite, which
+   * is exactly what makes it a checkpoint rather than a comparison.
+   */
+  private checkpointTexture: Texture | null = null;
+  private checkpointHandle: TransientComparisonCheckpointHandleV1 | null = null;
+  private checkpointBindingKey: string | null = null;
   private contentGeneration = 0;
   private backdropGeneration = 0;
   /**
@@ -926,6 +939,115 @@ export class Compositor {
     this.present(after, viewport, canvasSize, document);
     this.presentComparisonOverlay(snapshot, viewport, canvasSize, document, safeSplit);
     pushPerfSample(this.perf, performance.now() - start);
+  }
+
+  /**
+   * CR4 § 3.9 — captures the current composite as a persistent before-source,
+   * bound to `handle` and `bindingKey`.
+   *
+   * Unlike the effects snapshot, this one is not derived from anything the
+   * renderer can recompute later: after this returns, the document is expected
+   * to change underneath it. Replacing a live checkpoint releases the previous
+   * texture first, so at most one exists at a time.
+   *
+   * Returns false — capturing nothing — when there is no drawable surface, so
+   * an admission that needs an exact before-image can refuse rather than
+   * proceed with a blank one.
+   */
+  captureTransientComparisonCheckpoint(
+    handle: TransientComparisonCheckpointHandleV1,
+    bindingKey: string,
+    document: Document,
+    viewport: Viewport,
+    canvasSize: CanvasSize,
+  ): boolean {
+    if (this.isContextLost()) return false;
+    const pixelWidth = Math.max(1, this.gl.drawingBufferWidth);
+    const pixelHeight = Math.max(1, this.gl.drawingBufferHeight);
+    if (this.gl.drawingBufferWidth <= 0 || this.gl.drawingBufferHeight <= 0) return false;
+
+    // A replacement is a release plus a capture, never a resize-in-place: the
+    // old handle's holder must not be able to address the new pixels.
+    this.releaseTransientComparisonCheckpoint();
+    const texture = new Texture(this.gl, {
+      width: pixelWidth,
+      height: pixelHeight,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+
+    try {
+      this.syncSelection(document);
+      const current = this.compositeVariant(document, 'full');
+      this.present(current, viewport, canvasSize, document);
+      texture.bind(0);
+      this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, null);
+      this.gl.copyTexSubImage2D(this.gl.TEXTURE_2D, 0, 0, 0, 0, 0, pixelWidth, pixelHeight);
+    } catch (error) {
+      texture.destroy();
+      throw error;
+    }
+
+    this.checkpointTexture = texture;
+    this.checkpointHandle = handle;
+    this.checkpointBindingKey = bindingKey;
+    return true;
+  }
+
+  /**
+   * Presents the current pixels with the captured checkpoint split in beside
+   * them, or refuses and presents nothing.
+   *
+   * Every refusal is a proof failure, not a fallback: a mismatched handle, a
+   * moved viewport, a replaced document, a resized drawing buffer, or a lost
+   * context all mean the stored pixels no longer describe "before" for what is
+   * on screen, and a comparison that silently degrades to the effects snapshot
+   * would be exactly the lie this separate resource exists to avoid.
+   */
+  renderTransientComparisonCheckpoint(
+    handle: TransientComparisonCheckpointHandleV1,
+    bindingKey: string,
+    document: Document,
+    viewport: Viewport,
+    canvasSize: CanvasSize,
+    split: number,
+  ): boolean {
+    const texture = this.checkpointTexture;
+    if (!texture || this.checkpointHandle !== handle || this.checkpointBindingKey !== bindingKey) return false;
+    if (this.isContextLost()) return false;
+    const pixelWidth = Math.max(1, this.gl.drawingBufferWidth);
+    const pixelHeight = Math.max(1, this.gl.drawingBufferHeight);
+    if (texture.width !== pixelWidth || texture.height !== pixelHeight) return false;
+
+    const start = performance.now();
+    const safeSplit = Number.isFinite(split) ? Math.min(1, Math.max(0, split)) : 1;
+    this.syncSelection(document);
+    const after = this.compositeVariant(document, 'full');
+    this.present(after, viewport, canvasSize, document);
+    this.presentComparisonOverlay(texture, viewport, canvasSize, document, safeSplit);
+    pushPerfSample(this.perf, performance.now() - start);
+    return true;
+  }
+
+  /** True only while this exact capability still addresses live pixels. */
+  hasTransientComparisonCheckpoint(handle: TransientComparisonCheckpointHandleV1): boolean {
+    return this.checkpointTexture !== null && this.checkpointHandle === handle;
+  }
+
+  /**
+   * Releases the checkpoint texture. Idempotent, and — when a handle is given —
+   * scoped: a stale holder releasing its own dead capability must never free
+   * the checkpoint a newer window is using.
+   */
+  releaseTransientComparisonCheckpoint(handle?: TransientComparisonCheckpointHandleV1 | null): void {
+    if (handle !== undefined && handle !== null && this.checkpointHandle !== handle) return;
+    this.checkpointTexture?.destroy();
+    this.checkpointTexture = null;
+    this.checkpointHandle = null;
+    this.checkpointBindingKey = null;
   }
 
   /** Rolling frame-time statistics for the live performance HUD. */
@@ -1217,6 +1339,9 @@ export class Compositor {
 
   clear(canvasSize: CanvasSize): void {
     this.releaseComparisonSnapshot();
+    // No document means no "before" for anything: the checkpoint's binding
+    // could never match again, so hold its screen-sized texture no longer.
+    this.releaseTransientComparisonCheckpoint();
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -1235,6 +1360,7 @@ export class Compositor {
 
   dispose(): void {
     this.releaseComparisonSnapshot();
+    this.releaseTransientComparisonCheckpoint();
     this.resources.disposeAll();
     this.pool.dispose();
     this.accumulatorA?.destroy();
@@ -1302,6 +1428,9 @@ export class Compositor {
 
     this.syncedSelectionId = null;
     this.releaseComparisonSnapshot();
+    // A restored snapshot is a fresh GL context: every texture handle from the
+    // previous one is dead, and the checkpoint's is no exception.
+    this.releaseTransientComparisonCheckpoint();
     this.invalidate();
   }
 

@@ -1,6 +1,10 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
+import type {
+  TransientComparisonCheckpointHandleV1,
+  TransientComparisonCheckpointRequestV1,
+} from '@/lib/effect/effectComparison';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
@@ -345,6 +349,33 @@ export interface CanvasActions extends AutomationCanvasActions {
   registerCanvasEdgeOverlay: (
     request: CanvasEdgeOverlayRegistrationRequestV1,
   ) => CanvasEdgeOverlayRegistrationResultV1;
+  /**
+   * CR4 — captures the current canvas pixels as a persistent, caller-neutral
+   * "before" source and returns its opaque capability, or `null` when an exact
+   * capture is impossible (no renderer, a lost context, a drifted document).
+   *
+   * This is the canvas's second speculative before-source, beside the derived
+   * effects snapshot. It is captured deliberately, once, and stays valid while
+   * the document changes underneath it — that is what makes it a checkpoint.
+   * Capturing mints no authority and shows nothing.
+   */
+  captureTransientComparisonCheckpoint: (
+    request: TransientComparisonCheckpointRequestV1,
+  ) => TransientComparisonCheckpointHandleV1 | null;
+  /**
+   * Shows a captured checkpoint beside the current pixels, or stops showing
+   * one (`null`). Returns whether the canvas is now showing it: every refusal
+   * is a proof failure — a released handle, a moved viewport, a resized canvas,
+   * a replaced document, a lost context — and never a silent fallback to the
+   * effects comparison, which would describe different pixels.
+   */
+  showTransientComparisonCheckpoint: (
+    handle: TransientComparisonCheckpointHandleV1 | null,
+  ) => boolean;
+  /** Frees the checkpoint's GPU texture. Idempotent and scoped to one handle. */
+  releaseTransientComparisonCheckpoint: (
+    handle: TransientComparisonCheckpointHandleV1,
+  ) => void;
   /**
    * CR3 — resolves once the compositor has actually **presented** the frame
    * this exact lease describes, or `null` when the lease ends first. A caller

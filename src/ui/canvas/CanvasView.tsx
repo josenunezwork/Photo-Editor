@@ -45,6 +45,11 @@ import {
   effectComparisonSplitFromPointer,
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
+  transientComparisonCheckpointBindingKey,
+  transientComparisonCheckpointHandle,
+  type TransientComparisonCheckpointBindingV1,
+  type TransientComparisonCheckpointHandleV1,
+  type TransientComparisonCheckpointRequestV1,
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
@@ -956,6 +961,18 @@ const CANVAS_BOTTOM_STACKED_INSET_STYLE = { bottom: `calc(3.5rem + var(${CANVAS_
 export function CanvasView() {
   const containerRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  /**
+   * CR4 § 3.9 — the one captured run-checkpoint before-source and whether it
+   * is currently on screen. Held in refs because the render loop reads them
+   * every frame; the mirrored state exists only so the live region and the
+   * canvas data attribute re-render when it changes.
+   */
+  const transientComparisonCheckpointRef = useRef<{
+    readonly binding: TransientComparisonCheckpointBindingV1;
+    readonly bindingKey: string;
+    readonly handle: TransientComparisonCheckpointHandleV1;
+  } | null>(null);
+  const transientComparisonCheckpointShowingRef = useRef(false);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1082,6 +1099,7 @@ export function CanvasView() {
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
   const [historyScrubPreview, setHistoryScrubPreview] = useState<HistoryScrubPreview | null>(null);
+  const [transientComparisonCheckpointShowing, setTransientComparisonCheckpointShowing] = useState(false);
   const [annotationPlacementActive, setAnnotationPlacementActive] = useState(false);
   const [openAnnotationId, setOpenAnnotationId] = useState<string | null>(null);
   const [pixelProvenancePlacementActive, setPixelProvenancePlacementActive] = useState(false);
@@ -1939,7 +1957,15 @@ export function CanvasView() {
     // A human-owned view of different pixels outranks a speculative frame:
     // claiming "the exact proposal" over a History scrub or a Before/After
     // comparison would be a lie about what is on screen.
-    if (historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek) {
+    // CR4 takes its row in this matrix rather than inventing a second one: a
+    // run-checkpoint comparison that is on screen is a human-owned view of
+    // different pixels, exactly like a History scrub or a Before/After split.
+    if (
+      historyScrubPreviewRef.current
+      || state.compareEffectsEnabled
+      || state.compareEffectsPeek
+      || transientComparisonCheckpointShowingRef.current
+    ) {
       return { code: 'occupied' };
     }
 
@@ -1974,6 +2000,120 @@ export function CanvasView() {
     clearTransientDocumentPreview,
     setEffectSoloTarget,
   ]);
+
+  /**
+   * CR4 § 3.9 — the canvas's second speculative before-source.
+   *
+   * `previewTransientDocument` above shows a *different document*; this shows
+   * *earlier pixels of this one*, captured once and held while the document
+   * moves on. Both are agent-agnostic slots on the same canvas, and the
+   * precedence between them is stated in one place: a checkpoint that is being
+   * shown occupies the canvas, so a speculative frame yields to it exactly as
+   * it already yields to a History scrub or a Before/After comparison.
+   *
+   * The fence lives in `effectComparison.ts` and the texture in `Compositor`;
+   * this callback only mints the capability and refuses without one.
+   */
+  const captureTransientComparisonCheckpoint = useCallback((
+    request: TransientComparisonCheckpointRequestV1,
+  ): TransientComparisonCheckpointHandleV1 | null => {
+    const compositor = compositorRef.current;
+    const canvas = canvasRef.current;
+    if (!compositor || !canvas || compositor.isContextLost() || renderHaltedRef.current) return null;
+    const state = useEditorStore.getState();
+    const document = state.document;
+    // Exact object identity, not id plus revision: a checkpoint captured over
+    // an ABA document would depict a branch nobody is looking at.
+    if (!document || document !== request.expectedDocument || document.revision !== request.expectedRevision) return null;
+    if (typeof request.windowId !== 'string' || request.windowId.length === 0) return null;
+
+    const binding: TransientComparisonCheckpointBindingV1 = {
+      canvasSize: latestRef.current.canvasSize,
+      contextGeneration: canvasGenerationRef.current,
+      documentId: document.id,
+      drawingBuffer: { height: canvas.height, width: canvas.width },
+      viewport: latestRef.current.viewport,
+      windowId: request.windowId,
+    };
+    const bindingKey = transientComparisonCheckpointBindingKey(binding);
+    const handle = transientComparisonCheckpointHandle(createId('canvas-comparison-checkpoint'));
+
+    let captured = false;
+    try {
+      captured = compositor.captureTransientComparisonCheckpoint(
+        handle,
+        bindingKey,
+        document,
+        binding.viewport,
+        binding.canvasSize,
+      );
+    } catch (error) {
+      renderHaltedRef.current = true;
+      setEngineError(errorMessage(error, 'Rendering failed.'));
+      return null;
+    }
+    if (!captured) return null;
+
+    transientComparisonCheckpointRef.current = { binding, bindingKey, handle };
+    // The capture drew a full composite to present it; the next tick must
+    // repaint whatever the operator was actually looking at.
+    dirtyRef.current = true;
+    return handle;
+  }, []);
+
+  const showTransientComparisonCheckpoint = useCallback((
+    handle: TransientComparisonCheckpointHandleV1 | null,
+  ): boolean => {
+    const record = transientComparisonCheckpointRef.current;
+    if (handle === null) {
+      if (!transientComparisonCheckpointShowingRef.current) return false;
+      transientComparisonCheckpointShowingRef.current = false;
+      setTransientComparisonCheckpointShowing(false);
+      dirtyRef.current = true;
+      return false;
+    }
+    const compositor = compositorRef.current;
+    const canvas = canvasRef.current;
+    if (!compositor || !canvas || !record || record.handle !== handle) return false;
+    if (compositor.isContextLost() || renderHaltedRef.current) return false;
+    if (!compositor.hasTransientComparisonCheckpoint(handle)) return false;
+    const state = useEditorStore.getState();
+    if (!state.document || state.document.id !== record.binding.documentId) return false;
+    // A human-owned view of different pixels outranks this one, exactly as it
+    // outranks the speculative frame.
+    if (historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek) return false;
+    // Re-derive the fence from what is on screen NOW. A pan, a zoom, a resize,
+    // or a rebuilt GL context all make the stored pixels untruthful, and each
+    // one refuses instead of silently showing them in the wrong place.
+    const live = transientComparisonCheckpointBindingKey({
+      ...record.binding,
+      canvasSize: latestRef.current.canvasSize,
+      contextGeneration: canvasGenerationRef.current,
+      drawingBuffer: { height: canvas.height, width: canvas.width },
+      viewport: latestRef.current.viewport,
+    });
+    if (live !== record.bindingKey) return false;
+
+    clearActiveTransientDocumentPreview('replaced');
+    transientComparisonCheckpointShowingRef.current = true;
+    setTransientComparisonCheckpointShowing(true);
+    dirtyRef.current = true;
+    return true;
+  }, [clearActiveTransientDocumentPreview]);
+
+  const releaseTransientComparisonCheckpoint = useCallback((
+    handle: TransientComparisonCheckpointHandleV1,
+  ): void => {
+    const record = transientComparisonCheckpointRef.current;
+    if (!record || record.handle !== handle) return;
+    transientComparisonCheckpointRef.current = null;
+    if (transientComparisonCheckpointShowingRef.current) {
+      transientComparisonCheckpointShowingRef.current = false;
+      setTransientComparisonCheckpointShowing(false);
+    }
+    compositorRef.current?.releaseTransientComparisonCheckpoint(handle);
+    dirtyRef.current = true;
+  }, []);
 
   /**
    * CR3 — the agent-agnostic canvas-edge overlay host.
@@ -2080,6 +2220,19 @@ export function CanvasView() {
   }, [canvasGeneration]);
 
   /**
+   * CR4 § 3.9 — a lost or rebuilt GL context takes the checkpoint's texture
+   * with it, and unmounting must not leave a screen-sized RGBA8 texture behind.
+   * Both are a *drop*, never a silent survival: the stored fence would refuse
+   * anyway, and holding a dead handle would let a caller believe it still has
+   * an exact before-image.
+   */
+  useEffect(() => () => {
+    transientComparisonCheckpointRef.current = null;
+    transientComparisonCheckpointShowingRef.current = false;
+    compositorRef.current?.releaseTransientComparisonCheckpoint();
+  }, [canvasGeneration]);
+
+  /**
    * CR3 — resolves once the compositor has actually presented the frame this
    * exact lease describes, or `null` if the lease ends first.
    *
@@ -2142,6 +2295,18 @@ export function CanvasView() {
       )
     ) {
       clearLookPresetPreview();
+    }
+
+    // CR4 — a different document (or none) can never be the one a checkpoint
+    // depicts. The fence would refuse the peek, but the texture is screen-sized
+    // and must be freed rather than left addressable.
+    const checkpoint = transientComparisonCheckpointRef.current;
+    if (checkpoint && (!document || document.id !== checkpoint.binding.documentId)) {
+      transientComparisonCheckpointRef.current = null;
+      transientComparisonCheckpointShowingRef.current = false;
+      setTransientComparisonCheckpointShowing(false);
+      compositorRef.current?.releaseTransientComparisonCheckpoint(checkpoint.handle);
+      dirtyRef.current = true;
     }
 
     // CR1 — an ABA document (same id and revision, different object) is stale
@@ -2553,6 +2718,10 @@ export function CanvasView() {
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
 
+            const checkpoint = transientComparisonCheckpointShowingRef.current
+              ? transientComparisonCheckpointRef.current
+              : null;
+
             if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
               compositor.renderComparison(
                 renderDocument,
@@ -2560,6 +2729,22 @@ export function CanvasView() {
                 latest.canvasSize,
                 latest.compareEffectsPeek ? 1 : latest.compareEffectsSplit,
               );
+            } else if (checkpoint && compositor.renderTransientComparisonCheckpoint(
+              checkpoint.handle,
+              checkpoint.bindingKey,
+              renderDocument,
+              latest.viewport,
+              latest.canvasSize,
+              1,
+            )) {
+              // CR4 — the checkpoint is shown whole (split 1), because a hold
+              // means "show me what it looked like", not "give me a divider".
+              // A refused present falls through to the ordinary render on the
+              // next tick rather than leaving the previous frame on screen.
+            } else if (checkpoint) {
+              transientComparisonCheckpointShowingRef.current = false;
+              setTransientComparisonCheckpointShowing(false);
+              compositor.render(renderDocument, latest.viewport, latest.canvasSize);
             } else {
               // CR3 — remember, before the render, whether THIS tick is the one
               // presenting the speculative frame. A comparison view is excluded
@@ -7241,6 +7426,9 @@ export function CanvasView() {
       previewLookPreset,
       previewEffectSolo,
       previewTransientDocument,
+      captureTransientComparisonCheckpoint,
+      showTransientComparisonCheckpoint,
+      releaseTransientComparisonCheckpoint,
       registerCanvasEdgeOverlay,
       awaitDisplayedTransientFrame,
       inspectDisplayedTransientFrame,
@@ -7521,7 +7709,12 @@ export function CanvasView() {
           ? compareEffectsPeek
             ? 'Showing Before effects. Release Backslash to return to After. ' + comparisonSummary.scope
             : 'Before effects and After comparison active. ' + comparisonSummary.scope
-          : ''}
+          : transientComparisonCheckpointShowing
+            // CR4 shares this channel rather than adding a sixth region: only
+            // one before-source can hold the canvas, so only one of these two
+            // sentences can ever be true.
+            ? 'Showing the saved comparison point. Release to return to the current canvas.'
+            : ''}
       </div>
       {/*
         The transient-canvas-preview channel. It is the same persistent region

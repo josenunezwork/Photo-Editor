@@ -532,3 +532,116 @@ export function effectComparisonCaptureKey(input: EffectComparisonCaptureKeyInpu
     backdropGeneration: finiteNumber(input.backdropGeneration),
   });
 }
+
+// ---------------------------------------------------------------------------
+// The transient comparison checkpoint (CR4 § 3.9)
+//
+// A second, caller-neutral occupant of the canvas's one speculative
+// before-source. The effects snapshot above is *derived* from the current
+// document every time it is shown; a checkpoint is captured once, deliberately,
+// and then shown unchanged while the document moves on beneath it. That is the
+// whole difference, and it is why the two cannot share a texture.
+//
+// Everything here is opaque and agent-agnostic on purpose: the payload is a
+// branded string this module mints and never interprets. Nothing in this file,
+// in `Compositor.ts`, or in `CanvasView.tsx` learns what captured a checkpoint
+// or what it will be used to decide.
+// ---------------------------------------------------------------------------
+
+/** Branded, agent-agnostic capability. The payload is opaque to this module. */
+export type TransientComparisonCheckpointHandleV1 = string & {
+  readonly __transientComparisonCheckpoint: unique symbol;
+};
+
+/** The canvas's one speculative before-source, as a closed union. */
+export type ComparisonBeforeSourceV1 =
+  | { readonly kind: 'effects-bypassed' }
+  | { readonly kind: 'transient-checkpoint'; readonly handle: TransientComparisonCheckpointHandleV1 };
+
+/**
+ * The presentation fence a captured checkpoint must still satisfy to be shown.
+ *
+ * A checkpoint is a screen-space copy, so the viewport, the canvas box, the
+ * drawing buffer and the GL context are as load-bearing as the document
+ * identity: presenting it after a pan would put the right pixels in the wrong
+ * place, which is a lie about what is being compared.
+ *
+ * Deliberately absent: the document *revision* and the exact document object.
+ * A checkpoint exists precisely so the document can move on beneath it, so
+ * binding those would refuse the first comparison the operator asks for. What
+ * the pixels depict is recorded by the caller alongside the handle; what this
+ * fence proves is only that they can still be drawn truthfully.
+ *
+ * `contextGeneration` is a caller-supplied monotonic integer; this module
+ * never mints, reads, or interprets it.
+ */
+export interface TransientComparisonCheckpointBindingV1 {
+  readonly canvasSize: CanvasSize;
+  readonly contextGeneration: number;
+  readonly documentId: string;
+  readonly drawingBuffer: { readonly height: number; readonly width: number };
+  readonly viewport: Viewport;
+  /** The editor window/tab this checkpoint belongs to. */
+  readonly windowId: string;
+}
+
+/** What a caller asks the canvas to capture, and the fence it captures under. */
+export interface TransientComparisonCheckpointRequestV1 {
+  /** Exact object identity, not id plus revision: an ABA document refuses. */
+  readonly expectedDocument: Document;
+  readonly expectedRevision: number;
+  readonly windowId: string;
+}
+
+const TRANSIENT_COMPARISON_CHECKPOINT_PREFIX = 'transient-checkpoint:';
+
+/**
+ * The stable equality key for one presentation fence. Two bindings with the
+ * same key draw the same pixels in the same place; any difference at all — a
+ * one-device-pixel resize, a new GL context, a different tab — produces a
+ * different key and therefore refuses the peek.
+ */
+export function transientComparisonCheckpointBindingKey(
+  binding: TransientComparisonCheckpointBindingV1,
+): string {
+  return JSON.stringify({
+    version: CAPTURE_KEY_VERSION,
+    windowId: binding.windowId,
+    documentId: binding.documentId,
+    contextGeneration: finiteNumber(binding.contextGeneration),
+    viewport: {
+      zoom: finiteNumber(binding.viewport.zoom, 1),
+      panX: finiteNumber(binding.viewport.panX),
+      panY: finiteNumber(binding.viewport.panY),
+    },
+    canvas: {
+      width: finiteNumber(binding.canvasSize.width),
+      height: finiteNumber(binding.canvasSize.height),
+      dpr: finiteNumber(binding.canvasSize.dpr, 1),
+    },
+    drawingBuffer: {
+      width: nonNegativeInteger(binding.drawingBuffer.width),
+      height: nonNegativeInteger(binding.drawingBuffer.height),
+    },
+  });
+}
+
+/**
+ * Mints one opaque handle. `nonce` makes two checkpoints over an identical
+ * fence distinct capabilities, so releasing the first can never release the
+ * second and a stale holder can never address a fresh capture.
+ */
+export function transientComparisonCheckpointHandle(
+  nonce: string,
+): TransientComparisonCheckpointHandleV1 {
+  return (TRANSIENT_COMPARISON_CHECKPOINT_PREFIX + nonce) as TransientComparisonCheckpointHandleV1;
+}
+
+/** True only for a value this module minted. Never parses the payload. */
+export function isTransientComparisonCheckpointHandle(
+  value: unknown,
+): value is TransientComparisonCheckpointHandleV1 {
+  return typeof value === 'string'
+    && value.startsWith(TRANSIENT_COMPARISON_CHECKPOINT_PREFIX)
+    && value.length > TRANSIENT_COMPARISON_CHECKPOINT_PREFIX.length;
+}
