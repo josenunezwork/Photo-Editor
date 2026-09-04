@@ -24,7 +24,11 @@ npx vite-node scripts/check-bundle-budget.ts
 - **INSTALL PRECACHE** — every JavaScript chunk the standalone service worker installs. It catches
   mandatory offline cost, including chunks not loaded before first paint.
 - **ON-DEMAND** — JavaScript under a reviewed first-use path such as `agent-lazy/`. It is excluded
-  from install precache but still fenced so lazy loading cannot become an unlimited budget.
+  from install precache but still fenced so lazy loading cannot become an unlimited budget. It is
+  **two** aggregates, not one: the Agent family (`AGENT_ON_DEMAND_JS_ROOTS`, **430 kB**) and
+  everything else (`NON_AGENT_ON_DEMAND_JS_ROOTS`, **232 kB**), because an Agent Run fetch and an
+  editor-menu fetch are paid by different people at different moments. Both numbers moved by owner
+  decision on 2026-09-03; each carries its measured argument on its own constant.
 
 Plus the **shape guard**: the entry chunk's sourcemap must contain no sources under the
 `ENTRY_FORBIDDEN_SOURCE_PREFIXES` (the graphs IMP13 evicted). Byte budgets cannot see one careless
@@ -87,10 +91,15 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    entry / boot / install-precached / on-demand Agent Run / non-Agent on-demand — and the delta
    on each. "I did not add much" is not a measurement.
 2. **The program's arithmetic, stated once.** Headroom is measured, never remembered — quote the
-   gate's own line, then divide by the lanes still to land. Measured 2026-09-03, after the Canvas
-   Reply byte-runway lane: **Agent on-demand 92.41 kB** (337.59 / 430.00), **non-Agent on-demand
-   3.58 kB** (216.42 / 220.00), **install-precache 2.97 kB** (1123.03 / 1126.00), **boot 14.71 kB**
-   (509.29 / 524.00). Note which fence binds *your* program: a program that edits eager files
+   gate's own line, then divide by the lanes still to land. Measured 2026-09-03 by the Canvas Reply
+   fence lane, after both reprices and the `whole-layer-filters` move: **Agent on-demand 89.88 kB**
+   (340.12 / 430.00), **non-Agent on-demand 2.90 kB** (229.10 / 232.00), **install-precache
+   15.29 kB** (1110.71 / 1126.00), **boot 14.67 kB** (509.33 / 524.00). Two cautions on that line.
+   It was taken on a tree that does **not** yet include cr3b's rail, which the orchestrator measured
+   at 350.81 kB for the Agent family — so treat the Agent figure as a floor and re-measure. And the
+   non-Agent 2.90 kB is the whole aggregate's remaining room, already too small for
+   `editor-coach-lazy`'s own 4-8 kB estimate; that root needs an eviction or its own decision, not
+   this headroom. Note which fence binds *your* program: a program that edits eager files
    (`CanvasView.tsx`, `AppShell.tsx`, `CanvasActionsContext.tsx`) is fenced by **boot**, and no
    precache eviction buys boot a single byte. Most lanes must be byte-neutral or negative. A lane
    measuring **more than 2 kB** stops and escalates to the orchestrator before landing; it does not

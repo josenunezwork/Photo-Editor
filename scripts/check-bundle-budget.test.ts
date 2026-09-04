@@ -292,7 +292,7 @@ describe('evaluateBundleBudget', () => {
       cleanReport({ onDemandChunkGzipBytes: { 'agent-brief-lazy': { 'agent-brief-abc.js': 301 * KB } } }),
       budget,
     );
-    // The 430 kB Agent budget, never the 220 kB non-Agent aggregate — and the
+    // The 430 kB Agent budget, never the 232 kB non-Agent aggregate — and the
     // failure text answers "which family?" without a second command.
     // (The literals above are the SHIPPED fences, quoted for orientation; this
     // case runs against the synthetic `budget` fixture, not against them.)
@@ -860,7 +860,15 @@ describe('evaluatePrecacheManifest', () => {
     for (const root of AGENT_ON_DEMAND_JS_ROOTS) {
       expect(NON_AGENT_ON_DEMAND_JS_ROOTS).not.toContain(root);
     }
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(220 * KB);
+    // Repriced 220 -> 232 kB on 2026-09-03 (owner decision, north-star §11.14)
+    // in the same change that moved the 22 whole-layer CPU filters out of
+    // install precache: install-precache 1123.03 -> 1110.83 and this aggregate
+    // 216.42 -> 229.12 kB gzip. A relocation from install cost to first-use
+    // cost, not a size win — the sum grew 0.50 kB of chunk framing. 232 is
+    // sized to restore the headroom the move consumed (2.88 kB) and nothing
+    // more; it is explicitly NOT room for `editor-coach-lazy`, which is charged
+    // to the same aggregate and needs its own answer.
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(232 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

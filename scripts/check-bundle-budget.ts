@@ -388,9 +388,63 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
 // against the same fence. The 2026-08-17 baseline is 201.13 kB gzip after the
 // exact no-options LiteRT call proved its threaded and JSPI pairs unreachable
 // and the local Batch Treatment matcher moved behind first use. A 220 kB fence
-// preserves routine headroom without erasing either distribution win. Raw
+// preserved routine headroom without erasing either distribution win. Raw
 // decoder bytes retain their stricter dedicated WASM gate.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 220 * KB;
+//
+// ── 220 -> 232 kB. Owner decision, 2026-09-03 (Canvas Reply, north-star
+// §11.14). This one is NOT the usual reprice, and the difference is the whole
+// argument: it does not buy room for new code. ──
+//
+// The same change that raises this number lowers PRECACHED_JS by more than it
+// raises this one. The 22 whole-layer CPU filters (CLAHE, non-local means,
+// SLIC, low-poly, anisotropic Kuwahara, …) and the 21 pixel-op modules only
+// they import were already behind a first-use `await import()` — CS3a-1's
+// single door in `pixelOps/wholeLayerFilterActions.ts` — but with no on-demand
+// route they still emitted into `assets/` and were warmed into every install.
+// Reserving `whole-layer-filters` (chunk-policy.ts) and pinning them into it
+// measured, on this tree:
+//
+//   install-precache   1123.03 -> 1110.83 kB gzip  (-12.20)
+//   non-Agent on-demand 216.42 ->  229.12 kB gzip  (+12.70)
+//
+// So this is a **relocation from install cost to first-use cost, not a size
+// win**: the 0.50 kB the sum grew is per-chunk framing, exactly as
+// docs/agents/bundle-audit.md §3 says splitting always behaves. What changes
+// for a person is that a visitor who never opens Image > Filters stops paying
+// ~12 kB gzip at install, and a visitor who does opens it pays one fetch that
+// the service worker then runtime-caches. The honest cost is the other half of
+// that sentence: a COLD first open with no network now degrades where the
+// filters previously worked offline. Layer > Merge is deliberately NOT part of
+// the trade — `exposureFusion`, `focusStack` and `imagePyramid` stay in the
+// install-precached `whole-layer-pixel-ops` chunk.
+//
+// Why the fence has to move at all, given that the totals barely did: at 220
+// the moved bytes simply do not fit (229.12 > 220.00), and the alternative to
+// moving the fence is not moving the code — which leaves the 12 kB in every
+// install for no benefit. 232 restores roughly the headroom this aggregate had
+// before the move (2.88 kB measured here, against 3.58 kB before it), and
+// deliberately not more: it is sized for routine chunk-hash churn, not for the
+// next feature.
+//
+// It is therefore NOT a budget for pending work. `editor-coach-lazy` (CR8's
+// Guard) is charged to this same aggregate and estimates 4-8 kB; 2.88 kB does
+// not cover it, and this reprice does not pretend to. CR8 still stops and
+// escalates under bundle-audit §5.2's 2 kB rule, and its room has to come from
+// an eviction or its own owner decision.
+//
+// Alternatives measured and rejected:
+//   • Leave the registry install-precached. Costs every visitor ~12 kB of
+//     install for a menu most never open, and gives up the only clean precache
+//     unlock the byte-runway audit found (north-star §11.14).
+//   • Move the Merge trio too, to reach the 14.84 kB the whole
+//     `whole-layer-pixel-ops` chunk weighed. Rejected: those three are reached
+//     from CanvasView's own merge `await import()`, not through the registry
+//     door, so they are not covered by this argument — and un-precaching them
+//     would break a cold offline merge for 2.53 kB.
+//   • Reprice to a rounder 240 and stop thinking about it. Rejected for the
+//     reason the PRECACHED comment above gives: a ceiling that only ever rises
+//     is not a budget, and the next lane should meet a fence, not a cushion.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 232 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
