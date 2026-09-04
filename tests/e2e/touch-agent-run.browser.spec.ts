@@ -1156,3 +1156,145 @@ test('the Look door stays on the first screen at 390 by 420, and Cancel hands fo
   await assertNoViewportOverflow(page);
   browserErrors.assertClean();
 });
+
+/* ---------------------------------------------------------------------------
+ * CR7 / ADR 0073 — Circle It on a phone
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Stages a reviewed region without making it the subject.
+ *
+ * The desktop scenario in `agent-run.browser.spec.ts` owns the real pointer
+ * path — Marquee tool, drag, `selection.active` — and proves that the region a
+ * person draws is the one the composite masks with. What this file owns is the
+ * phone form: peek, the inert review column, the 44 px labelled press, and the
+ * fact that no gesture resolves the composite. So the region and the target
+ * layer are set through the store here, deliberately, rather than re-proving a
+ * drag at 375 px where the sheet covers the canvas.
+ */
+async function stageReviewedRegion(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const selectionModule = await import('/src/model/Selection.ts');
+    const state = editor.useEditorStore.getState();
+    const document = state.document;
+    if (!document) throw new Error('No document is open.');
+    const base = document.layers.find((layer) => layer.name === 'Base gradient plate');
+    if (!base) throw new Error('The sample base layer is missing.');
+    state.setActiveLayer(base.id);
+    const data = new Float32Array(document.width * document.height);
+    for (let y = Math.floor(document.height * 0.3); y < Math.floor(document.height * 0.6); y += 1) {
+      for (let x = Math.floor(document.width * 0.3); x < Math.floor(document.width * 0.6); x += 1) {
+        data[y * document.width + x] = 1;
+      }
+    }
+    editor.useEditorStore.getState().setSelectionDirect(
+      selectionModule.createSelectionFromMask(document.width, document.height, data),
+      'Stage reviewed region',
+    );
+  });
+}
+
+test('Circle It on a phone: the review takes the non-modal peek, and only the labelled press commits', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await openAgentRunOnLayeredSample(page);
+  const canvas = page.locator('#canvas-workspace');
+  const modalSheet = page.locator('[data-agent-workspace-sheet="open"]');
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+  await expect(modalSheet).toBeVisible();
+  await stageReviewedRegion(page);
+  const before = await editorHistoryState(page);
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Add an exposure adjustment with exposure 0.4.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  const primary = primaryAgentAction(workspace);
+  await expect(primary).toBeEnabled();
+  await primary.click();
+
+  // The exposure intent measures before it proposes, so the planner's own
+  // bounded read takes the ordinary review first.
+  const approveRead = workspace
+    .getByRole('region', { exact: true, name: 'Agent Run Conversation' })
+    .getByRole('button', { name: 'Approve' });
+  await expect(approveRead).toBeVisible();
+  await touchTap(page, approveRead);
+
+  const strip = page.getByTestId('circle-it-review-strip');
+  await expect(strip).toBeVisible();
+  await expect(strip).toHaveAttribute('data-circle-it-preview', 'exact');
+
+  // --- peek, in the strict sense: no dialog, no backdrop, canvas reachable.
+  await expect(peekSheet).toHaveCount(1);
+  await expect(modalSheet).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveCount(0);
+  await expect(canvas).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
+
+  // --- the strip renders into the peek host, which is a SIBLING of the
+  // review column, never a descendant: a control inside content that peek
+  // marks `inert` would be a focus trap with no way out.
+  expect(
+    await page.evaluate(() => {
+      const host = document.querySelector('[data-agent-canvas-reply-peek-host="true"]');
+      const column = document.querySelector('[data-agent-workspace-column="sheet"]');
+      const controls = document.querySelector('[data-testid="circle-it-review-strip"]');
+      if (!host || !column || !controls) throw new Error('Circle It peek topology is not mounted.');
+      return {
+        columnInert: column.hasAttribute('inert'),
+        controlsInsideHost: host.contains(controls),
+        controlsInsideReviewColumn: column.contains(controls),
+        hostSiblingOfReviewColumn: host.parentElement === column.parentElement,
+      };
+    }),
+  ).toEqual({
+    columnInert: true,
+    controlsInsideHost: true,
+    controlsInsideReviewColumn: false,
+    hostSiblingOfReviewColumn: true,
+  });
+
+  // --- every control is a labelled 44 px button, measured against its
+  // clipping ancestors rather than by its own rectangle alone.
+  for (const action of ['apply', 'back-to-review', 'cancel'] as const) {
+    const control = strip.locator(`[data-circle-it-action="${action}"]`);
+    await expect(control).toBeVisible();
+    const box = await visibleBox(control);
+    expect(box.height, action).toBeGreaterThanOrEqual(44);
+    expect(box.width, action).toBeGreaterThan(0);
+  }
+
+  // --- AX33 § 3.5, behaviourally: a touch on the canvas is a gesture, and a
+  // gesture resolves nothing. The composite this strip approves is three
+  // native commands; "the tap that ended somewhere accepted it" is the one
+  // shortcut it cannot afford.
+  const canvasBox = await canvas.boundingBox();
+  if (!canvasBox) throw new Error('The canvas has no box.');
+  const session = await page.context().newCDPSession(page);
+  await session.send('Input.dispatchTouchEvent', {
+    touchPoints: [{ x: canvasBox.x + canvasBox.width / 2, y: canvasBox.y + canvasBox.height / 3 }],
+    type: 'touchStart',
+  });
+  await session.send('Input.dispatchTouchEvent', { touchPoints: [], type: 'touchEnd' });
+  await session.detach();
+  expect(await editorHistoryState(page)).toMatchObject({
+    revision: before.revision,
+    undo: before.undo,
+  });
+  await expect(strip).toBeVisible();
+
+  // --- the one labelled press, and the three History steps it costs.
+  await touchTap(page, strip.locator('[data-circle-it-action="apply"]'));
+  await expect.poll(async () => (await editorHistoryState(page)).undo).toBe(before.undo + 3);
+  // The review is over and the sheet is an ordinary review again — focus is
+  // not left on a control that no longer exists.
+  await expect(strip).toHaveCount(0);
+  await expect(peekSheet).toHaveCount(0);
+  await assertNoViewportOverflow(page);
+  browserErrors.assertClean();
+});

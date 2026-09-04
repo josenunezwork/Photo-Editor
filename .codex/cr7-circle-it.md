@@ -1103,3 +1103,91 @@ Circle It now turns an explicitly reviewed live selection into a masked duplicat
 > live cr1/cr2b/cr3/cr4/cr6 seams and a 1,159-line planner state machine, and this lane has no browser
 > and hands its scenarios up unrun (§ 10.4). A half-wired door is worse than an absent one. The
 > orchestrator's call is to accept the 0.73 kB pending CR7's next lane, or to hold Cut 0 with it.**
+
+## 16. Implementation deviations (cr7b-impl lane, 2026-09-04)
+
+> **DEVIATION (implementation, 2026-09-04): assumed the local planner proposes a layer-target
+> `add_adjustment` that § 3.2's route could admit as-is; source now shows `buildAdjustment` emits
+> `target: 'document'` unconditionally and the lexicon has no layer-target arm at all
+> (`src/lib/automation/agent/local/agentLocalPlannerLexicon.ts:794-804`). Compiling only
+> layer-target proposals would have made the composite permanently unreachable from the one seat
+> that is allowed to reach it. Implemented `agentReviewedRegionLocalRouteV1`
+> (`src/lib/automation/agent/local/agentLocalPlanner.ts`) so that it rebinds **one** field — the
+> target — from the whole document to the active raster the reviewed region sits on, leaves op,
+> params and opacity exactly as the goal text bound them, refuses a layer-target proposal naming
+> any other layer, and publishes the compiled `callArguments` so the policy is asked about the
+> same call the coordinator executes. Scoping a whole-image request to the region the person drew
+> is the composite; it is not a value the operator never typed.**
+
+> **DEVIATION (implementation, 2026-09-04): § 8 Cut 1 permits editing `agentLocalToolExecution.ts`
+> "only to route the composite to the new coordinator"; the file is left byte-unchanged instead.
+> Its dispatcher is one command per call by construction — the tail refuses
+> `commit-state-uncertain` unless `after.revision === revisionBefore + 1`
+> (`src/lib/automation/agent/local/agentLocalToolExecution.ts:672-676`), and its single checkpoint
+> capture is keyed to one `actionDigest` and one `expectedCommand`. More decisively, approval must
+> PRECEDE execution: the capability is minted from a labelled press on an exact preview, and the
+> dispatcher is called after the run loop has already decided to execute. The route therefore
+> pauses the run at classification (`AgentRunWorkspace.tsx`, immediately after
+> `commitPreflightPlanTeardown()`), mounts Circle It's own review, and calls
+> `executeSelectionScopedAdjustmentV1` from the strip's one press. § 8's preferred outcome for
+> `agentMutationCheckpoint.ts` — "the preferred outcome is that this file is not edited at all" —
+> is the same shape of answer, and it holds for that file too.**
+
+> **DEVIATION (implementation, 2026-09-04): assumed `LayerResourceBridge.readMaskPixels` returns a
+> tightly packed `w × h` coverage plane in the uploaded row order — the shape both cr7 fakes
+> returned. Browser measurement shows it is `Compositor.readMaskPixelsSrgb`, which renders the mask
+> through the thumbnail program into an **RGBA8** target (`w × h × 4` bytes, coverage replicated
+> into R) and reads it back **row-reversed**: `uploadMask` lays row 0 out first with no
+> `UNPACK_FLIP`, the shader samples at `1.0 - vUv.y`, and `readPixels` fills from the framebuffer's
+> bottom row. Against a 1600 × 1000 reviewed region a direct comparison differed in 113,202 bytes
+> and the row-reversed comparison differed in **zero**. Stage 2 therefore refused
+> `mask-readback-mismatch` on every real run while every unit test stayed green — the fakes were
+> the lie. Implemented `reviewedMaskReadbackAlpha8V1`
+> (`src/lib/automation/agent/layer/agentReviewedSelectionMaskExecution.ts`), which takes R and
+> reverses rows, refuses any other shape, and carries the measurement in its own comment; both
+> fakes now return the shipped shape. **Note for the orchestrator:** the shipped
+> `selectFromActiveLayerMask` (`src/state/editorStore.ts:5317-5325`) reads the same readback as
+> top-down at `data[index * 4]`, so Mask-to-Selection appears to invert vertically. That is outside
+> CR7's ownership and is reported, not fixed.**
+
+> **DEVIATION (implementation, 2026-09-04): § 3.1 precondition 2 and the ADR's capability binding
+> name a "canvas generation"; source exposes `canvasGeneration` only as a `CanvasView`-local
+> `useState` (`src/ui/canvas/CanvasView.tsx:1391`), reachable through no canvas action CR7 owns,
+> and § 8 permits Cut 1 no `CanvasView` edit. Bound the capability to
+> `useEditorStore.getState().documentReplacementEpoch` instead — a monotonic store counter that
+> advances on every document replacement, which is the drift class the binding exists to refuse.
+> A WebGL context loss, which advances the CanvasView counter and not this one, is covered
+> separately and more directly: the transient plane releases on renderer loss, and both stage
+> executors re-check `resourceBridge` identity around every bridge call.**
+
+> **DEVIATION (implementation, 2026-09-04): the preview's duplicate layer carries a **different**
+> id from the one stage 1 mints. § 3.0's plane frees every id it installed when the lease clears,
+> and the lease clears on the source-document change the commit itself causes — so a shared id
+> would call `disposeLayer` on the committed duplicate's texture moments after it was created.
+> `prepareReviewedRegionCompositeV1` therefore mints a preview-only id and does not pass
+> `duplicateLayerId` to the executor. The preview is still derived from the same two exported
+> after-shape functions the commit uses (`agentLayerDuplicateAfterDocumentV1` and
+> `reviewedRegionAdjustmentAfterDocumentV1`), so the frame and the result cannot drift into two
+> different pictures.**
+
+> **DEVIATION (implementation, 2026-09-04): § 4 says CR7 registers its summary and primary label
+> into CR1's peek strip. That strip is `AgentCanvasReplyControls`, whose mount marker
+> `<AgentCanvasReplyControls` is asserted to have exactly one owning module —
+> `AgentRunDecisionRegion.tsx` (`src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts`)
+> — and neither that region nor its membership declaration is in § 8's Cut 1 list. Rather than
+> widen the diff, `CircleItReviewStrip` renders its own three labelled controls and **portals them
+> into CR1's peek host** when `effectiveSheetMode === 'peek'`, and the workspace registers a
+> `canvas-reply` peek owner so the transition happens at all. CR7 mounts no chip and no listbox, so
+> the one-host contract is untouched; the two owners are never live at once, because the run pauses
+> on this review instead of producing a proposal card. The primary label stays `Apply to Selection`
+> per § 3.3. **Orchestrator call:** registering CR7's seat inside the decision region's own host is
+> a one-file follow-up if the program wants the strip literally shared.**
+
+> **DEVIATION (implementation, 2026-09-04): § 8 assigns the subject/background parity re-tier to
+> Cut 3; it landed with Cut 1. § 7's stated reason — "a person explicitly accepts an exact
+> candidate before the adjustment-only composite can use it" — becomes true the moment Cut 1 is
+> reachable, because an accepted Select Subject candidate is an ordinary live selection and Circle
+> It consumes exactly that. Holding the rows at `manual-only` until Cut 3 would have left the
+> decision record describing a reachability that had already changed. The measured shift is the
+> two rows § 7 predicts: 138 → 140 `reviewed-local`, 87 → 85 `manual-only`, 423 decisions
+> unchanged, `editor.select.sky` unchanged, no reachability row and no provider tool added.**
