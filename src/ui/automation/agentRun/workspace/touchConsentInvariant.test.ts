@@ -430,3 +430,44 @@ describe('the touch-consent invariant (clause 7: the return control needs a revi
     );
   });
 });
+
+describe('the touch-consent invariant (clause 8: the Instant Keep is a labelled press)', () => {
+  const REGION = 'agentRun/run/AgentRunDecisionRegion.tsx';
+
+  it('reaches the run-history Keep only through the host’s one primary slot', () => {
+    // CR4-mount (north-star §11.21) adds a decision surface: `Keep` settles an
+    // Instant window's marks and closes it. It is not a new control — it is a
+    // label and a callback handed to the shared host's ONE `primaryAction`
+    // slot, which clause 4 already pins to a single `onClick` behind the
+    // effective-peek gate. The region is scanned here rather than added to
+    // `REVIEW_SURFACES` because it binds no DOM handler at all: every `on…=`
+    // in it is a prop passed to a child that owns the control.
+    const source = blankComments(readFileSync(join(AUTOMATION_ROOT, REGION), 'utf8'));
+    for (const banned of [
+      'onTouchStart',
+      'onTouchEnd',
+      'onTouchMove',
+      'onTouchCancel',
+      'onDoubleClick',
+      'onPointerDown',
+      'onPointerUp',
+      'onPointerMove',
+      'onClick=',
+    ])
+      expect(source, `${banned} would put a decision on the region itself`).not.toContain(banned);
+    expect(source).not.toMatch(/swipe/iu);
+
+    // The Keep arrives as a label and a callback, in the slot whose whole
+    // purpose is to be filled by a caller, and nowhere else.
+    expect(
+      source.match(/primaryAction=\{/gu),
+      'both host seats fill the same one primary slot',
+    ).toHaveLength(2);
+    expect(source).toContain(
+      'primaryAction={{ label: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, onActivate: keep }}',
+    );
+    // And the run-history seat's `keep` can only be the one the workspace
+    // supplied: the rule function returns it, it is never reconstructed here.
+    expect(source.match(/onActivate: keep\b/gu), 'one Keep call site').toHaveLength(1);
+  });
+});
