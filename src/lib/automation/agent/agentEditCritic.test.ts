@@ -400,6 +400,12 @@ describe('agent edit critics — purity and authority isolation', () => {
       // list of modules CanvasView must never import; a textual mention that
       // exists to keep the critic OUT of the eager graph is not an import.
       'src/ui/canvas/CanvasView.agentCapability.test.ts',
+      // cr8b (2026-09-04, spec §3.1/§3.8): the Jobs in-transient capture is the
+      // ONE production dynamic consumer — a literal `await import(...)` inside
+      // `projectBatchExecutor.ts`, never a static value import. The orchestrator
+      // added this line on main because the file is lane 8a's and 8b ran
+      // concurrently; the assertion below holds the dynamic-only shape.
+      'src/lib/automation/project/jobs/projectBatchExecutor.ts',
     ]);
     const srcRoot = join(process.cwd(), 'src');
     const files: string[] = [];
@@ -418,6 +424,24 @@ describe('agent edit critics — purity and authority isolation', () => {
         /agentEditCritic/.test(readFileSync(path, 'utf8')),
         `unexpected critic reference in ${relativePath}`,
       ).toBe(false);
+    }
+  });
+
+  it('reaches the Jobs executor only through a literal dynamic import (cr8b)', () => {
+    // The allowlisted production consumer may name the critic in exactly one
+    // shape: `import('@/lib/automation/agent/agentEditCritic')`. A static value
+    // import would pull the critic into whatever chunk the executor lives in.
+    const executor = readFileSync(
+      join(process.cwd(), 'src/lib/automation/project/jobs/projectBatchExecutor.ts'),
+      'utf8',
+    );
+    const staticImport = /^import\s+(?!type\s)[^;]*from\s+'@\/lib\/automation\/agent\/agentEditCritic'/m;
+    expect(staticImport.test(executor), 'a static value import of the critic').toBe(false);
+    if (/agentEditCritic/.test(executor)) {
+      expect(
+        /import\('@\/lib\/automation\/agent\/agentEditCritic'\)/.test(executor),
+        'the critic mention is not a literal dynamic import',
+      ).toBe(true);
     }
   });
 
