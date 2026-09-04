@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
+import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import type { TransientLayerResourceRequestV1 } from '@/lib/shell/transientResourcePlane';
@@ -85,6 +87,7 @@ export function CircleItReviewStrip({
   onAnnounce,
 }: CircleItReviewStripProps): React.JSX.Element {
   const actions = useCanvasActions();
+  const { effectiveSheetMode, peekHost } = useAgentWorkspacePeek();
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const [admission, setAdmission] = useState<AdmissionState>({ code: 'idle' });
@@ -150,8 +153,20 @@ export function CircleItReviewStrip({
     onCancel();
   }, [onCancel, release]);
 
+  /**
+   * In effective phone peek the whole review column is `inert`, so a control
+   * rendered inline there is reachable by nobody: not the pointer, not the tab
+   * order, not assistive technology. The strip therefore renders into the
+   * Shell's peek host — a sibling of that subtree, never a descendant — and
+   * inline everywhere else. It is the same element either way, mounted once,
+   * so there is exactly one Apply control in the document at any width.
+   */
+  const present = (element: React.JSX.Element): React.JSX.Element => (
+    effectiveSheetMode === 'peek' && peekHost !== null ? createPortal(element, peekHost) : element
+  );
+
   if (admission.code === 'unavailable') {
-    return (
+    return present(
       <div
         className="flex flex-col gap-2 rounded border border-border bg-panel p-3"
         data-testid="circle-it-review-strip"
@@ -165,11 +180,11 @@ export function CircleItReviewStrip({
         >
           {CIRCLE_IT_CANCEL_COPY}
         </button>
-      </div>
+      </div>,
     );
   }
 
-  return (
+  return present(
     <div
       className="flex flex-col gap-2 rounded border border-border bg-panel p-3"
       data-testid="circle-it-review-strip"
@@ -212,6 +227,6 @@ export function CircleItReviewStrip({
           {CIRCLE_IT_CANCEL_COPY}
         </button>
       </div>
-    </div>
+    </div>,
   );
 }

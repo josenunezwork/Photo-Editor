@@ -89,6 +89,12 @@ import {
   type AgentLocalPlannerPresetRouteOutcomeV1,
 } from './agentLocalPlannerPresetRouting';
 import { ownValue, type AgentImageInspectionMetric } from '@/lib/automation/agent/agentImageInspection';
+import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
+import {
+  buildSelectionScopedAdjustmentPlanV1,
+  type ReviewedRegionSourceV1,
+  type SelectionScopedAdjustmentPlanV1,
+} from './agentSelectionScopedAdjustmentPlan';
 import type { AgentDocumentGraphLayerV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import type { AgentToolNameV1 } from '@/lib/automation/agent/agentToolSurface';
 
@@ -1156,4 +1162,97 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
     { kind: 'tool-call', tool: build.tool, args: { ...build.args } },
     derived.expectation,
   );
+}
+
+/* ------------------------------------------------------------------ *
+ * CR7 / ADR 0073 — the reviewed-region route (Cut 1)
+ * ------------------------------------------------------------------ */
+
+/**
+ * The keyless planner's one door onto the reviewed-region composite.
+ *
+ * The planner proposes an ordinary `gimpshop.add_adjustment` for a goal like
+ * "raise exposure by 0.4". With a live selection that call is refused today —
+ * `goalExplicitlyAllowsAdjustment` will not admit an adjustment while a
+ * selection is active, and the exact executor refuses `selection-active` at
+ * its acquired fence — because an ordinary effect has no immutable selection
+ * scope. Circle It is what makes the same sentence answerable: the selection
+ * the person already drew becomes the reviewed region, and the composite
+ * duplicates, masks, and adjusts instead of clipping a node to a selection
+ * that can move underneath it.
+ *
+ * This function is that recognition and nothing more. It returns an **inert**
+ * plan: no capability, no preview, no mutation, no store read, and no
+ * permission. The caller must still admit the call through the unchanged
+ * execution policy, show the exact preview, and take an explicit labelled
+ * approval before a single stage token exists.
+ *
+ * It is deliberately given the selection facts rather than reading them: the
+ * planner is pure, and the one capture of the reviewed region belongs to the
+ * caller that owns the canvas (`captureReviewedSelectionAlpha8V1`).
+ */
+export interface AgentReviewedRegionRouteInputV1 {
+  /** The LIVE run source, read from state. Never a build default. */
+  readonly runSource: AgentRunSourceV1;
+  readonly tool: AgentToolNameV1;
+  readonly args: unknown;
+  readonly documentId: string;
+  readonly basedOnRevision: number;
+  readonly canvasGeneration: number;
+  readonly activeLayerHandle: string;
+  readonly selection: {
+    readonly width: number;
+    readonly height: number;
+    readonly digest: string;
+    readonly coverageBps: number;
+    readonly provenance: ReviewedRegionSourceV1;
+  };
+}
+
+export interface AgentReviewedRegionRouteV1 {
+  readonly plan: SelectionScopedAdjustmentPlanV1;
+  readonly adjustment: AgentAddAdjustmentV1;
+  /**
+   * ADR 0021's ordinary approved-step hook, derived from the compiled plan's
+   * own third step. Without it `classifyAddAdjustmentCall` falls through to
+   * `goalExplicitlyAllowsAdjustment`, which refuses every live selection and
+   * is deliberately left byte-unchanged by CR7. It proves one step of one
+   * plan for one tool; it is not a general approval, and the live-source
+   * fence beside it is what keeps the whole route keyless-only.
+   */
+  readonly approvedPlanStep: Readonly<{
+    tool: AgentToolNameV1;
+    targetKind: 'active-layer';
+    operation: string;
+  }>;
+}
+
+export function agentReviewedRegionLocalRouteV1(
+  input: AgentReviewedRegionRouteInputV1,
+): AgentReviewedRegionRouteV1 | null {
+  if (input.runSource !== AGENT_LOCAL_PLANNER_SOURCE) return null;
+  if (input.tool !== 'gimpshop.add_adjustment') return null;
+  const adjustment = parseAgentAddAdjustmentV1(input.args);
+  // Only the active-raster target has proven composite semantics in Cut 1; a
+  // document-target adjustment has nothing to mask.
+  if (!adjustment || adjustment.action !== 'add' || adjustment.target !== 'layer') return null;
+  if (adjustment.layer !== input.activeLayerHandle) return null;
+  const plan = buildSelectionScopedAdjustmentPlanV1({
+    documentId: input.documentId,
+    basedOnRevision: input.basedOnRevision,
+    canvasGeneration: input.canvasGeneration,
+    activeLayerHandle: input.activeLayerHandle,
+    selection: input.selection,
+    adjustment,
+  });
+  if (!plan) return null;
+  return freeze({
+    plan,
+    adjustment,
+    approvedPlanStep: freeze({
+      tool: 'gimpshop.add_adjustment' as const,
+      targetKind: 'active-layer' as const,
+      operation: adjustment.op,
+    }),
+  });
 }

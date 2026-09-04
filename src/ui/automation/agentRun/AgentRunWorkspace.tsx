@@ -389,6 +389,7 @@ import {
 // IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
 import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
+  AGENT_LOCAL_PLANNER_SOURCE,
   isAgentBrowserProviderSourceV1,
   planLocalTurn,
   resolveAgentRunSourceV1,
@@ -396,6 +397,31 @@ import {
   type AgentRunSourceChoiceV1,
   type AgentRunSourceV1,
 } from '@/lib/automation/agent/local/agentLocalPlanner';
+/*
+  CR7 / ADR 0073 — Circle It. The compile is inert, the capability is minted
+  only from an explicit approval of an exact preview, and the coordinator is
+  the only thing that can spend it. None of these modules is reachable from a
+  provider seat: every entry point takes the LIVE run source and refuses
+  anything but the keyless planner.
+*/
+import {
+  executeSelectionScopedAdjustmentV1,
+  prepareReviewedRegionCompositeV1,
+  type ReviewedRegionCompositePreparationV1,
+} from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentExecution';
+import {
+  mintReviewedRegionAdjustmentCapabilityV1,
+  revokeAllReviewedRegionAdjustmentCapabilitiesV1,
+} from '@/lib/automation/agent/local/agentReviewedRegionAdjustmentCapability';
+import { captureReviewedSelectionAlpha8V1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { CircleItReviewStrip } from '@/ui/automation/agentRun/workspace/CircleItReviewStrip';
+import {
+  CIRCLE_IT_CHANGED_SELECTION_COPY,
+  CIRCLE_IT_TITLE_COPY,
+  circleItAppliedAnnouncement,
+  circleItPartialResultCopy,
+  circleItPlanChipCopy,
+} from '@/ui/automation/agentRun/workspace/circleItReviewCopy';
 // ADR 0046 — the BYO-key browser provider route. Every import below folds away
 // with the __AGENTIC_PROVIDERS__ branch in a non-agentic build.
 import {
@@ -1072,6 +1098,16 @@ export function AgentRunWorkspace({
     useState<AgentAuthorityProfileId>('interactive-s');
   const [pendingProposalReview, setPendingProposalReview] =
     useState<PendingProposalReview | null>(null);
+  /**
+   * CR7 — the one reviewed-region composite awaiting its exact preview.
+   *
+   * It is a *review*, not an approval: it carries the inert plan, the captured
+   * region, and the two documents the preview is derived from, and nothing in
+   * it can execute. Only `applyCircleItReview` below mints a capability, and
+   * only from the strip's one labelled press.
+   */
+  const [circleItReview, setCircleItReview] =
+    useState<ReviewedRegionCompositePreparationV1 | null>(null);
   const [proposalOutcomeMemory, setProposalOutcomeMemory] = useState<
     ProposalOutcomeMemoryPresentationV1 | null
   >(null);
@@ -1629,6 +1665,10 @@ export function AgentRunWorkspace({
   const mutationsRef = useRef(0);
   const mountedRef = useRef(true);
   const pendingProposalReviewRef = useRef<PendingProposalReview | null>(null);
+  /** The synchronous twin of `circleItReview`; the run loop reads this one. */
+  const circleItReviewRef = useRef<ReviewedRegionCompositePreparationV1 | null>(null);
+  /** Re-entrancy fence: one press, one composite, whatever React has rendered. */
+  const circleItApplyingRef = useRef(false);
   const interactiveCheckpointRef = useRef<{
     readonly jobId: string;
     readonly digest: string;
@@ -5119,6 +5159,82 @@ export function AgentRunWorkspace({
         // the proposal must not leave expanded allowance or standing preview
         // consent alive for a later expected step.
         commitPreflightPlanTeardown();
+        /*
+          CR7 / ADR 0073 — the reviewed-region door.
+
+          A keyless goal like "raise exposure by 0.4" over a live selection is
+          refused everywhere today: an ordinary effect carries no immutable
+          selection scope, so `goalExplicitlyAllowsAdjustment` will not admit
+          it and the exact executor refuses `selection-active` at its acquired
+          fence. Circle It answers the same sentence differently — the region
+          the person already drew becomes the reviewed region, and the result
+          is a masked duplicate carrying the adjustment, as three ordinary
+          History steps.
+
+          Three things happen here and nothing else: the composite is compiled
+          from live facts (inert — no capability, no bytes on the GPU yet), the
+          UNCHANGED execution policy is asked whether it admits the call, and
+          the run pauses on its own exact review. No mutation, no preview
+          lease, and no token exists until the strip below is mounted and the
+          person presses its one labelled control.
+        */
+        if (
+          runSourceRef.current === AGENT_LOCAL_PLANNER_SOURCE &&
+          response.proposal.kind === 'tool-call' &&
+          response.proposal.tool === 'gimpshop.add_adjustment' &&
+          circleItReviewRef.current === null
+        ) {
+          const prepared = prepareReviewedRegionCompositeV1({
+            runSource: runSourceRef.current,
+            tool: response.proposal.tool,
+            args: response.proposal.args,
+            observedDocument,
+            activeLayerHandle: observation.documentGraph?.activeHandle ?? '',
+            reviewToken: (runIdRef.current ?? 'no-run') + ':' + response.actionId,
+          });
+          if (prepared.ok) {
+            const preparation = prepared.preparation;
+            let admitted = false;
+            try {
+              admitted = classifyAgentExecutionCall(
+                { arguments: response.proposal.args, name: response.proposal.tool },
+                {
+                  activeLayerHandle: preparation.activeLayerHandle,
+                  approvedPlanStep: preparation.approvedPlanStep,
+                  basedOnStatus: status,
+                  goal: runGoal,
+                  // The LIVE seat, read from the run's own state. A plan object
+                  // declaring `source: 'local-planner'` proves nothing.
+                  runSource: runSourceRef.current,
+                  selectionScopedAdjustmentPlan: preparation.plan,
+                  status: api.getStatus(),
+                },
+              ).disposition === 'reversible-recipe-auto-executable';
+            } catch {
+              admitted = false;
+            }
+            if (admitted) {
+              journalRef.current = appendJournal(
+                journalRef.current,
+                turn,
+                response.actionId,
+                'validation',
+                response.proposal.tool,
+                'ok',
+                'local-region-review',
+                observedDocument.revision,
+                observedDocument.revision,
+                'review-required',
+                null,
+              );
+              circleItReviewRef.current = preparation;
+              setCircleItReview(preparation);
+              addTimeline('circle-it-review-required', 'ok', turn);
+              setStage('paused');
+              return;
+            }
+          }
+        }
         // ADR 0010 review timing. Deferral is possible ONLY for a mutation
         // proposal whose closed operation class holds a live, in-scope session
         // allowlist grant while the dial sits at review-at-milestones; every
@@ -9062,6 +9178,106 @@ export function AgentRunWorkspace({
     focus.afterFrame({ preventScroll: true, target: 'compareOptionsButton' });
   };
 
+  /*
+    ── CR7 / ADR 0073: the reviewed-region composite's one consent boundary ──
+
+    Everything above this point is inert. The plan is a routing artifact, the
+    preview is compositor input, and neither can mutate a pixel. `applyCircleIt`
+    is where a person's labelled press becomes a capability, and it is written
+    so that the press proves the world has not moved since they looked at it:
+    the live selection is re-captured and re-digested here, the mint refuses on
+    any drift, and every stage re-proves the same digest again before it spends
+    its own token.
+  */
+  const circleItSelectionDigest = useCallback((preparation: ReviewedRegionCompositePreparationV1): string | null => {
+    const live = useEditorStore.getState().document;
+    if (!live || live.id !== preparation.plan.documentId) return null;
+    // Always the ORIGINAL raster's grid, so the digest means the same thing
+    // before stage 1 and after stage 2. The duplicate is a different layer.
+    const layer = live.layers.find((candidate) => candidate.id === preparation.sourceLayerId);
+    if (!layer || layer.type !== 'raster') return null;
+    return captureReviewedSelectionAlpha8V1(live.selection, layer)?.digest ?? null;
+  }, []);
+
+  const clearCircleItReview = useCallback(() => {
+    circleItReviewRef.current = null;
+    setCircleItReview(null);
+    // A review that ends — cancelled, applied, or superseded — takes every
+    // live token with it. Nothing survives to be spent by a later press.
+    revokeAllReviewedRegionAdjustmentCapabilitiesV1();
+  }, []);
+
+  const cancelCircleItReview = useCallback(() => {
+    clearCircleItReview();
+    addTimeline('circle-it-cancelled', 'ok');
+    setStage('finished');
+  }, [addTimeline, clearCircleItReview, setStage]);
+
+  const applyCircleItReview = useCallback(() => {
+    const preparation = circleItReviewRef.current;
+    if (!preparation || circleItApplyingRef.current) return;
+    circleItApplyingRef.current = true;
+    void (async () => {
+      try {
+        const state = useEditorStore.getState();
+        const digest = circleItSelectionDigest(preparation);
+        const minted = digest === null
+          ? { ok: false as const, code: 'selection-changed' as const }
+          : mintReviewedRegionAdjustmentCapabilityV1({
+            plan: preparation.plan,
+            runSource: runSourceRef.current,
+            sourceDocument: state.document ?? preparation.sourceDocument,
+            canvasGeneration: state.documentReplacementEpoch,
+            activeLayerHandle: preparation.activeLayerHandle,
+            selectionWidth: preparation.capture.width,
+            selectionHeight: preparation.capture.height,
+            selectionDigest: digest,
+            adjustment: preparation.adjustment,
+          });
+        if (!minted.ok) {
+          clearCircleItReview();
+          setLocalPlannerNotice(CIRCLE_IT_CHANGED_SELECTION_COPY);
+          addTimeline('circle-it-' + minted.code, 'rejected');
+          setStage('finished');
+          return;
+        }
+        const outcome = await executeSelectionScopedAdjustmentV1({
+          capability: minted.capability,
+          runSource: runSourceRef.current,
+          canvasGeneration: preparation.canvasGeneration,
+          activeLayerHandle: preparation.activeLayerHandle,
+          layerBinding: preparation.layerBinding,
+          selectionWidth: preparation.capture.width,
+          selectionHeight: preparation.capture.height,
+          approvedAlpha8: preparation.capture.alpha8,
+          approvedDigest: preparation.capture.digest,
+          adjustment: preparation.adjustment,
+          actionDigest: preparation.ownerToken,
+          currentSelectionDigest: () => circleItSelectionDigest(preparation),
+        });
+        clearCircleItReview();
+        if (outcome.code === 'committed') {
+          setLocalPlannerNotice(circleItAppliedAnnouncement(preparation.adjustmentLabel));
+          addTimeline('circle-it-applied', 'ok');
+        } else {
+          // Three native commands can partially complete. The product says how
+          // many landed and offers ordinary Undo; it never claims a rollback
+          // it cannot perform.
+          setLocalPlannerNotice(circleItPartialResultCopy(outcome.completedStages));
+          addTimeline('circle-it-' + (outcome.failure ?? 'refused'), 'failed');
+        }
+        setStage('finished');
+      } finally {
+        circleItApplyingRef.current = false;
+      }
+    })();
+  }, [
+    addTimeline,
+    circleItSelectionDigest,
+    clearCircleItReview,
+    setStage,
+  ]);
+
   // ── CR1: derive, admit, and revoke the speculative canvas frame ──────────
 
   const canvasReplyPeek = useAgentWorkspacePeek();
@@ -9247,6 +9463,40 @@ export function AgentRunWorkspace({
       active: true,
     });
   }, [instantStripActive, instantStripOwnerToken, registerCanvasReplyPeek]);
+
+  /*
+    CR7 — the reviewed-region review asks for peek for the same reason CR1's
+    proposal does: the pixels under review are on the canvas, and a full-height
+    modal sheet would put them behind a backdrop, inert, and outside the focus
+    trap. It registers under CR1's own `canvas-reply` kind because that is
+    exactly what it is; the two are never live at once, since the run pauses on
+    this review instead of producing a proposal card.
+  */
+  const circleItOwnerToken = circleItReview?.ownerToken ?? '';
+  const circleItTitle = circleItReview === null
+    ? ''
+    : circleItPlanChipCopy(circleItReview.adjustmentLabel);
+  useEffect(() => {
+    if (circleItOwnerToken === '') return;
+    return registerCanvasReplyPeek({
+      kind: 'canvas-reply',
+      ownerToken: circleItOwnerToken,
+      leaseToken: null,
+      title: CIRCLE_IT_TITLE_COPY,
+      target: circleItTitle,
+      active: true,
+      approve: applyCircleItReview,
+      requestCommittedFrame: cancelCircleItReview,
+      requestProposalFrame: () => undefined,
+      returnToReview: cancelCircleItReview,
+    });
+  }, [
+    applyCircleItReview,
+    cancelCircleItReview,
+    circleItOwnerToken,
+    circleItTitle,
+    registerCanvasReplyPeek,
+  ]);
 
   /**
    * Peek entry deliberately moves focus out of the soon-inert review subtree —
@@ -11200,6 +11450,31 @@ export function AgentRunWorkspace({
               undoDeferredResult={undoDeferredResult}
               undoReviewedResult={undoReviewedResult}
             />
+            {/*
+              CR7 — Circle It's own review surface, mounted beside the decision
+              region rather than inside it: this composite is not a proposal
+              card and does not borrow one. It admits its own exact preview (a
+              Document lease plus the transient resource plane, in that order)
+              and carries the one labelled control that can spend a token. On a
+              phone it renders into the Shell's peek host instead, because the
+              column around it is `inert` there.
+            */}
+            {circleItReview ? (
+              <CircleItReviewStrip
+                key={circleItReview.ownerToken}
+                adjustmentLabel={circleItReview.adjustmentLabel}
+                onApply={applyCircleItReview}
+                onBackToReview={cancelCircleItReview}
+                onCancel={cancelCircleItReview}
+                ownerToken={circleItReview.ownerToken}
+                preview={{
+                  affectedEffectNodeIds: circleItReview.affectedEffectNodeIds,
+                  previewDocument: circleItReview.previewDocument,
+                  resources: circleItReview.resources,
+                  sourceDocument: circleItReview.sourceDocument,
+                }}
+              />
+            ) : null}
             {/* LEDGER — the receipt for this run. It portals into the drawer
                 when the workspace shell is mounted and renders in place when it
                 is not, so the workspace still stands on its own. */}

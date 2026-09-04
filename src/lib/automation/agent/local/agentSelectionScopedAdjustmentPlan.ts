@@ -1,3 +1,5 @@
+import { documentSelectionToSource, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
+import type { Selection } from '@/model/Selection';
 import type { AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
@@ -258,4 +260,57 @@ export function reviewedSelectionCoverageBpsV1(alpha8: Uint8Array): number {
   let covered = 0;
   for (let index = 0; index < alpha8.length; index += 1) if (alpha8[index]! > 0) covered += 1;
   return Math.round((covered / alpha8.length) * 10_000);
+}
+
+/**
+ * The reviewed region, captured once, on the grid the mask will actually use.
+ *
+ * Every later fence compares against these exact bytes, so there is exactly
+ * one capture and one quantization in the whole composite: the document
+ * selection is resampled onto the target layer's source grid by the same
+ * `documentSelectionToSource` the shipped Add-mask-from-selection path uses,
+ * then quantized to alpha8 once. Quantizing here rather than at upload time is
+ * what makes the readback digest a real proof — the GPU stores 8 bits, so a
+ * float the caller kept would never equal what comes back.
+ *
+ * Returns `null` for anything that is not a reviewed region: no selection, an
+ * empty grid, or coverage at either end of the range (nothing selected, or the
+ * whole layer, which is an ordinary adjustment that already has a path).
+ */
+export interface ReviewedSelectionCaptureV1 {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha8: Uint8Array;
+  readonly digest: string;
+  readonly coverageBps: number;
+}
+
+export function captureReviewedSelectionAlpha8V1(
+  selection: Selection | null | undefined,
+  layer: RasterLayerGeometry,
+): ReviewedSelectionCaptureV1 | null {
+  if (!selection || !selection.bounds) return null;
+  let source: Selection;
+  try {
+    source = documentSelectionToSource(selection, layer);
+  } catch {
+    return null;
+  }
+  const width = source.width;
+  const height = source.height;
+  if (!safeInteger(width, 1, 1_000_000) || !safeInteger(height, 1, 1_000_000)) return null;
+  if (source.data.length !== width * height) return null;
+  const alpha8 = new Uint8Array(source.data.length);
+  for (let index = 0; index < source.data.length; index += 1) {
+    const value = source.data[index]!;
+    alpha8[index] = value <= 0 ? 0 : value >= 1 ? 255 : Math.round(value * 255);
+  }
+  const digest = reviewedSelectionAlpha8DigestV1(width, height, alpha8);
+  if (digest === null) return null;
+  const coverageBps = reviewedSelectionCoverageBpsV1(alpha8);
+  // Non-zero and non-full, the same envelope `buildSelectionScopedAdjustmentPlanV1`
+  // enforces — checked here too so a caller never builds a preview it could
+  // not then compile.
+  if (coverageBps < 1 || coverageBps > 9_999) return null;
+  return Object.freeze({ width, height, alpha8, digest, coverageBps });
 }
