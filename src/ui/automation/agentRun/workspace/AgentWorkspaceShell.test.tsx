@@ -9,18 +9,30 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
     // CR1 — the mock registers a peek owner the way the real workspace does,
     // so the Shell's peek transition can be exercised without the run loop.
     const peek = useAgentWorkspacePeek();
-    useEffect(() => peek.registerPeek({
-      kind: 'canvas-reply',
-      ownerToken: 'canvas-reply:test',
-      leaseToken: null,
-      title: 'Add Non-destructive Adjustment',
-      target: 'Current document',
-      active: peekOwnerActive.value,
-      approve: () => undefined,
-      requestCommittedFrame: () => undefined,
-      requestProposalFrame: () => undefined,
-      returnToReview: () => undefined,
-    }), [peek]);
+    // CR4-peek repair — the same registration CR1 always made, with its
+    // presence as state so a test can make the offer ARRIVE and LEAVE while
+    // the sheet is standing. `absent` is a third value on purpose: an owner
+    // registered with `active: false` is not the same thing as no owner at
+    // all, and CR1's "an inactive owner is not an owner" case needs the first.
+    const [canvasReplyOwner, setCanvasReplyOwner] = useState<CanvasReplyOwnerState>(
+      canvasReplyOwnerAbsent.value ? 'absent' : peekOwnerActive.value ? 'active' : 'inactive',
+    );
+    canvasReplyOwnerControl.current = setCanvasReplyOwner;
+    useEffect(() => {
+      if (canvasReplyOwner === 'absent') return;
+      return peek.registerPeek({
+        kind: 'canvas-reply',
+        ownerToken: 'canvas-reply:test',
+        leaseToken: null,
+        title: 'Add Non-destructive Adjustment',
+        target: 'Current document',
+        active: canvasReplyOwner === 'active',
+        approve: () => undefined,
+        requestCommittedFrame: () => undefined,
+        requestProposalFrame: () => undefined,
+        returnToReview: () => undefined,
+      });
+    }, [canvasReplyOwner, peek]);
     // CR4-peek — the second owner kind, registered exactly as the run loop
     // does it: an admitted Instant window whose witnessed edits are applied,
     // with no lease, no proposal and no verb of its own. It is state rather
@@ -28,6 +40,7 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
     // revocation, an emptied group — while the sheet is standing.
     const [runHistoryOwner, setRunHistoryOwner] = useState(runHistoryOwnerActive.value);
     settleRunHistoryOwner.current = () => setRunHistoryOwner(false);
+    admitRunHistoryOwner.current = () => setRunHistoryOwner(true);
     useEffect(() => {
       if (!runHistoryOwner) return;
       return peek.registerPeek({
@@ -52,10 +65,23 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
 
 /** Flipped by a test before rendering to simulate "a proposal wants the canvas". */
 const peekOwnerActive = { value: false };
+/**
+ * CR4-peek repair — starts the mount with CR1's owner not registered at all,
+ * so a test can order the two arrivals instead of taking the effect order the
+ * mock happens to declare.
+ */
+const canvasReplyOwnerAbsent = { value: false };
+type CanvasReplyOwnerState = 'absent' | 'active' | 'inactive';
+/** Moves CR1's owner between those three from inside a test. */
+const canvasReplyOwnerControl: {
+  current: ((state: CanvasReplyOwnerState) => void) | null;
+} = { current: null };
 /** CR4-peek — "an admitted Instant window has applied at least one edit". */
 const runHistoryOwnerActive = { value: false };
 /** Ends that window from inside a test, the way Keep ends it in the run loop. */
 const settleRunHistoryOwner: { current: (() => void) | null } = { current: null };
+/** Admits one mid-render, the way the first witnessed edit does. */
+const admitRunHistoryOwner: { current: (() => void) | null } = { current: null };
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { TooltipProvider } from '@/ui/primitives';
@@ -75,8 +101,11 @@ vi.stubGlobal(
 afterEach(() => {
   cleanup();
   peekOwnerActive.value = false;
+  canvasReplyOwnerAbsent.value = false;
+  canvasReplyOwnerControl.current = null;
   runHistoryOwnerActive.value = false;
   settleRunHistoryOwner.current = null;
+  admitRunHistoryOwner.current = null;
   useAgentWorkspaceStore.setState({
     focusRequest: 0,
     ledgerHost: null,
@@ -570,9 +599,9 @@ describe('AgentWorkspaceShell phone peek — the run-history owner', () => {
 
   it('holds both owners at once, so neither unregisters the other', async () => {
     // A proposal arriving inside a live Instant window registers CR1's owner
-    // beside this one. With a single slot the later arrival replaced the
-    // earlier, and the survivor's own cleanup then dropped peek from under a
-    // registration that was still live.
+    // beside this one. This is the standing state; the EVICTION a single slot
+    // would perform is only observable when one of the two leaves, which is
+    // what the two cases below press on.
     peekOwnerActive.value = true;
     runHistoryOwnerActive.value = true;
     const onRequestSheetMode = renderSheet('peek');
@@ -586,6 +615,73 @@ describe('AgentWorkspaceShell phone peek — the run-history owner', () => {
     const calls = onRequestSheetMode.mock.calls;
     expect(calls[calls.length - 1]?.[0]).toMatchObject({ mode: 'peek' });
     expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+  });
+
+  /*
+    The two cases the per-kind registry exists for, and the only two that fail
+    without it (verified 2026-09-04 by deleting the `held.kind !==
+    registration.kind` filter in `registerPeek`: the rest of this file, and
+    `transientDocumentPreviewWiring.contract.test.ts`, stayed green).
+
+    A single slot survives every STANDING arrangement, because one live
+    registration is all `peekRequested` needs. It fails on the DEPARTURE: the
+    later arrival silently overwrote the earlier, so the leaver's cleanup —
+    which matches by identity — finds itself in the slot, empties it, and takes
+    peek down while an owner that never left is still holding the strip. On a
+    phone that is the review column coming back over pixels the person is still
+    being asked about, or the Instant seat's Keep and exit vanishing mid-window.
+  */
+  it('keeps the seat holding the strip when a proposal arrives inside the window and then leaves', async () => {
+    // Order: run-history first, then CR1's owner. While both stand the
+    // canvas-reply owner outranks the seat (§ 11.22, and the precedence table
+    // in `transientDocumentPreviewWiring.contract.test.ts`); when the review
+    // resolves and that owner withdraws, the seat must still be there.
+    canvasReplyOwnerAbsent.value = true;
+    runHistoryOwnerActive.value = true;
+    const onRequestSheetMode = renderSheet('peek');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    });
+    act(() => canvasReplyOwnerControl.current?.('active'));
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+
+    onRequestSheetMode.mockClear();
+    // `act` flushes the unregister and every effect it schedules, so the
+    // assertions below read the settled render rather than waiting for one.
+    act(() => canvasReplyOwnerControl.current?.('absent'));
+
+    // Nothing about the seat changed, so nothing about the strip may: no
+    // return-to-review is asked for, the sheet is still non-modal, the host is
+    // still mounted, and the review subtree is still inert behind it.
+    expect(onRequestSheetMode).not.toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
+    expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('role')).toBeNull();
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    expect(document.querySelector('[data-agent-workspace-column]')!.hasAttribute('inert')).toBe(true);
+  });
+
+  it('keeps the proposal holding the strip when the seat is admitted under it and then settles', async () => {
+    // The mirror order: CR1's owner is standing when the window's first
+    // witnessed edit admits the seat beside it, and Keep then settles that
+    // window while the review is still pending. The proposal's pixels are
+    // still on the canvas, so the strip is still its own.
+    peekOwnerActive.value = true;
+    runHistoryOwnerActive.value = false;
+    const onRequestSheetMode = renderSheet('peek');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    });
+    act(() => admitRunHistoryOwner.current?.());
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+
+    onRequestSheetMode.mockClear();
+    act(() => settleRunHistoryOwner.current?.());
+
+    expect(onRequestSheetMode).not.toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
+    expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('role')).toBeNull();
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    expect(document.querySelector('[data-agent-workspace-column]')!.hasAttribute('inert')).toBe(true);
   });
 
   it('hands the sheet back when the window settles under it', async () => {
