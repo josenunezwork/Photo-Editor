@@ -271,6 +271,34 @@ detail that is already clipped away, which is why the copy never says "recover".
 Look adds no provider anything: no request, no tool, no consent, no wire field. Every number in it
 came from this device.
 
+### After an edit: where it actually landed
+
+On the keyless seat, once one of the agent's edits has been applied and reviewed, the photograph
+points at what moved. The change comparison the result review already computes — the same bounded
+before/after reading behind the heatmap — is also reduced to at most **three change hotspots**: the
+connected regions where the picture actually changed most. Each one is a numbered pin in a **Change
+hotspots** region, captioned with the largest movement that was honestly measured:
+
+> Change hotspot 1 of 2. Luminance +6.0%. Activate to inspect what contributed.
+
+Three things about that sentence are deliberate. It names a *movement*, never a defect — a changed
+area is not a problem. It falls back to "Changed pixels 4.2%" rather than naming a movement it
+could not measure. And a smooth, whole-image edit produces **one** hotspot covering the frame,
+because that is what happened; three is a ceiling, not a quota.
+
+Activating a pin opens the ordinary **Pixel Provenance** reading at that point — the same
+human-only inspector the Inspect tool opens — with one extra line: the agent step that made the
+change, named beside the real render stage it created, as *Agent step 2 · checkpoint 3*. The stage
+below it keeps its own value and its own contribution; the line is a caption, not a checkpoint. If
+anything has moved since — an undo, another edit, a reordered effect — the line is simply absent
+and you get the ordinary reading.
+
+The marks are temporary and powerless. They retire with the frame they describe, they disappear
+while the canvas is showing anything else (a history scrub, a comparison, Quick Mask), and no tap
+on one — first, second, or twentieth — changes the document, keeps an edit, or reverts one. They
+appear on the keyless seat only: a run driven by a provider gets exactly the post-commit review it
+got before.
+
 ### Plan Mode
 
 A checkbox labelled **Plan Mode**:

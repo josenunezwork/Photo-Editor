@@ -1212,3 +1212,97 @@ byte deviation below for the measured number that caused the split.
 > one can be touched. Both findings stay reachable as rows on a desktop, but once a phone is in peek
 > the rows are inert and the covered finding has no touch target at all. Left for the owner: a de-
 > collision rule is a design decision, and the geometry is pinned by the landed reprojection scenario.
+
+## 16. Implementation deviations (Canvas Reply cr6b-impl, 2026-09-04)
+
+Appended by the CR6b lane, which built the Cut B §15 records as reverted, plus north-star §11.28's
+de-collision rule. Cut A is unchanged except where Cut B plugs into it.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.10 says the hotspot pass "runs from the same exact
+> bounded before/after samples … used by `computeAgentCheckpointDiffImage`" but does not say from
+> WHERE. The pre-commit baseline lives inside `AgentCheckpointDiffBaselineStoreV1`'s one-use
+> capability and is consumed by `diffImageWithCapability`, so the only place both buffers coexist is
+> inside `computeAgentCheckpointDiffImage` itself — and `agentCheckpointDiff.ts` is not in § 8's
+> positive list, so no new store method could be added. Built: `AgentCheckpointDiffImageComputeOptionsV1`
+> gains an optional `hotspots: { documentWidth, documentHeight }` geometry which
+> `diffImageWithCapability` already passes through untouched, and the pure module is called from
+> there. Absent geometry means no pass at all, so a provider seat pays nothing.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.10's keyless gate is specified as
+> `runSource === 'local-planner'`. `AgentRunWorkspace` has two answers to that question and they are
+> not the same: `effectiveRunSource` is answered PROVISIONALLY while a companion probe is unfinished
+> (cr4 Half A proved that rendering on it flashes a keyless surface into a provider intake), while
+> `runSourceRef.current` is the live run's own recorded source. Built against `runSourceRef.current`
+> at both sites — the diff request and the publication — and pinned by name in
+> `agentLookBoundary.contract.test.ts`, which also asserts `effectiveRunSource` is NOT the gate.
+> Cut A's door keeps its own proof (`instantAvailability !== null`), which is a pre-run question.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.12 and § 6 put every Look string in
+> `look/agentLookCopy.ts`, behind the root. Cut B's captions are rendered by the keyless run loop in
+> `AgentRunWorkspace` — a surface that exists whether or not anyone has ever pressed Look — so a
+> static import from there would make `agent-look` a dependency of the workspace chunk, fetched on
+> open rather than on a gesture. Built on the pattern § 15's copy deviation already established:
+> `AGENT_LOOK_HOTSPOT_REGION_NAME_COPY`, `agentLookHotspotDeltaCopy`, `agentLookHotspotPinLabel`,
+> `agentLookProvenanceMarkerLabel` and the shared `agentLookPercentCopy` are defined in
+> `run/agentLookEntry.ts` and re-exported by `agentLookCopy.ts`, so the whole vocabulary is still
+> readable in one module. The hotspot→marks mapper and the provenance-target derivation live beside
+> them for the same reason.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.11 says a post-edit pin's activation "only focuses
+> its caption or starts the existing human-only Pixel Provenance inspection at the anchor", and § 4.5
+> splits that into a tap that focuses and a separate Activate/Inspect that opens the reading. On a
+> phone in CR1's peek the review column that would hold such a caption row is `inert`, so "focus the
+> caption" leaves the operator with nothing at all; and the pin's accessible name already IS the
+> caption. Built: one deliberate activation opens the reading, which § 5.4 permits ("Activation
+> opens/focuses explanatory copy or Pixel Provenance"). Neither tap of a double tap mutates, which is
+> the property § 4.5 exists to protect, and the phone scenario asserts exactly that.
+
+> **DEVIATION (implementation, 2026-09-04):** § 8 forbids a second additive seam on `CanvasView.tsx`,
+> and CR6 spent its one on `presentTransientCanvasMarks`. Opening a provenance reading needs the
+> compositor, which only CanvasView holds. Built without a new port method: the marks SHOW request
+> gains an optional `inspectProvenance` sidecar, and CanvasView's own activation handler — the
+> landed marks seam — calls the owner's `onActivate` and then starts the reading it already knows
+> how to start. The sidecar's type lives in `src/lib/pixelOps/pixelProvenance.ts` (a canvas-domain
+> module) and is imported `import type`, so the agent-agnostic marks layer gains no runtime edge.
+
+> **DEVIATION (implementation, 2026-09-04):** § 3.11's `AgentPixelProvenanceBindingV1` is specified
+> as a CR6-owned shape. It is instead `PixelProvenanceAgentStepBindingV1`, declared by
+> `pixelProvenance.ts` itself, because the module that must MATCH it is the one that owns the stage
+> identities, and a shape declared in the agent tree would have made the provenance chunk depend on
+> it. Its `markerLabel` is supplied by the caller for the same reason the captions moved: the copy
+> cannot be reached from `provenance-lazy` without dragging a root behind it.
+
+> **DEVIATION (implementation, 2026-09-04):** north-star § 11.28 asks for a fan in which each finding
+> keeps "a full 44 px target inside the cell". Those two halves cannot both hold: a pin is 44 CSS px
+> at every zoom, and the landed e2e fixture is a 96 × 96 photograph whose 3 × 3 cell is 32 DOCUMENT
+> pixels across — smaller than one pin — so any document-space offset that fits inside the cell
+> leaves the two targets stacked, which is the defect. Built in SCREEN pixels, at projection time
+> (`transientCanvasMarkFannedScreenPointsV1`): marks sharing an anchor fan around it in finding
+> order, starting straight up and going clockwise, at the smallest radius whose chord is a whole pin
+> (22 px for a pair, 26 for three), and the fan as a WHOLE is translated back on screen when it would
+> leave the canvas — clamping one pin at a time collapsed the separation to 38 px at a canvas edge,
+> which the unit test now pins. Containment inside the cell is not clamped and is not claimed: on a
+> photograph whose cells are wider than about 96 screen pixels it holds by construction, and on one
+> whose cells are narrower nothing can hold it. The reachability guarantee — two whole 44 px targets,
+> at any zoom — is unconditional.
+
+> **DEVIATION (implementation, 2026-09-04):** § 11's mutation script is Cut A's and its two arms
+> target Cut A modules this lane did not change. CR6b's own script is in the report: arm 1 replaces
+> the published hotspot activation with an executing one and turns the Cut B authority scan red; arm
+> 2 deletes the keyless gate from the diff request and turns the provider-seat behavioural test red.
+> The § 11 arms were not re-run, because nothing this lane touched can move them.
+
+> **DEVIATION (implementation, 2026-09-04):** § 10 criterion 10's "no annotation/document/history/
+> selection/mask/provider/persistence write" is proven structurally rather than behaviourally for the
+> keyless publication, because `AgentRunWorkspace.test.tsx`'s harness drives the COMPANION seat only
+> — every one of its runs installs a scripted provider — and building a keyless unit run was outside
+> this lane's ownership. The provider half of criterion 13 is behavioural and real (a companion run
+> asks for no components and publishes no marks, and the fixture returns a hotspot when asked, so
+> deleting the gate turns it red); the keyless half is the desktop and phone browser scenarios, which
+> are handed up UNRUN.
+
+> **DEVIATION (implementation, 2026-09-04):** `vite.config.ts` needed no edit at all. § 6 already
+> routes `agentCheckpointDiffHotspots.ts` through the existing
+> `src/lib/automation/agent/agentCheckpointDiff` prefix pin (`vite.config.ts:369`), and every other
+> new symbol landed in a module that is already pinned. The lane's brief re-scoped the file "for the
+> exact pins"; none were needed.

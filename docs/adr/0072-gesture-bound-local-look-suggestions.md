@@ -82,13 +82,24 @@ persistence ambiguities.
     Apply,” cross-tab scanning, pin drag/re-measure, and automatic segmentation are refused by this
     ADR. Any one of them needs a separately reviewed amendment.
 
-> **IMPLEMENTATION NOTE (Canvas Reply cr6, 2026-09-04).** Decision 8 is drafted and accepted but
-> **not yet implemented**: the post-edit hotspots are the spec's Cut B, and the lane stopped before
-> landing them under the § 11.17 byte clause (the shared `agent-lazy` charge measured 2.13 kB
-> against a 2.00 kB stop, of which the component pass alone was 1.29 kB). They are handed on as
-> **CR6b**, a declared follow-on with the spec's § 8 ownership unchanged. Until that lane lands,
-> no seat — keyless included — renders a post-edit hotspot, caption or provenance sidecar, and
-> decision 8 grants nothing that any code exercises. Every other decision here is live.
+> **IMPLEMENTATION NOTE (Canvas Reply cr6b, 2026-09-04).** Decision 8 is now **implemented**. The
+> note this replaces recorded that cr6 stopped before Cut B under the § 11.17 byte clause (the
+> shared `agent-lazy` charge measured 2.13 kB against a 2.00 kB stop, of which the component pass
+> alone was 1.29 kB); north-star § 11.27 accepted CR6b at that measured charge and lane `cr6b`
+> built it. As shipped: `agentCheckpointDiffHotspots.ts` reduces the checkpoint diff's own two
+> sample buffers to at most three connected components — no second render and no second readback —
+> and `AgentRunWorkspace` publishes them as marks through the landed agent-agnostic marks layer
+> when, and only when, the LIVE run's recorded source is `local-planner`. Activating a pin opens
+> the existing human-only Pixel Provenance inspector with a display-only agent-step marker matched
+> on exact layer/node identity and the revision the publication produced; any drift omits the
+> marker. Every other decision here remains live.
+>
+> Two clauses of decision 8 read differently against the shipped code, and the difference is
+> recorded rather than glossed. A hotspot's caption is its pin's accessible name, so its
+> activation **opens the reading** rather than focusing a separate caption row — on a phone in
+> peek the review column that would hold such a row is `inert`, so "focus the caption" would leave
+> the operator with nothing. And the `checkpointDigest` bound to a publication is the run's own
+> `actionDigest` for that turn, which is the digest the mutation checkpoint is itself keyed to.
 
 ## Consequences
 
