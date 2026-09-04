@@ -28,6 +28,34 @@ describe('HistoryThumbnailCache', () => {
     });
   });
 
+  it('carries the pushed command identity and a superseding generation (CR8 §1.6)', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Guard evidence source'));
+    useEditorStore.getState().commitCompletedResourceCommand('Brush', () => undefined, () => undefined);
+
+    const first = useEditorStore.getState().historyThumbnailCaptureTarget;
+    const firstStack = useEditorStore.getState().history.undoStack;
+    // Identity, not equality: the target names the exact object on the stack.
+    expect(first?.command).toBe(firstStack[firstStack.length - 1]);
+    expect(Number.isSafeInteger(first?.generation)).toBe(true);
+
+    useEditorStore.getState().commitCompletedResourceCommand('Brush', () => undefined, () => undefined);
+    const second = useEditorStore.getState().historyThumbnailCaptureTarget;
+    const secondStack = useEditorStore.getState().history.undoStack;
+    expect(second?.command).toBe(secondStack[secondStack.length - 1]);
+    expect(second?.command).not.toBe(first?.command);
+    // A newer commit supersedes an older pending capture.
+    expect((second?.generation ?? 0) > (first?.generation ?? 0)).toBe(true);
+
+    // Undo then a divergent push reuses entryIndex 1 for a DIFFERENT command:
+    // the exact reason a Guard cache may not key on the index.
+    useEditorStore.getState().undo();
+    useEditorStore.getState().commitCompletedResourceCommand('Levels', () => undefined, () => undefined);
+    const third = useEditorStore.getState().historyThumbnailCaptureTarget;
+    expect(third?.entryIndex).toBe(second?.entryIndex);
+    expect(third?.command).not.toBe(second?.command);
+    expect((third?.generation ?? 0) > (second?.generation ?? 0)).toBe(true);
+  });
+
   it('starts a queued capture only once idle work runs', async () => {
     vi.useFakeTimers();
     const cache = new HistoryThumbnailCache();

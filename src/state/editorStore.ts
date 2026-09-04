@@ -475,6 +475,27 @@ export interface HistoryThumbnailCaptureTarget {
   readonly entryIndex: number;
   readonly key: string;
   readonly revision: number;
+  /**
+   * CR8 §1.6 — the exact `Command` object this target was minted for.
+   *
+   * `entryIndex` is derived from the current stack length, and a stack length
+   * is not an identity: a new command clears redo, coalescing replaces the top
+   * command, and trimming removes old ones (`src/lib/history/history.ts`), so
+   * the same index can name three different edits within one session. Command
+   * identity is the property that survives undo/redo and does not survive
+   * branching — the invariant `historyVisuals.ts` already states. A consumer
+   * that caches anything against a committed edit must key on this, and treat
+   * `entryIndex` as presentation metadata.
+   */
+  readonly command: Command;
+  /**
+   * A monotonic per-mint sequence number, so a consumer holding a pending
+   * asynchronous capture can tell that a newer commit has superseded it and
+   * DROP the older work rather than queue it. It counts targets minted by this
+   * store instance; it is not a document, session, or revision number, and it
+   * carries no authority.
+   */
+  readonly generation: number;
 }
 
 /** Exact identity check used before declaring an isolated session restored. */
@@ -1084,6 +1105,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
   const createHistoryThumbnailCache = (): HistoryThumbnailCache => new HistoryThumbnailCache(() => {
     set((state) => ({ historyThumbnailVersion: state.historyThumbnailVersion + 1 }));
   });
+  let historyThumbnailTargetGeneration = 0;
   const historyThumbnailTarget = (
     document: Document | null,
     history: HistoryState,
@@ -1094,9 +1116,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }
 
     const entryIndex = history.undoStack.length - 1;
+    historyThumbnailTargetGeneration += 1;
     return Object.freeze({
+      command,
       document,
       entryIndex,
+      generation: historyThumbnailTargetGeneration,
       key: historyThumbnailKey(document.id, command, entryIndex),
       revision: document.revision,
     });
