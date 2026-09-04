@@ -1731,3 +1731,36 @@ unchanged; accepted (north-star §11.34; headroom 4.24 kB against cr9's ≤ 1.5 
 config 129 green, `chromium-desktop` 106/107 — the one red is the lane's own blind Jobs scenario
 (`automation-jobs.home-library.spec.ts:1989`). **The fixer's verdict: spec debt, not a product defect** — the scenario asserted the metric outcome sentence, which `automationJobOutcomeSummary` emits only when the record carries a report artifact with metrics, and the shared fixture's job has none (the lane copied the string from another spec whose fixture does write a report); the assertion now reads the sentence the fixture produces, the "disclosure sits above the outcome" claim became a real adjacency assertion, and the "processed nothing → no disclosure, no ledger read" clause gained browser coverage; three mutations red (the disclosure moved above the outcome; the processed-zero guard dropped; laziness dropped → 7 hydration reads); the spec file 7/7; product tree byte-identical. Second gate over the repaired tree at
 `eb215c96`: the spec file 7/7 under `chromium-desktop` after the repair with the product tree byte-identical to the fully gated one, so the union gate was not repeated.
+
+## Canvas Reply — cr5a: the Fan, Cut 1 (2026-09-04)  ✅
+
+Refusal becomes a live choice. An eligible keyless refusal now keeps its exact reason and copy while
+offering two to four shipped portable Looks (a declared 24-Look union, an eight-row word table, a
+`look:`-only filter that refuses unknown and cross-namespace ids without fallback) as one frame group on
+cr1's host through the full-canvas transient preview path — an audition on hover or focus, a labelled
+`Approve` that lands one native undo command with an `AgentMutationCheckpoint` and an exact commit
+witness from `executeAgentLocalToolV1`, gated on cr1's admission lease plus the exact source witness
+re-read at click time; a stale press never enters the executor and gets the honest stale sentence.
+ADR 0071 minted Accepted (2026-09-03, north-star §11.18); provider seats unchanged; bare Space stays
+canvas pan; `gimpshop:agentFanTaste:v1` unused until CR5c. Two readings stand (north-star §11.35): the
+mount seam is a context declared in the owned lazy surface and published by the workspace, and the fan
+mounts cr1's host in effective peek only (the desktop column's strip is the desktop surface; a desktop
+chip seat for a settled refusal is deferred). CR5b (Spin), CR5c (the seven comparisons and taste
+counters) and CR5d stay held. Eleven dated deviations. Opus lane, orchestrator audit; landed by
+fast-forward at `fa537783`.
+
+**Verification.** 19 candidate, 47 workspace (both "Make it pop somehow." pins re-pinned), 9 strip, 27
+regression cases green; six textual scans green; every cheap `verify` step green. Lane mutation arms red
+and restored by sha256 — with the program's standing lesson on layered guards: deleting the click-time
+witness arm **survived first run** because the executor's own `expectedDocument` fence and the
+controller's revocation effect cover the same case (three guards, one observable result), so the session
+suite now counts executor entries through a pass-through spy over the real executor and the arm is 1 red;
+and the spec's expected byte red for a static import of the barrel does not hold (the prefix pin already
+routes `fan/**` to `agent-run`), so the honest guard is the source contract. Orchestrator mutant
+"any namespaced id passes the look-only filter" → 3 red (`admits look ids and refuses the whole plan namespace` and two neighbours), restored by sha256. **Bytes:** Agent on-demand 383.26 → 388.47 (+5.21, all in `agent-lazy`; accepted),
+eager gates flat or down, no new root; the `agentFanCandidates` pin is handed up (Rollup places it in
+`agentRunReplay`, same root, same fence). First wave gate (copied `node_modules`) over `23928d1a`: full Vitest 13,720 green, byte gates green
+(Agent on-demand 388.48 of 430), agent config 130/131 — the lane's `refused goal keeps its refusal and
+offers two shipped Looks` scenario red, its other scenario green — and `chromium-desktop` 105/106, the one
+red being the recurring in-suite Project Hub phone-width flake (passes alone on every tree; a task for the
+owner). **The fixer's verdict: test error, not a product defect** — the scenario auditioned by `hover()` and then pressed Escape with focus on `document.body`; the fan's Escape lives on its own section, the same shape as the Look list's and cr1's host, which deliberately does not swallow Escape from whatever else owns it. The scenario now presses through `locator.press()` and pins the negative half (an Escape addressed outside the fan leaves the audition alone); a unit case guards the window-listener boundary that every focused-target test was blind to; two mutations red. Handed up: the fan keeps the exclusive transient slot after `pointerleave` (deliberate, per §2's blur rule; a CR5b call), and a finished keyless run drops focus to `document.body` (pre-existing, not a fan file). Second gate over the repaired tree at `fa537783`: agent config **131 passed** in the lane after the repair with the product tree byte-identical to the fully gated one; six scans plus the strip suite 160 green; the desktop project was not repeated (its one red was the recorded hub flake).

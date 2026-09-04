@@ -189,3 +189,8 @@ failure notes as potential product bugs, not spec debt.
 5. **Blind scenarios fail about half the time on first run.** A lane that may not run Playwright
    hands its scenarios up; the orchestrator budgets a fixer per lane and reads the error context
    before touching code.
+6. **A bare `keyboard.press` after a pointer-only gesture is addressed to `document.body`.** A hover
+   moves no focus, so `page.keyboard.press('Escape')` after `hover()` reaches no handler and the
+   product is right to ignore it (the fan, the Look list and cr1's chip host all keep Escape on their
+   own element so they never take it from whatever else owns it). Use `locator.press()` so the key has
+   a target, and pin the negative half — an unaddressed key changes nothing.
