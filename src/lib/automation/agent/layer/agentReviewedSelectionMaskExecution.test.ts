@@ -10,6 +10,7 @@ import {
   agentReviewedMaskTargetV1,
   executeAgentReviewedSelectionMaskV1,
   maskResourceDigestMatches,
+  reviewedMaskReadbackAlpha8V1,
   reviewedMaskUploadDataV1,
 } from './agentReviewedSelectionMaskExecution';
 
@@ -59,8 +60,19 @@ function bridge(options: { distort?: (data: Float32Array) => Float32Array; readb
         const mask = masks.get(layer.id);
         if (!mask) return null;
         calls.push(`readMaskPixels:${layer.id}`);
-        const data = new Uint8Array(mask.data.length);
-        for (let index = 0; index < data.length; index += 1) data[index] = Math.round(mask.data[index]! * 255);
+        // RGBA8, like the shipped bridge: the compositor renders the mask
+        // through its thumbnail program into an RGBA8 target and reads
+        // `w × h × 4` bytes back with coverage replicated into R. A fake that
+        // returns a packed `w × h` plane cannot fail the way the real one can,
+        // and that lie is what let a shape mismatch reach the browser.
+        const data = new Uint8Array(mask.data.length * 4);
+        for (let index = 0; index < mask.data.length; index += 1) {
+          const value = Math.round(mask.data[index]! * 255);
+          data[index * 4] = value;
+          data[index * 4 + 1] = value;
+          data[index * 4 + 2] = value;
+          data[index * 4 + 3] = 255;
+        }
         return { width: mask.width, height: mask.height, data };
       }),
     }),
@@ -275,5 +287,30 @@ describe('executeAgentReviewedSelectionMaskV1', () => {
       .resolves.toEqual({ code: 'target-missing' });
     expect(calls).toEqual([]);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
+
+/**
+ * The readback shape, pinned.
+ *
+ * `LayerResourceBridge.readMaskPixels` is `Compositor.readMaskPixelsSrgb`,
+ * which renders through the thumbnail program into an **RGBA8** target and
+ * reads `w × h × 4` bytes back. Comparing that against a `w × h` approved
+ * plane refuses every time, and no fake returning a packed plane can show it —
+ * which is why this arm exists beside the behavioural tests above.
+ */
+describe('reviewedMaskReadbackAlpha8V1', () => {
+  it('takes the coverage value out of R and refuses any other shape', () => {
+    const data = new Uint8Array(4 * 4);
+    for (let index = 0; index < 4; index += 1) {
+      data[index * 4] = index * 17;
+      data[index * 4 + 3] = 255;
+    }
+    expect(Array.from(reviewedMaskReadbackAlpha8V1({ width: 2, height: 2, data })!)).toEqual([0, 17, 34, 51]);
+    // A tightly packed plane is not this bridge's contract, and guessing at a
+    // layout is how the two shapes silently become one.
+    expect(reviewedMaskReadbackAlpha8V1({ width: 2, height: 2, data: new Uint8Array(4) })).toBeNull();
+    expect(reviewedMaskReadbackAlpha8V1(null)).toBeNull();
+    expect(reviewedMaskReadbackAlpha8V1({ width: 0, height: 0, data: new Uint8Array(0) })).toBeNull();
   });
 });

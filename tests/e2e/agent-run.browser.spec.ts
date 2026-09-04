@@ -7416,3 +7416,177 @@ test('a whole Look, up to and including the applied edit, issues no provider req
   await expect(workspace.getByTestId('agent-run-interactive-s-consent')).toHaveCount(0);
   browserErrors.assertClean();
 });
+
+/* ---------------------------------------------------------------------------
+ * CR7 / ADR 0073 — Circle It: a reviewed region becomes a masked duplicate
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Drags a real marquee over part of the canvas and waits for the selection.
+ *
+ * A real drag, not a store write: "the existing selection becomes the reviewed
+ * region" is only true if the region a person actually draws is the one the
+ * composite masks with, and a synthetic selection would prove nothing about
+ * the pointer path, the tool, or the document→source resampling in between.
+ * The bounds are gated on quiet ground before the press, because a raw press
+ * at a stale box lands on empty viewport and fails silently.
+ */
+async function drawReviewedRegion(page: Page): Promise<void> {
+  // The toolbar button, not the `m` shortcut: focus is inside the Layers
+  // treegrid after the row click above, and the editor keymap yields the key
+  // to the focused surface rather than switching tools underneath it.
+  await page.getByRole('button', { name: 'Marquee tool, shortcut M' }).click();
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('marquee');
+  const workspace = page.locator('#canvas-workspace');
+  await expect(workspace).toBeVisible();
+  const box = await workspace.boundingBox();
+  if (!box) throw new Error('Canvas workspace bounds are unavailable.');
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.35);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+}
+
+/** The committed layer graph, as three facts a masked duplicate must satisfy. */
+async function reviewedRegionLayerState(page: Page): Promise<{
+  layers: number;
+  masked: readonly string[];
+  effectsByLayer: readonly number[];
+}> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const document = editor.useEditorStore.getState().document;
+    return {
+      layers: document?.layers.length ?? 0,
+      masked: (document?.layers ?? []).filter((layer) => layer.hasMask).map((layer) => layer.id),
+      effectsByLayer: (document?.layers ?? []).map((layer) => layer.effects.length),
+    };
+  });
+}
+
+test('a keyless local adjustment over an existing selection auditions, approves through the strip, commits one masked duplicate in three History steps, and undoes exactly', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  /*
+    The reviewed region needs a target inside CR7's proven envelope: an
+    unlocked, visible, ROOT raster at normal blend and full opacity with no
+    mask and no clipping relationship. The sample opens on a nested text layer,
+    so select the base plate the way a person does — by clicking its row.
+  */
+  await page
+    .getByRole('treegrid', { name: 'Layers' })
+    .getByRole('row', { name: 'Base gradient plate', exact: true })
+    .click();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Base gradient plate');
+  await drawReviewedRegion(page);
+
+  const before = await editorMutationState(page);
+  const beforeLayers = await reviewedRegionLayerState(page);
+  // The sample ships one masked layer of its own; every count below is a delta
+  // against this baseline rather than an absolute.
+  expect(beforeLayers.masked).toHaveLength(1);
+
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  await expect(workspace).toBeVisible();
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Add an exposure adjustment with exposure 0.4.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await primaryAgentAction(workspace).click();
+
+  /*
+    The exposure intent measures before it proposes, so the first turn is the
+    planner's own bounded `inspect_image` read and it takes the ordinary
+    review. Approve it and the act turn follows; the reviewed-region door is
+    only reachable from an `add_adjustment` proposal, which is what the second
+    turn produces. Reads never mutate, so the loop continues on its own.
+  */
+  const strip = page.getByTestId('circle-it-review-strip');
+  await approvePendingAgentProposal(page, workspace);
+
+  /*
+    The exact preview, with "exact" earned rather than claimed: the attribute
+    reads `exact` only when CR1's Document lease was admitted AND CR7's
+    transient resource plane installed the duplicate's raster and the approved
+    mask bytes under that same lease. A Document-only ghost sets `unavailable`
+    and offers Cancel alone, because a duplicate rendered without its mask
+    shows the adjustment over the WHOLE layer — the opposite of the region
+    under review.
+  */
+  await expect(strip).toBeVisible();
+  await expect(strip).toHaveAttribute('data-circle-it-preview', 'exact');
+  await expect(strip).toContainText('3 History steps');
+
+  // The audition mutates nothing: the preview is compositor input only.
+  expect(await editorMutationState(page)).toMatchObject({
+    revision: before.revision,
+    undo: before.undo,
+  });
+  expect((await reviewedRegionLayerState(page)).layers).toBe(beforeLayers.layers);
+
+  const apply = strip.locator('[data-circle-it-action="apply"]');
+  await apply.hover();
+  await expect(apply).toBeEnabled();
+  await apply.click();
+
+  // Three native commands, counted with no discount.
+  await expect.poll(async () => (await editorMutationState(page)).undo).toBe(before.undo + 3);
+  const after = await reviewedRegionLayerState(page);
+  expect(after.layers).toBe(beforeLayers.layers + 1);
+  // One new masked layer — the duplicate — and the original keeps its own
+  // graph, unmasked, with the effect count it opened with.
+  expect(after.masked).toHaveLength(beforeLayers.masked.length + 1);
+  expect(await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const document = editor.useEditorStore.getState().document;
+    const original = document?.layers.find((layer) => layer.name === 'Base gradient plate');
+    const duplicate = document?.layers.find((layer) => layer.name === 'Base gradient plate copy');
+    const layers = document?.layers ?? [];
+    return {
+      hasMask: duplicate?.hasMask ?? null,
+      maskEnabled: duplicate?.maskEnabled ?? null,
+      // The adjustment exists only on the copy.
+      addedEffect: duplicate?.effects[duplicate.effects.length - 1]?.type ?? null,
+      extraEffects: (duplicate?.effects.length ?? 0) - (original?.effects.length ?? 0),
+      originalHasMask: original?.hasMask ?? null,
+      // "Immediately above the original", in document order.
+      immediatelyAbove:
+        layers.findIndex((layer) => layer.id === duplicate?.id) -
+        layers.findIndex((layer) => layer.id === original?.id),
+      // The selection is the person's and stays live: there is no fourth
+      // clear-selection command.
+      selectionActive: Boolean(document?.selection?.bounds),
+    };
+  })).toEqual({
+    hasMask: true,
+    maskEnabled: true,
+    addedEffect: 'exposure',
+    extraEffects: 1,
+    originalHasMask: false,
+    immediatelyAbove: 1,
+    selectionActive: true,
+  });
+
+  // The review is over, and Undo walks the composite back one stage at a time.
+  await expect(strip).toHaveCount(0);
+  for (let step = 0; step < 3; step += 1) {
+    await page.evaluate(async () => {
+      const editor = await import('/src/state/editorStore.ts');
+      editor.useEditorStore.getState().undo();
+    });
+  }
+  expect(await editorMutationState(page)).toMatchObject({
+    revision: before.revision,
+    undo: before.undo,
+  });
+  expect(await reviewedRegionLayerState(page)).toEqual(beforeLayers);
+  browserErrors.assertClean();
+});

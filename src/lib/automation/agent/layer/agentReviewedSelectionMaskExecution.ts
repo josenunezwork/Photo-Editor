@@ -101,6 +101,35 @@ export function maskResourceDigestMatches(approvedDigest: string, readbackDigest
     && approvedDigest === readbackDigest;
 }
 
+/**
+ * The mask bytes a `readMaskPixels` readback actually carries.
+ *
+ * The bridge's readback is **RGBA8**, not a tightly packed coverage plane: the
+ * compositor renders the mask through its thumbnail program into an RGBA8
+ * target and reads `w × h × 4` bytes back, with the coverage value replicated
+ * into R (the mask arm of that shader writes `vec4(vec3(source.r), 1.0)` and
+ * applies no sRGB encoding, so R is the value and not a gamma-encoded twin).
+ * The shipped `selectFromActiveLayerMask` reads it the same way, at
+ * `data[index * 4]`.
+ *
+ * Digesting the raw readback would compare a `w × h` array against a
+ * `w × h × 4` one and refuse every single time — a refusal that no fake bridge
+ * returning a packed plane can reproduce, which is exactly why it survived to
+ * the browser. Returns `null` for a readback of any other shape rather than
+ * guessing at a layout.
+ */
+export function reviewedMaskReadbackAlpha8V1(
+  readback: Readonly<{ width: number; height: number; data: Uint8Array }> | null,
+): Uint8Array | null {
+  if (!readback || !(readback.data instanceof Uint8Array)) return null;
+  if (!Number.isSafeInteger(readback.width) || !Number.isSafeInteger(readback.height)) return null;
+  const pixels = readback.width * readback.height;
+  if (pixels <= 0 || readback.data.length !== pixels * 4) return null;
+  const alpha8 = new Uint8Array(pixels);
+  for (let index = 0; index < pixels; index += 1) alpha8[index] = readback.data[index * 4]!;
+  return alpha8;
+}
+
 /** Float32 0..1 upload bytes derived from the one approved alpha8 array. */
 export function reviewedMaskUploadDataV1(approvedAlpha8: Uint8Array): Float32Array {
   const data = new Float32Array(approvedAlpha8.length);
@@ -174,8 +203,9 @@ export async function executeAgentReviewedSelectionMaskV1(
       bridge.uploadMask(input.targetLayerId, input.width, input.height, uploadData);
       if (useEditorStore.getState().resourceBridge !== bridge) throw new Error('The canvas backing store changed while uploading the reviewed-region mask.');
       const readback = bridge.readMaskPixels?.(maskedLayer) ?? null;
-      const readbackDigest = readback
-        ? reviewedSelectionAlpha8DigestV1(readback.width, readback.height, readback.data)
+      const readbackAlpha8 = reviewedMaskReadbackAlpha8V1(readback);
+      const readbackDigest = readback && readbackAlpha8
+        ? reviewedSelectionAlpha8DigestV1(readback.width, readback.height, readbackAlpha8)
         : null;
       // CR7_MUTATION_GUARD_MASK_RESOURCE_DIGEST
       if (!maskResourceDigestMatches(input.approvedDigest, readbackDigest)) {

@@ -71,8 +71,15 @@ function bridge() {
     readMaskPixels: vi.fn((layer: Layer) => {
       const mask = masks.get(layer.id);
       if (!mask) return null;
-      const data = new Uint8Array(mask.length);
-      for (let index = 0; index < data.length; index += 1) data[index] = Math.round(mask[index]! * 255);
+      // RGBA8, like the shipped bridge (see the mask executor's readback note).
+      const data = new Uint8Array(mask.length * 4);
+      for (let index = 0; index < mask.length; index += 1) {
+        const value = Math.round(mask[index]! * 255);
+        data[index * 4] = value;
+        data[index * 4 + 1] = value;
+        data[index * 4 + 2] = value;
+        data[index * 4 + 3] = 255;
+      }
       return { width: WIDTH, height: HEIGHT, data };
     }),
     applyMask: vi.fn(),
@@ -359,8 +366,11 @@ describe('executeSelectionScopedAdjustmentV1', () => {
       readMaskPixels: vi.fn((layer: Layer) => {
         const mask = masks.get(layer.id);
         if (!mask) return null;
-        const bytes = new Uint8Array(mask.length);
-        for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.round(mask[index]! * 255);
+        const bytes = new Uint8Array(mask.length * 4);
+        for (let index = 0; index < mask.length; index += 1) {
+          bytes[index * 4] = Math.round(mask[index]! * 255);
+          bytes[index * 4 + 3] = 255;
+        }
         return { width: WIDTH, height: HEIGHT, data: bytes };
       }),
     } as unknown as LayerResourceBridge;
