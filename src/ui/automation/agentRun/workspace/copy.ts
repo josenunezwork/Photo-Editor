@@ -23,6 +23,20 @@ import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipes';
 
 import type { TimelineEntry } from './types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Stream, policy, and status tables                             — Enum-keyed closed tables the run surfaces read; never model text.
+//   2. Checkpoint status, receipts, and message builders             — One coded vocabulary plus the functions that resolve a code to a sentence.
+//   3. Provider recipients, transfer, and consent sentences          — Every disclosure that names who receives bytes shares one recipient source.
+//   4. CR1 canvas reply: the one chip host                           — The single chip/listbox host’s labels and the program’s verb table.
+//   5. CR3 canvas reply: the strength handle                         — The rail’s readouts, its published frame group, and the plan step rows.
+//   6. CR4 canvas reply: run history and rewind                      — Reversal copy, held together by the three rules stated at its head.
+//   7. Procedure recovery, repair, and grep-stable presentation copy — Sentences asserted outside their renderers, so they live where tests import them.
+//   8. CR4 Half A: the Instant posture table                         — Kept last on purpose so the CR4 lanes rebase cleanly against one another.
+// Search for "── N." to jump. This file is the Agent Run copy module: user-facing sentences live here and render sites interpolate them (AGENTS.md § Copy conventions).
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Stream, policy, and status tables ──
+
 /** Closed local copy for the ADR 0009 stream stages; never model text. */
 export const STREAM_STAGE_COPY: Readonly<Record<AgentTurnStreamStageV1, string>> =
   Object.freeze({
@@ -349,6 +363,8 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
 });
 
 /**
+// ── 2. Checkpoint status, receipts, and message builders ──
+
  * The checkpoint status line's closed vocabulary.
  *
  * IMP31 item 12. These ~24 sentences lived as literals inside
@@ -729,6 +745,8 @@ export function receiptHeading(entry: TimelineEntry): string {
 }
 
 /**
+// ── 3. Provider recipients, transfer, and consent sentences ──
+
  * ADR 0046 — the company that actually receives this run's bytes.
  *
  * Every consent sentence, acknowledgement checkbox, and "nothing was sent"
@@ -1025,6 +1043,8 @@ export const AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY =
   'Previews render locally in a disposable branch that is restored before anything else happens. They apply nothing and consume no run budget.';
 
 /**
+// ── 4. CR1 canvas reply: the one chip host ──
+
  * CR1 — the local-planner canvas reply. The sentence above stays byte-for-byte
  * what provider seats read, because on those seats a disposable branch really
  * does run. None of the copy below may say “above”, “thumbnail”, “branch”, or
@@ -1094,6 +1114,8 @@ export const AGENT_CANVAS_REPLY_APPROVE_COPY = 'Approve';
 export const AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY = 'Agent Preview Controls';
 
 /**
+// ── 5. CR3 canvas reply: the strength handle ──
+
  * CR3 — the strength handle.
  *
  * Two rules run through all of it. **Zero is never called "Original."** At 0%
@@ -1191,6 +1213,8 @@ export function agentPlanStrengthReleasedRowsV1(
 }
 
 /**
+// ── 6. CR4 canvas reply: run history and rewind ──
+
  * CR4 — the run-history frame group, its hold, and its confirmed rewind.
  *
  * Every sentence here describes a *reversal* of work the agent already applied,
@@ -1238,6 +1262,8 @@ export function agentInstantRewindConfirmationCopyV1(
   return 'Rewind ' + removedEditCount.toString() + ' ' + noun + ' to ' + checkpointLabel
     + '? This ends Instant. You can still use Redo in History.';
 }
+
+// ── 7. Procedure recovery, repair, and grep-stable presentation copy ──
 
 export const REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY =
   'Further Gemini and Procedure acquisition is blocked. Revert the exact native History span, or inspect History if recovery becomes quarantined.';
@@ -1430,6 +1456,8 @@ export function agentRunProviderShortLabelV1(
 }
 
 /*
+// ── 8. CR4 Half A: the Instant posture table ──
+
  * CR4 Half A § 3.12 — the Instant posture's copy table (ADR 0070). Kept at the
  * END so this file, shared with cr4-host, rebases cleanly. Nothing here says a
  * Library version restores the live tab: reopening one opens a NEW document
