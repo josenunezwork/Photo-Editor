@@ -7,6 +7,10 @@ import {
   agentInstantCanvasReplyHostV1,
   type AgentRunCanvasReplyPresentation,
 } from '@/ui/automation/agentRun/run/AgentRunDecisionRegion';
+import {
+  agentWorkspacePeekOwnerV1,
+  type AgentWorkspacePeekRegistration,
+} from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 
 /** The two shapes the chip-host matrix below is written over. */
 const PROPOSAL_REPLY: AgentRunCanvasReplyPresentation = Object.freeze({
@@ -28,6 +32,29 @@ const RUN_HISTORY_GROUP: AgentCanvasReplyFrameGroup = Object.freeze({
   ]),
 });
 const KEEP = (): void => undefined;
+
+/** CR4-peek — the two peek owners, as the run loop registers them. */
+const CANVAS_REPLY_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
+  kind: 'canvas-reply' as const,
+  ownerToken: 'canvas-reply:run:action:document:1',
+  leaseToken: null,
+  title: 'Add Non-destructive Adjustment',
+  target: 'Current document',
+  active: true,
+  approve: () => undefined,
+  requestCommittedFrame: () => undefined,
+  requestProposalFrame: () => undefined,
+  returnToReview: () => undefined,
+});
+const RUN_HISTORY_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
+  kind: 'run-history' as const,
+  ownerToken: 'agent-instant-run-history:run:agent-instant-run-history',
+  active: true,
+});
+const RELEASED_CANVAS_REPLY_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
+  ...CANVAS_REPLY_OWNER,
+  active: false,
+});
 
 /**
  * CR1's Canvas seam, read as source.
@@ -286,6 +313,15 @@ describe('the one speculative canvas source', () => {
  *
  * `null` means the host does not render at all — which is what a window with
  * zero witnessed edits gets, because there is nothing to keep.
+ *
+ * CR4-peek (north-star §11.22) adds the `stripOwner` column: on a phone the
+ * host's three-control strip renders only in effective peek, and peek is
+ * reached only by a registered owner. Until §11.22 there was exactly one owner
+ * kind — a proposal showing on the canvas — so the run-history seat's `Keep`,
+ * its `Back to Review` and its exit were supplied to the host and rendered
+ * nowhere. The column is on this table rather than on one of its own because
+ * the two answers are derived from the same state, and a row where they
+ * disagree is the defect.
  */
 const CHIP_HOST_OCCUPANT_MATRIX = [
   {
@@ -295,6 +331,7 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     instantFrameGroup: RUN_HISTORY_GROUP,
     instantKeep: KEEP,
     occupant: 'canvas-reply',
+    stripOwner: 'canvas-reply',
   },
   {
     id: 'pending review, no Instant window',
@@ -303,14 +340,16 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     instantFrameGroup: null,
     instantKeep: null,
     occupant: 'canvas-reply',
+    stripOwner: 'canvas-reply',
   },
   {
     id: 'admitted window, edits witnessed, nothing pending',
-    owner: 'cr4-mount',
+    owner: 'cr4-mount + cr4-peek',
     canvasReply: null,
     instantFrameGroup: RUN_HISTORY_GROUP,
     instantKeep: KEEP,
     occupant: 'instant-run-history',
+    stripOwner: 'run-history',
   },
   {
     id: 'admitted window, zero witnessed edits',
@@ -319,6 +358,7 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     instantFrameGroup: null,
     instantKeep: KEEP,
     occupant: null,
+    stripOwner: null,
   },
   {
     id: 'run history without a proven keyless seat or a live grant',
@@ -327,6 +367,7 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     instantFrameGroup: RUN_HISTORY_GROUP,
     instantKeep: null,
     occupant: null,
+    stripOwner: null,
   },
   {
     id: 'no review and no Instant window',
@@ -335,8 +376,35 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     instantFrameGroup: null,
     instantKeep: null,
     occupant: null,
+    stripOwner: null,
   },
 ] as const;
+
+/**
+ * The registrations the run loop makes for one row of the table above, in the
+ * order `AgentRunWorkspace` makes them.
+ *
+ * CR1 registers whenever it has an offer — which on this table means whenever
+ * a presentation exists — and CR4-peek registers exactly when
+ * `agentInstantCanvasReplyHostV1` says its seat exists. Deriving both from the
+ * row rather than listing them per row is the point: it is the same derivation
+ * the workspace performs, so a row cannot quietly claim a strip owner its own
+ * state would not produce.
+ */
+function registrationsFor(
+  row: (typeof CHIP_HOST_OCCUPANT_MATRIX)[number],
+): readonly AgentWorkspacePeekRegistration[] {
+  return [
+    ...(row.canvasReply === null ? [] : [CANVAS_REPLY_OWNER]),
+    ...(agentInstantCanvasReplyHostV1({
+      canvasReply: row.canvasReply,
+      instantFrameGroup: row.instantFrameGroup,
+      instantKeep: row.instantKeep,
+    }) === null
+      ? []
+      : [RUN_HISTORY_OWNER]),
+  ];
+}
 
 describe('the one chip host', () => {
   it.each(CHIP_HOST_OCCUPANT_MATRIX)(
@@ -360,6 +428,27 @@ describe('the one chip host', () => {
     },
   );
 
+  it.each(CHIP_HOST_OCCUPANT_MATRIX)(
+    'gives the phone strip to $stripOwner when the state is: $id',
+    (row) => {
+      // CR4-peek (north-star §11.22). `null` means no owner asks for peek, so
+      // the sheet stays the ordinary modal review and no strip exists at all.
+      expect(agentWorkspacePeekOwnerV1(registrationsFor(row))?.kind ?? null).toBe(row.stripOwner);
+    },
+  );
+
+  it('never lets the run-history seat own the strip while a review is pending', () => {
+    // §11.21 fixes the strip's second control as `Back to Review` only when a
+    // review is pending — which §11.22 makes true by construction rather than
+    // by a second condition: whenever a review exists, CR1 owns the strip, and
+    // its primary is `Approve` over pixels that are not applied. The
+    // post-commit verb can therefore never stand over an uncommitted view.
+    for (const row of CHIP_HOST_OCCUPANT_MATRIX) {
+      if (row.canvasReply === null) continue;
+      expect(agentWorkspacePeekOwnerV1(registrationsFor(row))?.kind).not.toBe('run-history');
+    }
+  });
+
   it('gives a pending review the host, so a second Keep primary is impossible', () => {
     // The one state both callers want at once. cr1 wins it and appends CR4's
     // group to its own listbox (CR4 Half A's 25 lines in the region), which is
@@ -378,5 +467,41 @@ describe('the one chip host', () => {
         instantKeep: KEEP,
       }),
     ).toBeNull();
+  });
+});
+
+/**
+ * The peek owner rule on its own (CR4-peek, north-star §11.22).
+ *
+ * The table above walks the states the workspace actually produces; these are
+ * the three the rule has to get right whatever produces them — both owners
+ * live at once, an owner that has released the canvas but is still under
+ * review, and registration order.
+ */
+describe('who owns the phone peek strip', () => {
+  it('gives the strip to the canvas-reply owner whenever both are active', () => {
+    // The overlap is real: a fifth proposal inside a live Instant window falls
+    // back to ordinary review (ADR 0070 decision 2), so CR1's owner registers
+    // beside a run-history seat that has not settled yet.
+    expect(agentWorkspacePeekOwnerV1([CANVAS_REPLY_OWNER, RUN_HISTORY_OWNER])).toBe(CANVAS_REPLY_OWNER);
+  });
+
+  it('decides by kind, never by registration order', () => {
+    // The run loop registers CR1's owner first, but effect order is not a
+    // safety property, and a later lane's owner must not be able to win the
+    // strip by registering last.
+    expect(agentWorkspacePeekOwnerV1([RUN_HISTORY_OWNER, CANVAS_REPLY_OWNER])).toBe(CANVAS_REPLY_OWNER);
+  });
+
+  it('hands the strip on when the canvas-reply owner has released the canvas', () => {
+    // CR1 keeps its registration and flips `active` to false once the person
+    // presses `Committed canvas` or `Back to Review` while its review is still
+    // up. An inactive owner is not an owner.
+    expect(agentWorkspacePeekOwnerV1([RELEASED_CANVAS_REPLY_OWNER, RUN_HISTORY_OWNER])).toBe(RUN_HISTORY_OWNER);
+    expect(agentWorkspacePeekOwnerV1([RELEASED_CANVAS_REPLY_OWNER])).toBeNull();
+  });
+
+  it('asks for nothing when no owner is registered', () => {
+    expect(agentWorkspacePeekOwnerV1([])).toBeNull();
   });
 });

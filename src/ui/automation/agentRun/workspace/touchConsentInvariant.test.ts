@@ -95,6 +95,14 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
     'agentRun/workspace/AgentWorkspaceShell.tsx',
     reviewSurface('agentRun/workspace/AgentWorkspaceShell.tsx'),
   ],
+  // CR4-peek — the peek substrate itself. It decides WHO may ask for the strip
+  // that carries `Keep` and the Instant exit, so a verb smuggled onto a
+  // registration would be a decision surface nobody scanned. Clause 9 holds it
+  // to identity only.
+  [
+    'agentRun/workspace/AgentWorkspacePeekContext.tsx',
+    reviewSurface('agentRun/workspace/AgentWorkspacePeekContext.tsx'),
+  ],
   // CR4 — the run-history frame group. It renders no DOM of its own, but it
   // supplies the callbacks the shared host invokes on selection, so it is
   // exactly where a "release the drag to rewind" shortcut would be written.
@@ -169,6 +177,9 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   // CR4: the frame group binds NO JSX handler at all — it returns null and
   // hands descriptors to CR1's host. The empty list is the assertion.
   'agentRun/run/AgentInstantRunHistoryFrames.tsx': [],
+  // CR4-peek: the peek contract is types and one pure precedence rule. It
+  // renders nothing, so it binds nothing.
+  'agentRun/workspace/AgentWorkspacePeekContext.tsx': [],
   'agentRun/AgentDiffViewer.tsx': [
     'onChange=',
     'onClick=',
@@ -469,5 +480,44 @@ describe('the touch-consent invariant (clause 8: the Instant Keep is a labelled 
     // And the run-history seat's `keep` can only be the one the workspace
     // supplied: the rule function returns it, it is never reconstructed here.
     expect(source.match(/onActivate: keep\b/gu), 'one Keep call site').toHaveLength(1);
+  });
+});
+
+describe('the touch-consent invariant (clause 9: the second peek owner asks, it never acts)', () => {
+  const CONTEXT = 'agentRun/workspace/AgentWorkspacePeekContext.tsx';
+  const SHELL = 'agentRun/workspace/AgentWorkspaceShell.tsx';
+
+  it('gives the run-history owner identity and nothing else', () => {
+    const source = surface(CONTEXT);
+    // CR4-peek (north-star §11.22) makes clause 8's `Keep` reachable for the
+    // first time: before it, the run-history seat could not enter peek, so the
+    // strip's primary rendered nowhere. That makes the registration itself a
+    // consent-adjacent surface, and the guard is that it carries no verb — the
+    // window's one settlement path stays the host's single `primaryAction`
+    // slot, which clauses 4 and 8 already hold to one labelled press.
+    const owner = source.slice(
+      source.indexOf('export interface AgentWorkspaceRunHistoryPeekOwnerV1'),
+      source.indexOf('export type AgentWorkspacePeekRegistration'),
+    );
+    expect(owner, 'the run-history owner is a declared interface').toContain("readonly kind: 'run-history';");
+    for (const verb of ['keep', 'approve', 'settle', 'undo', 'rewind', 'exit', 'returnToReview'])
+      expect(owner, `a \`${verb}\` member here would be a second route to a decision`)
+        .not.toMatch(new RegExp('readonly\\s+' + verb, 'iu'));
+    // Nor a callback of any other name: identity and a boolean, full stop.
+    expect(owner).not.toContain('=>');
+  });
+
+  it('derives the strip owner from state, never from an event', () => {
+    const shell = surface(SHELL);
+    // The Shell asks for peek because an owner is registered, not because
+    // anything was pressed, held, or swiped. Clause 1 already pins that its
+    // whole handler vocabulary is `onClick`/`onClose`/`onOpenChange`/
+    // `onRequestSheetMode`; this pins that none of them decides the owner.
+    expect(shell).toContain('const peekOwner = agentWorkspacePeekOwnerV1(peekRegistrations);');
+    expect(shell).toContain('const peekRequested = sheetPresentation && peekOwner !== null;');
+    expect(
+      shell.match(/agentWorkspacePeekOwnerV1\(/gu),
+      'one precedence call site, so no handler can pick a different owner',
+    ).toHaveLength(1);
   });
 });
