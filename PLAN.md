@@ -1119,3 +1119,38 @@ unpinned import → 1 red). 153 script tests green; `typecheck:scripts`, `lint`,
 estimate; 232 is not room for it — cr8 needs an eviction of its own or a decision. The earlier
 landing note that the Agent fence was "349.40/355" in lane briefs is superseded: cr3c and later
 lanes measure against 430 but keep the 2 kB escalation.
+
+## Canvas Reply — cr3b: the handle on the proposal seat (2026-09-03)  ✅
+
+`.codex/cr3-the-handle.md` Cut 1 as it can lawfully be built today: the pure canvas-edge geometry
+with its 160 px refusal, the displayed-frame readback (a split seam: descriptor + inspection, no
+fallback to the source), the rail's pure model, its session machine and copy, the decision-region
+mount on a *proposal review* for the keyless seat in the three previewable families, the run-loop
+handoff that turns a captured release into one revision, the AX33 carve-out proof, four exact
+`agent-review` pins, and seventeen dated deviations. Opus lane, Opus fixer, orchestrator audit;
+landed by fast-forward at `3f83b6e1` after a clean rebase over cr-fences.
+
+**What the browser arms found (fixer, all product):** the rail was dead in the dev build — a
+one-way `mountedRef` latch that `React.StrictMode`'s setup → cleanup → setup cleared and never
+restored, so the session never left `idle` and painted nothing; a grab now focuses the rail's one
+tab stop so § 4.5's mid-drag Escape reaches it (`preventDefault` on pointer-down had suppressed the
+browser's own focus move); at the proposed position the rail announces cr1's sentence instead of a
+strength reading (`proposedAnnouncement`, so cr1's pin holds); and a withdrawn rail withdraws from
+the peek strip too (`railMounted`, the paint's own condition, instead of session state). The phone
+arm needed a real precondition, not a fix: at 375 × 812 the fit-to-window sample leaves a ~132 px
+band, under the floor, so the arm zooms to 100% through `actualSize()` first.
+
+**Blocker carried to cr3c (authority, not settings):** cr2's preset-born plan steps are
+`defer-to-milestone` and merge click-free after Approve Plan, so no proposal review exists for the
+program's headline moment; the fixer also proved the policy-forced route cannot open it (the same
+policy guard refuses at both altitudes, `agentRunPlan.ts:509-511`). The ADR 0034 second amendment
+authorises the plan-seat rail; that is cr3c.
+
+**Verification.** Fixer's mutation arms red and restored (StrictMode latch, focus-on-grab, strip
+gate); orchestrator mutant "neutralise the 160 px refusal" → 1 red, restored by sha256. Wave gate
+over the rebased tree at `3f83b6e1`: agent config **98 passed**; `chromium-desktop` 105 passed,
+1 failed — `project-mission.browser.home-library.spec.ts:321` (Gemini Rule Helper goal textarea
+`toBeFocused` received `inactive` mid-type), a surface cr3b never touches. Three-way attribution:
+alone on the cr3b tree 2/2 green; alone on main *without* cr3b 1 of 2 red — **pre-existing focus
+race at baseline**, recorded here, not fixed in this lane. Bytes: Agent on-demand 350.81 kB
+(north-star §11.15; fence now 430), eager bytes zero.
