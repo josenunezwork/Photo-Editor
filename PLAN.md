@@ -1506,3 +1506,29 @@ cr4-host's contract is confirmed by two browser mutations (delete the `visibilit
 red; delete `setPointerCapture` at pointer-down → the audition strands on the canvas, exactly the
 failure cr1's §11.16 deviation predicted). Second gate over the repaired tree at `7ff4b3bf`:
 agent config **116 passed** (all five new scenarios green on their second run).
+
+## Canvas Reply — cr4-hold: the Backslash hold goes live (2026-09-04)  ✅
+
+Closes the dormancy the RENAME lane refused to paper over (north-star §11.26): cr4 Half B's Backslash
+hold had a keymap entry, a release resolver and hook members that nothing supplied, so the keystroke
+resolved to nothing on every seat. The Instant fork now supplies the gate (`instantGrant !== null` — the
+checkpoint is released with the grant that owns it, so the specced second conjunct is entailed and was
+dropped rather than shipped as unmutatable dead logic), both hold handlers routed through the **same**
+audition port the chip's press-and-hold uses (`auditionInstantCheckpoint` / `releaseInstantComparison`),
+and `onKeyUp` bound beside `onKeyDown` on the surface root; blur, a hidden tab and unmount already ended
+a hold exactly once and are now reachable. The keymap's text-field exemption governs unchanged. AX33
+gains clause 14, which pins the held key to audition-only *and* pins the supply site as text — the cheap
+guard that was missing when the hold went dormant. Five dated deviations, one a measurement: a real
+`window` blur is unobtainable in Playwright (0 blurs on the opener behind `bringToFront()`), so the
+scenario drives the notification with the key genuinely down and the trailing `keyboard.up` real. One
+recorded coverage gap: no case holds over an exhausted window (still live by construction). Opus lane
+(Playwright in-lane, copied `node_modules`), orchestrator audit; landed by fast-forward at `72ae1169`
+with the `CHANGELOG` row the lane could not write.
+
+**Verification.** Two browser scenarios green on the first attempt; the whole `instant-local` spec 19/19
+in the lane. Lane mutation arms red and restored by sha256 (`onKeyUp` unbound → both scenarios red; the
+gate always true → the no-window unit case red on `defaultPrevented`, the gate's own observable, since
+the audition also refuses without a grant). Orchestrator mutant "the key's hold-start no longer auditions" → 1 red (`shows this window's before-source while Backslash is held, and restores on release`), restored by sha256. Six textual scans
+plus touched units 287 green (AX33 49 → 51); every `verify` step green. **Bytes:** Agent on-demand
+364.93 → 364.95 (+0.02 of 430), everything else flat or down, no new module. Wave gate over `72ae1169`:
+full serial Vitest **13,296 passed**, byte gates green (Agent on-demand 364.94 of 430), agent config **118 passed**, `chromium-desktop` **106 passed**. The cr4 train is closed: Half B, Half A, host, mount, peek, window, restore, hold; the five `CHANGELOG` rows for the whole train land with this entry.
