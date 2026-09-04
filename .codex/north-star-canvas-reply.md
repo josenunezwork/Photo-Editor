@@ -450,3 +450,24 @@ reservation/CAS is accepted if it lands at or under the spec's ≤ 1.5 kB estima
 aggregate is accepted after gesture-gating and de-duplication *provided every fence stays green as fenced today* —
 cr9 may not raise a fence, and if the Agent family would red, cr9 stops after Phase A/B and defers Rehearsal /
 Morning Review rather than removing another surface.
+
+### 11.21 cr4 Half A: the byte escalation accepted, and the host renders for a live run-history group (orchestrator, 2026-09-03)
+
+**Bytes.** Half A measured +8.84 kB on the Agent on-demand fence (354.68 → 363.52 of 430), of which +1.21 kB is
+Half B's frames and port emitted for the first time and the rest is Half A's posture plus Half B's live-rewind
+proof (531 lines) emitted by Half A's import. The two halves together cost ≈ 9.25 kB against cr4's own 4.5–8 kB
+planning estimate; the per-lane clause did its job (stop, report, decide) and the excess over the estimate is
+about 1.3 kB on a surface only Instant opens. **Accepted**; no trim lane. The 25 additive lines in
+`AgentRunDecisionRegion.tsx` outside §8 are accepted as the seam they are.
+
+**The mount point.** cr1's host renders only while `canvasReply !== null` — while something is pending review —
+and an admitted Instant window is exactly the state where nothing is pending, so hold-to-compare, the rewind
+action and the run-history frames have no host during ordinary Instant work. Decision under §11 item 2: **the
+single host renders whenever it has at least one frame group to show** — a pending review as today, or a
+non-empty run-history group while an Instant window is admitted or its marks are unsettled. When only the
+run-history group is present the strip's primary is **Keep** (the post-commit verb; it settles the window's marks
+and closes it), the second control is **Back to Review** only if a review is pending (otherwise absent), and the
+third control is the always-visible "Ask before each edit" exit. The render-precedence matrix gains that row; the
+peek rules are cr1's unchanged. This is lane **cr4-mount** (`lanes/cr4mount.impl.md`), before RENAME. Not decided
+here: automatic child-window re-admission (a fifth proposal still falls back to Ask; Keep + Run Instantly reaches
+the next window) and plan-less inspect reads, which pause per ADR 0070 decision 2's own words.
