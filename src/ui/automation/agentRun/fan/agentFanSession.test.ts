@@ -1,5 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+/*
+ * A COUNTING pass-through over the checked executor, not a double.
+ *
+ * The click-time source-witness arm and the executor's own `expectedDocument`
+ * fence both refuse a moved document, and they return the same closed code —
+ * so a result-code assertion cannot tell the two apart, and neutralising the
+ * fan's arm alone would look harmless. What separates them is whether the
+ * executor is entered at all: with the arm, a stale press never reaches the
+ * automation lock, and the person is told the honest stale sentence instead of
+ * a generic failure. This spy is that discriminator, over the real executor.
+ */
+const executor = vi.hoisted(() => ({ calls: 0 }));
+vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', async (importOriginal) => {
+  const original = await importOriginal<
+    typeof import('@/lib/automation/agent/local/agentLocalToolExecution')
+  >();
+  return {
+    ...original,
+    executeAgentLocalToolV1: (input: Parameters<typeof original.executeAgentLocalToolV1>[0]) => {
+      executor.calls += 1;
+      return original.executeAgentLocalToolV1(input);
+    },
+  };
+});
+
 import { buildAgentDocumentGraphV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { buildAgentObservationV1 } from '@/lib/automation/agent/review/agentObservation';
 import {
@@ -120,6 +145,7 @@ async function commitInput(document: Document, frame: AgentFanAdmittedFrameV1, p
 }
 
 beforeEach(() => {
+  executor.calls = 0;
   useEditorStore.getState().setDocument(null);
   useEditorStore.getState().setResourceBridge(null);
 });
@@ -245,6 +271,7 @@ describe('the one checked commit', () => {
     // North-star §4.2: one native undo command AND the agent checkpoint. The
     // editor's own preset action would give the first and never the second.
     expect(result.checkpoint).not.toBeNull();
+    expect(executor.calls).toBe(1);
     const state = useEditorStore.getState();
     expect(state.history.undoStack).toHaveLength(1);
     expect(state.document!.revision).toBe(document.revision + 1);
@@ -262,6 +289,9 @@ describe('the one checked commit', () => {
     if (audition.code !== 'shown') throw new Error('expected an admitted frame');
     const input = await commitInput(document, { ...audition.frame, leaseToken: '' }, presentation);
     expect(await commitAgentFanCandidateV1(input)).toEqual({ code: 'frame-lost' });
+    // The lease is the fan's own arm: the executor knows nothing about leases,
+    // so nothing below this would have refused a displaced frame.
+    expect(executor.calls).toBe(0);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
@@ -304,6 +334,9 @@ describe('the one checked commit', () => {
     const moved: Document = { ...document, revision: document.revision + 1 };
     useEditorStore.getState().setDocument(moved);
     expect(await commitAgentFanCandidateV1(input)).toEqual({ code: 'stale-source' });
+    // The refusal happens BEFORE the executor: a stale press never reaches the
+    // automation lock, and the sentence the person gets is the honest one.
+    expect(executor.calls).toBe(0);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(useEditorStore.getState().document).toBe(moved);
   });
