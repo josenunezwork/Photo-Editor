@@ -242,6 +242,57 @@ export interface AutomationJobItem {
   resolvedDecision?: AutomationJobResolvedDecision;
   /** Fenced after-state receipt written after the local mutation and before export. */
   adaptiveVerification?: AutomationJobAdaptiveVerificationReceipt;
+  /**
+   * CR8 — advisory local pixel-check evidence, attached atomically with the
+   * running → succeeded settlement. It carries no authority and is never a
+   * settlement prerequisite; see {@link AutomationJobCriticReceipt}.
+   */
+  criticReceipt?: AutomationJobCriticReceipt;
+}
+
+/**
+ * The closed critic vocabulary, duplicated in the Jobs wire layer on purpose.
+ *
+ * A durable decoder may not depend on a lazily-loaded evaluator, and the
+ * evaluator may not be pulled into the Jobs graph as a runtime value (it is
+ * pinned to `agent-learn-lazy`). The two lists are held identical by a
+ * test-only parity assertion in `types.test.ts`, never by a production import.
+ */
+export const AUTOMATION_JOB_CRITIC_IDS = Object.freeze([
+  'highlight-clipping-introduced',
+  'shadow-clipping-introduced',
+  'white-balance-drifted',
+  'perceptual-change-negligible',
+  'perceptual-change-large',
+  'zone-contrast-collapsed',
+  'chroma-gamut-clipped',
+  'tone-banding-suspected',
+] as const);
+
+export type AutomationJobCriticId = typeof AUTOMATION_JOB_CRITIC_IDS[number];
+
+/** The largest magnitude any shipped critic can report, in basis points. */
+export const AUTOMATION_JOB_CRITIC_MAX_DELTA_BP = 20_000;
+
+export interface AutomationJobCriticDelta {
+  readonly criticId: AutomationJobCriticId;
+  readonly deltaBp: number;
+}
+
+/**
+ * Bounded local evidence with a literal `executionAuthority: 'none'` (ADR 0074).
+ *
+ * A critic id absent from both arrays was measured and reported nothing. The
+ * receipt cannot cause or prevent execution, settlement, retry, export, Keep,
+ * Undo, repair, trust graduation, ledger reordering, or Put Back, and it holds
+ * no prose, persona, severity, provider data, path, object id, pixel,
+ * thumbnail, inspection, diff, grant, or digest.
+ */
+export interface AutomationJobCriticReceipt {
+  readonly kind: 'automation-job-critic-v1';
+  readonly executionAuthority: 'none';
+  readonly deltas: readonly AutomationJobCriticDelta[];
+  readonly notMeasured: readonly AutomationJobCriticId[];
 }
 
 export interface AutomationJobResolvedDecision {
@@ -696,6 +747,54 @@ function decodeAdaptiveVerification(value: unknown): AutomationJobAdaptiveVerifi
   return { kind: 'adaptive-verification-v1', digest: value.digest, measurements, postconditions };
 }
 
+const CRITIC_ID_ORDINALS: ReadonlyMap<string, number> = new Map(
+  AUTOMATION_JOB_CRITIC_IDS.map((id, index) => [id, index] as const),
+);
+
+/**
+ * CR8 — the exact critic-receipt decoder.
+ *
+ * Every rule is a rejection, never a repair: an unknown key, an unknown id, a
+ * duplicate or out-of-order id, an id claimed by both arrays, more than the
+ * eight shipped critics between them, a non-integer or out-of-range delta, or
+ * any authority other than the literal `'none'` yields `null`, and the whole
+ * item is then rejected by {@link decodeAutomationJobItem}. Canonical
+ * source-code order is required rather than sorted for the reader, so a record
+ * whose order was rewritten elsewhere is visibly corrupt instead of silently
+ * normalised.
+ */
+function decodeAutomationJobCriticReceipt(value: unknown): AutomationJobCriticReceipt | null {
+  if (!isObject(value) || !hasOnlyKeys(value, ['kind', 'executionAuthority', 'deltas', 'notMeasured'])
+    || value.kind !== 'automation-job-critic-v1' || value.executionAuthority !== 'none'
+    || !Array.isArray(value.deltas) || !Array.isArray(value.notMeasured)
+    || value.deltas.length > AUTOMATION_JOB_CRITIC_IDS.length
+    || value.notMeasured.length > AUTOMATION_JOB_CRITIC_IDS.length
+    || value.deltas.length + value.notMeasured.length > AUTOMATION_JOB_CRITIC_IDS.length) return null;
+  const seen = new Set<string>();
+  const deltas: AutomationJobCriticDelta[] = [];
+  let previousDeltaOrdinal = -1;
+  for (const candidate of value.deltas) {
+    if (!isObject(candidate) || !hasOnlyKeys(candidate, ['criticId', 'deltaBp'])) return null;
+    const ordinal = typeof candidate.criticId === 'string' ? CRITIC_ID_ORDINALS.get(candidate.criticId) : undefined;
+    if (ordinal === undefined || ordinal <= previousDeltaOrdinal || seen.has(candidate.criticId as string)) return null;
+    if (!Number.isSafeInteger(candidate.deltaBp) || (candidate.deltaBp as number) < 0
+      || (candidate.deltaBp as number) > AUTOMATION_JOB_CRITIC_MAX_DELTA_BP) return null;
+    previousDeltaOrdinal = ordinal;
+    seen.add(candidate.criticId as string);
+    deltas.push({ criticId: candidate.criticId as AutomationJobCriticId, deltaBp: candidate.deltaBp as number });
+  }
+  const notMeasured: AutomationJobCriticId[] = [];
+  let previousNotMeasuredOrdinal = -1;
+  for (const candidate of value.notMeasured) {
+    const ordinal = typeof candidate === 'string' ? CRITIC_ID_ORDINALS.get(candidate) : undefined;
+    if (ordinal === undefined || ordinal <= previousNotMeasuredOrdinal || seen.has(candidate as string)) return null;
+    previousNotMeasuredOrdinal = ordinal;
+    seen.add(candidate as string);
+    notMeasured.push(candidate as AutomationJobCriticId);
+  }
+  return { kind: 'automation-job-critic-v1', executionAuthority: 'none', deltas, notMeasured };
+}
+
 export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | null {
   if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance', 'executionAuthority', 'resumePolicy'])) return null;
   if (value.schemaVersion !== 1 || !['project-batch-v1', 'generic-v1', INTERACTIVE_AGENT_RUN_JOB_KIND].includes(String(value.kind)) || !isNonEmptyString(value.recipeId) || !isNonEmptyString(value.recipeVersion)) return null;
@@ -833,7 +932,7 @@ function decodeOutcome(value: unknown): AutomationJobOutcome | null {
 }
 
 export function decodeAutomationJobItem(value: unknown): AutomationJobItem | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt'])
     || !isNonEmptyString(value.jobId) || !isNonNegativeInteger(value.ordinal) || !isNonEmptyString(value.attachmentId)
     || !isNonEmptyString(value.documentRefId) || !['pending', 'running', 'succeeded', 'skipped', 'uncertain'].includes(String(value.status))
     || !isNonNegativeInteger(value.exportCount) || !(value.skipReason === null || isSafeDisplayText(value.skipReason, 2_000))) return null;
@@ -842,12 +941,20 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
   const adaptiveVerification = value.adaptiveVerification === undefined ? undefined : decodeAdaptiveVerification(value.adaptiveVerification);
   if (value.adaptiveVerification !== undefined && !adaptiveVerification) return null;
   if (adaptiveVerification && !resolvedDecision) return null;
+  const criticReceipt = value.criticReceipt === undefined ? undefined : decodeAutomationJobCriticReceipt(value.criticReceipt);
+  if (value.criticReceipt !== undefined && !criticReceipt) return null;
+  // CR8 — advisory pixel-check evidence describes a completed target. A
+  // pending, running, skipped, or uncertain item that carries one is corrupt:
+  // a pre-terminal advisory write would look authoritative about work that
+  // never finished.
+  if (criticReceipt && value.status !== 'succeeded') return null;
+  const receipts = { ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}), ...(criticReceipt ? { criticReceipt } : {}) };
   if (value.status === 'pending') return value.startedAt === null && value.endedAt === null && value.exportCount === 0 && value.skipReason === null && resolvedDecision === undefined && adaptiveVerification === undefined ? value as unknown as AutomationJobItem : null;
-  if (value.status === 'running') return isFiniteNumber(value.startedAt) && value.endedAt === null && value.skipReason === null ? { ...(value as unknown as AutomationJobItem), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}) } : null;
+  if (value.status === 'running') return isFiniteNumber(value.startedAt) && value.endedAt === null && value.skipReason === null ? { ...(value as unknown as AutomationJobItem), ...receipts } : null;
   if (!isFiniteNumber(value.endedAt) || !(value.startedAt === null || isFiniteNumber(value.startedAt))) return null;
-  if (value.status === 'skipped') return value.exportCount === 0 && value.skipReason !== null ? { ...(value as unknown as AutomationJobItem), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}) } : null;
-  if (value.status === 'succeeded') return value.skipReason === null ? { ...(value as unknown as AutomationJobItem), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}) } : null;
-  return value.skipReason !== null ? { ...(value as unknown as AutomationJobItem), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}) } : null;
+  if (value.status === 'skipped') return value.exportCount === 0 && value.skipReason !== null ? { ...(value as unknown as AutomationJobItem), ...receipts } : null;
+  if (value.status === 'succeeded') return value.skipReason === null ? { ...(value as unknown as AutomationJobItem), ...receipts } : null;
+  return value.skipReason !== null ? { ...(value as unknown as AutomationJobItem), ...receipts } : null;
 }
 
 function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSummary | null {

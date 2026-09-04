@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AUTOMATION_JOB_CRITIC_IDS,
+  AUTOMATION_JOB_CRITIC_MAX_DELTA_BP,
   assertAutomationMetadataSafe,
   assertDurableAutomationMetadataSafe,
   automationJobNeedsAttention,
@@ -269,5 +271,85 @@ describe('minted-step recipe snapshots (ADR 0030)', () => {
 
   it('refuses a minted snapshot whose mint provenance tag is missing', () => {
     expect(decodeAutomationJobPlan(mintedPlan(['agent-run']))).toBeNull();
+  });
+});
+
+describe('CR8 — the durable critic receipt', () => {
+  const succeeded = (criticReceipt?: unknown): Record<string, unknown> => ({
+    jobId: 'job-1', ordinal: 0, attachmentId: 'attachment-1', documentRefId: 'document-1',
+    status: 'succeeded', startedAt: 1, endedAt: 2, exportCount: 1, skipReason: null,
+    ...(criticReceipt === undefined ? {} : { criticReceipt }),
+  });
+  const receipt = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    kind: 'automation-job-critic-v1', executionAuthority: 'none', deltas: [], notMeasured: [], ...overrides,
+  });
+
+  it('holds the wire vocabulary identical to the evaluator’s exported code set', async () => {
+    // Parity is proven here, in a test-only import: the durable decoder must
+    // never take a runtime value edge into the lazily-pinned evaluator.
+    const { AGENT_EDIT_CRITIC_CODES_V1 } = await import('@/lib/automation/agent/agentEditCritic');
+    expect([...AUTOMATION_JOB_CRITIC_IDS]).toEqual([...AGENT_EDIT_CRITIC_CODES_V1]);
+    expect(Object.isFrozen(AUTOMATION_JOB_CRITIC_IDS)).toBe(true);
+  });
+
+  it('accepts legacy absence, an empty receipt, and a full eight-id receipt', () => {
+    expect(decodeAutomationJobItem(succeeded())?.criticReceipt).toBeUndefined();
+    expect(decodeAutomationJobItem(succeeded(receipt()))?.criticReceipt).toEqual(receipt());
+    const full = receipt({
+      deltas: [{ criticId: 'highlight-clipping-introduced', deltaBp: 240 }, { criticId: 'white-balance-drifted', deltaBp: 0 }],
+      notMeasured: ['perceptual-change-negligible', 'perceptual-change-large', 'zone-contrast-collapsed', 'chroma-gamut-clipped', 'tone-banding-suspected', ],
+    });
+    expect(decodeAutomationJobItem(succeeded(full))?.criticReceipt).toEqual(full);
+    // shadow-clipping-introduced appears in neither array: measured, no finding.
+    expect(decodeAutomationJobItem(succeeded(full))?.criticReceipt?.deltas.some((delta) => delta.criticId === 'shadow-clipping-introduced')).toBe(false);
+  });
+
+  it('rejects unknown keys, unknown ids, and any authority other than none', () => {
+    expect(decodeAutomationJobItem(succeeded(receipt({ extra: true })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({ kind: 'automation-job-critic-v2' })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({ executionAuthority: 'local' })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({ executionAuthority: undefined })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({ notMeasured: ['not-a-critic'] })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({ deltas: [{ criticId: 'not-a-critic', deltaBp: 1 }] })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({ deltas: [{ criticId: 'white-balance-drifted', deltaBp: 1, severity: 'note' }] })))).toBeNull();
+  });
+
+  it('rejects duplicate, overlapping, out-of-order, and over-length id sets', () => {
+    expect(decodeAutomationJobItem(succeeded(receipt({ notMeasured: ['white-balance-drifted', 'white-balance-drifted'] })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({
+      deltas: [{ criticId: 'white-balance-drifted', deltaBp: 300 }], notMeasured: ['white-balance-drifted'],
+    })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({ notMeasured: ['shadow-clipping-introduced', 'highlight-clipping-introduced'] })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({
+      deltas: [{ criticId: 'shadow-clipping-introduced', deltaBp: 1 }, { criticId: 'highlight-clipping-introduced', deltaBp: 1 }],
+    })))).toBeNull();
+    expect(decodeAutomationJobItem(succeeded(receipt({ notMeasured: [...AUTOMATION_JOB_CRITIC_IDS, 'highlight-clipping-introduced'] })))).toBeNull();
+  });
+
+  it('bounds every delta to a safe integer from 0 through 20,000', () => {
+    const withDelta = (deltaBp: unknown) => decodeAutomationJobItem(succeeded(receipt({ deltas: [{ criticId: 'zone-contrast-collapsed', deltaBp }] })));
+    expect(withDelta(0)?.criticReceipt?.deltas[0]?.deltaBp).toBe(0);
+    expect(withDelta(AUTOMATION_JOB_CRITIC_MAX_DELTA_BP)?.criticReceipt?.deltas[0]?.deltaBp).toBe(20_000);
+    expect(withDelta(AUTOMATION_JOB_CRITIC_MAX_DELTA_BP + 1)).toBeNull();
+    expect(withDelta(-1)).toBeNull();
+    expect(withDelta(1.5)).toBeNull();
+    expect(withDelta(Number.NaN)).toBeNull();
+    expect(withDelta('240')).toBeNull();
+  });
+
+  it('permits a receipt only on a succeeded target', () => {
+    const one = receipt({ deltas: [{ criticId: 'highlight-clipping-introduced', deltaBp: 240 }] });
+    expect(decodeAutomationJobItem(succeeded(one))?.criticReceipt).toEqual(one);
+    expect(decodeAutomationJobItem({ jobId: 'job-1', ordinal: 0, attachmentId: 'a', documentRefId: 'd', status: 'pending', startedAt: null, endedAt: null, exportCount: 0, skipReason: null, criticReceipt: one })).toBeNull();
+    expect(decodeAutomationJobItem({ jobId: 'job-1', ordinal: 0, attachmentId: 'a', documentRefId: 'd', status: 'running', startedAt: 1, endedAt: null, exportCount: 0, skipReason: null, criticReceipt: one })).toBeNull();
+    expect(decodeAutomationJobItem({ jobId: 'job-1', ordinal: 0, attachmentId: 'a', documentRefId: 'd', status: 'skipped', startedAt: 1, endedAt: 2, exportCount: 0, skipReason: 'Source unavailable.', criticReceipt: one })).toBeNull();
+    expect(decodeAutomationJobItem({ jobId: 'job-1', ordinal: 0, attachmentId: 'a', documentRefId: 'd', status: 'uncertain', startedAt: 1, endedAt: 2, exportCount: 0, skipReason: 'Lost the lease.', criticReceipt: one })).toBeNull();
+  });
+
+  it('stores no prose, provider data, or image-shaped content', () => {
+    const decoded = decodeAutomationJobItem(succeeded(receipt({ deltas: [{ criticId: 'chroma-gamut-clipped', deltaBp: 120 }] })));
+    expect(decoded).not.toBeNull();
+    expect(() => assertDurableAutomationMetadataSafe(decoded?.criticReceipt)).not.toThrow();
+    expect(JSON.stringify(decoded?.criticReceipt)).not.toMatch(/Printer|Colourist|caution|note|thumbnail|pixel/i);
   });
 });
