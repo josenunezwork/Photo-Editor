@@ -1054,14 +1054,20 @@ test('an ordinary consented run still saves exactly one restore point', async ({
    CR4's RENAME lane (2026-09-04) — the browser scenarios cr4 Half B and
    cr4-host handed up as PROSE.
 
-   ## Status: HANDED UP UNRUN
+   ## Status: RUN AND GREEN (2026-09-04, `chromium-agent-run`, e2e lane)
    Both lanes were forbidden `tests/e2e/**` by the cr4 spec's § 8 negative list,
    so each described the browser proof its own unit tests could not give and
    left it to this lane; the five below are those descriptions written as
-   scenarios. They have NOT been run — this lane is forbidden Playwright too —
-   and the orchestrator's e2e gate owns their first execution. Anything here is
-   a claim about the implementation until that run dates it, exactly like the
-   rest of this file was before 2026-09-04.
+   scenarios. They were handed up UNRUN — those lanes are forbidden Playwright
+   too — and the orchestrator's e2e gate has since executed all five under
+   `npm run test:e2e:agent-run`. Three were green on the first run. The two
+   pointer-driven ones were not, and BOTH failures were this file's, not the
+   product's: `boundingBox()` neither scrolls nor complains, and the chip is
+   ~700 px below the fold of the run column, so the raw `mouse.down()` pressed
+   empty viewport and no hold ever began. `hover()` now gates each press. The
+   second failure hiding behind it — that Playwright cannot background a page
+   at all — is dated in the tab-switch scenario's own comment. Anything added
+   here later is a claim about the implementation until a run dates it too.
 
    ## What only a browser can say about a hold
    Every one of them turns on a real, captured press. `element.click()` and a
@@ -1227,14 +1233,34 @@ test('two labelled presses rewind the window, and Redo still holds the edit', as
  * cr4-host, handed up: "a hold ended by switching tabs restores current pixels".
  *
  * `onHoldEnd` fires exactly once across seven paths, and a hidden tab is the
- * one no synthetic test can reach: it is the browser, not the page, that
+ * one no synthetic PRESS can reach: it is the browser, not the page, that
  * decides the press is over. Failing to restore here is the worst of the seven,
  * because the operator comes back to a stale image and believes it is current.
  *
- * If this scenario fails at the `visibilityState` poll rather than at the
- * announcement, the environment — not the product — refused to background the
- * page; the honest repair is a real second tab, never a redefinition of
- * `document.visibilityState` dressed up as one.
+ * ## What is real here, and what is driven (e2e lane, 2026-09-04)
+ * The authoring note this replaces asked for "a real second tab, never a
+ * redefinition of `document.visibilityState` dressed up as one". Playwright
+ * cannot give one. Measured against this repo's Playwright (1.61.1) on
+ * 2026-09-04: `browserContext.newPage()` opens a separate top-level WINDOW, not
+ * a tab in the current one, and activating one window does not occlude another
+ * — so after `other.bringToFront()` the opener still reports `visible` and has
+ * received no `visibilitychange` at all, in headless AND in headed.
+ * `Emulation.setPageVisibilityState` no longer exists in the protocol
+ * ("wasn't found"), and `Page.setWebLifecycleState('frozen')` leaves visibility
+ * untouched. There is no honest second tab to be had.
+ *
+ * So exactly one thing is driven: the notification the browser itself would
+ * have delivered. Everything the product does with it stays real. The press is
+ * a genuine captured pointer that is STILL PHYSICALLY DOWN when the page goes
+ * hidden; the getters are overridden BEFORE the event, so a handler that reads
+ * `document.visibilityState` or `document.hidden` reads the same thing it would
+ * have read; the event is dispatched on `document` and bubbles exactly as the
+ * real one does, so a listener on `window` is exercised too; the return to the
+ * tab deletes the shadowing properties rather than freezing a lie; and the
+ * release that follows is a real `mouse.up` delivered through a real capture.
+ * What this does NOT prove is that Chromium fires `visibilitychange` when a tab
+ * is backgrounded — that is the browser's contract, not this product's, and it
+ * is the only part of the path a browser test here can no longer own.
  */
 test('a hold ended by switching tabs restores the current canvas', async ({
   page,
@@ -1246,6 +1272,14 @@ test('a hold ended by switching tabs restores the current canvas', async ({
   const trigger = host.locator('[data-agent-canvas-reply-trigger="true"]');
   const before = await editorFacts(page);
 
+  // The chip sits ~700 px below the fold of the run column, and `boundingBox`
+  // neither scrolls to it nor complains: the first run of this scenario pressed
+  // empty viewport at y ≈ 1734 of a 1000 px page and no hold ever began.
+  // `hover()` is the real signal for "this point is the chip" — it scrolls, it
+  // waits for the box to stop moving, and it waits for the trigger to be the
+  // element that actually receives events there — and it runs on quiet ground,
+  // before the press rather than after it.
+  await trigger.hover();
   const box = await trigger.boundingBox();
   if (!box) throw new Error('The run-history chip has no layout.');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -1253,17 +1287,31 @@ test('a hold ended by switching tabs restores the current canvas', async ({
   // The 250 ms is waited out by polling the signal it produces, never slept.
   await expect(comparingHold(page)).toHaveCount(1);
 
-  const other = await page.context().newPage();
-  await other.bringToFront();
-  await expect
-    .poll(() => page.evaluate(() => document.visibilityState))
-    .toBe('hidden');
+  // Switching away. See this scenario's doc-comment for why the notification is
+  // driven rather than performed, and for what stays real on both sides of it.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  });
+  expect(await page.evaluate(() => document.visibilityState)).toBe('hidden');
 
   // The press is still physically down, and the audition is already over.
   await expect(comparingHold(page)).toHaveCount(0);
 
-  await other.close();
-  await page.bringToFront();
+  // Switching back: the shadowing own-properties are deleted, so the page reads
+  // its real state off `Document.prototype` again instead of a frozen lie.
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden');
+    Reflect.deleteProperty(document, 'visibilityState');
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  });
+  expect(await page.evaluate(() => document.visibilityState)).toBe('visible');
+
+  // The physical release the capture still owes the trigger.
   await page.mouse.up();
 
   // Ending a hold twice ends it once: the release path is idempotent, and a
@@ -1338,6 +1386,7 @@ test('a press released off the chip still ends the hold', async ({ page }) => {
   const trigger = host.locator('[data-agent-canvas-reply-trigger="true"]');
   const before = await editorFacts(page);
 
+  await trigger.hover();
   const box = await trigger.boundingBox();
   if (!box) throw new Error('The run-history chip has no layout.');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
