@@ -507,3 +507,18 @@ Two process rules from the same repair, binding on every later lane and gate: a 
 server (any Playwright run) must hold a **copied** `node_modules` (`cp -Rc`, an APFS clone), never the symlink
 the lane recipe uses for unit work — `docs/agents/e2e-discipline.md` §4 already says so; and a browser scenario
 that asserts a surface exists is worth more than ten jsdom cases that inject the state the surface needs.
+
+### 11.24 Keep must keep its confirmation (orchestrator, 2026-09-04)
+
+cr4-peek's browser repair found a pre-existing defect nobody owned: `checkpointStatus` is one `role="status"`
+line shared by decision acknowledgements and auto-save chatter, and every Keep's receipt (`addTimeline`) is a
+dependency of the safe-boundary auto-checkpoint effect, so the acknowledgement is overwritten about 20 ms
+later by "Saving a local recovery checkpoint…" and then by a sentence that ends "nothing in your document
+changed" — directly after agent edits were settled. It costs the desktop result-card Keep its confirmation
+too, not only the phone seat's. Decision: fix it, in lane **cr4-window** (whose ownership of the Instant fork
+is widened to `keepReviewedResult`, `keepInstantWindow` and the safe-boundary effect for this one change): the
+decision acknowledgement gets its own `role="status"` channel that auto-save chatter never writes, or the
+receipt is ordered before the acknowledgement — whichever keeps ADR 0023's one-live-region-per-purpose rule
+and lets cr4-peek's scenario assert persistence again instead of emission. The e2e assertion pattern the
+repair introduced (a MutationObserver installed on quiet ground before the press, asserted with
+`expect.poll`) is the right way to prove a transient; it stays.
