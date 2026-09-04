@@ -113,6 +113,13 @@ quotes to know how to measure its own cost and which root its bytes belong in.
      hub-visible state through storage the precached graph already carries, or fetch the surface
      behind `await import()` from the gesture that opens it. If neither works, escalate — never
      raise the fence.
+   - **Reached from the editor's own menus or canvas, with no Agent Run workspace open** → an
+     editor-side first-use root, charged to the non-Agent aggregate
+     (`NON_AGENT_ON_DEMAND_JS_ROOTS`): `whole-layer-filters-lazy/` (the 22 CPU filters behind
+     Image > Filters), `editor-coach-lazy/` (CR8's Guard), `lut-lazy/`, `provenance-lazy/`,
+     `segmentation-lazy/`, `cull-lazy/`, `creative-studio-lazy/`, `performance-lazy/`,
+     `history-recorder-lazy/`, `project-mission-lazy/` and the five `design-*-lazy/` roots.
+     The same contention rule applies: they share ONE fence.
    - `assets/` for a new heavy or optional surface → never (the AGENTS.md guardrail).
 4. **The static-import boundary is one-directional and load-bearing.** A precached chunk may
    never statically `import` from an on-demand root; it must `await import()`. On-demand →

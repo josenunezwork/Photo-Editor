@@ -39,6 +39,7 @@ import {
   PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
   PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+  WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
 } from './chunk-policy';
 import {
   AGENT_ON_DEMAND_JS_ROOTS,
@@ -69,6 +70,7 @@ const RESERVED_CHUNK_NAMES: readonly string[] = [
   ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
   ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
   ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
+  ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
   HISTORY_RECORDER_CHUNK_NAME,
 ];
 
@@ -122,6 +124,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('editor-coach')).toBe('editor-coach-lazy/[name]-[hash].js');
   });
 
+  it('routes the whole-layer filters out of assets/ while Merge stays in it', () => {
+    // The one reserved root that carries live bytes on the day it is added, so
+    // both halves of the split are asserted together. `whole-layer-pixel-ops`
+    // has no arm on purpose: it keeps the Layer > Merge float-pyramid trio and
+    // must remain install-precached for a cold offline merge. If a later edit
+    // gives it a root, this assertion is the one that says so.
+    expect(emittedChunkFileName('whole-layer-filters')).toBe('whole-layer-filters-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('whole-layer-pixel-ops')).toBe('assets/[name]-[hash].js');
+  });
+
   it('keeps each family on its own root rather than a shared one', () => {
     // The reason the roots are separate at all: the auditor must be able to
     // say WHICH family moved the aggregate.
@@ -137,7 +149,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('fails closed for a name no registry reserves', () => {
     // Unknown names must fall through to `assets/`, where the byte, precache
     // and boot guards can all see them — never to a silent exemption.
-    for (const name of ['agent', 'agent-look-extra', 'agentLook', 'editor-coach-extra', 'vendor', 'index', '']) {
+    for (const name of ['agent', 'agent-look-extra', 'agentLook', 'editor-coach-extra', 'whole-layer', 'whole-layer-filters-extra', 'wholeLayerFilters', 'vendor', 'index', '']) {
       expect(emittedChunkFileName(name)).toBe('assets/[name]-[hash].js');
     }
   });
@@ -179,6 +191,10 @@ describe('the reserved roots agree across all four registration files', () => {
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).not.toContain('agent-look-lazy');
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('editor-coach-lazy');
     expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('editor-coach-lazy');
+    // The whole-layer filters are fetched by a person picking a menu command
+    // in the editor, with no Agent Run workspace open, so they are non-Agent.
+    expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('whole-layer-filters-lazy');
+    expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('whole-layer-filters-lazy');
   });
 
   it('bans every reserved root from the boot preload list', () => {

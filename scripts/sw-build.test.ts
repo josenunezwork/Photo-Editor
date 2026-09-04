@@ -18,6 +18,7 @@ import {
   isOnDemandHistoryRecorderAssetPath,
   isOnDemandLocalSegmentationAssetPath,
   isOnDemandLocalSegmentationJavaScriptAssetPath,
+  isOnDemandWholeLayerFiltersAssetPath,
   isOnDemandProjectMissionAssetPath,
   isOnDemandRawDecoderAssetPath,
   rewriteServiceWorkerVersion,
@@ -161,6 +162,7 @@ describe('buildPrecacheManifest', () => {
         'design-delivery-lazy/design-delivery-abc123.js',
         'agent-look-lazy/agent-look-abc123.js',
         'editor-coach-lazy/editor-coach-abc123.js',
+        'whole-layer-filters-lazy/whole-layer-filters-abc123.js',
       ]),
     ) as string[];
     // The specialist RAW decoder (ADR 0011) and the ~35.6 MB shipped LiteRT
@@ -187,6 +189,9 @@ describe('buildPrecacheManifest', () => {
     // Canvas Reply (north star §11 item 8) reserved roots, same standard.
     expect(list).not.toContain('./agent-look-lazy/agent-look-abc123.js');
     expect(list).not.toContain('./editor-coach-lazy/editor-coach-abc123.js');
+    // The whole-layer CPU filters: the one root whose code already shipped
+    // install-precached before it was reserved.
+    expect(list).not.toContain('./whole-layer-filters-lazy/whole-layer-filters-abc123.js');
     // A lookalike nested below assets is normal install surface, never an
     // unmeasured optional-root exemption.
     expect(JSON.parse(buildPrecacheManifest(['assets/lut-lazy/lookalike.js']))).toContain('./assets/lut-lazy/lookalike.js');
@@ -284,6 +289,23 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandEditorCoachAssetPath('assets/editor-coach-lazy-shim.js')).toBe(false);
     expect(isOnDemandEditorCoachAssetPath('agent-look-lazy/look-abc.js')).toBe(false);
     expect(isOnDemandAgentLookAssetPath('editor-coach-lazy/coach-abc.js')).toBe(false);
+  });
+
+  it('matches the whole-layer filter root without capturing the precached pixel-ops chunk', () => {
+    expect(isOnDemandWholeLayerFiltersAssetPath('whole-layer-filters-lazy/filters-abc123.js')).toBe(true);
+    expect(isOnDemandWholeLayerFiltersAssetPath('./whole-layer-filters-lazy/filters-abc123.js')).toBe(true);
+    // The load-bearing negative: `whole-layer-pixel-ops` keeps the Layer >
+    // Merge float-pyramid trio and MUST stay install-precached. It lives under
+    // assets/ as an ordinary chunk file, and no prefix of this predicate may
+    // reach it.
+    expect(isOnDemandWholeLayerFiltersAssetPath('assets/whole-layer-pixel-ops-abc123.js')).toBe(false);
+    expect(isOnDemandWholeLayerFiltersAssetPath('whole-layer-pixel-ops-abc123.js')).toBe(false);
+    // Nested lookalikes and sibling names stay ordinary install surface.
+    expect(isOnDemandWholeLayerFiltersAssetPath('assets/whole-layer-filters-lazy/x.js')).toBe(false);
+    expect(isOnDemandWholeLayerFiltersAssetPath('assets/whole-layer-filters-lazy-shim.js')).toBe(false);
+    expect(isOnDemandWholeLayerFiltersAssetPath('agent-look-lazy/look-abc.js')).toBe(false);
+    expect(isOnDemandAgentLookAssetPath('whole-layer-filters-lazy/filters-abc.js')).toBe(false);
+    expect(isOnDemandEditorCoachAssetPath('whole-layer-filters-lazy/filters-abc.js')).toBe(false);
   });
 
   it('matches only reviewed picker and provenance path segments', () => {
@@ -392,6 +414,21 @@ describe('standalonePrecachePaths', () => {
     // Nested lookalikes below assets/ stay ordinary install surface.
     expect(list).toContain('./assets/agent-look-lazy/nested.js');
     expect(list).toContain('./assets/editor-coach-lazy/nested.js');
+    expect(list).toContain('./assets/app.js');
+  });
+
+  it('enumerates and omits the whole-layer filter root', () => {
+    const list = JSON.parse(standalonePrecachePaths(
+      ['app.js', 'whole-layer-pixel-ops-abc123.js', 'whole-layer-filters-lazy/nested.js'], [], [], {
+        wholeLayerFilters: ['filters-abc123.js'],
+      },
+    )) as string[];
+    expect(list).not.toContain('./whole-layer-filters-lazy/filters-abc123.js');
+    expect(list.some((path) => path.includes('whole-layer-filters-lazy/filters'))).toBe(false);
+    // The Merge float-pyramid chunk is NOT what moved: it must still be warmed
+    // at install so Layer > Merge keeps working on a cold offline open.
+    expect(list).toContain('./assets/whole-layer-pixel-ops-abc123.js');
+    expect(list).toContain('./assets/whole-layer-filters-lazy/nested.js');
     expect(list).toContain('./assets/app.js');
   });
 });

@@ -192,11 +192,14 @@ src/
 `autoEnhance.ts`, `cropToSelection.ts`, `dimensions.ts`, `flattenImage.ts`, `homography.ts`,
 `matchColor.ts`, `medianCut.ts`, `multiLayerMerge.ts`, `patchMatch.ts`, `pixelOutput.ts`,
 `poisson.ts`, `seamCarving.ts`, and `stampVisible.ts`, plus their co-located tests. They stay in
-Rollup's caller-owned chunks, including the eager editor graph. `vite.config.ts` instead pins the
-whole `src/lib/pixelOps/` prefix to the install-precached, parse-on-first-use
-`whole-layer-pixel-ops` chunk; `scripts/chunk-policy.ts` gives this group no separate on-demand
-route, so moving an eager module under that prefix would make the combined pixel-op chunk
-boot-reachable. `mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
+Rollup's caller-owned chunks, including the eager editor graph. `vite.config.ts` splits `src/lib/pixelOps/` across two
+chunks: 21 exact pins bind the filter modules and their registry to `whole-layer-filters`, a
+first-use root emitted at `whole-layer-filters-lazy/` and charged to the non-Agent on-demand
+aggregate, and the `src/lib/pixelOps/` prefix pin below them catches the rest —
+`exposureFusion`/`focusStack`/`imagePyramid` — in the install-precached, parse-on-first-use
+`whole-layer-pixel-ops` chunk. The exact pins must stay above the prefix pin (first match wins),
+and `whole-layer-pixel-ops` deliberately keeps no on-demand route, so moving an eager module under
+that prefix would make the Merge pixel-op chunk boot-reachable. `mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
 `guards.ts` is the lint-mandated shared record vocabulary; and `wholeLayerFilterParams.ts` bridges
 eager menu/recipe callers with the first-use filter registry without crossing the prefix pin.
 `vectorToolWiring.test.ts` stays loose because it checks wiring across `shell/` modules rather than

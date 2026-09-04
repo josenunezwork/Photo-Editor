@@ -18,6 +18,7 @@ import {
   agentExperienceOnDemandChunkRoot,
   agentLookOnDemandChunkRoot,
   editorCoachOnDemandChunkRoot,
+  wholeLayerFiltersOnDemandChunkRoot,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -173,6 +174,11 @@ function hostedArtifactBoundary() {
         // rather than accidental-by-omission.
         agentLook: emittedFiles(resolve(dist, 'agent-look-lazy')),
         editorCoach: emittedFiles(resolve(dist, 'editor-coach-lazy')),
+        // The 22 whole-layer CPU filters. Enumerated for the same reason, and
+        // with more at stake than the reservations above: this directory is
+        // non-empty from the day it is created, so an un-enumerated root would
+        // be a silent behaviour question rather than a dormant one.
+        wholeLayerFilters: emittedFiles(resolve(dist, 'whole-layer-filters-lazy')),
       };
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
@@ -242,7 +248,42 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff.ts' },
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff16.ts' },
-  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts' },
+  // The 22 whole-layer CPU filters, bound to the first-use `whole-layer-filters`
+  // root. These pins MUST stay above the `src/lib/pixelOps/` prefix pin below:
+  // `manualChunkForPinnedSource` returns the FIRST match, so the prefix would
+  // otherwise keep pulling all 21 filter modules back into the
+  // install-precached chunk while the registry alone moved out, splitting one
+  // load-together graph across two chunks and two budgets.
+  //
+  // The list is exact-path and one line per module rather than a
+  // `src/lib/pixelOps/` sub-prefix, for the reason the Creative Studio comment
+  // gives: the directory also holds `exposureFusion`, `focusStack`,
+  // `imagePyramid` (Layer > Merge, reached from CanvasView's own
+  // `await import()` — not through the registry, so NOT first-use-equivalent
+  // and NOT moved), `lutCube` and `pixelProvenance` (pinned to their own roots
+  // above), and `lut3d`. A prefix rule would take those with it.
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/anisotropic.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/bilateral.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/canny.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/clahe.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/crosshatch.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/dehaze.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/equalize.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/floydSteinberg.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/halftoneCmyk.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/kuwahara.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/lowPoly.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/median.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/nlm.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/normalMap.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelArt.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelSort.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/retinex.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/slic.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/stipple.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/totalVariation.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/xdog.ts' },
   { chunk: 'whole-layer-pixel-ops', match: 'prefix', path: 'src/lib/pixelOps/' },
   { chunk: 'cull-mode', match: 'exact', path: 'src/ui/projects/CullMode.tsx' },
   { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/index.ts' },
@@ -406,6 +447,12 @@ export function emittedChunkFileName(chunkName: string): string {
   if (agentLookRoot) return `${agentLookRoot}/[name]-[hash].js`;
   const editorCoachRoot = editorCoachOnDemandChunkRoot(chunkName);
   if (editorCoachRoot) return `${editorCoachRoot}/[name]-[hash].js`;
+  // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
+  // arm here and keeps falling through to `assets/`: it still carries the
+  // Layer > Merge float-pyramid trio, which must stay install-precached so a
+  // cold offline merge works.
+  const wholeLayerFiltersRoot = wholeLayerFiltersOnDemandChunkRoot(chunkName);
+  if (wholeLayerFiltersRoot) return `${wholeLayerFiltersRoot}/[name]-[hash].js`;
   return isAgentRunChunk
     ? 'agent-lazy/[name]-[hash].js'
     : isLutPickerChunk
@@ -509,27 +556,42 @@ export default defineConfig(({ command }) => {
           // then the profile back to back for a single export. Rollup was
           // emitting four install-precached chunks for that one action.
           if (manualChunkForPinnedSource(id) === 'flat-export-writers') return 'flat-export-writers';
-          // ONE first-use chunk for the heavy CPU pixel algorithms.
+          // TWO first-use chunks for the heavy CPU pixel algorithms, split by
+          // where their bytes are charged rather than by what they compute.
           //
-          // Every module below is a pure pixel function reachable only after a
-          // person (or a recipe) picks a menu command: the 22 whole-layer
-          // filters behind Image/Filters, and Layer > Merge's two float-pyramid
-          // modes. None of it runs before first paint, and none of it is needed
-          // to open a document.
+          // Every module in both is a pure pixel function reachable only after
+          // a person (or a recipe) picks a menu command. None of it runs before
+          // first paint, and none of it is needed to open a document.
           //
-          // It is one chunk rather than several because Rollup was otherwise
-          // splitting this single class across four install-precached chunks —
-          // exposureFusion (0.43 kB) and focusStack (0.48 kB) are awaited from
-          // the two arms of the SAME ternary at CanvasView's merge call site and
-          // both import the shared pyramid (1.92 kB), so three chunk framings
-          // were being paid for bytes that are never loaded apart. The list is
-          // exact-path, like the reviewed roots above, for the reason the
-          // Creative Studio comment gives: an unnamed sibling silently mints its
-          // own precached chunk instead of joining this one.
+          //  • `whole-layer-filters` — the 22 filters behind Image > Filters
+          //    and the 21 pixel-op modules only they import, reached through
+          //    the single memoised `await import()` in
+          //    `pixelOps/wholeLayerFilterActions.ts`. It emits to
+          //    `whole-layer-filters-lazy/` (scripts/chunk-policy.ts) and is
+          //    therefore EXCLUDED from install precache and charged to the
+          //    non-Agent on-demand aggregate. Until 2026-09-03 these bytes had
+          //    a first-use import but no first-use route, so they were still
+          //    warmed into every install — the split moves install cost to
+          //    first-use fetch cost; it does not shrink anything.
+          //  • `whole-layer-pixel-ops` — Layer > Merge's two float-pyramid
+          //    modes. It keeps NO on-demand route and stays under
+          //    `dist/assets/`, install-precached, so a merge still works on a
+          //    cold offline open.
           //
-          // The chunk stays under `dist/assets/`, so it is install-precached and
-          // every one of these commands still works offline on a cold first
-          // open. What changed is only WHEN the bytes are parsed.
+          // Merge stayed one chunk because Rollup was otherwise splitting it
+          // across three install-precached chunks — exposureFusion (0.43 kB)
+          // and focusStack (0.48 kB) are awaited from the two arms of the SAME
+          // ternary at CanvasView's merge call site and both import the shared
+          // pyramid (1.92 kB), so three chunk framings were being paid for
+          // bytes that are never loaded apart. Both lists are exact-path, like
+          // the reviewed roots above, for the reason the Creative Studio
+          // comment gives: an unnamed sibling silently mints its own precached
+          // chunk instead of joining one of these.
+          //
+          // Order matters here exactly as it does in the pin list: the filters
+          // are tested first, because the `src/lib/pixelOps/` prefix pin below
+          // them would otherwise claim all 21 filter modules.
+          if (manualChunkForPinnedSource(id) === 'whole-layer-filters') return 'whole-layer-filters';
           if (manualChunkForPinnedSource(id) === 'whole-layer-pixel-ops') return 'whole-layer-pixel-ops';
           if (manualChunkForPinnedSource(id) === 'cull-mode') return 'cull-mode';
           // Designer Team DT7. The delivery matrix is explicit first-use work

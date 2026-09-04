@@ -11,6 +11,7 @@ import {
   LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
   PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+  WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
@@ -28,6 +29,8 @@ import {
   isLocalSegmentationOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
   isProjectMissionOnDemandChunkName,
+  isWholeLayerFiltersOnDemandChunkName,
+  wholeLayerFiltersOnDemandChunkRoot,
 } from './chunk-policy';
 
 describe('isAgentRunOnDemandChunkName', () => {
@@ -255,6 +258,7 @@ describe('Designer Team on-demand roots', () => {
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+      ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
   });
@@ -299,6 +303,7 @@ describe('Agent Experience on-demand roots', () => {
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+      ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
   });
@@ -354,11 +359,63 @@ describe('Canvas Reply reserved on-demand roots', () => {
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+      ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of AGENT_LOOK_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
     for (const name of EDITOR_COACH_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
     for (const name of AGENT_LOOK_ON_DEMAND_CHUNK_NAMES) {
       expect((EDITOR_COACH_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name)).toBe(false);
     }
+  });
+});
+
+describe('the whole-layer CPU filter root', () => {
+  it('names exactly the one root the fence lane reserved', () => {
+    expect([...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES]).toEqual(['whole-layer-filters']);
+  });
+
+  it('maps the name to its own emitted directory', () => {
+    for (const name of WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES) {
+      expect(isWholeLayerFiltersOnDemandChunkName(name)).toBe(true);
+      expect(wholeLayerFiltersOnDemandChunkRoot(name)).toBe(`${name}-lazy`);
+    }
+    expect(wholeLayerFiltersOnDemandChunkRoot('whole-layer-filters')).toBe('whole-layer-filters-lazy');
+  });
+
+  it('never captures the install-precached whole-layer-pixel-ops chunk', () => {
+    // The load-bearing case for this whole registry. `whole-layer-pixel-ops`
+    // still holds the Layer > Merge float-pyramid trio and MUST stay
+    // install-precached; a `startsWith('whole-layer')` rule here would strip
+    // three modules out of the offline install set with every list still
+    // reporting them as precached. Exact names only.
+    expect(isWholeLayerFiltersOnDemandChunkName('whole-layer-pixel-ops')).toBe(false);
+    expect(wholeLayerFiltersOnDemandChunkRoot('whole-layer-pixel-ops')).toBeNull();
+  });
+
+  it('fails closed for a name it does not own', () => {
+    expect(isWholeLayerFiltersOnDemandChunkName('whole-layer-filters-extra')).toBe(false);
+    expect(wholeLayerFiltersOnDemandChunkRoot('whole-layer-filters-extra')).toBeNull();
+    expect(wholeLayerFiltersOnDemandChunkRoot('wholeLayerFilters')).toBeNull();
+    expect(wholeLayerFiltersOnDemandChunkRoot('whole-layer')).toBeNull();
+    expect(wholeLayerFiltersOnDemandChunkRoot('agent-look')).toBeNull();
+    expect(wholeLayerFiltersOnDemandChunkRoot('')).toBeNull();
+    expect(agentLookOnDemandChunkRoot('whole-layer-filters')).toBeNull();
+    expect(editorCoachOnDemandChunkRoot('whole-layer-filters')).toBeNull();
+  });
+
+  it('does not collide with another feature reserved name', () => {
+    const others = new Set<string>([
+      ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+      ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+      ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
+      ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
+      ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+      ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+      ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+    ]);
+    for (const name of WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
   });
 });

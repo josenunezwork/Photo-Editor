@@ -109,6 +109,12 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // runtime-cached on first use, never warmed for a visitor who never asks.
     if (isOnDemandAgentLookAssetPath(normalized)) continue;
     if (isOnDemandEditorCoachAssetPath(normalized)) continue;
+    // The 22 whole-layer CPU filters. Unlike every root above this one, the
+    // code it holds already shipped: it was install-precached under `assets/`
+    // because a first-use `await import()` with no on-demand route relocates
+    // parse time, not install cost. Runtime-cached on the same gesture that
+    // already loads the module.
+    if (isOnDemandWholeLayerFiltersAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -253,6 +259,19 @@ export function isOnDemandEditorCoachAssetPath(path: string): boolean {
   return normalized.startsWith('editor-coach-lazy/');
 }
 /**
+ * The whole-layer CPU filter registry: fetched when a person picks one of the
+ * 22 filters from Image > Filters, with no Agent Run workspace involved.
+ *
+ * The exact top-level root is matched, so `assets/whole-layer-pixel-ops-*.js`
+ * — which still carries the Layer > Merge float-pyramid trio — stays
+ * install-cached, as does any nested `assets/whole-layer-filters-lazy/…`
+ * lookalike.
+ */
+export function isOnDemandWholeLayerFiltersAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('whole-layer-filters-lazy/');
+}
+/**
  * Return a deterministic precache manifest source list for the standalone
  * worker. Vite emits hashed imports (including the local .tflite model) under
  * `assets/`; LiteRT's browser-selected WASM runtime is deliberately copied to
@@ -270,7 +289,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; wholeLayerFilters?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -290,5 +309,6 @@ export function standalonePrecachePaths(
     ...(optionalRoots.agentLearn ?? []).map((path) => `agent-learn-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentLook ?? []).map((path) => `agent-look-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.editorCoach ?? []).map((path) => `editor-coach-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.wholeLayerFilters ?? []).map((path) => `whole-layer-filters-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }

@@ -164,6 +164,39 @@ export const EDITOR_COACH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['editor-coach']
 
 export type EditorCoachOnDemandChunkName = (typeof EDITOR_COACH_ON_DEMAND_CHUNK_NAMES)[number];
 
+/**
+ * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
+ * anisotropic Kuwahara, …) and the 21 pixel-op modules only they import.
+ *
+ * This root is unlike every other one above: it reserves a name for code that
+ * ALREADY SHIPS. CS3a-1 put the filter registry behind a first-use
+ * `await import()` (`src/ui/canvas/pixelOps/wholeLayerFilterActions.ts`, the
+ * single dynamic door), which moved WHEN the bytes are parsed but not WHERE
+ * they live: with no on-demand route the chunk still emitted into `assets/`,
+ * so every visitor installs ~12 kB gzip of pixel math whether or not they ever
+ * open Image > Filters. Reserving the root converts that install cost into
+ * first-use fetch cost, runtime-cached by the service worker on the gesture
+ * that already loads the module.
+ *
+ * It is charged to the NON-AGENT on-demand aggregate
+ * (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because the fetcher is a person picking a
+ * filter from the editor's own menu — no Agent Run workspace is involved. The
+ * root question is always "who fetches this?", never "which program asked for
+ * it" (docs/agents/bundle-audit.md §5.3).
+ *
+ * The honest cost, stated because it is not a size win: a first Filters use
+ * goes from parse-only to fetch-then-parse, and a COLD first open with no
+ * network degrades where it previously worked offline. `whole-layer-pixel-ops`
+ * keeps the Layer > Merge float-pyramid trio (`exposureFusion`, `focusStack`,
+ * `imagePyramid`) and stays install-precached: those reach their own
+ * `await import()` at CanvasView's merge call site, not through the registry,
+ * so they are not "modules only the registry imports" and do not move.
+ */
+export const WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['whole-layer-filters'] as const);
+
+export type WholeLayerFiltersOnDemandChunkName =
+  (typeof WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES)[number];
+
 
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
@@ -246,6 +279,23 @@ export function isEditorCoachOnDemandChunkName(name: string): boolean {
 /** The emitted directory for the CR8 Guard coach chunk, or null. */
 export function editorCoachOnDemandChunkRoot(name: string): string | null {
   return isEditorCoachOnDemandChunkName(name) ? `${name}-lazy` : null;
+}
+
+export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {
+  return (WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+/**
+ * The emitted directory for the whole-layer CPU filter chunk, or null.
+ *
+ * `whole-layer-filters` and the install-precached `whole-layer-pixel-ops` are
+ * deliberately near-neighbours in name and deliberately NOT related by any
+ * prefix rule: an unlisted name gets no root and falls through to `assets/`,
+ * where the precache and boot guards see it. Matching `whole-layer-pixel-ops`
+ * here would silently un-precache the Merge pyramid trio.
+ */
+export function wholeLayerFiltersOnDemandChunkRoot(name: string): string | null {
+  return isWholeLayerFiltersOnDemandChunkName(name) ? `${name}-lazy` : null;
 }
 
 
