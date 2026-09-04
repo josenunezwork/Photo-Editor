@@ -3,7 +3,10 @@ import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type Point
 import type { AgentLookFindingV1 } from '@/lib/automation/agent/agentLookFinding';
 import { AgentCanvasReplyControls } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
-import { transientCanvasMarkHoverAuditionsV1 } from '@/ui/canvas/overlay/transientCanvasMarkPainters';
+import {
+  transientCanvasMarkHoverAuditionsV1,
+  transientCanvasMarkPressActivatesV1,
+} from '@/ui/canvas/overlay/transientCanvasMarkPainters';
 
 import {
   AGENT_LOOK_APPROVE_COPY,
@@ -62,8 +65,33 @@ export function AgentLookFindings({
     }
   }, [activeFindingId, findings, onAudition]);
 
+  /*
+    The press now in flight, and whether ITS OWN focus is what auditioned the
+    row it is about to click. See `transientCanvasMarkPressActivatesV1`: a tap
+    is one gesture that a browser spends as focus-then-click, and on a phone
+    the staged correction can resolve in between, so the click found the row
+    already current and committed on the first tap.
+  */
+  const pressRef = useRef<string | null>(null);
+  const pressAuditionRef = useRef<string | null>(null);
+
+  const press = (finding: AgentLookFindingV1) => { pressRef.current = finding.id; };
+
+  const focusAudition = (finding: AgentLookFindingV1) => {
+    if (busy) return;
+    // Born of this press only if the focus is what made it current.
+    if (pressRef.current === finding.id && activeFindingId !== finding.id) {
+      pressAuditionRef.current = finding.id;
+    }
+    onAudition(finding.id);
+  };
+
   const activate = (finding: AgentLookFindingV1) => {
     if (busy) return;
+    const bornOfThisPress = pressAuditionRef.current === finding.id;
+    pressAuditionRef.current = null;
+    pressRef.current = null;
+    if (!transientCanvasMarkPressActivatesV1(bornOfThisPress)) return;
     if (activeFindingId === finding.id && auditionReady) {
       onApprove(finding.id);
       return;
@@ -148,7 +176,8 @@ export function AgentLookFindings({
                   data-agent-look-finding-id={finding.id}
                   disabled={busy}
                   onClick={() => activate(finding)}
-                  onFocus={() => { if (!busy) onAudition(finding.id); }}
+                  onFocus={() => focusAudition(finding)}
+                  onPointerDown={() => press(finding)}
                   onPointerLeave={() => { if (askedRef.current === finding.id) askedRef.current = null; }}
                   onPointerMove={(event) => hover(event, finding)}
                   type="button"

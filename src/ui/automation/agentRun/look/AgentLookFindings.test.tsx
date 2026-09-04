@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentLookFindingV1 } from '@/lib/automation/agent/agentLookFinding';
@@ -109,6 +110,74 @@ describe('the Look findings region', () => {
     fireEvent.pointerOut(row!, { pointerType: 'mouse' });
     fireEvent.pointerMove(row!, { pointerType: 'mouse', buttons: 0 });
     expect(onAudition.mock.calls.filter(([id]) => id === 'a')).toHaveLength(2);
+  });
+
+  /*
+    One tap is one gesture, and a browser spends it in two parts.
+
+    Measured in Chromium at 375 x 812 on 2026-09-04 with a real CDP touch:
+    `pointerdown` at 5067 ms, `focusin` at 5084 — which auditions and, on this
+    fixture, staged the correction within 2 ms — and `click` at 5089, which then
+    found the row already current and COMMITTED. A single tap applied an edit,
+    which is the one-press "Look and Apply" ADR 0072 decision 10 refuses.
+
+    Every test above renders `activeFindingId` as a static prop, so the audition
+    can never become current between the focus and the click; this one drives it
+    the way the controller does, which is the only way jsdom can see the defect.
+  */
+  describe('the gesture that created an audition may not also resolve it', () => {
+    function renderLive() {
+      const onApprove = vi.fn();
+      const onAudition = vi.fn();
+      function Harness() {
+        const [active, setActive] = useState<string | null>(null);
+        return (
+          <AgentLookFindings
+            activeFindingId={active}
+            // The fast device: staging resolves before the click arrives.
+            auditionReady={active !== null}
+            busy={false}
+            findings={FINDINGS}
+            onApprove={onApprove}
+            onAudition={(id) => { onAudition(id); setActive(id); }}
+            onCancel={() => undefined}
+            sentences={SENTENCES}
+            statusMessage={AGENT_LOOK_LOADING_COPY}
+          />
+        );
+      }
+      render(<Harness />);
+      return { onApprove, onAudition, row: screen.getAllByRole('button')[0]! };
+    }
+
+    it('does not commit on the tap whose own focus auditioned the finding', () => {
+      const { onApprove, onAudition, row } = renderLive();
+      fireEvent.pointerDown(row, { pointerType: 'touch' });
+      fireEvent.focus(row);
+      expect(onAudition).toHaveBeenLastCalledWith('a');
+      fireEvent.click(row);
+      expect(onApprove).not.toHaveBeenCalled();
+      // The second tap on the same still-current finding is the explicit one.
+      fireEvent.pointerDown(row, { pointerType: 'touch' });
+      fireEvent.click(row);
+      expect(onApprove).toHaveBeenCalledWith('a');
+    });
+
+    it('still commits when the audition came from a hover, as it does on a desktop', () => {
+      const { onApprove, row } = renderLive();
+      fireEvent.pointerMove(row, { pointerType: 'mouse', buttons: 0 });
+      fireEvent.pointerDown(row, { pointerType: 'mouse' });
+      fireEvent.focus(row);
+      fireEvent.click(row);
+      expect(onApprove).toHaveBeenCalledWith('a');
+    });
+
+    it('still commits when the audition came from a Tab, as it does for a keyboard', () => {
+      const { onApprove, row } = renderLive();
+      fireEvent.focus(row);
+      fireEvent.click(row);
+      expect(onApprove).toHaveBeenCalledWith('a');
+    });
   });
 
   it('makes a first activation an audition and a second on the SAME finding the approval', async () => {

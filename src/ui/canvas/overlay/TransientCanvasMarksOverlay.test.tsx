@@ -123,6 +123,37 @@ describe('the transient marks overlay', () => {
     expect(onAudition).toHaveBeenLastCalledWith('a');
   });
 
+  /*
+    One tap is one gesture. The browser spends it as focus-then-click, and the
+    owner can stage its speculative frame in between — measured at 5 ms in
+    Chromium on 2026-09-04 — so an unguarded pin resolves on its FIRST tap.
+    A hover or a Tab is a different gesture from the click that follows it, and
+    both still activate.
+  */
+  it('does not activate on the press whose own focus auditioned the pin', () => {
+    const { onActivate, onAudition } = renderOverlay();
+    const [first] = screen.getAllByRole('button');
+    fireEvent.pointerDown(first!, { pointerType: 'touch' });
+    fireEvent.focus(first!);
+    expect(onAudition).toHaveBeenLastCalledWith('a');
+    fireEvent.click(first!);
+    expect(onActivate).not.toHaveBeenCalled();
+    // The next tap is a separate gesture and reaches the owner.
+    fireEvent.pointerDown(first!, { pointerType: 'touch' });
+    fireEvent.click(first!);
+    expect(onActivate).toHaveBeenCalledWith('a');
+  });
+
+  it('activates when the audition came from a hover or a Tab', () => {
+    const { onActivate } = renderOverlay({ activeMarkId: 'a' });
+    const [first] = screen.getAllByRole('button');
+    // Already current: this press's focus is not what made it so.
+    fireEvent.pointerDown(first!, { pointerType: 'mouse' });
+    fireEvent.focus(first!);
+    fireEvent.click(first!);
+    expect(onActivate).toHaveBeenCalledWith('a');
+  });
+
   it('asks once per stay, not once per pointer sample', () => {
     const { onAudition } = renderOverlay();
     const [first] = screen.getAllByRole('button');

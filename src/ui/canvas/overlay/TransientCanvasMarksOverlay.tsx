@@ -3,6 +3,7 @@ import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
   transientCanvasMarkHoverAuditionsV1,
+  transientCanvasMarkPressActivatesV1,
   transientCanvasMarkScreenPoint,
   type TransientCanvasMarkCanvasSizeV1,
   type TransientCanvasMarkV1,
@@ -52,6 +53,15 @@ export function TransientCanvasMarksOverlay({
     returning to the same pin auditions it again.
   */
   const askedRef = useRef<string | null>(null);
+  /*
+    The press now in flight, and whether ITS OWN focus is what auditioned the
+    pin it is about to activate. A tap is one gesture that the browser spends
+    as focus-then-click, and the owner can stage its speculative frame in the
+    milliseconds between — so without this the FIRST tap on a pin resolves it.
+    See `transientCanvasMarkPressActivatesV1`.
+  */
+  const pressRef = useRef<string | null>(null);
+  const pressAuditionRef = useRef<string | null>(null);
   if (marks.length === 0) return null;
   const stop = (event: ReactPointerEvent<HTMLButtonElement>) => event.stopPropagation();
   return (
@@ -85,10 +95,22 @@ export function TransientCanvasMarksOverlay({
             onBlur={() => onAudition?.(null)}
             onClick={(event) => {
               event.stopPropagation();
+              const bornOfThisPress = pressAuditionRef.current === mark.id;
+              pressAuditionRef.current = null;
+              pressRef.current = null;
+              if (!transientCanvasMarkPressActivatesV1(bornOfThisPress)) return;
               onActivate(mark.id);
             }}
-            onFocus={() => onAudition?.(mark.id)}
-            onPointerDown={stop}
+            onFocus={() => {
+              if (pressRef.current === mark.id && activeMarkId !== mark.id) {
+                pressAuditionRef.current = mark.id;
+              }
+              onAudition?.(mark.id);
+            }}
+            onPointerDown={(event) => {
+              stop(event);
+              pressRef.current = mark.id;
+            }}
             onPointerLeave={(event) => {
               if (askedRef.current === mark.id) askedRef.current = null;
               if (event.pointerType === 'touch') return;

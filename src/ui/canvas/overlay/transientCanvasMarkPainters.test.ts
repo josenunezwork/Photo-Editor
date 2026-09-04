@@ -7,7 +7,9 @@ import {
   TRANSIENT_CANVAS_MARK_TINT_STYLE,
   createTransientCanvasMarksPresentationV1,
   drawTransientCanvasMarksV1,
+  TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1,
   transientCanvasMarkHoverAuditionsV1,
+  transientCanvasMarkPressActivatesV1,
   transientCanvasMarkScreenPoint,
   transientCanvasMarkScreenRect,
   transientCanvasMarksAreCurrentV1,
@@ -137,6 +139,26 @@ describe('the hover rule', () => {
     expect(transientCanvasMarkHoverAuditionsV1('pen', 0)).toBe(true);
     expect(transientCanvasMarkHoverAuditionsV1(null, null)).toBe(true);
     expect(transientCanvasMarkHoverAuditionsV1(undefined, undefined)).toBe(true);
+  });
+
+  /*
+    The event the rule may be asked from is half of it: a tap leaves a phantom
+    mouse cursor, so a boundary event with no movement is not a hover at all.
+    Both call sites are asserted by their own component tests; this pins the
+    name they share.
+  */
+  it('names the one event a hover audition may ride', () => {
+    expect(TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1).toBe('onPointerMove');
+  });
+});
+
+describe('the press rule', () => {
+  it('refuses the activation that is the tail of the press which auditioned', () => {
+    expect(transientCanvasMarkPressActivatesV1(true)).toBe(false);
+  });
+
+  it('admits an activation whose audition came from another gesture', () => {
+    expect(transientCanvasMarkPressActivatesV1(false)).toBe(true);
   });
 });
 

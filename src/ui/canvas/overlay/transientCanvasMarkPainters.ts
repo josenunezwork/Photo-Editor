@@ -210,6 +210,32 @@ export function transientCanvasMarkHoverAuditionsV1(
  */
 export const TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1 = 'onPointerMove';
 
+/**
+ * Whether an activation may act on the audition in front of it, or is merely
+ * the tail of the press that CREATED that audition.
+ *
+ * One tap is one gesture, and a browser spends it in two parts: focusing the
+ * control (which auditions) and then, milliseconds later, clicking it. Measured
+ * in Chromium at 375 x 812 on 2026-09-04 with a real CDP touch: `pointerdown`
+ * at 5067 ms, `focusin` at 5084, `click` at 5089 — and because the staged
+ * correction had resolved in the 5 ms between the last two, the click read the
+ * audition as already-current and COMMITTED. A single tap applied an edit, which
+ * is the one-press "Look and Apply" ADR 0072 decision 10 refuses; the operator
+ * never saw the preview they were supposed to be approving.
+ *
+ * Hover and keyboard are untouched, because in both the audition is born of a
+ * DIFFERENT gesture than the activation: a pointer move onto the control, or a
+ * Tab. Only the press that made the control active is barred from also
+ * resolving it. jsdom cannot reach this — its `activeFindingId` is a static
+ * prop between the focus and the click — so the rule is stated here and the two
+ * call sites are asserted by their own tests.
+ */
+export function transientCanvasMarkPressActivatesV1(
+  auditionBornOfThisPress: boolean,
+): boolean {
+  return !auditionBornOfThisPress;
+}
+
 /** Pins are ≥ 44 px so a finger can hit one. */
 export const TRANSIENT_CANVAS_MARK_PIN_SIZE_PX = 44;
 
