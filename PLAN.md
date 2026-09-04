@@ -1260,3 +1260,51 @@ else unmoved, zero new modules, roots or pins. **Handed to Half A by name:** `se
 run-history group in `frameGroups`. **Handed to the RENAME/helper lane:** seven browser scenarios
 (Half B's four plus a hold ended by `visibilitychange`, a held Space/Enter that auditions without
 opening the listbox, and a press released off the chip that still ends the hold).
+
+## Canvas Reply — cr4 Half A: the keyless "Instant" posture (2026-09-03)  ✅
+
+A session-only, exact-local-planner Instant posture (ADR 0070, Accepted) now waits for a
+capacity-safe Library restore point before each four-edit child window — `admitsAgentInstantWindowV1`
+admits only `runSource === 'local-planner'` with a minted restore proof, and any persisted `ask`
+policy on an admitted class makes Instant unavailable outright (`persisted-ask-not-overridable`);
+persisted Block is absolute. Provider and Ask consent are unchanged and byte-identical (the two
+consent sentences in `copy.ts` untouched). The posture control is a radiogroup plus "Run Instantly"
+before the goal; the fork in `AgentRunWorkspace.tsx` skips Prepare and the checkbox, auto-mints the
+five ADR 0010 classes for the child window, auto-approves plan-listed inspect reads, keeps Keep from
+`setStage('finished')`, marks each witnessed commit through Half B's provenance, and settles the
+ledger (`kept` only on explicit Keep or the next unrelated commit; `undone` only on an observed undo
+of the agent's own entry). The restore coordinator threads the atomic capacity reason so a race-time
+refusal reports `version-slots-full`; `libraryStore.pushDocumentVersionIfCapacity` is the wrapper.
+Half B's frames, cr4-host's `hold` / `action` / `disabled` and the live-rewind driver are wired by
+name (`selectedCheckpointIndex`, `onReleaseCheckpoint`, `onConfirmRewind`). Twelve dated deviations,
+two flagged and accepted (north-star §11.21): 25 additive lines in `AgentRunDecisionRegion.tsx` as
+the frame-group seam, and the host's missing mount point during an admitted window, which is lane
+cr4-mount. Not built, by ADR 0070's own words: automatic child-window re-admission (a fifth proposal
+falls back to Ask; Keep + Run Instantly reaches the next window) and plan-less inspect reads, which
+still pause. Opus lane, Opus e2e fixer, orchestrator audit; landed by fast-forward at `838970c2`.
+
+**Verification.** §10.2 regression group 6/6 green; 20 focused files green including the four new
+ones (26/16/11/8); every `npm run verify` step green in the lane. Lane mutation arms on the admission
+guard (run-source and restore-proof spellings) 22 and 16 red, restored by sha256 — with a finding
+worth keeping: the spec's `perl` mutation script is not global, so a literal quoted in the guard's
+own doc comment absorbed the substitution and the mutant survived until the comment was reworded;
+literals under mutation must be unique in the file, comments included. Orchestrator mutant "a
+persisted Ask no longer refuses Instant" → 1 red, restored. **Bytes:** Agent on-demand 354.68 →
+363.52 kB (+8.84, of which +1.21 is Half B's frames and port emitted for the first time and the
+rest Half A's posture plus Half B's live-rewind proof), boot +0.38, install-precache +1.10
+(`libraryStore`'s wrapper), all fences green, shape guard clean, precache root set unchanged;
+above the 2 kB clause, escalated and **accepted** (north-star §11.21). **What the first gate found (both code, neither test):** the run coincided with a macOS media-analysis daemon
+at 118 % CPU (both suites three times slower); eight of ten failures pass alone and are load timing, two
+persisted on this tree only. (1) The Instant posture mounted on a *provisional* keyless resolution: with a
+provider source offered, `resolveAgentRunSourceV1` answers local-planner before the companion probe replies,
+so the 245 px fieldset flashed into what became a Gemini intake and at 390 × 720 pushed the goal under the
+fold, failing the landed first-screen pin at `agent-run.browser.spec.ts:1169` on its `scrollTop === 0`
+clause. Instant is now absent for every frame in which the seat is not proven keyless (a new unit case pins
+both sides of the fork). (2) The "Ask before each edit" exit revoked the window but not the consent the
+gesture bought — `runInstantly` writes the ordinary consent state because for that window the gesture is
+the consent, and the exit left it standing, so Ask resumed reading "Refresh Exact Preview"; the exit now
+routes through `invalidatePreviewAuthority` when nothing is mid-flight (jsdom cannot produce a preview, so
+only the browser spec can hold this). The fixer stalled after committing; the orchestrator finished its
+audit: mutant "mount Instant on the provisional seat" → 1 red (unit); mutant "the exit no longer clears
+consent" → the browser scenario red; both restored by sha256. Wave gate over the repaired tree at
+`838970c2`: agent config **104 passed** (the five Instant scenarios run for the first time), `chromium-desktop` **106 passed**, both at normal wall clock once the load had eased.
