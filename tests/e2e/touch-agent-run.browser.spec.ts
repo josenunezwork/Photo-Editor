@@ -10,6 +10,7 @@ import {
   AGENT_CANVAS_REPLY_APPROVE_COPY,
   AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
   AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY,
+  AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY,
   agentDeferredMilestoneWaitingSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
 } from '@/ui/automation/agentRun/workspace/copy';
@@ -834,6 +835,18 @@ test('keeps the proposal strength handle operable at 375 by 812', async ({ page 
   const workspace = await openAgentRunOnLayeredSample(page);
   const canvas = page.locator('#canvas-workspace');
   const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+  // The sample opens fit to the window, and at 375 x 812 that leaves the
+  // VISIBLE document about 164 px tall inside a 323 x 672 canvas box. The rail
+  // hugs the visible document's right edge and takes a 16 px gap at each end,
+  // so the usable band is ~132 px — under the 160 px floor at which § 4 says
+  // the handle must refuse rather than cover the image with a cramped control.
+  // That withdrawal is correct behaviour, not the subject here, so zoom to
+  // 100% first through the editor's own Actual Size action: someone about to
+  // finish an edit with their hand is looking at the pixels.
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().actualSize();
+  });
   const before = await editorHistoryState(page);
 
   await chooseLocalPlanner(workspace);
@@ -875,10 +888,13 @@ test('keeps the proposal strength handle operable at 375 by 812', async ({ page 
   const backBox = await back.boundingBox();
   expect(backBox!.height).toBeGreaterThanOrEqual(44);
 
-  // A real touch drag on the rail: the canvas follows, the document does not.
+  // A real captured touch on the rail: the canvas follows, the document does
+  // not. The tap is deliberately a quarter down the band rather than at its
+  // centre — the centre IS the proposed 100%, and a tap there would resolve
+  // into the unchanged approval path instead of moving the value.
   await page.touchscreen.tap(
     laneBox!.x + laneBox!.width / 2,
-    laneBox!.y + laneBox!.height / 2,
+    laneBox!.y + laneBox!.height / 4,
   );
   await expect
     .poll(async () => thumb.getAttribute('aria-valuenow'))
@@ -887,6 +903,14 @@ test('keeps the proposal strength handle operable at 375 by 812', async ({ page 
     'data-transient-document-preview-active',
     'true',
   );
+  // A tap is a captured release, and Cut 1 answers it in words: this keyless
+  // seat captured no approved plan step, so a CHANGED value has no lawful
+  // numeric authority and nothing is applied. The refusal is stated on the
+  // rail's own readout rather than left as a control that silently does
+  // nothing (`.codex/cr3-the-handle.md` § 1, the plan-seat deviation).
+  await expect(
+    page.locator('[data-agent-proposal-strength-readout="true"]'),
+  ).toContainText(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY);
   expect(await editorHistoryState(page)).toEqual(before);
 
   // The strip's primary carries the exact value it would apply, so nobody

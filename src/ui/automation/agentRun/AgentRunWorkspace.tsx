@@ -7915,6 +7915,9 @@ export function AgentRunWorkspace({
       operationClass,
       ownerToken: offer.ownerToken,
       previewRequest: offer.request,
+      // The sentence CR1 already announced for this exact frame. The rail
+      // re-uses it at 100% instead of overwriting the name of the edit.
+      proposedAnnouncement: agentCanvasReplyShownSentenceV1(offer.title, offer.target),
       // Cut 1 is plan-bound. With no captured approved step there is no lawful
       // authority for a CHANGED value — ADR 0069 is not minted — so the rail
       // auditions, says so in words, and can approve only the proposed value.

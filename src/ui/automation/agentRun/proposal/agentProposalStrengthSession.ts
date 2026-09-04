@@ -160,6 +160,16 @@ export interface AgentProposalStrengthBindingV1 {
   /** CR1's slot owner token for this proposal's frame. */
   readonly ownerToken: string;
   readonly previewRequest: ProposalPreviewableRequestV1;
+  /**
+   * CR1's own sentence for the proposal already on the canvas.
+   *
+   * At the proposed 1000 per mille the rail is displaying exactly what CR1
+   * displayed, so it re-announces CR1's sentence rather than replacing the
+   * name of the edit with a strength reading nobody asked for. Only a value
+   * the operator actually moved to earns the `Previewing <N>% strength …`
+   * form. Same live region, same politeness, one sentence per displayed frame.
+   */
+  readonly proposedAnnouncement: string;
   readonly plan: AgentProposalStrengthPlanCaptureV1 | null;
   /** Displays one derived document and resolves when it is actually presented. */
   readonly showStrengthFrame: (

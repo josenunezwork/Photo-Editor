@@ -114,6 +114,7 @@ function harness(
     operationClass: 'layer-properties' as const,
     ownerToken: 'canvas-reply:run-1:action-1:doc-1:0',
     previewRequest: previewRequest(document),
+    proposedAnnouncement: 'Showing Change Layer Properties on Layer on the canvas.',
     plan: Object.freeze({
       planBefore: PLAN_BEFORE,
       planAfter: PLAN_AFTER,

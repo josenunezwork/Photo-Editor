@@ -339,10 +339,15 @@ export function AgentProposalStrengthRail({
       mapped.affectedEffectNodeIds,
       // The coalesced announcement: one settled sentence per displayed frame,
       // never one per raw pointer event, and never before the pixels exist.
-      agentProposalStrengthAnnouncementV1(
-        percent,
-        agentProposalStrengthExactValuesTextV1(variant.exactValues),
-      ),
+      // At the proposed position the frame IS cr1's proposal, so it keeps
+      // cr1's sentence — mounting the rail must not silently replace the name
+      // of the edit on the canvas with a strength reading nobody asked for.
+      permille === PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2
+        ? live.proposedAnnouncement
+        : agentProposalStrengthAnnouncementV1(
+          percent,
+          agentProposalStrengthExactValuesTextV1(variant.exactValues),
+        ),
     );
     if (!frame) return null;
     // The duration fuse. A frame this slow is already a broken interaction:

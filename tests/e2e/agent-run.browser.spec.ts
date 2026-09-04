@@ -34,6 +34,7 @@ import {
   AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_COPY,
   AGENT_PROJECT_L_EXECUTION_ROUTE_COPY,
   AGENT_PROPOSAL_PREVIEW_ALT_COPY,
+  AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY,
   AGENT_RUN_LOCAL_FINAL_REVIEW_COPY,
   AGENT_RUN_HEADER_SUMMARY_COPY,
   CAPABILITY_GAP_COPY,
@@ -6780,13 +6781,30 @@ test('refuses a negated composite goal without a silent partial plan', async ({ 
  * derived speculative document, and none of it touches the store, the revision,
  * or History until a release resolves the review.
  *
- * **Scope note, deliberate.** The changed-value, plan-bound release is NOT
- * exercised here, because it is not reachable: a matched keyless preset plan
- * step whose class is plan-deferrable never pauses for a proposal review at all
- * (`agentRunPlan.ts:768-772` → `deferredToMilestone`), so the rail has nothing
- * to bind to on that path. That is recorded as a dated deviation in
- * `.codex/cr3-the-handle.md` § 1 and is an open orchestrator decision. Until it
- * is answered, this arm proves the reachable half end to end.
+ * **Scope note, deliberate — and now proved twice.** A CHANGED value is
+ * admitted only where the run loop captured an approved plan transition for
+ * this exact action, and that seat does not exist in the shipped tree. It is
+ * closed by the SAME leading guard at two altitudes, so no combination of
+ * shipped settings opens it:
+ *
+ * 1. A matched preset plan step whose class is plan-deferrable never pauses for
+ *    a proposal review at all (`agentRunPlan.ts:768-772` composed into
+ *    `AgentRunWorkspace.tsx:4894-4915` → `deferredToMilestone`), so on that
+ *    path there is no review for the rail to bind to.
+ * 2. The obvious escape — set the ADR 0014 Agent Operation Policy for
+ *    `non-destructive-effects` to Ask, which removes the deferral because the
+ *    policy term is the LEADING guard of that disjunction — is closed by the
+ *    same policy at plan-admission time: a plan carrying a step whose class has
+ *    ANY policy opinion is refused outright with `plan-step-policy-review-required`
+ *    (`src/lib/automation/agent/run/agentRunPlan.ts:509-511`), so the plan card
+ *    is never offered and there is no approved step to capture. Measured, not
+ *    reasoned: driving that route through the real policy editor ends in
+ *    `local planner plan declined` with no plan card at all.
+ *
+ * The gap is recorded as a dated deviation in `.codex/cr3-the-handle.md` § 1
+ * and is an open orchestrator decision (the plan-seat lane). Until it is
+ * answered, this arm proves the reachable half end to end — including that a
+ * captured release of a changed value is REFUSED in words and applies nothing.
  */
 test('renders and releases one exact plan-bound strength on the displayed canvas', async ({
   page,
@@ -6859,7 +6877,20 @@ test('renders and releases one exact plan-bound strength on the displayed canvas
     .toBe(true);
   expect(await editorMutationState(page)).toEqual(before);
 
-  // Escape cancels a live gesture: the review stays open and nothing applies.
+  // A real captured pointerup, and Cut 1's refusal in the real browser: with
+  // no approved plan step captured for this action there is no lawful numeric
+  // authority for a changed value, so the rail states that and applies nothing.
+  // The gesture resolved — it simply resolved into a refusal.
+  await page.mouse.up();
+  await expect(
+    page.locator('[data-agent-proposal-strength-readout="true"]'),
+  ).toContainText(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY);
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // Escape cancels the live session: the review stays open and nothing applies.
+  // The grab focused the rail's own tab stop, which is what lets the keydown
+  // reach it at all — a canvas-focused Escape stays editor-owned.
+  await expect(thumb).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-agent-proposal-strength-rail="true"]')).toHaveCount(0);
   expect(await editorMutationState(page)).toEqual(before);
