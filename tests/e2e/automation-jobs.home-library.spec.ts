@@ -602,6 +602,37 @@ async function seedV3Jobs(page: Page): Promise<void> {
                     : null,
                 exportCount: isComplete ? 1 : 0,
                 skipReason: uncertain ? 'Interrupted after dispatch.' : null,
+                // CR8 — advisory pixel-check evidence rides succeeded targets
+                // only. `large-artifacts` carries a finding plus the two
+                // perceptual codes as not measured; `paused-safe` mixes one
+                // fully-measured clear target with one legacy receipt-free
+                // target, which is what an upgraded install actually looks
+                // like.
+                ...(isComplete && !uncertain && entry.id === 'large-artifacts'
+                  ? {
+                      criticReceipt: {
+                        kind: 'automation-job-critic-v1',
+                        executionAuthority: 'none',
+                        deltas: [
+                          { criticId: 'highlight-clipping-introduced', deltaBp: 240 },
+                        ],
+                        notMeasured: [
+                          'perceptual-change-negligible',
+                          'perceptual-change-large',
+                        ],
+                      },
+                    }
+                  : {}),
+                ...(isComplete && !uncertain && entry.id === 'paused-safe' && ordinal === 0
+                  ? {
+                      criticReceipt: {
+                        kind: 'automation-job-critic-v1',
+                        executionAuthority: 'none',
+                        deltas: [],
+                        notMeasured: [],
+                      },
+                    }
+                  : {}),
               });
             }
           });
@@ -1944,6 +1975,77 @@ test('renders durable Batch Treatment Scope Jobs disclosure as current provenanc
   ]) {
     expect(staleRendered).not.toContain(forbidden);
   }
+});
+
+/**
+ * CR8 — the advisory pixel-check disclosure.
+ *
+ * Every assertion here is on quiet ground: the ledger read is triggered by an
+ * explicit `<summary>` activation and awaited through the rendered summary
+ * sentence, never through a fixed delay. The seeded fixture deliberately mixes
+ * a finding-bearing target, a fully measured clear target, and a legacy
+ * receipt-free target, because the third is what an upgraded install has.
+ */
+test('discloses local pixel checks lazily, unsure first, without touching the job result', async ({
+  page,
+}) => {
+  await openFreshEditor(page);
+  await seedV3Jobs(page);
+  await observeTargetResultLedgerReads(page);
+  const jobs = await openJobs(page);
+
+  const large = jobs.locator('[data-automation-job="large-artifacts"]');
+  await expect(large).toBeVisible();
+  // The truthful outcome sentence is unchanged and still sits above the
+  // disclosure.
+  await expect(large).toContainText(
+    'Succeeded: 1 processed · 1 browser download requests initiated · 0 skipped.',
+  );
+
+  // Hydration read no target ledger: the disclosure is closed, and Jobs still
+  // never scans ledgers to render a card.
+  expect(await targetResultLedgerReadCount(page)).toBe(0);
+
+  const disclosure = large.locator('summary').filter({ hasText: 'Pixel checks' });
+  await expect(disclosure).toBeVisible();
+  await disclosure.click();
+
+  await expect(large).toContainText(
+    'Pixel-check summary: 1 of 1 processed target lacked one or more checks · 0 had measured findings · 0 had none of these measured findings.',
+  );
+  await expect(large).toContainText(
+    'Advisory only. These checks never kept or put back a target.',
+  );
+  await expect(large).toContainText('Target 1');
+  await expect(large).toContainText('perceptual-change-negligible');
+  await expect(large).toContainText('highlight-clipping-introduced');
+  expect(await targetResultLedgerReadCount(page)).toBe(1);
+
+  // Re-opening the same unchanged record is served from the cache.
+  await disclosure.click();
+  await disclosure.click();
+  await expect(large).toContainText('Pixel-check summary:');
+  expect(await targetResultLedgerReadCount(page)).toBe(1);
+
+  // A mixed, still-running batch: one fully measured clear target beside one
+  // legacy target this version never measured. The batch is not described as
+  // clear, and a job that has not settled says "so far".
+  const paused = jobs.locator('[data-automation-job="paused-safe"]');
+  const pausedDisclosure = paused.locator('summary').filter({ hasText: 'Pixel checks' });
+  await pausedDisclosure.click();
+  await expect(paused).toContainText(
+    'Pixel-check summary so far: 1 of 2 processed targets lacked one or more checks · 0 had measured findings · 1 had none of these measured findings.',
+  );
+  await expect(paused).toContainText(
+    'Pixel-check summary: this target was not measured by this version.',
+  );
+
+  // Advisory means advisory: no finding moved a job into Needs Attention, and
+  // the disclosure offers no Keep, Put Back, or retry control of any kind.
+  await expect(large.getByRole('button', { name: /Keep|Put Back|Retry/ })).toHaveCount(0);
+  await expect(
+    jobs.getByRole('region', { name: 'Needs Attention' }).locator('[data-automation-job="large-artifacts"]'),
+  ).toHaveCount(0);
 });
 
 function documentPathSentinel(): string {
