@@ -694,8 +694,12 @@ describe('human-gesture isolation', () => {
       // IMP18 lane D — step-level rewind rides the same isolated surface.
       'src/lib/automation/agent/run/agentRunRewindLedger.ts',
       'src/lib/automation/agent/run/agentRunRewindLedger.test.ts',
-      // cr4 Half B's live-rewind proof (2026-09-03) compares its own plan against the
-      // human-gesture planner in its test only; the source module never imports it.
+      // cr4 Half B's live-rewind proof (2026-09-03). The source module names
+      // `agentRunRollback.ts` in its header comment only — it imports nothing
+      // from the rollback cluster and holds no execution port (the workspace's
+      // `onConfirmRewind` seam drives the single port); its test compares its
+      // own plan against the human-gesture planner.
+      'src/lib/automation/agent/run/agentRunLiveRewind.ts',
       'src/lib/automation/agent/run/agentRunLiveRewind.test.ts',
       'src/ui/automation/agentRun/run/RunCheckpointList.tsx',
       'src/ui/automation/agentRun/run/RunCheckpointList.test.tsx',
