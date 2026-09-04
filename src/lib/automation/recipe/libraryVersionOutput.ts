@@ -58,32 +58,39 @@ export type ProjectLookExecutableRecipeV1 = Readonly<{
 }>;
 
 /**
- * The closed op subset, chosen by hand rather than derived from the engine.
+ * The closed op subset, per minted-step family.
  *
- * Every id here is `pointwise` in `OP_SPATIAL_CLASS` *and* free of geometry:
- * its output at a texel depends only on that texel's colour, so it means the
- * same thing on a different photo and at a different resolution. The
- * position-dependent pointwise ops (vignette, film grain, halftone, dither,
- * the procedural overlays) are deliberately absent — they compile fine at
- * 192 px and lie about what the full-size run will produce.
+ * Two constraints intersect here, and both are load-bearing:
  *
- * It is a literal list rather than an import of `OP_SPATIAL_CLASS` for two
- * reasons: this module must not add an engine edge to the automation graph,
- * and "pointwise" is a compositing property, not a portability one. A test
- * asserts every id below is a real op and is classified pointwise, so the two
- * lists cannot silently diverge.
+ * 1. **Portability.** Every id is `pointwise` in `OP_SPATIAL_CLASS` *and* free
+ *    of geometry: its output at a texel depends only on that texel's colour, so
+ *    it means the same thing on a different photo and at a different
+ *    resolution. The position-dependent pointwise ops — vignette, film grain,
+ *    halftone, dither, the procedural overlays — are deliberately absent: they
+ *    compile at 192 px and lie about what the full-size run will produce.
+ * 2. **Derivability.** Replay and rehearsal both go through the exact agent
+ *    parsers, and those have different vocabularies per family:
+ *    `minted-adjustment-add` is limited to the five-op provider adjustment
+ *    contract, while `minted-effect-add` accepts the registry-derived effect
+ *    set. `curves`, `3d-lut` and `gradient-map` are excluded even though they
+ *    are pointwise, because their payloads are map- or asset-shaped and the
+ *    scalar grammar cannot carry them — a look containing one could be minted
+ *    and then refuse at every target, which is a worse outcome than refusing
+ *    the whole rollout up front.
+ *
+ * The lists are literal rather than imported so this module adds no engine or
+ * agent-parser edge; `libraryVersionOutput.test.ts` asserts each id against
+ * `OP_SPATIAL_CLASS` and against its family's parser vocabulary, so the two
+ * cannot silently diverge.
  */
-export const PROJECT_LOOK_ALLOWED_OPS_V1: ReadonlySet<string> = Object.freeze(new Set([
-  '3d-lut',
+export const PROJECT_LOOK_ALLOWED_EFFECT_OPS_V1: ReadonlySet<string> = Object.freeze(new Set([
   'black-white',
   'brightness-contrast',
   'channel-mixer',
   'color-balance',
   'color-temperature',
-  'curves',
   'desaturate',
   'exposure',
-  'gradient-map',
   'hue-saturation',
   'invert-linear',
   'invert-perceptual',
@@ -97,6 +104,20 @@ export const PROJECT_LOOK_ALLOWED_OPS_V1: ReadonlySet<string> = Object.freeze(ne
   'threshold',
   'tritone',
   'vibrance',
+])) as ReadonlySet<string>;
+
+/** The provider adjustment contract is smaller; `sharpen` is spatial and out. */
+export const PROJECT_LOOK_ALLOWED_ADJUSTMENT_OPS_V1: ReadonlySet<string> = Object.freeze(new Set([
+  'brightness-contrast',
+  'color-temperature',
+  'exposure',
+  'vibrance',
+])) as ReadonlySet<string>;
+
+/** Every op admissible in some family. Convenience for callers and copy. */
+export const PROJECT_LOOK_ALLOWED_OPS_V1: ReadonlySet<string> = Object.freeze(new Set([
+  ...PROJECT_LOOK_ALLOWED_EFFECT_OPS_V1,
+  ...PROJECT_LOOK_ALLOWED_ADJUSTMENT_OPS_V1,
 ])) as ReadonlySet<string>;
 
 /**
@@ -228,7 +249,10 @@ export function parseProjectLookExecutableRecipeV1(
   for (const step of mutations) {
     if (!isProjectLookMutationStep(step)) return { status: 'refused', reason: 'unsupported-step' };
     if (step.scope !== 'document') return { status: 'refused', reason: 'not-document-scope' };
-    if (typeof step.op !== 'string' || !PROJECT_LOOK_ALLOWED_OPS_V1.has(step.op)) {
+    const allowed = step.type === 'minted-effect-add'
+      ? PROJECT_LOOK_ALLOWED_EFFECT_OPS_V1
+      : PROJECT_LOOK_ALLOWED_ADJUSTMENT_OPS_V1;
+    if (typeof step.op !== 'string' || !allowed.has(step.op)) {
       return { status: 'refused', reason: 'unsupported-op' };
     }
     // Param shape is NOT re-checked here. `validateAutomationRecipe` above

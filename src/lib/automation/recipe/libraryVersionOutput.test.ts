@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { OP_SPATIAL_CLASS } from '@/engine/ops/opSpatialClass';
+import { AGENT_EFFECT_OPS_V1 } from '@/lib/automation/agent/agentEffect';
+import { AGENT_ADJUSTMENT_OPS_V1 } from '@/lib/automation/agent/agentAdjustment';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 
 import {
@@ -8,6 +10,8 @@ import {
   createProjectLookExecutableRecipeV1,
   LIBRARY_VERSION_OUTPUT_STEP_V1,
   parseProjectLookExecutableRecipeV1,
+  PROJECT_LOOK_ALLOWED_ADJUSTMENT_OPS_V1,
+  PROJECT_LOOK_ALLOWED_EFFECT_OPS_V1,
   PROJECT_LOOK_ALLOWED_OPS_V1,
 } from './libraryVersionOutput';
 import { AUTOMATION_RECIPE_SCHEMA } from './recipeSchemas';
@@ -42,6 +46,22 @@ describe('the closed op subset', () => {
       const spatialClass = OP_SPATIAL_CLASS[op as AdjustmentOpType] as { kind: string } | undefined;
       expect(spatialClass, `${op} is not a registered adjustment op`).toBeDefined();
       expect(spatialClass?.kind, `${op} is not pointwise`).toBe('pointwise');
+    }
+  });
+
+  it('admits only ops the exact parser for that family accepts', () => {
+    // A look whose op the parser will refuse could be minted, queued, and then
+    // fail at every single target. Refusing it in the compiler is the honest
+    // shape, and this keeps the two lists from drifting apart.
+    for (const op of PROJECT_LOOK_ALLOWED_EFFECT_OPS_V1) {
+      expect(AGENT_EFFECT_OPS_V1 as readonly string[], `${op} is not an agent effect op`).toContain(op);
+    }
+    for (const op of PROJECT_LOOK_ALLOWED_ADJUSTMENT_OPS_V1) {
+      expect(AGENT_ADJUSTMENT_OPS_V1 as readonly string[], `${op} is not an agent adjustment op`).toContain(op);
+    }
+    // The map- and asset-shaped payloads stay out of both.
+    for (const unparsable of ['curves', '3d-lut', 'gradient-map']) {
+      expect(PROJECT_LOOK_ALLOWED_OPS_V1.has(unparsable), unparsable).toBe(false);
     }
   });
 
