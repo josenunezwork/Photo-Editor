@@ -640,3 +640,19 @@ to install-precache reverses the 2026-09-03 trade. cr8c's 2 kB per-lane escalati
 its own delta. **Recorded for later, outside this program:** split the constant into a vendor-runtime fence
 (`litert-wasm` + `raw-wasm`, ~135 kB) and an editor-first-use fence (the ten `*-lazy` roots, ~100 kB), so a
 LiteRT security patch and an editor feature stop consuming each other's room.
+
+### 11.32 Look's post-edit marks need a phone seat; the provenance inspector's stall is not this program's (orchestrator, 2026-09-04)
+
+cr6b's browser repair found that Cut A's "a press may not resolve its own audition" rule had been applied to
+every marks host, so on Cut B's hotspots — which never audition — every click and tap was swallowed and the
+reading was reachable only by Tab-then-Enter; fixed and pinned. It also measured two things it could not fix.
+(1) **Cut B has no phone form**: at 375 × 812 after a keyless commit the workspace sheet is `aria-modal` again
+and covers the photograph, every pin sits in an inert subtree, and the only exit is Close, which retires the
+marks — the isolation is correct, and its consequence is that post-edit marks are invisible on a phone. cr6
+§4 item 5 promised a phone form; delivering it means a third peek owner kind on cr1's registration for the
+post-commit marks seat (strip primary **Keep**, the post-commit verb; the canvas-reply and run-history owners
+outrank it), which is lane **cr6c** in the program's tail with cr7c and cr3d. (2) `inspectPixelProvenance`
+blocks the main thread for ~20 s on the 1600 × 1000 layered sample (19,861 ms with CR6b's sidecar, 20,447 ms
+without — the shipped 64-stage walk is the cost, budgeted at 30 s by the screenshot spec since 2026-08-31);
+newly reachable from a casual pin press, but a `pixelProvenance.ts` defect outside this program — recorded as
+a task for the owner, and the two scenarios carry a named 45 s budget with both measurements in their comment.
