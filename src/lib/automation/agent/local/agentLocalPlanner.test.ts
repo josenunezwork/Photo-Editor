@@ -6,6 +6,7 @@ import {
   AGENT_LOCAL_PLANNER_REFUSAL_COPY,
   AGENT_LOCAL_PLANNER_SOURCE,
   AGENT_LOCAL_PLANNER_VERSION,
+  agentReviewedRegionLocalRouteV1,
   planLocalTurn,
   resolveAgentRunSourceV1,
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
@@ -25,6 +26,10 @@ import {
   parseAgentOutcomeExpectationV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import { classifyAgentExecutionCall } from '@/lib/automation/agent/agentExecutionPolicy';
+import {
+  isMintedSelectionScopedAdjustmentPlanV1,
+  selectionScopedAdjustmentPlanAdmitsCallV1,
+} from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { createAgentRunTelemetry } from '@/lib/automation/agent/run/agentRunTelemetry';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
@@ -1651,5 +1656,96 @@ describe('planLocalTurn — CR2 direction-only shipped presets', () => {
     const ambiguous = await planLocalTurn(input({ goal: 'warm sharpen photo' }));
     expect(ambiguous.kind).toBe('refusal');
     if (ambiguous.kind === 'refusal') expect(ambiguous.reasonCode).toBe('goal-ambiguous');
+  });
+});
+
+/**
+ * CR7 / ADR 0073 — the reviewed-region route.
+ *
+ * The route is the planner's recognition step and nothing more: it answers
+ * "is this the reviewed-region composite?" with an inert plan or with null.
+ * Every case below is about what it REFUSES, because the one thing this
+ * function must never do is hand a plan to a seat, a tool, or a target that
+ * the composite was not designed for.
+ */
+describe('agentReviewedRegionLocalRouteV1', () => {
+  const SELECTION = Object.freeze({
+    width: 20,
+    height: 20,
+    digest: 'a8:20x20:400:1:2',
+    coverageBps: 2500,
+    provenance: 'current-selection' as const,
+  });
+
+  const ARGS = Object.freeze({
+    action: 'add',
+    target: 'layer',
+    layer: 'layer-1',
+    op: 'exposure',
+    params: { exposure: 0.4 },
+  });
+
+  function route(overrides: Record<string, unknown> = {}) {
+    return agentReviewedRegionLocalRouteV1({
+      runSource: AGENT_LOCAL_PLANNER_SOURCE,
+      tool: 'gimpshop.add_adjustment',
+      args: ARGS,
+      documentId: 'doc-id',
+      basedOnRevision: 4,
+      canvasGeneration: 1,
+      activeLayerHandle: 'layer-1',
+      selection: SELECTION,
+      ...overrides,
+    } as Parameters<typeof agentReviewedRegionLocalRouteV1>[0]);
+  }
+
+  it('compiles the inert plan and the step proof for the keyless seat', () => {
+    const compiled = route();
+    expect(compiled).not.toBeNull();
+    expect(isMintedSelectionScopedAdjustmentPlanV1(compiled!.plan)).toBe(true);
+    expect(compiled!.plan.historyCost).toBe(3);
+    expect(compiled!.plan.steps).toEqual([
+      'duplicate-active-raster',
+      'add-mask-from-reviewed-selection',
+      'add-adjustment-to-duplicate',
+    ]);
+    expect(compiled!.approvedPlanStep).toEqual({
+      tool: 'gimpshop.add_adjustment',
+      targetKind: 'active-layer',
+      operation: 'exposure',
+    });
+  });
+
+  it('refuses every seat but the keyless planner', () => {
+    // The companion build's default is `'gemini'`, which is exactly why this
+    // reads the live source instead of the plan's own literal.
+    for (const runSource of ['gemini', 'openai-browser', 'gemini-browser'] as const) {
+      expect(route({ runSource }), runSource).toBeNull();
+    }
+  });
+
+  it('refuses another tool, another action, and a document target', () => {
+    expect(route({ tool: 'gimpshop.manage_effect' })).toBeNull();
+    expect(route({ args: { ...ARGS, action: 'remove' } })).toBeNull();
+    expect(route({ args: { ...ARGS, target: 'document' } })).toBeNull();
+  });
+
+  it('refuses a call aimed at a layer that is not the active one', () => {
+    expect(route({ args: { ...ARGS, layer: 'layer-2' } })).toBeNull();
+    expect(route({ activeLayerHandle: 'layer-2' })).toBeNull();
+  });
+
+  it('refuses a region at either end of the coverage range', () => {
+    expect(route({ selection: { ...SELECTION, coverageBps: 0 } })).toBeNull();
+    expect(route({ selection: { ...SELECTION, coverageBps: 10_000 } })).toBeNull();
+  });
+
+  it('mints a plan that only admits the exact call it was compiled for', () => {
+    const compiled = route()!;
+    expect(selectionScopedAdjustmentPlanAdmitsCallV1(compiled.plan, compiled.adjustment)).toBe(true);
+    expect(selectionScopedAdjustmentPlanAdmitsCallV1(compiled.plan, {
+      ...compiled.adjustment,
+      params: { exposure: 0.9 },
+    })).toBe(false);
   });
 });

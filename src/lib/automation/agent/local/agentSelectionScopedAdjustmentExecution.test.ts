@@ -16,9 +16,13 @@ import {
 } from '@/lib/automation/agent/local/agentReviewedRegionAdjustmentCapability';
 import type { AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 
+import { createSelectionFromMask, type Selection } from '@/model/Selection';
+
 import {
   executeSelectionScopedAdjustmentV1,
+  prepareReviewedRegionCompositeV1,
   reviewedRegionAdjustmentAfterDocumentV1,
+  reviewedRegionAdjustmentLabelV1,
   reviewedRegionStageActionDigestV1,
 } from './agentSelectionScopedAdjustmentExecution';
 
@@ -397,5 +401,123 @@ describe('executeSelectionScopedAdjustmentV1', () => {
     expect(result).toMatchObject({ code: 'refused', completedStages: 0, failure: 'cancelled' });
     expect(calls).toEqual([]);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
+
+/**
+ * CR7 Cut 1 reachability — the preparation the run loop hands the review.
+ *
+ * This is the step that turns "the planner proposed an exposure change and a
+ * selection exists" into an exact preview the person can be asked about. Its
+ * whole job is to be honest about two things: that the preview is derived from
+ * the same after-shape functions the commit uses, and that the preview's
+ * duplicate is a DIFFERENT layer id from the one stage 1 will mint — because
+ * the transient plane frees every id it installed when the lease clears, and a
+ * shared id would free the committed duplicate's texture.
+ */
+describe('prepareReviewedRegionCompositeV1', () => {
+  const ARGS = Object.freeze({
+    action: 'add',
+    target: 'layer',
+    layer: 'layer-1',
+    op: 'exposure',
+    params: { exposure: 0.4 },
+  });
+
+  function selected(pixels: number): Selection {
+    const data = new Float32Array(WIDTH * HEIGHT);
+    for (let index = 0; index < pixels; index += 1) data[index] = 1;
+    return createSelectionFromMask(WIDTH, HEIGHT, data);
+  }
+
+  function open(selection: Selection | null): ReturnType<typeof fixture> {
+    const document = fixture();
+    const withSelection = selection === null ? document : { ...document, selection };
+    useEditorStore.getState().setDocument(withSelection);
+    useEditorStore.setState({ resourceBridge: bridge().stub });
+    return useEditorStore.getState().document!;
+  }
+
+  function prepare(document: ReturnType<typeof fixture>, overrides: Record<string, unknown> = {}) {
+    return prepareReviewedRegionCompositeV1({
+      runSource: 'local-planner',
+      tool: 'gimpshop.add_adjustment',
+      args: ARGS,
+      observedDocument: document,
+      activeLayerHandle: 'layer-1',
+      reviewToken: 'run-1:action-1',
+      ...overrides,
+    } as Parameters<typeof prepareReviewedRegionCompositeV1>[0]);
+  }
+
+  it('derives an exact preview whose duplicate carries the mask and the effect', () => {
+    const document = open(selected(100));
+    const result = prepare(document);
+    expect(result.ok).toBe(true);
+    const preparation = (result as Extract<typeof result, { ok: true }>).preparation;
+
+    // CR1's admission fence compares the two documents field by field; a
+    // preview that changed the revision, size or dpi would be refused there.
+    expect(preparation.sourceDocument).toBe(document);
+    expect(preparation.previewDocument.revision).toBe(document.revision);
+    expect(preparation.previewDocument.layers).toHaveLength(2);
+    const duplicate = preparation.previewDocument.layers[1]!;
+    expect(duplicate.hasMask).toBe(true);
+    expect(duplicate.maskEnabled).toBe(true);
+    expect(duplicate.effects).toHaveLength(1);
+    // The original keeps its graph. The adjustment exists only on the copy.
+    expect(preparation.previewDocument.layers[0]!.effects).toHaveLength(0);
+    expect(preparation.affectedEffectNodeIds).toEqual([duplicate.effects[0]!.id]);
+
+    // Two resources, in install order, both against the preview-only id.
+    expect(preparation.resources.map((resource) => resource.kind)).toEqual(['duplicate-raster', 'mask']);
+    for (const resource of preparation.resources) expect(resource.layerId).toBe(duplicate.id);
+    // The id the plane will free is NOT a committed id, and not the one the
+    // commit will mint either.
+    expect(document.layers.some((layer) => layer.id === duplicate.id)).toBe(false);
+    expect(duplicate.id).not.toBe(preparation.sourceLayerId);
+    expect(preparation.sourceLayerId).toBe('photo-id');
+  });
+
+  it('uploads the exact approved region as the preview mask', () => {
+    const preparation = (prepare(open(selected(100))) as { ok: true; preparation: ReturnType<typeof Object.freeze> })
+      .preparation as unknown as { capture: { alpha8: Uint8Array }; resources: readonly { kind: string; data?: Float32Array }[] };
+    const mask = preparation.resources.find((resource) => resource.kind === 'mask')!;
+    expect(mask.data).toHaveLength(WIDTH * HEIGHT);
+    for (let index = 0; index < preparation.capture.alpha8.length; index += 1) {
+      expect(mask.data![index]).toBeCloseTo(preparation.capture.alpha8[index]! / 255, 6);
+    }
+  });
+
+  it('refuses a provider seat, a stale document, and a missing bridge', () => {
+    const document = open(selected(100));
+    expect(prepare(document, { runSource: 'gemini' })).toMatchObject({ ok: false, code: 'source-not-keyless' });
+    expect(prepare({ ...document } as ReturnType<typeof fixture>)).toMatchObject({ ok: false, code: 'document-unavailable' });
+    useEditorStore.setState({ resourceBridge: null });
+    expect(prepare(document)).toMatchObject({ ok: false, code: 'document-unavailable' });
+  });
+
+  it('refuses no selection, an empty region, and a whole-layer region', () => {
+    expect(prepare(open(null))).toMatchObject({ ok: false, code: 'selection-unreviewable' });
+    expect(prepare(open(selected(0)))).toMatchObject({ ok: false, code: 'selection-unreviewable' });
+    expect(prepare(open(selected(WIDTH * HEIGHT)))).toMatchObject({ ok: false, code: 'selection-unreviewable' });
+  });
+
+  it('refuses a target outside the proven Cut 1 envelope', () => {
+    const document = fixture();
+    const locked = { ...document, layers: [{ ...document.layers[0]!, locked: true }], selection: selected(100) };
+    useEditorStore.getState().setDocument(locked);
+    useEditorStore.setState({ resourceBridge: bridge().stub });
+    expect(prepare(useEditorStore.getState().document!)).toMatchObject({ ok: false, code: 'target-unsupported' });
+  });
+
+  it('refuses a call the composite was not designed for', () => {
+    const document = open(selected(100));
+    expect(prepare(document, { tool: 'gimpshop.manage_effect' })).toMatchObject({ ok: false, code: 'goal-not-reviewed-region' });
+    expect(prepare(document, { args: { ...ARGS, target: 'document' } })).toMatchObject({ ok: false, code: 'goal-not-reviewed-region' });
+  });
+
+  it('names the adjustment the way the editor names it', () => {
+    expect(reviewedRegionAdjustmentLabelV1(ADJUSTMENT)).toBe('Exposure');
   });
 });

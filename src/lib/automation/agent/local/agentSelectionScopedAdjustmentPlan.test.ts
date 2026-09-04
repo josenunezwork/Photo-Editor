@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import {
   buildSelectionScopedAdjustmentPlanV1,
+  captureReviewedSelectionAlpha8V1,
   isMintedSelectionScopedAdjustmentPlanV1,
   reviewedSelectionAlpha8DigestV1,
   reviewedSelectionCoverageBpsV1,
@@ -144,5 +147,56 @@ describe('reviewedSelectionCoverageBpsV1', () => {
     expect(reviewedSelectionCoverageBpsV1(data)).toBe(2600);
     expect(reviewedSelectionCoverageBpsV1(new Uint8Array(100))).toBe(0);
     expect(reviewedSelectionCoverageBpsV1(new Uint8Array(0))).toBe(0);
+  });
+});
+
+describe('captureReviewedSelectionAlpha8V1', () => {
+  const layer = createRasterLayer({ id: 'photo-id', name: 'Photo', width: 20, height: 20 });
+
+  function selectionCovering(pixels: number): Selection {
+    const data = new Float32Array(400);
+    for (let index = 0; index < pixels; index += 1) data[index] = 1;
+    return createSelectionFromMask(20, 20, data);
+  }
+
+  it('quantizes once, on the target layer’s source grid, with a matching digest', () => {
+    const capture = captureReviewedSelectionAlpha8V1(selectionCovering(100), layer);
+    expect(capture).not.toBeNull();
+    expect(capture!.width).toBe(20);
+    expect(capture!.height).toBe(20);
+    expect(capture!.alpha8).toHaveLength(400);
+    expect(capture!.coverageBps).toBe(2500);
+    // The digest is over the alpha8 the mask will actually carry, which is
+    // what makes the upload readback a proof rather than a restatement.
+    expect(capture!.digest).toBe(reviewedSelectionAlpha8DigestV1(20, 20, capture!.alpha8));
+  });
+
+  it('refuses both ends of the range and an absent selection', () => {
+    expect(captureReviewedSelectionAlpha8V1(null, layer)).toBeNull();
+    expect(captureReviewedSelectionAlpha8V1(undefined, layer)).toBeNull();
+    // Nothing selected: no bounds at all.
+    expect(captureReviewedSelectionAlpha8V1(selectionCovering(0), layer)).toBeNull();
+    // The whole layer is an ordinary adjustment, not a reviewed region.
+    expect(captureReviewedSelectionAlpha8V1(selectionCovering(400), layer)).toBeNull();
+  });
+
+  it('produces a plan-compatible capture end to end', () => {
+    const capture = captureReviewedSelectionAlpha8V1(selectionCovering(100), layer)!;
+    const plan = buildSelectionScopedAdjustmentPlanV1({
+      documentId: 'doc-id',
+      basedOnRevision: 2,
+      canvasGeneration: 1,
+      activeLayerHandle: 'layer-1',
+      selection: {
+        width: capture.width,
+        height: capture.height,
+        digest: capture.digest,
+        coverageBps: capture.coverageBps,
+        provenance: 'current-selection',
+      },
+      adjustment: { action: 'add', target: 'layer', layer: 'layer-1', op: 'exposure', params: { exposure: 0.4 } },
+    });
+    expect(plan).not.toBeNull();
+    expect(isMintedSelectionScopedAdjustmentPlanV1(plan)).toBe(true);
   });
 });
