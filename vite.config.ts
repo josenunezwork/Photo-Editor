@@ -354,6 +354,32 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostStage.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentSpeculativeRenderLimits.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/agentRun/ghost/AgentGhostStoryboard.tsx' },
+  // CR8c, 2026-09-04 — three pins that keep this lane's cost off install
+  // precache. MEASURED, not assumed: without them the first build reds nothing
+  // but moves install-precache 1121.65 -> 1125.61 (+3.96 kB against 4.35 kB of
+  // headroom), because `editor-coach-lazy` became the SECOND importer of two
+  // modules that had lived inside one root each. Rollup extracts a module
+  // shared by two manual chunks into `assets/`, and everything in `assets/` is
+  // warmed at install — so an optional editor coach would have made 2.71 kB
+  // mandatory for every visitor, which is the exact trade the on-demand roots
+  // exist to refuse.
+  //
+  // Each pin is chosen by fetcher (bundle-audit §5.3), not by convenience.
+  // `agentCriticProjectionV1` and its calibration constant exist only to rank
+  // and filter `agentEditCritic`'s output, and every consumer of them already
+  // fetches `agent-learn-lazy` for the evaluator itself, so that root is their
+  // honest home. `agentMutationCheckpoint` has five importers: Agent Run's
+  // workspace, the local tool executor, the selection-scoped adjustment
+  // executor, cr6's Look execution, and cr8c's Guard commit — four of the five
+  // are Agent surfaces, so `agent-run` is where the weight belongs, and the one
+  // editor caller pays a small cross-root fetch rather than every visitor
+  // paying an install.
+  //
+  // With these three pins: install-precache +0.93 kB, Agent on-demand -0.14 kB,
+  // entry +0.75, boot +0.74 — every shared fence inside the 2 kB per-lane stop.
+  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/review/agentCriticProjectionV1.ts' },
+  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/review/agentCriticCalibrationV1.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentMutationCheckpoint.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalPlannerPresetRouting.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.tsx' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.ts' },
