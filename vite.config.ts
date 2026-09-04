@@ -324,6 +324,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowser.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowserApiResult.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/visionGrid.ts' },
+  // CR9 (2026-09-04, north-star §11 item 7 — the orchestrator's per-wave pin commit): the
+  // rollout plan and the library-version output are reached only through the grant-gated
+  // coordinator's dynamic import; unpinned, Rollup dropped them into a precached `assets/`
+  // chunk (install-precache 1128.32, red). Exact pins ahead of every prefix pin.
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/projectLookRolloutPlan.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/recipe/libraryVersionOutput.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeTypes.' },
