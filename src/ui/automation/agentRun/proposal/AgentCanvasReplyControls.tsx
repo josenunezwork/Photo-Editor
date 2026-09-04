@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
@@ -29,8 +38,63 @@ export interface AgentCanvasReplyFrameDescriptor {
   readonly label: string;
   /** Optional still for a frame that is not the live canvas (CR3, CR4, CR5). */
   readonly thumbnailUrl?: string;
+  /**
+   * A frame the person may still look at but may never choose.
+   *
+   * It is rendered and announced (`aria-disabled`), arrow navigation steps
+   * over it, and `onCommit` is never called for it — by pointer, by Enter, or
+   * by Space. A caller uses this to disclose a boundary in place rather than
+   * accepting the selection and refusing inside its own callback, because a
+   * refusal that happens after the press looks to the person like a broken
+   * control.
+   */
+  readonly disabled?: boolean;
   readonly onAudition?: () => void;
   readonly onCommit: () => void;
+}
+
+/** The default press a hold must outlast before it auditions anything. */
+export const AGENT_CANVAS_REPLY_HOLD_DELAY_MS = 250;
+
+/**
+ * A press-and-hold audition on the host's trigger, offered by one group.
+ *
+ * A hold shows a frame and stops there. It never opens the listbox, never
+ * commits, never approves, and never resolves anything — AX33 §3.5: a captured
+ * release resolves no decision, so this affordance can only ever *display*.
+ * Every way a press can end — pointerup, pointercancel, lost capture, blur,
+ * the tab going hidden, keyup, unmount — calls `onHoldEnd` exactly once, so
+ * the caller can restore current pixels from one place.
+ */
+export interface AgentCanvasReplyFrameGroupHold {
+  /** Which of the group's frames the hold shows; defaults to the first. */
+  readonly frameId?: string;
+  /** Defaults to `AGENT_CANVAS_REPLY_HOLD_DELAY_MS`. */
+  readonly delayMs?: number;
+  readonly onHoldStart: (frame: AgentCanvasReplyFrameDescriptor) => void;
+  readonly onHoldEnd: () => void;
+}
+
+/**
+ * One labelled button a group may mount beside the chip, scoped to that
+ * group's currently selected frame.
+ *
+ * The host owns the rendering and nothing else: the label, the sentence, the
+ * enabled state and what a press means all belong to the group. That split is
+ * what lets a caller run a two-press confirmation here without the host
+ * learning what is being confirmed. `onInvoke` receives the group's selected
+ * frame, and the host refuses to invoke at all when the selection is not one
+ * of this group's frames — a group action always acts on something the person
+ * has chosen inside that group.
+ */
+export interface AgentCanvasReplyFrameGroupAction {
+  readonly label: string;
+  /** A sentence rendered beside the button and read as its description. */
+  readonly description?: string;
+  readonly disabled?: boolean;
+  readonly onInvoke: (frame: AgentCanvasReplyFrameDescriptor) => void;
+  /** The button lost focus. What that means is the group's decision. */
+  readonly onDismiss?: () => void;
 }
 
 /**
@@ -44,6 +108,9 @@ export interface AgentCanvasReplyFrameGroup {
   readonly id: string;
   readonly label: string;
   readonly frames: readonly AgentCanvasReplyFrameDescriptor[];
+  /** At most one group owns the trigger's hold; the first that offers one. */
+  readonly hold?: AgentCanvasReplyFrameGroupHold;
+  readonly action?: AgentCanvasReplyFrameGroupAction;
 }
 
 /**
@@ -81,6 +148,19 @@ export interface AgentCanvasReplyAction {
  * Nothing here approves by hover, focus, or gesture. The primary action fires
  * only through browser-native activation of its focused button, and the frame
  * chip's own native Enter opens the listbox instead.
+ *
+ * Three affordances a group may ask for, all of them generic — the host knows
+ * what a hold, a button and an unselectable option are, and nothing about what
+ * any caller means by them:
+ *
+ * 1. `hold` — press and hold the trigger past 250 ms and the group's nominated
+ *    frame is shown for as long as the press lasts. It auditions and stops:
+ *    no click, no commit, no approval (AX33 §3.5).
+ * 2. `action` — one labelled button beside the chip, scoped to the group's
+ *    selected frame. Rendered in both presentations, because it acts on a
+ *    frame rather than on the review, so it is not a second consent control.
+ * 3. `disabled` on a frame — shown, announced, stepped over by the arrows, and
+ *    never committed.
  */
 export function AgentCanvasReplyControls({
   frameGroups,
@@ -134,17 +214,164 @@ export function AgentCanvasReplyControls({
   }, [flatFrames]);
 
   const commitFrame = useCallback((id: string) => {
+    const frame = flatFrames.find((candidate) => candidate.id === id);
+    // A disabled frame is not a failed commit, it is not a commit at all: the
+    // listbox stays open on the option whose own label says why.
+    if (frame === undefined || frame.disabled === true) return;
     setOpen(false);
     triggerRef.current?.focus({ preventScroll: true });
-    flatFrames.find((frame) => frame.id === id)?.onCommit();
+    frame.onCommit();
   }, [flatFrames]);
 
   const step = useCallback((delta: number) => {
     if (flatFrames.length === 0) return;
-    const index = flatFrames.findIndex((frame) => frame.id === activeFrameId);
-    const next = flatFrames[(Math.max(index, 0) + delta + flatFrames.length) % flatFrames.length]!;
-    auditionFrame(next.id);
+    const from = Math.max(flatFrames.findIndex((frame) => frame.id === activeFrameId), 0);
+    // Step over disabled frames instead of landing on one, and stop after a
+    // full lap so an all-disabled group cannot spin here.
+    for (let hop = 1; hop <= flatFrames.length; hop += 1) {
+      const raw = from + delta * hop;
+      const next = flatFrames[((raw % flatFrames.length) + flatFrames.length) % flatFrames.length]!;
+      if (next.disabled === true) continue;
+      auditionFrame(next.id);
+      return;
+    }
   }, [activeFrameId, auditionFrame, flatFrames]);
+
+  // ---- Press and hold on the trigger (one group owns it) -------------------
+
+  const holdTarget = useMemo(() => {
+    const group = frameGroups.find((candidate) => candidate.hold !== undefined);
+    const hold = group?.hold;
+    if (group === undefined || hold === undefined) return null;
+    const frame = hold.frameId === undefined
+      ? group.frames[0]
+      : group.frames.find((candidate) => candidate.id === hold.frameId);
+    return frame === undefined ? null : { frame, hold };
+  }, [frameGroups]);
+
+  const holdTargetRef = useRef(holdTarget);
+  const holdTimerRef = useRef<number | null>(null);
+  const holdPointerRef = useRef<number | null>(null);
+  /** The hold that is actually showing, so its own `onHoldEnd` is the one run. */
+  const inFlightHoldRef = useRef<AgentCanvasReplyFrameGroupHold | null>(null);
+  /** A hold happened, so the activation that follows this press is not a click. */
+  const heldRef = useRef(false);
+  const keyPressRef = useRef(false);
+
+  useEffect(() => { holdTargetRef.current = holdTarget; }, [holdTarget]);
+
+  const endHold = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    const pointerId = holdPointerRef.current;
+    holdPointerRef.current = null;
+    const inFlight = inFlightHoldRef.current;
+    inFlightHoldRef.current = null;
+    // Exactly once: whichever release path arrives first clears the in-flight
+    // hold, and the ones behind it find nothing left to end.
+    if (inFlight === null) return;
+    if (pointerId !== null) {
+      try {
+        triggerRef.current?.releasePointerCapture?.(pointerId);
+      } catch {
+        // The pointer is already gone; releasing it is a courtesy, not a step.
+      }
+    }
+    inFlight.onHoldEnd();
+  }, []);
+
+  const beginHold = useCallback((pointerId: number | null) => {
+    if (holdTargetRef.current === null) return;
+    if (holdTimerRef.current !== null || inFlightHoldRef.current !== null) return;
+    heldRef.current = false;
+    holdPointerRef.current = pointerId;
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      const target = holdTargetRef.current;
+      if (target === null) return;
+      heldRef.current = true;
+      inFlightHoldRef.current = target.hold;
+      target.hold.onHoldStart(target.frame);
+    }, holdTargetRef.current.hold.delayMs ?? AGENT_CANVAS_REPLY_HOLD_DELAY_MS);
+  }, []);
+
+  useEffect(() => {
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'hidden') endHold();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    // Unmounting mid-hold would otherwise strand the audition's pixels on the
+    // canvas, where they read as the current document.
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      endHold();
+    };
+  }, [endHold]);
+
+  const onTriggerPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (holdTargetRef.current === null) return;
+    try {
+      // Capture here, not when the delay elapses: an uncaptured trigger never
+      // sees the release of a press that wandered off it, and a hold nobody
+      // ends leaves audition pixels standing in for the document.
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Pointer capture is a browser enhancement; jsdom does not implement it.
+    }
+    beginHold(event.pointerId);
+  }, [beginHold]);
+
+  const onTriggerKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (holdTargetRef.current === null) return;
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    // Suppress native activation for the whole press: Enter would otherwise
+    // open the listbox on the first keydown, so no key could ever be *held*.
+    event.preventDefault();
+    if (event.repeat || keyPressRef.current) return;
+    keyPressRef.current = true;
+    beginHold(null);
+  }, [beginHold]);
+
+  const onTriggerKeyUp = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!keyPressRef.current) return;
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    keyPressRef.current = false;
+    const held = heldRef.current;
+    heldRef.current = false;
+    endHold();
+    // A press shorter than the delay is the click it always was.
+    if (!held) setOpen((current) => !current);
+  }, [endHold]);
+
+  const onTriggerBlur = useCallback(() => {
+    keyPressRef.current = false;
+    heldRef.current = false;
+    endHold();
+  }, [endHold]);
+
+  const onTriggerClick = useCallback(() => {
+    // The activation that trails a completed hold is the tail of the press,
+    // not a separate press. It opens nothing.
+    if (heldRef.current) {
+      heldRef.current = false;
+      return;
+    }
+    setOpen((current) => !current);
+  }, []);
+
+  // ---- Group-scoped actions ------------------------------------------------
+
+  const groupActions = useMemo(
+    () => frameGroups.flatMap((group) => {
+      const action = group.action;
+      if (action === undefined) return [];
+      const frame = group.frames.find((candidate) => candidate.id === selectedFrameId);
+      return [{ action, frame, group }];
+    }),
+    [frameGroups, selectedFrameId],
+  );
 
   const triggerLabel = status === 'showing'
     ? AGENT_CANVAS_REPLY_TRIGGER_COPY
@@ -187,10 +414,11 @@ export function AgentCanvasReplyControls({
           <p className="px-2 pb-0.5 pt-1.5 text-[11px] uppercase tracking-wide text-muted">{group.label}</p>
           {group.frames.map((frame) => (
             <div
+              aria-disabled={frame.disabled === true}
               aria-selected={selectedFrameId === frame.id}
               className={`focus-ring flex min-h-11 cursor-default items-center gap-2 rounded px-2 text-[13px] ${
                 activeFrameId === frame.id ? 'bg-hover text-primary' : 'text-secondary'
-              }`}
+              } ${frame.disabled === true ? 'opacity-60' : ''}`}
               id={`agent-canvas-reply-frame-${frame.id}`}
               key={frame.id}
               onClick={() => commitFrame(frame.id)}
@@ -238,12 +466,55 @@ export function AgentCanvasReplyControls({
         aria-label={triggerAccessibleName}
         className="focus-ring flex min-h-11 min-w-0 flex-1 items-center rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
         data-agent-canvas-reply-trigger="true"
-        onClick={() => setOpen((current) => !current)}
+        onBlur={onTriggerBlur}
+        onClick={onTriggerClick}
+        onKeyDown={onTriggerKeyDown}
+        onKeyUp={onTriggerKeyUp}
+        onLostPointerCapture={endHold}
+        onPointerCancel={endHold}
+        onPointerDown={onTriggerPointerDown}
+        onPointerUp={endHold}
         ref={triggerRef}
         type="button"
       >
         <span className="min-w-0 truncate">{triggerLabel}</span>
       </button>
+      {groupActions.map(({ action, frame, group }) => {
+        const unavailable = frame === undefined || action.disabled === true;
+        return (
+          <div className="flex w-full flex-wrap items-center gap-2" key={group.id}>
+            {action.description === undefined ? null : (
+              <p
+                className="w-full text-[12px] leading-5 text-muted"
+                id={`agent-canvas-reply-action-detail-${group.id}`}
+              >
+                {action.description}
+              </p>
+            )}
+            <button
+              aria-describedby={action.description === undefined
+                ? undefined
+                : `agent-canvas-reply-action-detail-${group.id}`}
+              aria-disabled={unavailable}
+              // The action is in the name and the group is the context, so the
+              // press announces what it does and what it does it to.
+              aria-label={`${action.label} — ${group.label}`}
+              className={`focus-ring min-h-11 min-w-11 shrink-0 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover ${
+                unavailable ? 'opacity-60' : ''
+              }`}
+              data-agent-canvas-reply-group-action="true"
+              onBlur={() => { action.onDismiss?.(); }}
+              onClick={() => {
+                if (frame === undefined || action.disabled === true) return;
+                action.onInvoke(frame);
+              }}
+              type="button"
+            >
+              {action.label}
+            </button>
+          </div>
+        );
+      })}
       {/*
         The three-control strip is PEEK-ONLY (§4.3). On the desktop column the
         review card already carries the one approval control, and a second
