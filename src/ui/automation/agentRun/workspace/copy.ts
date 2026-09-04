@@ -1429,70 +1429,45 @@ export function agentRunProviderShortLabelV1(
   return runSource === 'openai-browser' ? 'OpenAI' : 'Gemini';
 }
 
-/* ─────────────────────────────────────────────────────────────────────────
- * CR4 Half A § 3.12 — the Instant posture's copy table.
- *
- * Appended at the END of this file on purpose: `copy.ts` is shared with the
- * concurrent cr4-host lane, whose own block sits above, so keeping additions
- * strictly at the tail is what lets both lanes rebase without a conflict.
- *
- * Every string here describes a NARROWED, COUNTED, REVOCABLE decision — the
- * three words ADR 0066's consent doctrine asks for — and none of them promises
- * that a Library version restores the live tab. Reopening a saved version
- * opens a new document tab; native Undo works in this one. Copy must not
- * conflate the two (§ 12 risk 18).
- * ───────────────────────────────────────────────────────────────────────── */
-
-/** The posture fieldset's legend. A question, because it is the operator's. */
+/*
+ * CR4 Half A § 3.12 — the Instant posture's copy table (ADR 0070). Kept at the
+ * END so this file, shared with cr4-host, rebases cleanly. Nothing here says a
+ * Library version restores the live tab: reopening one opens a NEW document
+ * tab, and native Undo is what works in this one (§ 12 risk 18).
+ */
 export const AGENT_INSTANT_POSTURE_LEGEND_COPY = 'How should this run apply edits?';
-
 /** Selected on every workspace open and after every revocation. */
 export const AGENT_INSTANT_POSTURE_ASK_COPY = 'Ask before each edit';
-
 export const AGENT_INSTANT_POSTURE_INSTANT_COPY = 'Instant';
-
 export const AGENT_INSTANT_POSTURE_DETAIL_COPY =
   'Apply up to four supported local edits without pausing. A Library restore point is saved first.';
-
-/** The gesture that begins admission. Selecting the radio grants nothing. */
+/** The gesture that BEGINS admission. Selecting the radio grants nothing. */
 export const AGENT_INSTANT_RUN_ACTION_COPY = 'Run Instantly';
-
 /** While the capture and the atomic Library write are in flight. */
 export const AGENT_INSTANT_ADMISSION_PENDING_COPY = 'Saving Restore Point…';
-
-/**
- * The complete fallback sentence, identical for every cause. A refusal names
- * its detail separately (below) rather than by rewriting this.
- */
+/** The complete fallback sentence, identical for every cause. */
 export const AGENT_INSTANT_ADMISSION_REFUSED_COPY =
   'Instant is unavailable because a restore point could not be saved. Ask before each edit is on. No edit was applied.';
-
 export const AGENT_INSTANT_VERSION_SLOTS_FULL_DETAIL_COPY =
   'This project already has five saved versions.';
-
-/** Why the posture control is visible but cannot be chosen. */
 export const AGENT_INSTANT_POLICY_BLOCKED_DETAIL_COPY =
   'A saved operation policy blocks or asks about one of the edits Instant would apply, so Instant is unavailable for this run.';
-
 export const AGENT_INSTANT_POLICY_UNREADABLE_DETAIL_COPY =
   'Your saved operation policy could not be read, so Instant is unavailable for this run.';
-
 export const AGENT_INSTANT_DOCUMENT_UNTRACKED_DETAIL_COPY =
   'Add this document to a Library project to use Instant — a restore point needs somewhere to be saved.';
-
 export const AGENT_INSTANT_DOCUMENT_NOT_SNAPSHOT_DETAIL_COPY =
   'This document’s Library entry is file-backed, not a stored snapshot, so no restore point can be saved for it.';
-
-/** The always-visible exit, and the two sentences its two states say. */
 export const AGENT_INSTANT_EXIT_ACTION_COPY = 'Ask before each edit';
-
 export const AGENT_INSTANT_EXIT_IMMEDIATE_COPY =
   'Ask before each edit is on. Future edits will wait for your review.';
-
 export const AGENT_INSTANT_EXIT_IN_FLIGHT_COPY =
   'Finishing the current edit. Future edits will wait for your review.';
-
-/** Every closed admission refusal, in one exhaustive table. */
+/** Not a `CHECKPOINT_STATUS_COPY` code: that table is orchestrator-owned, and
+ * this carries no authority — the Keep happened; a tally was lost, not a decision. */
+export const AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY =
+  'Your Keep was applied. This device could not update its edit-preference tally just now.';
+/** Every closed admission refusal, exhaustive by `Record` over the union. */
 export const AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY: Readonly<
   Record<AgentInstantAdmissionRefusalV1, string>
 > = Object.freeze({
@@ -1516,21 +1491,9 @@ export const AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY: Readonly<
   'comparison-checkpoint-refused':
     'The before-and-after comparison could not be captured, so Instant did not start.',
 });
-
-/** “N of 4 edits left in this window”, for the counted half of the doctrine. */
 export function agentInstantWindowRemainingSentenceV1(remaining: number): string {
   const bounded = Number.isSafeInteger(remaining) && remaining > 0 ? remaining : 0;
   return bounded === 1
     ? '1 more edit in this window before your review.'
     : bounded.toString() + ' more edits in this window before your review.';
 }
-
-/**
- * The one diagnostic CR4 shows when a durable taste write could not be
- * serialized. It is deliberately not a `CHECKPOINT_STATUS_COPY` code: that
- * table is policy-gated and orchestrator-owned, and this sentence carries no
- * authority — the operator's Keep already happened, and what was lost is an
- * aggregate count, not a decision.
- */
-export const AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY =
-  'Your Keep was applied. This device could not update its edit-preference tally just now.';
