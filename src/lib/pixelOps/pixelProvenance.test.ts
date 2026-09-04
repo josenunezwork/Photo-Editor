@@ -115,7 +115,7 @@ describe('inspectPixelProvenance', () => {
   produced — and anything else omits the marker rather than guessing.
 */
 describe('the agent-step provenance sidecar', () => {
-  const auto: AdjustmentNode = { id: 'auto-levels-node', type: 'levels', params: { levels: { inBlack: 0.1 } }, enabled: true };
+  const auto: AdjustmentNode = { id: 'auto-levels-node', type: 'brightness-contrast', params: { brightness: 0.1 }, enabled: true };
 
   function documentWithAuto() {
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 2, height: 2 });
