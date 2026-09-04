@@ -5197,7 +5197,10 @@ export function AgentRunWorkspace({
             let admitted = false;
             try {
               admitted = classifyAgentExecutionCall(
-                { arguments: response.proposal.args, name: response.proposal.tool },
+                // The COMPILED call — the one the coordinator will execute —
+                // never the raw proposal. Classifying anything else would be
+                // asking the policy about a call this route does not make.
+                { arguments: preparation.callArguments, name: 'gimpshop.add_adjustment' },
                 {
                   activeLayerHandle: preparation.activeLayerHandle,
                   approvedPlanStep: preparation.approvedPlanStep,

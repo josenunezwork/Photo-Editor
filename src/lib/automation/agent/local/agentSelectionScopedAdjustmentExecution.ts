@@ -377,6 +377,8 @@ export interface ReviewedRegionCompositePreparationV1 {
   readonly plan: SelectionScopedAdjustmentPlanV1;
   readonly adjustment: AgentAddAdjustmentV1;
   readonly approvedPlanStep: AgentReviewedRegionRouteV1['approvedPlanStep'];
+  /** The exact call the policy is asked about and the coordinator executes. */
+  readonly callArguments: Readonly<Record<string, unknown>>;
   readonly sourceDocument: Document;
   readonly previewDocument: Document;
   readonly resources: readonly TransientLayerResourceRequestV1[];
@@ -487,6 +489,7 @@ export function prepareReviewedRegionCompositeV1(
       plan: route.plan,
       adjustment: route.adjustment,
       approvedPlanStep: route.approvedPlanStep,
+      callArguments: route.callArguments,
       sourceDocument: document,
       previewDocument,
       resources: Object.freeze([

@@ -1724,15 +1724,44 @@ describe('agentReviewedRegionLocalRouteV1', () => {
     }
   });
 
-  it('refuses another tool, another action, and a document target', () => {
+  it('refuses another tool and another action', () => {
     expect(route({ tool: 'gimpshop.manage_effect' })).toBeNull();
     expect(route({ args: { ...ARGS, action: 'remove' } })).toBeNull();
-    expect(route({ args: { ...ARGS, target: 'document' } })).toBeNull();
+  });
+
+  /*
+    The shipped lexicon builds every `add_adjustment` proposal with
+    `target: 'document'` — there is no layer-target arm in it at all. Scoping a
+    whole-image request to the reviewed region IS the composite, so the route
+    rebinds that one field to the active raster and leaves op, params and
+    opacity exactly as the goal text bound them.
+  */
+  it('rebinds a document-target proposal to the active raster, and nothing else', () => {
+    const compiled = route({ args: { action: 'add', target: 'document', op: 'exposure', params: { exposure: 0.4 } } })!;
+    expect(compiled).not.toBeNull();
+    expect(compiled.adjustment).toMatchObject({
+      action: 'add',
+      target: 'layer',
+      layer: 'layer-1',
+      op: 'exposure',
+      params: { exposure: 0.4 },
+    });
+    expect(compiled.callArguments).toEqual({
+      action: 'add',
+      target: 'layer',
+      layer: 'layer-1',
+      op: 'exposure',
+      params: { exposure: 0.4 },
+    });
+    // The compiled call is what the plan admits, so policy and executor are
+    // asked about the same thing.
+    expect(selectionScopedAdjustmentPlanAdmitsCallV1(compiled.plan, compiled.adjustment)).toBe(true);
   });
 
   it('refuses a call aimed at a layer that is not the active one', () => {
     expect(route({ args: { ...ARGS, layer: 'layer-2' } })).toBeNull();
     expect(route({ activeLayerHandle: 'layer-2' })).toBeNull();
+    expect(route({ activeLayerHandle: '' })).toBeNull();
   });
 
   it('refuses a region at either end of the coverage range', () => {

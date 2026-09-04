@@ -514,7 +514,20 @@ describe('prepareReviewedRegionCompositeV1', () => {
   it('refuses a call the composite was not designed for', () => {
     const document = open(selected(100));
     expect(prepare(document, { tool: 'gimpshop.manage_effect' })).toMatchObject({ ok: false, code: 'goal-not-reviewed-region' });
-    expect(prepare(document, { args: { ...ARGS, target: 'document' } })).toMatchObject({ ok: false, code: 'goal-not-reviewed-region' });
+    expect(prepare(document, { args: { ...ARGS, action: 'remove' } })).toMatchObject({ ok: false, code: 'goal-not-reviewed-region' });
+    expect(prepare(document, { args: { ...ARGS, layer: 'layer-2' } })).toMatchObject({ ok: false, code: 'goal-not-reviewed-region' });
+  });
+
+  it('accepts the shipped lexicon’s document-target proposal, rebound to the active raster', () => {
+    const document = open(selected(100));
+    const result = prepare(document, {
+      args: { action: 'add', target: 'document', op: 'exposure', params: { exposure: 0.4 } },
+    });
+    expect(result.ok).toBe(true);
+    const preparation = (result as Extract<typeof result, { ok: true }>).preparation;
+    expect(preparation.adjustment.target).toBe('layer');
+    expect(preparation.adjustment.layer).toBe('layer-1');
+    expect(preparation.previewDocument.layers[1]!.effects).toHaveLength(1);
   });
 
   it('names the adjustment the way the editor names it', () => {

@@ -1211,7 +1211,20 @@ export interface AgentReviewedRegionRouteInputV1 {
 
 export interface AgentReviewedRegionRouteV1 {
   readonly plan: SelectionScopedAdjustmentPlanV1;
+  /**
+   * The compiled, layer-bound adjustment. Its op and params are the operator's,
+   * read from the goal by the shipped lexicon; only the TARGET is rebound, from
+   * the whole document to the active raster the reviewed region sits on. That
+   * rebinding is the composite: "raise exposure by 0.4" over a live selection
+   * means the selected part of this layer, and the person approves an exact
+   * preview of precisely that before anything is minted.
+   */
   readonly adjustment: AgentAddAdjustmentV1;
+  /**
+   * The exact call the policy is asked about and the coordinator executes —
+   * built here so the two can never be assembled differently.
+   */
+  readonly callArguments: Readonly<Record<string, unknown>>;
   /**
    * ADR 0021's ordinary approved-step hook, derived from the compiled plan's
    * own third step. Without it `classifyAddAdjustmentCall` falls through to
@@ -1232,11 +1245,28 @@ export function agentReviewedRegionLocalRouteV1(
 ): AgentReviewedRegionRouteV1 | null {
   if (input.runSource !== AGENT_LOCAL_PLANNER_SOURCE) return null;
   if (input.tool !== 'gimpshop.add_adjustment') return null;
-  const adjustment = parseAgentAddAdjustmentV1(input.args);
-  // Only the active-raster target has proven composite semantics in Cut 1; a
-  // document-target adjustment has nothing to mask.
-  if (!adjustment || adjustment.action !== 'add' || adjustment.target !== 'layer') return null;
-  if (adjustment.layer !== input.activeLayerHandle) return null;
+  const proposed = parseAgentAddAdjustmentV1(input.args);
+  if (!proposed || proposed.action !== 'add') return null;
+  // A layer-target proposal must already name the active layer; a
+  // document-target one is rebound to it, because that is what scoping the
+  // whole-image request to the reviewed region means. Nothing else is
+  // rebindable: a group or a foreign handle has unproven composite semantics.
+  if (proposed.target === 'layer' && proposed.layer !== input.activeLayerHandle) return null;
+  if (proposed.target !== 'layer' && proposed.target !== 'document') return null;
+  if (typeof input.activeLayerHandle !== 'string' || input.activeLayerHandle.length === 0) return null;
+  const adjustment: AgentAddAdjustmentV1 = Object.freeze({
+    ...proposed,
+    target: 'layer' as const,
+    layer: input.activeLayerHandle,
+  });
+  const callArguments = Object.freeze({
+    action: 'add' as const,
+    target: 'layer' as const,
+    layer: input.activeLayerHandle,
+    op: adjustment.op,
+    params: adjustment.params,
+    ...(adjustment.opacityBps === undefined ? {} : { opacityBps: adjustment.opacityBps }),
+  });
   const plan = buildSelectionScopedAdjustmentPlanV1({
     documentId: input.documentId,
     basedOnRevision: input.basedOnRevision,
@@ -1249,6 +1279,7 @@ export function agentReviewedRegionLocalRouteV1(
   return freeze({
     plan,
     adjustment,
+    callArguments,
     approvedPlanStep: freeze({
       tool: 'gimpshop.add_adjustment' as const,
       targetKind: 'active-layer' as const,
