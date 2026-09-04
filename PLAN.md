@@ -1308,3 +1308,57 @@ only the browser spec can hold this). The fixer stalled after committing; the or
 audit: mutant "mount Instant on the provisional seat" → 1 red (unit); mutant "the exit no longer clears
 consent" → the browser scenario red; both restored by sha256. Wave gate over the repaired tree at
 `838970c2`: agent config **104 passed** (the five Instant scenarios run for the first time), `chromium-desktop` **106 passed**, both at normal wall clock once the load had eased.
+
+## Canvas Reply — cr4-mount: the host renders for a live run-history group (2026-09-03)  ✅
+
+Closes cr4 Half A's flagged blocker (north-star §11.21). cr1's single `AgentCanvasReplyControls` host
+now renders for a live run-history group as well as for a pending review, so during ordinary Instant
+work the filmstrip, cr4-host's hold-to-compare and the two-press rewind have a host on screen. The seat
+is gated on the same proof Half A's posture is (`instantAvailability !== null`), a live grant, and at
+least one witnessed edit — a window that applied nothing shows no group and no host. Its primary is
+**Keep**, wired to `settleInstantWindowKept()`, the four statements extracted byte-for-byte out of
+`keepReviewedResult` so there is one settlement path and not two; `Back to Review` renders only while a
+review is pending; Half A's "Ask before each edit" exit is the third control. `copy.ts` crossed ADR
+0068's 1,500-line threshold and received its SECTION MAP header and eight banners in their own commit.
+The chip-host occupant matrix is a six-state executable table in the wiring contract test; AX33 gains
+clauses 7 and 8. Seven dated deviations, one of them a live blocker decided the same evening: **the peek
+strip is unreachable on this seat** — peek is requested only by the canvas-reply owner registration, so
+Keep / Back / exit are supplied to the host and render nowhere on a phone; north-star §11.22 gives cr1's
+peek registration a second owner kind, lane cr4-peek. Opus lane, Opus e2e fixer, orchestrator audit; landed by
+fast-forward at `776310c3` after rebases over the two isolation-scan repairs.
+
+**A pre-existing red this lane surfaced:** `agentRunRollback.test.ts › human-gesture isolation` had been
+red on main since cr4 Half B landed (`05be6100`) — the live-rewind source names `agentRunRollback.ts`
+in its header comment, the scan is textual, and every lane since ran targeted vitest only. Reproduced
+at base in a throwaway worktree by the lane; allowlisted on main by the orchestrator with the
+justification (no import, no port; the workspace's `onConfirmRewind` seam drives the single port) at
+`84c8f6c4`. The full serial Vitest run this gate restored then found a second one: `agentEditCritic.test.ts`'s
+critic isolation scan, red since cr3b (`3f83b6e1`) because cr3b's CanvasView boundary test names the
+critic in its list of modules CanvasView must never import; allowlisted with that justification at
+`ad4b1678`. 13,227 tests green after both. The lesson is written into the lane preamble (five textual
+scan suites are mandatory for any Agent Run lane) and into this gate: every wave gate runs the full
+serial Vitest suite again, not only the lanes' targeted files.
+
+**Verification.** 97 tests across the five touched suites plus 144 in the neighbouring Agent Run
+suites green; all eleven `verify` steps green in the lane. Lane mutation arms 1–2 red each and
+restored by sha256 (the zero-edit seat; the pending-review precedence; the absent Back to Review).
+Orchestrator mutant "the seat ignores the keyless proof" survived 10 tests and is recorded as an
+**equivalent mutant**: a live Instant grant cannot exist unless `instantAvailability` was non-null when
+it was minted, so the other conjuncts already carry the proof and the guard is defence in depth.
+**Bytes:** Agent on-demand 363.53 → 364.02 kB (+0.49 of 430); entry, boot and install-precache 0.00;
+no new module. **What the browser found (the lane's own never-run scenario; both product, plus one fixture):** an admitted
+Instant window never dispatched anything — `runInstantly` awaited the preview and then called `run()` from
+the closure built before the preview existed, so every guard was true except `reviewedPreview`, and "Run
+Instantly" saved a restore point, prepared a preview, wrote consent and applied nothing (jsdom cannot
+produce a preview, so the unit suite passed either way); and with dispatch restored, §3.11's foreign-commit
+watchdog revoked the window on its own first edit, because a command reaches the undo stack before the
+mutation-checkpoint boundary marks it. `runInstantly` now arms the exact generation it prepared and a
+sibling effect spends it one render later under `canRun`; the observer latches an in-flight arrival and
+takes the verdict at the flight boundary (still-unmarked at flight end still revokes). The fixture's goal
+was one the local planner refuses; it now sets the active layer's opacity. The fixer also flagged from
+source that the grant's `documentGeneration` fence makes a window one edit long, not four — north-star
+§11.23, lane cr4-window. Fixer mutations red and restored (dispatch reverted to the closure call; latch
+removed; zero-edit gate dropped — the last now caught in the browser); orchestrator browser mutant "the
+armed generation is never spent" → the scenario red, restored by sha256. First wave gate over `c4f28c36`:
+full Vitest 13,226 green + the critic-scan red above, agent config 104/105 (this scenario), desktop
+106/106. Second wave gate over the repaired tree at `776310c3`: full serial Vitest **13,227 passed**, byte gates green (Agent on-demand 364.19 of 430), agent config **105 passed**, `chromium-desktop` **106 passed**.
