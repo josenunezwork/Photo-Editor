@@ -325,10 +325,19 @@ describe('every reserved chunk name has a manualChunks dispatch arm', () => {
   // `manualChunks` returned the name. The mapping test above starts at the chunk
   // NAME; this is the step before it. `manualChunks` is an inline closure, so
   // the arm is read as text — the same way the source-pin scans read theirs.
+  // Only a name that carries an EXACT pin needs an arm: the eight reserved names
+  // without pins (`agentRunReplay`, the design-* roots, …) are chunks Rollup names
+  // from their dynamic-import file and routes by the emitted-root map alone.
   const VITE_CONFIG_TEXT = readFileSync(resolve(process.cwd(), 'vite.config.ts'), 'utf8');
-  for (const name of RESERVED_CHUNK_NAMES) {
+  const pinnedNames = [...new Set(MANUAL_CHUNK_SOURCE_PINS.map((pin) => pin.chunk))].filter(
+    (name) => RESERVED_CHUNK_NAMES.includes(name) || name === HISTORY_RECORDER_CHUNK_NAME,
+  );
+  it('covers at least the roots this program reserved', () => {
+    expect(pinnedNames).toEqual(expect.arrayContaining(['agent-look', 'agent-review', 'whole-layer-filters']));
+  });
+  for (const name of pinnedNames) {
     it(`dispatches pinned sources to '${name}'`, () => {
-      expect(VITE_CONFIG_TEXT.includes(`return '${name}'`)).toBe(true);
+      expect(VITE_CONFIG_TEXT.includes(`manualChunkForPinnedSource(id) === '${name}') return '${name}'`)).toBe(true);
     });
   }
 });
