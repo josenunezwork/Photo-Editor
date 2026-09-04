@@ -932,6 +932,10 @@ test('the exit revokes the window and hands the ordinary control back', async ({
 /**
  * CR4-restore (north-star § 11.25) — one restore point per Instant run.
  *
+ * ## Status: RUN AND GREEN (2026-09-04, `chromium-agent-run`)
+ * Run by the implementing lane, in a worktree whose `node_modules` is a copy
+ * (§ 4 of `docs/agents/e2e-discipline.md`), as the whole file: 12 passed, 30.0 s.
+ *
  * ## What was broken, and how it was measured
  * ADR 0070 decision 3: "the client must atomically save exactly one editable
  * Library version." CR4-window measured two, stably: § 3.3's awaited admission
@@ -948,12 +952,22 @@ test('the exit revokes the window and hands the ordinary control back', async ({
  * (`AgentRunWorkspace.instant.test.tsx`, `run/AgentRunRestorePoint.test.tsx`)
  * and only this file can add them up.
  *
- * ## The gate
+ * ## The gate, and what the mutation actually does here
  * The restore-point notice is the trigger's own answer, rendered whether it
  * adopted or minted, so waiting for it is what makes the count below settled
- * rather than early. Under the mutation this scenario is written against — the
- * trigger mints anyway — the notice still appears and the count is
- * `versionsBefore + 2`.
+ * rather than early.
+ *
+ * Measured with the adoption branch neutralised (2026-09-04): in THIS scenario
+ * the count stays at `+1` and the NOTICE is what goes red — the second mint's
+ * own fenced capture throws while the window's edit is mid-flight, so AX21
+ * refuses `capture-failed` and tells the operator the run is "not
+ * snapshot-protected" over a document that has a perfectly good pre-run version
+ * saved by the admission. The `+2` CR4-window measured is the plan route, where
+ * `Approve Plan` leaves the document quiescent long enough for the second write
+ * to succeed; `four keyless edits apply in one window, over one restore point`
+ * is the scenario that pins that number, and it fails at `Received: 2` under the
+ * same mutation. Both reds are the same defect seen from two sides: a second
+ * write that either costs a slot or lies about the first.
  */
 test('one Instant window leaves exactly one new Library version', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
@@ -991,6 +1005,12 @@ test('one Instant window leaves exactly one new Library version', async ({ page 
 
 /**
  * CR4-restore (north-star § 11.25) — the pin the fix owes every other run.
+ *
+ * ## Status: RUN AND GREEN (2026-09-04, `chromium-agent-run`)
+ * Run by the implementing lane with the scenario above, and proven red under
+ * the second mutation of § 11 (the adoption branch widened to fire when there
+ * is no proof): the count never reaches `+1`, because an Ask run would have
+ * been left with no restore point at all.
  *
  * The adoption branch is claimed by ONE run id and proved against the live
  * document's Library ref; an ordinary consented run has no such proof, so it
