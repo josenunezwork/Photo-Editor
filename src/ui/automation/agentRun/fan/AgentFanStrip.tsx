@@ -540,6 +540,14 @@ export function AgentFanController({ presentation, ports, onDismiss }: AgentFanC
             ? agentFanStaleCopyV1(candidates.find((candidate) => candidate.id === candidateId)?.label ?? '')
             : AGENT_FAN_UNAVAILABLE_COPY,
         );
+      } catch {
+        // A refused observation, an unreadable graph, or a lost renderer. The
+        // document is untouched either way, and the closed sentence says so
+        // rather than surfacing a stack to the operator.
+        if (generationRef.current === generation) {
+          setFrame(null);
+          setStatusMessage(AGENT_FAN_UNAVAILABLE_COPY);
+        }
       } finally {
         if (generationRef.current === generation) setBusy(false);
       }
