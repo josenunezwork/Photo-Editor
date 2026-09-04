@@ -162,6 +162,16 @@ export interface AgentInstantSessionGrantV1 {
   readonly remainingUnreviewedMutations: number;
   readonly restorePoint: AgentRunRestorePointV1;
   readonly comparisonHandle: TransientComparisonCheckpointHandleV1;
+  /**
+   * Whether this window has already re-fenced onto an accepted plan.
+   *
+   * Admission necessarily happens before any ADR 0013 plan exists, so a window
+   * is minted fenced to the operator's goal. `advanceAgentInstantGrantPlanFenceV1`
+   * moves that fence onto the plan they then accepted — ONCE. A second plan in
+   * the same window is a different thing to have approved, so it is refused and
+   * the window falls back to ordinary review rather than inheriting the seat.
+   */
+  readonly planFenceRebound: boolean;
   /** Structural marker, mirroring the ADR 0010 allowlist's own. */
   readonly durability: 'in-memory-session-only';
   /** Always false: Instant changes review TIMING, never authority. */
@@ -279,6 +289,7 @@ export function admitsAgentInstantWindowV1(
       remainingUnreviewedMutations: AGENT_INSTANT_MAX_UNREVIEWED_MUTATIONS_V1,
       restorePoint: input.restoreProof.restorePoint,
       comparisonHandle: input.comparisonProof.handle,
+      planFenceRebound: false,
       durability: 'in-memory-session-only' as const,
       authorityGranted: false as const,
     }),
@@ -346,6 +357,81 @@ export function agentInstantGrantAdmitsReadV1(
   if (grant.planDigest !== probe.planDigest) return false;
   if (grant.childRunId !== probe.childRunId) return false;
   return grant.admissionEpoch === probe.admissionEpoch;
+}
+
+/**
+ * CR4-window § 11.23 — the generation fence, re-armed at the mark.
+ *
+ * `agentInstantGrantAdmitsMutationV1` fences on the exact document generation
+ * the window was admitted over, and every applied edit publishes a NEW
+ * generation. Left alone that makes the second proposal in a window
+ * unmatchable, so "apply up to four supported local edits without pausing" was
+ * at most one. The fence therefore advances — but only where the caller has
+ * PROVEN the edit was the agent's own, which is the mark: the one boundary at
+ * which the mutation checkpoint and the commit witness agree on the exact
+ * newly published top command.
+ *
+ * It is a re-arm, not a widening. Three conjuncts refuse:
+ *
+ * - a different document is not this window's document at all;
+ * - a generation that is not a bounded index is not a generation;
+ * - a generation at or behind the fence was not published by this mark, so it
+ *   is either a replay or a movement the window did not cause.
+ *
+ * Every refusal returns the grant UNCHANGED, which leaves the old fence
+ * standing — so the next proposal fails `agentInstantGrantAdmitsMutationV1`
+ * and takes the ordinary review. There is no path here that produces a grant
+ * admitting more than the caller proved.
+ */
+export function advanceAgentInstantGrantGenerationV1(
+  grant: AgentInstantSessionGrantV1,
+  marked: {
+    readonly documentId: string;
+    readonly markedGeneration: number;
+  },
+): AgentInstantSessionGrantV1 {
+  if (marked.documentId !== grant.documentId) return grant;
+  if (!boundedIndex(marked.markedGeneration)) return grant;
+  if (marked.markedGeneration <= grant.documentGeneration) return grant;
+  return Object.freeze({ ...grant, documentGeneration: marked.markedGeneration });
+}
+
+/**
+ * CR4-window § 11.23 — the plan fence, taken once, at the operator's approval.
+ *
+ * A window is admitted BEFORE any ADR 0013 plan can exist (§ 3.3 awaits the
+ * durable restore first, and the plan is offered on the child run's first
+ * turn), so its fence is minted over the goal the operator locked. When they
+ * then approve a multi-step plan, every later proposal is fenced to that plan
+ * instead — and without this transition the window refuses its own first step,
+ * because the goal fence and the plan fence are different strings.
+ *
+ * Narrow by construction, and never a second time:
+ *
+ * - `planFenceRebound` makes it once-per-window, so a torn-down plan replaced
+ *   by another does not silently inherit the seat;
+ * - a window that has already spent a slot cannot re-fence at all — a plan
+ *   accepted after edits have landed describes work this window did not do;
+ * - an empty or unchanged digest changes nothing.
+ *
+ * Refusals return the grant unchanged, so the window keeps the fence it was
+ * admitted with and its next proposal takes the ordinary review.
+ */
+export function advanceAgentInstantGrantPlanFenceV1(
+  grant: AgentInstantSessionGrantV1,
+  accepted: { readonly acceptedPlanDigest: string },
+): AgentInstantSessionGrantV1 {
+  if (grant.planFenceRebound) return grant;
+  if (grant.remainingUnreviewedMutations !== AGENT_INSTANT_MAX_UNREVIEWED_MUTATIONS_V1) {
+    return grant;
+  }
+  if (!boundedText(accepted.acceptedPlanDigest)) return grant;
+  if (accepted.acceptedPlanDigest === grant.planDigest) return grant;
+  return Object.freeze({
+    ...grant,
+    planDigest: accepted.acceptedPlanDigest,
+    planFenceRebound: true,
+  });
 }
 
 /**

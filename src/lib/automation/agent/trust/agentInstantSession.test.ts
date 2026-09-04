@@ -5,6 +5,8 @@ import {
   AGENT_INSTANT_MAX_UNREVIEWED_MUTATIONS_V1,
   AGENT_INSTANT_SESSION_VERSION,
   admitsAgentInstantWindowV1,
+  advanceAgentInstantGrantGenerationV1,
+  advanceAgentInstantGrantPlanFenceV1,
   agentInstantGrantAdmitsMutationV1,
   agentInstantGrantAdmitsReadV1,
   agentInstantWindowExhaustedV1,
@@ -362,5 +364,139 @@ describe('agentInstantGrantAdmitsReadV1', () => {
 describe('revokeAgentInstantGrantV1', () => {
   it('always lands on Ask', () => {
     expect(revokeAgentInstantGrantV1()).toBe('ask');
+  });
+});
+
+/**
+ * CR4-window § 11.23 — the two fences that make a window a window.
+ *
+ * Both transitions are re-arms of an existing fence rather than widenings, and
+ * every refusal returns the grant UNCHANGED — which leaves the fence standing
+ * and sends the next proposal to the ordinary review.
+ */
+describe('advanceAgentInstantGrantGenerationV1', () => {
+  const mutationProbe = {
+    operationClass: AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1[0],
+    documentId: 'doc-1',
+    documentGeneration: 3,
+    planDigest: 'plan-digest-1',
+    childRunId: 'child-1',
+    admissionEpoch: 1,
+  };
+
+  it('is what makes the SECOND edit in a window admissible at all', () => {
+    const grant = spendAgentInstantWindowSlotV1(eligibleGrant());
+    // The first edit published generation 4. Without the advance the window
+    // still fences on 3, so its own next proposal cannot match.
+    expect(
+      agentInstantGrantAdmitsMutationV1(grant, { ...mutationProbe, documentGeneration: 4 }),
+    ).toBe(false);
+    const advanced = advanceAgentInstantGrantGenerationV1(grant, {
+      documentId: 'doc-1',
+      markedGeneration: 4,
+    });
+    expect(advanced.documentGeneration).toBe(4);
+    expect(
+      agentInstantGrantAdmitsMutationV1(advanced, { ...mutationProbe, documentGeneration: 4 }),
+    ).toBe(true);
+  });
+
+  it('advances nothing else: the slot count, the classes and the proof are the grant it was given', () => {
+    const grant = spendAgentInstantWindowSlotV1(eligibleGrant());
+    const advanced = advanceAgentInstantGrantGenerationV1(grant, {
+      documentId: 'doc-1',
+      markedGeneration: 4,
+    });
+    expect(advanced.remainingUnreviewedMutations).toBe(grant.remainingUnreviewedMutations);
+    expect(advanced.allowedClasses).toBe(grant.allowedClasses);
+    expect(advanced.restorePoint).toBe(grant.restorePoint);
+    expect(advanced.comparisonHandle).toBe(grant.comparisonHandle);
+    expect(advanced.planDigest).toBe(grant.planDigest);
+    expect(advanced.childRunId).toBe(grant.childRunId);
+    expect(advanced.admissionEpoch).toBe(grant.admissionEpoch);
+    expect(advanced.authorityGranted).toBe(false);
+    expect(Object.isFrozen(advanced)).toBe(true);
+  });
+
+  it('refuses a generation the mark did not produce', () => {
+    const grant = eligibleGrant();
+    // Another document's publication is not this window's edit.
+    expect(
+      advanceAgentInstantGrantGenerationV1(grant, { documentId: 'doc-2', markedGeneration: 4 }),
+    ).toBe(grant);
+    // A generation at or behind the fence is a replay, not a new publication.
+    expect(
+      advanceAgentInstantGrantGenerationV1(grant, { documentId: 'doc-1', markedGeneration: 3 }),
+    ).toBe(grant);
+    expect(
+      advanceAgentInstantGrantGenerationV1(grant, { documentId: 'doc-1', markedGeneration: 2 }),
+    ).toBe(grant);
+    // And a value that is not a bounded index is not a generation.
+    expect(
+      advanceAgentInstantGrantGenerationV1(grant, { documentId: 'doc-1', markedGeneration: 4.5 }),
+    ).toBe(grant);
+    expect(
+      advanceAgentInstantGrantGenerationV1(grant, {
+        documentId: 'doc-1',
+        markedGeneration: Number.NaN,
+      }),
+    ).toBe(grant);
+  });
+
+  it('leaves an unmarked generation change refusing, which is what still revokes', () => {
+    // The hand-edit case: History moved to 4 and nothing marked it, so no
+    // caller ever advances the fence and the probe stays refused.
+    const grant = eligibleGrant();
+    expect(
+      agentInstantGrantAdmitsMutationV1(grant, { ...mutationProbe, documentGeneration: 4 }),
+    ).toBe(false);
+  });
+});
+
+describe('advanceAgentInstantGrantPlanFenceV1', () => {
+  it('moves the goal fence onto the plan the operator accepted, once', () => {
+    const grant = eligibleGrant();
+    expect(grant.planFenceRebound).toBe(false);
+    const rebound = advanceAgentInstantGrantPlanFenceV1(grant, {
+      acceptedPlanDigest: 'plan:run-1:1700:live:goal text',
+    });
+    expect(rebound.planDigest).toBe('plan:run-1:1700:live:goal text');
+    expect(rebound.planFenceRebound).toBe(true);
+    // A second plan in the same window is a different thing to have approved.
+    expect(
+      advanceAgentInstantGrantPlanFenceV1(rebound, {
+        acceptedPlanDigest: 'plan:run-1:1800:live:goal text',
+      }),
+    ).toBe(rebound);
+  });
+
+  it('refuses to re-fence a window that has already applied an edit', () => {
+    const spent = spendAgentInstantWindowSlotV1(eligibleGrant());
+    expect(
+      advanceAgentInstantGrantPlanFenceV1(spent, { acceptedPlanDigest: 'plan:run-1:1700:live:x' }),
+    ).toBe(spent);
+  });
+
+  it('refuses an empty, oversized, or unchanged digest', () => {
+    const grant = eligibleGrant();
+    expect(advanceAgentInstantGrantPlanFenceV1(grant, { acceptedPlanDigest: '' })).toBe(grant);
+    expect(
+      advanceAgentInstantGrantPlanFenceV1(grant, { acceptedPlanDigest: 'x'.repeat(257) }),
+    ).toBe(grant);
+    expect(
+      advanceAgentInstantGrantPlanFenceV1(grant, { acceptedPlanDigest: grant.planDigest }),
+    ).toBe(grant);
+  });
+
+  it('changes nothing but the fence it is named for', () => {
+    const grant = eligibleGrant();
+    const rebound = advanceAgentInstantGrantPlanFenceV1(grant, {
+      acceptedPlanDigest: 'plan:run-1:1700:live:goal text',
+    });
+    expect(rebound.remainingUnreviewedMutations).toBe(grant.remainingUnreviewedMutations);
+    expect(rebound.documentGeneration).toBe(grant.documentGeneration);
+    expect(rebound.allowedClasses).toBe(grant.allowedClasses);
+    expect(rebound.authorityGranted).toBe(false);
+    expect(Object.isFrozen(rebound)).toBe(true);
   });
 });
