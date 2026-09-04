@@ -872,8 +872,8 @@ describe('evaluatePrecacheManifest', () => {
     // room for new code: a read-only attribution proved no eviction set exists
     // in this family above 1 kB except dropping LiteRT's compat pair, which
     // would remove local segmentation from every browser without relaxed SIMD.
-    // N is measured, not forecast: base 229.45 + the lane's measured 7.76 (a
-    // 7.57 kB root plus 0.19 of chunk-hash churn) + the 2.55 kB of headroom
+    // N is measured, not forecast: base 229.45 + the lane's measured 7.79 (a
+    // 7.62 kB root plus 0.17 of chunk-hash churn) + the 2.55 kB of headroom
     // carried forward unchanged. The full argument is written on the constant
     // itself; both reprices left install-precache and boot exactly where they
     // were, and neither relaxed the 2 kB per-lane stop on the shared parts.

@@ -455,9 +455,9 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
 // both `PRECACHE_ON_DEMAND_PATH_SEGMENTS` and `NON_AGENT_ON_DEMAND_JS_ROOTS`,
 // with the note above that the then-2.88 kB of headroom "does not cover it, and
 // this reprice does not pretend to". Measured at CR8c's base the aggregate was
-// 229.45 of 232.00 — 2.55 kB free. The root measures 7.57 kB gzip
-// (22,704 raw, one chunk), and the family measures 237.21 after the lane, so
-// 0.19 kB is chunk-hash churn outside the root.
+// 229.45 of 232.00 — 2.55 kB free. The root measures 7.62 kB gzip
+// (23,668 raw, one chunk), and the family measures 237.24 after the lane, so
+// 0.17 kB is chunk-hash churn outside the root.
 //
 // Fix order first, per docs/agents/bundle-audit.md §5.7.
 //   (i) Move it behind a first-use gesture — already true. The whole graph is
@@ -487,13 +487,13 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
 //
 // N is measured, not forecast. CR8's spec estimated 4-7 kB and this repo's
 // estimates err low (the AX reprice recorded three lanes at 2-4.5x their own
-// figure), so the estimate was never pre-approved. N = ceil(229.45 + 7.76 +
+// figure), so the estimate was never pre-approved. N = ceil(229.45 + 7.79 +
 // 2.55) = 240 — today's headroom carried forward unchanged, so the reprice is
 // headroom-neutral: sized for chunk-hash churn, not for the feature after CR8.
 //
 // What a person pays. Zero at boot and zero at install: `editor-coach-lazy/`
 // is on `PRECACHE_ON_DEMAND_PATH_SEGMENTS` and no `<link rel=modulepreload>`
-// names it. An editor user's first Guard interaction fetches one 7.57 kB chunk,
+// names it. An editor user's first Guard interaction fetches one 7.62 kB chunk,
 // which the service worker then runtime-caches. The honest cost is the one the
 // filters move accepted: a cold first Guard with no network degrades — to no
 // Guard line at all, never to an unmeasured claim.
@@ -503,15 +503,17 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
 //     LiteRT compat cut; every intra-family move is fence-neutral by
 //     construction (ten roots, one number) and costs ~0.17 kB of framing per
 //     new chunk.
-//   - Charge the Guard to `agent-lazy` (41.53 kB free). Dishonest: §5.3 routes
+//   - Charge the Guard to `agent-lazy` (36.69 kB free). Dishonest: §5.3 routes
 //     by fetcher, and no Agent Run workspace is open when a hand edit commits.
-//   - Charge it to install-precache (4.35 kB free). Makes an optional coach
-//     mandatory for everyone, reversing the 2026-09-03 trade.
+//   - Charge it to install-precache (3.42 kB free after this lane). Makes an
+//     optional coach mandatory for everyone, reversing the 2026-09-03 trade.
 //
 // What this reprice deliberately does not do. It does not move
 // `PRECACHED_JS_GZIP_BUDGET_BYTES` or `BOOT_GZIP_BUDGET_BYTES`, and it does not
 // relax §5.2: a lane measuring above 2 kB on the SHARED parts of this aggregate
-// still stops and escalates. CR8c's own shared-part delta was 0.19 kB. The
+// still stops and escalates. CR8c's own shared-part delta was 0.17 kB, and its
+// install-precache delta 0.93 kB — both under the stop, and the second only
+// after the three pins the lane's own commit records. The
 // fence having room is not permission. A later, separate decision splits this
 // constant into a vendor-runtime fence (`litert-wasm` + `raw-wasm`, ~135 kB)
 // and an editor-first-use fence (the ten `*-lazy` roots, ~100 kB), so a LiteRT

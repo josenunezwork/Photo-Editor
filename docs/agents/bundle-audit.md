@@ -26,9 +26,10 @@ npx vite-node scripts/check-bundle-budget.ts
 - **ON-DEMAND** — JavaScript under a reviewed first-use path such as `agent-lazy/`. It is excluded
   from install precache but still fenced so lazy loading cannot become an unlimited budget. It is
   **two** aggregates, not one: the Agent family (`AGENT_ON_DEMAND_JS_ROOTS`, **430 kB**) and
-  everything else (`NON_AGENT_ON_DEMAND_JS_ROOTS`, **232 kB**), because an Agent Run fetch and an
+  everything else (`NON_AGENT_ON_DEMAND_JS_ROOTS`, **240 kB**), because an Agent Run fetch and an
   editor-menu fetch are paid by different people at different moments. Both numbers moved by owner
-  decision on 2026-09-03; each carries its measured argument on its own constant.
+  decision on 2026-09-03, and the non-Agent one again on 2026-09-04 (232 → 240, CR8c's
+  `editor-coach-lazy`); each carries its measured argument on its own constant.
 
 Plus the **shape guard**: the entry chunk's sourcemap must contain no sources under the
 `ENTRY_FORBIDDEN_SOURCE_PREFIXES` (the graphs IMP13 evicted). Byte budgets cannot see one careless
@@ -96,10 +97,12 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    (340.13 / 430.00), **non-Agent on-demand 2.88 kB** (229.12 / 232.00), **install-precache
    15.19 kB** (1110.81 / 1126.00), **boot 14.66 kB** (509.34 / 524.00). Two cautions on that line.
    It was taken on a tree that does **not** yet include cr3b's rail, which the orchestrator measured
-   at 350.81 kB for the Agent family — so treat the Agent figure as a floor and re-measure. And the
-   non-Agent 2.88 kB is the whole aggregate's remaining room, already too small for
-   `editor-coach-lazy`'s own 4-8 kB estimate; that root needs an eviction or its own decision, not
-   this headroom. Note which fence binds *your* program: a program that edits eager files
+   at 350.81 kB for the Agent family — so treat the Agent figure as a floor and re-measure. The
+   non-Agent 2.88 kB was the whole aggregate's remaining room, too small for `editor-coach-lazy`;
+   that root got its own decision on 2026-09-04 rather than this headroom — a read-only attribution
+   found no eviction set above 1 kB, so the fence was repriced 232 → **240 kB** against a measured
+   7.62 kB root (north-star §11.31, argument on the constant). Re-measure all five before quoting
+   any of these. Note which fence binds *your* program: a program that edits eager files
    (`CanvasView.tsx`, `AppShell.tsx`, `CanvasActionsContext.tsx`) is fenced by **boot**, and no
    precache eviction buys boot a single byte. Most lanes must be byte-neutral or negative. A lane
    measuring **more than 2 kB** stops and escalates to the orchestrator before landing; it does not
