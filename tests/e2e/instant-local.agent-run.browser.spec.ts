@@ -209,6 +209,19 @@ test('an admitted window saves a restore point first, then hides Prepare and the
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
   ).toBeVisible();
+
+  /*
+    North-star § 11.21's refusal half, in the browser: this window is live and
+    admitted, and it has witnessed no edit — the goal above is one the on-device
+    planner does not serve, so its turn refuses and applies nothing. A window
+    that applied nothing has nothing to keep, compare or rewind, so it gets no
+    run-history group and no host. The count is taken on quiet ground, after the
+    admission has settled and the durable write above has been observed, so it
+    is the state the run actually reached rather than a "not rendered yet".
+  */
+  await expect(
+    workspace.locator('[data-agent-canvas-reply-controls="true"]'),
+  ).toHaveCount(0);
   browserErrors.assertClean();
 });
 
