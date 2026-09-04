@@ -1406,3 +1406,116 @@ test('a press released off the chip still ends the hold', async ({ page }) => {
   await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
   browserErrors.assertClean();
 });
+
+/**
+ * cr4 Half B, handed up and then REFUSED by the RENAME lane: "hold Backslash
+ * inside Agent Run restores current pixels".
+ *
+ * The refusal was correct and is the reason this scenario exists. Half B built
+ * the binding (`compare-run-checkpoint` on `Backslash`, gated on
+ * `run-checkpoint-comparison`) and its release resolver, and every unit test
+ * agreed both were right — but `AgentRunWorkspace.tsx` supplied neither the
+ * gate nor either handler and bound `onKeyUp` nowhere, so the keystroke
+ * resolved to nothing on every seat. A jsdom case cannot see that, because a
+ * jsdom case supplies the props itself. Only pressing the key on the real
+ * surface can (north-star § 11.26).
+ *
+ * ## Status: RUN AND GREEN (2026-09-04, `chromium-agent-run`), first run.
+ *
+ * The key is held from a control INSIDE the workspace boundary, which is what
+ * makes exactly one of the two `\` peeks live: the editor's own
+ * "Hold to peek before effects" is suppressed for any event whose target sits
+ * under `data-automation-workspace-host`, so the announcement asserted here
+ * can only be the run-checkpoint one. If the boundary ever stopped applying,
+ * the editor's peek would answer instead and `comparingHold` would be 0.
+ */
+test('a held Backslash shows the saved point, and the release restores the canvas', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await oneWitnessedInstantEdit(page, 'Instant key hold');
+  const workspace = agentRunWorkspace(page);
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  const trigger = host.locator('[data-agent-canvas-reply-trigger="true"]');
+  const before = await editorFacts(page);
+
+  // A real, focusable control inside the surface, and not the chip: the chip's
+  // own blur handler ends ITS hold, so pressing from there would leave two
+  // release paths in play and prove neither. `focus()` scrolls, which is the
+  // quiet-ground half of the same lesson `hover()` teaches the pointer
+  // scenarios above.
+  const exit = workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY });
+  await exit.focus();
+
+  await page.keyboard.down('Backslash');
+  await expect(comparingHold(page)).toHaveCount(1);
+  // A hold displays. It does not open the listbox, and it resolves nothing.
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(workspace.getByRole('listbox')).toHaveCount(0);
+
+  await page.keyboard.up('Backslash');
+  await expect(comparingHold(page)).toHaveCount(0);
+  expect(await editorFacts(page)).toEqual(before);
+  await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
+  browserErrors.assertClean();
+});
+
+/**
+ * cr4 Half B's second half: a keyup that never arrives.
+ *
+ * The commonest way a hold ends is not a release — it is the window losing
+ * focus while the key is still down, at which point the browser delivers the
+ * keyup somewhere else and the canvas would be left showing a saved point that
+ * reads as the current document.
+ *
+ * ## Status: RUN AND GREEN (2026-09-04, `chromium-agent-run`), first run.
+ *
+ * ## Why the notification is driven, measured rather than assumed
+ * The hidden-tab scenario above found that `newPage()` opens a separate
+ * top-level window that occludes nothing. Focus is a different signal, so it
+ * was measured separately on 2026-09-04 under this repo's Playwright before
+ * this scenario was written: a page that counts `window` `blur` events, a
+ * second page opened and `bringToFront()`-ed, and the opener's count read back
+ * — **0**, while a dispatched `blur` on the same page reads 1. Playwright can
+ * no more deactivate a window than it can background a tab.
+ *
+ * So the one signal the browser itself would deliver is dispatched, and
+ * everything around it stays real: the key is genuinely still down, the
+ * handler is the shipped one, and the physical keyup afterwards travels the
+ * real path. What this scenario no longer owns is Chromium's contract to fire
+ * `blur` when its window is deactivated; that is the browser's, not this
+ * product's.
+ */
+test('a hold the window loses focus mid-press restores exactly once', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await oneWitnessedInstantEdit(page, 'Instant key hold blur');
+  const workspace = agentRunWorkspace(page);
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  const before = await editorFacts(page);
+
+  const exit = workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY });
+  await exit.focus();
+  await page.keyboard.down('Backslash');
+  await expect(comparingHold(page)).toHaveCount(1);
+
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); });
+  await expect(comparingHold(page)).toHaveCount(0);
+
+  // The physical release the press still owes. Ending a hold twice ends it
+  // once: the audition does not come back, and nothing else moved either.
+  await page.keyboard.up('Backslash');
+  await expect(comparingHold(page)).toHaveCount(0);
+  expect(await editorFacts(page)).toEqual(before);
+
+  // And the surface is not wedged — the next hold is the same hold.
+  await exit.focus();
+  await page.keyboard.down('Backslash');
+  await expect(comparingHold(page)).toHaveCount(1);
+  await page.keyboard.up('Backslash');
+  await expect(comparingHold(page)).toHaveCount(0);
+  expect(await editorFacts(page)).toEqual(before);
+  await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
+  browserErrors.assertClean();
+});
