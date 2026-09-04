@@ -57,6 +57,18 @@ function reviewSurface(relativePath: string): string {
   return blankComments(readFileSync(join(AUTOMATION_ROOT, relativePath), 'utf8'));
 }
 
+/*
+ * CR8c-wire — the first scanned surface outside `src/ui/automation`.
+ *
+ * The Guard is a review surface by the invariant's own sentence: it renders a
+ * measured reading about a committed edit and, once its calibration is
+ * approved, one control that applies an adjustment. It simply does not live in
+ * the Agent Run tree, because a hand edit outside any run is an editor event.
+ * The path stays `../`-relative to the same root as every other entry so one
+ * key format keeps naming one file.
+ */
+const uiSurface = reviewSurface;
+
 /** Every review surface the invariant covers, keyed by repo-relative name. */
 const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
   [
@@ -176,6 +188,17 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
   [
     'agentRun/workspace/CriticFrameVoices.tsx',
     reviewSurface('agentRun/workspace/CriticFrameVoices.tsx'),
+  ],
+  // CR8 Cut B — the editor-side Guard composite (north-star §11.37). It is the
+  // one surface in this program that speaks about an edit a person made with
+  // their own hand, and the one whose actionable control would COMMIT an
+  // adjustment rather than select somebody else's already-registered frame. It
+  // is scanned from the moment its publisher lands, which is the moment it can
+  // first appear on screen; clause 16 holds the line to copy and the offer to a
+  // labelled press.
+  [
+    '../canvas/editor-coach-lazy/EditorGuardLine.tsx',
+    uiSurface('../canvas/editor-coach-lazy/EditorGuardLine.tsx'),
   ],
 ] as const;
 
@@ -303,6 +326,22 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
     'onFocus=',
     'onPointerDown=',
     'onPointerEnter=',
+  ],
+  // CR8 Cut B: one labelled button, and a pointer/focus vocabulary that can
+  // only start or end a DISPLAY. `onFocus=` and `onPointerEnter=` stage the
+  // candidate; `onPointerDown=` additionally records that this touch created
+  // the audition, so a first tap cannot also resolve it; `onBlur=` and
+  // `onPointerLeave=` return the committed canvas when focus and pointer have
+  // both left the composite; `onKeyDown=` is Escape only. Clause 16 proves
+  // none of them can reach the commit.
+  '../canvas/editor-coach-lazy/EditorGuardLine.tsx': [
+    'onBlur=',
+    'onClick=',
+    'onFocus=',
+    'onKeyDown=',
+    'onPointerDown=',
+    'onPointerEnter=',
+    'onPointerLeave=',
   ],
 };
 
@@ -935,5 +974,92 @@ describe('the touch-consent invariant (clause 15: a voice is copy)', () => {
       expect(voices, `${banned} belongs to CR1's host, not to a reading`)
         .not.toContain(banned);
     expect(voices).toContain('aria-label={AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY}');
+  });
+});
+
+describe('the touch-consent invariant (clause 16: the Guard line is copy)', () => {
+  const GUARD = '../canvas/editor-coach-lazy/EditorGuardLine.tsx';
+  const guard = surface(GUARD);
+
+  /**
+   * The copy module's own names, removed before the verb scan below.
+   *
+   * The one committing control is called `Approve <command label>`, and that
+   * string is built by `EditorGuardLine.copy.ts` from the SHIPPED command's own
+   * History label — so the identifier that calls it necessarily carries the
+   * verb. Stripping exactly that identifier is what lets the scan ask the real
+   * question: does a verb appear anywhere in this file that the copy module did
+   * not author?
+   */
+  const GUARD_COPY_CALLS: readonly string[] = ['editorGuardApproveLabelV1'];
+
+  it('is one labelled composite, and never an interruption', () => {
+    // §5.2: a labelled focus-within group. `role="alert"` would interrupt a
+    // screen-reader user mid-task for an advisory measurement about an edit
+    // they made on purpose, and a second live region would break §5.3's
+    // "the persistent count stays at five".
+    expect(guard).toContain('role="group"');
+    expect(guard).toContain('aria-label="Guard"');
+    for (const banned of [
+      'role="alert"',
+      'role="listbox"',
+      'role="option"',
+      'aria-live',
+      'aria-invalid',
+    ])
+      expect(guard, `${banned} does not belong on an advisory measurement`)
+        .not.toContain(banned);
+  });
+
+  it('renders the status line as copy, and names no program verb of its own', () => {
+    // The status paragraph interpolates the copy module and nothing else. A
+    // verb, a second label, or a call to action written here would be the
+    // Guard editorialising over a measurement it did not author — and it is
+    // the mutation this lane runs.
+    expect(guard).toMatch(
+      /<p className=\{STATUS_CLASS\}>\s*\{offer\?\.staged \? editorGuardStagedLineV1\(offer\.commandLabel\) : props\.statusText\}\s*<\/p>/u,
+    );
+    const authored = GUARD_COPY_CALLS.reduce(
+      (source, call) => source.split(call).join(''),
+      guard,
+    );
+    for (const verb of [
+      'Approve',
+      'Apply',
+      'Keep',
+      'Undo',
+      'Revert',
+      'Decline',
+      'Restore',
+      'Rewind',
+      'Stop',
+      'Preview',
+    ])
+      expect(authored, `${verb} is the copy module's word, not this file's`)
+        .not.toContain(verb);
+  });
+
+  it('reaches the commit only through the labelled press, and auditions everywhere else', () => {
+    // Every pointer and focus path lands on `stage`, which displays a
+    // candidate and can do nothing else; the ONE call to the caller's commit
+    // sits behind the click handler's staged check. `AGENT_CRITIC_GUARD_
+    // OFFERS_ENABLED_V1` ships false, so no control renders at all in this
+    // build — which is exactly why the shape is pinned here rather than left
+    // to the first release that turns offers on.
+    expect(guard).toContain('onFocus={stage}');
+    expect(guard).toContain('onPointerEnter={stage}');
+    expect(guard).toContain('onPointerDown={approvePointerDown}');
+    expect(guard).toContain('onClick={approveClick}');
+    expect(guard.match(/props\.onCommit\?\.\(\)/gu), 'exactly one commit call')
+      .toHaveLength(1);
+    // A touch that has not yet staged auditions and returns; a click with no
+    // prior hover or focus stages instead of committing. Both refusals are
+    // load-bearing: without them one synthetic activation would apply an
+    // adjustment nobody had seen.
+    expect(guard).toContain(`    if (touchAuditionRef.current) {
+      touchAuditionRef.current = false;
+      return;
+    }
+    if (!offer?.staged) {`);
   });
 });
