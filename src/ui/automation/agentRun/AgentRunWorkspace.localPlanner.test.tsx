@@ -69,6 +69,7 @@ vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
 }));
 
 import { AgentRunWorkspace } from './AgentRunWorkspace';
+import { AGENT_FAN_GROUP_LABEL } from '@/ui/automation/agentRun/fan/agentFanCopy';
 import {
   AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
   AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
@@ -273,7 +274,10 @@ function installLocalToolExecution(
   localExecution.execute.mockImplementation(
     async (input: {
       readonly tool: string;
-      readonly onCheckedDocumentSuccessor: (successor: Document) => void;
+      // Optional on the real contract, and genuinely absent for a caller that
+      // has no run loop to hand the successor to: CR5a's fan commits one edit
+      // and reads the store back itself.
+      readonly onCheckedDocumentSuccessor?: (successor: Document) => void;
     }) => {
       const state = useEditorStore.getState();
       const document = state.document as Document;
@@ -308,7 +312,7 @@ function installLocalToolExecution(
           redoStack: [],
         },
       });
-      input.onCheckedDocumentSuccessor(successor);
+      input.onCheckedDocumentSuccessor?.(successor);
       return {
         checkpoint: {},
         kind: 'committed',
@@ -823,6 +827,19 @@ describe('Agent Run local planner wiring', () => {
     expect(
       screen.queryByRole('button', { name: 'Save to Skill Library' }),
     ).toBeNull();
+    /*
+      CR5a — the refusal is unchanged and the fan is beside it, not instead of
+      it. The two shipped options for this goal are exactly the `look:` half of
+      the versioned table's `pop` row; the two `plan:` ids in that row do not
+      ship until a plan-less checked execution path exists.
+    */
+    const fan = await screen.findByRole('radiogroup', { name: AGENT_FAN_GROUP_LABEL });
+    expect(within(fan).getAllByRole('radio').map((option) => option.textContent))
+      .toEqual(['Clarity Pop', 'Vivid']);
+    expect(notice.textContent).toContain(
+      'closed set of explicit non-destructive commands',
+    );
+    expect(localExecution.execute).not.toHaveBeenCalled();
   });
 
   // IMP35 (ux lens #3): a refusal is a redirect, not a wall — the closed
@@ -851,6 +868,12 @@ describe('Agent Run local planner wiring', () => {
     // Redirect chrome only: the run stayed settled and nothing executed.
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(companion.requestTurn).not.toHaveBeenCalled();
+    // CR5a — the redirect keeps its place beneath the unchanged refusal and
+    // above the fan, and it is still the route when nothing matches.
+    const redirect = screen.getByRole('button', { name: 'Show What It Can Do' });
+    const fan = await screen.findByRole('radiogroup', { name: AGENT_FAN_GROUP_LABEL });
+    expect(redirect.compareDocumentPosition(fan) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBeGreaterThan(0);
   });
 
   it('invalidates the prepared preview and consent when the run source changes', async () => {
@@ -1571,5 +1594,138 @@ describe('local-planner canvas route wiring', () => {
     );
     expect(focusEffect).not.toContain('Approve');
     expect(focusEffect).not.toContain('primary');
+  });
+});
+
+/* ── CR5a: the refusal fan ────────────────────────────────────────────────── */
+
+describe('the refusal fan', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  beforeEach(() => {
+    companion.getStatus.mockReset();
+    companion.requestTurn.mockReset();
+    localExecution.execute.mockReset();
+    previewCoordinator.create.mockReset();
+    companion.getStatus.mockResolvedValue({ ready: false });
+    useEditorStore.getState().setDocument(null);
+    window.gimpshopAutomation = { getStatus: currentStatus } as never;
+  });
+
+  async function refuseAndFan(actions = canvasReplyActions()) {
+    const document = installDocument();
+    installLocalToolExecution();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    await typeGoalAndPrepare(user, 'Make it pop somehow.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    await screen.findByTestId('agent-run-local-planner-notice', undefined, {
+      timeout: 4000,
+    });
+    const fan = await screen.findByRole('radiogroup', { name: AGENT_FAN_GROUP_LABEL });
+    const options = within(fan).getAllByRole('radio');
+    localExecution.execute.mockClear();
+    return { actions, document, options, user };
+  }
+
+  it('auditions on the live canvas and writes nothing at all', async () => {
+    const { actions, document, options, user } = await refuseAndFan();
+    const undoBefore = useEditorStore.getState().history.undoStack.length;
+    await user.hover(options[0]!);
+    await waitFor(() =>
+      expect(actions.previewTransientDocument.mock.calls.some(
+        (call: unknown[]) => (call[0] as { kind: string }).kind === 'show',
+      )).toBe(true));
+    const show = actions.previewTransientDocument.mock.calls.find(
+      (call: unknown[]) => (call[0] as { kind: string }).kind === 'show',
+    )![0] as { sourceDocument: Document; previewDocument: Document; ownerToken: string };
+    // The exact live object, and a derived document at the same revision.
+    expect(show.sourceDocument).toBe(useEditorStore.getState().document);
+    expect(show.previewDocument.revision).toBe(document.revision);
+    // Zero authority spent: no execution, no provider call, no History.
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(undoBefore);
+  });
+
+  it('commits exactly one checked edit through the local executor', async () => {
+    const { options, user } = await refuseAndFan();
+    await user.hover(options[0]!);
+    await user.click(options[0]!);
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledTimes(1));
+    const call = localExecution.execute.mock.calls[0]![0] as {
+      tool: string;
+      args: { layer: string; presetId: string };
+    };
+    // The checked local executor, the shipped portable-Look tool, and the
+    // audited snapshot id the person actually auditioned.
+    expect(call.tool).toBe('gimpshop.apply_portable_look');
+    expect(call.args.presetId).toBe('clarity-pop');
+    expect(call.args.layer.length).toBeGreaterThan(0);
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    // One session, one commit: the options retire with the frame they described.
+    await waitFor(() => expect(screen.queryByRole('radiogroup', { name: AGENT_FAN_GROUP_LABEL })).toBeNull());
+    await user.keyboard('{Enter}');
+    expect(localExecution.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies nothing when the document moves between the audition and the press', async () => {
+    const { document, options, user } = await refuseAndFan();
+    await user.hover(options[0]!);
+    // The exact race the click-time re-read exists for: a NEWER document
+    // object, installed after the frame was admitted.
+    const moved: Document = { ...document, revision: document.revision + 1 };
+    useEditorStore.setState({ document: moved });
+    await user.click(options[0]!);
+    await waitFor(() =>
+      expect(screen.getByText(/The document changed while you previewed/u)).toBeTruthy());
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(moved);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('applies nothing when the canvas refuses to admit the frame at all', async () => {
+    const occupied = canvasActions() as CanvasActions & {
+      previewTransientDocument: ReturnType<typeof vi.fn>;
+    };
+    occupied.previewTransientDocument = vi.fn(() => ({ code: 'occupied' as const }));
+    const { options, user } = await refuseAndFan(occupied);
+    await user.hover(options[0]!);
+    await user.click(options[0]!);
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('offers no fan on a provider seat, and none for an ineligible refusal', async () => {
+    installDocument();
+    installLocalToolExecution();
+    renderWorkspace({}, canvasReplyActions());
+    const user = userEvent.setup();
+    // A goal that matches no row: the refusal stands, and the fan is honestly
+    // empty rather than offering generic popular Looks.
+    await typeGoalAndPrepare(user, 'Rotate the canvas ninety degrees.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    await screen.findByTestId('agent-run-local-planner-notice', undefined, {
+      timeout: 4000,
+    });
+    expect(screen.queryByRole('radiogroup', { name: AGENT_FAN_GROUP_LABEL })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show What It Can Do' })).toBeTruthy();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  });
+
+  it('keeps the fan out of every eager and provider-facing graph, as source', () => {
+    // The workspace derives the wrapper and publishes it; it never imports the
+    // fan barrel, so a run that succeeds fetches none of the surface.
+    expect(workspaceSource).toContain('deriveAgentFanRefusalPresentationV1({');
+    expect(workspaceSource).not.toMatch(/from '@\/ui\/automation\/agentRun\/fan'/u);
+    // And the wrapper is constructed on the keyless seat alone.
+    expect(workspaceSource).toContain("runSource: 'local-planner',");
   });
 });
