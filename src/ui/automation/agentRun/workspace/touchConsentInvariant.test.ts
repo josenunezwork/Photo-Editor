@@ -166,6 +166,17 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
     'agentRun/workspace/CircleItReviewStrip.tsx',
     reviewSurface('agentRun/workspace/CircleItReviewStrip.tsx'),
   ],
+  // CR8 — the critics' `Frame suggestions` region, which renders INSIDE CR1's
+  // chip host and is the first surface in this program whose whole purpose is
+  // to say something about a pending decision. A voice is copy: it may point
+  // at a frame the registering lane already published and call that lane's own
+  // callback, and it may do nothing else. Clause 15 holds it there — the file
+  // names no program verb at all, and the one control's label is built by the
+  // shared copy helper rather than assembled here.
+  [
+    'agentRun/workspace/CriticFrameVoices.tsx',
+    reviewSurface('agentRun/workspace/CriticFrameVoices.tsx'),
+  ],
 ] as const;
 
 const surface = (name: string): string => {
@@ -280,6 +291,19 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   // CR7: three labelled buttons, plus `onKeyDown=` for Escape only — which
   // cancels, and by clause 14 can never reach the apply callback.
   'agentRun/workspace/CircleItReviewStrip.tsx': ['onClick=', 'onKeyDown='],
+  // CR8: one labelled button. `onFocus=`, `onPointerEnter=` and `onPointerDown=`
+  // only AUDITION — they change which already-registered frame the canvas is
+  // showing — and `onPointerDown=` additionally records that this press is the
+  // one that created the audition, so a first touch on a surface a finger has
+  // never hovered cannot also resolve it. `onFocus=` appears on a review
+  // surface for the first time here, and it is the focus twin § 5.1 requires of
+  // every hover: it displays, and clause 15 proves it can reach nothing else.
+  'agentRun/workspace/CriticFrameVoices.tsx': [
+    'onClick=',
+    'onFocus=',
+    'onPointerDown=',
+    'onPointerEnter=',
+  ],
 };
 
 describe('the touch-consent invariant (clause 1: no gesture vocabulary)', () => {
@@ -837,5 +861,79 @@ describe('the touch-consent invariant (clause 14: the reviewed-region strip)', (
     expect(buttons.length).toBeGreaterThanOrEqual(3);
     // One `min-h-[44px]` per rendered control, the unavailable state included.
     expect((strip.match(/min-h-\[44px\]/gu) ?? []).length).toBe(buttons.length);
+  });
+});
+
+/**
+ * CR8's readings live in a region of their own, beside CR1's listbox, and the
+ * program's one temptation here is obvious: a sentence that has just told the
+ * operator their highlights are clipping is exactly where a "Fix it" would
+ * feel helpful. ADR 0074 answers it in words — a voice narrates and never
+ * acts, and tapping one may only select a frame the owning lane has already
+ * published. This reads the file and holds it to that.
+ */
+describe('the touch-consent invariant (clause 15: a voice is copy)', () => {
+  const voices = surface('agentRun/workspace/CriticFrameVoices.tsx');
+
+  it('names no program verb anywhere in its code', () => {
+    // The one control that commits says so in its accessible name, and that
+    // name is built by `copy.ts`'s shared helper — the verb belongs to the copy
+    // module, not to a critic. A verb appearing in THIS file means a reading
+    // grew an action, or a second label was assembled beside the shared one.
+    for (const verb of [
+      'Approve',
+      'Apply',
+      'Keep',
+      'Undo',
+      'Revert',
+      'Decline',
+      'Restore',
+      'Rewind',
+      'Stop',
+    ])
+      expect(voices, `${verb} is an action, and a reading is not one`)
+        .not.toContain(verb);
+  });
+
+  it('renders the measured sentence as text, and the commit label only on the button', () => {
+    // The reading paragraph's only child is the formatted voice. Interpolating
+    // anything else there — a verb, a second label, a call to action — breaks
+    // this, which is the mutation the lane's verification runs.
+    expect(voices).toMatch(
+      /data-critic-code=\{row\.code\}[\s\S]*?>\s*\{sentence\}\s*<\/p>/u,
+    );
+    // Both uses of the committing name are inside the one button element.
+    const open = voices.indexOf('<button');
+    const close = voices.indexOf('</button>');
+    expect(open).toBeGreaterThan(-1);
+    expect(close).toBeGreaterThan(open);
+    const uses = [...voices.matchAll(/agentCriticFrameSuggestionNameV1\(/gu)];
+    expect(uses).toHaveLength(2);
+    for (const use of uses) {
+      expect(use.index).toBeGreaterThan(open);
+      expect(use.index).toBeLessThan(close);
+    }
+  });
+
+  it('reaches an owning lane\u2019s commit through exactly one call, and never a run-history frame', () => {
+    // `onCommit` appears twice: the structural member this component requires
+    // of a frame descriptor, and the ONE call. A third occurrence is a second
+    // route to somebody else's decision.
+    expect(voices.match(/onCommit/gu)).toHaveLength(2);
+    expect(voices).toContain('descriptor.onCommit();');
+    // CR4's history frames carry a select-only commit whose meaning is "record
+    // a rewind target", so CR8 renders them no control at all: the guard is in
+    // the alternative selection AND in the render, and neither may go.
+    expect(voices.match(/'run-history'/gu)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('adds no role of its own to CR1\u2019s chip host', () => {
+    // § 3.2: CR8 changes none of the host's semantics. A button nested in a
+    // `role="option"` is neither a real option nor a real button, which is why
+    // the suggestions region is a sibling of the listbox and not inside it.
+    for (const banned of ['role="option"', 'role="listbox"', 'role="alert"', 'aria-invalid'])
+      expect(voices, `${banned} belongs to CR1's host, not to a reading`)
+        .not.toContain(banned);
+    expect(voices).toContain('aria-label={AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY}');
   });
 });
