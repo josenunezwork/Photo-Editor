@@ -532,6 +532,99 @@ settles the tie: **cr4 owns
 This also re-targets the mutation script: §11 Arm M2 must break a guard CR9 owns, not a CR4
 assertion.
 
+### 1M — Implementation deviations (2026-09-04)
+
+> **DEVIATION (implementation, 2026-09-04): CR4's primitive landed and carries the append; the
+> extension is three modes, not two.** §1L assumed `pushProjectDocumentVersionIfCapacityV1` might not
+> be able to carry a head-preserving append. It can: the landed operation at
+> `src/lib/library/libraryDb.ts:881` builds `archivedHead` from the live ref inside one
+> `mutateProjectTileReferences` transaction, so preserving the head is a branch on the same record
+> rather than a second write. Phase A extended it with an optional trailing
+> `CapacitySafeVersionOptionsV1` carrying `mode: 'archive-head' | 'preserve-head' | 'install-head'`
+> plus the expectation set. Omitting the options is CR4's exact behaviour, and all CR4 assertions in
+> `libraryDb.test.ts` stayed green byte-identically.
+
+> **DEVIATION (implementation, 2026-09-04): the plan carries the recipe DIGEST, not a second copy of
+> the recipe.** §3A's `ProjectLookRolloutPlanV1` embeds `recipe: ProjectLookExecutableRecipeV1`.
+> `AutomationJobPlan` already carries the validated `recipeSnapshot`
+> (`src/lib/automation/project/jobs/types.ts:112`), so embedding a second copy would create two
+> records that can disagree and no rule for which wins. `projectLookRolloutPlan.ts` instead stores
+> `recipeDigest`, re-parses the snapshot through the same closed compiler at decode time, and pins
+> `recipeVersion` to `project-look-rollout:<digest>`. A record whose steps or digest were edited on
+> disk fails the comparison instead of choosing a winner.
+
+> **DEVIATION (implementation, 2026-09-04): the closed op subset is per minted-step family, and three
+> pointwise ops are excluded.** §3B named one whole-image subset. Source shows the two minted
+> families parse through different vocabularies: `minted-adjustment-add` through
+> `AGENT_ADJUSTMENT_OPS_V1` (five ops, `src/lib/automation/agent/agentAdjustment.ts:9`) and
+> `minted-effect-add` through the registry-derived `AGENT_EFFECT_OPS_V1`
+> (`src/lib/automation/agent/agentEffect.ts:37`). A look naming an op its own family refuses would
+> mint, queue, and then fail at every target. `libraryVersionOutput.ts` therefore closes two lists,
+> and drops `curves`, `3d-lut` and `gradient-map` — pointwise but map- or asset-shaped, so the scalar
+> grammar cannot carry them.
+
+> **DEVIATION (implementation, 2026-09-04): the sink is a separate runtime entry point, not a step
+> arm.** §3A asked for a "narrow executable-step overload" inside `runAutomationStep`. Widening
+> `AutomationStepRunResult['type']` (`recipe/runtime.ts:152`) would touch every consumer of that
+> union for no gain. `runProjectLookExecutableRecipeV1` is instead a separate exported entry point
+> that runs the mutation prefix through the ordinary loop and then performs the terminal sink with the
+> same checkpoint discipline the `export` arm uses. Nothing that parses an `AutomationRecipeStep` can
+> reach it.
+
+> **DEVIATION (implementation, 2026-09-04): the transient lease was generalised rather than
+> duplicated.** §3A asked for a new `withTransientLibrarySnapshotDocument`. Everything in
+> `useDocumentIO`'s transient lifecycle below its first `await` was already source-agnostic, so that
+> one step became a parameter (`withTransientDocumentLease`) and both openers now share the busy
+> fences, the isolation capability, the exact-source restoration proof and the guaranteed disposal.
+> `withTransientImageDocument` is unchanged in behaviour and signature.
+
+> **DEVIATION (implementation, 2026-09-04): the project-update chain is READ from receipts, not
+> predicted.** §3A's chain "applies already-recorded CR9 receipts to the original ref witnesses". The
+> store computes `updatedAt` as `Math.max(savedAt, project.updatedAt + 1)`
+> (`libraryDb.ts`), and `savedAt` is wall-clock, so the next value is not derivable. Each receipt
+> therefore records the value the store returned, and
+> `projectLookRolloutExpectedUpdatedAtV1` takes the maximum over CR9's own receipts. An unrelated
+> rating, note or sync write still revokes.
+
+> **DEVIATION (implementation, 2026-09-04): the rollout job reuses the checkpointed step ids.** The
+> plan's middle step is `run-batch` with the label `Run Look Rollout`, not a new `run-rollout` id.
+> The coordinator's pause/cancel/ledger machinery keys on those ids
+> (`coordinator.ts`), and a rollout wants exactly that machinery; only the human-facing label
+> differs.
+
+> **DEVIATION (implementation, 2026-09-04): Phase A's modules moved behind ONE dynamic import to keep
+> the precache fence green.** §6's A-lazy row asked the lane to attribute the Jobs slice. Measured:
+> statically imported, Phase A pushed install-precache from 1121.63 kB to 1126.36 kB, over the
+> 1126.00 kB fence. `projectLookRolloutPlan.ts` (which now also holds the per-target executor) and
+> `libraryVersionOutput.ts` are reached through a single `await import('./projectLookRolloutPlan')`
+> in the coordinator, awaited before any lease-held work on CR8's rule. With the orchestrator's
+> `agent-project` pin, install-precache measures 1124.90 kB — green — and the modules land in
+> `agent-project-lazy` (3.48 kB).
+
+> **REFUSAL (implementation, 2026-09-04): Phase B's reachable branch is NOT built, and the ADR 0028
+> bridge is unchanged.** §3B condition 2 requires "CR4 reports an explicit kept canary with a live
+> restore/version witness", and conditions 3/6 require the bound Assignment and the canary's Library
+> ref. Neither exists as a readable value on the seam that mounts `ApplyRunToProject`:
+> `AgentRunDecisionRegion` has `activeRunSource`, `libraryProjects`, `acceptedMutationLedger` and
+> `planUnservedClausesRef`, but the Assignment binding is `assignmentSegmentRef` inside
+> `AgentRunWorkspace.tsx`, and the nearest kept-canary value is
+> `readAdmittedInstantRestorePoint` — an Instant *admission*, not an explicit Keep verdict. Treating
+> the admission as the Keep witness would grant cross-document authority from a value the operator
+> never released, which § 2's authority rules forbid; threading two new witnesses down two levels
+> exceeds the shared-file table's permitted edit on `AgentRunWorkspace.tsx` ("one new conditional
+> mount"). Per binding rule 4 the inert half is built and the reachable branch is absent at compile
+> time: the grant, its registry, the coordinator gate, the Library port, the copy module, the closed
+> compiler, the executor and ADR 0075 all land, and every run keeps the ADR 0028 bridge verbatim
+> (now pinned by six new assertions). The orchestrator or the CR4 owner must expose a kept-canary
+> witness value and the Assignment id/digest on that seam before the branch can be written.
+
+> **DEFERRAL (implementation, 2026-09-04): Phase D is deferred under north-star § 11.20 item 4.**
+> With Phase B's branch unreachable, no rollout job can exist, so Morning Review's Cull source, its
+> review projection, its key map and its Jobs CTA would all be dormant UI. § 11.20 item 4 explicitly
+> authorises deferring Rehearsal / Morning Review rather than shipping around the blocker. Phase C's
+> three modules ARE built (they measured a 0.00 kB delta, because nothing imports them yet and Rollup
+> removes them), so the rehearsal is ready for the same wave that unblocks Phase B.
+
 ---
 
 ## 2. Authority
