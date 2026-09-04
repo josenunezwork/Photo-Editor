@@ -51,6 +51,7 @@ import {
   collectBrowserErrors,
   expectCanvasArtifactsEqual,
   expectStableAcrossFrames,
+  getStatus,
   openFreshEditor,
   openLayeredSample,
   settleRender,
@@ -7113,5 +7114,266 @@ test('releases one exact strength on the plan card, and Approve Plan applies it'
   });
   expect(applied).not.toBeNull();
   expect(applied).toBeCloseTo(releasedTemperature, 4);
+  browserErrors.assertClean();
+});
+
+/* ── CR6 Cut A — Look, in a real browser ─────────────────────────────────────
+ *
+ * ## Status: WRITTEN UNRUN (2026-09-04)
+ * The authoring lane is forbidden from running Playwright (the owner's
+ * no-concurrent-suites rule), so these four scenarios are claims about the
+ * implementation, not evidence about it, until the orchestrator's e2e lane
+ * executes them under
+ * `npx playwright test --config=playwright.agent.config.ts --project=chromium-agent-run`.
+ * Confirm collection first — `--list` must name all four — because a run that
+ * selects zero tests exits 0 and reads as green
+ * (`docs/agents/e2e-discipline.md` § 1a).
+ *
+ * ## What only a browser can prove
+ * Four things no jsdom test can reach: that a real WebGL readback of a real
+ * photograph produces findings at all; that the audition is the compositor
+ * showing a speculative frame rather than a React state flag; that the pins
+ * are laid over the pixels they were measured on after a zoom and a pan; and
+ * that the whole flow, up to and including the applied edit, issues no
+ * provider request.
+ *
+ * ## The fixture, and why it is what it is
+ * Look refuses any document that is not ONE unlocked, full-canvas raster with
+ * no mask, style, transform or live selection, and it refuses a cell measured
+ * from fewer than 64 opaque samples. That rules out both shipped fixtures: the
+ * layered sample has seven layers, and a quick canvas is fully transparent, so
+ * every cell would honestly measure nothing. `openLookEligibleEditor` therefore
+ * drops one opaque 96 × 96 PNG onto the empty canvas — the ordinary
+ * open-an-image path — which yields exactly one raster layer whose nine tiles
+ * are 32 × 32 = 1,024 samples each. It is deliberately flat white, so the
+ * findings are deterministic: every cell clips highlights (10,000 bp) and every
+ * cell has zero tone spread, which ranks Auto Levels first and Auto Contrast
+ * second and nothing else at all.
+ *
+ * If the fixture ever stops producing one layer, the scenarios below fail on
+ * their own explicit postcondition rather than surfacing later as a confusing
+ * "Look can suggest a correction when…" sentence.
+ */
+async function openLookEligibleEditor(page: Page, name: string): Promise<void> {
+  await openFreshEditor(page);
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation)))
+    .toBe(true);
+  const canvas = page.locator('#canvas-workspace');
+  await expect(canvas).toBeVisible();
+  const dataTransfer = await page.evaluateHandle(async (fileName) => {
+    const transfer = new DataTransfer();
+    const source = document.createElement('canvas');
+    source.width = 96;
+    source.height = 96;
+    const context = source.getContext('2d');
+    if (!context) throw new Error('No 2D context for the Look fixture.');
+    // Opaque and flat: clipped highlights everywhere, zero tone spread
+    // everywhere, and neutral grey-world ratios.
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, 96, 96);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      source.toBlob((result) => resolve(result), 'image/png');
+    });
+    if (!blob) throw new Error('The Look fixture PNG did not encode.');
+    transfer.items.add(new File([blob], fileName, { type: 'image/png' }));
+    return transfer;
+  }, `${name}.png`);
+  await canvas.dispatchEvent('dragover', { dataTransfer });
+  await canvas.dispatchEvent('drop', { dataTransfer });
+  await dataTransfer.dispose();
+  // The fixture's own postcondition, asserted before anything depends on it.
+  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
+  await settleRender(page);
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().setExperienceMode('pro');
+  });
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await expect(agentRunWorkspaceRegion(page)).toBeVisible();
+}
+
+function agentRunWorkspaceRegion(page: Page) {
+  return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+}
+
+/**
+ * Presses Look the way a person does.
+ *
+ * `hover()` before the press is not politeness. The Agent Run column is taller
+ * than the viewport, and a raw press at a `boundingBox()` neither scrolls nor
+ * complains — it presses empty viewport and the scenario fails on its first
+ * assertion with no locator error. `hover()` scrolls, waits for the box to
+ * settle, and waits for the element to be the event target.
+ */
+async function pressLook(page: Page): Promise<void> {
+  const workspace = agentRunWorkspaceRegion(page);
+  await chooseLocalPlanner(workspace);
+  const door = workspace.getByTestId('agent-look-door');
+  // Quiet ground BEFORE the press: the seat proof only settles once the
+  // companion probe has answered, and the door is absent until it has.
+  await expect(door).toBeVisible();
+  await expect(door).toBeEnabled();
+  await door.hover();
+  await door.click();
+}
+
+test('Look measures nothing until it is pressed, then marks the photograph where it measured', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openLookEligibleEditor(page, 'CR6 look findings');
+  const workspace = agentRunWorkspaceRegion(page);
+  const canvas = page.locator('#canvas-workspace');
+
+  // Quiet ground: opening the document and the workspace measured nothing and
+  // drew nothing. This is the claim `agentLookBoundary.contract.test.ts` makes
+  // structurally; here it is the running app.
+  await expect(canvas.locator('[data-transient-canvas-marks="true"]')).toHaveCount(0);
+  await expect(workspace.locator('[data-agent-look-region="true"]')).toHaveCount(0);
+  const before = await editorMutationState(page);
+
+  await pressLook(page);
+
+  const region = workspace.locator('[data-agent-look-region="true"]');
+  await expect(region).toBeVisible();
+  const rows = region.locator('[data-agent-look-finding-id]');
+  await expect.poll(async () => rows.count()).toBe(2);
+  // Deterministic ranking on this fixture: clipped highlights first, then the
+  // zero tone spread.
+  await expect(rows.first()).toContainText('Highlights are clipped');
+  await expect(rows.nth(1)).toContainText('Local tone spread measures');
+  // One pin per finding, on the photograph.
+  const pins = canvas.locator('[data-transient-canvas-marks="true"] [data-transient-canvas-mark-id]');
+  await expect.poll(async () => pins.count()).toBe(2);
+  // Measuring is a reading act: nothing about the document moved.
+  expect(await editorMutationState(page)).toEqual(before);
+  browserErrors.assertClean();
+});
+
+test('focusing a Look finding previews it on the live canvas, and only a second activation applies it', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openLookEligibleEditor(page, 'CR6 look audition');
+  const workspace = agentRunWorkspaceRegion(page);
+  const canvas = page.locator('#canvas-workspace');
+  await pressLook(page);
+  const region = workspace.locator('[data-agent-look-region="true"]');
+  const row = region.locator('[data-agent-look-finding-id]').first();
+  await expect(row).toBeVisible();
+
+  /*
+   * The audition sentence is transient by design, so a retrying matcher can
+   * sample the DOM after it has been replaced by the kept sentence. Install a
+   * MutationObserver on the live region on quiet ground, BEFORE the press, and
+   * assert over what it recorded.
+   */
+  await region.locator('[data-agent-look-status="true"]').evaluate((node) => {
+    const seen: string[] = [];
+    Reflect.set(window, '__lookAnnouncements', seen);
+    new MutationObserver(() => {
+      const text = node.textContent ?? '';
+      if (text.length > 0 && seen[seen.length - 1] !== text) seen.push(text);
+    }).observe(node, { characterData: true, childList: true, subtree: true });
+  });
+
+  const before = await editorMutationState(page);
+  await row.hover();
+  await row.focus();
+
+  // The compositor is showing a speculative frame under a Canvas-minted lease.
+  await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
+  // And the document has not moved a byte.
+  expect(await editorMutationState(page)).toEqual(before);
+
+  // The second, separate activation of the SAME finding. Enter on the focused
+  // row is the keyboard twin of the second phone tap.
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(async () => (await editorMutationState(page)).undo)
+    .toBe(before.undo + 1);
+  const after = await editorMutationState(page);
+  expect(after.revision).toBe((before.revision ?? 0) + 1);
+  expect(after.effects).toBe(before.effects + 1);
+  expect(after.redo).toBe(0);
+  const label = await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const stack = editor.useEditorStore.getState().history.undoStack;
+    return stack[stack.length - 1]?.label ?? null;
+  });
+  expect(label).toBe('Auto Levels');
+  // The canvas released the speculative frame before the real command landed.
+  await expect(canvas).not.toHaveAttribute('data-transient-document-preview-active', 'true');
+
+  await expect
+    .poll(async () => page.evaluate(() => Reflect.get(window, '__lookAnnouncements') as string[]))
+    .toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('Previewing Auto Levels'),
+        expect.stringContaining('Auto Levels kept as one undoable step.'),
+      ]),
+    );
+  browserErrors.assertClean();
+});
+
+test('Look marks stay on the pixels they were measured on across a zoom and a pan', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openLookEligibleEditor(page, 'CR6 look reprojection');
+  const canvas = page.locator('#canvas-workspace');
+  await pressLook(page);
+  const pin = canvas.locator('[data-transient-canvas-marks="true"] [data-transient-canvas-mark-id]').first();
+  await expect(pin).toBeVisible();
+  const before = await pin.boundingBox();
+  expect(before).not.toBeNull();
+
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    state.setViewport({ ...state.viewport, panX: state.viewport.panX + 24, zoom: state.viewport.zoom * 2 });
+  });
+  await settleRender(page);
+
+  // The mark is in document coordinates, so it reprojects rather than staying
+  // where the pixels used to be.
+  await expect
+    .poll(async () => {
+      const box = await pin.boundingBox();
+      return box === null ? null : Math.round(box.x) !== Math.round(before!.x);
+    })
+    .toBe(true);
+  const canvasBox = await canvas.boundingBox();
+  const moved = await pin.boundingBox();
+  expect(moved).not.toBeNull();
+  expect(moved!.x).toBeGreaterThanOrEqual(canvasBox!.x - 1);
+  expect(moved!.x).toBeLessThanOrEqual(canvasBox!.x + canvasBox!.width + 1);
+  browserErrors.assertClean();
+});
+
+test('a whole Look, up to and including the applied edit, issues no provider request', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const outbound: string[] = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (/googleapis|generativelanguage|openai|anthropic/i.test(url)) outbound.push(url);
+  });
+  await openLookEligibleEditor(page, 'CR6 look is local');
+  const workspace = agentRunWorkspaceRegion(page);
+  await pressLook(page);
+  const row = workspace.locator('[data-agent-look-region="true"] [data-agent-look-finding-id]').first();
+  await expect(row).toBeVisible();
+  await row.hover();
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(async () => (await editorMutationState(page)).undo)
+    .toBeGreaterThan(0);
+  expect(outbound).toEqual([]);
+  // And no consent surface was involved: Look is not a run.
+  await expect(workspace.getByTestId('agent-run-interactive-s-consent')).toHaveCount(0);
   browserErrors.assertClean();
 });

@@ -919,3 +919,193 @@ test('keeps the proposal strength handle operable at 375 by 812', async ({ page 
   await assertNoViewportOverflow(page);
   browserErrors.assertClean();
 });
+
+/* ── CR6 Cut A — Look with real touch ────────────────────────────────────────
+ *
+ * ## Status: WRITTEN UNRUN (2026-09-04)
+ * The authoring lane does not run Playwright. Until the orchestrator's e2e lane
+ * executes these under
+ * `npx playwright test --config=playwright.agent.config.ts --project=chromium-agent-run`
+ * — with `--list` first, because a run that selects zero tests exits 0 — they
+ * are claims, not evidence.
+ *
+ * ## What only real touch can prove
+ * That the tap PAIR is real: touch never synthesises hover, so a first tap can
+ * only audition and a second tap on the same still-current finding is the one
+ * explicit request. A jsdom test cannot express `pointerType` at all (its
+ * synthetic pointer events carry neither `pointerType` nor `buttons`), which is
+ * why the rule lives in `transientCanvasMarkHoverAuditionsV1` and is proven
+ * here rather than there. It also proves that the canvas pins are REACHABLE at
+ * all on a phone, which needs CR1's peek to have dropped `aria-modal` and the
+ * backdrop in the same render.
+ */
+async function openLookEligibleTouchEditor(page: Page): Promise<Locator> {
+  await openFreshEditor(page);
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation)))
+    .toBe(true);
+  const canvas = page.locator('#canvas-workspace');
+  await expect(canvas).toBeVisible();
+  // One opaque, flat 96 x 96 PNG: exactly one raster layer, nine tiles of
+  // 1,024 opaque samples each, clipped highlights and zero tone spread
+  // everywhere. See the fixture note in `agent-run.browser.spec.ts`.
+  const dataTransfer = await page.evaluateHandle(async () => {
+    const transfer = new DataTransfer();
+    const source = document.createElement('canvas');
+    source.width = 96;
+    source.height = 96;
+    const context = source.getContext('2d');
+    if (!context) throw new Error('No 2D context for the Look fixture.');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, 96, 96);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      source.toBlob((result) => resolve(result), 'image/png');
+    });
+    if (!blob) throw new Error('The Look fixture PNG did not encode.');
+    transfer.items.add(new File([blob], 'cr6-look-touch.png', { type: 'image/png' }));
+    return transfer;
+  });
+  await canvas.dispatchEvent('dragover', { dataTransfer });
+  await canvas.dispatchEvent('drop', { dataTransfer });
+  await dataTransfer.dispose();
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().setExperienceMode('pro');
+  });
+  await expect
+    .poll(async () => page.evaluate(async () => {
+      const editor = await import('/src/state/editorStore.ts');
+      return editor.useEditorStore.getState().document?.layers.length ?? 0;
+    }))
+    .toBe(1);
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  await expect(workspace).toBeVisible();
+  return workspace;
+}
+
+/** One real single-finger tap through CDP's input domain, in CSS pixels. */
+async function touchTap(page: Page, target: Locator): Promise<void> {
+  // `hover()` first is not politeness: the Agent column is taller than the
+  // viewport, and a raw press at a `boundingBox()` neither scrolls nor
+  // complains — it presses empty viewport.
+  await target.hover();
+  const box = await target.boundingBox();
+  if (!box) throw new Error('The tap target has no box.');
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const session = await page.context().newCDPSession(page);
+  await session.send('Input.dispatchTouchEvent', {
+    touchPoints: [{ x: point.x, y: point.y }],
+    type: 'touchStart',
+  });
+  await session.send('Input.dispatchTouchEvent', { touchPoints: [], type: 'touchEnd' });
+  await session.detach();
+}
+
+test('Look on a phone: the first tap auditions, and only a second tap on the same finding applies it', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await openLookEligibleTouchEditor(page);
+  const canvas = page.locator('#canvas-workspace');
+  await chooseLocalPlanner(workspace);
+
+  const door = workspace.getByTestId('agent-look-door');
+  await expect(door).toBeVisible();
+  const doorBox = await door.boundingBox();
+  expect(doorBox).not.toBeNull();
+  expect(doorBox!.height).toBeGreaterThanOrEqual(44);
+  await touchTap(page, door);
+
+  const region = workspace.locator('[data-agent-look-region="true"]');
+  await expect(region).toBeVisible();
+  const rows = region.locator('[data-agent-look-finding-id]');
+  await expect.poll(async () => rows.count()).toBe(2);
+  const before = await editorHistoryState(page);
+
+  // --- the first tap. It auditions and stops.
+  const first = rows.first();
+  await touchTap(page, first);
+  await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
+  expect(await editorHistoryState(page)).toEqual(before);
+
+  // --- peek: the sheet is non-modal, so the canvas and its pins are reachable
+  // rather than sitting behind a backdrop inside a focus trap.
+  await expect(page.locator('[data-agent-workspace-sheet="peek"]')).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveCount(0);
+  const pins = canvas.locator('[data-transient-canvas-marks="true"] [data-transient-canvas-mark-id]');
+  await expect.poll(async () => pins.count()).toBe(2);
+  for (const pin of await pins.all()) {
+    const box = await pin.boundingBox();
+    expect(box).not.toBeNull();
+    expect(Math.round(box!.width)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(box!.height)).toBeGreaterThanOrEqual(44);
+  }
+
+  // --- a tap on a DIFFERENT finding is that finding's first tap, not the
+  // second tap of the pair. It switches the audition and applies nothing.
+  await touchTap(page, rows.nth(1));
+  await expect(rows.nth(1)).toHaveAttribute('data-agent-look-finding-active', 'true');
+  expect(await editorHistoryState(page)).toEqual(before);
+
+  // --- a real drag across the pins resolves nothing at all (AX33 § 3.5).
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  await touchDrag(
+    page,
+    { x: canvasBox!.x + canvasBox!.width * 0.3, y: canvasBox!.y + canvasBox!.height * 0.5 },
+    { x: canvasBox!.x + canvasBox!.width * 0.7, y: canvasBox!.y + canvasBox!.height * 0.5 },
+  );
+  expect((await editorHistoryState(page)).undo).toBe(before.undo);
+
+  // --- the second tap on the SAME still-current finding. One edit, one step.
+  await touchTap(page, rows.nth(1));
+  await expect.poll(async () => (await editorHistoryState(page)).undo).toBe(before.undo + 1);
+  const after = await editorHistoryState(page);
+  expect(after.revision).toBe((before.revision ?? 0) + 1);
+  expect(after.redo).toBe(0);
+  await assertNoViewportOverflow(page);
+  browserErrors.assertClean();
+});
+
+test('the Look door stays on the first screen at 390 by 420, and Cancel hands focus back', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await page.setViewportSize({ height: 420, width: 390 });
+  const workspace = await openLookEligibleTouchEditor(page);
+  await chooseLocalPlanner(workspace);
+
+  /*
+   * The short-height canary. cr4 Half A's 245 px posture control pushed the
+   * goal field under the fold here and broke the landed first-screen pin, so
+   * this asserts the same guarantee for CR6's control: the goal and the
+   * current next action are both still on the first screen, and the workspace
+   * has not scrolled itself away to reveal the Look button.
+   */
+  const goal = workspace.getByRole('textbox', { name: 'Agent Run goal' });
+  const primary = primaryAgentAction(workspace);
+  await expect(goal).toBeVisible();
+  await expect(primary).toBeVisible();
+  const scrollTop = await workspace.evaluate((node) => node.scrollTop);
+  expect(scrollTop).toBe(0);
+  const goalBox = await goal.boundingBox();
+  const primaryBox = await primary.boundingBox();
+  expect(goalBox).not.toBeNull();
+  expect(primaryBox).not.toBeNull();
+  expect(primaryBox!.y + primaryBox!.height).toBeLessThanOrEqual(420);
+
+  const door = workspace.getByTestId('agent-look-door');
+  await expect(door).toBeVisible();
+  await touchTap(page, door);
+  const region = workspace.locator('[data-agent-look-region="true"]');
+  await expect(region).toBeVisible();
+
+  // Cancel dismisses Look entirely and hands focus back to the button that
+  // opened it, so a keyboard or switch user is not stranded at the document.
+  await touchTap(page, region.locator('[data-agent-look-cancel="true"]'));
+  await expect(region).toHaveCount(0);
+  await expect(workspace.getByTestId('agent-look-door')).toBeFocused();
+  await assertNoViewportOverflow(page);
+  browserErrors.assertClean();
+});
