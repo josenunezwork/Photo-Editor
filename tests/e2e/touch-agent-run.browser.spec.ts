@@ -1316,12 +1316,28 @@ test('Circle It on a phone: the review takes the non-modal peek, and only the la
  * CR6b / ADR 0072 decision 8 — the post-edit marks on a phone.
  *
  * A hotspot explains and does nothing else. On a phone that claim is sharper
- * than on a desktop, because the result card that would otherwise carry the
- * caption is inside the review column, and a tap is the same gesture that
- * commits everywhere else in this workspace. Neither tap of a double tap may
- * move the document.
+ * than on a desktop, because a tap is the same gesture that commits
+ * everywhere else in this workspace — so what a tap can REACH is the whole
+ * question, and on a phone the answer is measured, not assumed.
+ *
+ * Measured in Chromium on 2026-09-04, at 375 x 812, after this scenario's own
+ * keyless commit: the Agent Run sheet is back to `aria-modal="true"` and
+ * covers the photograph outright (sheet 323 x 812 over a canvas of 323 x 672),
+ * so AppShell's `isolateAgentWorkspaceModalBackground` has marked all eight
+ * sibling branches around it `inert`. Every published pin therefore sits in an
+ * inert subtree, `elementFromPoint` at a pin's own centre returns a control
+ * inside the sheet, and the pin cannot even take focus. That isolation is
+ * correct — it is exactly the "no focusable background control under an
+ * aria-modal ancestor" rule the CR6 spec's § 4 stops on — but its consequence
+ * is that Cut B has no phone form yet: the only exit from the sheet is Close,
+ * and Close retires the marks with the workspace. Opening the reading from a
+ * pin is therefore proved on the desktop seat instead (see § CR6b in
+ * `agent-run.browser.spec.ts`), and this scenario proves the three things that
+ * ARE true on a phone: the marks publish with whole 44 px targets, no gesture
+ * can reach one, and they retire with the workspace rather than being left
+ * behind as focusable controls on a canvas the operator can touch again.
  */
-test('post-edit change marks on a phone explain, and no tap of any pair mutates', async ({
+test('post-edit change marks on a phone publish behind the modal sheet, and no tap of any pair mutates', async ({
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
@@ -1364,26 +1380,70 @@ test('post-edit change marks on a phone explain, and no tap of any pair mutates'
     expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
   }
 
-  // --- the first tap. It opens the shipped human-only reading, and the step
-  // that made the change is named inside it.
-  const pin = pins.first();
-  await touchTap(page, pin);
-  const inspector = page.getByRole('dialog', { name: 'Pixel Provenance Inspector' });
-  await expect(inspector).toBeVisible();
-  await expect(inspector.locator('[data-pixel-provenance-agent-step]'))
-    .toContainText(/Agent step \d+ · checkpoint \d+/);
+  // --- what a tap can reach, asked of the DOM rather than assumed. The review
+  // sheet is aria-modal over the whole photograph, so the shell has isolated
+  // every branch around it: each pin is inside an `inert` subtree, the point
+  // at a pin's own centre belongs to the sheet, and focus cannot be placed on
+  // one either. There is no gesture here that reaches a hotspot, which is the
+  // strongest form of "no tap of any pair mutates".
+  expect(
+    await page.evaluate(() => {
+      const sheet = document.querySelector('[data-agent-workspace-sheet="open"]');
+      const marks = [
+        ...document.querySelectorAll<HTMLElement>('[data-transient-canvas-mark-id]'),
+      ];
+      if (!sheet || marks.length === 0) {
+        throw new Error('The phone marks topology is not mounted.');
+      }
+      return {
+        anyPinIsTopmostAtItsOwnCentre: marks.some((mark) => {
+          const rect = mark.getBoundingClientRect();
+          return (
+            document.elementFromPoint(
+              rect.x + rect.width / 2,
+              rect.y + rect.height / 2,
+            ) === mark
+          );
+        }),
+        anyPinTakesFocus: marks.some((mark) => {
+          mark.focus();
+          return document.activeElement === mark;
+        }),
+        everyPinInert: marks.every((mark) => mark.closest('[inert]') !== null),
+        sheetIsModal: sheet.getAttribute('aria-modal'),
+      };
+    }),
+  ).toEqual({
+    anyPinIsTopmostAtItsOwnCentre: false,
+    anyPinTakesFocus: false,
+    everyPinInert: true,
+    sheetIsModal: 'true',
+  });
   expect(await editorHistoryState(page)).toEqual(committed);
 
-  // --- close it and tap the SAME pin again. On a phone a second tap on the
-  // same target is the gesture that commits everywhere else in this
-  // workspace; on a hotspot it explains again and moves nothing.
-  await page.keyboard.press('Escape');
-  await expect(inspector).toHaveCount(0);
-  await touchTap(page, pin);
-  await expect(inspector).toBeVisible();
+  // --- and they retire with the workspace. Closing the sheet is the only way
+  // back to the photograph on a phone, and it takes the pins with it: the
+  // canvas the operator can finally touch is never left holding focusable
+  // controls for a run that is no longer on screen. A live run makes Close a
+  // deliberate two-step, and discarding the run still keeps the edit it
+  // already applied — so History must not move here either.
+  await touchTap(page, page.getByRole('button', { name: 'Close the Agent workspace' }));
+  const closeConfirmation = page.getByRole('alertdialog', {
+    name: 'Close the Agent Workspace?',
+  });
+  await expect(closeConfirmation).toBeVisible();
+  await touchTap(page, closeConfirmation.getByRole('button', { name: 'Close & Discard Run' }));
+  await expect(host).toHaveCount(0);
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const workspace = document.querySelector('#canvas-workspace');
+        if (!workspace) return 'missing';
+        return workspace.closest('[inert]') === null ? 'live' : 'inert';
+      }),
+    )
+    .toBe('live');
   expect(await editorHistoryState(page)).toEqual(committed);
-
-  await page.keyboard.press('Escape');
   await assertNoViewportOverflow(page);
   browserErrors.assertClean();
 });

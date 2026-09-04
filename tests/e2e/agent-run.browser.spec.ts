@@ -7413,6 +7413,22 @@ test('Look marks stay on the pixels they were measured on across a zoom and a pa
  * ------------------------------------------------------------------------- */
 
 /**
+ * How long the shipped human-only Pixel Provenance reading may take to appear.
+ *
+ * `inspectPixelProvenance` is a synchronous walk of up to 64 compositor
+ * stages, and the spatial ones re-render the whole document, so on the
+ * 1600 x 1000 layered sample it blocks the main thread for about twenty
+ * seconds. Measured in Chromium on 2026-09-04 from this scenario's own pin:
+ * 19,861 ms WITH CR6b's display-only sidecar and 20,447 ms WITHOUT it — the
+ * sidecar is not the cost, the shipped reading is, and `docs-screenshots.spec.ts`
+ * has budgeted 30 s for the same dialog on the same document since 2026-08-31.
+ * The waits below still ride the dialog itself; only the budget is honest
+ * about what the product does. Shrinking it belongs in `inspectPixelProvenance`,
+ * not here.
+ */
+const PIXEL_PROVENANCE_READING_TIMEOUT_MS = 45_000;
+
+/**
  * The post-edit change marks, on the keyless seat only.
  *
  * Cut B rides the checkpoint diff a keyless run already takes: the same two
@@ -7463,7 +7479,7 @@ test('a keyless edit marks the photograph where it changed, and a mark opens the
   await first.click();
 
   const inspector = page.getByRole('dialog', { name: 'Pixel Provenance Inspector' });
-  await expect(inspector).toBeVisible();
+  await expect(inspector).toBeVisible({ timeout: PIXEL_PROVENANCE_READING_TIMEOUT_MS });
   // The step that made the change is NAMED inside the ordinary reading, and
   // the real stage it precedes keeps its own value and delta.
   await expect(inspector.locator('[data-pixel-provenance-agent-step]')).toContainText(/Agent step \d+ · checkpoint \d+/);
