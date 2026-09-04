@@ -142,10 +142,7 @@ export function createTransientCanvasMarksPresentationV1(
       documentId: request.documentId,
       sourceRevision: request.sourceRevision,
       regionLabel: request.regionLabel,
-      // §11.28: two marks may not draw at one point, because the covered one
-      // has no touch target — and none at all once a phone is in peek. The
-      // rule lives HERE, in the host's admission, so no caller can forget it.
-      marks: Object.freeze(transientCanvasMarkDeCollidedMarksV1(request.marks)),
+      marks: Object.freeze([...request.marks]),
       activeMarkId: request.activeMarkId,
       onActivate: request.onActivate,
       ...(typeof request.onAudition === 'function' ? { onAudition: request.onAudition } : {}),
@@ -158,81 +155,6 @@ export function createTransientCanvasMarksPresentationV1(
 
 /** Pins are >= 44 px so a finger can hit one. */
 export const TRANSIENT_CANVAS_MARK_PIN_SIZE_PX = 44;
-
-/**
- * The smallest fan radius that still separates two anchors into two distinct
- * document points. Below this the rounding collapses them again, which is the
- * defect the fan exists to remove.
- */
-export const TRANSIENT_CANVAS_MARK_FAN_MIN_RADIUS_PX = 2;
-
-/**
- * Pulls marks that would draw at ONE point apart into a deterministic fan
- * (north-star §11.28).
- *
- * `agentLookFinding.ts` anchors every finding at its cell centre, so a
- * photograph whose worst clipping and worst contrast fall in the same 3 x 3
- * cell produced two 44 px pins stacked at exactly one point: only the
- * later-painted one could be touched, and once a phone entered peek — where
- * the review column is inert — the covered finding had no target at all. Cut
- * B's hotspots can collide the same way, because two magnitude-weighted
- * centroids can round to the same document pixel.
- *
- * The rule is deliberately boring, because it has to survive re-renders
- * without moving a pin under a finger: marks that share an anchor are fanned
- * around it in the order they arrived, starting straight up and going
- * clockwise. The radius is the smallest that keeps two 44 px targets from
- * overlapping at 1:1 zoom, shrunk when the mark's own rect cannot hold a full
- * target at that distance, and never below the point where two anchors would
- * round back together. Marks that already stand alone are returned untouched.
- */
-export function transientCanvasMarkFanRadiusV1(
-  rect: TransientCanvasMarkRectV1,
-  count: number,
-): number {
-  if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height) || count < 2) return 0;
-  // Two pin centres this far apart cannot overlap: the chord of the fan at
-  // `count` evenly spaced points is 2 * r * sin(pi / count).
-  const ideal = Math.ceil(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / (2 * Math.sin(Math.PI / count)));
-  // ... and this is as far as a full target can go and stay inside the rect.
-  const room = Math.floor(Math.min(rect.width, rect.height) / 2) - TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / 2;
-  return Math.max(TRANSIENT_CANVAS_MARK_FAN_MIN_RADIUS_PX, Math.min(ideal, room));
-}
-
-export function transientCanvasMarkDeCollidedMarksV1(
-  marks: readonly TransientCanvasMarkV1[],
-): readonly TransientCanvasMarkV1[] {
-  const groups = new Map<string, TransientCanvasMarkV1[]>();
-  for (const mark of marks) {
-    const key = `${String(mark.anchor.x)},${String(mark.anchor.y)}`;
-    const group = groups.get(key);
-    if (group) group.push(mark); else groups.set(key, [mark]);
-  }
-  let collided = false;
-  for (const group of groups.values()) if (group.length > 1) collided = true;
-  if (!collided) return marks;
-  const placed = new Map<string, Readonly<{ x: number; y: number }>>();
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    for (let index = 0; index < group.length; index += 1) {
-      const mark = group[index]!;
-      const radius = transientCanvasMarkFanRadiusV1(mark.rect, group.length);
-      // Straight up first, then clockwise. The first mark in a pair therefore
-      // sits above the shared point and the second below it.
-      const angle = -Math.PI / 2 + (index * 2 * Math.PI) / group.length;
-      const x = Math.round(mark.anchor.x + radius * Math.cos(angle));
-      const y = Math.round(mark.anchor.y + radius * Math.sin(angle));
-      placed.set(mark.id, Object.freeze({
-        x: Math.max(mark.rect.x, Math.min(mark.rect.x + Math.max(0, mark.rect.width - 1), x)),
-        y: Math.max(mark.rect.y, Math.min(mark.rect.y + Math.max(0, mark.rect.height - 1), y)),
-      }));
-    }
-  }
-  return marks.map((mark) => {
-    const anchor = placed.get(mark.id);
-    return anchor ? Object.freeze({ ...mark, anchor }) : mark;
-  });
-}
 
 /**
  * True while the marks still describe the committed frame they were measured
@@ -329,6 +251,93 @@ export function transientCanvasMarkPressActivatesV1(
   auditionBornOfThisPress: boolean,
 ): boolean {
   return !auditionBornOfThisPress;
+}
+
+/**
+ * The fan radius, in SCREEN pixels, that separates `count` pins sharing one
+ * anchor into `count` non-overlapping 44 px targets.
+ *
+ * Screen pixels, not document pixels, and that is the whole correction. A pin
+ * is 44 CSS px at every zoom, so a document-space offset guarantees nothing:
+ * on the 96 x 96 fixture a 3 x 3 cell is 32 document pixels across — smaller
+ * than one pin — and any offset that fits inside it leaves the two targets
+ * stacked. The chord of `count` evenly spaced points at radius r is
+ * 2 * r * sin(pi / count), so this is the smallest r whose chord reaches a
+ * whole pin: 22 px for a pair, 26 px for three.
+ */
+export function transientCanvasMarkFanRadiusV1(count: number): number {
+  if (!Number.isInteger(count) || count < 2) return 0;
+  return Math.ceil(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / (2 * Math.sin(Math.PI / count)));
+}
+
+/**
+ * Projects every mark's pin into the canvas viewport, fanning apart any that
+ * would draw at ONE point (north-star §11.28).
+ *
+ * `agentLookFinding.ts` anchors every finding at its cell centre, so a
+ * photograph whose worst clipping and worst contrast fall in the same 3 x 3
+ * cell drew two 44 px pins at exactly one point: only the later-painted one
+ * could be touched, and once a phone entered peek — where the review column is
+ * inert — the covered finding had no target at all. Cut B's hotspots collide
+ * the same way when two magnitude-weighted centroids round to one document
+ * pixel.
+ *
+ * The rule is deliberately boring, because it must survive a re-render without
+ * moving a pin under a finger: marks sharing an anchor are fanned around it in
+ * the order they arrived, starting straight up and going clockwise. The fan as
+ * a WHOLE is then translated back on screen if it would leave the canvas, so
+ * every pairwise distance survives — clamping one pin at a time collapses the
+ * very separation this exists to create. `null` keeps the existing rule for a
+ * mark whose own anchor is off screen: no floating, detached pin.
+ *
+ * Containment inside the region a mark describes is not clamped, because it
+ * cannot be guaranteed: the fan is at most 26 px and a pin is 44, so a cell
+ * narrower than about 96 screen pixels can hold neither pin whatever we do —
+ * and on a photograph large enough to hold them, the centre is already far
+ * enough from the cell edges that containment holds without a clamp.
+ */
+export function transientCanvasMarkFannedScreenPointsV1(
+  marks: readonly TransientCanvasMarkV1[],
+  viewport: TransientCanvasMarkViewportV1,
+  canvasSize: TransientCanvasMarkCanvasSizeV1,
+): readonly (Readonly<{ x: number; y: number }> | null)[] {
+  const points: (Readonly<{ x: number; y: number }> | null)[] = marks.map(
+    (mark) => transientCanvasMarkScreenPoint(mark.anchor, viewport, canvasSize),
+  );
+  const groups = new Map<string, number[]>();
+  marks.forEach((mark, index) => {
+    const key = `${String(mark.anchor.x)},${String(mark.anchor.y)}`;
+    const group = groups.get(key);
+    if (group) group.push(index); else groups.set(key, [index]);
+  });
+  const half = TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / 2;
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const base = points[group[0]!];
+    if (!base) continue;
+    const radius = transientCanvasMarkFanRadiusV1(group.length);
+    const fanned = group.map((_markIndex, position) => {
+      const angle = -Math.PI / 2 + (position * 2 * Math.PI) / group.length;
+      return { x: base.x + radius * Math.cos(angle), y: base.y + radius * Math.sin(angle) };
+    });
+    /*
+      Bring the WHOLE fan back on screen, never one pin at a time. Clamping a
+      single point collapses the very separation this exists to create: at the
+      canvas edge two pins 44 px apart became 38, and the covered target came
+      back. Translating the group preserves every pairwise distance exactly.
+    */
+    const left = Math.min(...fanned.map((point) => point.x));
+    const right = Math.max(...fanned.map((point) => point.x));
+    const top = Math.min(...fanned.map((point) => point.y));
+    const bottom = Math.max(...fanned.map((point) => point.y));
+    const shiftX = Math.max(0, half - left) - Math.max(0, right + half - canvasSize.width);
+    const shiftY = Math.max(0, half - top) - Math.max(0, bottom + half - canvasSize.height);
+    group.forEach((markIndex, position) => {
+      const point = fanned[position]!;
+      points[markIndex] = Object.freeze({ x: point.x + shiftX, y: point.y + shiftY });
+    });
+  }
+  return points;
 }
 
 /**

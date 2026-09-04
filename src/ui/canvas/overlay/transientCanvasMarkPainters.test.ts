@@ -5,12 +5,11 @@ import {
   TRANSIENT_CANVAS_MARK_ACTIVE_STROKE_STYLE,
   TRANSIENT_CANVAS_MARK_STROKE_STYLE,
   TRANSIENT_CANVAS_MARK_TINT_STYLE,
-  TRANSIENT_CANVAS_MARK_FAN_MIN_RADIUS_PX,
   TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
   createTransientCanvasMarksPresentationV1,
   drawTransientCanvasMarksV1,
-  transientCanvasMarkDeCollidedMarksV1,
   transientCanvasMarkFanRadiusV1,
+  transientCanvasMarkFannedScreenPointsV1,
   TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1,
   transientCanvasMarkHoverAuditionsV1,
   transientCanvasMarkPressActivatesV1,
@@ -239,129 +238,130 @@ describe('the marks lease', () => {
   and only the later-painted one could be touched — and once a phone entered
   peek, where the review column is inert, the covered finding had no target at
   all. Cut B's hotspots collide the same way when two weighted centroids round
-  to one document pixel. The fan is the rule that closes it.
+  to one document pixel.
+
+  The fan is in SCREEN pixels, and that is load-bearing: a pin is 44 CSS px at
+  every zoom, so on the 96 x 96 e2e fixture — whose 3 x 3 cell is 32 document
+  pixels across, smaller than one pin — no document-space offset could ever
+  have separated two targets.
 */
-describe('mark de-collision', () => {
+describe('pin de-collision', () => {
+  const viewport = { panX: 0, panY: 0, zoom: 1 } as const;
+  const canvasSize = { width: 900, height: 900 } as const;
   const cell = { x: 0, y: 0, width: 300, height: 300 } as const;
   const centre = { x: 150, y: 150 } as const;
 
-  it('leaves marks that already stand apart byte-identical', () => {
-    const marks = [
+  const distance = (
+    left: Readonly<{ x: number; y: number }> | null,
+    right: Readonly<{ x: number; y: number }> | null,
+  ) => Math.hypot((left?.x ?? 0) - (right?.x ?? 0), (left?.y ?? 0) - (right?.y ?? 0));
+
+  it('names the smallest radius whose chord is a whole pin', () => {
+    expect(transientCanvasMarkFanRadiusV1(1)).toBe(0);
+    expect(transientCanvasMarkFanRadiusV1(2)).toBe(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / 2);
+    expect(transientCanvasMarkFanRadiusV1(3)).toBe(26);
+  });
+
+  it('leaves marks that already stand apart exactly where they projected', () => {
+    const points = transientCanvasMarkFannedScreenPointsV1([
       mark('a', { anchor: { x: 10, y: 10 }, rect: cell }),
       mark('b', { anchor: { x: 200, y: 200 }, rect: cell }),
-    ];
-    expect(transientCanvasMarkDeCollidedMarksV1(marks)).toBe(marks);
+    ], viewport, canvasSize);
+    expect(points).toEqual([{ x: 10, y: 10 }, { x: 200, y: 200 }]);
   });
 
-  it('fans two marks sharing a point far enough apart for two whole 44 px targets', () => {
-    const fanned = transientCanvasMarkDeCollidedMarksV1([
+  it('separates two pins sharing a point by a whole 44 px target', () => {
+    const points = transientCanvasMarkFannedScreenPointsV1([
       mark('a', { anchor: centre, rect: cell }),
       mark('b', { anchor: centre, rect: cell }),
-    ]);
-    const first = fanned[0]!.anchor;
-    const second = fanned[1]!.anchor;
-    const distance = Math.hypot(first.x - second.x, first.y - second.y);
-    expect(distance).toBeGreaterThanOrEqual(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX);
+    ], viewport, canvasSize);
+    expect(distance(points[0] ?? null, points[1] ?? null)).toBeGreaterThanOrEqual(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX);
     // Straight up first, then clockwise: the ORDER is what makes the geometry
     // reproducible, so a re-render cannot move a pin under a finger.
-    expect(first).toEqual({ x: 150, y: 128 });
-    expect(second).toEqual({ x: 150, y: 172 });
+    expect(points[0]).toEqual({ x: 150, y: 128 });
+    expect(points[1]).toEqual({ x: 150, y: 172 });
   });
 
-  it('fans three marks sharing a point into three separated targets', () => {
-    const fanned = transientCanvasMarkDeCollidedMarksV1([
+  it('separates three pins sharing a point, pairwise', () => {
+    const points = transientCanvasMarkFannedScreenPointsV1([
       mark('a', { anchor: centre, rect: cell }),
       mark('b', { anchor: centre, rect: cell }),
       mark('c', { anchor: centre, rect: cell }),
-    ]);
-    const points = fanned.map((entry) => entry.anchor);
+    ], viewport, canvasSize);
     for (let left = 0; left < points.length; left += 1) {
       for (let right = left + 1; right < points.length; right += 1) {
-        const distance = Math.hypot(points[left]!.x - points[right]!.x, points[left]!.y - points[right]!.y);
-        expect(distance).toBeGreaterThanOrEqual(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX);
+        expect(distance(points[left] ?? null, points[right] ?? null))
+          .toBeGreaterThanOrEqual(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX);
       }
     }
-    expect(new Set(points.map((point) => `${String(point.x)},${String(point.y)}`)).size).toBe(3);
   });
 
-  it('keeps every fanned target inside its own cell when the cell has the room', () => {
-    const fanned = transientCanvasMarkDeCollidedMarksV1([
-      mark('a', { anchor: centre, rect: cell }),
-      mark('b', { anchor: centre, rect: cell }),
-    ]);
-    for (const entry of fanned) {
-      const half = TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / 2;
-      expect(entry.anchor.x - half).toBeGreaterThanOrEqual(cell.x);
-      expect(entry.anchor.y - half).toBeGreaterThanOrEqual(cell.y);
-      expect(entry.anchor.x + half).toBeLessThanOrEqual(cell.x + cell.width);
-      expect(entry.anchor.y + half).toBeLessThanOrEqual(cell.y + cell.height);
+  it('separates them at ANY zoom, because a pin is 44 px at any zoom', () => {
+    for (const zoom of [0.1, 0.25, 1, 4]) {
+      const points = transientCanvasMarkFannedScreenPointsV1([
+        mark('a', { anchor: centre, rect: cell }),
+        mark('b', { anchor: centre, rect: cell }),
+      ], { panX: 0, panY: 0, zoom }, canvasSize);
+      expect(distance(points[0] ?? null, points[1] ?? null))
+        .toBeGreaterThanOrEqual(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX);
     }
   });
 
-  it('still separates two anchors in a cell too small to hold two whole targets', () => {
-    const tight = { x: 0, y: 0, width: 40, height: 30 } as const;
-    const fanned = transientCanvasMarkDeCollidedMarksV1([
-      mark('a', { anchor: { x: 20, y: 15 }, rect: tight }),
-      mark('b', { anchor: { x: 20, y: 15 }, rect: tight }),
-    ]);
-    // A pin cannot be smaller than 44 px, so in a 40 x 30 cell containment is
-    // impossible; two REACHABLE pins still beat one reachable and one buried.
-    expect(transientCanvasMarkFanRadiusV1(tight, 2)).toBe(TRANSIENT_CANVAS_MARK_FAN_MIN_RADIUS_PX);
-    expect(fanned[0]!.anchor).not.toEqual(fanned[1]!.anchor);
+  it('leaves a fanned pin inside the region it describes whenever the region can hold one', () => {
+    const points = transientCanvasMarkFannedScreenPointsV1([
+      mark('a', { anchor: { x: 20, y: 150 }, rect: cell }),
+      mark('b', { anchor: { x: 20, y: 150 }, rect: cell }),
+    ], viewport, canvasSize);
+    // Emergent, not clamped: the fan is at most 26 px and the pin 22 more, so
+    // a cell wider than about 96 screen pixels contains both by construction.
+    const half = TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / 2;
+    for (const point of points) {
+      expect(point?.y).toBeGreaterThanOrEqual(cell.y + half);
+      expect(point?.y).toBeLessThanOrEqual(cell.y + cell.height - half);
+    }
   });
 
-  it('never moves an anchor outside its own rect', () => {
-    const edge = { x: 100, y: 100, width: 6, height: 6 } as const;
-    const fanned = transientCanvasMarkDeCollidedMarksV1([
-      mark('a', { anchor: { x: 100, y: 100 }, rect: edge }),
-      mark('b', { anchor: { x: 100, y: 100 }, rect: edge }),
-    ]);
-    for (const entry of fanned) {
-      expect(entry.anchor.x).toBeGreaterThanOrEqual(edge.x);
-      expect(entry.anchor.y).toBeGreaterThanOrEqual(edge.y);
-      expect(entry.anchor.x).toBeLessThanOrEqual(edge.x + edge.width - 1);
-      expect(entry.anchor.y).toBeLessThanOrEqual(edge.y + edge.height - 1);
+  it('still separates two pins in a cell far too small to contain them', () => {
+    // The 96 x 96 e2e fixture: a 32-document-pixel cell at zoom 1 cannot hold
+    // a 44 px target at all, and two REACHABLE pins beat one reachable and one
+    // buried under it.
+    const tiny = { x: 0, y: 0, width: 32, height: 32 } as const;
+    const points = transientCanvasMarkFannedScreenPointsV1([
+      mark('a', { anchor: { x: 16, y: 16 }, rect: tiny }),
+      mark('b', { anchor: { x: 16, y: 16 }, rect: tiny }),
+    ], viewport, canvasSize);
+    expect(distance(points[0] ?? null, points[1] ?? null))
+      .toBeGreaterThanOrEqual(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX);
+  });
+
+  it('never lets the fan push a reachable pin off the canvas', () => {
+    const points = transientCanvasMarkFannedScreenPointsV1([
+      mark('a', { anchor: { x: 4, y: 4 }, rect: { x: 0, y: 0, width: 8, height: 8 } }),
+      mark('b', { anchor: { x: 4, y: 4 }, rect: { x: 0, y: 0, width: 8, height: 8 } }),
+    ], viewport, canvasSize);
+    for (const point of points) {
+      expect(point).not.toBeNull();
+      expect(point!.x).toBeGreaterThanOrEqual(0);
+      expect(point!.y).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it('keeps the existing offscreen rule: a mark nobody can see draws no pin', () => {
+    const points = transientCanvasMarkFannedScreenPointsV1([
+      mark('a', { anchor: { x: -50, y: -50 }, rect: cell }),
+      mark('b', { anchor: { x: -50, y: -50 }, rect: cell }),
+    ], viewport, canvasSize);
+    expect(points).toEqual([null, null]);
   });
 
   it('moves the pin without moving the region it describes', () => {
-    const fanned = transientCanvasMarkDeCollidedMarksV1([
-      mark('a', { anchor: centre, rect: cell }),
-      mark('b', { anchor: centre, rect: cell }),
-    ]);
     // The tint is the measurement; only the touch target fans.
-    expect(fanned.map((entry) => entry.rect)).toEqual([cell, cell]);
-    expect(fanned.map((entry) => entry.id)).toEqual(['a', 'b']);
-  });
-
-  it('is applied by the host itself, so no caller can forget it', () => {
-    const shared = { x: 150, y: 150 };
-    const presentation = createTransientCanvasMarksPresentationV1(
-      { id: 'doc-1', revision: 7 },
-      {
-        kind: 'show',
-        ownerToken: Object.freeze({}),
-        documentId: 'doc-1',
-        sourceRevision: 7,
-        regionLabel: 'Look findings',
-        marks: [
-          mark('a', { anchor: shared, rect: cell }),
-          mark('b', { anchor: shared, rect: cell }),
-        ],
-        activeMarkId: null,
-        onActivate: () => undefined,
-      },
-      'lease-1',
-    );
-    expect(presentation).not.toBeNull();
-    expect(presentation!.marks[0]!.anchor).not.toEqual(presentation!.marks[1]!.anchor);
-  });
-
-  it('is idempotent: fanning an already-fanned list changes nothing', () => {
-    const once = transientCanvasMarkDeCollidedMarksV1([
+    const marks = [
       mark('a', { anchor: centre, rect: cell }),
       mark('b', { anchor: centre, rect: cell }),
-    ]);
-    expect(transientCanvasMarkDeCollidedMarksV1(once)).toEqual(once);
+    ];
+    const context = recordingContext();
+    drawTransientCanvasMarksV1(context, marks, 'a', viewport, canvasSize);
+    expect(context.calls).toContain('fillRect:0,0,300,300');
   });
 });

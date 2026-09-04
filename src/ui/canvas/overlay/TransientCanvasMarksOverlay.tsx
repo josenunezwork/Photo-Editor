@@ -4,7 +4,7 @@ import {
   TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
   transientCanvasMarkHoverAuditionsV1,
   transientCanvasMarkPressActivatesV1,
-  transientCanvasMarkScreenPoint,
+  transientCanvasMarkFannedScreenPointsV1,
   type TransientCanvasMarkCanvasSizeV1,
   type TransientCanvasMarkV1,
   type TransientCanvasMarkViewportV1,
@@ -63,6 +63,14 @@ export function TransientCanvasMarksOverlay({
   const pressRef = useRef<string | null>(null);
   const pressAuditionRef = useRef<string | null>(null);
   if (marks.length === 0) return null;
+  /*
+    §11.28. Two findings in one 3 x 3 cell share an anchor, so without this
+    they draw two 44 px pins at one point and the covered one has no touch
+    target — none at all once a phone is in peek, where the review column that
+    is their other surface is inert. The fan is applied to the PROJECTED
+    points, in screen pixels, because a pin is 44 CSS px at every zoom.
+  */
+  const points = transientCanvasMarkFannedScreenPointsV1(marks, viewport, canvasSize);
   const stop = (event: ReactPointerEvent<HTMLButtonElement>) => event.stopPropagation();
   return (
     <div
@@ -72,8 +80,8 @@ export function TransientCanvasMarksOverlay({
       data-transient-canvas-marks="true"
       role="group"
     >
-      {marks.map((mark) => {
-        const point = transientCanvasMarkScreenPoint(mark.anchor, viewport, canvasSize);
+      {marks.map((mark, index) => {
+        const point = points[index];
         if (!point) return null;
         const active = mark.id === activeMarkId;
         return (

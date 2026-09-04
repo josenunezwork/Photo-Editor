@@ -240,4 +240,36 @@ describe('the transient marks overlay', () => {
     expect(screen.getAllByRole('button')[0]!.style.left).not.toBe(before);
     expect(screen.getAllByRole('button')[0]!.style.left).toBe('90px');
   });
+
+  /*
+    §11.28 — the phone case the cr6 browser repair flagged and left open: two
+    findings in one 3 x 3 cell share an anchor, so both pins drew at ONE point
+    and only the later-painted one could be touched. Once a phone is in peek
+    the rows that are their other surface are inert, so the covered finding was
+    unreachable outright.
+  */
+  it('gives two pins sharing an anchor two separate 44 px targets', () => {
+    const onActivate = vi.fn();
+    render(
+      <TransientCanvasMarksOverlay
+        activeMarkId={null}
+        canvasSize={{ width: 800, height: 800 }}
+        marks={[
+          { id: 'one', label: 'Look finding 1 of 2', ordinal: 1, rect: { x: 0, y: 0, width: 300, height: 300 }, anchor: { x: 150, y: 150 } },
+          { id: 'two', label: 'Look finding 2 of 2', ordinal: 2, rect: { x: 0, y: 0, width: 300, height: 300 }, anchor: { x: 150, y: 150 } },
+        ]}
+        onActivate={onActivate}
+        regionLabel="Look findings"
+        viewport={{ panX: 0, panY: 0, zoom: 1 }}
+      />,
+    );
+    const pins = Array.from(document.querySelectorAll<HTMLElement>('[data-transient-canvas-mark-id]'));
+    expect(pins).toHaveLength(2);
+    const top = pins.map((pin) => Number.parseFloat(pin.style.top));
+    const left = pins.map((pin) => Number.parseFloat(pin.style.left));
+    expect(left[0]).toBe(left[1]);
+    expect(Math.abs((top[0] ?? 0) - (top[1] ?? 0))).toBeGreaterThanOrEqual(44);
+    // Both are still activatable, which is the whole point.
+    for (const pin of pins) expect(pin.getAttribute('aria-label')).toBeTruthy();
+  });
 });
