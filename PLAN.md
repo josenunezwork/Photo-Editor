@@ -1647,3 +1647,45 @@ restores; orchestrator mutant "the readback is read top-down again" → 5 red (e
 on-demand 374.28 → **381.24** (+6.96: cr7's already-audited substrate emitted now that it has a
 consumer — accepted, north-star §11.30), non-Agent 229.11. Wave gate over the union at `df7dd4b8`:
 full serial Vitest **13,604 passed**, byte gates green (Agent on-demand 381.22 of 430), agent config **126 passed** (both Circle It arms included), `chromium-desktop` **106 passed**.
+
+## Canvas Reply — cr6b: Look Cut B, the photo points at what changed (2026-09-04)  ✅
+
+The Cut B cr6 reverted, built at the charge north-star §11.27 accepted. After a witnessed **keyless** edit
+(`runSourceRef.current === 'local-planner'` — the live run's recorded source, never the provisional
+`effectiveRunSource`), the checkpoint diff's own two bounded sample buffers also yield at most three
+8-connected components — no second render, no readback, no PNG decode, and nothing at all on a seat that
+did not ask — drawn as marks through Cut A's agent-agnostic layer with captions that name the largest
+honestly measured movement and never a defect; a smooth whole-image edit yields one hotspot, not three
+invented zones. Activating a pin opens the shipped human-only Pixel Provenance reading with a
+display-only "Agent step N · checkpoint G" marker matched on exact layer/node identity and the revision
+the publication produced; any drift omits it. **North-star §11.28's de-collision rule** was rebuilt in
+screen pixels after the document-space version separated the 96 × 96 fixture's two coincident pins by
+4 px: marks sharing an anchor fan around it in finding order at the smallest radius whose chord is a
+whole pin (22 px for two, 26 for three), and the fan translates as a whole at a canvas edge rather than
+clamping one pin at a time (clamping collapsed it to 38 px). The hotspot pass sits inside
+`computeAgentCheckpointDiffImage` behind an optional geometry (no geometry, no pass, no cost). ADR 0072
+decision 8's "accepted but unimplemented" note became a dated implementation note. Ten dated
+deviations. Opus lane, orchestrator audit; landed by fast-forward at `82f0d7f5`.
+
+**Verification.** 58 new tests across 10 files; 270 targeted green; six textual scans 149 green; every
+cheap `verify` step green. Lane mutations red and restored by sha256 (an executing hotspot activation →
+the authority scan; the deleted keyless request gate → the provider-seat test; the deleted fan → 5 red);
+the publication gate alone is a recorded equivalent mutant over the request gate, caught by the scan.
+Orchestrator mutant "the hotspot cap is five" → 1 red (`caps the output at three however many components survive`), restored by sha256. **Bytes:** entry +0.43, boot
++0.44, install-precache +0.45 (the screen-space fan and CanvasView's activation branch), Agent on-demand
+381.22 → 383.24 (+2.02, all shared `agent-lazy`; `agent-look-lazy` −0.02 as the copy moved to the
+bridge), non-Agent 229.10 → **229.47** (`provenance-lazy`; headroom now 2.53 kB — cr8c's squeeze
+tightens); every fence green, shape guard clean, precache root set unchanged, `vite.config.ts`
+untouched. First wave gate (copied `node_modules`) over `91b2843d`: full Vitest 13,661 green, byte gates green, desktop
+106 green, agent config 127/129 — the provider-seat scenario green, the desktop and phone ones red. **What
+the browser found:** one product defect — Cut A's "a press may not resolve its own audition" rule had been
+applied to every marks host, so on Cut B's hotspots, which never audition, every click and tap was swallowed
+and the reading was reachable only by Tab-then-Enter (fixed: the rule now applies only when the host
+auditions; regression test and mutation proof) — and two things outside the lane: `inspectPixelProvenance`
+blocks the main thread for ~20 s on the layered sample with or without CR6b's sidecar (the shipped 64-stage
+walk; a task for the owner; the scenarios carry a named 45 s budget with both measurements), and **Cut B has
+no phone form** — after a keyless commit the workspace sheet is modal again and covers the photograph, every
+pin is inert, and Close retires the marks; the isolation is correct, and its consequence is decided as lane
+cr6c in the program's tail (north-star §11.32). The phone scenario pins that truth for now with `aria-modal`,
+`inert` and `elementFromPoint`. Orchestrator mutant "a non-auditioning host's press is always its own tail" →
+2 red (`activates on the first press when the host does not audition at all`; `activates when the audition came from a hover or a Tab`), restored by sha256. Second gate over the repaired tree at `82f0d7f5`: six scans plus the overlay suites 243 green; agent config **129 passed** (all three Cut B scenarios); `chromium-desktop` **106 passed**.
