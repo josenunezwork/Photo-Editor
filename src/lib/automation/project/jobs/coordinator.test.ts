@@ -15,6 +15,8 @@ import {
   AutomationJobsDatabase,
 } from './database';
 import { buildProjectBatchSubmission } from './projectBatchPlan';
+import { buildProjectLookRolloutSubmissionV1 } from './projectLookRolloutPlan';
+import { createProjectLookExecutableRecipeV1 } from '@/lib/automation/recipe/libraryVersionOutput';
 import {
   AutomationJobCoordinator,
   projectBatchCancellationReportSummary,
@@ -2683,5 +2685,137 @@ describe('CR8 — advisory critic evidence through the durable pump', () => {
     const items = await database.listItems(record.id);
     expect(items.items[0]?.criticReceipt).toMatchObject({ deltas: [] });
     expect(items.items[0]?.criticReceipt?.notMeasured).toHaveLength(8);
+  });
+});
+
+describe('CR9 — a rollout runs only while its session grant is alive', () => {
+  const MINTED: AutomationRecipe = {
+    id: 'agent-run-minted',
+    name: 'Minted look',
+    description: 'One committed edit from a reviewed local run.',
+    loop: 'product-cleanup',
+    tags: ['agent-run', 'agent-run-recipe-mint-v1'],
+    steps: [{ type: 'minted-adjustment-add', op: 'exposure', scope: 'document', params: { exposure: 0.35 } }],
+  };
+
+  function rolloutProject(updatedAt = 10): LibraryProject {
+    return {
+      id: 'project-1',
+      name: 'Campaign',
+      createdAt: 1,
+      updatedAt,
+      documents: [
+        { id: 'doc-canary', title: 'canary.png', width: 1, height: 1, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'library/canary' } },
+        { id: 'doc-a', title: 'a.png', width: 1, height: 1, layerCount: 1, thumbnail: null, addedAt: 1, storageBytes: 10, source: { kind: 'snapshot', tileDocumentId: 'library/head-a' } },
+      ],
+    };
+  }
+
+  async function submitRollout(database: AutomationJobsDatabase, current: LibraryProject): Promise<string> {
+    const compiled = await createProjectLookExecutableRecipeV1(MINTED);
+    if (compiled.status !== 'accepted') throw new Error(`expected acceptance, got ${compiled.reason}`);
+    const result = await database.submit(buildProjectLookRolloutSubmissionV1({
+      dedupeKey: 'rollout-1',
+      assignmentId: 'assignment-1',
+      assignmentRecordDigest: 'assignment-digest',
+      project: current,
+      canaryDocumentRefId: 'doc-canary',
+      executable: compiled.executable,
+      targets: [{ documentRefId: 'doc-a', ordinal: 0, headTileDocumentId: 'library/head-a', versionCount: 0 }],
+      excluded: [],
+    }));
+    if (result.status !== 'created') throw new Error(`expected creation, got ${result.status}`);
+    return result.job.id;
+  }
+
+  it('never claims a queued rollout when no grant exists in this tab', async () => {
+    const database = new AutomationJobsDatabase({
+      databaseName: `coord-rollout-nogrant-${Math.random()}`,
+      indexedDb: new IDBFactory(),
+    });
+    const current = rolloutProject();
+    const jobId = await submitRollout(database, current);
+    const claim = vi.spyOn(database, 'claim');
+    const coordinator = new AutomationJobCoordinator({
+      database,
+      ownerId: 'no-grant-tab',
+      getProject: async () => current,
+      getRuntime: () => runtime([]),
+    });
+
+    // This is the reload case: the plan, the ledger, and the item rows all
+    // survived; the permission did not.
+    await expect(coordinator.runNext()).resolves.toEqual({ status: 'idle' });
+    expect(claim).not.toHaveBeenCalled();
+    const parked = (await database.list()).jobs.find((job) => job.id === jobId);
+    expect(parked?.status).toBe('queued');
+  });
+
+  it('claims it once a live grant exists, and parks it again when the port vanishes', async () => {
+    const database = new AutomationJobsDatabase({
+      databaseName: `coord-rollout-grant-${Math.random()}`,
+      indexedDb: new IDBFactory(),
+    });
+    const current = rolloutProject();
+    const jobId = await submitRollout(database, current);
+    let live = true;
+    const coordinator = new AutomationJobCoordinator({
+      database,
+      ownerId: 'granted-tab',
+      getProject: async () => current,
+      getRuntime: () => runtime([]),
+      projectLookRolloutGate: {
+        hasLiveGrant: () => live,
+        claimTarget: () => true,
+        // A grant that cannot supply its Library operations is not a grant.
+        createTargetPort: () => null,
+        revoke: () => undefined,
+      },
+    });
+
+    await expect(coordinator.runNext()).resolves.toEqual({ status: 'ineligible', jobId });
+
+    live = false;
+    const claim = vi.spyOn(database, 'claim');
+    await expect(coordinator.runNext()).resolves.toEqual({ status: 'idle' });
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it('spends one count per target and skips the target when the count is gone', async () => {
+    const database = new AutomationJobsDatabase({
+      databaseName: `coord-rollout-count-${Math.random()}`,
+      indexedDb: new IDBFactory(),
+    });
+    const current = rolloutProject();
+    const jobId = await submitRollout(database, current);
+    const claims: string[] = [];
+    const coordinator = new AutomationJobCoordinator({
+      database,
+      ownerId: 'counted-tab',
+      getProject: async () => current,
+      getRuntime: () => runtime([]),
+      projectLookRolloutGate: {
+        hasLiveGrant: () => true,
+        claimTarget: (_jobId, documentRefId) => { claims.push(documentRefId); return false; },
+        createTargetPort: () => ({
+          readTargetRef: () => ({ isSnapshot: true, headTileDocumentId: 'library/head-a', versionCount: 0 }),
+          mintTargetRestorePoint: async () => { throw new Error('the target must never be reached without a count'); },
+          commitHead: async () => { throw new Error('the head must never be committed without a count'); },
+          captureEditableSnapshot: async () => { throw new Error('nothing may be captured without a count'); },
+          createVersionId: () => 'reserved-1',
+          now: () => 1,
+        }),
+        revoke: () => undefined,
+      },
+    });
+
+    await coordinator.runNext();
+
+    expect(claims).toEqual(['doc-a']);
+    const items = await database.listItems(jobId);
+    expect(items.items[0]?.status).toBe('skipped');
+    expect(items.items[0]?.skipReason).toBe('This rollout permission ended before this photo ran.');
+    // Nothing was reserved, and no receipt claims otherwise.
+    expect(items.items[0]?.libraryVersion).toBeUndefined();
   });
 });

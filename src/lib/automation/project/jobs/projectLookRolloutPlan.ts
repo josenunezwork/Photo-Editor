@@ -198,9 +198,12 @@ export function buildProjectLookRolloutSubmissionV1(
     }),
     steps: [
       { id: 'preflight', label: 'Verify Project', sideEffect: 'none' },
+      // The ids are deliberately the SAME as an ordinary project batch's: the
+      // coordinator's checkpoint machinery keys on them, and a rollout wants
+      // exactly that machinery. Only the human-facing labels differ.
       // External, because a Library head replacement is a durable effect an
       // uncertain attempt must not silently retry.
-      { id: 'run-rollout', label: 'Run Look Rollout', sideEffect: 'external' },
+      { id: 'run-batch', label: 'Run Look Rollout', sideEffect: 'external' },
       { id: 'record-report', label: 'Record Rollout Report', sideEffect: 'none' },
     ],
     projectLookRollout: scope,
