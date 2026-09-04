@@ -317,3 +317,18 @@ describe('the pinned filter set is derived from the registry, not remembered', (
     expect([...WHOLE_LAYER_FILTER_SOURCES].sort()).toEqual(expected);
   });
 });
+
+describe('every reserved chunk name has a manualChunks dispatch arm', () => {
+  // Found by cr6 (2026-09-04, north-star §11.27): `agent-look` was reserved in all
+  // four registration files and the emitted-root map, and its first pinned
+  // module still landed in install-precached `assets/`, because nothing in
+  // `manualChunks` returned the name. The mapping test above starts at the chunk
+  // NAME; this is the step before it. `manualChunks` is an inline closure, so
+  // the arm is read as text — the same way the source-pin scans read theirs.
+  const VITE_CONFIG_TEXT = readFileSync(resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+  for (const name of RESERVED_CHUNK_NAMES) {
+    it(`dispatches pinned sources to '${name}'`, () => {
+      expect(VITE_CONFIG_TEXT.includes(`return '${name}'`)).toBe(true);
+    });
+  }
+});
