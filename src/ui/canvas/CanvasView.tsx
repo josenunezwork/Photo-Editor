@@ -1960,12 +1960,8 @@ export function CanvasView() {
     // CR4 takes its row in this matrix rather than inventing a second one: a
     // run-checkpoint comparison that is on screen is a human-owned view of
     // different pixels, exactly like a History scrub or a Before/After split.
-    if (
-      historyScrubPreviewRef.current
-      || state.compareEffectsEnabled
-      || state.compareEffectsPeek
-      || transientComparisonCheckpointShowingRef.current
-    ) {
+    if (historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek
+      || transientComparisonCheckpointShowingRef.current) {
       return { code: 'occupied' };
     }
 
