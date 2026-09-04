@@ -50,7 +50,7 @@ vi.mock('@/lib/automation/recipe/runtime', async (importOriginal) => {
 import {
   executeProjectLookRolloutTargetV1,
   type ProjectLookRolloutTargetPortV1,
-} from './projectBatchExecutor';
+} from './projectLookRolloutPlan';
 
 /*
  * CR9 § 11 — the contract this whole lane exists to keep.

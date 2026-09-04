@@ -16,12 +16,11 @@ import { automationExecutionGate } from './executionGate';
 import { assertMintedStepReplayAuthority, executeMintedRecipeStep } from './mintedSteps';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
 import { isAutomationMintedRecipeStep } from './recipeValidation';
-import {
-  assertProjectLookExecutableRecipeDigestV1,
-  type ProjectLookExecutableRecipeV1,
-  type ProjectLookTargetBindingV1,
-  type ProjectLookVersionCommitV1,
-  type ProjectLookVersionPreparationV1,
+import type {
+  ProjectLookExecutableRecipeV1,
+  ProjectLookTargetBindingV1,
+  ProjectLookVersionCommitV1,
+  ProjectLookVersionPreparationV1,
 } from './libraryVersionOutput';
 import {
   isSourceFileContentWitness,
@@ -769,12 +768,11 @@ export async function runProjectLookExecutableRecipeV1(
   guard?: AutomationRunGuard,
   stepObserver?: (step: AutomationStepRunResult) => Promise<void> | void,
 ): Promise<ProjectLookExecutionResultV1> {
-  // 1. The recipe about to run is the recipe that was reviewed. Re-proved per
-  //    target, because a durable record can be edited between two targets.
-  await assertProjectLookExecutableRecipeDigestV1(executable);
-  // 2. The sink, the reservation and the lease must all name one document.
+  // 1. The sink, the reservation and the lease must all name one document.
   //    Three separate stores agreeing is the only thing that makes the commit
-  //    below attributable to this run.
+  //    below attributable to this run. (The recipe's own digest is proved by
+  //    the caller, before the transient document opens, so the closed compiler
+  //    stays out of this precached module's graph.)
   if (
     capability.target.projectId !== preparation.projectId
     || capability.target.documentRefId !== preparation.documentRefId

@@ -17,17 +17,11 @@ import {
   executeProjectBatchPlan,
   executeProjectBatchTarget,
   executeAdaptiveProjectBatchTarget,
-  executeProjectLookRolloutTargetV1,
   prepareProjectBatchCriticEvidence,
   prepareProjectBatchExecution,
-  type ProjectLookRolloutTargetPortV1,
 } from './projectBatchExecutor';
 import { decodeProjectBatchPlan } from './projectBatchPlan';
-import {
-  assertProjectLookRolloutCurrentV1,
-  decodeProjectLookRolloutPlanV1,
-  expectedHeadTileFor,
-} from './projectLookRolloutPlan';
+import type { ProjectLookRolloutTargetPortV1 } from './projectLookRolloutPlan';
 import {
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
@@ -652,9 +646,16 @@ export class AutomationJobCoordinator {
       // CR9 — a rollout is prepared from its own closed scope. It shares this
       // whole loop's fencing, pause/cancel handling and ledger discipline; only
       // the per-target work below differs.
-      const rollout = job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
-        ? decodeProjectLookRolloutPlanV1(job.plan)
+      // The rollout module is imported HERE, before any lease-held work, on
+      // the same rule CR8's evaluator follows: a first-use chunk fetch must
+      // never be in flight while a durable lease or a transient document is
+      // open. It is dynamic so the closed compiler, the target executor and
+      // the currentness chain stay out of the install-precached Jobs graph —
+      // nobody who never presses the button pays for them.
+      const rolloutModule = job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
+        ? await import('./projectLookRolloutPlan')
         : null;
+      const rollout = rolloutModule ? rolloutModule.decodeProjectLookRolloutPlanV1(job.plan) : null;
       if (job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND && !rollout) {
         throw new Error('This look rollout job has an invalid durable plan.');
       }
@@ -846,7 +847,7 @@ export class AutomationJobCoordinator {
               const witness = rollout.scope.targetWitnesses.find((entry) => entry.documentRefId === item.documentRefId);
               const liveProject = await this.options.getProject(rollout.scope.projectId);
               const ledgerNow = await this.options.database.listItems(job.id);
-              const currentness = assertProjectLookRolloutCurrentV1(rollout.scope, liveProject, ledgerNow.items);
+              const currentness = rolloutModule!.assertProjectLookRolloutCurrentV1(rollout.scope, liveProject, ledgerNow.items);
               if (!witness || currentness.status !== 'current') {
                 this.options.projectLookRolloutGate?.revoke(job.id, currentness.status === 'current' ? 'target-missing' : currentness.reason);
                 requireMutation(
@@ -862,11 +863,11 @@ export class AutomationJobCoordinator {
                 );
               } else {
                 const targetRef = liveProject?.documents.find((document) => document.id === item.documentRefId);
-                const result = await executeProjectLookRolloutTargetV1({
+                const result = await rolloutModule!.executeProjectLookRolloutTargetV1({
                   executable: rollout.executable,
                   binding: { jobId: job.id, ordinal: item.ordinal, projectId: rollout.scope.projectId, documentRefId: item.documentRefId },
                   title: targetRef?.title ?? item.documentRefId,
-                  expectedHeadTileDocumentId: expectedHeadTileFor(witness, item.libraryVersion),
+                  expectedHeadTileDocumentId: rolloutModule!.expectedHeadTileFor(witness, item.libraryVersion),
                   expectedProjectUpdatedAt: liveProject?.updatedAt ?? rollout.scope.projectUpdatedAt,
                   recordIntent: async (receipt) => {
                     requireMutation(await this.options.database.recordItemLibraryVersion(job.id, fence, item.ordinal, receipt), 'record the Library version intent');
