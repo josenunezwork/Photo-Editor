@@ -522,3 +522,24 @@ receipt is ordered before the acknowledgement — whichever keeps ADR 0023's one
 and lets cr4-peek's scenario assert persistence again instead of emission. The e2e assertion pattern the
 repair introduced (a MutationObserver installed on quiet ground before the press, asserted with
 `expect.poll`) is the right way to prove a transient; it stays.
+
+### 11.25 One restore point per Instant run, and the ADR 0023/0061 reading (orchestrator, 2026-09-04)
+
+cr4-window measured that an Instant run writes **two** Library versions — the awaited admission's (ADR 0070
+decision 3's restore point) and AX21's ordinary per-run-id trigger — stable at +2, costing two of the five
+capacity slots per run, against decision 3's "exactly one". Decision: a defect. Lane **cr4-restore**
+(`lanes/cr4restore.impl.md`) makes AX21's per-run trigger recognise the version the admission already minted
+for that run id (the coordinator's proof carries the version id) and mint nothing, keeping the trigger for
+every non-Instant run byte-identical; proven in Chromium by counting Library versions after one Instant run
+(+1) and after one ordinary run (+1). It runs before RENAME because it touches the restore-point tests RENAME
+re-pins. The 22 additive lines cr4-window placed in `AgentRunStreamRegion.tsx` (the acknowledgement's own
+`role="status"`) are accepted — the brief named the wrong file for that JSX.
+
+**The ADR 0023 / 0061 amendment tension** ("counted to one child window and at most four mutations" against
+"revoked on any fresh visual-preview requirement") is read the way cr4-window built it: the count governs, and
+"fresh visual-preview requirement" means one the window did not itself arm — a requirement raised by anything
+other than the window's own next step revokes; the window preparing its own next preview does not. cr4-restore
+writes that sentence as a dated amendment blockquote into ADR 0023 and ADR 0061. Two observations from the same
+lane are recorded, not acted on: AX26's `tightenAgentRunPlanEvaluationV1` has no consumer (whoever wires it must
+tighten the composed relief value, not only the plan arm), and no `Edits N/4` surface exists — the run-history
+group label is the counter, which is enough.
