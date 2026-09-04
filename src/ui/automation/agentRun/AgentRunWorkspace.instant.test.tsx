@@ -332,6 +332,42 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     expect(screen.getByRole('button', { name: 'Prepare Exact Preview' })).toBeTruthy();
   });
 
+  /*
+    CR4-mount (north-star § 11.21) — the one chip host renders for a live
+    run-history group, and a window that has applied nothing is not one.
+
+    The positive half of that rule needs a witnessed, marked commit, which only
+    a full local run produces; it is proven at the presentation level in
+    `proposal/AgentCanvasReplyControls.test.tsx` and at the rule level in
+    `src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts`. This is the
+    negative half, where the whole workspace is standing: an admitted window
+    with zero edits shows no chip, because there is nothing to keep, compare, or
+    rewind, and a chip promising "hold to compare" over a document nothing has
+    changed would be a control with nothing behind it.
+  */
+  it('an admitted window with no witnessed edits shows no chip host at all', async () => {
+    const user = userEvent.setup();
+    trackDocumentInLibrary(
+      0,
+      vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
+    );
+    const { container } = await renderSettledKeylessWorkspace();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+      'brighten the sky',
+    );
+    await user.click(screen.getByTestId('agent-instant-posture-instant'));
+    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    await waitFor(() => expect(run.disabled).toBe(false));
+    await user.click(run);
+
+    // The window really is admitted — the exit is the state's own witness.
+    expect(await screen.findByTestId('agent-instant-exit')).toBeTruthy();
+    expect(container.querySelector('[data-agent-canvas-reply-controls]')).toBeNull();
+    expect(document.querySelector('[data-agent-canvas-reply-trigger]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Agent run history:/ })).toBeNull();
+  });
+
   it('the exit revokes the window and restores the ordinary control', async () => {
     const user = userEvent.setup();
     trackDocumentInLibrary(

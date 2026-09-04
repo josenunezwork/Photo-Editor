@@ -56,7 +56,11 @@ import {
   AGENT_CANVAS_REPLY_PLAN_APPROVE_COPY,
   AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
   AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY,
+  AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
+  AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY,
+  AGENT_INSTANT_EXIT_ACTION_COPY,
   agentCanvasReplyAccessibleNameV1,
+  agentInstantCanvasReplyAccessibleNameV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AgentRunRegion } from './AgentRunRegion';
 import { OutcomeVerdictBadge } from '@/ui/automation/agentRun/workspace/OutcomeVerdictBadge';
@@ -224,6 +228,88 @@ function AgentCanvasReplyHost({
   );
 }
 
+/**
+ * CR4-mount — whether the one host has a run-history group and nothing else to
+ * show, and the two values it needs when it does (north-star § 11.21).
+ *
+ * cr1's host renders while `canvasReply !== null` — while something is pending
+ * review — and an admitted Instant window is exactly the state where nothing
+ * is. Rather than a second chip, the same host renders for the run-history
+ * group alone; this is that rule, written once, as a function so it can be
+ * falsified rather than read.
+ *
+ * Three facts have to hold, and every one of them is decided by the workspace,
+ * where the window lives:
+ *
+ * 1. cr1 is not already rendering. A pending review with a canvas frame owns
+ *    the host, keeps its own `Approve` primary, and appends this group itself.
+ * 2. There is a group. A window with zero witnessed edits publishes none —
+ *    there is nothing to keep, compare, or rewind.
+ * 3. `keep` is non-null. The workspace supplies it only for a PROVEN keyless
+ *    seat with a live grant, the same proof Half A's posture is gated on, so a
+ *    provider intake never grows a keyless control for the length of a probe.
+ */
+export function agentInstantCanvasReplyHostV1(input: {
+  readonly canvasReply: AgentRunCanvasReplyPresentation | null;
+  readonly instantFrameGroup: AgentCanvasReplyFrameGroup | null;
+  readonly instantKeep: (() => void) | null;
+}): Readonly<{ group: AgentCanvasReplyFrameGroup; keep: () => void }> | null {
+  const { canvasReply, instantFrameGroup, instantKeep } = input;
+  if (canvasReply !== null) return null;
+  if (instantFrameGroup === null || instantKeep === null) return null;
+  return Object.freeze({ group: instantFrameGroup, keep: instantKeep });
+}
+
+/**
+ * The one host again, on the seat where the run-history group is all there is.
+ *
+ * It is the same component, the same trigger, and the same listbox: the only
+ * differences are the ones the state forces. The strip's primary is **Keep**,
+ * the post-commit verb (§ 3.6's verb table) wired to Half A's one settlement
+ * path; the fixed `Back to Review` is absent unless a review is actually
+ * pending; the optional third control is Half A's always-visible exit; and the
+ * desktop sentence is the caller's, because cr1's says an applied edit is an
+ * uncommitted view that Approve still has to resolve.
+ *
+ * The primary and the third control stay behind the host's own effective-peek
+ * gate, unchanged. On the desktop column this is the chip, the group's summary
+ * line, the listbox, and the group's own `Rewind to This Point…` action.
+ */
+function AgentInstantCanvasReplyHost({
+  exit,
+  group,
+  keep,
+  onReturnToReview,
+  selectedFrameId,
+}: {
+  readonly exit: (() => void) | null;
+  readonly group: AgentCanvasReplyFrameGroup;
+  readonly keep: () => void;
+  readonly onReturnToReview: (() => void) | null;
+  readonly selectedFrameId: string | null;
+}) {
+  return (
+    <AgentCanvasReplyControls
+      detail={AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY}
+      frameGroups={[group]}
+      // § 4.2's identity/summary slot: the group's own singular/plural label,
+      // so the summary is legible before the listbox is ever opened.
+      identity={group.label}
+      onReturnToReview={onReturnToReview}
+      primaryAction={{ label: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, onActivate: keep }}
+      // The listbox always has a selected option; with no rewind target chosen
+      // that is this group's own first frame, never cr1's `committed`, which
+      // is not one of these frames.
+      selectedFrameId={selectedFrameId ?? group.frames[0]?.id ?? ''}
+      status="idle"
+      triggerAccessibleName={agentInstantCanvasReplyAccessibleNameV1(group.label)}
+      {...(exit === null
+        ? {}
+        : { secondaryAction: { label: AGENT_INSTANT_EXIT_ACTION_COPY, onActivate: exit } })}
+    />
+  );
+}
+
 export interface AgentRunDecisionRegionProps {
   readonly acceptRepairOffer: () => void;
   readonly acceptedMutationLedger: AgentAcceptedMutationLedgerV1;
@@ -280,6 +366,15 @@ export interface AgentRunDecisionRegionProps {
   readonly instantFrameGroup?: AgentCanvasReplyFrameGroup | null;
   /** CR4 — its selected rewind target's frame id, or `null`. */
   readonly instantSelectedFrameId?: string | null;
+  /**
+   * CR4-mount — Keep, for the seat where the run-history group is the only
+   * group the host has. Non-null ONLY for a proven keyless seat with a live
+   * grant and at least one witnessed edit; it settles this window's marks
+   * through Half A's one Keep path and closes the window.
+   */
+  readonly instantKeep?: (() => void) | null;
+  /** CR4-mount — Half A's always-visible exit, as the strip's third control. */
+  readonly instantExit?: (() => void) | null;
   readonly canvasReplySelectCommittedFrame: () => void;
   readonly canvasReplySelectProposalFrame: () => void;
   readonly previewPendingProposal: () => Promise<void>;
@@ -359,6 +454,8 @@ export function AgentRunDecisionRegion({
   canvasReplySelectProposalFrame,
   instantFrameGroup = null,
   instantSelectedFrameId = null,
+  instantKeep = null,
+  instantExit = null,
   compareProposalOptions,
   declineRepairOffer,
   deferredResults,
@@ -437,6 +534,16 @@ export function AgentRunDecisionRegion({
    */
   const [strengthPresentation, setStrengthPresentation] =
     useState<AgentProposalStrengthPresentationV1 | null>(null);
+  /**
+   * CR4-mount — the one host's second occupant, when cr1 has no frame to show.
+   * `null` in every other state, including every provider seat, so nothing
+   * outside a proven keyless Instant window can reach this mount.
+   */
+  const instantHost = agentInstantCanvasReplyHostV1({
+    canvasReply,
+    instantFrameGroup,
+    instantKeep,
+  });
   return (
     <AgentRunRegion
       region="decision"
@@ -657,6 +764,29 @@ export function AgentRunDecisionRegion({
           )}
         </>
       ) : null}
+      {/*
+        CR4-mount — the same host, for a live run-history group (north-star
+        § 11.21). It renders only where cr1's does not: an admitted Instant
+        window is the state in which nothing is pending review, and without
+        this mount the hold-to-compare, the filmstrip and the two-press rewind
+        have no host on screen during ordinary Instant work.
+      */}
+      {instantHost === null ? null : (
+        <AgentInstantCanvasReplyHost
+          exit={instantExit}
+          group={instantHost.group}
+          keep={instantHost.keep}
+          // Back to Review only when there IS a review to go back to; on the
+          // ordinary Instant seat there is none, and the fixed control is
+          // absent rather than returning to nowhere.
+          onReturnToReview={
+            pendingPlanReview || pendingProposalReview
+              ? canvasReplySelectCommittedFrame
+              : null
+          }
+          selectedFrameId={instantSelectedFrameId}
+        />
+      )}
       {renderedResultConversation && !pendingProposalReview ? (
         <>
           <AgentRunDeferredSurface>

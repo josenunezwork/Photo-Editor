@@ -40,6 +40,13 @@ describe('agent decision region membership', () => {
       // mounted anywhere else would be a second value control over the same
       // canvas, which is the thing the one-host contract exists to prevent.
       '<AgentProposalStrengthRail',
+      // CR4-mount — the one host's second seat, for a live run-history group
+      // (north-star §11.21). It is the SAME host through a second local
+      // wrapper in this same region, which is why `<AgentCanvasReplyControls`
+      // above still has exactly one owning module: a run-history chip mounted
+      // anywhere else would be the second chip the composition contract
+      // exists to prevent.
+      '<AgentInstantCanvasReplyHost',
     ]);
   });
 });

@@ -323,6 +323,7 @@ import {
   AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY,
   AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
   AGENT_INSTANT_EXIT_IN_FLIGHT_COPY,
+  AGENT_INSTANT_WINDOW_KEPT_COPY,
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
@@ -6632,6 +6633,46 @@ export function AgentRunWorkspace({
   );
 
   /**
+   * CR4 § 3.6's settlement, as one function.
+   *
+   * Explicit Keep settles a WINDOW rather than ending the conversation: every
+   * still-applied mark is recorded `kept` exactly once, the window index
+   * advances so the next child can be admitted, the grant and its comparison
+   * checkpoint are released, and the child run id is cleared. It returns
+   * whether this session actually was an Instant parent, which is the same
+   * boolean `keepReviewedResult` has always computed before doing this work —
+   * extracted here, not duplicated, so the host's Keep and the result card's
+   * Keep are one settlement path with one meaning (CR4-mount).
+   *
+   * A no-op with no live grant, so a second Keep settles nothing twice.
+   */
+  const settleInstantWindowKept = useCallback((): boolean => {
+    if (instantGrantRef.current === null) return false;
+    flushInstantVerdicts(instantVerdictLedgerRef.current.settleKept());
+    instantWindowIndexRef.current += 1;
+    releaseInstantWindow();
+    instantChildRunIdRef.current = null;
+    return true;
+  }, [flushInstantVerdicts, releaseInstantWindow]);
+
+  /**
+   * CR4-mount — Keep, pressed on the one chip host rather than on a result
+   * card (north-star § 11.21).
+   *
+   * It is the settlement above and nothing else. It approves no pending
+   * proposal, publishes no witness, mutates no document, and touches no
+   * outcome-memory row: the edits it settles were each already proven at their
+   * own commit boundary, and the only thing this press decides is that the
+   * person is done with this window.
+   */
+  const keepInstantWindow = useCallback(() => {
+    if (!settleInstantWindowKept()) return;
+    setInstantSelectedCheckpoint(null);
+    setCheckpointStatus(AGENT_INSTANT_WINDOW_KEPT_COPY);
+    addTimeline('instant-window-kept', 'ok');
+  }, [addTimeline, settleInstantWindowKept]);
+
+  /**
    * Why Instant is or is not offered, for the exact draft source on screen.
    *
    * `null` means ABSENT, not disabled: every provider seat renders the intake
@@ -8144,13 +8185,11 @@ export function AgentRunWorkspace({
     //
     // A proposal that never produced a witnessed native command is not in the
     // ledger, so it is neither kept nor counted: Keep is not blanket approval.
-    const instantParent = instantGrantRef.current !== null;
-    if (instantParent) {
-      flushInstantVerdicts(instantVerdictLedgerRef.current.settleKept());
-      instantWindowIndexRef.current += 1;
-      releaseInstantWindow();
-      instantChildRunIdRef.current = null;
-    }
+    //
+    // CR4-mount extracted the four statements this used to inline into
+    // `settleInstantWindowKept`, byte-for-byte and in the same order, so the
+    // host's Keep and this one are the same act rather than two.
+    const instantParent = settleInstantWindowKept();
     if (!rememberKeptResult) {
       if (mountedRef.current)
         setCheckpointStatus(CHECKPOINT_STATUS_COPY['result-kept-memory-off']);
@@ -8203,9 +8242,10 @@ export function AgentRunWorkspace({
     addTimeline('result-kept', 'ok');
   }, [
     addTimeline,
-    flushInstantVerdicts,
-    releaseInstantWindow,
     rememberKeptResult,
+    // CR4-mount: the two Instant dependencies moved inside
+    // `settleInstantWindowKept`, whose own identity now stands for both.
+    settleInstantWindowKept,
     // `setStage` is a useCallback([]) identity over a ref and state setter.
     setStage,
   ]);
@@ -10527,6 +10567,33 @@ export function AgentRunWorkspace({
                     : 'agent-instant-run-history-edit-' +
                       instantSelectedCheckpoint.toString()
               }
+              /*
+                CR4-mount — the two strip slots that turn the run-history group
+                into a seat the one host can render on its own (north-star
+                § 11.21). `instantKeep` carries the WHOLE admissibility proof,
+                decided here where the window lives:
+
+                  · `instantAvailability !== null` — the seat is PROVEN
+                    keyless. It is the same predicate Half A's posture is gated
+                    on, including its withhold while a provider probe is
+                    unanswered, so a provider intake never grows an Instant
+                    control for the length of that probe;
+                  · a live grant — the only state in which this group's hold,
+                    its checkpoint audition and its rewind action are actually
+                    live, because every path that drops the grant also releases
+                    the comparison checkpoint they all read;
+                  · at least one witnessed edit — a window that has applied
+                    nothing has nothing to keep, compare, or rewind, and shows
+                    no host at all.
+              */
+              instantKeep={
+                instantAvailability !== null &&
+                instantGrant !== null &&
+                instantEdits.length > 0
+                  ? keepInstantWindow
+                  : null
+              }
+              instantExit={instantGrant !== null ? exitInstantToAsk : null}
               acceptedMutationLedger={acceptedMutationLedger}
               addCurrentToProjectAndOpen={addCurrentToProjectAndOpen}
               allowlistStateRef={allowlistStateRef}

@@ -1512,6 +1512,15 @@ export const AGENT_INSTANT_EXIT_IMMEDIATE_COPY =
   'Ask before each edit is on. Future edits will wait for your review.';
 export const AGENT_INSTANT_EXIT_IN_FLIGHT_COPY =
   'Finishing the current edit. Future edits will wait for your review.';
+/**
+ * CR4-mount — the acknowledgement for a Keep pressed on the one chip host.
+ *
+ * It states what actually happened: the window closed, the edits stayed, and
+ * the next window will buy its own restore point. It must not imply a Library
+ * version was written by this press — none is — and it never says “Undo”.
+ */
+export const AGENT_INSTANT_WINDOW_KEPT_COPY =
+  'Kept. These agent edits stay in History, and Instant saves a new restore point before the next window.';
 /** Not a `CHECKPOINT_STATUS_COPY` code: that table is orchestrator-owned, and
  * this carries no authority — the Keep happened; a tally was lost, not a decision. */
 export const AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY =
