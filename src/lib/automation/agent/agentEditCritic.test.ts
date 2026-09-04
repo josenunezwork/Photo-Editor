@@ -396,6 +396,10 @@ describe('agent edit critics — purity and authority isolation', () => {
     const allowed = new Set([
       'src/lib/automation/agent/agentEditCritic.ts',
       'src/lib/automation/agent/agentEditCritic.test.ts',
+      // cr3b's CanvasView boundary test (2026-09-03) names the critic in its
+      // list of modules CanvasView must never import; a textual mention that
+      // exists to keep the critic OUT of the eager graph is not an import.
+      'src/ui/canvas/CanvasView.agentCapability.test.ts',
     ]);
     const srcRoot = join(process.cwd(), 'src');
     const files: string[] = [];
