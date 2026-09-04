@@ -1825,10 +1825,10 @@ precached URL count unchanged at 64, shape guard clean. The first cut of the Job
 kB of install precache by loading `agentCriticRuntimeFromModuleV1` on the disclosure's dynamic edge
 — §6.4's exact prohibition — and was replaced by an inline trigger map with an equality assertion
 against the projection adapter.
-**Union gate (orchestrator, copied `node_modules`) over `c3c17f3a`:** full serial Vitest **13,865 passed**, byte
+**Union gate (orchestrator, copied `node_modules`) over `9d0905eb` (the gated tip, rebased onto main as `44f0acce`):** full serial Vitest **13,865 passed**, byte
 gates green (install-precache 1122.40 of 1126, Agent on-demand 394.07 of 430), agent config **133 passed**
 (both critic arms included), `chromium-desktop` **107 passed**. Orchestrator mutant "the capture ignores the
 lease's owner token" **survived** 116 tests and is recorded as an equivalent mutant over layered guards (the
 monotonic generation and the live-lease check cover a stale owner); a discriminating case — a lease replaced
-by a different owner mid-capture — is handed to the cr8-evidence tail lane. Landed by fast-forward at `c3c17f3a`.
+by a different owner mid-capture — is handed to the cr8-evidence tail lane. Landed by fast-forward at `44f0acce` (a first landing chain on 2026-09-04 recorded `c3c17f3a` by mistake: its fast-forward was refused because main had moved by one docs commit after the gate's rebase, and the branch was recreated from the gated tip and landed here).
 
