@@ -108,7 +108,7 @@ export interface AutomationJobPlan {
    * background worker may claim.  Their remaining recipe-shaped fields are a
    * fixed display descriptor for the existing Jobs surface only.
    */
-  kind: 'project-batch-v1' | 'generic-v1' | 'interactive-agent-run-v1';
+  kind: 'project-batch-v1' | 'generic-v1' | 'interactive-agent-run-v1' | 'project-look-rollout-v1';
   recipeId: string;
   recipeVersion: string;
   /** Exact validated recipe used by this job; durable replay never re-resolves by id. */
@@ -130,6 +130,11 @@ export interface AutomationJobPlan {
   goalEnvelopeSnapshot?: AdaptiveGoalEnvelopeV1;
   envelopeFingerprint?: string;
   envelopeProvenance?: { kind: 'reviewed-adaptive-envelope-v1'; reviewedAt: number; approvedCanaryDocumentRefId: string };
+  /**
+   * CR9 — the closed rollout scope. Present exactly when
+   * `kind === 'project-look-rollout-v1'`, and never on any other kind.
+   */
+  projectLookRollout?: ProjectLookRolloutPlanV1;
   /** Present and fixed only for non-runnable interactive recovery records. */
   executionAuthority?: 'none';
   /** Interactive recovery can only be entered from a foreground user action. */
@@ -248,6 +253,10 @@ export interface AutomationJobItem {
    * settlement prerequisite; see {@link AutomationJobCriticReceipt}.
    */
   criticReceipt?: AutomationJobCriticReceipt;
+  /** CR9 — this target's Library version facts. Evidence, never authority. */
+  libraryVersion?: AutomationJobLibraryVersionReceiptV1;
+  /** CR9 — the human verdict recorded in Morning Review. */
+  reviewDecision?: AutomationJobReviewDecisionV1;
 }
 
 /**
@@ -294,6 +303,87 @@ export interface AutomationJobCriticReceipt {
   readonly deltas: readonly AutomationJobCriticDelta[];
   readonly notMeasured: readonly AutomationJobCriticId[];
 }
+
+/*
+ * ─────────────────────────────────────────────────────────────────────────────
+ * CR9 — the project-look rollout wire layer.
+ *
+ * Everything here is EVIDENCE. A rollout job carries the ids, digests and
+ * timestamps needed to reconcile three stores that cannot commit together (the
+ * Jobs database, the Library metadata database, and the tile store), and it
+ * carries nothing that could be mistaken for permission: the plan says
+ * `executionAuthority: 'none'` literally, and the only thing that lets a target
+ * run is a live in-memory grant the coordinator is handed separately and that
+ * no reload can reproduce.
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
+
+export const PROJECT_LOOK_ROLLOUT_JOB_KIND = 'project-look-rollout-v1' as const;
+
+/**
+ * The cap: one canary plus at most 23 others, so the total reviewed scope is
+ * ADR 0060's 24. The canary is counted because it is one of the photos the
+ * person's decision covers, not a free extra.
+ */
+export const MAX_PROJECT_LOOK_ROLLOUT_TARGETS = 23;
+
+/** What one target looked like when the person pressed the button. */
+export interface ProjectLookTargetWitnessV1 {
+  readonly documentRefId: string;
+  /** Position in exact project order among the admitted targets. */
+  readonly ordinal: number;
+  readonly headTileDocumentId: string;
+  readonly versionCount: number;
+}
+
+/** A target that will not run, and the sentence that says why. */
+export interface ProjectLookSkipV1 {
+  readonly documentRefId: string;
+  readonly reason: string;
+}
+
+export interface ProjectLookRolloutPlanV1 {
+  readonly kind: typeof PROJECT_LOOK_ROLLOUT_JOB_KIND;
+  readonly executionAuthority: 'none';
+  readonly assignmentId: string;
+  readonly assignmentRecordDigest: string;
+  readonly projectId: string;
+  readonly projectUpdatedAt: number;
+  readonly canaryDocumentRefId: string;
+  /** Project order, at most {@link MAX_PROJECT_LOOK_ROLLOUT_TARGETS}. */
+  readonly targetWitnesses: readonly ProjectLookTargetWitnessV1[];
+  /** Identity of the executable recipe; the steps live in `recipeSnapshot`. */
+  readonly recipeDigest: string;
+  readonly excluded: readonly ProjectLookSkipV1[];
+}
+
+/**
+ * One target's Library facts, written at each of four moments.
+ *
+ * The states are not decoration. A crash can land between any two of the three
+ * stores, and only the state plus the exact ids can tell the difference
+ * between "the version exists and the head does not" (retryable) and "both
+ * happened but the receipt did not" (reconcilable) and "we cannot tell"
+ * (uncertain, and stopped). A receipt carries ids and times only — never a
+ * tile, a thumbnail, a data URL, or a grant.
+ */
+export interface AutomationJobLibraryVersionReceiptV1 {
+  readonly version: 1;
+  readonly state: 'intent' | 'prepared' | 'committed' | 'put-back';
+  /** The reserved pre-run version. It points at {@link priorTileId}. */
+  readonly versionId: string;
+  /** The head this target had before the rollout touched it. */
+  readonly priorTileId: string;
+  /** The installed head after a commit; `null` before one. */
+  readonly currentTileId: string | null;
+  /** Where the batch head went after a put-back; `null` before one. */
+  readonly alternateVersionId: string | null;
+  readonly projectUpdatedAt: number;
+  readonly at: number;
+}
+
+/** A human verdict in Morning Review. Metadata only; it grants nothing. */
+export type AutomationJobReviewDecisionV1 = 'kept' | 'put-back';
 
 export interface AutomationJobResolvedDecision {
   kind: 'adaptive-resolved-decision-v1';
@@ -795,16 +885,119 @@ function decodeAutomationJobCriticReceipt(value: unknown): AutomationJobCriticRe
   return { kind: 'automation-job-critic-v1', executionAuthority: 'none', deltas, notMeasured };
 }
 
+/**
+ * CR9 — the exact rollout-plan decoder. Every rule is a rejection.
+ *
+ * The cap, the ordering, the literal authority and the two-list disjointness
+ * are all checked here rather than trusted from the writer, because this is
+ * the boundary a record crosses after a reload — the one moment when the code
+ * that wrote it is no longer in memory to be believed.
+ */
+function decodeProjectLookRolloutPlanV1(value: unknown): ProjectLookRolloutPlanV1 | null {
+  if (!isObject(value) || !hasOnlyKeys(value, [
+    'kind', 'executionAuthority', 'assignmentId', 'assignmentRecordDigest', 'projectId',
+    'projectUpdatedAt', 'canaryDocumentRefId', 'targetWitnesses', 'recipeDigest', 'excluded',
+  ])) return null;
+  if (value.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND || value.executionAuthority !== 'none') return null;
+  if (!isNonEmptyString(value.assignmentId, 256) || !isNonEmptyString(value.assignmentRecordDigest, 256)
+    || !isNonEmptyString(value.projectId, 256) || !isNonEmptyString(value.canaryDocumentRefId, 256)
+    || !isNonEmptyString(value.recipeDigest, 256) || !isFiniteNumber(value.projectUpdatedAt)) return null;
+  if (!Array.isArray(value.targetWitnesses) || !Array.isArray(value.excluded)) return null;
+  if (value.targetWitnesses.length === 0 || value.targetWitnesses.length > MAX_PROJECT_LOOK_ROLLOUT_TARGETS) return null;
+  if (value.excluded.length > MAX_PROJECT_LOOK_ROLLOUT_TARGETS + 1) return null;
+
+  const seen = new Set<string>([value.canaryDocumentRefId]);
+  const targetWitnesses: ProjectLookTargetWitnessV1[] = [];
+  for (const [index, candidate] of value.targetWitnesses.entries()) {
+    if (!isObject(candidate) || !hasOnlyKeys(candidate, ['documentRefId', 'ordinal', 'headTileDocumentId', 'versionCount'])) return null;
+    if (!isNonEmptyString(candidate.documentRefId, 256) || !isNonEmptyString(candidate.headTileDocumentId, 512)) return null;
+    // Exact project order, densely numbered: a gap or a repeat would make the
+    // "photo 3 of 7" a person reads unattributable to a row.
+    if (candidate.ordinal !== index) return null;
+    if (!isNonNegativeInteger(candidate.versionCount) || candidate.versionCount > 5) return null;
+    // The canary is already done. A plan that also lists it as a target would
+    // run the look twice on one photo and spend two version slots.
+    if (seen.has(candidate.documentRefId)) return null;
+    seen.add(candidate.documentRefId);
+    targetWitnesses.push(candidate as unknown as ProjectLookTargetWitnessV1);
+  }
+
+  const excluded: ProjectLookSkipV1[] = [];
+  const excludedIds = new Set<string>();
+  for (const candidate of value.excluded) {
+    if (!isObject(candidate) || !hasOnlyKeys(candidate, ['documentRefId', 'reason'])) return null;
+    if (!isNonEmptyString(candidate.documentRefId, 256) || !isSafeDisplayText(candidate.reason, 320)) return null;
+    // A ref cannot be both a target and a skip, and cannot be skipped twice.
+    if (seen.has(candidate.documentRefId) || excludedIds.has(candidate.documentRefId)) return null;
+    excludedIds.add(candidate.documentRefId);
+    excluded.push(candidate as unknown as ProjectLookSkipV1);
+  }
+
+  try { assertDurableAutomationMetadataSafe(value); } catch { return null; }
+  return {
+    kind: PROJECT_LOOK_ROLLOUT_JOB_KIND,
+    executionAuthority: 'none',
+    assignmentId: value.assignmentId,
+    assignmentRecordDigest: value.assignmentRecordDigest,
+    projectId: value.projectId,
+    projectUpdatedAt: value.projectUpdatedAt,
+    canaryDocumentRefId: value.canaryDocumentRefId,
+    targetWitnesses,
+    recipeDigest: value.recipeDigest,
+    excluded,
+  };
+}
+
+/** CR9 — the receipt decoder. State and pointers must agree exactly. */
+function decodeAutomationJobLibraryVersionReceipt(
+  value: unknown,
+): AutomationJobLibraryVersionReceiptV1 | null {
+  if (!isObject(value) || !hasOnlyKeys(value, [
+    'version', 'state', 'versionId', 'priorTileId', 'currentTileId', 'alternateVersionId', 'projectUpdatedAt', 'at',
+  ])) return null;
+  if (value.version !== 1 || !['intent', 'prepared', 'committed', 'put-back'].includes(String(value.state))) return null;
+  if (!isNonEmptyString(value.versionId, 256) || !isNonEmptyString(value.priorTileId, 512)) return null;
+  if (!(value.currentTileId === null || isNonEmptyString(value.currentTileId, 512))) return null;
+  if (!(value.alternateVersionId === null || isNonEmptyString(value.alternateVersionId, 256))) return null;
+  if (!isFiniteNumber(value.projectUpdatedAt) || !isFiniteNumber(value.at)) return null;
+  const state = value.state as AutomationJobLibraryVersionReceiptV1['state'];
+  // Before a commit there is no new head; after one there is. A record that
+  // says otherwise cannot be reconciled and must not be repaired into one.
+  if ((state === 'intent' || state === 'prepared') && value.currentTileId !== null) return null;
+  if ((state === 'committed' || state === 'put-back') && value.currentTileId === null) return null;
+  // The alternate pointer exists only once a put-back moved the batch head.
+  if (state !== 'put-back' && value.alternateVersionId !== null) return null;
+  if (state === 'put-back' && value.alternateVersionId === null) return null;
+  // A put-back restored the pre-run version, so the head IS the prior tile.
+  if (state === 'put-back' && value.currentTileId !== value.priorTileId) return null;
+  return value as unknown as AutomationJobLibraryVersionReceiptV1;
+}
+
 export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance', 'executionAuthority', 'resumePolicy'])) return null;
-  if (value.schemaVersion !== 1 || !['project-batch-v1', 'generic-v1', INTERACTIVE_AGENT_RUN_JOB_KIND].includes(String(value.kind)) || !isNonEmptyString(value.recipeId) || !isNonEmptyString(value.recipeVersion)) return null;
+  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance', 'projectLookRollout', 'executionAuthority', 'resumePolicy'])) return null;
+  if (value.schemaVersion !== 1 || ![
+    'project-batch-v1', 'generic-v1', INTERACTIVE_AGENT_RUN_JOB_KIND, PROJECT_LOOK_ROLLOUT_JOB_KIND,
+  ].includes(String(value.kind)) || !isNonEmptyString(value.recipeId) || !isNonEmptyString(value.recipeVersion)) return null;
   if (value.kind === INTERACTIVE_AGENT_RUN_JOB_KIND) {
     const expected = createInteractiveAgentRunJobPlan();
     if (canonicalMetadataJson(value) !== canonicalMetadataJson(expected)) return null;
     try { assertDurableAutomationMetadataSafe(expected); } catch { return null; }
     return expected;
   }
-  if (value.executionAuthority !== undefined || value.resumePolicy !== undefined) return null;
+  // CR9 — the rollout kind is the one other kind that carries the literal
+  // authority marker, and it is REQUIRED there: a record missing it would be a
+  // plan that never said it cannot run itself.
+  const isProjectLookRollout = value.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND;
+  let projectLookRollout: ProjectLookRolloutPlanV1 | undefined;
+  if (isProjectLookRollout) {
+    if (value.executionAuthority !== 'none' || value.resumePolicy !== undefined) return null;
+    projectLookRollout = decodeProjectLookRolloutPlanV1(value.projectLookRollout) ?? undefined;
+    if (!projectLookRollout) return null;
+  } else {
+    if (value.executionAuthority !== undefined || value.resumePolicy !== undefined) return null;
+    // The rollout scope belongs to the rollout kind and to nothing else.
+    if (value.projectLookRollout !== undefined) return null;
+  }
   const recipeSnapshot = decodeRecipeSnapshot(value.recipeSnapshot);
   if (!recipeSnapshot) return null;
   if (projectBatchActionPolicyErrors(recipeSnapshot).length > 0) return null;
@@ -822,6 +1015,7 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
     target = { kind: 'attachments' };
   } else return null;
   if (value.kind === 'project-batch-v1' && target.kind !== 'project') return null;
+  if (isProjectLookRollout && (target.kind !== 'project' || target.projectId !== projectLookRollout!.projectId)) return null;
   const parameters = decodeScalarParameters(value.parameters);
   if (!parameters) return null;
   const plannerProvenance = value.plannerProvenance === undefined ? undefined : decodePlannerProvenance(value.plannerProvenance);
@@ -862,7 +1056,7 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
   // Presence is an authority marker: an explicit empty collection means an
   // AI approval was reviewed and contains no look steps. Preserve it through
   // decoding instead of collapsing it into a legacy omission.
-  const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}), ...(goalEnvelopeSnapshot ? { goalEnvelopeSnapshot, envelopeFingerprint: envelopeFingerprint!, envelopeProvenance: envelopeProvenance! } : {}) };
+  const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}), ...(goalEnvelopeSnapshot ? { goalEnvelopeSnapshot, envelopeFingerprint: envelopeFingerprint!, envelopeProvenance: envelopeProvenance! } : {}), ...(projectLookRollout ? { projectLookRollout, executionAuthority: 'none' as const } : {}) };
   try { assertDurableAutomationMetadataSafe(decoded); } catch { return null; }
   return decoded;
 }
@@ -932,7 +1126,7 @@ function decodeOutcome(value: unknown): AutomationJobOutcome | null {
 }
 
 export function decodeAutomationJobItem(value: unknown): AutomationJobItem | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'reviewDecision'])
     || !isNonEmptyString(value.jobId) || !isNonNegativeInteger(value.ordinal) || !isNonEmptyString(value.attachmentId)
     || !isNonEmptyString(value.documentRefId) || !['pending', 'running', 'succeeded', 'skipped', 'uncertain'].includes(String(value.status))
     || !isNonNegativeInteger(value.exportCount) || !(value.skipReason === null || isSafeDisplayText(value.skipReason, 2_000))) return null;
@@ -948,7 +1142,29 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
   // a pre-terminal advisory write would look authoritative about work that
   // never finished.
   if (criticReceipt && value.status !== 'succeeded') return null;
-  const receipts = { ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}), ...(criticReceipt ? { criticReceipt } : {}) };
+  // CR9 — the Library receipt, and the four states it may hold at each item
+  // status. A pending item has no receipt at all; a succeeded one must have a
+  // settled receipt, because "succeeded" on this kind MEANS a head was
+  // installed. Anything in between is running or uncertain, never done.
+  const libraryVersion = value.libraryVersion === undefined ? undefined : decodeAutomationJobLibraryVersionReceipt(value.libraryVersion);
+  if (value.libraryVersion !== undefined && !libraryVersion) return null;
+  if (libraryVersion) {
+    if (value.status === 'pending') return null;
+    if (value.status === 'running' && libraryVersion.state !== 'intent' && libraryVersion.state !== 'prepared') return null;
+    if (value.status === 'skipped' && libraryVersion.state !== 'intent' && libraryVersion.state !== 'prepared') return null;
+    if (value.status === 'succeeded' && libraryVersion.state !== 'committed' && libraryVersion.state !== 'put-back') return null;
+  }
+  if (value.status === 'succeeded' && value.reviewDecision !== undefined && !libraryVersion) return null;
+  if (value.reviewDecision !== undefined) {
+    // A verdict is about a completed result. It cannot exist without one, and
+    // it must agree with the receipt it is a verdict on.
+    if (value.status !== 'succeeded' || !libraryVersion) return null;
+    if (value.reviewDecision === 'kept' && libraryVersion.state !== 'committed') return null;
+    if (value.reviewDecision === 'put-back' && libraryVersion.state !== 'put-back') return null;
+    if (value.reviewDecision !== 'kept' && value.reviewDecision !== 'put-back') return null;
+  }
+  if (libraryVersion?.state === 'put-back' && value.reviewDecision !== 'put-back') return null;
+  const receipts = { ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}), ...(criticReceipt ? { criticReceipt } : {}), ...(libraryVersion ? { libraryVersion } : {}), ...(value.reviewDecision !== undefined ? { reviewDecision: value.reviewDecision as AutomationJobReviewDecisionV1 } : {}) };
   if (value.status === 'pending') return value.startedAt === null && value.endedAt === null && value.exportCount === 0 && value.skipReason === null && resolvedDecision === undefined && adaptiveVerification === undefined ? value as unknown as AutomationJobItem : null;
   if (value.status === 'running') return isFiniteNumber(value.startedAt) && value.endedAt === null && value.skipReason === null ? { ...(value as unknown as AutomationJobItem), ...receipts } : null;
   if (!isFiniteNumber(value.endedAt) || !(value.startedAt === null || isFiniteNumber(value.startedAt))) return null;

@@ -355,3 +355,163 @@ describe('CR8 — the durable critic receipt', () => {
     expect(JSON.stringify(decoded?.criticReceipt)).not.toMatch(/Printer|Colourist|caution|note|thumbnail|pixel/i);
   });
 });
+
+describe('CR9 — the project-look rollout plan is decoded exactly', () => {
+  function rolloutScope(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      kind: 'project-look-rollout-v1',
+      executionAuthority: 'none',
+      assignmentId: 'assignment-1',
+      assignmentRecordDigest: 'digest-1',
+      projectId: 'project-1',
+      projectUpdatedAt: 1_000,
+      canaryDocumentRefId: 'doc-canary',
+      targetWitnesses: [
+        { documentRefId: 'doc-a', ordinal: 0, headTileDocumentId: 'library/head-a', versionCount: 0 },
+        { documentRefId: 'doc-b', ordinal: 1, headTileDocumentId: 'library/head-b', versionCount: 2 },
+      ],
+      recipeDigest: 'abcdef0123456789',
+      excluded: [{ documentRefId: 'doc-c', reason: '“Sunset” is not a saved Library snapshot and will be skipped.' }],
+      ...overrides,
+    };
+  }
+
+  function rolloutPlan(scope: Record<string, unknown> = rolloutScope(), overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      schemaVersion: 1,
+      kind: 'project-look-rollout-v1',
+      recipeId: 'agent-run-minted',
+      recipeVersion: '1',
+      recipeSnapshot: {
+        id: 'agent-run-minted', name: 'Minted look', description: 'One committed edit.',
+        loop: 'product-cleanup', tags: ['agent-run', 'agent-run-recipe-mint-v1'],
+        steps: [{ type: 'minted-adjustment-add', op: 'exposure', scope: 'document', params: { exposure: 0.35 } }],
+      },
+      target: { kind: 'project', projectId: 'project-1' },
+      parameters: {}, attachments: [], steps: [],
+      projectLookRollout: scope,
+      executionAuthority: 'none',
+      ...overrides,
+    };
+  }
+
+  it('accepts a well-formed rollout plan and keeps its literal authority', () => {
+    const decoded = decodeAutomationJobPlan(rolloutPlan());
+
+    expect(decoded?.kind).toBe('project-look-rollout-v1');
+    expect(decoded?.executionAuthority).toBe('none');
+    expect(decoded?.projectLookRollout?.targetWitnesses).toHaveLength(2);
+  });
+
+  it('rejects any authority other than the literal none', () => {
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope(), { executionAuthority: undefined }))).toBeNull();
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({ executionAuthority: 'granted' })))).toBeNull();
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope(), { resumePolicy: 'explicit-user-action' }))).toBeNull();
+  });
+
+  it('caps the scope at 23 others, so canary plus targets never exceeds 24', () => {
+    const twentyThree = Array.from({ length: 23 }, (_unused, index) => ({
+      documentRefId: `doc-${index.toString()}`, ordinal: index,
+      headTileDocumentId: `library/head-${index.toString()}`, versionCount: 0,
+    }));
+
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({ targetWitnesses: twentyThree })))).not.toBeNull();
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({
+      targetWitnesses: [...twentyThree, { documentRefId: 'doc-23', ordinal: 23, headTileDocumentId: 'library/head-23', versionCount: 0 }],
+    })))).toBeNull();
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({ targetWitnesses: [] })))).toBeNull();
+  });
+
+  it('rejects a canary listed as a target, a repeat, a gap, and a ref both run and skipped', () => {
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({
+      targetWitnesses: [{ documentRefId: 'doc-canary', ordinal: 0, headTileDocumentId: 'library/head', versionCount: 0 }],
+    })))).toBeNull();
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({
+      targetWitnesses: [
+        { documentRefId: 'doc-a', ordinal: 0, headTileDocumentId: 'library/head-a', versionCount: 0 },
+        { documentRefId: 'doc-a', ordinal: 1, headTileDocumentId: 'library/head-a', versionCount: 0 },
+      ],
+    })))).toBeNull();
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({
+      targetWitnesses: [{ documentRefId: 'doc-a', ordinal: 3, headTileDocumentId: 'library/head-a', versionCount: 0 }],
+    })))).toBeNull();
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({
+      excluded: [{ documentRefId: 'doc-a', reason: 'skipped' }],
+    })))).toBeNull();
+  });
+
+  it('rejects a target already holding more versions than the cap allows', () => {
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({
+      targetWitnesses: [{ documentRefId: 'doc-a', ordinal: 0, headTileDocumentId: 'library/head-a', versionCount: 6 }],
+    })))).toBeNull();
+  });
+
+  it('keeps the rollout scope off every other job kind, and requires it on this one', () => {
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope(), { kind: 'generic-v1' }))).toBeNull();
+    expect(decodeAutomationJobPlan({ ...rolloutPlan(), projectLookRollout: undefined })).toBeNull();
+  });
+
+  it('rejects a scope pointing at a different project than the job target', () => {
+    expect(decodeAutomationJobPlan(rolloutPlan(rolloutScope({ projectId: 'project-2' })))).toBeNull();
+  });
+});
+
+describe('CR9 — the library-version receipt is evidence with exact states', () => {
+  function item(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      jobId: 'job-1', ordinal: 0, attachmentId: 'attachment-1', documentRefId: 'doc-a',
+      status: 'succeeded', startedAt: 1, endedAt: 2, exportCount: 0, skipReason: null,
+      ...overrides,
+    };
+  }
+  const committed = {
+    version: 1, state: 'committed', versionId: 'version-1', priorTileId: 'library/head-a',
+    currentTileId: 'library/head-edited', alternateVersionId: null, projectUpdatedAt: 1_001, at: 5,
+  };
+
+  it('accepts a committed receipt on a succeeded item', () => {
+    expect(decodeAutomationJobItem(item({ libraryVersion: committed })))
+      .toMatchObject({ libraryVersion: committed });
+  });
+
+  it('refuses a receipt whose pointers disagree with its own state', () => {
+    expect(decodeAutomationJobItem(item({ libraryVersion: { ...committed, currentTileId: null } }))).toBeNull();
+    expect(decodeAutomationJobItem(item({ libraryVersion: { ...committed, state: 'prepared' } }))).toBeNull();
+    expect(decodeAutomationJobItem(item({ libraryVersion: { ...committed, alternateVersionId: 'v-2' } }))).toBeNull();
+    // A put-back restored the pre-run version, so the head IS the prior tile.
+    expect(decodeAutomationJobItem(item({
+      libraryVersion: { ...committed, state: 'put-back', alternateVersionId: 'v-2' },
+      reviewDecision: 'put-back',
+    }))).toBeNull();
+    expect(decodeAutomationJobItem(item({
+      libraryVersion: { ...committed, state: 'put-back', currentTileId: 'library/head-a', alternateVersionId: 'v-2' },
+      reviewDecision: 'put-back',
+    }))).not.toBeNull();
+  });
+
+  it('binds receipt state to item status', () => {
+    expect(decodeAutomationJobItem(item({ status: 'pending', startedAt: null, endedAt: null, libraryVersion: committed }))).toBeNull();
+    expect(decodeAutomationJobItem(item({ status: 'running', endedAt: null, libraryVersion: committed }))).toBeNull();
+    expect(decodeAutomationJobItem(item({
+      status: 'running', endedAt: null,
+      libraryVersion: { ...committed, state: 'prepared', currentTileId: null },
+    }))).not.toBeNull();
+    expect(decodeAutomationJobItem(item({ status: 'skipped', skipReason: 'no room', libraryVersion: committed }))).toBeNull();
+  });
+
+  it('refuses a verdict without a result, and a verdict that contradicts one', () => {
+    expect(decodeAutomationJobItem(item({ reviewDecision: 'kept' }))).toBeNull();
+    expect(decodeAutomationJobItem(item({ libraryVersion: committed, reviewDecision: 'put-back' }))).toBeNull();
+    expect(decodeAutomationJobItem(item({ libraryVersion: committed, reviewDecision: 'maybe' }))).toBeNull();
+    expect(decodeAutomationJobItem(item({ libraryVersion: committed, reviewDecision: 'kept' })))
+      .toMatchObject({ reviewDecision: 'kept' });
+  });
+
+  it('refuses a receipt carrying anything but ids and times', () => {
+    for (const forbidden of [
+      { thumbnailTileId: 'x' }, { imageBytes: 1 }, { pixelData: [] }, { base64: 'AAA' },
+    ]) {
+      expect(decodeAutomationJobItem(item({ libraryVersion: { ...committed, ...forbidden } }))).toBeNull();
+    }
+  });
+});
