@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import AutomationJobCriticDisclosure, {
+  AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY,
+  automationJobCriticDigestCacheKey,
+  automationJobCriticRowSummary,
+} from './AutomationJobCriticDisclosure';
+import { AUTOMATION_JOB_CRITIC_DIGEST_COPY } from './automationJobCriticDigest';
+import type {
+  AutomationJobCriticId,
+  AutomationJobItem,
+  AutomationJobRecord,
+} from '@/lib/automation/project/jobs/types';
+
+afterEach(cleanup);
+
+function succeeded(
+  ordinal: number,
+  deltas: ReadonlyArray<[AutomationJobCriticId, number]> = [],
+  notMeasured: readonly AutomationJobCriticId[] = [],
+  withReceipt = true,
+): AutomationJobItem {
+  return {
+    jobId: 'job-1',
+    ordinal,
+    attachmentId: `attachment-${ordinal}`,
+    documentRefId: `document-${ordinal}`,
+    status: 'succeeded',
+    startedAt: 1,
+    endedAt: 2,
+    exportCount: 1,
+    skipReason: null,
+    ...(withReceipt
+      ? {
+        criticReceipt: {
+          kind: 'automation-job-critic-v1' as const,
+          executionAuthority: 'none' as const,
+          deltas: deltas.map(([criticId, deltaBp]) => ({ criticId, deltaBp })),
+          notMeasured,
+        },
+      }
+      : {}),
+  };
+}
+
+function job(overrides: Partial<Pick<AutomationJobRecord, 'id' | 'status' | 'updatedAt'>> = {}) {
+  return {
+    id: 'job-1',
+    status: 'succeeded' as const,
+    updatedAt: 100,
+    plan: { kind: 'project-batch-v1' } as AutomationJobRecord['plan'],
+    ...overrides,
+  };
+}
+
+async function openDisclosure(): Promise<void> {
+  const details = document.querySelector('details');
+  if (!details) throw new Error('expected the disclosure element');
+  await act(async () => {
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+  });
+}
+
+describe('AutomationJobCriticDisclosure', () => {
+  it('reads no ledger until the disclosure is opened', async () => {
+    const listItems = vi.fn(async () => ({ items: [succeeded(0)], corruptCount: 0 }));
+    render(<AutomationJobCriticDisclosure job={job()} listItems={listItems} />);
+
+    expect(listItems).not.toHaveBeenCalled();
+    expect(screen.getByText(AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.summaryLabel)).toBeTruthy();
+
+    await openDisclosure();
+    expect(listItems).toHaveBeenCalledTimes(1);
+    expect(listItems).toHaveBeenCalledWith('job-1');
+  });
+
+  it('renders the summary, the advisory sentence, and at most eight ranked rows', async () => {
+    const items = [
+      succeeded(0, [['white-balance-drifted', 400]]),
+      succeeded(1, [], ['perceptual-change-large']),
+      ...Array.from({ length: 10 }, (_unused, index) => succeeded(index + 2, [['zone-contrast-collapsed', 1_200]])),
+    ];
+    render(<AutomationJobCriticDisclosure job={job()} listItems={vi.fn(async () => ({ items, corruptCount: 0 }))} />);
+    await openDisclosure();
+
+    expect(screen.getByText(
+      'Pixel-check summary: 1 of 12 processed targets lacked one or more checks · 11 had measured findings · 0 had none of these measured findings.',
+    )).toBeTruthy();
+    expect(screen.getByText(AUTOMATION_JOB_CRITIC_DIGEST_COPY.authority)).toBeTruthy();
+    expect(screen.getAllByRole('listitem')).toHaveLength(8);
+    // Unmeasured first, then the durable ordinal order inside the band.
+    expect(screen.getAllByRole('listitem')[0]?.textContent).toContain('Target 2');
+    expect(screen.getByText(AUTOMATION_JOB_CRITIC_DIGEST_COPY.overflow(4))).toBeTruthy();
+  });
+
+  it('shows the corruption sentence and never claims a clear batch beside it', async () => {
+    render(<AutomationJobCriticDisclosure
+      job={job()}
+      listItems={vi.fn(async () => ({ items: [succeeded(0)], corruptCount: 2 }))}
+    />);
+    await openDisclosure();
+
+    expect(screen.getByText(AUTOMATION_JOB_CRITIC_DIGEST_COPY.corruption(2))).toBeTruthy();
+    expect(screen.queryByText(/completed the eight local checks/)).toBeNull();
+  });
+
+  it('states a clear batch when every processed target completed every check', async () => {
+    render(<AutomationJobCriticDisclosure
+      job={job()}
+      listItems={vi.fn(async () => ({ items: [succeeded(0), succeeded(1)], corruptCount: 0 }))}
+    />);
+    await openDisclosure();
+
+    expect(screen.getByText(
+      'Pixel-check summary: all 2 processed targets completed the eight local checks · none of those checks reported a finding.',
+    )).toBeTruthy();
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('describes a legacy target with the version sentence rather than inventing a result', async () => {
+    render(<AutomationJobCriticDisclosure
+      job={job()}
+      listItems={vi.fn(async () => ({ items: [succeeded(0, [], [], false)], corruptCount: 0 }))}
+    />);
+    await openDisclosure();
+
+    expect(screen.getByText(AUTOMATION_JOB_CRITIC_DIGEST_COPY.legacyRow)).toBeTruthy();
+  });
+
+  it('caches by job id and update time, and re-reads only when either changes', async () => {
+    const listItems = vi.fn(async () => ({ items: [succeeded(0, [['white-balance-drifted', 400]])], corruptCount: 0 }));
+    const { rerender } = render(<AutomationJobCriticDisclosure job={job()} listItems={listItems} />);
+    await openDisclosure();
+    expect(listItems).toHaveBeenCalledTimes(1);
+
+    // An unrelated re-render of the same record reads nothing again.
+    rerender(<AutomationJobCriticDisclosure job={job()} listItems={listItems} />);
+    await act(async () => undefined);
+    expect(listItems).toHaveBeenCalledTimes(1);
+
+    rerender(<AutomationJobCriticDisclosure job={job({ updatedAt: 200 })} listItems={listItems} />);
+    await act(async () => undefined);
+    expect(listItems).toHaveBeenCalledTimes(2);
+    expect(automationJobCriticDigestCacheKey(job())).not.toBe(automationJobCriticDigestCacheKey(job({ updatedAt: 200 })));
+  });
+
+  it('notifies once per loaded non-clear digest and never for a clear one', async () => {
+    const onDigestLoaded = vi.fn();
+    const { rerender, unmount } = render(<AutomationJobCriticDisclosure
+      job={job()}
+      listItems={vi.fn(async () => ({ items: [succeeded(0, [['white-balance-drifted', 400]])], corruptCount: 0 }))}
+      onDigestLoaded={onDigestLoaded}
+    />);
+    await openDisclosure();
+    expect(onDigestLoaded).toHaveBeenCalledTimes(1);
+    rerender(<AutomationJobCriticDisclosure
+      job={job()}
+      listItems={vi.fn(async () => ({ items: [succeeded(0, [['white-balance-drifted', 400]])], corruptCount: 0 }))}
+      onDigestLoaded={onDigestLoaded}
+    />);
+    await act(async () => undefined);
+    expect(onDigestLoaded).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const clearNotify = vi.fn();
+    render(<AutomationJobCriticDisclosure
+      job={job()}
+      listItems={vi.fn(async () => ({ items: [succeeded(0)], corruptCount: 0 }))}
+      onDigestLoaded={clearNotify}
+    />);
+    await openDisclosure();
+    expect(clearNotify).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a read failure as recoverable copy rather than a broken job card', async () => {
+    render(<AutomationJobCriticDisclosure
+      job={job()}
+      listItems={vi.fn(async () => { throw new Error('ledger unavailable'); })}
+    />);
+    await openDisclosure();
+
+    expect(screen.getByText(AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.failed)).toBeTruthy();
+  });
+
+  it('renders nothing for a job that is not a project batch', () => {
+    const { container } = render(<AutomationJobCriticDisclosure
+      job={{ ...job(), plan: { kind: 'generic-v1' } as AutomationJobRecord['plan'] }}
+      listItems={vi.fn()}
+    />);
+    expect(container.querySelector('details')).toBeNull();
+  });
+
+  it('lists critic ids without severity, persona, or an action affordance', async () => {
+    render(<AutomationJobCriticDisclosure
+      job={job()}
+      listItems={vi.fn(async () => ({ items: [succeeded(0, [['highlight-clipping-introduced', 240]], ['perceptual-change-large'])], corruptCount: 0 }))}
+    />);
+    await openDisclosure();
+
+    expect(automationJobCriticRowSummary({
+      ordinal: 0, category: 'not-fully-measured', legacy: false,
+      findings: ['highlight-clipping-introduced'], notMeasured: ['perceptual-change-large'],
+    })).toBe('1 of 8 checks not measured: perceptual-change-large · 1 measured finding: highlight-clipping-introduced');
+    // Read-only: no keep, put back, retry, or any other control at all.
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/caution|Printer|Keep|Put Back|Retry/);
+  });
+});

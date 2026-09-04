@@ -5,6 +5,7 @@ import {
   agentReviewInboxAgeLabel,
   agentReviewInboxConsequenceBody,
   agentReviewInboxProjection,
+  agentReviewInboxSubjectLine,
   agentReviewInboxWaitingOnLabel,
   type AgentReviewInboxConsequenceV1,
   type AgentReviewInboxRowV1,
@@ -144,5 +145,49 @@ describe('agentReviewInbox copy', () => {
     expect(agentReviewInboxAgeLabel(NOW - 4 * 24 * 60 * 60_000, NOW)).toBe(
       '4d ago',
     );
+  });
+});
+
+describe('CR8 — the job-critic notification row', () => {
+  const criticRow: AgentReviewInboxRowV1 = {
+    key: 'job-critic:job-7:42',
+    source: 'job-critic',
+    waitingOn: 'job-critic',
+    subject: 'Campaign',
+    since: 42,
+    consequence: 'job-result-unchanged',
+    destination: { kind: 'automation-jobs-critic', jobId: 'job-7' },
+  };
+
+  it('labels it a summary and says explicitly that nothing changed', () => {
+    expect(agentReviewInboxWaitingOnLabel('job-critic')).toBe('Local Pixel-Check Summary');
+    expect(agentReviewInboxConsequenceBody('job-result-unchanged')).toBe(
+      'Review is optional; the job result did not change.',
+    );
+  });
+
+  it('states what is available rather than what is owed', () => {
+    expect(agentReviewInboxSubjectLine(criticRow)).toBe(
+      'Local pixel checks are available for “Campaign”.',
+    );
+    // Every other source keeps its bare subject: the label above already says
+    // what is waiting there.
+    expect(agentReviewInboxSubjectLine({ waitingOn: 'job-review', subject: 'Campaign' })).toBe('Campaign');
+    expect(agentReviewInboxSubjectLine({ waitingOn: 'assignment', subject: 'Retouch' })).toBe('Retouch');
+  });
+
+  it('never claims blocking work in any of its copy', () => {
+    const copy = [
+      agentReviewInboxWaitingOnLabel('job-critic'),
+      agentReviewInboxConsequenceBody('job-result-unchanged'),
+      agentReviewInboxSubjectLine(criticRow),
+    ].join(' ');
+    expect(copy).not.toMatch(/blocked|blocks|waiting|Needs Attention|until you/i);
+  });
+
+  it('projects beside the durable sources without displacing or reordering them', () => {
+    const projection = agentReviewInboxProjection([row('job:job-1', NOW - 60_000), criticRow], NOW);
+    expect(projection.rows.map((entry) => entry.key)).toEqual(['job-critic:job-7:42', 'job:job-1']);
+    expect(projection.overflow).toBe(0);
   });
 });

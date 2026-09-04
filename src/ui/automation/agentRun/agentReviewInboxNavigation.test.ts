@@ -11,6 +11,7 @@ describe('openAgentReviewInboxDestination', () => {
       () => calls.push('openWorkspace'),
       () => calls.push('openJobsAttention'),
       () => calls.push('leaveHub'),
+      () => calls.push('openJobsCritic'),
     );
 
     expect(calls).toEqual(['openWorkspace', 'leaveHub']);
@@ -24,6 +25,7 @@ describe('openAgentReviewInboxDestination', () => {
       () => calls.push('openWorkspace'),
       () => calls.push('openJobsAttention'),
       () => calls.push('leaveHub'),
+      () => calls.push('openJobsCritic'),
     );
 
     expect(calls).toEqual(['openWorkspace', 'leaveHub']);
@@ -39,12 +41,36 @@ describe('openAgentReviewInboxDestination', () => {
       openWorkspace,
       openJobsAttention,
       leaveHub,
+      vi.fn(),
     );
 
     expect(openJobsAttention).toHaveBeenCalledOnce();
     expect(openWorkspace).not.toHaveBeenCalled();
     expect(leaveHub).toHaveBeenCalledOnce();
     expect(openJobsAttention.mock.invocationCallOrder[0]).toBeLessThan(
+      leaveHub.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('opens the named Jobs record for a pixel-check summary, never Needs Attention', () => {
+    const openWorkspace = vi.fn();
+    const openJobsAttention = vi.fn();
+    const leaveHub = vi.fn();
+    const openJobsCritic = vi.fn();
+
+    openAgentReviewInboxDestination(
+      { kind: 'automation-jobs-critic', jobId: 'job-7' },
+      openWorkspace,
+      openJobsAttention,
+      leaveHub,
+      openJobsCritic,
+    );
+
+    expect(openJobsCritic).toHaveBeenCalledExactlyOnceWith('job-7');
+    expect(openJobsAttention).not.toHaveBeenCalled();
+    expect(openWorkspace).not.toHaveBeenCalled();
+    expect(leaveHub).toHaveBeenCalledOnce();
+    expect(openJobsCritic.mock.invocationCallOrder[0]).toBeLessThan(
       leaveHub.mock.invocationCallOrder[0]!,
     );
   });

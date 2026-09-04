@@ -47,6 +47,10 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
+import AutomationJobCriticDisclosure, {
+  automationJobCriticDigestLoadedNotifier,
+  useAutomationJobTerminalCriticSummary,
+} from './AutomationJobCriticDisclosure';
 import {
   automationJobInterruptedMessage,
   automationJobLiveStatus,
@@ -757,6 +761,10 @@ function JobRow({
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);
+  // CR8 — the aggregate pixel-check sentence for a job that settles while this
+  // card is mounted. The narration gate decides it rides only the terminal
+  // status transition; this hook decides only whether a sentence exists.
+  const criticSummary = useAutomationJobTerminalCriticSummary(job, displayName);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const runControl = async (action: 'pause' | 'cancel' | 'resume') => {
     // Close the nested confirmation synchronously before its row can be
@@ -988,6 +996,7 @@ function JobRow({
       */}
       <AutomationJobLiveRegion
         completed={displayedProgress.completed}
+        criticSummary={criticSummary}
         jobName={displayName}
         message={liveStatus}
         status={job.status}
@@ -1005,6 +1014,13 @@ function JobRow({
           {outcomeSummary.text}
         </p>
       ) : null}
+      {/* CR8 — the optional pixel-check disclosure sits immediately after the
+          outcome sentence and before artifacts. It reads this one job's target
+          ledger only when opened; Jobs hydration never scans ledgers. */}
+      <AutomationJobCriticDisclosure
+        job={job}
+        onDigestLoaded={automationJobCriticDigestLoadedNotifier(job, displayName)}
+      />
       <div className="mt-3">
         <div className="flex justify-between gap-3 text-[11px] text-secondary">
           <span>

@@ -44,3 +44,70 @@ export function publishAgentReviewInboxRows(
 export function readAgentReviewInboxRows(): readonly AgentReviewInboxRowV1[] {
   return mergedRows;
 }
+
+/**
+ * CR8 — the session-only `job-critic` slice.
+ *
+ * ## Why it is not durable
+ *
+ * Every other Review inbox source means a decision is waiting. A completed
+ * target with an advisory finding is not waiting for anything, and a row
+ * derived from the ledger on every boot would resurface forever with no way
+ * to acknowledge it. So these rows live for the session only: they are noted
+ * when a live job settles or when a person loads that job's digest, consumed
+ * by opening that exact job, and gone after a reload. The durable digest stays
+ * in Jobs, where it belongs.
+ *
+ * Keyed by `job-critic:<jobId>:<updatedAt>`, so a job that is written to again
+ * can note a fresh row while an already-noted one is never duplicated.
+ */
+const criticNotificationsByKey = new Map<string, AgentReviewInboxRowV1>();
+
+function publishCriticNotifications(): void {
+  publishAgentReviewInboxRows('job-critic', [...criticNotificationsByKey.values()]);
+}
+
+export function automationJobCriticNotificationKeyV1(
+  jobId: string,
+  updatedAt: number,
+): string {
+  return `job-critic:${jobId}:${String(updatedAt)}`;
+}
+
+/** Notes one available pixel-check summary. Repeat calls with one key are one row. */
+export function noteAutomationJobCriticNotificationV1(input: Readonly<{
+  jobId: string;
+  jobName: string;
+  updatedAt: number;
+}>): void {
+  const key = automationJobCriticNotificationKeyV1(input.jobId, input.updatedAt);
+  if (criticNotificationsByKey.has(key)) return;
+  criticNotificationsByKey.set(key, {
+    key,
+    source: 'job-critic',
+    waitingOn: 'job-critic',
+    subject: input.jobName,
+    since: input.updatedAt,
+    consequence: 'job-result-unchanged',
+    destination: { kind: 'automation-jobs-critic', jobId: input.jobId },
+  });
+  publishCriticNotifications();
+}
+
+/** Opening that job consumes every row it has noted, at any update time. */
+export function consumeAutomationJobCriticNotificationsV1(jobId: string): void {
+  let removed = false;
+  for (const [key, row] of criticNotificationsByKey) {
+    if (row.destination.kind === 'automation-jobs-critic' && row.destination.jobId === jobId) {
+      criticNotificationsByKey.delete(key);
+      removed = true;
+    }
+  }
+  if (removed) publishCriticNotifications();
+}
+
+/** Test seam. There is no production path that clears the whole slice. */
+export function clearAutomationJobCriticNotificationsForTests(): void {
+  criticNotificationsByKey.clear();
+  publishCriticNotifications();
+}

@@ -55,6 +55,13 @@ describe('openJobProjectDestination', () => {
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'project-l', token: 'return-token' } }))).toEqual({ kind: 'project-l', token: 'return-token' });
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'project-l' } }))).toBeNull();
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'unknown', token: 'return-token' } }))).toBeNull();
+    // CR8 — the session pixel-check notification names its exact record, and
+    // a request without a usable job id is refused rather than opening Jobs
+    // with nothing selected.
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: 'job-7' } }))).toEqual({ kind: 'job-critic', jobId: 'job-7' });
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic' } }))).toBeNull();
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: '' } }))).toBeNull();
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: 7 } }))).toBeNull();
   });
 
   it('keeps the transient AI treatment overlay available to the global automation host', () => {

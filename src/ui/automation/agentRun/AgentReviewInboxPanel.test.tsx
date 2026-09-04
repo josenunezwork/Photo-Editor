@@ -14,6 +14,8 @@ import {
 } from '@/lib/automation/agent/delegation/agentAssignmentStore';
 import type { AgentReviewInboxRowV1 } from '@/lib/automation/agent/review/agentReviewInbox';
 import {
+  clearAutomationJobCriticNotificationsForTests,
+  noteAutomationJobCriticNotificationV1,
   publishAgentReviewInboxRows,
   readAgentReviewInboxRows,
 } from '@/lib/automation/agent/review/agentReviewInboxChannel';
@@ -335,5 +337,27 @@ describe('AgentReviewInboxPanel', () => {
         (item) => item.key === 'run-decision:retained',
       ),
     ).toBe(true);
+  });
+
+  it('renders a session pixel-check notification as available work, not waiting work', async () => {
+    noteAutomationJobCriticNotificationV1({ jobId: 'job-7', jobName: 'Spring catalog', updatedAt: Date.now() });
+    const listener = vi.fn();
+    window.addEventListener('gimpshop:open-automation-jobs', listener);
+
+    render(<AgentReviewInboxPanel />);
+
+    expect(await screen.findByText('Local pixel checks are available for “Spring catalog”.')).toBeTruthy();
+    expect(screen.getByText('Local Pixel-Check Summary', { exact: false })).toBeTruthy();
+    expect(screen.getByText('Review is optional; the job result did not change.')).toBeTruthy();
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'View in Jobs: Spring catalog' }),
+    );
+    expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({
+      opener: 'job-critic',
+      jobId: 'job-7',
+    });
+    window.removeEventListener('gimpshop:open-automation-jobs', listener);
+    clearAutomationJobCriticNotificationsForTests();
   });
 });

@@ -43,6 +43,10 @@ export const AUTOMATION_JOB_PROGRESS_STEP_BP = 1_000;
 
 const PROGRESS_BP_MAX = 10_000;
 
+const AUTOMATION_JOB_TERMINAL_STATUSES: ReadonlySet<AutomationJobStatus> = new Set([
+  'succeeded', 'failed', 'cancelled',
+]);
+
 /** Why a snapshot spoke, or `null` when it stayed quiet. */
 export type AutomationJobNarrationReasonV1 =
   | 'seed'
@@ -81,6 +85,12 @@ export interface AutomationJobNarrationSnapshotV1 {
   readonly nowMs: number;
   readonly status: AutomationJobStatus;
   readonly total: number;
+  /**
+   * CR8 — one aggregate pixel-check sentence, appended ONLY to a terminal
+   * status transition. Per-target rows are never spoken: eight of them would
+   * do to this channel exactly what per-target progress once did.
+   */
+  readonly criticSummary?: string | null;
 }
 
 export interface AutomationJobNarrationV1 {
@@ -116,9 +126,14 @@ export function nextAutomationJobNarrationV1(
   snapshot: AutomationJobNarrationSnapshotV1,
 ): AutomationJobNarrationV1 {
   const progressBp = automationJobProgressBp(snapshot.completed, snapshot.total);
+  const criticSuffix = (reason: AutomationJobNarrationReasonV1): string =>
+    reason === 'status' && AUTOMATION_JOB_TERMINAL_STATUSES.has(snapshot.status)
+      && typeof snapshot.criticSummary === 'string' && snapshot.criticSummary.length > 0
+      ? ` ${snapshot.criticSummary}`
+      : '';
   const spoke = (reason: AutomationJobNarrationReasonV1): AutomationJobNarrationV1 =>
     Object.freeze({
-      message: `${snapshot.jobName}: ${snapshot.message}`,
+      message: `${snapshot.jobName}: ${snapshot.message}${criticSuffix(reason)}`,
       reason,
       state: Object.freeze({
         announcedAtMs: snapshot.nowMs,

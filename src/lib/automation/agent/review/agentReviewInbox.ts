@@ -10,20 +10,32 @@ export type AgentReviewInboxSourceV1 =
   | 'run-decision'
   | 'run-repair'
   | 'assignment'
-  | 'job';
+  | 'job'
+  /**
+   * CR8 — a SESSION notification, not waiting work. It is emitted when a live
+   * job settles with something unmeasured or found, or when a person loads
+   * such a digest; it is consumed by opening that job, and it does not
+   * rehydrate after a reload. The durable digest stays in Jobs. A durable
+   * "review until acknowledged" row needs a job-level aggregate and an
+   * acknowledgement lifecycle, and is deliberately not built here.
+   */
+  | 'job-critic';
 
 export type AgentReviewInboxWaitingOnV1 =
   | 'run-decision'
   | 'repair-offer'
   | 'assignment'
-  | 'job-review';
+  | 'job-review'
+  | 'job-critic';
 
 /** What remains true if the operator leaves the item alone. */
 export type AgentReviewInboxConsequenceV1 =
   | 'blocks-next-run'
   | 'edit-stays-applied'
   | 'work-stays-parked'
-  | 'job-stays-in-attention';
+  | 'job-stays-in-attention'
+  /** Nothing is waiting. Leaving this row alone changes nothing at all. */
+  | 'job-result-unchanged';
 
 export type AgentReviewInboxDestinationV1 =
   | Readonly<{ readonly kind: 'agent-run-decision' }>
@@ -31,6 +43,10 @@ export type AgentReviewInboxDestinationV1 =
   | Readonly<{
       readonly kind: 'assignment';
       readonly assignmentId: string;
+    }>
+  | Readonly<{
+      readonly kind: 'automation-jobs-critic';
+      readonly jobId: string;
     }>;
 
 export interface AgentReviewInboxRowV1 {
@@ -61,6 +77,7 @@ const WAITING_ON_LABELS: Readonly<
   'repair-offer': 'Repair offer',
   assignment: 'Assignment',
   'job-review': 'Job review',
+  'job-critic': 'Local Pixel-Check Summary',
 };
 
 const CONSEQUENCE_BODIES: Readonly<
@@ -74,6 +91,8 @@ const CONSEQUENCE_BODIES: Readonly<
     'This assignment stays parked; opening Agent Run does not continue it.',
   'job-stays-in-attention':
     'This job stays in Needs Attention until you review it in Jobs.',
+  'job-result-unchanged':
+    'Review is optional; the job result did not change.',
 };
 
 export function agentReviewInboxWaitingOnLabel(
@@ -86,6 +105,21 @@ export function agentReviewInboxConsequenceBody(
   consequence: AgentReviewInboxConsequenceV1,
 ): string {
   return CONSEQUENCE_BODIES[consequence];
+}
+
+/**
+ * The row's headline sentence.
+ *
+ * Every source but `job-critic` names its subject bare, because the label
+ * above it already says what is waiting. A `job-critic` row is NOT waiting
+ * work, so its sentence says what is available rather than what is owed.
+ */
+export function agentReviewInboxSubjectLine(
+  row: Pick<AgentReviewInboxRowV1, 'waitingOn' | 'subject'>,
+): string {
+  return row.waitingOn === 'job-critic'
+    ? `Local pixel checks are available for “${row.subject}”.`
+    : row.subject;
 }
 
 /** Compact elapsed age for a row. Future timestamps are treated as just now. */

@@ -95,6 +95,8 @@ type JobsFocusReturn =
 
 export type AutomationJobsOpenRequest =
   | { readonly kind: 'agent-capability' }
+  /** CR8 — a session pixel-check notification opening its exact named record. */
+  | { readonly kind: 'job-critic'; readonly jobId: string }
   | { readonly kind: 'project-l'; readonly token: string };
 
 export function automationJobsOpenRequest(event: Event): AutomationJobsOpenRequest | null {
@@ -103,6 +105,10 @@ export function automationJobsOpenRequest(event: Event): AutomationJobsOpenReque
   if (!detail || typeof detail !== 'object') return null;
   const opener = (detail as { opener?: unknown }).opener;
   if (opener === 'agent-capability') return { kind: 'agent-capability' };
+  if (opener === 'job-critic') {
+    const jobId = (detail as { jobId?: unknown }).jobId;
+    return typeof jobId === 'string' && jobId.length > 0 ? { kind: 'job-critic', jobId } : null;
+  }
   const token = (detail as { token?: unknown }).token;
   return opener === 'project-l' && typeof token === 'string' && token.length > 0
     ? { kind: 'project-l', token }
@@ -206,6 +212,13 @@ export function AutomationWorkspaceHost() {
         jobsFocusReturnRef.current = goal
           ? { kind: 'workspace', element: goal }
           : { kind: 'launcher' };
+      }
+      if (request.kind === 'job-critic') {
+        // Opening the named record consumes its session notification. The
+        // durable digest stays in Jobs; nothing about the job's state moves.
+        void import('@/lib/automation/agent/review/agentReviewInboxChannel')
+          .then((module) => module.consumeAutomationJobCriticNotificationsV1(request.jobId))
+          .catch(() => undefined);
       }
       setFocusJobsAttention(false);
       setJobsOpen(true);

@@ -256,3 +256,54 @@ describe('nextAutomationJobNarrationV1', () => {
     expect(spoke.message).toBe('Sunset Batch: Running.');
   });
 });
+
+describe('CR8 — the aggregate pixel-check sentence', () => {
+  const snapshot = (
+    overrides: Partial<Parameters<typeof nextAutomationJobNarrationV1>[1]> = {},
+  ): Parameters<typeof nextAutomationJobNarrationV1>[1] => ({
+    completed: 4,
+    jobName: 'Campaign',
+    message: 'Finished. 4 of 4 targets completed.',
+    nowMs: 5_000,
+    status: 'succeeded',
+    total: 4,
+    ...overrides,
+  });
+  const running = Object.freeze({ announcedAtMs: 0, progressBp: 2_500, status: 'running' as const });
+  const summary = 'Pixel-check summary: 1 of 4 processed targets lacked one or more checks · 1 had measured findings · 2 had none of these measured findings.';
+
+  it('appends the summary to a terminal status transition, once', () => {
+    const spoken = nextAutomationJobNarrationV1(running, snapshot({ criticSummary: summary }));
+    expect(spoken.reason).toBe('status');
+    expect(spoken.message).toBe(`Campaign: Finished. 4 of 4 targets completed. ${summary}`);
+  });
+
+  it('never appends it to a progress tick, a first completion, or a seed', () => {
+    const progress = nextAutomationJobNarrationV1(
+      Object.freeze({ announcedAtMs: 0, progressBp: 0, status: 'running' as const }),
+      snapshot({ status: 'running', message: 'Running. 1 of 4 targets completed.', criticSummary: summary }),
+    );
+    expect(progress.reason).toBe('first-completion');
+    expect(progress.message).toBe('Campaign: Running. 1 of 4 targets completed.');
+
+    const seeded = nextAutomationJobNarrationV1(
+      AUTOMATION_JOB_NARRATION_IDLE_V1,
+      snapshot({ criticSummary: summary }),
+    );
+    expect(seeded.message).toBeNull();
+  });
+
+  it('never appends it to a non-terminal status transition, and tolerates its absence', () => {
+    const paused = nextAutomationJobNarrationV1(
+      running,
+      snapshot({ status: 'paused', message: 'Paused.', criticSummary: summary }),
+    );
+    expect(paused.message).toBe('Campaign: Paused.');
+    expect(nextAutomationJobNarrationV1(running, snapshot()).message)
+      .toBe('Campaign: Finished. 4 of 4 targets completed.');
+    expect(nextAutomationJobNarrationV1(running, snapshot({ criticSummary: null })).message)
+      .toBe('Campaign: Finished. 4 of 4 targets completed.');
+    expect(nextAutomationJobNarrationV1(running, snapshot({ criticSummary: '' })).message)
+      .toBe('Campaign: Finished. 4 of 4 targets completed.');
+  });
+});

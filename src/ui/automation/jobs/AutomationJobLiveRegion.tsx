@@ -24,12 +24,19 @@ import {
  */
 export function AutomationJobLiveRegion({
   completed,
+  criticSummary,
   jobName,
   message,
   status,
   total,
 }: {
   readonly completed: number;
+  /**
+   * CR8 — one aggregate pixel-check sentence. Forwarded verbatim into the
+   * snapshot; the narration gate, not this component and not the caller,
+   * decides that it rides a terminal status transition and nothing else.
+   */
+  readonly criticSummary?: string | null;
   /** Whose job is speaking. Several cards narrate into their own regions. */
   readonly jobName: string;
   /** The visible status sentence, verbatim. */
@@ -48,6 +55,7 @@ export function AutomationJobLiveRegion({
   useEffect(() => {
     const next = nextAutomationJobNarrationV1(stateRef.current, {
       completed,
+      criticSummary,
       jobName,
       message,
       nowMs: Date.now(),
@@ -59,7 +67,7 @@ export function AutomationJobLiveRegion({
     // what keeps the tick from being announced.
     if (next.message === null || next.reason === null) return;
     setAnnounced({ message: next.message, reason: next.reason });
-  }, [completed, jobName, message, status, total]);
+  }, [completed, criticSummary, jobName, message, status, total]);
 
   return (
     <p

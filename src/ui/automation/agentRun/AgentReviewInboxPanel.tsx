@@ -4,6 +4,7 @@ import {
   agentReviewInboxAgeLabel,
   agentReviewInboxConsequenceBody,
   agentReviewInboxProjection,
+  agentReviewInboxSubjectLine,
   agentReviewInboxWaitingOnLabel,
   type AgentReviewInboxDestinationV1,
   type AgentReviewInboxRowV1,
@@ -23,6 +24,7 @@ import { openAgentReviewInboxDestination } from './agentReviewInboxNavigation';
 function destinationLabel(
   destination: AgentReviewInboxDestinationV1,
 ): string {
+  if (destination.kind === 'automation-jobs-critic') return 'View in Jobs';
   return destination.kind === 'automation-jobs-attention'
     ? 'Open in Jobs'
     : 'Open in Agent Run';
@@ -70,6 +72,19 @@ function openJobsAttention(): void {
   window.dispatchEvent(
     new CustomEvent('gimpshop:open-automation-jobs', {
       detail: { opener: 'agent-capability' },
+    }),
+  );
+}
+
+/**
+ * CR8 — opens the exact named Jobs record. A separate opener from the
+ * attention path on purpose: this row is a notification, not waiting work,
+ * and the host consumes the session row when it handles this request.
+ */
+function openJobsCritic(jobId: string): void {
+  window.dispatchEvent(
+    new CustomEvent('gimpshop:open-automation-jobs', {
+      detail: { opener: 'job-critic', jobId },
     }),
   );
 }
@@ -139,6 +154,7 @@ export default function AgentReviewInboxPanel() {
       openAgentWorkspace,
       openJobsAttention,
       () => useEditorStore.getState().setHubOpen(false),
+      openJobsCritic,
     );
   };
 
@@ -175,9 +191,9 @@ export default function AgentReviewInboxPanel() {
                 </span>
               </p>
               <p
-                className="mt-1 text-[13px] font-medium text-primary"
+                className="mt-1 break-words text-[13px] font-medium text-primary"
               >
-                {row.subject}
+                {agentReviewInboxSubjectLine(row)}
               </p>
               <p className="mt-2 text-[12px] leading-5 text-secondary">
                 {agentReviewInboxConsequenceBody(row.consequence)}

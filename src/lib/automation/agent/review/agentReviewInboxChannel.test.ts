@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AgentReviewInboxRowV1 } from './agentReviewInbox';
 import {
+  automationJobCriticNotificationKeyV1,
+  clearAutomationJobCriticNotificationsForTests,
+  consumeAutomationJobCriticNotificationsV1,
+  noteAutomationJobCriticNotificationV1,
   publishAgentReviewInboxRows,
   readAgentReviewInboxRows,
 } from './agentReviewInboxChannel';
@@ -112,5 +116,62 @@ describe('agentReviewInboxChannel', () => {
       }),
     ]);
     expect(Object.isFrozen(readAgentReviewInboxRows())).toBe(true);
+  });
+});
+
+describe('CR8 — session-only job-critic notifications', () => {
+  beforeEach(() => {
+    clearAutomationJobCriticNotificationsForTests();
+    publishAgentReviewInboxRows('job', []);
+  });
+
+  it('notes one row per job update and never duplicates a noted key', () => {
+    noteAutomationJobCriticNotificationV1({ jobId: 'job-7', jobName: 'Campaign', updatedAt: 42 });
+    noteAutomationJobCriticNotificationV1({ jobId: 'job-7', jobName: 'Campaign', updatedAt: 42 });
+    expect(readAgentReviewInboxRows()).toHaveLength(1);
+    expect(readAgentReviewInboxRows()[0]).toMatchObject({
+      key: automationJobCriticNotificationKeyV1('job-7', 42),
+      source: 'job-critic',
+      waitingOn: 'job-critic',
+      consequence: 'job-result-unchanged',
+      destination: { kind: 'automation-jobs-critic', jobId: 'job-7' },
+    });
+
+    noteAutomationJobCriticNotificationV1({ jobId: 'job-7', jobName: 'Campaign', updatedAt: 43 });
+    expect(readAgentReviewInboxRows()).toHaveLength(2);
+  });
+
+  it('is consumed by opening that job, at every update time, and leaves siblings alone', () => {
+    noteAutomationJobCriticNotificationV1({ jobId: 'job-7', jobName: 'Campaign', updatedAt: 42 });
+    noteAutomationJobCriticNotificationV1({ jobId: 'job-7', jobName: 'Campaign', updatedAt: 43 });
+    noteAutomationJobCriticNotificationV1({ jobId: 'job-8', jobName: 'Reprints', updatedAt: 44 });
+
+    consumeAutomationJobCriticNotificationsV1('job-7');
+    expect(readAgentReviewInboxRows().map((entry) => entry.key))
+      .toEqual([automationJobCriticNotificationKeyV1('job-8', 44)]);
+
+    // Consuming an unknown job is a no-op, not an erasure.
+    consumeAutomationJobCriticNotificationsV1('job-unknown');
+    expect(readAgentReviewInboxRows()).toHaveLength(1);
+  });
+
+  it('replaces only its own slice and cannot erase a durable Jobs row', () => {
+    publishAgentReviewInboxRows('job', [row('job:job-1', 'job')]);
+    noteAutomationJobCriticNotificationV1({ jobId: 'job-7', jobName: 'Campaign', updatedAt: 42 });
+    expect(readAgentReviewInboxRows().map((entry) => entry.source).sort())
+      .toEqual(['job', 'job-critic']);
+
+    consumeAutomationJobCriticNotificationsV1('job-7');
+    expect(readAgentReviewInboxRows().map((entry) => entry.source)).toEqual(['job']);
+  });
+
+  it('carries no acknowledgement state, so nothing survives a fresh session', () => {
+    noteAutomationJobCriticNotificationV1({ jobId: 'job-7', jobName: 'Campaign', updatedAt: 42 });
+    const [noted] = readAgentReviewInboxRows();
+    expect(Object.keys(noted ?? {}).sort())
+      .toEqual(['consequence', 'destination', 'key', 'since', 'source', 'subject', 'waitingOn']);
+    // A reload is modelled by a fresh module scope; nothing here reads storage.
+    clearAutomationJobCriticNotificationsForTests();
+    expect(readAgentReviewInboxRows()).toEqual([]);
   });
 });

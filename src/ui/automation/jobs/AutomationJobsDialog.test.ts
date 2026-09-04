@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
@@ -617,5 +620,37 @@ describe('Jobs degraded-health presentation', () => {
         true,
       ),
     ).toBe(false);
+  });
+});
+
+describe('CR8 — the Jobs card mounts the pixel-check disclosure without changing its outcome copy', () => {
+  const source = readFileSync(
+    join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'),
+    'utf8',
+  );
+
+  it('renders the disclosure immediately after the outcome summary and before artifacts', () => {
+    const outcome = source.indexOf('{outcomeSummary.text}');
+    const disclosure = source.indexOf('<AutomationJobCriticDisclosure');
+    const artifacts = source.indexOf('<ArtifactList job={job} />');
+    expect(outcome).toBeGreaterThan(-1);
+    expect(disclosure).toBeGreaterThan(outcome);
+    expect(artifacts).toBeGreaterThan(disclosure);
+  });
+
+  it('leaves the truthful download-request outcome sentence untouched in source', () => {
+    // The string itself is pinned by `automationJobsViewModel.test.ts`; what
+    // matters here is that mounting the disclosure did not rewrite the card's
+    // outcome paragraph around it.
+    expect(source).toContain('{outcomeSummary.text}');
+    expect(source).not.toMatch(/outcomeSummary\.text\s*\+/u);
+  });
+
+  it('feeds the narration gate rather than rewriting the visible status sentence', () => {
+    // The aggregate sentence reaches the live region as its own prop; the
+    // card never splices it into `liveStatus`, which is also visible copy.
+    expect(source).toContain('criticSummary={criticSummary}');
+    expect(source).toContain('useAutomationJobTerminalCriticSummary(job, displayName)');
+    expect(source).not.toMatch(/message=\{liveStatus\s*\+/u);
   });
 });
