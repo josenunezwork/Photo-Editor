@@ -7143,12 +7143,19 @@ test('releases one exact strength on the plan card, and Approve Plan applies it'
  * from fewer than 64 opaque samples. That rules out both shipped fixtures: the
  * layered sample has seven layers, and a quick canvas is fully transparent, so
  * every cell would honestly measure nothing. `openLookEligibleEditor` therefore
- * drops one opaque 96 × 96 PNG onto the empty canvas — the ordinary
- * open-an-image path — which yields exactly one raster layer whose nine tiles
- * are 32 × 32 = 1,024 samples each. It is deliberately flat white, so the
+ * opens one opaque 96 x 96 PNG through the automation bridge's own
+ * `openImageDataUrl`, which yields exactly one raster layer whose nine tiles
+ * are 32 x 32 = 1,024 samples each. It is deliberately flat white, so the
  * findings are deterministic: every cell clips highlights (10,000 bp) and every
  * cell has zero tone spread, which ranks Auto Levels first and Auto Contrast
  * second and nothing else at all.
+ *
+ * That fixture and this exact sequence were driven by hand in Chromium on
+ * 2026-09-04 against a dev build of this tree; the two findings, their order,
+ * the audition, the single commit and the check sentence below are what it
+ * produced. What was NOT reachable by hand — the pane reports a zero-size
+ * viewport — is the pin projection, which is why the reprojection scenario
+ * remains genuinely unrun.
  *
  * If the fixture ever stops producing one layer, the scenarios below fail on
  * their own explicit postcondition rather than surfacing later as a confusing
@@ -7159,10 +7166,11 @@ async function openLookEligibleEditor(page: Page, name: string): Promise<void> {
   await expect
     .poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation)))
     .toBe(true);
-  const canvas = page.locator('#canvas-workspace');
-  await expect(canvas).toBeVisible();
-  const dataTransfer = await page.evaluateHandle(async (fileName) => {
-    const transfer = new DataTransfer();
+  await page.evaluate(async (fileName) => {
+    const api = (window as Window & {
+      gimpshopAutomation?: { openImageDataUrl: (request: { dataUrl: string; name: string }) => Promise<unknown> };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
     const source = document.createElement('canvas');
     source.width = 96;
     source.height = 96;
@@ -7172,16 +7180,8 @@ async function openLookEligibleEditor(page: Page, name: string): Promise<void> {
     // everywhere, and neutral grey-world ratios.
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, 96, 96);
-    const blob = await new Promise<Blob | null>((resolve) => {
-      source.toBlob((result) => resolve(result), 'image/png');
-    });
-    if (!blob) throw new Error('The Look fixture PNG did not encode.');
-    transfer.items.add(new File([blob], fileName, { type: 'image/png' }));
-    return transfer;
+    await api.openImageDataUrl({ dataUrl: source.toDataURL('image/png'), name: fileName });
   }, `${name}.png`);
-  await canvas.dispatchEvent('dragover', { dataTransfer });
-  await canvas.dispatchEvent('drop', { dataTransfer });
-  await dataTransfer.dispose();
   // The fixture's own postcondition, asserted before anything depends on it.
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
   await settleRender(page);
@@ -7305,15 +7305,29 @@ test('focusing a Look finding previews it on the live canvas, and only a second 
   expect(label).toBe('Auto Levels');
   // The canvas released the speculative frame before the real command landed.
   await expect(canvas).not.toHaveAttribute('data-transient-document-preview-active', 'true');
+  // The findings described the frame the commit replaced, so they retire with
+  // it — the marks too — rather than offering to preview a correction for a
+  // photograph that no longer exists.
+  await expect.poll(async () => region.locator('[data-agent-look-finding-id]').count()).toBe(0);
+  await expect(canvas.locator('[data-transient-canvas-marks="true"]')).toHaveCount(0);
 
+  /*
+   * The three sentences the region says, in order, and the third is the point:
+   * the Look check's own answer must SURVIVE the post-commit focus fall, and
+   * on a flat white photograph Auto Levels cannot widen the tone range, so the
+   * honest answer is that it did not match. A fabricated pass here would be
+   * the failure §1.6 exists to prevent.
+   */
   await expect
     .poll(async () => page.evaluate(() => Reflect.get(window, '__lookAnnouncements') as string[]))
     .toEqual(
       expect.arrayContaining([
         expect.stringContaining('Previewing Auto Levels'),
         expect.stringContaining('Auto Levels kept as one undoable step.'),
+        expect.stringContaining('Look check'),
       ]),
     );
+  await expect(region.locator('[data-agent-look-status="true"]')).toContainText('kept as one undoable step');
   browserErrors.assertClean();
 });
 
