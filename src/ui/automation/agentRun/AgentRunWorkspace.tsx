@@ -89,6 +89,7 @@ import {
 import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/capability/agentStepExplanation';
 import {
   admitAgentRunPlanV1,
+  agentPlanStepMutatesV1,
   approvedAgentRunPlanPendingStepV1,
   agentRunPlanViewModelV1,
   approveAgentRunPlanV1,
@@ -6389,7 +6390,7 @@ export function AgentRunWorkspace({
                 preview (`purpose: 'post-commit-review'`, above) and then parks
                 at `paused` waiting for the operator's Review & Continue —
                 because that preview is unconsented. On an Ask run that press
-                is the point. Inside an admitted Instant window it is not: ADR
+                is the point. Between the window's own edits it is not: ADR
                 0070 decision 5 makes the Run Instantly gesture the consent for
                 this exact keyless child window, and the ADR 0023 / 0061
                 amendment counts that consent "to one child window and at most
@@ -6399,21 +6400,40 @@ export function AgentRunWorkspace({
                 just prepared, spent one render later by the effect beside ADR
                 0023's plan-consent auto-continue, under the same `canRun`.
 
-                Every conjunct is a re-proof, not a memory. The window must
-                have ADMITTED the edit that just landed (so a plan- or
+                Every conjunct is a re-proof, not a memory. The window must have
+                ADMITTED the edit that just landed (so a plan- or
                 allowlist-deferred edit outside the window arms nothing), the
                 grant must still be live and un-revoked, it must still hold a
                 slot — the fifth proposal therefore pauses for the ordinary
                 review exactly as today — the child run must still be this one,
                 and the preview must still be the newest.
+
+                And the window must have a NEXT STEP of its own: the pending
+                step of the plan the operator approved must still be a mutating
+                one. Without that term the arm carried the run past its last
+                edit into the planner's own verify/finish turn — which pauses
+                for its own review, so a one-edit window traded the pause this
+                clause removes for a different one and lost the § 11.22
+                run-history seat (which exists only while nothing is pending)
+                in the bargain. Measured: the phone strip came back carrying
+                `Back to Review`. A plan-less window has no next step by
+                construction, and neither does a plan on its last, so both park
+                exactly as they did before this lane.
               */
+              const instantPendingPlanStep = planStateRef.current;
               if (
                 instantAdmittedProposalRef.current &&
                 instantGrantRef.current !== null &&
                 !instantRevokingRef.current &&
                 !agentInstantWindowExhaustedV1(instantGrantRef.current) &&
                 instantChildRunIdRef.current === runIdRef.current &&
-                previewGenerationRef.current === prepared.generation
+                previewGenerationRef.current === prepared.generation &&
+                instantPendingPlanStep !== null &&
+                instantPendingPlanStep.status === 'approved' &&
+                instantPendingPlanStep.teardownCode === null &&
+                agentPlanStepMutatesV1(
+                  instantPendingPlanStep.steps[instantPendingPlanStep.cursor]?.tool,
+                )
               ) {
                 armInstantWindowDispatch(prepared.generation);
               }
@@ -7502,6 +7522,22 @@ export function AgentRunWorkspace({
     const ledger = instantVerdictLedgerRef.current;
     return () => { ledger.discard(); };
   }, []);
+
+  /**
+   * CR4-window § 11.23 — whether an admitted window can still relieve anything.
+   *
+   * Half A suppressed the Prepare control and the consent checkbox for the life
+   * of the grant, which was indistinguishable from "while the window has slots"
+   * only because the landed window could never spend more than one. It can now
+   * spend four, and a window at zero relieves nothing: § 3.5 says the fifth
+   * proposal "remains unexecuted and the UI falls back to Ask", and an operator
+   * whose ordinary controls were still hidden could not do that — measured in
+   * Chromium as a disabled `Review & Continue` over a run that could go no
+   * further. The exit stays visible either way (ADR 0070 decision 6); this is
+   * only about the two surfaces the window's own consent was standing in for.
+   */
+  const instantChildRelieving =
+    instantGrant !== null && !agentInstantWindowExhaustedV1(instantGrant);
 
   /** The posture radio. Choosing it grants nothing and starts nothing. */
   const chooseInstantPosture = useCallback((next: AgentInstantPostureV1) => {
@@ -10836,7 +10872,7 @@ export function AgentRunWorkspace({
                 renders exactly what it renders today: no element, no prop
                 branch the operator can see, no changed control tree.
               */
-              admittedInstantChild={instantGrant !== null}
+              admittedInstantChild={instantChildRelieving}
               instantAdmitting={instantAdmitting}
               instantAvailability={instantAvailability}
               instantExit={instantGrant !== null ? exitInstantToAsk : null}
@@ -10898,7 +10934,7 @@ export function AgentRunWorkspace({
               updateGoal={updateGoal}
             />
             <AgentRunStreamRegion
-              admittedInstantChild={instantGrant !== null}
+              admittedInstantChild={instantChildRelieving}
               decisionStatus={decisionStatus}
               activeRunBudget={activeRunBudget}
               availableContinuationSeed={availableContinuationSeed}

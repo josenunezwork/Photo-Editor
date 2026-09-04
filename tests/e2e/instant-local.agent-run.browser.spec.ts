@@ -43,6 +43,7 @@ import {
   AGENT_INSTANT_POSTURE_INSTANT_COPY,
   AGENT_INSTANT_POSTURE_LEGEND_COPY,
   AGENT_INSTANT_REWIND_ACTION_LABEL_V1,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
   AGENT_INSTANT_RUN_ACTION_COPY,
   AGENT_INSTANT_WINDOW_KEPT_COPY,
   agentInstantCanvasReplyAccessibleNameV1,
@@ -75,10 +76,16 @@ interface RunStatusLineRecorder {
  *
  * A `MutationObserver` installed while the page is idle is the real signal for
  * a value that appears and leaves: it records the transition itself rather than
- * sampling a state. This asserts that the acknowledgement was EMITTED, never
- * that it persisted, so it stays true unchanged if the product stops
- * destroying it. That defect is flagged, not pinned, in
- * `.codex/cr4-undo-is-the-consent.md`'s 2026-09-04 deviation.
+ * sampling a state.
+ *
+ * ## Status after CR4-window (north-star § 11.24, 2026-09-04)
+ * The defect is FIXED — decision acknowledgements now have their own
+ * `role="status"` line that the auto-save never writes — so the scenario below
+ * asserts that Keep's sentence PERSISTS, as it did before the repair. This
+ * recorder stays beside that assertion rather than being deleted: it is the
+ * only thing that would still pass if the sentence went back to being
+ * destroyed, so keeping both is what separates "emitted and kept" from
+ * "emitted and lost" instead of collapsing the two into one silent failure.
  */
 async function recordRunStatusLine(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -433,6 +440,286 @@ test('one witnessed Instant edit gives the run-history group the one chip host',
 });
 
 /**
+ * CR4-window (north-star § 11.23) — a window that is actually a window.
+ *
+ * ## What was broken, and how it was measured
+ * Three defects stood between "apply up to four supported local edits without
+ * pausing" and one edit, all three invisible in jsdom and all three measured in
+ * Chromium against this config:
+ *
+ * 1. **The generation fence.** `agentInstantGrantAdmitsMutationV1` fenced on
+ *    the `documentGeneration` fixed at admission, and every applied edit
+ *    publishes a new one, so the window could never match its own second
+ *    proposal. It now advances at the MARK — the one boundary where the
+ *    mutation checkpoint and the commit witness agree the edit was the
+ *    agent's own.
+ * 2. **The plan fence.** Admission necessarily precedes any ADR 0013 plan, so a
+ *    window is minted fenced to the goal; Half A then joined the live plan's
+ *    status and cursor into the probe, so the window refused its own first plan
+ *    step and every step after it. The window now re-fences ONCE, onto the plan
+ *    the operator accepted, and the fence is the plan's identity rather than
+ *    its progress.
+ * 3. **The relief order.** Every plan step is plan-deferrable by construction,
+ *    `||` short-circuits, and Instant's arm sat last — so on a plan run it was
+ *    never evaluated, the window never latched its child run, its own edit was
+ *    never marked, and the § 3.11 observer then read that unmarked edit as a
+ *    hand edit and revoked the window. Instrumented before the fix: after
+ *    `Approve Plan` the posture snapped back to Ask with the grant gone and no
+ *    group at all.
+ *
+ * ## Why a plan, and not four goals typed in a row
+ * The landed local planner emits exactly ONE mutating proposal per plan-less
+ * goal (`planLocalTurn` finishes at `complete` once its single bounded edit is
+ * committed and verified), and a new goal is a new child run with a new run id
+ * and a new fence, which § 3.5 calls a new window and ADR 0070 decision 4 gives
+ * its own restore point. So four edits inside ONE window, over ONE restore
+ * point, is only reachable through a multi-step plan — the route this scenario
+ * takes, and the reason it presses `Approve Plan` exactly once.
+ *
+ * ## The two pause causes, distinguished
+ * The fence is one. The other is the fresh preview: a deferred edit prepares a
+ * post-commit exact preview and then parks at `paused` because that preview is
+ * unconsented, waiting for `Review & Continue`. This scenario deliberately
+ * leaves the plan card's own preview-consent checkbox UNTICKED, so the plan
+ * grant cannot be what continues the run — the window's own arm is, which is
+ * what ADR 0070 decision 5 and the ADR 0023 / 0061 amendment ("counted to one
+ * child window and at most four mutations") describe. There is exactly one
+ * press after the plan is approved: none.
+ */
+test('four keyless edits apply in one window, over one restore point', async ({
+  page,
+}) => {
+  // Four real captures, four executor commits and four post-commit previews:
+  // this is a long scenario by construction, not by waiting. No sleep is used;
+  // every step below gates on a value.
+  test.setTimeout(240_000);
+  const browserErrors = collectBrowserErrors(page);
+  await openInstantEligibleAgentRun(page, 'Instant four-edit window');
+  const workspace = agentRunWorkspace(page);
+  const versionsBefore = await savedVersionCount(page);
+
+  /*
+    Four clauses the closed lexicon serves, each naming its operation and every
+    value, and each with an EMPTY inspection group — so the synthesized plan is
+    four mutation steps with no baseline read in front of them. That matters
+    twice: ADR 0070 decision 2 admits reads only when the accepted plan lists
+    them, and a read step would spend a turn this scenario does not need.
+  */
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill(
+      'Add a sepia effect to the whole image with amount 0.8, add a posterize effect to the whole image with levels 4, add a solarize effect to the whole image with threshold 0.5, and apply an invert filter to the whole image.',
+    );
+  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
+  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
+  // Gate on quiet ground, before the click that saturates the main thread.
+  await expect(run).toBeEnabled();
+  await run.click();
+
+  // The plan is the operator's decision and stays one: ADR 0013 approval is not
+  // something Instant may skip, and this is the only press in the scenario.
+  const card = workspace.getByTestId('agent-run-plan-review');
+  await expect(card).toBeVisible();
+  await expect(card.locator('[data-agent-plan-step-tool]')).toHaveCount(4);
+  const planPreviewConsent = card.getByRole('checkbox', {
+    name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
+  });
+  await expect(planPreviewConsent).not.toBeChecked();
+  await card.getByRole('button', { name: 'Approve Plan' }).click();
+
+  /*
+    From here nothing is clicked. Four edits land, each one marked at its own
+    commit boundary, each one re-arming the fence the next one is admitted
+    against — and the group's own summary is the count.
+  */
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  await expect
+    .poll(async () => host.textContent(), { timeout: 180_000 })
+    .toContain(agentInstantRunHistoryGroupLabelV1(4));
+
+  // Four native History commands for one admission: the window admitted ONCE
+  // and never re-admitted (§ 3.5's boundary is still unimplemented, and no
+  // fifth edit was attempted here). Two Library versions exist, not four and
+  // not one — the awaited Instant admission's (§ 3.3) and the ordinary AX21
+  // per-run-id trigger's, which Half A deliberately left running unchanged.
+  // The number that matters here is that four edits added no third: nothing in
+  // this window re-admitted, so no edit bought its own restore point.
+  expect((await editorFacts(page)).undo).toBe(4);
+  await expect.poll(() => savedVersionCount(page)).toBe(versionsBefore + 2);
+  expect(await savedVersionCount(page)).toBe(versionsBefore + 2);
+
+  /*
+    The four edits landed with no press between them, which IS the proof that
+    the fresh-preview pause is gone: every one of them prepared a post-commit
+    exact preview that on an Ask run parks at `paused` until the operator
+    consents and presses Review & Continue, and nothing in this scenario
+    consented or pressed after `Approve Plan`.
+
+    What the run does at the END of the window is the opposite, and deliberately
+    so: the window is spent, so it relieves nothing and hands the ordinary
+    consent surface straight back (§ 3.5's "falls back to Ask"). Its own
+    scenario below is the one that pins that; here it is only the reason not to
+    assert the checkbox is absent at this point.
+  */
+  // Four frames, named for the four checkpoints, under the one chip.
+  const trigger = workspace.getByRole('button', {
+    name: agentInstantCanvasReplyAccessibleNameV1(agentInstantRunHistoryGroupLabelV1(4)),
+  });
+  await trigger.click();
+  const frames = workspace.getByRole('listbox');
+  await expect(
+    frames.getByRole('option', { name: AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1 }),
+  ).toBeVisible();
+  for (const index of [1, 2, 3, 4]) {
+    await expect(
+      frames.getByRole('option', { name: new RegExp('Agent edit ' + index.toString()) }),
+    ).toBeVisible();
+  }
+
+  // The window is still the operator's, still exitable, and still Instant.
+  await expect(
+    workspace.locator('[data-testid="agent-instant-posture-instant"]'),
+  ).toBeChecked();
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
+  ).toBeVisible();
+  browserErrors.assertClean();
+});
+
+/**
+ * CR4-window (north-star § 11.23) — the other half of the fence.
+ *
+ * The generation fence now advances, and it must advance in exactly one place:
+ * at the mark, which is the proof the edit was the agent's own. § 3.11's
+ * foreign-commit rule is what the other side of that looks like — a generation
+ * change nobody marked still ends the window, immediately and visibly.
+ *
+ * This is the mutation script's second arm made into a product assertion. If
+ * the fence ever advanced on an unmarked generation, this scenario is what goes
+ * red: the window would carry on across a hand edit it had no proof of, which
+ * is precisely the authority ADR 0070 decision 6 refuses.
+ *
+ * The hand edit runs through the automation bridge's `runEditorCommand`, which
+ * is the human-visible command inbox and not an agent surface: it publishes an
+ * ordinary native command that carries no Instant provenance, exactly like a
+ * menu press would.
+ */
+test('a hand edit mid-window revokes the window it did not belong to', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openInstantEligibleAgentRun(page, 'Instant hand-edit revocation');
+  const workspace = agentRunWorkspace(page);
+
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 50%.');
+  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
+  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
+  await expect(run).toBeEnabled();
+  await run.click();
+
+  // One witnessed edit, marked, with the window still live around it.
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
+  ).toBeVisible();
+  const beforeHandEdit = await editorFacts(page);
+
+  // A hand edit. Nothing about it is the agent's, so nothing marks it.
+  await libraryApi(page).runEditorCommand('editor.layer.add-white-layer-mask');
+  await expect.poll(async () => (await editorFacts(page)).undo).toBe(beforeHandEdit.undo + 1);
+
+  // The window ends, on the operator's own change, with no press: the posture
+  // is Ask again, the exit goes with the grant it revoked, and the seat that
+  // needed a live window is gone with it.
+  await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
+  ).toHaveCount(0);
+  await expect(host).toHaveCount(0);
+
+  // Native History is untouched by the revocation — the agent's edit and the
+  // hand edit both stand, and both stay undoable.
+  expect((await editorFacts(page)).undo).toBe(beforeHandEdit.undo + 1);
+  browserErrors.assertClean();
+});
+
+/**
+ * CR4-window (north-star § 11.23) — the fifth.
+ *
+ * The window's count is `AGENT_INSTANT_MAX_UNREVIEWED_MUTATIONS_V1`, which is
+ * the protocol's own `maxMutations` and not a second number, and ADR 0070
+ * decision 4 says a child may hold at most four unresolved witnessed
+ * mutations. A FIVE-step approved plan is the honest way to ask the question in
+ * a browser: the window admits and marks four, and refuses the fifth.
+ *
+ * ## What the refusal looks like from the operator's chair
+ * § 3.5: "the proposal remains unexecuted and the UI falls back to Ask." That
+ * is what this scenario measures, in three facts taken together — the run stops
+ * having applied exactly four edits, the group's summary stops at four, and the
+ * ordinary preview consent the window had been standing in for is back on
+ * screen. Nothing was clicked to produce any of them.
+ *
+ * The fifth step of the plan is still there and still approved; what it no
+ * longer has is a window to ride. Continuing it needs the operator's own
+ * consent and press, which is exactly the pause Instant removed for the first
+ * four and exactly the pause ADR 0070 decision 4 says the fifth must have.
+ */
+test('the window admits four and refuses the fifth', async ({ page }) => {
+  test.setTimeout(240_000);
+  const browserErrors = collectBrowserErrors(page);
+  await openInstantEligibleAgentRun(page, 'Instant fifth refusal');
+  const workspace = agentRunWorkspace(page);
+
+  // The four-edit goal plus one more clause the closed lexicon serves.
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill(
+      'Add a sepia effect to the whole image with amount 0.8, add a posterize effect to the whole image with levels 4, add a solarize effect to the whole image with threshold 0.5, apply an invert filter to the whole image, and set the active layer opacity to 50%.',
+    );
+  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
+  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
+  await expect(run).toBeEnabled();
+  await run.click();
+
+  const card = workspace.getByTestId('agent-run-plan-review');
+  await expect(card).toBeVisible();
+  await expect(card.locator('[data-agent-plan-step-tool]')).toHaveCount(5);
+  await card.getByRole('button', { name: 'Approve Plan' }).click();
+
+  // Four marked edits — and then the fifth, which the window cannot admit.
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  await expect
+    .poll(async () => host.textContent(), { timeout: 180_000 })
+    .toContain(agentInstantRunHistoryGroupLabelV1(4));
+
+  /*
+    The ordinary consent surface returning IS the refusal, and it is the signal
+    to gate on: the window suppresses it only while it can still relieve
+    something, so it reappearing means `agentInstantWindowExhaustedV1` is true
+    and the run has stopped. Gating here rather than on a count also means the
+    two assertions below are taken on settled ground.
+  */
+  await expect(
+    workspace.locator('[data-testid="agent-run-interactive-s-consent"]'),
+  ).toBeVisible();
+  expect((await editorFacts(page)).undo).toBe(4);
+  await expect(workspace).not.toContainText(agentInstantRunHistoryGroupLabelV1(5));
+
+  // The window is not revoked — nothing foreign happened — so the posture the
+  // person chose is still theirs, and the exit is still one press away.
+  await expect(
+    workspace.locator('[data-testid="agent-instant-posture-instant"]'),
+  ).toBeChecked();
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
+  ).toBeVisible();
+  browserErrors.assertClean();
+});
+
+/**
  * CR4-peek (north-star § 11.22) — the run-history seat on a phone.
  *
  * ## Status: RUN AND GREEN (2026-09-04, `chromium-agent-run`)
@@ -525,8 +812,8 @@ test('the run-history seat reaches the phone strip, and Keep settles the window 
     }),
   ).toHaveAttribute('aria-haspopup', 'listbox');
 
-  // Installed on quiet ground, BEFORE the press, because Keep's own
-  // acknowledgement does not survive to be polled for — see the helper.
+  // Installed on quiet ground, BEFORE the press. It records the TRANSITION;
+  // the persistence pin below records the state it now settles into.
   await recordRunStatusLine(page);
 
   // One labelled press settles the window: the marks are recorded kept, the
@@ -547,6 +834,23 @@ test('the run-history seat reaches the phone strip, and Keep settles the window 
   await expect
     .poll(() => runStatusLine(page))
     .toContain(AGENT_INSTANT_WINDOW_KEPT_COPY);
+  /*
+    North-star § 11.24, proven rather than flagged: the sentence is still there.
+    Before CR4-window this line failed at 15 s — `checkpointStatus` was ONE
+    `role="status"` multiplexing decision acknowledgements and the background
+    recovery-checkpoint chatter, and `keepInstantWindow`'s own
+    `addTimeline('instant-window-kept', 'ok')` is a dependency of the
+    safe-boundary auto-save effect, so Keep's receipt re-fired the save that
+    overwrote Keep's confirmation about 20 ms later with a sentence ending
+    "nothing in your document changed". The acknowledgement now has its own live
+    region, which the auto-save cannot write; the retrying matcher is the right
+    assertion for a value that stays, and it re-reads after the chatter has been
+    through its own line.
+  */
+  await expect(workspace).toContainText(AGENT_INSTANT_WINDOW_KEPT_COPY);
+  await expect(
+    workspace.locator('[data-agent-run-decision-status="true"]'),
+  ).toHaveText(AGENT_INSTANT_WINDOW_KEPT_COPY);
   // And Keep is not the exit: settling closes the window without touching the
   // posture the person chose, so Instant is still the selected one.
   await expect(
