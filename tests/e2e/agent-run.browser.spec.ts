@@ -60,6 +60,7 @@ import {
   settleRender,
   sha256,
 } from './helpers';
+import { EDITOR_GUARD_COPY_V1 } from '@/ui/canvas/editor-coach-lazy/EditorGuardLine.copy';
 import { scoreLiveAgentReceipt } from './agent-run-live-score';
 
 const STATUS_PATH = '/__gimpshop/local-ai/agent/status';
@@ -8056,5 +8057,151 @@ test('speaks a measured clipping reading about the displayed frame, and re-deriv
     .poll(async () => (await editorMutationState(page)).revision)
     .toBe((before.revision ?? 0) + 1);
   expect((await editorMutationState(page)).undo).toBe(before.undo + 1);
+  browserErrors.assertClean();
+});
+
+/**
+ * CR8c-wire — the editor Guard, from the choice that makes it reachable to the
+ * measured sentence on the canvas (north-star §11.37).
+ *
+ * WHY THE SOURCE IS CHOSEN TWICE. `AgentRunSourceSelector` renders its radios
+ * `checked` from the EFFECTIVE source, and with `'auto'` on a build whose
+ * companion has not answered, the effective source is already the local
+ * planner — so the local-planner radio starts checked and pressing it fires no
+ * change event at all. Selecting Gemini first is what makes the second press a
+ * real selection, and it is also the honest shape of the fact CR8 §2.1
+ * constraint 1 requires: the operator RETAINED an explicit keyless choice
+ * rather than being defaulted into one by an absent companion.
+ *
+ * WHY THE BASE LAYER IS SELECTED FIRST. The layered sample opens with the small
+ * `Editable headline text` layer active, and the Guard's critics read a
+ * DOCUMENT-scope inspection. An edit confined to a headline moves almost
+ * nothing in that reading, so a scenario driven on the default active layer
+ * measures a true "nothing happened" and proves nothing about the wire.
+ *
+ * WHY THE LAZY ROOTS ARE AWAITED BEFORE THE EDIT. The coach seeds its baseline
+ * — one inspection of the exact committed canvas — only after
+ * `editor-coach-lazy` and the evaluator have loaded. A command that commits
+ * before the baseline exists is dropped rather than queued (§3.4), so the gate
+ * is on quiet ground BEFORE the menu press, not a retry after it.
+ *
+ * `AGENT_CRITIC_GUARD_OFFERS_ENABLED_V1` ships `false` (north-star §11.19 item
+ * 4), so the shipped build renders the line and no correction control. That is
+ * asserted here as the shipped state, not worked around.
+ */
+test('measures a keyless hand edit on the canvas and leaves every provider seat unchanged', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await prepareAgentRunEditor(page, 'Guard wire proof', true);
+  await page
+    .getByRole('treegrid', { name: 'Layers' })
+    .getByRole('row', { exact: true, name: 'Base gradient plate' })
+    .click();
+  await settleRender(page);
+  await page
+    .getByRole('button', { exact: true, name: 'Open Agent Run' })
+    .click();
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  await expect(workspace).toBeVisible();
+  const guard = page.getByRole('group', { exact: true, name: 'Guard' });
+
+  // Nothing has been chosen: the coach is absent, not empty.
+  await expect(guard).toHaveCount(0);
+
+  const source = workspace.getByTestId('agent-run-source-disclosure');
+  await source.locator("summary[aria-label='Run source']").click();
+  const gemini = workspace.getByTestId('agent-run-source-gemini');
+  const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
+  await expect(gemini).toBeEnabled();
+  await gemini.check();
+  await expect(gemini).toBeChecked();
+  await expect(guard).toHaveCount(0);
+
+  // The gate, armed BEFORE the press that starts the fetches.
+  // `performance.getEntriesByType('resource')` cannot answer this — its buffer
+  // holds 250 entries and a Vite dev boot spends them long before the coach is
+  // asked for, so the timeline reports zero for a fetch that plainly happened.
+  const coachFetched = page.waitForRequest(
+    (request) => /editor-coach-lazy/u.test(request.url()),
+    { timeout: 60_000 },
+  );
+  const evaluatorFetched = page.waitForRequest(
+    (request) => /agent-learn-lazy|agentEditCritic/u.test(request.url()),
+    { timeout: 60_000 },
+  );
+  await localPlanner.check();
+  await expect(localPlanner).toBeChecked();
+  await coachFetched;
+  await evaluatorFetched;
+  await settleRender(page);
+
+  // Two hand edits through the real menu, outside any run.
+  //
+  // The first is deliberately inert: `Exposure` ships 0 stops and a 0 black
+  // level, so the command commits and the pixels do not move. A clean report is
+  // a MEASUREMENT and has to say so — this is the case that used to render
+  // "This edit was not measured." at the exact moment everything had been
+  // checked. The second is `Threshold`, whose shipped defaults (low 0.5, high
+  // 1) drive every pixel of the base plate to black or white, so the movement
+  // the first Guard line speaks about is unambiguous.
+  const before = await getStatus(page);
+  const status = guard.locator('p').first();
+  const openImageMenu = async (item: string): Promise<void> => {
+    await page.getByRole('button', { exact: true, name: 'Image' }).click();
+    const entry = page.getByRole('menuitem', { exact: true, name: item });
+    await expect(entry).toBeEnabled();
+    await entry.click();
+  };
+
+  await openImageMenu('Exposure');
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 1);
+  await expect(guard).toHaveCount(1);
+  await expect(status).toHaveText(EDITOR_GUARD_COPY_V1.clean);
+  // §3.5's authority disclosure rides with every visible Guard output.
+  await expect(guard.getByText(EDITOR_GUARD_COPY_V1.authorityDisclosure)).toHaveCount(1);
+  // Nothing was found, so there is no condition to hide and no control at all.
+  await expect(guard.getByRole('button')).toHaveCount(0);
+
+  await openImageMenu('Threshold');
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 2);
+  // The sentence is the bench's, and it carries a number: the measured
+  // magnitude of what the committed command did to the pixels.
+  await expect(status).toHaveText(/^Guard · .*\d+(?:\.\d+)?%/u);
+
+  // Offers ship disabled, so the only control is the suppression button — and
+  // it names the same condition the line just measured, which is what proves
+  // the control and the sentence describe one finding rather than two.
+  await expect(guard.getByRole('button')).toHaveCount(1);
+  await expect(guard.getByRole('button', { name: /^Approve / })).toHaveCount(0);
+  await expect(
+    guard.getByRole('button', { exact: true, name: EDITOR_GUARD_COPY_V1.backToReview }),
+  ).toHaveCount(0);
+  const suppressLabel = (await guard.getByRole('button').innerText()).trim();
+  const condition = /^Hide (.+) notices for 7 days$/u.exec(suppressLabel);
+  expect(condition, suppressLabel).not.toBeNull();
+  expect((await status.innerText()).toLowerCase()).toContain(
+    (condition as RegExpExecArray)[1],
+  );
+
+  // Back to a provider seat. The line goes with the choice.
+  await gemini.check();
+  await expect(guard).toHaveCount(0);
+
+  // And a further hand edit on that seat measures nothing at all: the coach is
+  // not merely hidden, it is not mounted.
+  await openImageMenu('Invert');
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount)
+    .toBe(before.history.undoCount + 3);
+  await expect(guard).toHaveCount(0);
+
   browserErrors.assertClean();
 });

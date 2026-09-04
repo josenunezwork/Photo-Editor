@@ -1996,3 +1996,57 @@ test('the pen tool commits real anchor clicks, converts to a selection, and rast
 
   browserErrors.assertClean();
 });
+
+/**
+ * CR8c-wire — the editor seat nobody opted into stays exactly as it was.
+ *
+ * The Guard is bound to one fact: a session in which the operator explicitly
+ * selected and still retains the keyless local planner as the Agent Run source
+ * (CR8 §2.1 constraint 1). Nothing else may produce it — not a missing key, not
+ * an absent companion, not a default. This is the negative half, on the seat
+ * where it matters most: an ordinary editing session that never opens Agent Run
+ * at all. `agent-run.browser.spec.ts` holds the positive half, where the choice
+ * is made and the same hand edits are measured.
+ *
+ * The chunk assertion is the load-bearing one. A composite that renders nothing
+ * would look identical to one that never mounted, so this watches the network
+ * instead: the publication fails closed to `false`, so `editor-coach-lazy` is
+ * never asked for and the coach costs this session nothing at all.
+ */
+test('never mounts the editor Guard for a session that made no keyless choice', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const coachRequests: string[] = [];
+  page.on('request', (request) => {
+    if (/editor-coach-lazy/u.test(request.url())) coachRequests.push(request.url());
+  });
+
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page
+    .getByRole('treegrid', { name: 'Layers' })
+    .getByRole('row', { exact: true, name: 'Base gradient plate' })
+    .click();
+  await settleRender(page);
+
+  const before = await getStatus(page);
+  const guard = page.getByRole('group', { exact: true, name: 'Guard' });
+  await expect(guard).toHaveCount(0);
+
+  // The same two edits the positive scenario measures: one inert, one that
+  // drives every pixel of the plate to an endpoint.
+  for (const [index, item] of ['Exposure', 'Threshold'].entries()) {
+    await page.getByRole('button', { exact: true, name: 'Image' }).click();
+    const entry = page.getByRole('menuitem', { exact: true, name: item });
+    await expect(entry).toBeEnabled();
+    await entry.click();
+    await expect
+      .poll(async () => (await getStatus(page)).history.undoCount)
+      .toBe(before.history.undoCount + index + 1);
+  }
+  await settleRender(page);
+
+  await expect(guard).toHaveCount(0);
+  expect(coachRequests, 'the coach root is never fetched').toEqual([]);
+
+  browserErrors.assertClean();
+});
