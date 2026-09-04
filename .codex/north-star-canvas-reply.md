@@ -212,7 +212,7 @@ by dependency; every spec states its merge order against siblings.
   root; a lane over 2 kB escalates; a new root is requested, not registered.
 - **§ Parity.** Any command re-tiered gets a decision row citing
   `agentCommandParityDecisions.ts` (`docs/agents/spec-authoring.md` §4).
-- **§ E2E discipline.** `prepareAndRunAgentGoal` (`tests/e2e/agent-run.browser.spec.ts:441-451`)
+- **§ E2E discipline.** `prepareAndRunProviderGoal` (renamed by the RENAME lane on 2026-09-04 from `prepareAndRunProviderGoal`; `runInstantLocalGoal` is the keyless twin) (`tests/e2e/agent-run.browser.spec.ts:441-451`)
   becomes provider-only under cr4; 12 e2e specs and ~83 unit/component test files pin consent or
   Prepare. cr4's spec budgets that rewrite as one orchestrator-owned lane; other specs list the
   pins they touch and leave the canonical helper alone.
@@ -300,7 +300,7 @@ that disagrees with this section is wrong and is corrected, not argued with.
     `cr1 → cr2 → cr3a (pure: scaler, ledger V2, limits, release token) → cr3b (rail) → cr4 Half B
     (chip frame group, live rewind, Compositor/effectComparison — cr4 owns those two files and
     `pushProjectDocumentVersionIfCapacityV1`) → cr4 Half A (Instant posture) → RENAME LANE
-    (orchestrator: `prepareAndRunAgentGoal` → `prepareAndRunProviderGoal`, `runInstantLocalGoal`,
+    (orchestrator: `prepareAndRunProviderGoal` → `prepareAndRunProviderGoal`, `runInstantLocalGoal`,
     ~14 e2e + ~85 test files; every lane before this point calls the old helper, every lane after it
     the new) → cr6 → cr7 (adds the mask plane seam, then Cut 1) → cr5a (look-only fan) → cr8a/8b/8c
     → cr9 A (after cr4) / C (after cr1) / B (after A+C) / D (after cr8)`. cr5b (bracket) and cr3
@@ -543,3 +543,16 @@ writes that sentence as a dated amendment blockquote into ADR 0023 and ADR 0061.
 lane are recorded, not acted on: AX26's `tightenAgentRunPlanEvaluationV1` has no consumer (whoever wires it must
 tighten the composed relief value, not only the plan arm), and no `Edits N/4` surface exists — the run-history
 group label is the counter, which is enough.
+
+### 11.26 Half B's Backslash hold is dormant; wire it (orchestrator, 2026-09-04)
+
+The RENAME lane refused to write Half B's "hold Backslash inside Agent Run restores current pixels" scenario
+because the product cannot pass it: `AgentRunWorkspace.tsx` (~:10765–10803) supplies neither
+`runCheckpointComparisonAvailable` nor the two hold handlers to the keyboard hook, and binds
+`keyboard.onKeyUp` nowhere, so cr4 Half B's keymap entry and hook members are dead code. Decision: lane
+**cr4-hold** (`lanes/cr4hold.impl.md`) wires the three in the Instant fork (available only while a run
+checkpoint exists and the window is live or its marks unsettled; key-down auditions through the same port
+cr4-host's chip hold uses, key-up / blur / hidden tab / unmount restore current pixels exactly once), writes
+that browser scenario with the new helper, and runs it. Small, before cr6. The three components that own a
+local `status` sentence fed from neither copy table (`AgentExportRequestCard.tsx:52` hardcodes its initial
+value) are a copy-policy debt outside this program — recorded as a task, not a lane.
