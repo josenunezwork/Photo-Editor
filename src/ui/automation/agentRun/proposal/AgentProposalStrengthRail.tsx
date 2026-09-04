@@ -538,6 +538,23 @@ export function AgentProposalStrengthRail({
     });
   }, [displayStrength, identityIsLive]);
 
+  // ── Geometry ────────────────────────────────────────────────────────────
+
+  const bottomInsetPx = peekHost?.getBoundingClientRect().height ?? 0;
+  const band: CanvasEdgeOverlayRailBandV1 = useMemo(
+    () => canvasEdgeOverlayRailBandV1(
+      geometry === null ? null : Object.freeze({ ...geometry, bottomInsetPx }),
+    ),
+    [bottomInsetPx, geometry],
+  );
+
+  useEffect(() => {
+    if (band.code === 'rail-too-short') {
+      setWithdrawn('rail-too-short');
+      setSession((current) => markAgentProposalStrengthUnavailableV1(current, 'rail-too-short'));
+    }
+  }, [band.code]);
+
   // ── Presentation published upward ───────────────────────────────────────
 
   const displayedPermille = session.state === 'active' || session.state === 'preparing' || session.state === 'settling'
@@ -549,9 +566,21 @@ export function AgentProposalStrengthRail({
     ? agentProposalStrengthExactValuesTextV1(displayedVariant.exactValues)
     : '';
   const railLive = session.state === 'active' || session.state === 'preparing' || session.state === 'settling';
+  /**
+   * Exactly the condition the paint below uses, and deliberately not just
+   * `railLive`.
+   *
+   * The peek strip's primary is a caller-supplied slot, so publishing into it
+   * is a claim that this rail is the strength control. On every fallback § 3.7
+   * names — an absent or occupied host, a band under 160 px — the rail is NOT
+   * the strength control, and a published `Apply <N>%` there would relabel
+   * cr1's `Approve` on a phone that never shows a handle to aim at. Withdrawn
+   * means withdrawn from the strip too.
+   */
+  const railMounted = host !== null && band.code === 'band' && railLive;
 
   useEffect(() => {
-    if (!railLive) {
+    if (!railMounted) {
       onPublish(null);
       return;
     }
@@ -589,26 +618,9 @@ export function AgentProposalStrengthRail({
       primaryLabel: agentProposalStrengthApplyLabelV1(percentText),
       onPrimary: () => { void releaseStrength(); },
     });
-  }, [displayedPermille, onPublish, percentText, railLive, releaseStrength, requestStrength]);
+  }, [displayedPermille, onPublish, percentText, railMounted, releaseStrength, requestStrength]);
 
   useEffect(() => () => onPublish(null), [onPublish]);
-
-  // ── Geometry ────────────────────────────────────────────────────────────
-
-  const bottomInsetPx = peekHost?.getBoundingClientRect().height ?? 0;
-  const band: CanvasEdgeOverlayRailBandV1 = useMemo(
-    () => canvasEdgeOverlayRailBandV1(
-      geometry === null ? null : Object.freeze({ ...geometry, bottomInsetPx }),
-    ),
-    [bottomInsetPx, geometry],
-  );
-
-  useEffect(() => {
-    if (band.code === 'rail-too-short') {
-      setWithdrawn('rail-too-short');
-      setSession((current) => markAgentProposalStrengthUnavailableV1(current, 'rail-too-short'));
-    }
-  }, [band.code]);
 
   // ── Input ───────────────────────────────────────────────────────────────
 
@@ -689,7 +701,7 @@ export function AgentProposalStrengthRail({
 
   // ── Paint ───────────────────────────────────────────────────────────────
 
-  if (!host || band.code !== 'band' || !railLive) {
+  if (!railMounted) {
     const reason = session.state === 'unavailable' ? session.reason : withdrawn;
     return reason !== null || notice !== null ? (
       <p

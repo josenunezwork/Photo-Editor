@@ -43,6 +43,18 @@ const GEOMETRY: CanvasEdgeOverlayGeometryV1 = Object.freeze({
   bottomInsetPx: 0,
 });
 
+/**
+ * The same canvas box with a much shorter visible document: 40 + 16 to
+ * 230 - 16 is 158 px of usable rail, one step under § 4's 160 px floor. This
+ * is the shape a phone actually produces for a fit-to-window landscape sample.
+ */
+const SHORT_GEOMETRY: CanvasEdgeOverlayGeometryV1 = Object.freeze({
+  documentRect: Object.freeze({ left: 100, top: 40, right: 900, bottom: 230 }),
+  canvasSize: Object.freeze({ width: 1_200, height: 900 }),
+  zoom: 1,
+  bottomInsetPx: 0,
+});
+
 function editorDocument(): Document {
   const layer = createRasterLayer({ id: 'layer-1', name: 'Layer', width: 64, height: 64 });
   return createDocument({
@@ -143,7 +155,10 @@ function harness(
   return { binding, frames, released, approvedProposed, published: [] };
 }
 
-function canvasActions(published: { geometry: ((next: CanvasEdgeOverlayGeometryV1 | null) => void) | null }): CanvasActions {
+function canvasActions(
+  published: { geometry: ((next: CanvasEdgeOverlayGeometryV1 | null) => void) | null },
+  geometry: CanvasEdgeOverlayGeometryV1 = GEOMETRY,
+): CanvasActions {
   const host = window.document.createElement('div');
   host.setAttribute('data-canvas-edge-overlay-host', 'true');
   window.document.body.append(host);
@@ -153,7 +168,7 @@ function canvasActions(published: { geometry: ((next: CanvasEdgeOverlayGeometryV
       if (occupied) return Object.freeze({ code: 'occupied' as const });
       occupied = true;
       published.geometry = request.onGeometry;
-      request.onGeometry(GEOMETRY);
+      request.onGeometry(geometry);
       return Object.freeze({
         code: 'registered' as const,
         lease: Object.freeze({}),
@@ -296,6 +311,42 @@ describe('the strength rail mounts through the canvas-edge overlay host', () => 
     const thumb = await findThumb();
     await waitFor(() => expect(thumb.getAttribute('aria-valuenow')).toBe('1'));
     await waitFor(() => expect(subject.frames.length).toBeGreaterThanOrEqual(1));
+  });
+
+  /**
+   * A withdrawal has to reach the peek strip as well as the canvas.
+   *
+   * The strip's primary is a caller-supplied slot: publishing `Apply <N>%`
+   * into it claims this rail IS the strength control. When the band is under
+   * the 160 px floor there is no handle to aim at, so the claim would relabel
+   * cr1's `Approve` on a phone that shows nothing. The order here is the order
+   * a phone produces: the short geometry arrives at registration, BEFORE the
+   * source fingerprint resolves and opens the session — which is exactly why
+   * the band's own `unavailable` marking cannot be relied on (it is a no-op on
+   * a session that does not exist yet).
+   */
+  it('withdraws from the peek strip too when the band is under 160 px', async () => {
+    const subject = harness();
+    const published = { geometry: null as ((next: CanvasEdgeOverlayGeometryV1 | null) => void) | null };
+    const actions = canvasActions(published, SHORT_GEOMETRY);
+    render(
+      <CanvasActionsProvider>
+        <Harnessed actions={actions}>
+          <AgentProposalStrengthRail
+            binding={subject.binding}
+            onPublish={(presentation) => { subject.published.push(presentation); }}
+          />
+        </Harnessed>
+      </CanvasActionsProvider>,
+    );
+
+    await waitFor(() =>
+      expect(window.document.querySelector('[data-agent-proposal-strength-notice="true"]')).toBeTruthy());
+    expect(screen.queryByRole('slider')).toBeNull();
+    // Long enough for the fingerprint to resolve and open the session, which
+    // is the moment the old gate published into the strip anyway.
+    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    expect(subject.published.filter((presentation) => presentation !== null)).toEqual([]);
   });
 
   it('withdraws to the fixed fallback when the host is already occupied', async () => {
