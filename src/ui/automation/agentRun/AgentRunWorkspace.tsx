@@ -1201,6 +1201,28 @@ export function AgentRunWorkspace({
    */
   const instantMarksRef = useRef<readonly AgentRunLiveRewindMarkV1[]>([]);
 
+  /**
+   * CR4-mount — the admitted window's FIRST dispatch, armed here and fired by
+   * the effect beside ADR 0023's auto-continue.
+   *
+   * `run()` reads the prepared preview out of React STATE (`const
+   * reviewedPreview = preview;`). `runInstantly` prepares that preview and
+   * then called `run()` inside the same closure, where `preview` is still the
+   * pre-preparation value — `null` on the first window — so the dispatch fell
+   * out of `run`'s own `!reviewedPreview` guard and an admitted window applied
+   * nothing at all. Measured in the browser, not reasoned: the one entry into
+   * `run()` reported `reviewedPreview: 'null'` with every other guard true.
+   *
+   * Arming a flag and dispatching from an effect is the shape the same file
+   * already uses for the plan-consent auto-continue: the effect body runs on a
+   * LATER render, so it reads the committed preview and fires the same
+   * `run()` under the same `canRun` gate a click would meet. Nothing about the
+   * authority changes — no guard is relaxed, and the flag is cleared by the
+   * exit, by a lost grant, and by the dispatch itself.
+   */
+  const [instantDispatchGeneration, setInstantDispatchGeneration] =
+    useState<number | null>(null);
+
   /** Set synchronously by the exit, before any new dispatch can be decided. */
   const instantRevokingRef = useRef(false);
   const instantVerdictLedgerRef = useRef(createAgentInstantVerdictLedgerV1());
@@ -6566,6 +6588,9 @@ export function AgentRunWorkspace({
     const held = instantGrantRef.current;
     instantGrantRef.current = null;
     setInstantGrant(null);
+    // A window that is gone dispatches nothing, so an armed first dispatch
+    // dies with it rather than waiting for a `canRun` that arrives later.
+    setInstantDispatchGeneration(null);
     if (held && actions) actions.releaseTransientComparisonCheckpoint(held.comparisonHandle);
   }, [actions]);
 
@@ -6817,7 +6842,10 @@ export function AgentRunWorkspace({
     consentGenerationRef.current = prepared.generation;
     consentProfileRef.current = 'interactive-s';
     setConsented(true);
-    await run();
+    // ARM, never call: `run()` reads the preview from state, and this closure
+    // predates the preview just prepared. The arm carries that preview's exact
+    // generation, so it can only ever spend the one it was minted for.
+    setInstantDispatchGeneration(prepared.generation);
   }, [
     actions,
     addTimeline,
@@ -6828,7 +6856,6 @@ export function AgentRunWorkspace({
     now,
     operationPolicyRef,
     prepareExactPreview,
-    run,
   ]);
 
   /**
@@ -6933,6 +6960,10 @@ export function AgentRunWorkspace({
       });
       if (marked === null) return;
       instantVerdictLedgerRef.current.noteWitnessedCommit(command);
+      // This command is ours after all; the latch the observer took on it has
+      // nothing left to judge.
+      if (instantForeignCandidateRef.current === command)
+        instantForeignCandidateRef.current = null;
       // The live-rewind proof plans against action ids and revisions, neither
       // of which the presentation type below carries. Recorded here, at the one
       // boundary where both are proven.
@@ -7138,6 +7169,75 @@ export function AgentRunWorkspace({
   );
 
 
+  /**
+   * CR4-mount — the one revocation the § 3.11 foreign-commit rule performs,
+   * written once so the observer and the deferred verdict below cannot drift.
+   */
+  const revokeInstantOnForeignCommit = useCallback(() => {
+    flushInstantVerdicts(instantVerdictLedgerRef.current.settleKept());
+    instantRevokingRef.current = true;
+    instantAdmissionEpochRef.current += 1;
+    setInstantPosture('ask');
+    releaseInstantWindow();
+    setInstantEdits((edits) =>
+      edits.map((edit) => Object.freeze({ ...edit, pastHandBoundary: true })),
+    );
+  }, [flushInstantVerdicts, releaseInstantWindow]);
+
+  /**
+   * CR4-mount — a top command that landed while THIS run's own dispatch held
+   * the flight, still waiting to be judged foreign or ours.
+   *
+   * § 3.11 reads an unmarked top command as a hand edit, and that is true only
+   * once the run has had its chance to mark it. It has not: a command reaches
+   * the undo stack — and this subscription — during the executor's commit,
+   * while `markInstantCommand` runs later, at the proven boundary where the
+   * mutation checkpoint and the commit witness agree. Judging at push time
+   * therefore read the window's OWN first edit as a hand edit and revoked the
+   * grant before its mark could land, which is why an admitted window applied
+   * one edit and then showed no run-history group at all. Measured, not
+   * reasoned: the observer reported `foreign: true` for `Set Layer Properties`
+   * with the grant still live, and `markInstantCommand` then found a null
+   * grant and a revoking window.
+   *
+   * So an in-flight arrival is LATCHED rather than judged, and the verdict is
+   * taken later — on the next History change, and on every flight boundary —
+   * when "unmarked" finally means what § 3.11 says it means. Nothing is
+   * forgiven: a command still unmarked when the flight ends still revokes.
+   */
+  const instantForeignCandidateRef = useRef<Command | null>(null);
+
+  /** Whether this workspace's own dispatch currently owns a commit. */
+  const instantDispatchInFlight = useCallback(
+    (): boolean => controllerRef.current !== null || executionOwnerRef.current !== null,
+    [],
+  );
+
+  /**
+   * Judges a latched arrival once the flight that excused it is over. Ours
+   * (marked) clears; still unmarked and still on top revokes exactly as the
+   * observer would have.
+   */
+  const settleLatchedForeignCommit = useCallback(() => {
+    const candidate = instantForeignCandidateRef.current;
+    if (candidate === null || instantDispatchInFlight()) return;
+    instantForeignCandidateRef.current = null;
+    if (readAgentRunHistoryCommandProvenanceV1(candidate) !== null) return;
+    if (instantGrantRef.current === null) return;
+    const undo = useEditorStore.getState().history.undoStack;
+    if (undo[undo.length - 1] !== candidate) return;
+    revokeInstantOnForeignCommit();
+  }, [instantDispatchInFlight, revokeInstantOnForeignCommit]);
+
+  /**
+   * The flight boundary. `stage` and `executionOwner` are the two rendered
+   * values that move when this run acquires or releases its commit, so a
+   * latched arrival is judged there even if History never changes again.
+   */
+  useEffect(() => {
+    settleLatchedForeignCommit();
+  }, [executionOwner, settleLatchedForeignCommit, stage]);
+
   /*
    * CR4 § 3.11 — the ledger observer.
    *
@@ -7161,6 +7261,9 @@ export function AgentRunWorkspace({
       const undo = state.history.undoStack;
       const redo = state.history.redoStack;
       if (undo === previousUndo && redo === previousRedo) return;
+      // Any earlier in-flight arrival is judged first, on the state that now
+      // exists, before this change is interpreted at all.
+      settleLatchedForeignCommit();
       const ledger = instantVerdictLedgerRef.current;
       const shrank = undo.length < previousUndo.length;
       const grew = undo.length > previousUndo.length;
@@ -7191,20 +7294,21 @@ export function AgentRunWorkspace({
         const foreign =
           top !== undefined && readAgentRunHistoryCommandProvenanceV1(top) === null;
         if (foreign && instantGrantRef.current !== null) {
-          flushInstantVerdicts(ledger.settleKept());
-          instantRevokingRef.current = true;
-          instantAdmissionEpochRef.current += 1;
-          setInstantPosture('ask');
-          releaseInstantWindow();
-          setInstantEdits((edits) =>
-            edits.map((edit) => Object.freeze({ ...edit, pastHandBoundary: true })),
-          );
+          // Not yet, if this run is mid-commit: its own mark lands after this
+          // subscription returns. Latched and judged at the flight boundary.
+          if (instantDispatchInFlight()) instantForeignCandidateRef.current = top;
+          else revokeInstantOnForeignCommit();
         }
       }
       previousUndo = undo;
       previousRedo = redo;
     });
-  }, [flushInstantVerdicts, releaseInstantWindow]);
+  }, [
+    flushInstantVerdicts,
+    instantDispatchInFlight,
+    revokeInstantOnForeignCommit,
+    settleLatchedForeignCommit,
+  ]);
 
   /**
    * Stop, unmount, pagehide and abandonment write NOTHING. The ledger is
@@ -7808,6 +7912,38 @@ export function AgentRunWorkspace({
     if (planConsentGenerationRef.current === null) return;
     void run();
   }, [consented, pendingProposalReview, pendingPlanReview, stage, canRun, run]);
+  /**
+   * CR4-mount — the admitted Instant window's FIRST dispatch.
+   *
+   * `runInstantly` cannot fire it itself. `run()` reads the reviewed preview
+   * out of React state, and the closure `runInstantly` holds was built on the
+   * render BEFORE `prepareExactPreview` published one, so calling it there met
+   * `run`'s own `!reviewedPreview` guard and returned having dispatched
+   * nothing: the window saved its Library restore point, prepared its exact
+   * preview, wrote its consent — and then applied no edit at all, forever.
+   *
+   * So `runInstantly` arms the exact generation it prepared and this effect
+   * spends it one render later, when that preview has committed. It is the
+   * same shape as the plan-consent auto-continue directly above, and it
+   * relaxes nothing: `canRun` is strictly stronger than `run`'s own entry
+   * guards, the arm dies with the grant, with the exit's revocation flag, and
+   * with any newer preview generation, and it is cleared before dispatch so
+   * one gesture can only ever buy one dispatch.
+   */
+  useEffect(() => {
+    if (instantDispatchGeneration === null) return;
+    if (
+      instantGrantRef.current === null ||
+      instantRevokingRef.current ||
+      previewGenerationRef.current !== instantDispatchGeneration
+    ) {
+      setInstantDispatchGeneration(null);
+      return;
+    }
+    if (!consented || !canRun) return;
+    setInstantDispatchGeneration(null);
+    void run();
+  }, [canRun, consented, instantDispatchGeneration, run]);
   const availableContinuationSeed = useMemo(() => {
     const outcomeCode = agentRunContinuationOutcomeFromStatusV1(statusCode);
     if (stage !== 'finished' || !outcomeCode) return null;

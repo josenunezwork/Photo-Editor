@@ -296,9 +296,17 @@ test('one witnessed Instant edit gives the run-history group the one chip host',
   await openInstantEligibleAgentRun(page, 'Instant run-history host');
   const workspace = agentRunWorkspace(page);
 
+  /*
+    The goal has to be one the on-device planner actually SERVES, because this
+    is the one scenario in the file that needs a witnessed edit rather than an
+    admission. `make the layer a little more opaque` is classified
+    `outside-agent-run` by the goal preflight and refused by the planner as
+    `goal-unmatched`, so it can never produce a mark, a group, or a host. This
+    is the closed-set phrasing the provider-free specs already run on.
+  */
   await workspace
     .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill('make the layer a little more opaque');
+    .fill('Set the active layer opacity to 50%.');
   await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
   const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
   // Gate on quiet ground: the readiness poll happens BEFORE the click that
