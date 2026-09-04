@@ -1154,3 +1154,78 @@ over the rebased tree at `3f83b6e1`: agent config **98 passed**; `chromium-deskt
 alone on the cr3b tree 2/2 green; alone on main *without* cr3b 1 of 2 red — **pre-existing focus
 race at baseline**, recorded here, not fixed in this lane. Bytes: Agent on-demand 350.81 kB
 (north-star §11.15; fence now 430), eager bytes zero.
+
+## Canvas Reply — cr3c: the handle on the plan seat (2026-09-03)  ✅
+
+The moment cr3b could not reach. cr2's preset-born steps are `defer-to-milestone` under ADR 0021
+Decision 4, so the plan card is the last review at which a magnitude can still be authored: cr3b's
+rail now mounts there for a keyless plan whose one mutating step is a preset-born previewable act,
+scrubs it through cr3a's V2 derivation and re-derives the plan's staged whole through cr2b's fold,
+and a captured release stages values the card re-displays on the step row (`— released values`,
+`released at 102%`, with the shipped values kept beneath as the labelled `100% reference`). A release
+resolves **no** decision — `Approve Plan` remains the only press that approves a plan, so AX33 §3.5
+is not bent on this seat — and the scaled step rides the same `approvedPlanStep` channel, with
+`presetPlanAdmission` gaining a token-proven released resolution (`agentPresetPlanReleasedResolutionV1`:
+same preset, same frozen step, same tool and closed arg shape, only finite numbers may differ, the
+permille equal to the token's own) so the exact-values check compares against the values now
+displayed. Under the ADR 0034 second amendment; ADR 0069 stays unminted at compile time and
+`unplanned-keyless` unrepresentable (that is cr3d). Opus lane, Opus guard fixer, orchestrator audit;
+landed by fast-forward at `ea805288`.
+
+**Two defects the lane's own arms found:** `freezeState` clones every plan step, so the first cut's
+object-identity proof silently unbound the token and executed the shipped values (the surviving chain
+binds `proposedAtMs`, run/document ids, step count and shape, cursor and `planActionId`); and the
+rail outlives its own release here, so a terminal `settling` state froze the handle at the value it
+had just staged. **One the orchestrator found:** the "exactly one mutating step" seat rule survived
+the mutation `=== 1 → >= 1` across 106 workspace tests — no fixture had a two-step plan, and the
+guard was written twice (`seatStepIndex` and `seatClass`), so mutating one copy was an equivalent
+mutant. Fixed by consolidating onto one exported pure decision (`agentPlanRailSeatStepIndexV1`) and a
+six-case `AgentRunWorkspace.planSeat.test.ts` driven through the real admission route; the same
+mutation is now 2 red there while the 106 stay green.
+
+**Verification.** Lane's four mutation arms red and restored by sha256 (exact released args → 2 red
+including cr3b's own pin; the plan-action binding; the released-params shape check; the workspace
+carry-through). 117 targeted tests green; typecheck, lint, lint:imports, docs:check, ui:contract,
+parity, automation checks green. **Bytes:** Agent on-demand 350.86 → 353.28 kB (+2.42, above the 2 kB
+per-lane clause; escalated and **accepted**, north-star §11.16), everything else unmoved, zero eager
+bytes, no new modules, no new pin. Wave gate: see the cr4 Half B entry below (one union gate).
+
+## Canvas Reply — cr4 Half B: the run-history frames and live rewind (2026-09-03)  ✅
+
+The agent-agnostic substrate for "undo is the consent": a run-checkpoint before-source the
+Compositor holds separately from its effects snapshot and `render()` deliberately never frees (the
+checkpoint fence binds window, canvas size, viewport/DPR and GL generation — deliberately not the
+document revision, since a checkpoint exists so the document can move beneath it); explicit command
+provenance written at the proven commit boundary and read through a function that mints nothing
+(`markAgentRunHistoryCommandV1` returns `null` for a conflicting second mark); a live-rewind proof
+strictly stronger than the terminal planner on command identity, an empty redo stack and per-step
+re-admission under the shared execution gate; `pushProjectDocumentVersionIfCapacityV1`, a
+capacity-safe Library version push that refuses at five (`version-slots-full`, atomic under a race)
+instead of evicting; the taste ledger's first production writer serialized on a Web Lock with the
+§3.11 verdict state machine (an observed Undo is not yet a preference); Backslash as a hold inside
+Agent Run sharing `SHORTCUTS.peekBeforeEffects` with one named collision exception; and witnessed
+edits projected into a "Run history" frame group inside cr1's single host ("N agent edits · undoable ·
+hold to compare") whose every interaction selects a rewind target and stops. History rows carry an
+"Agent edit" badge supplied to the eager panel as data through a nullable slot inside
+`HistoryPanel.tsx` itself (10.1.20 forbids it importing `automationRuntime`). Eleven dated deviations;
+one four-line edit outside §8 (cr1's precedence-matrix row flipped `present` and corrected its marker
+to `renderTransientComparisonCheckpoint`), accepted. `libraryDb.ts` is listed under Half A in §8 but
+the primitive is CR4's and Half B's by §8's own sentence — read as amended (north-star §11.16). Opus
+lane, orchestrator audit; landed by fast-forward at `05be6100` after a clean rebase over cr3c (zero
+shared files).
+
+**Stop condition, decided:** the landed host has no press-and-hold audition, no group-scoped action
+slot and no `disabled` descriptor member, so hold-to-compare on the chip and "Rewind to This Point…"
+have nowhere to render. Decision north-star §11.16: lane **cr4-host** adds the three generic
+affordances to cr1's host and wires the frames module; it runs alongside cr4 Half A.
+
+**Verification.** Lane mutations red and restored (redo-not-empty; the frame group's `onCommit` wired
+to `executeRewind` → both AX33 clauses red; `render()` freeing the checkpoint; the drawing-buffer size
+guard; draining `unresolved-applied`); orchestrator mutant "the capacity push admits a sixth version"
+→ 2 red, restored by sha256; HistoryPanel carries no agent literal of its own (grep clean). §10.2
+regression group 6/6 green, 14 focused files green, typecheck / lint / lint:imports / docs:check
+green. **Bytes:** entry 285.09 → 285.87 (+0.78), boot 511.12 → 511.97 (+0.85), install-precache
+1112.71 → 1113.73 (+1.02), Agent on-demand +0.41 (three modules — `agentRunLiveRewind`,
+`agentInstantSurfacePort`, `AgentInstantRunHistoryFrames` — are not emitted until Half A mounts
+them; expect the rest then), non-Agent unmoved; shape guard clean, precache root set unchanged.
+Wave gate over the union tree at `05be6100`: typecheck, lint, build and both byte gates green (entry 285.88, boot 511.98, install-precache 1113.75, Agent on-demand 353.76 kB, WASM allowlist clean); agent config **99 passed** (cr3c's plan-seat scenario included, run for the first time here); `chromium-desktop` **106 passed** (the baseline Project Mission focus race did not recur this run). Landed in order, cr3c at `ea805288` then Half B at `05be6100`.
