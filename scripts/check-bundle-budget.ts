@@ -444,7 +444,79 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
 //   • Reprice to a rounder 240 and stop thinking about it. Rejected for the
 //     reason the PRECACHED comment above gives: a ceiling that only ever rises
 //     is not a budget, and the next lane should meet a fence, not a cushion.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 232 * KB;
+//
+// ── 232 -> 240 kB. Owner decision via north-star §11.31, 2026-09-04 (Canvas
+// Reply CR8c, `editor-coach-lazy`). This one DOES buy room for new code, and
+// says so. ──
+//
+// `editor-coach-lazy` — the editor Guard: its command-keyed evidence cache, the
+// two verified auto-enhance correction candidates, the keyless suppression
+// memory and the one line that renders them — was reserved on 2026-09-03 in
+// both `PRECACHE_ON_DEMAND_PATH_SEGMENTS` and `NON_AGENT_ON_DEMAND_JS_ROOTS`,
+// with the note above that the then-2.88 kB of headroom "does not cover it, and
+// this reprice does not pretend to". Measured at CR8c's base the aggregate was
+// 229.45 of 232.00 — 2.55 kB free. The root measures 7.57 kB gzip
+// (22,704 raw, one chunk), and the family measures 237.21 after the lane, so
+// 0.19 kB is chunk-hash churn outside the root.
+//
+// Fix order first, per docs/agents/bundle-audit.md §5.7.
+//   (i) Move it behind a first-use gesture — already true. The whole graph is
+//       reached through exactly one door, CanvasView's
+//       `lazy(() => import('./editor-coach-lazy/EditorGuardSurface'))`, taken
+//       only after a committed editor edit. Nothing here is warmed at install
+//       and nothing is modulepreloaded.
+//  (ii) Delete duplication — audited 2026-09-04 over the sourcemaps of every
+//       chunk in this family. Absent: no source path appears in two chunks
+//       anywhere in the build, the dead `studio/delivery/` graph is already
+//       tree-shaken to 0.00 kB, and the new root's own sourcemap contains
+//       exactly its nine pinned modules and nothing else.
+// (iii) Escalate — this comment.
+//
+// What the fence is actually holding. 133.38 kB of the 229.45 (58%) is
+// `litert-wasm/`: two hash-pinned emscripten glue files, one relaxed-SIMD and
+// one compat, selected at runtime by LiteRT's own `loadWasmOnce`. No browser
+// fetches both and no lane can shrink either. The next 42.86 is Creative
+// Studio, 17.38 local segmentation, 12.69 the CPU filters moved here on
+// 2026-09-03. Authored, lane-influenceable code is ~87.6 kB, so the old
+// headroom was 2.9% of the movable half.
+//
+// The only >= 5 kB eviction available, and why it is refused. Dropping the
+// compat LiteRT pair frees 66.72 kB gzip of JS and 9.33 MB of WASM — and
+// removes local segmentation from every browser without relaxed SIMD. A byte
+// gate does not get to make that call.
+//
+// N is measured, not forecast. CR8's spec estimated 4-7 kB and this repo's
+// estimates err low (the AX reprice recorded three lanes at 2-4.5x their own
+// figure), so the estimate was never pre-approved. N = ceil(229.45 + 7.76 +
+// 2.55) = 240 — today's headroom carried forward unchanged, so the reprice is
+// headroom-neutral: sized for chunk-hash churn, not for the feature after CR8.
+//
+// What a person pays. Zero at boot and zero at install: `editor-coach-lazy/`
+// is on `PRECACHE_ON_DEMAND_PATH_SEGMENTS` and no `<link rel=modulepreload>`
+// names it. An editor user's first Guard interaction fetches one 7.57 kB chunk,
+// which the service worker then runtime-caches. The honest cost is the one the
+// filters move accepted: a cold first Guard with no network degrades — to no
+// Guard line at all, never to an unmeasured claim.
+//
+// Alternatives measured and rejected.
+//   - Hold at 232 and evict 5 kB. No such set exists above 1 kB except the
+//     LiteRT compat cut; every intra-family move is fence-neutral by
+//     construction (ten roots, one number) and costs ~0.17 kB of framing per
+//     new chunk.
+//   - Charge the Guard to `agent-lazy` (41.53 kB free). Dishonest: §5.3 routes
+//     by fetcher, and no Agent Run workspace is open when a hand edit commits.
+//   - Charge it to install-precache (4.35 kB free). Makes an optional coach
+//     mandatory for everyone, reversing the 2026-09-03 trade.
+//
+// What this reprice deliberately does not do. It does not move
+// `PRECACHED_JS_GZIP_BUDGET_BYTES` or `BOOT_GZIP_BUDGET_BYTES`, and it does not
+// relax §5.2: a lane measuring above 2 kB on the SHARED parts of this aggregate
+// still stops and escalates. CR8c's own shared-part delta was 0.19 kB. The
+// fence having room is not permission. A later, separate decision splits this
+// constant into a vendor-runtime fence (`litert-wasm` + `raw-wasm`, ~135 kB)
+// and an editor-first-use fence (the ten `*-lazy` roots, ~100 kB), so a LiteRT
+// security patch and an editor feature stop consuming each other's room.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 240 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.

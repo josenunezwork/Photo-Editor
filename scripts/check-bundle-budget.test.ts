@@ -864,11 +864,20 @@ describe('evaluatePrecacheManifest', () => {
     // in the same change that moved the 22 whole-layer CPU filters out of
     // install precache: install-precache 1123.03 -> 1110.81 and this aggregate
     // 216.42 -> 229.12 kB gzip. A relocation from install cost to first-use
-    // cost, not a size win — the sum grew 0.48 kB of chunk framing. 232 is
-    // sized to restore the headroom the move consumed (2.88 kB) and nothing
-    // more; it is explicitly NOT room for `editor-coach-lazy`, which is charged
-    // to the same aggregate and needs its own answer.
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(232 * KB);
+    // cost, not a size win — the sum grew 0.48 kB of chunk framing.
+    //
+    // Repriced again 232 -> 240 kB on 2026-09-04 (owner decision via north-star
+    // §11.31, CR8c). That reprice is the answer the comment above said
+    // `editor-coach-lazy` would need, and unlike the 2026-09-03 one it DOES buy
+    // room for new code: a read-only attribution proved no eviction set exists
+    // in this family above 1 kB except dropping LiteRT's compat pair, which
+    // would remove local segmentation from every browser without relaxed SIMD.
+    // N is measured, not forecast: base 229.45 + the lane's measured 7.76 (a
+    // 7.57 kB root plus 0.19 of chunk-hash churn) + the 2.55 kB of headroom
+    // carried forward unchanged. The full argument is written on the constant
+    // itself; both reprices left install-precache and boot exactly where they
+    // were, and neither relaxed the 2 kB per-lane stop on the shared parts.
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(240 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });
