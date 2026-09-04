@@ -3897,6 +3897,43 @@ describe('the CR8 editor-coach keyless-session publication', () => {
     await waitFor(() => expect(editorCoachKeylessSessionRetainedV1()).toBe(false));
   });
 
+  /*
+    The seat the wire lane could not reach, and why it was not reachable.
+
+    `AgentRunSourceSelector` used to render each radio `checked` from the
+    EFFECTIVE source. With `'auto'` and a companion that has not answered —
+    which is every moment of the free/offline static artifact's life, since it
+    compiles no provider transport at all — the effective source IS the local
+    planner, so its radio was already checked and the press below changed no
+    checkedness and fired no change event. `runSourceChoice` stayed `'auto'`,
+    and the one fact §2.1 constraint 1 lets the Guard mount on could never
+    become true on the artifact with the fewest other options.
+
+    So this case makes the FIRST gesture the press on the already-effective
+    source, and requires it to register. The sibling half — that a seat where
+    the operator has chosen a provider publishes nothing — is the case above,
+    and neither may be satisfied by widening the predicate: the publication
+    still reads the literal retained choice.
+  */
+  it('registers a keyless choice pressed on the source that was already effective', async () => {
+    const user = userEvent.setup();
+    // No companion answers, so `resolveAgentRunSourceV1('auto', false)` is
+    // already `'local-planner'` — the static artifact's standing condition.
+    companion.getStatus.mockResolvedValue({ ready: false });
+    installDocument();
+    renderWorkspace();
+
+    const localPlanner = await screen.findByTestId<HTMLInputElement>(
+      'agent-run-source-local-planner',
+    );
+    // Being the source a run would use is not being the source anyone chose.
+    expect(localPlanner.checked).toBe(false);
+    expect(editorCoachKeylessSessionRetainedV1()).toBe(false);
+
+    await user.click(localPlanner);
+    await waitFor(() => expect(editorCoachKeylessSessionRetainedV1()).toBe(true));
+  });
+
   it('unpublishes when the workspace unmounts', async () => {
     const user = userEvent.setup();
     installDocument();
