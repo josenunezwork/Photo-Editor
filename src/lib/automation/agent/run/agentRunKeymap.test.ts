@@ -14,6 +14,7 @@ import {
   agentRunShortcutGroupsV1,
   agentRunShortcutRowsV1,
   resolveAgentRunKeyAction,
+  resolveAgentRunKeyReleaseV1,
   type AgentRunKeyActionV1,
   type AgentRunKeyContextV1,
   type AgentRunKeyEventV1,
@@ -106,6 +107,10 @@ describe('agentRunKeymap table', () => {
       'prepare-preview',
       'stop-run',
       'open-shortcuts',
+      // CR4 § 5.3 — the held run-checkpoint comparison. Placed before
+      // `dismiss` so Escape stays last, which is where the table's fall-through
+      // reader expects the surface-wide escape hatch to be.
+      'compare-run-checkpoint',
       'dismiss',
     ]);
     expect(Object.isFrozen(AGENT_RUN_KEY_BINDINGS_V1)).toBe(true);
@@ -147,8 +152,25 @@ describe('agentRunKeymap table', () => {
       ...Object.values(SHORTCUTS),
       ...Object.values(TOOL_SHORTCUTS),
     ]);
+    // CR4 § 5.3 and § 12 risk 11 — ONE deliberate exception, named here rather
+    // than allowed as a class. Backslash is `SHORTCUTS.peekBeforeEffects`, and
+    // Agent Run binds the same physical key to the same *verb*: hold to see
+    // what it looked like before. Two different peeks on two keys would be the
+    // surprising design, not this. It is safe because ownership is decided by
+    // DOM ancestry, not by precedence — `shouldIgnoreGlobalEditorKeymapEvent`
+    // hands the whole event to automation UI inside the workspace boundary
+    // (`keymap.ts` AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE), so exactly one of
+    // the two peeks is live for any given keystroke. Outside the workspace the
+    // shipped effects-bypass peek is untouched.
+    const SHARED_WITH_THE_EDITOR: readonly string[] = [SHORTCUTS.peekBeforeEffects];
+    expect(SHARED_WITH_THE_EDITOR).toEqual(['\\']);
     for (const binding of AGENT_RUN_KEY_BINDINGS_V1) {
-      expect(editorChords.has(agentRunKeyLabel(binding, 'other'))).toBe(false);
+      const label = agentRunKeyLabel(binding, 'other');
+      if (SHARED_WITH_THE_EDITOR.includes(label)) {
+        expect(binding.action).toBe('compare-run-checkpoint');
+        continue;
+      }
+      expect(editorChords.has(label)).toBe(false);
     }
     // The editor's own cheat-sheet key is left alone on purpose.
     expect(SHORTCUTS.keyboardShortcuts).toBe('?');
@@ -726,5 +748,91 @@ describe('resolveAgentRunKeyAction gates', () => {
         ),
       ).toBe('open-shortcuts');
     }
+  });
+});
+
+describe('CR4 — the held run-checkpoint comparison', () => {
+  it('is closed by default, so a caller that never heard of Instant cannot open it', () => {
+    // The field is optional and absent from OPEN_CONTEXT on purpose.
+    expect(resolveAgentRunKeyAction(event({ code: 'Backslash' }), context(), 'other')).toBeNull();
+    expect(
+      resolveAgentRunKeyAction(
+        event({ code: 'Backslash' }),
+        context({ runCheckpointComparisonAvailable: false }),
+        'other',
+      ),
+    ).toBeNull();
+  });
+
+  it('resolves the hold only while an exact checkpoint can be shown', () => {
+    expect(
+      resolveAgentRunKeyAction(
+        event({ code: 'Backslash' }),
+        context({ runCheckpointComparisonAvailable: true }),
+        'other',
+      ),
+    ).toBe('compare-run-checkpoint');
+  });
+
+  it('ignores auto-repeat, so a held key shows the frame once', () => {
+    expect(
+      resolveAgentRunKeyAction(
+        event({ code: 'Backslash', repeat: true }),
+        context({ runCheckpointComparisonAvailable: true }),
+        'other',
+      ),
+    ).toBeNull();
+  });
+
+  it('refuses the hold from a text field, a modal, and any modifier chord', () => {
+    for (const targetKind of ['text-entry', 'modal'] as const) {
+      expect(
+        resolveAgentRunKeyAction(
+          event({ code: 'Backslash' }),
+          context({ runCheckpointComparisonAvailable: true, targetKind }),
+          'other',
+        ),
+      ).toBeNull();
+    }
+    for (const chord of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      expect(
+        resolveAgentRunKeyAction(
+          event({ code: 'Backslash', ...chord }),
+          context({ runCheckpointComparisonAvailable: true }),
+          'other',
+        ),
+      ).toBeNull();
+    }
+  });
+
+  it('releases even when the gate has since closed — a stale frame must never be left up', () => {
+    // Deliberately asymmetric with the press: failing to restore leaves the
+    // operator looking at old pixels and believing they are current.
+    expect(resolveAgentRunKeyReleaseV1(event({ code: 'Backslash' }), { targetKind: 'surface' }, 'other'))
+      .toBe('release-run-checkpoint');
+    expect(resolveAgentRunKeyReleaseV1(event({ code: 'Backslash', repeat: true }), { targetKind: 'surface' }, 'other'))
+      .toBe('release-run-checkpoint');
+  });
+
+  it('releases nothing for another key, another chord, or a foreign target', () => {
+    expect(resolveAgentRunKeyReleaseV1(event({ code: 'KeyP' }), { targetKind: 'surface' }, 'other')).toBeNull();
+    expect(resolveAgentRunKeyReleaseV1(event({ code: 'Backslash', shiftKey: true }), { targetKind: 'surface' }, 'other')).toBeNull();
+    expect(resolveAgentRunKeyReleaseV1(event({ code: 'Backslash' }), { targetKind: 'modal' }, 'other')).toBeNull();
+    expect(resolveAgentRunKeyReleaseV1(event({ code: 'Backslash', isComposing: true }), { targetKind: 'surface' }, 'other')).toBeNull();
+  });
+
+  it('documents itself in the cheat sheet, in the decision phase', () => {
+    const rows = agentRunShortcutGroupsV1('other', {
+      canPreparePreview: false,
+      canStopRun: false,
+      dismissableSheetOpen: false,
+      feedbackAvailable: false,
+      preparePrimary: false,
+      proposalPending: false,
+      runCheckpointComparisonAvailable: true,
+      stage: 'paused',
+    }).flatMap((group) => group.rows.map((row) => ({ ...row, phase: group.phase })));
+    const row = rows.find((candidate) => candidate.action === 'compare-run-checkpoint');
+    expect(row).toMatchObject({ available: true, keyLabel: '\\', phase: 'decision', spokenKeyLabel: 'Backslash' });
   });
 });

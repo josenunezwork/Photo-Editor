@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import {
   agentRunKeyTargetKind,
   agentRunShortcutGroupsV1,
   resolveAgentRunKeyAction,
+  resolveAgentRunKeyReleaseV1,
   type AgentRunKeyActionV1,
   type AgentRunKeyPlatformV1,
   type AgentRunKeyStageV1,
@@ -24,6 +25,13 @@ export interface AgentRunKeyboardHandlersV1 {
   readonly onPreparePreview: () => void;
   readonly onRequestRevision: () => void;
   readonly onStopRun: () => void;
+  /**
+   * CR4 § 5.3 — the two halves of the held run-checkpoint comparison. Both are
+   * optional so a surface that has no checkpoint (every provider seat, and Ask)
+   * is unchanged; the binding's gate is closed for it anyway.
+   */
+  readonly onCompareRunCheckpoint?: () => void;
+  readonly onReleaseRunCheckpoint?: () => void;
 }
 
 /** The live context the workspace computes for the resolver, minus the target. */
@@ -39,6 +47,8 @@ export interface AgentRunKeyboardStateV1 {
    */
   readonly preparePrimary: boolean;
   readonly proposalPending: boolean;
+  /** CR4 — true only while an exact, still-valid run checkpoint can be shown. */
+  readonly runCheckpointComparisonAvailable?: boolean;
   readonly stage: AgentRunKeyStageV1;
 }
 
@@ -49,6 +59,12 @@ export interface AgentRunKeyboardV1 {
    * See the invariant in this module's docblock.
    */
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+  /**
+   * The release half of the one held binding. Attach it beside `onKeyDown`;
+   * the hook ALSO restores on blur and visibility loss on its own, because a
+   * keyup that never arrives is the normal case when focus leaves mid-hold.
+   */
+  readonly onKeyUp: (event: KeyboardEvent<HTMLElement>) => void;
   readonly platform: AgentRunKeyPlatformV1;
   readonly setShortcutsOpen: (open: boolean) => void;
   /**
@@ -136,10 +152,46 @@ export function useAgentRunKeyboard(
         case 'dismiss':
           handlers.onDismissSheet();
           return;
+        case 'compare-run-checkpoint':
+          handlers.onCompareRunCheckpoint?.();
+          return;
       }
     },
     [handlers],
   );
+
+  // The release handler is read through a ref so the window-level safety net
+  // below never re-subscribes on a handler identity change — and so it can
+  // still fire during teardown, which is exactly when a stale frame would
+  // otherwise be stranded on the canvas.
+  const releaseRef = useRef(handlers.onReleaseRunCheckpoint);
+  releaseRef.current = handlers.onReleaseRunCheckpoint;
+  const holdingRef = useRef(false);
+
+  const release = useCallback(() => {
+    if (!holdingRef.current) return;
+    holdingRef.current = false;
+    releaseRef.current?.();
+  }, []);
+
+  /**
+   * A hold that is never released is worse than a hold that never started: the
+   * operator ends up looking at old pixels and believing they are current. Blur
+   * and visibility loss both swallow the keyup, so both restore here, and so
+   * does unmount.
+   */
+  useEffect(() => {
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') release();
+    };
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', onVisibility);
+      release();
+    };
+  }, [release]);
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
@@ -162,6 +214,7 @@ export function useAgentRunKeyboard(
           preparePrimary: state.preparePrimary,
           proposalPending: state.proposalPending,
           stage: state.stage,
+          runCheckpointComparisonAvailable: state.runCheckpointComparisonAvailable === true,
           targetKind: agentRunKeyTargetKind(
             typeof Element !== 'undefined' && target instanceof Element
               ? target
@@ -172,6 +225,7 @@ export function useAgentRunKeyboard(
       );
       if (!action) return;
       event.preventDefault();
+      if (action === 'compare-run-checkpoint') holdingRef.current = true;
       perform(action);
     },
     [
@@ -183,8 +237,36 @@ export function useAgentRunKeyboard(
       state.feedbackAvailable,
       state.preparePrimary,
       state.proposalPending,
+      state.runCheckpointComparisonAvailable,
       state.stage,
     ],
+  );
+
+  const onKeyUp = useCallback(
+    (event: KeyboardEvent<HTMLElement>) => {
+      const target = event.target;
+      const action = resolveAgentRunKeyReleaseV1(
+        {
+          altKey: event.altKey,
+          code: event.code,
+          ctrlKey: event.ctrlKey,
+          isComposing: event.nativeEvent.isComposing,
+          metaKey: event.metaKey,
+          repeat: event.repeat,
+          shiftKey: event.shiftKey,
+        },
+        {
+          targetKind: agentRunKeyTargetKind(
+            typeof Element !== 'undefined' && target instanceof Element ? target : null,
+          ),
+        },
+        platform,
+      );
+      if (!action) return;
+      event.preventDefault();
+      release();
+    },
+    [platform, release],
   );
 
   const shortcutGroups = useMemo(
@@ -196,6 +278,7 @@ export function useAgentRunKeyboard(
         feedbackAvailable: state.feedbackAvailable,
         preparePrimary: state.preparePrimary,
         proposalPending: state.proposalPending,
+        runCheckpointComparisonAvailable: state.runCheckpointComparisonAvailable === true,
         stage: state.stage,
       }),
     [
@@ -206,12 +289,14 @@ export function useAgentRunKeyboard(
       state.feedbackAvailable,
       state.preparePrimary,
       state.proposalPending,
+      state.runCheckpointComparisonAvailable,
       state.stage,
     ],
   );
 
   return {
     onKeyDown,
+    onKeyUp,
     platform,
     setShortcutsOpen,
     shortcutGroups,

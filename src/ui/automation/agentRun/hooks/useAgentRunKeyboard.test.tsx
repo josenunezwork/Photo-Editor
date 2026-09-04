@@ -356,3 +356,104 @@ describe('useAgentRunKeyboard', () => {
     expect(handlers.calls()).toEqual(['approve']);
   });
 });
+
+/** A harness that also attaches the release half and can toggle the gate. */
+function HoldHarness({
+  handlers,
+  runCheckpointComparisonAvailable = true,
+}: {
+  readonly handlers: AgentRunKeyboardHandlersV1;
+  readonly runCheckpointComparisonAvailable?: boolean;
+}) {
+  const keyboard = useAgentRunKeyboard(
+    { ...OPEN_STATE, runCheckpointComparisonAvailable },
+    handlers,
+  );
+  return (
+    <section
+      aria-label="Interactive Agent Run"
+      data-automation-workspace-host="true"
+      onKeyDown={keyboard.onKeyDown}
+      onKeyUp={keyboard.onKeyUp}
+    >
+      <button data-testid="surface" type="button">Approve</button>
+      <input data-testid="goal" />
+    </section>
+  );
+}
+
+describe('CR4 — holding Backslash inside Agent Run', () => {
+  const HOLD = { code: 'Backslash', key: '\\' };
+
+  function holdSpies() {
+    const calls: string[] = [];
+    return {
+      ...handlerSpies(),
+      calls: () => calls,
+      onCompareRunCheckpoint: () => calls.push('compare'),
+      onReleaseRunCheckpoint: () => calls.push('release'),
+    };
+  }
+
+  it('shows on keydown and restores on keyup', () => {
+    const handlers = holdSpies();
+    render(<HoldHarness handlers={handlers} />);
+    const surface = screen.getByTestId('surface');
+    fireEvent.keyDown(surface, HOLD);
+    fireEvent.keyUp(surface, HOLD);
+    expect(handlers.calls()).toEqual(['compare', 'release']);
+  });
+
+  it('shows once for a held key', () => {
+    const handlers = holdSpies();
+    render(<HoldHarness handlers={handlers} />);
+    const surface = screen.getByTestId('surface');
+    fireEvent.keyDown(surface, HOLD);
+    fireEvent.keyDown(surface, { ...HOLD, repeat: true });
+    fireEvent.keyDown(surface, { ...HOLD, repeat: true });
+    expect(handlers.calls()).toEqual(['compare']);
+  });
+
+  it('does not show while no checkpoint can be shown', () => {
+    const handlers = holdSpies();
+    render(<HoldHarness handlers={handlers} runCheckpointComparisonAvailable={false} />);
+    fireEvent.keyDown(screen.getByTestId('surface'), HOLD);
+    expect(handlers.calls()).toEqual([]);
+  });
+
+  it('never starts a hold from a text field', () => {
+    const handlers = holdSpies();
+    render(<HoldHarness handlers={handlers} />);
+    fireEvent.keyDown(screen.getByTestId('goal'), HOLD);
+    fireEvent.keyUp(screen.getByTestId('goal'), HOLD);
+    expect(handlers.calls()).toEqual([]);
+  });
+
+  it('restores when the window loses focus mid-hold, because the keyup never comes', () => {
+    const handlers = holdSpies();
+    render(<HoldHarness handlers={handlers} />);
+    fireEvent.keyDown(screen.getByTestId('surface'), HOLD);
+    fireEvent.blur(window);
+    expect(handlers.calls()).toEqual(['compare', 'release']);
+    // The safety net is idempotent: a late keyup must not double-release.
+    fireEvent.keyUp(screen.getByTestId('surface'), HOLD);
+    expect(handlers.calls()).toEqual(['compare', 'release']);
+  });
+
+  it('restores when the tab is hidden mid-hold, and on unmount', () => {
+    const hidden = holdSpies();
+    const view = render(<HoldHarness handlers={hidden} />);
+    fireEvent.keyDown(screen.getByTestId('surface'), HOLD);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(hidden.calls()).toEqual(['compare', 'release']);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    view.unmount();
+
+    const unmounted = holdSpies();
+    const second = render(<HoldHarness handlers={unmounted} />);
+    fireEvent.keyDown(screen.getByTestId('surface'), HOLD);
+    second.unmount();
+    expect(unmounted.calls()).toEqual(['compare', 'release']);
+  });
+});
