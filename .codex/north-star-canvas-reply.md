@@ -434,3 +434,19 @@ measured delta**, with one hard fact the lane must plan around: the `editor-coac
 family, whose headroom after the whole-layer-filters move is **2.88 kB against 232** — cr8 reports the five numbers
 and the eager CanvasView/editorStore movement and STOPS before landing anything that reds the non-Agent fence; the
 orchestrator then chooses between an eviction and a measured reprice. Nothing in cr8 may raise a fence itself.
+
+### 11.20 cr9's four questions, answered (orchestrator, 2026-09-03 delegation)
+
+(1) **Version-slot policy confirmed as specified**: one non-evicting Library version per executed target (cr4 Half
+B's `pushProjectDocumentVersionIfCapacityV1` is the primitive), a target already at five is refused rather than
+rotated, and a prepared version is retained after a pre-commit failure. No destructive retention rule is
+authorised. (2) **Count interpretation stays conservative**: the canary counts inside ADR 0060's 24, so the button
+tops out at 23 others; no widening ADR. (3) **ADR 0075 is approved with its ADR 0008 clause narrowed, not struck**:
+the exception admits exactly one kind of Library write — the non-evicting per-target version minted under an
+explicit counted grant on the keyless seat, through the cr4 primitive, refusing at capacity — and nothing else
+(no project-file writes, no deletes, no rotation). That keeps Phase B reachable on a minted authority, as the
+spec requires. (4) **Bytes are decided on the two measured numbers**: the eager entry/boot delta for the Library
+reservation/CAS is accepted if it lands at or under the spec's ≤ 1.5 kB estimate (report it separately); the lazy
+aggregate is accepted after gesture-gating and de-duplication *provided every fence stays green as fenced today* —
+cr9 may not raise a fence, and if the Agent family would red, cr9 stops after Phase A/B and defers Rehearsal /
+Morning Review rather than removing another surface.
