@@ -1,0 +1,157 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+/**
+ * CR7 Cut 0's Canvas seam, read as source.
+ *
+ * `CanvasView` owns the WebGL2 compositor lifecycle and has no headless render
+ * harness, so the properties that matter here — that the plane is keyed to
+ * CR1's lease and not to a token of its own, that it never reaches the store,
+ * that its release is the exact inverse of its install and runs for every CR1
+ * clear reason, and that the seam stays agent-agnostic — are structural facts
+ * about this file. The behavioural fences live in the neutral helper's own
+ * tests (`@/lib/shell/transientResourcePlane`), which is where the mutation
+ * script's arm C reads.
+ */
+const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
+const actionsSource = readFileSync(new URL('./CanvasActionsContext.tsx', import.meta.url), 'utf8');
+
+/** The action body, from its declaration to the successful return. */
+const action = source.slice(
+  source.indexOf('const previewTransientResources = useCallback('),
+  source.indexOf("return { code: 'installed', installedLayerIds:"),
+);
+
+/** The release helper's body. */
+const release = source.slice(
+  source.indexOf('const releaseTransientResourcePlane = useCallback('),
+  source.indexOf('CR1 — ends the active speculative frame'),
+);
+
+describe('CanvasView transient-resource plane wiring', () => {
+  it('declares the plane ref immediately after CR1 s document lease', () => {
+    const documentIndex = source.indexOf('const transientDocumentPreviewRef =');
+    const planeIndex = source.indexOf('const transientResourcePlaneRef =');
+    expect(documentIndex).toBeGreaterThan(-1);
+    expect(planeIndex).toBeGreaterThan(documentIndex);
+    // Nothing else may be declared between them: the two halves of one lease.
+    const between = source.slice(source.indexOf('\n', documentIndex), planeIndex);
+    expect(between).not.toMatch(/\bconst \w+ = (?:useRef|useState|useCallback|useMemo)\b/u);
+  });
+
+  it('registers exactly one new agent-agnostic action beside CR1 s', () => {
+    expect(source).toMatch(/previewTransientDocument,\s*\n\s*previewTransientResources,/u);
+    expect(actionsSource).toContain('previewTransientResources: (');
+    expect(actionsSource).toContain('TransientResourcePlaneRequestV1 | TransientResourcePlaneReleaseRequestV1,');
+    // The name carries no caller vocabulary: a later lane reuses this slot.
+    for (const banned of ['previewAgentMask', 'previewCircleItMask', 'installAgentResources'] as const) {
+      expect(actionsSource).not.toContain(banned);
+    }
+  });
+
+  it('keys the plane to CR1 s lease rather than minting a second one', () => {
+    // The install path proves the caller holds the *document* lease before it
+    // looks at anything else — the plane can never exist beside a frame that
+    // is not on screen.
+    expect(action).toContain('transientDocumentPreviewMatchesLease(preview, request.ownerToken, request.leaseToken)');
+    expect(action).not.toContain("createId('canvas-transient-resource");
+    // Exactly one plane; a second install without a release is stale.
+    expect(action).toContain("if (transientResourcePlaneRef.current) return { code: 'stale' };");
+  });
+
+  it('validates before the first bridge call, and reports rejection without installing', () => {
+    const planIndex = action.indexOf('planTransientResources(');
+    for (const call of ['bridge.duplicateLayer(', 'bridge.createMask(', 'bridge.uploadMask('] as const) {
+      expect(action.indexOf(call), `${call} must follow validation`).toBeGreaterThan(planIndex);
+    }
+    expect(action).toContain("if (!planned) return { code: 'rejected' };");
+  });
+
+  it('installs a duplicate before its mask and uploads bytes with the mask it just created', () => {
+    expect(action.indexOf('bridge.duplicateLayer(')).toBeLessThan(action.indexOf('bridge.createMask('));
+    expect(action.indexOf('bridge.createMask(')).toBeLessThan(action.indexOf('bridge.uploadMask('));
+    // The created mask is recorded before its upload, so a throwing upload
+    // still releases the entry it allocated.
+    const maskArm = action.slice(action.indexOf('bridge.createMask('), action.indexOf('bridge.uploadMask('));
+    expect(maskArm).toContain("installed.push({ layerId: resource.layerId, kind: 'mask' })");
+  });
+
+  it('re-checks the bridge identity after every call and releases what it already installed', () => {
+    expect(action).toContain('if (useEditorStore.getState().resourceBridge !== bridge)');
+    expect(action).toContain('releasePartialInstall();');
+    expect(action).toContain("return { code: 'unavailable' };");
+  });
+
+  it('releases exactly its own ids, in reverse order, on the bridge it installed against', () => {
+    expect(release).toContain('for (let index = current.installed.length - 1; index >= 0; index -= 1)');
+    expect(release).toContain("if (entry.kind === 'mask') bridge.deleteMask(entry.layerId);");
+    expect(release).toContain('else bridge.disposeLayer(entry.layerId);');
+    // A rotated bridge does not hold these entries; the list is dropped, never
+    // replayed onto a stranger's resources.
+    expect(release).toContain('if (bridge === current.bridge)');
+    expect(release).toContain('dirtyRef.current = true;');
+    // The ref is nulled before any bridge call, so a throwing free cannot
+    // leave a plane the next install would refuse as already present.
+    expect(release.indexOf('transientResourcePlaneRef.current = null'))
+      .toBeLessThan(release.indexOf('useEditorStore.getState().resourceBridge'));
+  });
+
+  it('releases the plane from CR1 s one clear path, for every clear reason', () => {
+    const clear = source.slice(
+      source.indexOf('const clearTransientDocumentPreview = useCallback('),
+      source.indexOf('/** Canvas-owned revocation'),
+    );
+    expect(clear).toContain('if (transientResourcePlaneRef.current?.leaseToken === leaseToken) releaseTransientResourcePlane();');
+    // Every drift, replacement, renderer-loss, generation-change and unmount
+    // path already funnels through that function, so this one line is the
+    // whole revocation surface. These are CR1's, asserted here because CR7's
+    // plane now depends on them.
+    for (const reason of ['source-changed', 'replaced', 'renderer-unavailable'] as const) {
+      expect(source).toContain(`clearActiveTransientDocumentPreview('${reason}')`);
+    }
+    expect(source).toContain('useEffect(() => () => {\n    clearActiveTransientDocumentPreview(\'renderer-unavailable\');');
+  });
+
+  it('never writes the store, History, a checkpoint or a receipt from the plane', () => {
+    const planeCode = `${action}\n${release}`;
+    for (const banned of [
+      'executeCommand',
+      'setDocumentFromCommand',
+      'commitDocumentChange',
+      'commitCompletedDocumentResourceCommand',
+      'setDocument(',
+      'captureAgentMutationCheckpoint',
+      'addTimeline',
+      'useEditorStore.setState',
+    ] as const) {
+      expect(planeCode, `the plane must not call ${banned}`).not.toContain(banned);
+    }
+    // The only store touch in the whole plane is reading the bridge identity.
+    expect([...planeCode.matchAll(/useEditorStore\.getState\(\)\.(\w+)/gu)].map((match) => match[1]))
+      .toEqual(Array.from({ length: 3 }, () => 'resourceBridge'));
+  });
+
+  it('adds no agent edge to the eager Canvas', () => {
+    const importSpecifiers = [
+      ...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/gu),
+      ...source.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/gu),
+    ].map((match) => match[1]!);
+    expect(importSpecifiers).toContain('@/lib/shell/transientResourcePlane');
+    // CR1's pinned inventory of agent-library edges, unchanged by Cut 0.
+    expect(
+      [...new Set(importSpecifiers.filter((specifier) => specifier.startsWith('@/lib/automation/agent/')))].sort(),
+    ).toEqual([
+      '@/lib/automation/agent/agentCheckpointDiff',
+      '@/lib/automation/agent/agentCheckpointDiffImage',
+      '@/lib/automation/agent/agentColorDifference',
+      '@/lib/automation/agent/agentDocumentGraph',
+      '@/lib/automation/agent/agentImageInspection',
+      '@/lib/automation/agent/agentObservationContractV2',
+      '@/lib/automation/agent/agentRasterTransform',
+      '@/lib/automation/agent/execution/agentCanvasCapability',
+      '@/lib/automation/agent/execution/agentExactResourceCommand',
+      '@/lib/automation/agent/selection/agentColorRangeSelection',
+    ]);
+  });
+});

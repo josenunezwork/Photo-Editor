@@ -14,6 +14,11 @@ import type {
   TransientDocumentPreviewRequest,
 } from '@/lib/shell/transientDocumentPreview';
 import type {
+  TransientResourcePlaneReleaseRequestV1,
+  TransientResourcePlaneRequestV1,
+  TransientResourcePlaneResultV1,
+} from '@/lib/shell/transientResourcePlane';
+import type {
   CanvasEdgeOverlayRegistrationRequestV1,
   CanvasEdgeOverlayRegistrationResultV1,
 } from './agent/agentCanvasEdgeOverlayGeometry';
@@ -340,6 +345,26 @@ export interface CanvasActions extends AutomationCanvasActions {
    * else, and it is agent-agnostic on purpose.
    */
   previewTransientDocument: (request: TransientDocumentPreviewRequest) => TransientDocumentPreviewActionResult;
+  /**
+   * CR7 Cut 0 — installs the GPU-side entries a speculative `Document` needs
+   * in order to be an *exact* preview, or releases them.
+   *
+   * The Document lease above can show an effect on a layer that already
+   * exists. It cannot show a layer the ResourceManager has never seen, or a
+   * mask whose bytes exist only in a live selection: the compositor resolves
+   * both through the resource bridge, so a preview document claiming
+   * `hasMask: true` renders with no mask — the effect over the whole layer,
+   * which is the opposite of the region under review.
+   *
+   * This action is keyed to the *same lease* `previewTransientDocument`
+   * returned and is callable only between that show and its clear. It touches
+   * the resource bridge and nothing else: no store write, no History entry, no
+   * checkpoint, no receipt, and never an id the committed document names.
+   * Holding a lease authorises nothing.
+   */
+  previewTransientResources: (
+    request: TransientResourcePlaneRequestV1 | TransientResourcePlaneReleaseRequestV1,
+  ) => TransientResourcePlaneResultV1;
   /**
    * CR6 — presents up to three transient, powerless marks over the committed
    * photo, or clears them.

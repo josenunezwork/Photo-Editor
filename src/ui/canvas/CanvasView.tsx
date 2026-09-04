@@ -208,6 +208,14 @@ import {
   type TransientDocumentPreviewClearReason,
   type TransientDocumentPreviewRequest,
 } from '@/lib/shell/transientDocumentPreview';
+import {
+  planTransientResources,
+  transientResourcePlaneMatchesLease,
+  type TransientLayerResourceRequestV1,
+  type TransientResourcePlaneReleaseRequestV1,
+  type TransientResourcePlaneRequestV1,
+  type TransientResourcePlaneResultV1,
+} from '@/lib/shell/transientResourcePlane';
 // CR3 — the canvas-edge overlay host's geometry. Pure arithmetic over numbers:
 // it imports nothing from `src/lib/automation/agent/**`, `src/automationRuntime/**`,
 // or Agent Run UI, so the host stays an empty div and a rectangle.
@@ -1157,6 +1165,26 @@ export function CanvasView() {
   // it is always updated together with the presentation state below.
   const transientDocumentPreviewRef = useRef<TransientDocumentPreview | null>(null);
   /**
+   * CR7 Cut 0 — the GPU-side half of the lease above, and the *only* record of
+   * what this view installed on the bridge speculatively.
+   *
+   * The Document lease can show an effect on a layer that already exists. It
+   * cannot show a layer the ResourceManager has never seen, or a mask whose
+   * bytes live only in a reviewed selection — the compositor resolves both
+   * through the bridge, so a preview `Document` claiming `hasMask: true` would
+   * render with no mask at all. This ref is the plane that fills that gap, and
+   * `installed` is the id list a release is allowed to touch: never a
+   * committed layer's, never a stranger's, never more than it created.
+   */
+  const transientResourcePlaneRef = useRef<{
+    ownerToken: string;
+    leaseToken: string;
+    /** The exact bridge object every entry was created against. */
+    bridge: LayerResourceBridge;
+    /** In install order; released in the exact inverse. */
+    installed: readonly { layerId: string; kind: TransientLayerResourceRequestV1['kind'] }[];
+  } | null>(null);
+  /**
    * CR3 — the single canvas-edge overlay occupant, and the record of which
    * speculative frame the compositor has actually presented.
    *
@@ -1734,6 +1762,37 @@ export function CanvasView() {
   }, []);
 
   /**
+   * CR7 Cut 0 — frees every entry the plane installed, and only those.
+   *
+   * Release is the exact inverse of install, in reverse order, against the
+   * exact bridge the entries were created on. A bridge that has since rotated
+   * does not hold them — its ids mean something else, or nothing — so the list
+   * is dropped rather than replayed onto it. Nothing here writes the store,
+   * History, or a receipt; the whole plane is compositor input.
+   */
+  const releaseTransientResourcePlane = useCallback((): boolean => {
+    const current = transientResourcePlaneRef.current;
+    if (!current) return false;
+    // Null first: a bridge call that throws must not leave a plane the next
+    // install would refuse as already-present.
+    transientResourcePlaneRef.current = null;
+    const bridge = useEditorStore.getState().resourceBridge;
+    if (bridge === current.bridge) {
+      for (let index = current.installed.length - 1; index >= 0; index -= 1) {
+        const entry = current.installed[index]!;
+        try {
+          if (entry.kind === 'mask') bridge.deleteMask(entry.layerId);
+          else bridge.disposeLayer(entry.layerId);
+        } catch {
+          // One failed free must not strand the rest of the plane.
+        }
+      }
+    }
+    dirtyRef.current = true;
+    return true;
+  }, []);
+
+  /**
    * CR1 — ends the active speculative frame. Both tokens must match a live
    * lease: an owner token alone would let a StrictMode cleanup holding the
    * previous lease clear the frame a re-admission just installed.
@@ -1749,6 +1808,10 @@ export function CanvasView() {
     // Null the ref before notifying: a re-entrant owner must never observe the
     // lease it is being told has ended.
     transientDocumentPreviewRef.current = null;
+    // CR7 Cut 0 — the plane exists only for the life of this lease, so every
+    // CR1 clear reason (owner-cleared, source drift, replacement, renderer
+    // loss, canvas-generation change, unmount) frees it through this one line.
+    if (transientResourcePlaneRef.current?.leaseToken === leaseToken) releaseTransientResourcePlane();
     // CR3 — the frame these pixels proved is gone with them. Everything waiting
     // on it settles as unproven; nothing falls back to the committed document.
     forgetPresentedTransientFrame(leaseToken);
@@ -1762,7 +1825,7 @@ export function CanvasView() {
       // A presentation observer cannot keep a cleared frame alive.
     }
     return true;
-  }, [forgetPresentedTransientFrame]);
+  }, [forgetPresentedTransientFrame, releaseTransientResourcePlane]);
 
   /** Canvas-owned revocation: drift, replacement, renderer loss, teardown. */
   const clearActiveTransientDocumentPreview = useCallback((reason: TransientDocumentPreviewClearReason): boolean => {
@@ -2017,6 +2080,99 @@ export function CanvasView() {
     clearTransientDocumentPreview,
     setEffectSoloTarget,
   ]);
+
+  /**
+   * CR7 Cut 0 — installs the GPU entries one speculative frame needs, or
+   * refuses. Callable only between a successful `previewTransientDocument`
+   * show and its matching clear, against that exact lease.
+   *
+   * The three non-negotiable properties are all enforced here rather than
+   * described: it never touches the store (no `set`, no command, no History,
+   * no checkpoint, no receipt — only the bridge and the ref above); it never
+   * installs against an id the committed document names (refused by
+   * `planTransientResources`, before the first bridge call); and it never
+   * outlives its lease (exactly one plane, cleared by CR1's own clear path).
+   */
+  const previewTransientResources = useCallback((
+    request: TransientResourcePlaneRequestV1 | TransientResourcePlaneReleaseRequestV1,
+  ): TransientResourcePlaneResultV1 => {
+    // `kind` exists on the release shape alone, which is what makes the union
+    // discriminable without a redundant tag on the install request.
+    if ('kind' in request) {
+      const installedPlane = transientResourcePlaneRef.current;
+      if (!installedPlane) return { code: 'released' };
+      // A superseded lease may not release the plane a re-admission installed.
+      if (!transientResourcePlaneMatchesLease(installedPlane, request.ownerToken, request.leaseToken)) {
+        return { code: 'stale' };
+      }
+      releaseTransientResourcePlane();
+      return { code: 'released' };
+    }
+
+    const preview = transientDocumentPreviewRef.current;
+    // The plane is keyed to CR1's lease, not to the caller's word for it.
+    if (!transientDocumentPreviewMatchesLease(preview, request.ownerToken, request.leaseToken)) {
+      return { code: 'stale' };
+    }
+    // Exactly one plane. A second install without an intervening release would
+    // leave two id lists claiming the same bridge entries.
+    if (transientResourcePlaneRef.current) return { code: 'stale' };
+
+    const bridge = useEditorStore.getState().resourceBridge;
+    if (!bridge) return { code: 'unavailable' };
+
+    const lease = preview!;
+    const planned = planTransientResources(lease.previewDocument, lease.sourceDocument, request);
+    // Nothing has been created yet: a rejected request costs the bridge zero
+    // calls, which is what makes "never a committed id" a refusal rather than
+    // a repair.
+    if (!planned) return { code: 'rejected' };
+
+    const installed: { layerId: string; kind: TransientLayerResourceRequestV1['kind'] }[] = [];
+    const releasePartialInstall = (): void => {
+      for (let index = installed.length - 1; index >= 0; index -= 1) {
+        const entry = installed[index]!;
+        try {
+          if (entry.kind === 'mask') bridge.deleteMask(entry.layerId);
+          else bridge.disposeLayer(entry.layerId);
+        } catch {
+          // Fail-closed cleanup: preserve the original failure.
+        }
+      }
+    };
+
+    try {
+      for (const resource of planned) {
+        const previewLayer = findLayerById(lease.previewDocument.layers, resource.layerId);
+        if (!previewLayer) throw new Error('The speculative layer disappeared while installing its resources.');
+        if (resource.kind === 'duplicate-raster') {
+          bridge.duplicateLayer(resource.sourceLayerId, previewLayer);
+          installed.push({ layerId: resource.layerId, kind: 'duplicate-raster' });
+        } else {
+          bridge.createMask(previewLayer, 0);
+          installed.push({ layerId: resource.layerId, kind: 'mask' });
+          bridge.uploadMask(resource.layerId, resource.width, resource.height, resource.data);
+        }
+        // Re-checked after every call: a bridge that rotated mid-install owns
+        // neither what came before nor what would come next.
+        if (useEditorStore.getState().resourceBridge !== bridge) {
+          throw new Error('The canvas backing store changed while installing a transient resource.');
+        }
+      }
+    } catch {
+      releasePartialInstall();
+      return { code: 'unavailable' };
+    }
+
+    transientResourcePlaneRef.current = {
+      ownerToken: request.ownerToken,
+      leaseToken: request.leaseToken,
+      bridge,
+      installed: Object.freeze([...installed]),
+    };
+    dirtyRef.current = true;
+    return { code: 'installed', installedLayerIds: Object.freeze(installed.map((entry) => entry.layerId)) };
+  }, [releaseTransientResourcePlane]);
 
   /**
    * CR4 § 3.9 — the canvas's second speculative before-source.
@@ -7487,6 +7643,7 @@ export function CanvasView() {
       previewLookPreset,
       previewEffectSolo,
       previewTransientDocument,
+      previewTransientResources,
       captureTransientComparisonCheckpoint,
       showTransientComparisonCheckpoint,
       releaseTransientComparisonCheckpoint,
