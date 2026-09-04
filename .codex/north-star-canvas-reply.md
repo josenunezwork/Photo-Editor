@@ -394,3 +394,17 @@ worth well under half a kilobyte and a third build, so they were not taken — t
 report, decide). **`libraryDb.ts` ownership:** cr4 §8 lists it under Half A, but §8's own sentence gives CR4's
 `pushProjectDocumentVersionIfCapacityV1` to Half B, which built it there; Half A adds only the `libraryStore.ts`
 wrapper. No dual writer occurred; the list is read as amended.
+
+### 11.17 cr6's four owner questions, answered (orchestrator decision under the 2026-09-03 delegation)
+
+The owner delegated program decisions to the orchestrator on 2026-09-03 ("go with your decisions, I agree"). cr6 §14
+asked four. (1) **The primary Look door** is the spec's recommendation: the blank idle keyless Agent Run intake,
+immediately after the existing primary action and before Plan Mode — it keeps the Agent-root and boot/precache
+contract; canvas-edge and Cmd+K doors are not built. (2) **ADR 0072 is accepted as drafted**: a contained local
+micro-flow that adds no provider or autonomous authority; one-press automatic treatment choice is rejected. (3)
+**The >2 kB disposition** is Shape 1, decided after measurement, not before: cr6's Cut A UI sits behind the reserved
+`agent-look-lazy/` root (charged to the Agent family, fence 430), so the lane measures, reports the split between
+the root and the shared `agent-lazy` charge, and stops above 2 kB on the *shared* part only; the root's own bytes
+are first-use bytes of a surface nobody opens by accident. (4) **Cut B stays keyless** (`runSource ===
+'local-planner'`); extending post-edit marks to provider seats is a later decision with its own evidence, not
+never.
