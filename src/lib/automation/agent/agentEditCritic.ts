@@ -144,7 +144,8 @@ const LUMINANCE_HISTOGRAM_BIN_SPAN_BP = 625;
  * because the bin span is module-private and a consumer that multiplied its
  * own copy of either number would become a second source of truth for a
  * threshold this module owns. It changes no value, code, order, severity or
- * sentence — it names one that was already being computed at line 300.
+ * sentence — it names a product `criticToneBandingSuspectedV1` already
+ * computes inline.
  */
 export const TONE_BANDING_TRIGGER_BP =
   TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER * LUMINANCE_HISTOGRAM_BIN_SPAN_BP;
