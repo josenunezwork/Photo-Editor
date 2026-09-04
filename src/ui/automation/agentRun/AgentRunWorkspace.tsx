@@ -1083,6 +1083,24 @@ export function AgentRunWorkspace({
     useState<ActiveLayerOpacityCandidateSession | null>(null);
   const [candidateGenerating, setCandidateGenerating] = useState(false);
   const [checkpointStatus, setCheckpointStatus] = useState<string | null>(null);
+  /**
+   * CR4-window § 11.24 — the acknowledgement of a decision the OPERATOR made,
+   * on a live region the background auto-save never writes.
+   *
+   * `checkpointStatus` was one `role="status"` line multiplexing two purposes:
+   * decision acknowledgements, and the recovery-checkpoint chatter. Because
+   * every Keep ends with `addTimeline(...)` and `timeline.length` is a
+   * dependency of the safe-boundary auto-checkpoint effect, Keep's own receipt
+   * re-fired the save that overwrote Keep's own sentence about 20 ms later —
+   * measured in a Playwright trace, and leaving "…nothing in your document
+   * changed" standing directly after agent edits were settled. The one
+   * settlement control in the product produced no durable confirmation.
+   *
+   * ADR 0023's rule is one live region per purpose, so the fix is a second
+   * region rather than a race between two writers of one. Nothing but an
+   * explicit decision writes here, and the auto-save cannot reach it at all.
+   */
+  const [decisionStatus, setDecisionStatus] = useState<string | null>(null);
   const [stage, setStageState] = useState<AgentRunStage>('idle');
   /** Mirror for callbacks that must read the live stage outside render. */
   const stageRef = useRef<AgentRunStage>('idle');
@@ -6733,7 +6751,13 @@ export function AgentRunWorkspace({
       the in-flight case pauses for ordinary review at its next boundary.
     */
     if (!inFlight) invalidatePreviewAuthority();
-    setCheckpointStatus(
+    // CR4-window § 11.24 — the exit is a decision too, and its IN-FLIGHT branch
+    // has the same defect Keep had: it does not call
+    // `invalidatePreviewAuthority`, so `preview` survives, so the safe boundary
+    // stays true and the auto-save overwrites the sentence. The immediate
+    // branch escaped only by that side effect. Both now say it on the channel
+    // the auto-save cannot write.
+    setDecisionStatus(
       inFlight ? AGENT_INSTANT_EXIT_IN_FLIGHT_COPY : AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
     );
     addTimeline(inFlight ? 'instant-exit-after-current-edit' : 'instant-exit', 'ok');
@@ -6798,7 +6822,11 @@ export function AgentRunWorkspace({
   const keepInstantWindow = useCallback(() => {
     if (!settleInstantWindowKept()) return;
     setInstantSelectedCheckpoint(null);
-    setCheckpointStatus(AGENT_INSTANT_WINDOW_KEPT_COPY);
+    // CR4-window § 11.24 — the decision channel, not the shared line. The
+    // `addTimeline` below is this Keep's own receipt, and it re-fires the
+    // safe-boundary auto-checkpoint save; on one line those two raced and the
+    // save won every time.
+    setDecisionStatus(AGENT_INSTANT_WINDOW_KEPT_COPY);
     addTimeline('instant-window-kept', 'ok');
   }, [addTimeline, settleInstantWindowKept]);
 
@@ -8462,7 +8490,7 @@ export function AgentRunWorkspace({
       controllerRef.current ||
       executionOwnerRef.current !== null
     ) {
-      setCheckpointStatus(CHECKPOINT_STATUS_COPY['keep-result-ineligible']);
+      setDecisionStatus(CHECKPOINT_STATUS_COPY['keep-result-ineligible']);
       setResultConversation(null);
       return;
     }
@@ -8483,7 +8511,7 @@ export function AgentRunWorkspace({
     const instantParent = settleInstantWindowKept();
     if (!rememberKeptResult) {
       if (mountedRef.current)
-        setCheckpointStatus(CHECKPOINT_STATUS_COPY['result-kept-memory-off']);
+        setDecisionStatus(CHECKPOINT_STATUS_COPY['result-kept-memory-off']);
       if (!mountedRef.current) return;
       setResultConversation(null);
       if (!instantParent) setStage('finished');
@@ -8516,14 +8544,14 @@ export function AgentRunWorkspace({
           humanReview: 'accepted',
         });
       if (!mountedRef.current) return;
-      setCheckpointStatus(
+      setDecisionStatus(
         outcome.status === 'created'
           ? CHECKPOINT_STATUS_COPY['result-kept-example-saved']
           : CHECKPOINT_STATUS_COPY['result-kept-example-ineligible'],
       );
     } catch {
       if (mountedRef.current)
-        setCheckpointStatus(
+        setDecisionStatus(
           CHECKPOINT_STATUS_COPY['result-kept-example-save-failed'],
         );
     }
@@ -10871,6 +10899,7 @@ export function AgentRunWorkspace({
             />
             <AgentRunStreamRegion
               admittedInstantChild={instantGrant !== null}
+              decisionStatus={decisionStatus}
               activeRunBudget={activeRunBudget}
               availableContinuationSeed={availableContinuationSeed}
               availableSegmentHandoff={availableSegmentHandoff}

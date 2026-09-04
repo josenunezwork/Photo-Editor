@@ -65,6 +65,18 @@ export interface AgentRunStreamRegionProps {
   readonly canRun: boolean;
   readonly checkCompanion: () => Promise<void>;
   readonly checkpointStatus: string | null;
+  /**
+   * CR4-window § 11.24 — the acknowledgement of a decision the operator made.
+   *
+   * It is a SECOND `role="status"` line, beside `checkpointStatus` and never
+   * written by the same code. `checkpointStatus` carries the background
+   * recovery-checkpoint chatter, and because every Keep's own `addTimeline`
+   * receipt re-fires that save, one shared line meant Keep's confirmation was
+   * overwritten about 20 ms after it appeared — by a sentence ending "nothing
+   * in your document changed", directly after agent edits were settled. ADR
+   * 0023's rule is one live region per purpose; this is the second purpose.
+   */
+  readonly decisionStatus?: string | null;
   readonly companionState: CompanionState;
   readonly consentGenerationRef: MutableRefObject<number | null>;
   readonly consentProfileRef: MutableRefObject<AgentAuthorityProfileId | null>;
@@ -129,6 +141,7 @@ export function AgentRunStreamRegion({
   canRun,
   checkCompanion,
   checkpointStatus,
+  decisionStatus = null,
   companionState,
   consentGenerationRef,
   consentProfileRef,
@@ -183,6 +196,15 @@ export function AgentRunStreamRegion({
       region="stream"
       summary="Progress, the exact preview, and the live account of each step."
     >
+      {decisionStatus ? (
+        <p
+          className="mt-1 text-[11px] leading-4 text-secondary"
+          data-agent-run-decision-status="true"
+          role="status"
+        >
+          {decisionStatus}
+        </p>
+      ) : null}
       {checkpointStatus ? (
         <p
           className="mt-1 text-[11px] leading-4 text-secondary"
