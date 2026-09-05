@@ -6,6 +6,28 @@ import { evaluateSegmentationLazyArtifact } from './check-segmentation-lazy-boun
 
 const fixtures: string[] = [];
 
+/*
+ * The reviewed membership of the `local-segmentation` chunk, exactly as the
+ * evaluator's own `LOCAL_SEGMENTATION_SOURCES` and the `match: 'exact'` pins in
+ * `vite.config.ts` require it. The three CircleIt modules are CR7c Cut 2's
+ * additions to that existing root.
+ *
+ * ONE LIST, SHARED BY EVERY CASE. The happy path proves the evaluator is
+ * satisfied by a complete chunk, and each negative case adds its single
+ * intended violation to this same list — so a fixture can never fall behind the
+ * reviewed set and drown one case's real finding in "is missing" noise.
+ */
+const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
+  '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
+  '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
+  '../../src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
+  '../../src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx',
+  '../../src/lib/automation/spatial/localSegmentation.ts',
+  '../../src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx',
+  '../../src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts',
+  '../../src/ui/canvas/segmentation-lazy/circleItCopy.ts',
+] as const;
+
 function artifact(): string {
   const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-segmentation-boundary-'));
   fixtures.push(dist);
@@ -14,13 +36,7 @@ function artifact(): string {
   writeFileSync(resolve(dist, 'index.html'), '<script type="module" src="./assets/index.js"></script>');
   writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./assets/index.js']));
   for (const [file, sources] of Object.entries({
-    'local-segmentation-test.js': [
-      '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
-      '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
-      '../../src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
-      '../../src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx',
-      '../../src/lib/automation/spatial/localSegmentation.ts',
-    ],
+    'local-segmentation-test.js': [...REVIEWED_LOCAL_SEGMENTATION_SOURCES],
     'litert-runtime-test.js': ['../../node_modules/@litertjs/core/index.js'],
   })) {
     writeFileSync(resolve(dist, 'segmentation-lazy', file), 'export {};');
@@ -58,11 +74,7 @@ describe('segmentation built artifact evaluator', () => {
     const dist = artifact();
     const lazyMap = resolve(dist, 'segmentation-lazy', 'local-segmentation-test.js.map');
     writeFileSync(lazyMap, JSON.stringify({ sources: [
-      '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
-      '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
-      '../../src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
-      '../../src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx',
-      '../../src/lib/automation/spatial/localSegmentation.ts',
+      ...REVIEWED_LOCAL_SEGMENTATION_SOURCES,
       '../../src/ui/panels/UnrelatedPanel.tsx',
     ] }));
     writeFileSync(resolve(dist, 'assets', 'ordinary-test.js.map'), JSON.stringify({
