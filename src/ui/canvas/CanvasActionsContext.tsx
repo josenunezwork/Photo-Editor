@@ -667,6 +667,24 @@ export function useCanvasActions(): CanvasActions | null {
   return useCanvasActionsRegistry().actions;
 }
 
+/*
+ * The same reading, for a surface that may legitimately render with no canvas
+ * under it at all.
+ *
+ * `useCanvasActions` is for the editor shell, where a missing provider is a
+ * wiring bug worth a loud throw. The Agent Run intake is not that: it is
+ * mounted by the workspace, by the project hub's door and by the composer's own
+ * suites, and a composer that hard-required the canvas registry would turn "no
+ * canvas here" into a crash rather than into the absence it actually is.
+ *
+ * Absent means absent. There is no fallback registry and nothing to register
+ * into, so a caller reading `null` must offer nothing — the same honest refusal
+ * it already owes when the canvas is present but has settled no reading.
+ */
+export function useOptionalCanvasActions(): CanvasActions | null {
+  return useContext(CanvasActionsContext)?.actions ?? null;
+}
+
 export function useCanvasActionsRegistry(): CanvasActionsRegistry {
   const context = useContext(CanvasActionsContext);
 

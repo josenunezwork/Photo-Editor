@@ -5,7 +5,7 @@ import {
   type CircleItNounPreflightV1,
 } from '@/lib/automation/agent/local/agentCircleItNounPreflight';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import {
   CIRCLE_IT_FACE_CURRENT_SELECTION_COPY,
@@ -77,7 +77,12 @@ export function useCircleItNounCandidate(
   input: CircleItNounCandidateInputV1,
 ): CircleItNounCandidateStateV1 {
   const { settledGoal, runSource, settled, hasLiveSelection } = input;
-  const canvasActions = useCanvasActions();
+  // Optional on purpose: the composer renders under the workspace, under the
+  // hub's intake door and under its own suites, and only some of those have a
+  // canvas beneath them. No provider reads as no canvas, which is the same
+  // "offer nothing" this hook already owes an unsettled document — never a
+  // crash, and never a noun proposed over pixels nobody could read.
+  const canvasActions = useOptionalCanvasActions();
   const [state, setState] = useState<CircleItNounCandidateStateV1>(IDLE);
   const correlationRef = useRef(0);
 

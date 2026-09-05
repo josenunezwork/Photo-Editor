@@ -208,3 +208,34 @@ describe('useCircleItNounCandidate — abort and staleness', () => {
     expect(second.calls.map((call) => call.region)).toEqual(['inspect', 'ring']);
   });
 });
+
+describe('useCircleItNounCandidate — no canvas under it at all', () => {
+  it('offers nothing with no canvas actions provider', async () => {
+    /*
+     * The composer is mounted by surfaces that have no canvas beneath them —
+     * the Agent Run intake's own suites are exactly that shape. Absent must
+     * read as absent: the hook stays idle and offers nothing, rather than
+     * taking the registry's "CanvasActionsProvider is missing." throw out
+     * through the composer's render and killing the whole intake.
+     *
+     * The goal here is the one that DOES reach the canvas under a provider
+     * ('brighten the subject', settled, local planner), so idle can only be
+     * the missing provider.
+     */
+    function Bare(props: CircleItNounCandidateInputV1) {
+      const state = useCircleItNounCandidate(props);
+      return (
+        <div>
+          <span data-testid="status">{state.status}</span>
+          <span data-testid="sentence">{state.sentence ?? ''}</span>
+          <span data-testid="label">{state.candidateLabel ?? ''}</span>
+        </div>
+      );
+    }
+
+    expect(() => render(<Bare {...local} />)).not.toThrow();
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('idle'));
+    expect(screen.getByTestId('sentence').textContent).toBe('');
+    expect(screen.getByTestId('label').textContent).toBe('');
+  });
+});
