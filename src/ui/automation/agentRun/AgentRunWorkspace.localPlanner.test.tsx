@@ -400,9 +400,7 @@ describe('Agent Run local planner wiring', () => {
   it('defaults to the local planner when the companion is unavailable', async () => {
     installDocument();
     renderWorkspace();
-    const local = (await screen.findByTestId(
-      'agent-run-source-local-planner',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-local-planner');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
     // The run affordances work with no companion connected.
     expect(
@@ -418,9 +416,7 @@ describe('Agent Run local planner wiring', () => {
     installDocument();
     renderWorkspace();
     const user = userEvent.setup();
-    const local = (await screen.findByTestId(
-      'agent-run-source-local-planner',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-local-planner');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
 
     const helpers = screen.getByTestId('agent-run-goal-help');
@@ -465,9 +461,7 @@ describe('Agent Run local planner wiring', () => {
     installDocument();
     renderWorkspace();
     const user = userEvent.setup();
-    const local = (await screen.findByTestId(
-      'agent-run-source-local-planner',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-local-planner');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
 
     const goal = screen.getByRole('textbox', {
@@ -509,9 +503,7 @@ describe('Agent Run local planner wiring', () => {
     installDocument();
     renderWorkspace();
     const user = userEvent.setup();
-    const local = (await screen.findByTestId(
-      'agent-run-source-local-planner',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-local-planner');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
 
     await user.type(
@@ -920,9 +912,7 @@ describe('Agent Run local planner wiring', () => {
     installDocument();
     renderWorkspace();
     const user = userEvent.setup();
-    const gemini = (await screen.findByTestId(
-      'agent-run-source-gemini',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-gemini');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     // Remote copy is shown for the Gemini source.

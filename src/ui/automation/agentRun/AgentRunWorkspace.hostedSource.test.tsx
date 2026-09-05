@@ -219,9 +219,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
   it('gate off: no hosted source is offered and the keyless planner stays the default', async () => {
     installDocument();
     renderWorkspace();
-    const local = (await screen.findByTestId(
-      'agent-run-source-local-planner',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-local-planner');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
     await waitFor(() => expect(hostedSeam.resolve).toHaveBeenCalled());
     // No hosted presentation anywhere: not the option copy, not the pill.
@@ -243,9 +241,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     const user = userEvent.setup();
 
     // The provider option names the hosted service and what crosses it.
-    const gemini = (await screen.findByTestId(
-      'agent-run-source-gemini',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-gemini');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     // Appears twice by design: the option label and the collapsed summary.
     expect(screen.getAllByText('Gemini (hosted service)').length).toBeGreaterThan(0);
@@ -317,9 +313,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     renderWorkspace();
     const user = userEvent.setup();
 
-    const gemini = (await screen.findByTestId(
-      'agent-run-source-gemini',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-gemini');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     expect(
@@ -358,9 +352,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     renderWorkspace();
     const user = userEvent.setup();
 
-    const gemini = (await screen.findByTestId(
-      'agent-run-source-gemini',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-gemini');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     expect(
@@ -409,9 +401,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     renderWorkspace();
     const user = userEvent.setup();
 
-    const gemini = (await screen.findByTestId(
-      'agent-run-source-gemini',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-gemini');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await user.click(screen.getByTestId('agent-run-source-local-planner'));
 
@@ -444,9 +434,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     renderWorkspace();
     const user = userEvent.setup();
 
-    const gemini = (await screen.findByTestId(
-      'agent-run-source-gemini',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-gemini');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     await user.click(
@@ -489,9 +477,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     renderWorkspace();
     const user = userEvent.setup();
 
-    const gemini = (await screen.findByTestId(
-      'agent-run-source-gemini',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-gemini');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
 
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
@@ -509,9 +495,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     );
     // The stopped receipt retains Hosted Gemini, but every unlocked drafting
     // surface now describes the source a fresh goal would actually use.
-    const local = (await screen.findByTestId(
-      'agent-run-source-local-planner',
-    )) as HTMLInputElement;
+    await screen.findByTestId('agent-run-source-local-planner');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
     expect(
       await screen.findByText(
