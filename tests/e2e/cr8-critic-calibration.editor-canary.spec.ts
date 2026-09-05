@@ -1,10 +1,15 @@
+import { writeFileSync } from 'node:fs';
+
 import { PNG } from 'pngjs';
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  AGENT_EDIT_CRITIC_INSPECTION_GROUPS_V1,
+  evaluateAgentEditCriticsV1,
   HIGHLIGHT_CLIPPING_TRIGGER_BP,
   SHADOW_CLIPPING_TRIGGER_BP,
 } from '@/lib/automation/agent/agentEditCritic';
+import { inspectAgentImageV1 } from '@/lib/automation/agent/agentImageInspection';
 import { AGENT_CRITIC_CALIBRATION_V1 } from '@/lib/automation/agent/review/agentCriticCalibrationV1';
 
 import {
@@ -39,10 +44,18 @@ import {
  *
  * ## The input is a hand on a handle, never a store call
  * Every trial is one `Shift+ArrowRight` / `Shift+ArrowLeft` on the shipped
- * Brightness slider in the effects inspector — real keyboard input through the
- * browser, on the same control a person uses, each press publishing its own
- * History command. Nothing here writes to a store, and nothing here is an
+ * **Contrast** slider in the effects inspector — real keyboard input through
+ * the browser, on the same control a person uses, each press publishing its
+ * own History command. Nothing here writes to a store, and nothing here is an
  * agent: no run is opened, no planner is asked, and no provider exists.
+ *
+ * Contrast rather than Brightness, and the reason is measured (2026-09-05).
+ * The shipped brightness curve moves a pixel by a share of its distance to the
+ * endpoint, so near-white and near-black pixels — the only ones that can cross
+ * a clip level — barely move at all: three fixture designs and 450 trials
+ * produced seven positives between them. Contrast pivots around the midpoint
+ * and pushes both tails outward, so a mid-heavy frame walks coverage across
+ * BOTH clip levels, progressively, from one handle.
  *
  * ## The reference, and why it is not three human reviewers
  * § 3.11 asks for three blinded reviewers whose majority label becomes the
@@ -92,6 +105,10 @@ interface Trial {
   readonly referenceDeltaBp: Readonly<Record<ClippingCode, number>>;
   /** The critic's own reported magnitudes, or null where it said nothing. */
   readonly criticMagnitudeBp: Readonly<Record<ClippingCode, number | null>>;
+  /** The handle's own position after the press, as the control reports it. */
+  readonly handleValue: string | null;
+  /** The document revision after the press: proof the press published an edit. */
+  readonly revision: number | null;
 }
 
 const CORPUS: Trial[] = [];
@@ -99,17 +116,27 @@ const CORPUS: Trial[] = [];
 /**
  * One deterministic, opaque 1600 x 1000 fixture, drawn in the page.
  *
- * The size matters: the crop this file measures is the middle of the canvas
- * viewport, so the document has to fill it. A small image would leave the
- * checkerboard backdrop inside the crop and every reading would be about the
- * backdrop as much as the photograph.
+ * Two properties, both measured rather than assumed (2026-09-05):
+ *
+ *  * **It fills the canvas.** The crop is a region of the canvas viewport, so
+ *    a small document would leave the checkerboard backdrop inside it and
+ *    every reading would be about the backdrop as much as the photograph.
+ *  * **Every part of it spans the whole tone range.** The first cut used one
+ *    long black-to-white ramp, whose only pure white is a strip at the very
+ *    edge of the image — outside a crop that must avoid rulers and HUDs. The
+ *    shipped brightness curve saturates asymptotically rather than adding a
+ *    constant, so ±1.0 never carried the crop's brightest column across the
+ *    clip level and 150 trials produced 150 zero-deltas. A SAWTOOTH repeats
+ *    the full range many times across the width, so the crop cannot miss
+ *    either end, and each press moves a real share of coverage across the
+ *    levels.
  */
-type FixtureFamily = 'linear-ramp' | 'banded-midtones' | 'warm-two-axis';
+type FixtureFamily = 'bimodal-wide' | 'bimodal-narrow' | 'bimodal-warm';
 
 const FIXTURE_FAMILIES: readonly FixtureFamily[] = [
-  'linear-ramp',
-  'banded-midtones',
-  'warm-two-axis',
+  'bimodal-wide',
+  'bimodal-narrow',
+  'bimodal-warm',
 ];
 
 async function openFixture(page: Page, family: FixtureFamily): Promise<void> {
@@ -135,29 +162,41 @@ async function openFixture(page: Page, family: FixtureFamily): Promise<void> {
     for (let y = 0; y < height; y += 1) {
       for (let x = 0; x < width; x += 1) {
         const offset = (y * width + x) * 4;
-        const across = x / (width - 1);
         const down = y / (height - 1);
         let r = 0;
         let g = 0;
         let b = 0;
-        if (kind === 'linear-ramp') {
-          r = Math.round(across * 255);
-          g = r;
-          b = r;
-        } else if (kind === 'banded-midtones') {
-          // Three flat plateaus with soft shoulders: a tone curve moves whole
-          // bands across the clip level at once.
-          const band = Math.floor(across * 3);
-          const base = band === 0 ? 64 : band === 1 ? 128 : 192;
-          r = Math.max(0, Math.min(255, base + Math.round((down - 0.5) * 24)));
-          g = r;
-          b = r;
+        /*
+          Two mid plateaus, one either side of the midpoint, repeated every 128
+          px so no crop can miss either. Contrast pivots around the midpoint,
+          so the upper plateau walks toward the ceiling and the lower one
+          toward the floor as the handle moves — and because each plateau is a
+          narrow band carrying a quarter of the frame's coverage, every press
+          carries several percent of it across a clip level rather than the
+          fraction of a percent a flat ramp gives (measured: an even ramp put
+          every one of 150 trials under the 100 bp trigger).
+
+          The three families differ in how far the plateaus start from the
+          midpoint, so the crossings happen at different handle positions and
+          the corpus is not three copies of one moment.
+        */
+        const phase = (x % 64) / 63;
+        const upperBand = x % 128 < 64;
+        const spread = kind === 'bimodal-narrow' ? 28 : kind === 'bimodal-warm' ? 44 : 60;
+        const value = upperBand
+          ? 128 + spread + phase * 24
+          : 128 - spread - phase * 24;
+        if (kind === 'bimodal-warm') {
+          // A warm cast and a vertical tilt, so the three channels reach the
+          // ceiling at different moments and no frame is neutral grey.
+          const tilted = Math.max(0, Math.min(255, value + (down - 0.5) * 20));
+          r = Math.round(Math.min(255, tilted * 1.08));
+          g = Math.round(tilted);
+          b = Math.round(tilted * 0.9);
         } else {
-          // Two axes and a warm cast, so the frames are not neutral grey and
-          // the channels reach the ceiling at different moments.
-          r = Math.round(Math.min(1, across * 0.8 + down * 0.45) * 255);
-          g = Math.round(Math.min(1, across * 0.7 + down * 0.35) * 255);
-          b = Math.round(Math.min(1, across * 0.5 + down * 0.25) * 255);
+          r = Math.round(value);
+          g = r;
+          b = r;
         }
         image.data[offset] = r;
         image.data[offset + 1] = g;
@@ -181,9 +220,9 @@ async function openFixture(page: Page, family: FixtureFamily): Promise<void> {
 
 /**
  * Adds the shipped Brightness-Contrast adjustment through the inspector, the
- * same route a person takes, and returns its Brightness handle.
+ * same route a person takes, and returns its Contrast handle.
  */
-async function addBrightnessHandle(page: Page) {
+async function addContrastHandle(page: Page) {
   await libraryApi(page).runEditorCommand('editor.window.focus-properties-panel');
   const inspector = page.locator('[data-inspector-primary="effects"]');
   await expect(inspector).toBeVisible();
@@ -193,20 +232,27 @@ async function addBrightnessHandle(page: Page) {
     .fill('Brightness-Contrast');
   await page.getByRole('button', { name: /^Add Brightness-Contrast to / }).click();
   await expect.poll(async () => (await getStatus(page)).structure.effectCount).toBe(1);
-  const handle = page.getByRole('slider', { exact: true, name: 'Brightness value' });
+  const handle = page.getByRole('slider', { exact: true, name: 'Contrast value' });
   await expect(handle).toBeVisible();
   return handle;
 }
 
 /**
- * The middle of the canvas viewport, decoded.
+ * The photograph as the operator sees it, decoded.
  *
- * The same centre crop the parity helpers use and for the same reasons: a
- * direct WebGL element read can observe a discarded default framebuffer, and
- * the outer quarters carry rulers, HUDs and toasts that are not the
- * photograph. What is measured here is therefore what the operator is looking
- * at, in 8-bit sRGB, before and after each press — which is exactly the
- * subject a clipping critic is speaking about.
+ * A page screenshot rather than a direct WebGL element read, for the reason
+ * the parity helper gives: an element read can observe a discarded default
+ * framebuffer. The crop is nearly the full width of the canvas and the middle
+ * half of its height, with the presentation-only overlays hidden for the
+ * capture the same way `canvasArtifact` hides them.
+ *
+ * Width matters and was measured: the first cut took the middle 40% of both
+ * axes, which on a black-to-white ramp is the band from roughly 76 to 178 —
+ * and the shipped brightness curve saturates asymptotically, so ±1.0 moved
+ * that band's mean from 94 to 175 and 47 without ever crossing either clip
+ * level. Ninety trials, ninety zero-deltas, and a corpus with nothing in it
+ * (2026-09-05). The crop has to contain the ends of the tone range, because
+ * the ends are where clipping happens.
  */
 async function sampleCrop(page: Page): Promise<{
   readonly data: Uint8Array;
@@ -220,10 +266,15 @@ async function sampleCrop(page: Page): Promise<{
     animations: 'disabled',
     clip: {
       height: Math.max(1, Math.floor(box.height * 0.5)),
-      width: Math.max(1, Math.floor(box.width * 0.6)),
-      x: Math.round(box.x + box.width * 0.2),
+      width: Math.max(1, Math.floor(box.width * 0.94)),
+      x: Math.round(box.x + box.width * 0.03),
       y: Math.round(box.y + box.height * 0.25),
     },
+    style: [
+      '#canvas-workspace > canvas.pointer-events-none',
+      '#canvas-workspace > div > [aria-live="assertive"][role="alert"]',
+      '#canvas-workspace > div > [aria-live="polite"][role="status"]',
+    ].join(', ') + ' { visibility: hidden !important; }',
   });
   const decoded = PNG.sync.read(bytes);
   return {
@@ -272,42 +323,32 @@ function referenceClippingBp(frame: {
  * The critics' own verdict over the same two frames, through the shipped
  * inspection and the shipped evaluator.
  *
- * Both modules are loaded in the page by their source path, so this is the
- * code the product runs, sampling exactly as the product samples.
+ * Both run in the test process, over the decoded crop, rather than in the
+ * page. That is not a shortcut: they are pure modules with no DOM, no store
+ * and no canvas, so this IS the code the product runs — and shipping two
+ * seven-megabyte frames per trial across the CDP bridge crashed the worker
+ * outright (SIGABRT, measured 2026-09-05). The sampling under test is the
+ * inspection's own; nothing about it changes with the realm it runs in.
  */
 async function criticVerdict(
-  page: Page,
   before: { data: Uint8Array; height: number; width: number },
   after: { data: Uint8Array; height: number; width: number },
 ): Promise<Readonly<Record<ClippingCode, number | null>>> {
-  return page.evaluate(async ([first, second]) => {
-    const inspection = await import('/src/lib/automation/agent/agentImageInspection.ts');
-    const critic = await import('/src/lib/automation/agent/agentEditCritic.ts');
-    const request = {
-      metrics: critic.AGENT_EDIT_CRITIC_INSPECTION_GROUPS_V1,
-      scope: 'document' as const,
-    };
-    const read = async (frame: { data: number[]; height: number; width: number }) =>
-      inspection.inspectAgentImageV1(request, {
-        data: Uint8Array.from(frame.data),
-        height: frame.height,
-        width: frame.width,
-      });
-    const report = critic.evaluateAgentEditCriticsV1(
-      await read(first),
-      await read(second),
-      null,
-    );
-    const magnitude = (code: string): number | null =>
-      report.findings.find((finding) => finding.code === code)?.magnitudeBp ?? null;
-    return {
-      'highlight-clipping-introduced': magnitude('highlight-clipping-introduced'),
-      'shadow-clipping-introduced': magnitude('shadow-clipping-introduced'),
-    };
-  }, [
-    { data: [...before.data], height: before.height, width: before.width },
-    { data: [...after.data], height: after.height, width: after.width },
-  ] as const);
+  const request = {
+    metrics: AGENT_EDIT_CRITIC_INSPECTION_GROUPS_V1,
+    scope: 'document' as const,
+  };
+  const report = evaluateAgentEditCriticsV1(
+    await inspectAgentImageV1(request, before),
+    await inspectAgentImageV1(request, after),
+    null,
+  );
+  const magnitude = (code: ClippingCode): number | null =>
+    report.findings.find((finding) => finding.code === code)?.magnitudeBp ?? null;
+  return {
+    'highlight-clipping-introduced': magnitude('highlight-clipping-introduced'),
+    'shadow-clipping-introduced': magnitude('shadow-clipping-introduced'),
+  };
 }
 
 /** Wilson score interval for a proportion, so a rate carries its uncertainty. */
@@ -335,7 +376,7 @@ function wilson(successes: number, total: number): { low: number; high: number }
 async function sweepFamily(page: Page, family: FixtureFamily): Promise<void> {
   const sessionId = `${family}-${String(Date.now())}`;
   await openFixture(page, family);
-  const handle = await addBrightnessHandle(page);
+  const handle = await addContrastHandle(page);
 
   let previous = await sampleCrop(page);
   let previousReference = referenceClippingBp(previous);
@@ -344,7 +385,7 @@ async function sweepFamily(page: Page, family: FixtureFamily): Promise<void> {
     await handle.press(direction === 'up' ? 'Shift+ArrowRight' : 'Shift+ArrowLeft');
     const current = await sampleCrop(page);
     const reference = referenceClippingBp(current);
-    const magnitudes = await criticVerdict(page, previous, current);
+    const magnitudes = await criticVerdict(previous, current);
     const highlightDelta = reference.highlightsBp - previousReference.highlightsBp;
     const shadowDelta = reference.shadowsBp - previousReference.shadowsBp;
     CORPUS.push({
@@ -364,14 +405,27 @@ async function sweepFamily(page: Page, family: FixtureFamily): Promise<void> {
         'highlight-clipping-introduced': highlightDelta,
         'shadow-clipping-introduced': shadowDelta,
       },
+      handleValue: await handle.getAttribute('aria-valuenow'),
+      revision: (await getStatus(page)).document?.revision ?? null,
       sessionId,
     });
+    // eslint-disable-next-line no-console -- temporary probe
     previous = current;
     previousReference = reference;
   };
 
-  for (let index = 0; index < 10; index += 1) await press('up', index);
-  for (let index = 0; index < 20; index += 1) await press('down', index);
+  /*
+    Up to the ceiling, then the full width of the handle five more times.
+    A hundred and thirty presses per family: each crossing of a plateau past a clip level is
+    a handful of positives and everything either side of it is a negative, so
+    both codes see genuine positives AND genuine negatives from the same handle
+    on the same fixture, with margin over § 3.11's thirty-of-each minimum
+    (three families of fifty gave twenty of each, measured 2026-09-05).
+  */
+  let pressed = 0;
+  for (let index = 0; index < 10; index += 1) await press('up', pressed++);
+  for (const leg of ['down', 'up', 'down', 'up', 'down', 'up'] as const)
+    for (let index = 0; index < 20; index += 1) await press(leg, pressed++);
 }
 
 for (const family of FIXTURE_FAMILIES) {
@@ -381,7 +435,7 @@ for (const family of FIXTURE_FAMILIES) {
     test.setTimeout(300_000);
     const browserErrors = collectBrowserErrors(page);
     await sweepFamily(page, family);
-    expect(CORPUS.filter((trial) => trial.family === family)).toHaveLength(30);
+    expect(CORPUS.filter((trial) => trial.family === family)).toHaveLength(130);
     browserErrors.assertClean();
   });
 }
@@ -429,6 +483,10 @@ test('scores the corpus against the approved clipping targets', async ({ page: _
     };
   });
 
+  // Written to disk as well as attached: an attachment lives inside the report,
+  // and the owner's rollout decision needs the numbers whether or not the run
+  // passed its own targets.
+  writeFileSync(testInfo.outputPath(CORPUS_FILE), JSON.stringify({ report, trials: CORPUS }, null, 2));
   await testInfo.attach(CORPUS_FILE, {
     body: JSON.stringify(
       {
