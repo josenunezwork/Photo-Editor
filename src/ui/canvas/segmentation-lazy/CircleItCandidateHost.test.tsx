@@ -9,12 +9,11 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
-import type { Selection } from '@/model/Selection';
+import type { PointShape, Selection } from '@/model/Selection';
 
 import { CircleItCandidateHost } from './CircleItCandidateHost';
 import {
   CIRCLE_IT_ACCEPT_LABEL,
-  CIRCLE_IT_BACKGROUND_LABEL,
   CIRCLE_IT_CANCEL_LABEL,
   CIRCLE_IT_COLD_FAILURE_MESSAGE,
   CIRCLE_IT_DRAW_AGAIN_LABEL,
@@ -29,7 +28,7 @@ import {
   CIRCLE_IT_STALE_MESSAGE,
   CIRCLE_IT_SUBJECT_LABEL,
 } from './circleItCopy';
-import { circleItRingAlpha8V1 } from './circleItCandidateModel';
+
 import type { LocalSegmentationRuntime } from './localSegmentationRuntime';
 
 afterEach(cleanup);
@@ -99,22 +98,14 @@ const source = (pixels = rgba(false)) => ({
  * are three DIFFERENT shapes — which is what lets a test tell a ring-only
  * publish and a candidate-only publish apart from the real one.
  */
-function leftRing(): Uint8Array {
-  return circleItRingAlpha8V1(
-    [{ x: 1, y: 0 }, { x: 5, y: 0 }, { x: 5, y: SIZE }, { x: 1, y: SIZE }],
-    SIZE,
-    SIZE,
-  );
-}
+const LEFT_RING: readonly PointShape[] = [
+  { x: 1, y: 0 }, { x: 5, y: 0 }, { x: 5, y: SIZE }, { x: 1, y: SIZE },
+];
 
 /** A 2 x 2 ring: too small to clear IoU against any whole-document candidate. */
-function tinyRing(): Uint8Array {
-  return circleItRingAlpha8V1(
-    [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
-    SIZE,
-    SIZE,
-  );
-}
+const TINY_RING: readonly PointShape[] = [
+  { x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 },
+];
 
 interface FakeRuntime {
   readonly runtime: LocalSegmentationRuntime;
@@ -164,8 +155,10 @@ function fakeRuntime(options: {
 
 function props(overrides: Partial<ComponentProps<typeof CircleItCandidateHost>> = {}) {
   return {
-    ringAlpha8: leftRing(),
-    ringDigest: 'ring-1',
+    ringPoints: LEFT_RING,
+    width: SIZE,
+    height: SIZE,
+    ringKey: 'ring-1',
     captureSource: vi.fn(() => source()),
     onAccept: vi.fn(() => true),
     onCancel: vi.fn(),
@@ -276,7 +269,7 @@ describe('Circle It candidate host — the raw ring survives every model outcome
     const everythingSubject = logitsForClasses(() => 1);
     render(<CircleItCandidateHost {...props({
       createRuntime: () => fakeRuntime({ logits: everythingSubject }).runtime,
-      ringAlpha8: tinyRing(),
+      ringPoints: TINY_RING,
     })} />);
 
     await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
@@ -388,7 +381,7 @@ describe('Circle It candidate host — staleness and the one-way latch', () => {
     await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
     await screen.findByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) });
 
-    view.rerender(<CircleItCandidateHost {...props({ createRuntime: () => fakeRuntime().runtime, ringDigest: 'ring-2' })} />);
+    view.rerender(<CircleItCandidateHost {...props({ createRuntime: () => fakeRuntime().runtime, ringKey: 'ring-2' })} />);
     await waitFor(() => expect(screen.queryByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) })).toBeNull());
     expect(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL })).toBeTruthy();
   });

@@ -18,6 +18,12 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
   'src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx',
   'src/lib/automation/spatial/localSegmentation.ts',
+  // CR7 Cut 2 — the ring assist's review surface. It enters this existing root
+  // through `LocalSegmentationSelectionHost.tsx`'s static ownership, not a new
+  // Vite pin and not a new root.
+  'src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx',
+  'src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts',
+  'src/ui/canvas/segmentation-lazy/circleItCopy.ts',
 ] as const;
 
 const REVIEWED_EAGER_SEGMENTATION_SOURCES = [

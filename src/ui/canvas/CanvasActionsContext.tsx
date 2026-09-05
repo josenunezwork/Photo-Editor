@@ -514,6 +514,21 @@ export interface CanvasActions extends AutomationCanvasActions {
   sampleMergedPixels: () => PixelBuffer | null;
   /** Opens the human-reviewed, local-only segmentation selection workflow. */
   openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate') => void;
+  /*
+   * CR7 Cut 2 / Cut 3 — one agent-agnostic door onto the local candidate
+   * review. It is the ONLY thing that crosses into the canvas for Circle It,
+   * and it is deliberately not an agent surface: the Agent Run composer is one
+   * caller, the editor could be another, and nothing about the call names a
+   * provider, a run, or a capability.
+   *
+   * What it can do: arm the ring, or offer the current selection to the local
+   * matcher, and mount the already-lazy candidate host. What it cannot do:
+   * change a selection, mutate a document, or return pixels. Acceptance stays
+   * behind the host's own labelled press.
+   */
+  requestLocalSelectionCandidatePreview: (
+    request: LocalSelectionCandidatePreviewRequestV1,
+  ) => Promise<LocalSelectionCandidatePreviewResultV1>;
   /**
    * Presentation-only selection overlay used by dialog previews. It renders as
    * provisional marching ants and never touches document.selection or History.
@@ -585,6 +600,37 @@ export function useEditorCoachKeylessSessionV1(): boolean {
     editorCoachKeylessSessionRetainedV1,
     () => false,
   );
+}
+
+/**
+ * The closed request. `region` says where the geometry comes from: `'ring'`
+ * arms Circle It's Lasso mode and waits for the person to draw one, and
+ * `'current-selection'` offers the selection that already exists — the
+ * keyboard-operable path, since canvas drawing is not keyboard-operable
+ * (`docs/manual/accessibility.md`).
+ *
+ * There is no pixel, no mask, and no document snapshot in either direction.
+ */
+export interface LocalSelectionCandidatePreviewRequestV1 {
+  readonly candidate: 'subject' | 'background' | 'skin' | 'sky-estimate';
+  readonly region: 'ring' | 'current-selection';
+  /** Echoed back so a caller can discard a completion it no longer wants. */
+  readonly correlationId: string;
+  readonly signal: AbortSignal;
+}
+
+/**
+ * Facts only. The exact document binding is reported rather than supplied,
+ * because the canvas is the only party that can read a revision, a generation
+ * and a source digest honestly — a caller that invented them would be asserting
+ * a binding it never observed.
+ */
+export interface LocalSelectionCandidatePreviewResultV1 {
+  readonly correlationId: string;
+  readonly status: 'shown' | 'awaiting-region' | 'unavailable' | 'stale' | 'cancelled';
+  readonly documentId: string | null;
+  readonly revision: number | null;
+  readonly generation: number | null;
 }
 
 interface CanvasActionsRegistry {

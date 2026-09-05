@@ -9,7 +9,7 @@ import {
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import type { Selection } from '@/model/Selection';
+import type { PointShape, Selection } from '@/model/Selection';
 
 import {
   CIRCLE_IT_ACCEPT_LABEL,
@@ -34,6 +34,7 @@ import {
 } from './circleItCopy';
 import {
   circleItPreviewSelectionV1,
+  circleItRingAlpha8V1,
   rankCircleItCandidatesV1,
   scoreCircleItCandidateV1,
   type CircleItCandidateKindV1,
@@ -67,10 +68,23 @@ export const CIRCLE_IT_CANDIDATE_LABELS: Readonly<Record<CircleItCandidateKindV1
 type MatchStatus = 'idle' | 'matching' | 'ready' | 'no-match' | 'failed' | 'stale';
 
 export interface CircleItCandidateHostProps {
-  /** The staged ring as a hard 0/255 plane, or the current selection's plane. */
-  readonly ringAlpha8: Uint8Array;
-  /** Digest of `ringAlpha8`; a completion whose ring digest moved is stale. */
-  readonly ringDigest: string;
+  /**
+   * The staged ring's pointer path in document space. The plane is derived HERE
+   * rather than handed in, because `circleItRingAlpha8V1` lives inside this
+   * first-use root: a caller on the eager canvas that rasterized the ring for us
+   * would pull the whole segmentation graph into the boot artifact.
+   */
+  readonly ringPoints?: readonly PointShape[] | null;
+  /** The current selection's coverage plane, for the keyboard-operable path. */
+  readonly ringCoverage?: Float32Array | null;
+  readonly width: number;
+  readonly height: number;
+  /**
+   * An exact content key for the region above — the joined path coordinates, or
+   * the selection's id. It is an invalidation key and deliberately not a hash:
+   * everything derived from a region is dropped the moment this value changes.
+   */
+  readonly ringKey: string;
   /** Sky is offered only when the person explicitly asked for it (§ 3.4). */
   readonly skyRequested?: boolean;
   /** True when the ring came from a pointer path rather than a live selection. */
@@ -102,8 +116,11 @@ interface DerivedCandidate {
 const BASE_KINDS: readonly LocalSegmentationSelectionCandidateKind[] = ['subject', 'background', 'skin'];
 
 export function CircleItCandidateHost({
-  ringAlpha8,
-  ringDigest,
+  ringPoints,
+  ringCoverage,
+  width,
+  height,
+  ringKey,
   skyRequested = false,
   fromRing = true,
   captureSource,
@@ -114,6 +131,16 @@ export function CircleItCandidateHost({
   createRuntime,
   digestSource = (rgba) => sha256Bytes(rgba, { domain: 'gimpshop-web:local-selection-source:v1' }),
 }: CircleItCandidateHostProps) {
+  const ringAlpha8 = useMemo(() => {
+    if (ringPoints) return circleItRingAlpha8V1(ringPoints, width, height);
+    const plane = new Uint8Array(width * height);
+    if (ringCoverage) {
+      for (let index = 0; index < plane.length; index += 1) {
+        plane[index] = (ringCoverage[index] ?? 0) >= 0.5 ? 255 : 0;
+      }
+    }
+    return plane;
+  }, [height, ringCoverage, ringPoints, width]);
   const [status, setStatus] = useState<MatchStatus>('idle');
   const [derived, setDerived] = useState<readonly DerivedCandidate[]>([]);
   const [chosen, setChosen] = useState<CircleItCandidateKindV1>('ring');
@@ -149,7 +176,7 @@ export function CircleItCandidateHost({
     setDerived([]);
     setChosen('ring');
     setBinding(null);
-  }, [ringDigest]);
+  }, [ringKey]);
 
   const findMatch = useCallback(() => {
     if (controllerRef.current) return;

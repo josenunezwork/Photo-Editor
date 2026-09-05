@@ -6,6 +6,16 @@ import { Dialog } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { LocalSegmentationSelectionDialog } from './LocalSegmentationSelectionDialog';
+
+/*
+ * CR7 Cut 2 routes through this module on purpose (cr7 § 3.4). This file is the
+ * one exact-pinned entry into the `local-segmentation` chunk, so owning the
+ * candidate host statically here puts it in the ALREADY REGISTERED first-use
+ * root — where an unpinned second dynamic import from the eager canvas would
+ * have formed its own chunk under `assets/` and tripped the boundary script.
+ * No lane may add a Vite pin; this is the shape that needs none.
+ */
+export { CircleItCandidateHost, type CircleItCandidateHostProps } from './CircleItCandidateHost';
 import { LocalSegmentationCancelledError, LocalSegmentationRuntime } from './localSegmentationRuntime';
 
 export type LocalSegmentationSelectionKind = 'subject' | 'background' | 'sky-estimate';

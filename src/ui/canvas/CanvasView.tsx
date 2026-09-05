@@ -14,6 +14,7 @@ import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as Edi
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   createSelectionFromMask,
+  type PointShape,
   type RectShape,
   type Selection,
 } from '@/model/Selection';
@@ -262,7 +263,7 @@ import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult 
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -430,6 +431,60 @@ function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): React
     <LocalSegmentationFirstUseBoundary onDismiss={props.onClose} onRetry={() => setAttempt((value) => value + 1)} resetKey={attempt}>
       <Suspense fallback={null}><Host {...props} /></Suspense>
     </LocalSegmentationFirstUseBoundary>
+  );
+}
+
+/*
+ * CR7 Cut 2 — Circle It's ring review.
+ *
+ * It rides the ALREADY REGISTERED `segmentation-lazy` root through its own
+ * dynamic import, exactly as the first-use dialog above does. Nothing about the
+ * ring, the candidate model, or the copy may be reachable from this file
+ * statically: `scripts/check-segmentation-lazy-boundary.ts` fails the build if
+ * any of it appears in an eager sourcemap, and `segmentationLazyBoundary.test.ts`
+ * fails the source graph first.
+ */
+type CircleItRegionSourceV1 = Readonly<{
+  candidate: 'subject' | 'background' | 'skin' | 'sky-estimate';
+  correlationId: string;
+  /** Exactly one of these is set; `points` is a drawn ring, `coverage` a selection. */
+  points: readonly PointShape[] | null;
+  coverage: Float32Array | null;
+  width: number;
+  height: number;
+  ringKey: string;
+}>;
+
+interface CircleItReviewMountProps {
+  readonly region: CircleItRegionSourceV1;
+  readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
+  readonly onAccept: (selection: Selection, label: string) => boolean;
+  readonly onCancel: () => void;
+  readonly onDrawAgain?: () => void;
+  readonly announce?: (sentence: string) => void;
+}
+
+const CircleItCandidateHostLazy = lazy(() => import('./segmentation-lazy/LocalSegmentationSelectionHost').then((module) => ({ default: module.CircleItCandidateHost })));
+
+function CircleItReviewMount(props: CircleItReviewMountProps): ReactNode {
+  const { region } = props;
+  return (
+    <Suspense fallback={null}>
+      <CircleItCandidateHostLazy
+        announce={props.announce}
+        captureSource={props.captureSource}
+        fromRing={region.points !== null}
+        height={region.height}
+        onAccept={props.onAccept}
+        onCancel={props.onCancel}
+        onDrawAgain={props.onDrawAgain}
+        ringCoverage={region.coverage}
+        ringKey={region.ringKey}
+        ringPoints={region.points}
+        skyRequested={region.candidate === 'sky-estimate'}
+        width={region.width}
+      />
+    </Suspense>
   );
 }
 
@@ -1047,6 +1102,11 @@ export function CanvasView() {
   }>());
   const consumedReviewedExportsRef = useRef(new Set<string>());
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
+  // CR7 Cut 2 — Circle It's two pieces of canvas state: whether the ring is
+  // armed, and the region currently under review. Both are transient; neither
+  // is persisted, serialized, or readable by any automation surface.
+  const [circleItArmed, setCircleItArmed] = useState(false);
+  const [circleItRegion, setCircleItRegion] = useState<CircleItRegionSourceV1 | null>(null);
   const [removeBackgroundReview, setRemoveBackgroundReview] = useState<RemoveBackgroundReviewBinding | null>(null);
   const localSegmentationCaptureSequenceRef = useRef(0);
   useEffect(() => () => {
@@ -7287,6 +7347,148 @@ export function CanvasView() {
     }
   }, []);
 
+  /* ── CR7 Cut 2: Circle It ring assist ──────────────────────────────────────
+   *
+   * One contiguous region, on purpose: CR7's whole contribution to this file is
+   * two additive seams (cr7 § 8, negative ownership), and this is the second.
+   * It arms the Lasso's ring mode, mounts the first-use candidate host, and
+   * publishes exactly one thing — an ordinary live selection — and only from
+   * the host's labelled press.
+   */
+  const circleItPendingRef = useRef<{
+    readonly correlationId: string;
+    readonly candidate: 'subject' | 'background' | 'skin' | 'sky-estimate';
+    readonly resolve: (result: LocalSelectionCandidatePreviewResultV1) => void;
+  } | null>(null);
+
+  const clearCircleItRegion = useCallback(() => {
+    setCircleItRegion(null);
+  }, []);
+
+  const disarmCircleIt = useCallback(() => {
+    setCircleItArmed(false);
+    setCircleItRegion(null);
+    const pending = circleItPendingRef.current;
+    circleItPendingRef.current = null;
+    pending?.resolve({
+      correlationId: pending.correlationId, status: 'cancelled',
+      documentId: null, revision: null, generation: null,
+    });
+  }, []);
+
+  const circleItRing = useMemo(() => ({
+    armed: circleItArmed,
+    onRingStaged: (points: readonly PointShape[]) => {
+      const pending = circleItPendingRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      if (!pending || !currentDocument) return;
+      circleItPendingRef.current = null;
+      setCircleItArmed(false);
+      setCircleItRegion(Object.freeze({
+        candidate: pending.candidate,
+        correlationId: pending.correlationId,
+        points,
+        coverage: null,
+        width: currentDocument.width,
+        height: currentDocument.height,
+        // An exact content key, not a hash: every coordinate the person drew.
+        ringKey: points.map((point) => `${point.x},${point.y}`).join(';'),
+      }));
+      pending.resolve({
+        correlationId: pending.correlationId, status: 'shown',
+        documentId: currentDocument.id, revision: currentDocument.revision,
+        generation: canvasGenerationRef.current,
+      });
+    },
+    onRingCleared: clearCircleItRegion,
+  }), [circleItArmed, clearCircleItRegion]);
+
+  const requestLocalSelectionCandidatePreview = useCallback(
+    (request: LocalSelectionCandidatePreviewRequestV1): Promise<LocalSelectionCandidatePreviewResultV1> => {
+      const currentDocument = useEditorStore.getState().document;
+      const unavailable: LocalSelectionCandidatePreviewResultV1 = {
+        correlationId: request.correlationId, status: 'unavailable',
+        documentId: null, revision: null, generation: null,
+      };
+      if (!compositorRef.current || !currentDocument) return Promise.resolve(unavailable);
+      if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) return Promise.resolve(unavailable);
+      if (request.signal.aborted) {
+        return Promise.resolve({ ...unavailable, status: 'cancelled' });
+      }
+      // A superseded request never leaves its caller hanging.
+      const superseded = circleItPendingRef.current;
+      circleItPendingRef.current = null;
+      superseded?.resolve({
+        correlationId: superseded.correlationId, status: 'cancelled',
+        documentId: null, revision: null, generation: null,
+      });
+
+      const bound = {
+        correlationId: request.correlationId,
+        documentId: currentDocument.id,
+        revision: currentDocument.revision,
+        generation: canvasGenerationRef.current,
+      };
+
+      if (request.region === 'current-selection') {
+        const selection = currentDocument.selection;
+        if (!selection || selection.bounds === null) {
+          setCircleItArmed(false);
+          setCircleItRegion(null);
+          return Promise.resolve({ ...bound, status: 'awaiting-region' as const });
+        }
+        setCircleItArmed(false);
+        setCircleItRegion(Object.freeze({
+          candidate: request.candidate,
+          correlationId: request.correlationId,
+          points: null,
+          coverage: selection.data,
+          width: selection.width,
+          height: selection.height,
+          ringKey: selection.id,
+        }));
+        request.signal.addEventListener('abort', disarmCircleIt, { once: true });
+        return Promise.resolve({ ...bound, status: 'shown' as const });
+      }
+
+      setCircleItRegion(null);
+      setCircleItArmed(true);
+      request.signal.addEventListener('abort', disarmCircleIt, { once: true });
+      return new Promise<LocalSelectionCandidatePreviewResultV1>((resolve) => {
+        circleItPendingRef.current = { correlationId: request.correlationId, candidate: request.candidate, resolve };
+        resolve({ ...bound, status: 'awaiting-region' as const });
+      });
+    },
+    [disarmCircleIt],
+  );
+
+  /**
+   * The one publish. It repeats the shipped local-selection publish contract:
+   * refuse if the live document is not the one the region was reviewed over,
+   * refuse while a tab transition is in flight, and otherwise set exactly one
+   * ordinary selection with a named History entry.
+   */
+  const publishCircleItSelection = useCallback((selection: Selection, label: string): boolean => {
+    const live = useEditorStore.getState().document;
+    if (!live || live.width !== selection.width || live.height !== selection.height) {
+      showToast('The document changed. Draw or review a fresh region.', 'info');
+      return false;
+    }
+    try {
+      const state = useEditorStore.getState();
+      state.assertDocumentTransitionIdle();
+      state.setSelectionDirect(selection, label);
+    } catch {
+      showToast('The selection could not be applied because the editor is busy. Wait and try this reviewed selection again.', 'info');
+      return false;
+    }
+    setCircleItRegion(null);
+    setCircleItArmed(false);
+    showToast(`${label} applied as an editable selection.`, 'success');
+    return true;
+  }, [showToast]);
+  /* ── end CR7 Cut 2 ─────────────────────────────────────────────────────── */
+
   const previewSelectionOverlay = useCallback((selection: Selection | null) => {
     setOverlayPreviewSelection(selection);
     dirtyRef.current = true;
@@ -7848,6 +8050,7 @@ export function CanvasView() {
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
       openLocalSegmentationSelection,
+      requestLocalSelectionCandidatePreview,
       previewSelectionOverlay,
       cropToSelection,
       stampVisible,
@@ -7870,6 +8073,7 @@ export function CanvasView() {
     applySelection,
     backgroundColor,
     beginInlineTextEdit,
+    circleItRing,
     commitCompletedResourceCommand,
     commitDocumentChange,
     commitInlineTextEdit,
@@ -8961,6 +9165,16 @@ export function CanvasView() {
           <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>
+      {circleItRegion ? (
+        <CircleItReviewMount
+          announce={setTransientDocumentPreviewAnnouncement}
+          captureSource={captureLocalSegmentationSource}
+          onAccept={publishCircleItSelection}
+          onCancel={disarmCircleIt}
+          onDrawAgain={circleItRegion.points === null ? undefined : () => { setCircleItRegion(null); setCircleItArmed(true); }}
+          region={circleItRegion}
+        />
+      ) : null}
       {localSegmentationSelection ? (
         <LocalSegmentationFirstUse
           captureSource={captureLocalSegmentationSource}

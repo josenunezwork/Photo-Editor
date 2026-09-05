@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { createElement } from 'react';
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { Selection } from '@/model/Selection';
+
+import { CircleItCandidateHost } from './CircleItCandidateHost';
+import { CIRCLE_IT_ACCEPT_LABEL, CIRCLE_IT_FIND_MATCH_LABEL } from './circleItCopy';
+
+/**
+ * CR7 Cut 2 — the ring assist's consent contract.
+ *
+ * The invariant, in one sentence: **a gesture may never publish a region.**
+ * Drawing a ring stages it, choosing a candidate auditions it, and only a press
+ * on the labelled `Use Selected Region` control turns either into a live
+ * selection. This is AX33's rule (`touchConsentInvariant.test.ts`) applied to
+ * the one Circle It surface that lives on the canvas rather than in the Agent
+ * Run tree, and it is the surface where the shortcut is most tempting: the
+ * pointer-up that finished the ring is RIGHT THERE.
+ *
+ * Comment interiors are blanked before every source assertion, in the house
+ * style — the likeliest place a banned pattern appears in prose is the comment
+ * explaining why it is banned.
+ */
+
+const HERE = import.meta.dirname ?? __dirname;
+
+function blankComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//gu, (block) => block.replace(/[^\n]/gu, ' '))
+    .replace(/^[ \t]*\/\/.*$/gmu, (line) => line.replace(/./gu, ' '));
+}
+
+const hostSource = blankComments(readFileSync(join(HERE, 'CircleItCandidateHost.tsx'), 'utf8'));
+const interactionSource = blankComments(
+  readFileSync(join(HERE, '..', 'hooks', 'useCanvasInteraction.ts'), 'utf8'),
+);
+
+/** The pointer-up branches, named exactly so one slice means one branch. */
+const RING_BRANCH = "} else if (document && interaction?.type === 'lasso' && interaction.mode === 'ring-assist') {";
+const FREEHAND_BRANCH = "} else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {";
+
+afterEach(cleanup);
+
+describe('clause 1 — pointer-up stages, it does not accept', () => {
+  it('routes a finished ring to the review surface, before the branch that publishes one', () => {
+    const staging = interactionSource.indexOf(RING_BRANCH);
+    const publishing = interactionSource.indexOf(FREEHAND_BRANCH);
+    expect(staging).toBeGreaterThan(-1);
+    expect(publishing).toBeGreaterThan(-1);
+    // Order matters: the ring branch must be reached first, or a released ring
+    // falls through to the branch that applies a selection.
+    expect(staging).toBeLessThan(publishing);
+  });
+
+  it('gives the ring no path to a selection at all', () => {
+    const start = interactionSource.indexOf(RING_BRANCH);
+    const end = interactionSource.indexOf(FREEHAND_BRANCH, start);
+    const branch = interactionSource.slice(start, end);
+    expect(branch).not.toContain('applySelection');
+    expect(branch).not.toContain('rasterizePolygon');
+  });
+});
+
+describe('clause 2 — the review surface accepts only by a labelled press', () => {
+  it('exposes exactly one control that calls the publish path', () => {
+    const handlers = hostSource.match(/onClick=\{[a-zA-Z]+\}/gu) ?? [];
+    expect(handlers.filter((handler) => handler === 'onClick={accept}')).toHaveLength(1);
+  });
+
+  it('carries no gesture handler that could resolve the region', () => {
+    for (const banned of [
+      'onPointerUp', 'onPointerDown', 'onTouchEnd', 'onTouchStart',
+      'onDoubleClick', 'onMouseUp', 'onDragEnd', 'onBlur', 'onMouseLeave',
+      'onPointerLeave', 'onPointerEnter', 'onMouseEnter',
+    ]) {
+      expect(hostSource, `${banned} must not appear on the ring review surface`).not.toContain(banned);
+    }
+  });
+
+  it('never focuses anything after the press that unmounts it', () => {
+    // cr6's fourth phone-path defect: a focus() aimed at a removed node. The
+    // caller moves focus to its own next control; this surface does not.
+    expect(hostSource).not.toContain('.focus()');
+    expect(hostSource).not.toContain('autoFocus');
+  });
+
+  it('keeps the publish label on the control that does the publishing', () => {
+    const accept = hostSource.slice(hostSource.indexOf('onClick={accept}'));
+    expect(accept.slice(0, 400)).toContain('CIRCLE_IT_ACCEPT_LABEL');
+    expect(accept.slice(0, 400)).toContain('type="button"');
+  });
+});
+
+describe('clause 3 — the invariant, driven', () => {
+  const LIVE_SOURCE = () => ({
+    document: {}, documentId: 'document-1', revision: 1, generation: 1,
+    width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4).fill(255),
+  });
+  const props = {
+    ringPoints: [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 5 }, { x: 1, y: 5 }],
+    width: 8,
+    height: 8,
+    ringKey: 'ring-1',
+    captureSource: () => null,
+    onCancel: vi.fn(),
+    digestSource: async () => 'a'.repeat(64),
+  };
+
+  it('publishes nothing for a pointer sequence over the panel or its rows', async () => {
+    const onAccept = vi.fn<(selection: Selection, label: string) => boolean>(() => true);
+    render(createElement(CircleItCandidateHost, { ...props, onAccept }));
+    const panel = screen.getByTestId('circle-it-candidate-host');
+
+    fireEvent.pointerDown(panel, { pointerId: 1 });
+    fireEvent.pointerMove(panel, { pointerId: 1 });
+    fireEvent.pointerUp(panel, { pointerId: 1 });
+    fireEvent.touchStart(panel);
+    fireEvent.touchEnd(panel);
+    fireEvent.doubleClick(panel);
+    fireEvent.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+
+    expect(onAccept).not.toHaveBeenCalled();
+  });
+
+  it('publishes once, and only for the labelled control', async () => {
+    const user = userEvent.setup();
+    const onAccept = vi.fn<(selection: Selection, label: string) => boolean>(() => true);
+    render(createElement(CircleItCandidateHost, { ...props, captureSource: LIVE_SOURCE, onAccept }));
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }));
+    await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+  });
+
+  it('is operable by keyboard alone, with the same single publish', async () => {
+    const user = userEvent.setup();
+    const onAccept = vi.fn<(selection: Selection, label: string) => boolean>(() => true);
+    render(createElement(CircleItCandidateHost, { ...props, captureSource: LIVE_SOURCE, onAccept }));
+
+    screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+  });
+});
