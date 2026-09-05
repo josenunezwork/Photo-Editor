@@ -1777,9 +1777,16 @@ export function AgentRunWorkspace({
   const [hotspotMarksSeat, setHotspotMarksSeat] = useState<Readonly<{
     documentId: string;
     sourceRevision: number;
-    firstMarkId: string;
   }> | null>(null);
-  /** The pin the strip's reading control will open. Moved only by an activation. */
+  /**
+   * The pin the strip's reading control will open: the last one to take focus.
+   *
+   * Deliberately NOT carried on the published `onActivate` callback. That
+   * callback's body is empty and stays empty — `agentLookBoundary.contract.test.ts`
+   * reads it as source and Cut B's whole authority claim is that a pin does
+   * nothing — so the focused pin is observed the way focus is observed
+   * everywhere else, by listening for it, and only while this seat is live.
+   */
   const hotspotReadMarkIdRef = useRef<string | null>(null);
   /**
    * Exact-object authority for a single local result capture. It exists only
@@ -6624,22 +6631,15 @@ export function AgentRunWorkspace({
                 observedDocument,
                 committedDocument,
               );
-              const hotspotMarks = agentLookHotspotMarksV1(visualDiff.hotspots);
               const shown = actions.presentTransientCanvasMarks({
                 activeMarkId: null,
                 documentId: committedDocument.id,
                 kind: 'show',
-                marks: hotspotMarks,
-                onActivate: (markId: string) => {
+                marks: agentLookHotspotMarksV1(visualDiff.hotspots),
+                onActivate: () => {
                   // A post-edit pin explains; it never applies, keeps or
                   // reverts. The canvas host opens the human-only provenance
                   // reading when the sidecar below is present.
-                  //
-                  // CR6c — remembering WHICH pin was last activated is the only
-                  // thing this callback now does, and it is presentation: the
-                  // phone strip's reading control addresses that pin instead of
-                  // asking a person to find a 44 px target on a photograph.
-                  hotspotReadMarkIdRef.current = markId;
                 },
                 ownerToken: hotspotMarksOwnerToken,
                 regionLabel: AGENT_LOOK_HOTSPOT_REGION_NAME_COPY,
@@ -6670,13 +6670,11 @@ export function AgentRunWorkspace({
                 shown.code === 'presented' ? shown.leaseToken : null;
               // CR6c — the seat exists only for a presentation the canvas
               // actually accepted, and it carries the exact frame the marks
-              // were measured on.
-              const firstMarkId = hotspotMarks[0]?.id ?? null;
-              if (shown.code === 'presented' && firstMarkId !== null) {
-                hotspotReadMarkIdRef.current = firstMarkId;
+              // were measured on. Nothing about the published request changes:
+              // the seat is a second, renderable record of the same fact.
+              if (shown.code === 'presented') {
                 setHotspotMarksSeat(Object.freeze({
                   documentId: committedDocument.id,
-                  firstMarkId,
                   sourceRevision: committedDocument.revision,
                 }));
               }
@@ -10156,12 +10154,35 @@ export function AgentRunWorkspace({
    */
   const readActiveHotspot = useCallback(() => {
     const markId = hotspotReadMarkIdRef.current;
-    if (markId === null) return;
-    const pin = window.document.querySelector<HTMLElement>(
-      '[data-transient-canvas-mark-id="' + markId + '"]',
+    const focused = markId === null
+      ? null
+      : window.document.querySelector<HTMLElement>('[data-transient-canvas-mark-id="' + markId + '"]');
+    // With nothing focused yet the reading opens on the first pin in the
+    // region, which is rank 1 — the largest measured change.
+    const pin = focused ?? window.document.querySelector<HTMLElement>(
+      '[data-transient-canvas-marks="true"] [data-transient-canvas-mark-id]',
     );
     pin?.click();
   }, []);
+
+  /**
+   * Which pin the reading control addresses, observed rather than published.
+   *
+   * A tap focuses the pin it lands on and so does Tab, so one `focusin` listener
+   * — live only while this seat is — is the whole mechanism. It records a string
+   * id and nothing else; it cannot activate, publish, or move an active mark.
+   */
+  useEffect(() => {
+    if (!lookMarksSeatActive) return;
+    const remember = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const markId = target.getAttribute('data-transient-canvas-mark-id');
+      if (markId !== null) hotspotReadMarkIdRef.current = markId;
+    };
+    window.document.addEventListener('focusin', remember);
+    return () => window.document.removeEventListener('focusin', remember);
+  }, [lookMarksSeatActive]);
 
   /**
    * The peek hand-off, on this seat. CR1's rule is unchanged and is the whole

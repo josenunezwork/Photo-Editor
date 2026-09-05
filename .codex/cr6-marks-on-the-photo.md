@@ -1375,11 +1375,14 @@ gating, copy and provenance sidecar are unchanged.
 > third control therefore does not open a reading: it presses the pin, which is a labelled
 > `type="button"` the operator could equally press themselves, and the canvas host does the rest.
 > Nothing is bypassed and no second route is created; the strip simply addresses a 44 px target on a
-> photograph for someone holding a phone. The pin it addresses is rank 1 until an activation moves
-> it, and the workspace learns that only from the marks' own `onActivate` callback — which is
-> presentation, and which does not change the published `activeMarkId`, so the canvas re-shows
-> nothing. The browser scenario proves both routes reach the same reading and that neither moves
-> History.
+> photograph for someone holding a phone. The pin it addresses is the last one to take focus, and
+> the workspace learns that WITHOUT touching the published request: `agentLookBoundary.contract.test.ts`
+> reads the published `onActivate` as source and requires its body to be empty, which is Cut B's
+> whole authority claim, so a first attempt that recorded the id there turned that scan red and was
+> withdrawn. The focused pin is instead observed the way focus is observed everywhere else — one
+> `focusin` listener, live only while the seat is, recording a string id — and with nothing focused
+> yet the reading opens on the first pin in the region, which is rank 1. The browser scenario proves
+> both routes reach the same reading and that neither moves History.
 
 > **DEVIATION (implementation, 2026-09-05): the seat's liveness is not "a lease exists".** The
 > marks host stops DRAWING when the canvas shows any other frame
@@ -1458,4 +1461,4 @@ gating, copy and provenance sidecar are unchanged.
 > passed). Both files restored byte-identically —
 > `AgentWorkspacePeekContext.tsx` sha256
 > `eee723cf8343a438204581e388c17d1b74243e6557c1df65a964db79181672a5`, `AgentRunWorkspace.tsx` sha256
-> `9f3ad648fee9862a288c0fe662fa2950259484f0808da88b04082df36abbe298`.
+> `4c6cb8d5427569dda6eb4649ec39cc96cb8992294ccecf3b47967ea55bfb4b5b`.

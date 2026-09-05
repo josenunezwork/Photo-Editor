@@ -259,7 +259,7 @@ describe('Canvas Reply — the ADR 0068 section map over copy.ts', () => {
     // characters in the same column. A banner that is not a top-level line is
     // not a banner.
     expect(SECTION_BANNERS.map((banner) => banner.number)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
     ]);
   });
 
