@@ -23,6 +23,7 @@ import {
   AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
   AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY,
   AGENT_CANVAS_REPLY_TRIGGER_COPY,
+  AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
   AGENT_COMPLETED_STATUS_COPY,
   AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
   AGENT_CRITIC_NO_ALTERNATIVE_COPY,
@@ -30,6 +31,7 @@ import {
   AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
   AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
   AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
+  AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY,
   AGENT_OUTCOME_ADVISORY_COPY,
   AGENT_OUTCOME_FAIL_LABEL_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
@@ -6389,6 +6391,34 @@ test('saves a completed local edit as a device-only Procedure Skill and reopens 
   ).toBeVisible();
   const beforeSave = await editorMutationState(page);
   await page.setViewportSize({ width: 390, height: 720 });
+  /*
+   * CR6c (north-star § 11.32) — since the post-edit marks got their phone
+   * form, this resize does more than narrow the column: at 390 px the marks
+   * of the keyless edit above take CR1's non-modal seat, the sheet drops to
+   * peek, and the review column that carries Reuse This Run goes `inert` and
+   * `aria-hidden` until the seat's post-commit verdict is pressed. So the seat
+   * is resolved first, by its labelled control and never by a coordinate.
+   * `Keep` retires the annotation and leaves the edit exactly where it is —
+   * the copy module is explicit that this seat never undoes anything — which
+   * is why every assertion after it is unchanged, including the mutation-state
+   * equality against `beforeSave` captured above.
+   *
+   * The presence check is polled on quiet ground rather than sampled: the
+   * predicate settles either way (the seat mounts, or the review column is
+   * still reachable), so a frame of the pre-resize layout cannot answer it.
+   */
+  const marksStrip = page.locator('[data-agent-look-marks-strip="true"]');
+  await expect
+    .poll(async () => (await marksStrip.count()) > 0 || (await reuse.count()) > 0)
+    .toBe(true);
+  if ((await marksStrip.count()) > 0) {
+    await expect(marksStrip).toContainText(AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY);
+    await marksStrip
+      .getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY })
+      .click();
+    await expect(marksStrip).toHaveCount(0);
+    await expect(workspace).toBeVisible();
+  }
   await reuse.scrollIntoViewIfNeeded();
   for (const surface of [workspace, reuse, page.locator('html')]) {
     const dimensions = await surface.evaluate((element) => ({
