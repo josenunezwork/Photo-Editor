@@ -98,12 +98,21 @@ describe('clause 2 — the review surface accepts only by a labelled press', () 
 
   it('carries no gesture handler that could resolve the region', () => {
     for (const banned of [
-      'onPointerUp', 'onPointerDown', 'onTouchEnd', 'onTouchStart',
+      'onPointerUp', 'onTouchEnd', 'onTouchStart',
       'onDoubleClick', 'onMouseUp', 'onDragEnd', 'onBlur', 'onMouseLeave',
       'onPointerLeave', 'onPointerEnter', 'onMouseEnter',
     ]) {
       expect(hostSource, `${banned} must not appear on the ring review surface`).not.toContain(banned);
     }
+  });
+
+  it('has exactly one pointer handler, and it only stops the press reaching the canvas', () => {
+    // The panel sits inside the canvas section, which takes pointer capture, so
+    // a real press on the accept control is swallowed without this (blind-spot
+    // 1 in `docs/agents/e2e-discipline.md` § 3, proven in Chromium 2026-09-05).
+    // The narrow shape is the point: one handler, one statement, no state.
+    const handlers = hostSource.match(/onPointer[A-Za-z]+=\{[^}]*\}/gu) ?? [];
+    expect(handlers).toEqual(['onPointerDown={(event) => { event.stopPropagation(); }']);
   });
 
   it('never focuses anything after the press that unmounts it', () => {

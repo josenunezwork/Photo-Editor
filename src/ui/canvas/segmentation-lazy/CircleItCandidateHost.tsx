@@ -304,6 +304,24 @@ export function CircleItCandidateHost({
       aria-label={CIRCLE_IT_CANDIDATE_GROUP_LABEL}
       className="pointer-events-auto absolute bottom-4 left-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-panel p-3 shadow-lg"
       data-testid="circle-it-candidate-host"
+      /*
+       * The ONE pointer handler on this surface, and it resolves nothing.
+       *
+       * This panel renders inside the canvas section, which takes pointer
+       * capture on pointer-down; without this, a real press on Use Selected
+       * Region is swallowed by the capture and the canvas starts a fresh ring
+       * under the control the person is pressing. Proven in Chromium on
+       * 2026-09-05: the first run of `circle-it.agent-run.browser.spec.ts`
+       * pressed the accept control and NOTHING happened — no selection, no
+       * History entry, the panel still open. It is blind-spot 1 in
+       * `docs/agents/e2e-discipline.md` § 3, and this is that section's own
+       * prescribed fix.
+       *
+       * `stopPropagation` is all it does. It cannot accept, publish, choose, or
+       * cancel, and `circleItConsent.contract.test.ts` pins that it stays that
+       * way.
+       */
+      onPointerDown={(event) => { event.stopPropagation(); }}
     >
       {status === 'matching' ? (
         <p className="text-[12px] leading-5 text-secondary">{CIRCLE_IT_MATCHING_STATUS}</p>
