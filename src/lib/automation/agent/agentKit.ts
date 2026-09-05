@@ -38,7 +38,7 @@ import {
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
 } from './agentRunProtocol';
-import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/responsesProtocol';
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import { GEMINI_AGENT_RUN_MODEL, GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_DATA_URL,

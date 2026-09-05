@@ -1,10 +1,9 @@
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
 import { errorMessage } from '@/lib/platform/errors';
-import { isRecord } from '@/lib/guards';
 import {
   OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
 } from '@/lib/automation/recipe/bridge';
 import {
-  OPENAI_AUTOMATION_DEFAULT_MODEL,
   OPENAI_AUTOMATION_SNAPSHOT_MAX_EDGE,
   captureOpenAiAutomationCanvasSnapshot,
   runOpenAiAutomationInstruction,
@@ -106,34 +105,11 @@ export interface RunOpenAiAutomationBrowserMockEditOptions
   createDocument?: () => void;
 }
 
-export function isOpenAiAutomationBrowserRunEventDetail(value: unknown): value is OpenAiAutomationBrowserRunEventDetail {
-  if (!isRecord(value)) {
-    return false;
-  }
-
-  const source = value.source;
-  const result = value.result;
-
-  return source === 'mock'
-    && typeof value.instruction === 'string'
-    && typeof value.model === 'string'
-    && (value.sourceImageName === undefined
-      || value.sourceImageName === null
-      || typeof value.sourceImageName === 'string')
-    && (value.imageContext === null || isRecord(value.imageContext))
-    && (value.imageContextError === null || typeof value.imageContextError === 'string')
-    && (value.imageContextSource === 'canvas'
-      || value.imageContextSource === 'compositor'
-      || value.imageContextSource === 'disabled'
-      || value.imageContextSource === 'none')
-    && isRecord(result)
-    && Array.isArray(result.executions)
-    && Array.isArray(result.responseIds)
-    && typeof result.model === 'string'
-    && typeof result.outputText === 'string'
-    && typeof result.rounds === 'number'
-    && typeof result.toolCallCount === 'number';
-}
+// Defined in the always-precached `recipe/bridge.ts`, beside the event name it
+// validates, because the Automation panel must run it synchronously inside a
+// `window` listener and this module is on-demand since 2026-09-05. Re-exported
+// so this module's public surface is unchanged.
+export { isOpenAiAutomationBrowserRunEventDetail } from '@/lib/automation/recipe/bridge';
 
 export function dispatchOpenAiAutomationBrowserRunEvent(
   detail: OpenAiAutomationBrowserRunEventDetail,

@@ -6,6 +6,21 @@
 export const GEMINI_AUTOMATION_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 /**
+ * The OpenAI-shaped compatibility harness's default model.
+ *
+ * It lives here, beside the two Gemini names, for the reason this file's header
+ * gives: a browser-facing surface may need to *say* which model a run would use
+ * without importing a provider transport. It moved out of `responsesProtocol.ts`
+ * on 2026-09-05, when that module was evicted from install precache into
+ * `agent-provider-lazy/` (north-star §11.38): the Automation panel renders this
+ * string in `data-automation-openai-model` during an ordinary synchronous
+ * render, and no surface should have to `await` a literal. Every consumer that
+ * needs only the name imports it from here; the protocol module imports it too,
+ * so the string still has exactly one definition.
+ */
+export const OPENAI_AUTOMATION_DEFAULT_MODEL = 'gpt-5-mini';
+
+/**
  * The Agent Run / reasoning-profile model. Single-sourced here so the browser
  * manifest, the local companion, and the Node canaries cannot drift apart on a
  * model rename; `scripts/gemini-model-literal.test.ts` proves this file is the

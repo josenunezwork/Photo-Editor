@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/guards';
-import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './responsesProtocol';
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
 
 export interface OpenAiAutomationEditQueueJob {
   id: string;

@@ -7,6 +7,8 @@ import {
   type AutomationEventCommand,
 } from './commandManifest';
 import type { AutomationRecipe } from './recipeTypes';
+import { isRecord } from '@/lib/guards';
+import type { OpenAiAutomationBrowserRunEventDetail } from '@/lib/automation/provider/openaiBrowser';
 
 export const AUTOMATION_BROWSER_GLOBAL = 'window.gimpshopAutomation';
 export const AUTOMATION_COMMAND_EVENT = 'gimpshop:automation-command';
@@ -15,6 +17,54 @@ export const AUTOMATION_RESULT_EVENT = 'gimpshop:automation-result';
 export const AUTOMATION_REPORT_EVENT = 'gimpshop:automation-report';
 export const AUTOMATION_MANIFEST_ELEMENT_ID = 'gimpshop-automation-manifest';
 export const AUTOMATION_READY_ATTRIBUTE = 'data-gimpshop-automation';
+
+/**
+ * Structural validator for the detail carried on
+ * {@link OPENAI_AUTOMATION_BROWSER_RUN_EVENT}.
+ *
+ * It lives here, beside the event name it validates, rather than in
+ * `provider/openaiBrowser.ts` where it was written — that module moved into
+ * `agent-provider-lazy/` on 2026-09-05 (north-star §11.38), and this guard has
+ * one caller that CANNOT await it: the Automation panel's `window` listener
+ * validates the detail before bumping `agentCommandGestureRef`, and that bump
+ * has to stay on the synchronous path. Bumping it first and validating after an
+ * `await` would invalidate an in-flight run on every unrelated event; validating
+ * after the bump would let one through. Neither is acceptable for a token whose
+ * job is to stop one feature's provider summary being posted as another's
+ * outcome, so the predicate moved to the precached side instead.
+ *
+ * The predicate's TYPE still lives with the feature and is imported for types
+ * only, which the build erases — `openaiBrowser.ts` re-exports this function so
+ * its public surface is unchanged.
+ */
+export function isOpenAiAutomationBrowserRunEventDetail(value: unknown): value is OpenAiAutomationBrowserRunEventDetail {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  const source = value.source;
+  const result = value.result;
+
+  return source === 'mock'
+    && typeof value.instruction === 'string'
+    && typeof value.model === 'string'
+    && (value.sourceImageName === undefined
+      || value.sourceImageName === null
+      || typeof value.sourceImageName === 'string')
+    && (value.imageContext === null || isRecord(value.imageContext))
+    && (value.imageContextError === null || typeof value.imageContextError === 'string')
+    && (value.imageContextSource === 'canvas'
+      || value.imageContextSource === 'compositor'
+      || value.imageContextSource === 'disabled'
+      || value.imageContextSource === 'none')
+    && isRecord(result)
+    && Array.isArray(result.executions)
+    && Array.isArray(result.responseIds)
+    && typeof result.model === 'string'
+    && typeof result.outputText === 'string'
+    && typeof result.rounds === 'number'
+    && typeof result.toolCallCount === 'number';
+}
 
 /**
  * Derived from `AUTOMATION_COMMAND_MANIFEST` — never hand-edit. Add a manifest

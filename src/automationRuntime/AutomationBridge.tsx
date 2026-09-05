@@ -20,20 +20,8 @@ import {
   type AutomationRunProjectBatchPayload,
   type AutomationRunOpenAiEditPayload,
 } from '@/lib/automation/recipe/commands';
-import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/responsesProtocol';
-import {
-  openAiAutomationBrowserApiResult,
-  type OpenAiAutomationBrowserApiResult,
-} from '@/lib/automation/provider/openaiBrowserApiResult';
-import {
-  dispatchOpenAiAutomationBrowserRunEvent,
-  runOpenAiAutomationBrowserMockEdit,
-  runOpenAiAutomationBrowserMockSmoke,
-} from '@/lib/automation/provider/openaiBrowser';
-import {
-  openAiAutomationMockSourceImagePayload,
-  openAiAutomationSmokeInstruction,
-} from '@/lib/automation/provider/openaiSmoke';
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
+import type { OpenAiAutomationBrowserApiResult } from '@/lib/automation/provider/openaiBrowserApiResult';
 import { automationCreativeBriefExample, type AutomationCreativeBrief } from '@/lib/automation/recipe/briefs';
 import {
   automationCreativeBriefAgentPlanFromUnknown,
@@ -91,6 +79,19 @@ import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/projectMission/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
+/**
+ * The three doors onto the on-demand provider seat (`agent-provider-lazy/`,
+ * north-star §11.38). This bridge is install-precached, so it may not statically
+ * import any of them; each browser-API method fetches what it needs at its own
+ * `await`, and the browser keeps the chunk afterwards.
+ *
+ * Every caller below is already an `async` browser-API method whose contract is
+ * a promise, so no synchronous surface waits on these.
+ */
+const loadOpenAiAutomationBrowser = () => import('@/lib/automation/provider/openaiBrowser');
+const loadOpenAiAutomationSmoke = () => import('@/lib/automation/provider/openaiSmoke');
+const loadOpenAiAutomationBrowserApiResult = () => import('@/lib/automation/provider/openaiBrowserApiResult');
+
 
 /**
  * Document-agnostic, serializable view of a localStorage MRU recent entry
@@ -540,6 +541,8 @@ function createAutomationBridgeInstance({
     }
 
     const model = payload.model ?? OPENAI_AUTOMATION_DEFAULT_MODEL;
+    const { dispatchOpenAiAutomationBrowserRunEvent, runOpenAiAutomationBrowserMockEdit } =
+      await loadOpenAiAutomationBrowser();
     const run = await runOpenAiAutomationBrowserMockEdit({
       createDocument: () => void executor.createBlankDocumentInSession(session, {
         dpi: 72,
@@ -567,6 +570,8 @@ function createAutomationBridgeInstance({
     };
 
     dispatchOpenAiAutomationBrowserRunEvent(detail, window);
+
+    const { openAiAutomationBrowserApiResult } = await loadOpenAiAutomationBrowserApiResult();
 
     return openAiAutomationBrowserApiResult(detail);
   });
@@ -688,6 +693,9 @@ function createAutomationBridgeInstance({
     planCreativeBrief: planCreativeBriefOrThrow,
     runOpenAiMockEdit: (payload) => runOpenAiMockEdit(payload, 'browser-api'),
     runOpenAiMockSmoke: async () => withAutomationRuntimeSession(async (session) => {
+      const { openAiAutomationSmokeInstruction } = await loadOpenAiAutomationSmoke();
+      const { dispatchOpenAiAutomationBrowserRunEvent, runOpenAiAutomationBrowserMockSmoke } =
+        await loadOpenAiAutomationBrowser();
       const instruction = openAiAutomationSmokeInstruction('denoise');
       const run = await runOpenAiAutomationBrowserMockSmoke({
         createDocument: () => void executor.createBlankDocumentInSession(session, {
@@ -715,9 +723,15 @@ function createAutomationBridgeInstance({
 
       dispatchOpenAiAutomationBrowserRunEvent(detail, window);
 
+      const { openAiAutomationBrowserApiResult } = await loadOpenAiAutomationBrowserApiResult();
+
       return openAiAutomationBrowserApiResult(detail);
     }),
     runOpenAiMockSourceImageSmoke: async () => withAutomationRuntimeSession(async (session) => {
+      const { openAiAutomationMockSourceImagePayload, openAiAutomationSmokeInstruction } =
+        await loadOpenAiAutomationSmoke();
+      const { dispatchOpenAiAutomationBrowserRunEvent, runOpenAiAutomationBrowserMockSmoke } =
+        await loadOpenAiAutomationBrowser();
       const instruction = openAiAutomationSmokeInstruction('denoise');
       const sourceImage = openAiAutomationMockSourceImagePayload();
       const sourceImageName = automationSourceImageName(sourceImage);
@@ -743,6 +757,8 @@ function createAutomationBridgeInstance({
       };
 
       dispatchOpenAiAutomationBrowserRunEvent(detail, window);
+
+      const { openAiAutomationBrowserApiResult } = await loadOpenAiAutomationBrowserApiResult();
 
       return openAiAutomationBrowserApiResult(detail);
     }),

@@ -304,6 +304,26 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExportV4.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV3.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV4.ts' },
+  //
+  // (C) `agent-provider` — the OpenAI-shaped provider seat. These five modules
+  // shipped inside the install-precached `assets/automationMutationExecutor-*.js`
+  // chunk; their seven static import sites in `AutomationPanel.tsx` and
+  // `AutomationBridge.tsx` became `await import()` at asynchronous call sites in
+  // the same commit, and the two things those callers needed SYNCHRONOUSLY moved
+  // to always-precached homes instead: the model name to `providerDefaults.ts`
+  // (which the file's own header already scopes to exactly this) and the
+  // run-event guard to `recipe/bridge.ts`, beside the event name it validates.
+  //
+  // `openaiBrowserApiResult.ts` is pinned with the other four although the brief
+  // named only four: it value-imports `openAiAutomationRunVerificationState`
+  // from the protocol, so leaving it unpinned makes it a module shared between
+  // this root and a precached chunk, which Rollup extracts into `assets/` — the
+  // cr8c failure mode, measured rather than assumed.
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/responsesProtocol.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiSmoke.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowser.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowserApiResult.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/visionGrid.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeTypes.' },

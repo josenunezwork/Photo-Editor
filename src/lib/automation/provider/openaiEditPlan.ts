@@ -1,7 +1,7 @@
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
 import { isRecord } from '@/lib/guards';
 
 import {
-  OPENAI_AUTOMATION_DEFAULT_MODEL,
   OpenAiAutomationIncompleteRunError,
   openAiAutomationMutationProofs,
   openAiAutomationRunResultText,

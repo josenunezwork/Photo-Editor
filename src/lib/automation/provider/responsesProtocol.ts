@@ -18,8 +18,12 @@ import {
   openAiAutomationVisionGridProviderMetadata,
   type OpenAiAutomationVisionGrid,
 } from './visionGrid';
-
-export const OPENAI_AUTOMATION_DEFAULT_MODEL = 'gpt-5-mini';
+// The model name is data, not protocol: it lives in the always-precached
+// `providerDefaults.ts` so a synchronous render can show it without awaiting
+// this module, which is on-demand since 2026-09-05. Imported rather than
+// re-exported from here — a re-export would let a precached consumer pull this
+// whole graph back into install precache while every byte fence stayed green.
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
 export const OPENAI_AUTOMATION_DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 export const OPENAI_AUTOMATION_MIN_MAX_OUTPUT_TOKENS = 256;
 export const OPENAI_AUTOMATION_MAX_MAX_OUTPUT_TOKENS = 4096;

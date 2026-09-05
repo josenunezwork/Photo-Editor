@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -269,5 +272,81 @@ describe('OpenAI browser automation runner', () => {
     expect(isOpenAiAutomationBrowserRunEventDetail((events[0] as CustomEvent).detail)).toBe(true);
     expect(isOpenAiAutomationBrowserRunEventDetail({ ...detail, source: 'other' })).toBe(false);
     expect(isOpenAiAutomationBrowserRunEventDetail({ ...detail, sourceImageName: 42 })).toBe(false);
+  });
+});
+
+describe('the provider seat stays behind its first-use boundary', () => {
+  // north-star §11.38 eviction C. These four modules plus `openaiBrowserApiResult`
+  // moved out of the install-precached `assets/automationMutationExecutor-*.js`
+  // chunk into `agent-provider-lazy/` on 2026-09-05. The byte fences cannot see
+  // that undone: one re-added static `import` in either precached consumer puts
+  // the whole seat back into every install while every number stays green, and
+  // `evaluatePrecacheStaticImportBoundary` only fires once a build has emitted
+  // the regression. This reads the two consumers' TEXT, which is the cheap arm.
+  const PRECACHED_CONSUMERS = [
+    'src/ui/panels/AutomationPanel.tsx',
+    'src/automationRuntime/AutomationBridge.tsx',
+  ];
+  const SEAT_MODULES = [
+    'responsesProtocol',
+    'openaiSmoke',
+    'openaiBrowser',
+    'openaiBrowserApiResult',
+    'visionGrid',
+  ];
+
+  it('is reached from the precached consumers only through await import()', () => {
+    for (const consumer of PRECACHED_CONSUMERS) {
+      const source = readFileSync(resolve(process.cwd(), consumer), 'utf8');
+      for (const seat of SEAT_MODULES) {
+        const specifier = `@/lib/automation/provider/${seat}`;
+        // A value `import … from` is the regression. `import type` is erased by
+        // the build and is deliberately still allowed — AutomationPanel keeps
+        // one, for `OpenAiAutomationBrowserRunEventDetail`.
+        const staticValueImport = new RegExp(
+          String.raw`^\s*import\s+(?!type\s)[^;]*?from\s+'${specifier}';`,
+          'm',
+        );
+        expect(`${consumer} -> ${seat}: ${String(staticValueImport.test(source))}`)
+          .toBe(`${consumer} -> ${seat}: false`);
+      }
+    }
+  });
+
+  it('keeps the panel’s synchronous surface on always-precached modules', () => {
+    // The two things the panel cannot await: the model name it renders into
+    // `data-automation-openai-model` during an ordinary render, and the guard
+    // its `window` listener runs before bumping the gesture token. Both must
+    // come from a precached home, or the eviction breaks a synchronous path.
+    const panel = readFileSync(resolve(process.cwd(), 'src/ui/panels/AutomationPanel.tsx'), 'utf8');
+    expect(panel).toContain(
+      "import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';",
+    );
+    expect(panel).toMatch(/isOpenAiAutomationBrowserRunEventDetail,[\s\S]{0,400}?from '@\/lib\/automation\/recipe\/bridge';/);
+  });
+
+  it('leaves the offline mock harness working once the seat has been fetched', async () => {
+    // The honest cost of the eviction is a COLD first use with no network. After
+    // one fetch the module is resolved and the harness must behave exactly as it
+    // did when it was install-precached: a real mutation through the injected
+    // executor, with no fetcher supplied at all — the mock responder is the
+    // module's own, so nothing here can reach a network.
+    const executeToolCall = vi.fn(async () => undefined);
+    const { runOpenAiAutomationBrowserMockEdit: fetched } =
+      await import('@/lib/automation/provider/openaiBrowser');
+    // Same module object, so a second use costs nothing and cannot re-fetch.
+    expect(fetched).toBe(runOpenAiAutomationBrowserMockEdit);
+
+    const run = await fetched({
+      createDocument: () => undefined,
+      executeToolCall,
+      getStatus: () => ({ ready: true }),
+      hasDocument: () => true,
+      instruction: 'Denoise the photo.',
+      windowRef: undefined,
+    });
+
+    expect(run.result.rounds).toBeGreaterThan(0);
+    expect(executeToolCall).toHaveBeenCalled();
   });
 });

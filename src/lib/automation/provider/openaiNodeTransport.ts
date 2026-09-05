@@ -1,5 +1,5 @@
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
 import {
-  OPENAI_AUTOMATION_DEFAULT_MODEL,
   type OpenAiResponsesRequest,
 } from './responsesProtocol';
 import { redactOpenAiAutomationSecrets } from '@/lib/automation/recipe/reports';

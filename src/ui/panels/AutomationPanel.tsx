@@ -31,22 +31,15 @@ import {
   automationProjectAnalytics,
   automationUpdateProjectMetadata,
 } from '@/ui/automation/shared/automationProjectCommands';
-import {
-  OPENAI_AUTOMATION_DEFAULT_MODEL,
-  openAiAutomationRunVerificationState,
-  openAiAutomationRunSummaryText,
-} from '@/lib/automation/provider/responsesProtocol';
-import {
-  OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
-  isOpenAiAutomationBrowserRunEventDetail,
-  runOpenAiAutomationBrowserMockEdit,
-  runOpenAiAutomationBrowserMockSmoke,
-  type OpenAiAutomationBrowserRunEventDetail,
-} from '@/lib/automation/provider/openaiBrowser';
-import {
-  openAiAutomationMockSourceImagePayload,
-  openAiAutomationSmokeInstruction,
-} from '@/lib/automation/provider/openaiSmoke';
+// The OpenAI-shaped provider seat moved to `agent-provider-lazy/` on 2026-09-05
+// (north-star §11.38), so this install-precached panel may not statically
+// import it: `evaluatePrecacheStaticImportBoundary` reds on exactly that edge,
+// and an offline first paint would otherwise fail to resolve a chunk it never
+// warmed. Everything the panel needs synchronously is imported from the two
+// always-precached modules below; everything else is fetched at the
+// asynchronous call site that uses it.
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
+import type { OpenAiAutomationBrowserRunEventDetail } from '@/lib/automation/provider/openaiBrowser';
 import {
   automationCreativeBriefAgentPlanFromUnknown,
   type AutomationCreativeBriefAgentPlan,
@@ -64,7 +57,9 @@ import {
   AUTOMATION_BROWSER_API_METHODS,
   AUTOMATION_EVENT_COMMANDS,
   AUTOMATION_REPORT_EVENT,
+  OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
   automationBridgeHealth,
+  isOpenAiAutomationBrowserRunEventDetail,
 } from '@/lib/automation/recipe/bridge';
 import {
   aiTreatmentPlanReplayReportMarkdown,
@@ -307,6 +302,21 @@ function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload)
 }
 
 // ── 3. Automation Panel Closure ────────────────────────────────────────────────
+
+
+/**
+ * The three doors onto the on-demand provider seat (`agent-provider-lazy/`,
+ * north-star §11.38). This panel is install-precached, so it may not statically
+ * import any of them; each is fetched at the asynchronous call site that needs
+ * it and the browser keeps it thereafter.
+ *
+ * Written as three module-scope thunks rather than inline `import()` at each of
+ * the seven call sites so the specifier appears once per module and the
+ * `__vitePreload` dependency lists stay identical across them.
+ */
+const loadOpenAiResponsesProtocol = () => import('@/lib/automation/provider/responsesProtocol');
+const loadOpenAiAutomationBrowser = () => import('@/lib/automation/provider/openaiBrowser');
+const loadOpenAiAutomationSmoke = () => import('@/lib/automation/provider/openaiSmoke');
 
 export function AutomationPanel() {
   const editorCommandRegistry = useEditorCommandRegistry();
@@ -593,7 +603,15 @@ export function AutomationPanel() {
     return executor;
   }, [actions, currentAutomationStatus, editorCommandRegistry, recipes, runtime]);
 
-  const applyAiHarnessRunDetail = useCallback((detail: OpenAiAutomationBrowserRunEventDetail) => {
+  const applyAiHarnessRunDetail = useCallback(async (detail: OpenAiAutomationBrowserRunEventDetail) => {
+    // The two summary helpers live in the on-demand protocol module. Every
+    // caller of this callback is already inside an `await`, and the one
+    // synchronous caller — the `window` listener below — has already had the
+    // detail validated by the precached guard before it gets here, so the
+    // fetch only ever resolves from the module cache: the code that dispatched
+    // the event had to load this module to produce the detail.
+    const { openAiAutomationRunSummaryText, openAiAutomationRunVerificationState } =
+      await loadOpenAiResponsesProtocol();
     const result = detail.result;
     const lastExecution = result.executions[result.executions.length - 1];
     const resultText = openAiAutomationRunSummaryText(result);
@@ -678,7 +696,7 @@ export function AutomationPanel() {
       // carries provider response ids, the model name, and document names — for
       // its own outcome and posts it to the external inbox.
       agentCommandGestureRef.current += 1;
-      applyAiHarnessRunDetail(event.detail);
+      void applyAiHarnessRunDetail(event.detail);
     };
 
     if (typeof window !== 'undefined') {
@@ -942,6 +960,7 @@ export function AutomationPanel() {
           });
         }
         const model = OPENAI_AUTOMATION_DEFAULT_MODEL;
+        const { runOpenAiAutomationBrowserMockEdit } = await loadOpenAiAutomationBrowser();
         return runOpenAiAutomationBrowserMockEdit({
         createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, {
           dpi: 72,
@@ -959,7 +978,7 @@ export function AutomationPanel() {
       });
       const result = run.result;
 
-      applyAiHarnessRunDetail({
+      await applyAiHarnessRunDetail({
         ...run,
         instruction,
         model: result.model,
@@ -984,6 +1003,7 @@ export function AutomationPanel() {
       return;
     }
 
+    const { openAiAutomationSmokeInstruction } = await loadOpenAiAutomationSmoke();
     const instruction = openAiAutomationSmokeInstruction('denoise');
     setRunning(true);
     setRunningAiSmoke(true);
@@ -997,7 +1017,7 @@ export function AutomationPanel() {
     setAiSnapshotLabel('');
 
     try {
-      const run = await mutationExecutor.withSession(async (session) => runOpenAiAutomationBrowserMockSmoke({
+      const run = await mutationExecutor.withSession(async (session) => (await loadOpenAiAutomationBrowser()).runOpenAiAutomationBrowserMockSmoke({
         action: 'denoise',
         createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, {
           dpi: 72,
@@ -1014,7 +1034,7 @@ export function AutomationPanel() {
       }));
       const result = run.result;
 
-      applyAiHarnessRunDetail({
+      await applyAiHarnessRunDetail({
         ...run,
         instruction,
         model: result.model,
@@ -1039,6 +1059,8 @@ export function AutomationPanel() {
       return;
     }
 
+    const { openAiAutomationMockSourceImagePayload, openAiAutomationSmokeInstruction } =
+      await loadOpenAiAutomationSmoke();
     const instruction = openAiAutomationSmokeInstruction('denoise');
     const sourceImage = openAiAutomationMockSourceImagePayload();
 
@@ -1066,6 +1088,7 @@ export function AutomationPanel() {
         confirmDiscard: false,
         executionGateAlreadyOwned: true,
       });
+      const { runOpenAiAutomationBrowserMockSmoke } = await loadOpenAiAutomationBrowser();
       return runOpenAiAutomationBrowserMockSmoke({
         action: 'denoise',
         getStatus: currentAutomationStatus,
@@ -1078,7 +1101,7 @@ export function AutomationPanel() {
       });
       const result = run.result;
 
-      applyAiHarnessRunDetail({
+      await applyAiHarnessRunDetail({
         ...run,
         instruction,
         model: result.model,
@@ -1413,6 +1436,7 @@ export function AutomationPanel() {
             } else {
               setAiSourceImageFile(null);
             }
+            const { runOpenAiAutomationBrowserMockEdit } = await loadOpenAiAutomationBrowser();
             return runOpenAiAutomationBrowserMockEdit({
             createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, command.document ?? {
               dpi: 72,
@@ -1432,7 +1456,7 @@ export function AutomationPanel() {
           });
           const result = run.result;
 
-          applyAiHarnessRunDetail({
+          await applyAiHarnessRunDetail({
             ...run,
             instruction: command.instruction,
             model: result.model,

@@ -1,5 +1,5 @@
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
 import {
-  OPENAI_AUTOMATION_DEFAULT_MODEL,
   OpenAiAutomationIncompleteRunError,
   openAiAutomationRunResultText,
   openAiAutomationMutationProofs,
