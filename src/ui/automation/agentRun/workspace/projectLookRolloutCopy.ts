@@ -22,6 +22,14 @@ export const PROJECT_LOOK_ROLLOUT_COPY_V1 = Object.freeze({
   capacity: 'Checking Library space and saved versions…',
   empty: 'No other photo can run with a saved version. Use Automate Project to review a different path.',
   expired: 'This rollout permission expired. Keep a fresh canary result before trying again.',
+  /*
+   * The one sentence CR9's § 3B list did not anticipate: the durable job could
+   * not be written. It says plainly that nothing was granted, because a person
+   * who has just pressed a counted button needs to know the count did not
+   * start — "queued" and "refused" are the only two honest answers to a press.
+   */
+  queueFailed:
+    'This rollout could not be queued on this device. Nothing was changed and no photo was granted.',
 });
 
 /** `This kept look can run on the other <N> photos in “<project>”. …` */

@@ -27,7 +27,10 @@ import type { ProjectLookRolloutTargetPortV1 } from '@/lib/automation/project/jo
 import {
   createAgentProjectLookGrantRegistryV1,
   type AgentProjectLookGrantRegistryV1,
+  type AgentProjectLookGrantV1,
 } from '@/lib/automation/agent/project/agentProjectLookGrant';
+import type { AutomationJobSubmitResult } from '@/lib/automation/project/jobs/database';
+import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 
 /**
  * The process-wide registry.
@@ -208,4 +211,71 @@ export function projectLookCommitSentenceV1(reason: string): string {
     default:
       return 'This photo’s result could not be installed as its Library head.';
   }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * CR9b § 3B — the press, and the only order that keeps the count honest.
+ *
+ * The durable job and the memory-only grant are two different records in two
+ * different places, and between writing the first and registering the second
+ * there is a window in which a pump could claim a job nobody has granted. That
+ * window is harmless by construction — `hasLiveGrant` answers `false` and the
+ * coordinator parks the job rather than running it — but it is still the wrong
+ * order to leave to luck, so the registration happens here, synchronously,
+ * between the durable receipt and the pump nudge.
+ *
+ * The nudge is a published callback rather than an import of the provider,
+ * because the arrow only ever points this way: the provider knows about this
+ * module, this module must never know about the provider.
+ * ───────────────────────────────────────────────────────────────────────────*/
+
+let projectLookRolloutPump: (() => void) | null = null;
+
+/**
+ * The coordinator provider publishes its own pump scheduler here while it is
+ * mounted, and retracts it on unmount. Without one, a queued rollout waits for
+ * the provider's ordinary fallback poll: later, never lost.
+ */
+export function publishProjectLookRolloutPumpV1(next: (() => void) | null): void {
+  projectLookRolloutPump = next;
+}
+
+export type SubmitAgentProjectLookRolloutResultV1 =
+  | Readonly<{ status: 'queued'; jobId: string; count: number }>
+  | Readonly<{ status: 'refused'; reason: 'duplicate-job' | 'grant-refused' | 'submit-failed' }>;
+
+export interface SubmitAgentProjectLookRolloutDepsV1 {
+  readonly submit: (submission: AutomationJobSubmission) => Promise<AutomationJobSubmitResult>;
+  readonly registry?: AgentProjectLookGrantRegistryV1;
+  readonly pump?: (() => void) | null;
+}
+
+/**
+ * Records one rollout: the durable job first, then the grant that is the only
+ * thing able to run it.
+ *
+ * A deduped or conflicting submission is refused rather than granted. Both mean
+ * a job with this dedupe key already exists, and topping an existing job up
+ * with a fresh count is exactly the "one Keep as standing consent" ADR 0075
+ * Decision 2 forbids.
+ */
+export async function submitAgentProjectLookRolloutV1(
+  submission: AutomationJobSubmission,
+  grant: AgentProjectLookGrantV1,
+  deps: SubmitAgentProjectLookRolloutDepsV1,
+): Promise<SubmitAgentProjectLookRolloutResultV1> {
+  const registry = deps.registry ?? agentProjectLookGrantRegistry;
+  let result: AutomationJobSubmitResult;
+  try {
+    result = await deps.submit(submission);
+  } catch {
+    return { status: 'refused', reason: 'submit-failed' };
+  }
+  if (result.status !== 'created') return { status: 'refused', reason: 'duplicate-job' };
+  if (!registry.register(result.job.id, grant)) {
+    return { status: 'refused', reason: 'grant-refused' };
+  }
+  const pump = deps.pump === undefined ? projectLookRolloutPump : deps.pump;
+  pump?.();
+  return { status: 'queued', jobId: result.job.id, count: grant.grantedCount };
 }

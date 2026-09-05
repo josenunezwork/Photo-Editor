@@ -1,10 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 
 import {
   parseAgentBriefScopeV1,
   type AgentBriefScopeV1,
 } from '@/lib/automation/agent/brief/agentBriefScopeDraft';
 import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
+import type { ProjectLookTargetWitnessV1 } from '@/lib/automation/project/jobs/types';
+import type { ProjectLookExecutableRecipeV1 } from '@/lib/automation/recipe/libraryVersionOutput';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import type { LibraryProject } from '@/lib/library/types';
+import { listAgentAssignmentsV1 } from '@/lib/automation/agent/delegation/agentAssignmentStore';
+import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import {
   AGENT_RUN_RECIPE_MINT_REFUSAL_COPY,
   agentRunRecipeMintBlockerSummaryV1,
@@ -22,6 +33,239 @@ import {
   agentApplyRunRecipeSummarySentenceV1,
   agentApplyRunUnavailableScopeSentenceV1,
 } from './copy';
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * CR9 § 3B / CR9b — the reachable branch, and the four facts that gate it.
+ *
+ * CR9 landed everything below this control — the closed compiler, the counted
+ * grant, the version-first executor — and deliberately left this branch absent,
+ * because § 3B condition 2 asks for an explicit **Keep verdict** on the canary
+ * and condition 3 asks which **Assignment** the run belongs to, and neither was
+ * readable here. CR9b publishes both on the decision region's seam, so the
+ * branch can finally be written from values the operator actually released.
+ *
+ * The shape of the gate matters more than its contents. Four synchronous
+ * preconditions decide whether a single byte of rollout code is fetched:
+ *
+ *   1. the run is a `local-planner` run — a provider seat never reaches here;
+ *   2. the ledger mints a recipe — a run with nothing to replay has no offer;
+ *   3. an explicit Keep verdict stands right now — not an admission, not a
+ *      timer, and gone again the moment an undo, a rewind, a rollback or a
+ *      Stop writes the next status code;
+ *   4. the run is bound to an Assignment.
+ *
+ * Everything else — the Assignment record's scope and digest, the project, the
+ * canary's Library ref, open tabs, storage, per-ref version slots, the closed
+ * op subset — is resolved behind `await import()` afterwards. So every seat
+ * that fails one of the four renders today's ADR 0028 bridge with zero new
+ * bytes fetched, which is what makes "provider seats byte-identical" true here
+ * rather than merely intended.
+ *
+ * And when the deeper resolution refuses, the bridge comes back. A refusal is
+ * never presented as a degraded rollout: it is the existing offer, verbatim,
+ * with at most one sentence above it naming what could not be included.
+ * ───────────────────────────────────────────────────────────────────────────*/
+
+/** The four constant sentences, resolved with the rest of the rollout chunk. */
+interface ProjectLookRolloutCopyV1 {
+  readonly heading: string;
+  readonly capacity: string;
+  readonly empty: string;
+  readonly expired: string;
+  readonly queueFailed: string;
+}
+
+interface ProjectLookRolloutSkipLineV1 {
+  readonly documentRefId: string;
+  /** The machine reason, carried into the durable job's skipped items. */
+  readonly reason: string;
+  /** What the person reads. */
+  readonly sentence: string;
+}
+
+interface ProjectLookRolloutOfferV1 {
+  /** The live store object, re-read at the press before anything is built. */
+  readonly project: LibraryProject;
+  readonly canaryDocumentRefId: string;
+  readonly assignmentId: string;
+  readonly assignmentRecordDigest: string;
+  readonly executable: ProjectLookExecutableRecipeV1;
+  readonly targets: readonly ProjectLookTargetWitnessV1[];
+  readonly body: string;
+  readonly primaryLabel: string;
+  readonly pendingLabel: string;
+  readonly primaryDescription: string;
+  readonly queuedSentence: string;
+  readonly skipped: readonly ProjectLookRolloutSkipLineV1[];
+}
+
+type ProjectLookRolloutStateV1 =
+  /** No dynamic import has happened, and none will while this is the state. */
+  | Readonly<{ kind: 'idle' }>
+  | Readonly<{ kind: 'checking'; copy: ProjectLookRolloutCopyV1 }>
+  /** Resolved to "not this run": the bridge renders, unchanged. */
+  | Readonly<{ kind: 'ineligible' }>
+  /**
+   * § 3B condition 4 — a goal clause the canary never served is named FIRST,
+   * and the bridge renders below it. Offering the rollout instead would be the
+   * partial-recipe lie § 12 item 16 warns about.
+   */
+  | Readonly<{ kind: 'unserved'; sentences: readonly string[] }>
+  /** Eligible in kind, but no photo can run. The bridge renders below. */
+  | Readonly<{
+      kind: 'empty';
+      copy: ProjectLookRolloutCopyV1;
+      skipped: readonly ProjectLookRolloutSkipLineV1[];
+    }>
+  | Readonly<{
+      kind: 'offer';
+      copy: ProjectLookRolloutCopyV1;
+      offer: ProjectLookRolloutOfferV1;
+      /** True between the press and the durable receipt. */
+      queueing: boolean;
+    }>
+  | Readonly<{ kind: 'queued'; sentence: string }>
+  | Readonly<{ kind: 'refused'; copy: ProjectLookRolloutCopyV1; sentence: string }>;
+
+/**
+ * Resolves the deep half of § 3B's eligibility.
+ *
+ * It reads the operator's own stores and refuses on anything it cannot prove.
+ * It writes nothing, reserves nothing, and grants nothing: the return value is
+ * an OFFER, and the only thing that can turn an offer into work is the press
+ * below, which mints a counted grant of its own.
+ */
+async function resolveProjectLookRolloutOfferV1(
+  recipe: AutomationRecipe,
+  assignmentId: string,
+  unservedClauses: readonly { text: string; reason: string }[] | null,
+): Promise<ProjectLookRolloutStateV1> {
+  // The three CR9 modules are the only dynamic edge: they carry the closed
+  // compiler, the target classifier and the rollout's own sentences, and they
+  // are pinned to `agent-project` so nothing that never reaches this branch
+  // downloads them. Everything else read below is already in the boot graph.
+  const [copyModule, planModule, outputModule] = await Promise.all([
+    import('./projectLookRolloutCopy'),
+    import('@/lib/automation/project/jobs/projectLookRolloutPlan'),
+    import('@/lib/automation/recipe/libraryVersionOutput'),
+  ]);
+  const copy = copyModule.PROJECT_LOOK_ROLLOUT_COPY_V1;
+  // Condition 4, before anything else is read: a clause the canary did not
+  // serve is the operator's business before a count is offered for it.
+  if (unservedClauses && unservedClauses.length > 0) {
+    return {
+      kind: 'unserved',
+      sentences: unservedClauses.map((clause) =>
+        copyModule.projectLookRolloutUnservedClauseSentenceV1(clause.text),
+      ),
+    };
+  }
+  // Condition 3: the Assignment must still parse, still be open, and still
+  // name a project. A closed or repointed Assignment is drift, not scope.
+  const assignments = await listAgentAssignmentsV1();
+  if (assignments.status !== 'ready') return { kind: 'ineligible' };
+  const assignment = assignments.assignments.find(
+    (candidate) => candidate.id === assignmentId,
+  );
+  if (!assignment || assignment.lifecycle === 'closed')
+    return { kind: 'ineligible' };
+  const scope = assignment.scope;
+  if (scope.kind !== 'project') return { kind: 'ineligible' };
+  const project = useLibraryStore
+    .getState()
+    .projects.find((candidate) => candidate.id === scope.projectId);
+  if (!project) return { kind: 'ineligible' };
+  // Condition 6: the canary must be one of THIS project's photos. The link is
+  // the same in-memory mapping "Save version" uses; a document opened from a
+  // file, or from another project, has none and is not a canary for this scope.
+  const document = useEditorStore.getState().document;
+  if (!document) return { kind: 'ineligible' };
+  const link = getProjectDocumentLink(document.id);
+  if (!link || link.projectId !== project.id) return { kind: 'ineligible' };
+  // Condition 5: the whole look, or nothing. This is the same closed compiler
+  // the durable decoder re-runs before the first mutation of every target, so
+  // an offer that appears here is an offer that can still be proved later.
+  const compiled = await outputModule.createProjectLookExecutableRecipeV1(recipe);
+  if (compiled.status !== 'accepted') return { kind: 'ineligible' };
+  // Ref ids open in ANY tab, active or not: replacing the Library head under a
+  // document somebody is editing would silently orphan their work.
+  const openDocumentRefIds = new Set<string>();
+  for (const tab of useDocumentTabsStore.getState().tabs) {
+    const openDocument = tab.session?.document;
+    if (!openDocument) continue;
+    const openLink = getProjectDocumentLink(openDocument.id);
+    if (openLink && openLink.projectId === project.id)
+      openDocumentRefIds.add(openLink.refId);
+  }
+  const capacity = await assessProjectSnapshotCapacity(document, 'editable');
+  const classification = planModule.classifyProjectLookTargetsV1({
+    project,
+    canaryDocumentRefId: link.refId,
+    openDocumentRefIds,
+    aggregateSnapshotBytes: capacity.aggregateBytes ?? 0,
+  });
+  const skipped = classification.skipped.map((entry) => ({
+    documentRefId: entry.documentRefId,
+    reason: entry.reason,
+    sentence: copyModule.projectLookRolloutSkipSentenceV1(
+      entry.reason,
+      entry.title,
+      project.name,
+    ),
+  }));
+  if (classification.runnable.length === 0)
+    return { kind: 'empty', copy, skipped };
+  const count = classification.runnable.length;
+  return {
+    kind: 'offer',
+    copy,
+    queueing: false,
+    offer: {
+      project,
+      canaryDocumentRefId: link.refId,
+      assignmentId: assignment.id,
+      assignmentRecordDigest: assignment.recordDigest,
+      executable: compiled.executable,
+      targets: classification.runnable,
+      body: copyModule.projectLookRolloutBodySentenceV1(count, project.name),
+      primaryLabel: copyModule.projectLookRolloutPrimaryLabelV1(count),
+      pendingLabel: copyModule.projectLookRolloutPendingLabelV1(count),
+      primaryDescription:
+        copyModule.projectLookRolloutPrimaryDescriptionV1(count),
+      queuedSentence: copyModule.projectLookRolloutQueuedSentenceV1(count),
+      skipped,
+    },
+  };
+}
+
+/**
+ * Whether the offer on screen and the offer just re-resolved describe the same
+ * decision.
+ *
+ * Order is part of the identity, not an incidental detail: "the other 7" is a
+ * promise about a specific, visible sequence of photos, and a set comparison
+ * would let a deletion plus an insertion pass as the same seven.
+ */
+function projectLookRolloutOffersAgreeV1(
+  displayed: ProjectLookRolloutOfferV1,
+  current: ProjectLookRolloutOfferV1,
+): boolean {
+  return (
+    displayed.project.id === current.project.id &&
+    displayed.project.updatedAt === current.project.updatedAt &&
+    displayed.canaryDocumentRefId === current.canaryDocumentRefId &&
+    displayed.assignmentId === current.assignmentId &&
+    displayed.assignmentRecordDigest === current.assignmentRecordDigest &&
+    displayed.executable.recipeDigest === current.executable.recipeDigest &&
+    displayed.targets.length === current.targets.length &&
+    displayed.targets.every(
+      (target, index) =>
+        target.documentRefId === current.targets[index]?.documentRefId &&
+        target.headTileDocumentId === current.targets[index]?.headTileDocumentId &&
+        target.versionCount === current.targets[index]?.versionCount,
+    )
+  );
+}
 
 /**
  * ADR 0028 — the settled-run → Jobs bridge offer ("Apply this result to more
@@ -45,6 +289,13 @@ export function ApplyRunToProject({
   projects,
   scope = null,
   visible,
+  // ── CR9b — the rollout gate's inputs ──────────────────────────────────────
+  runId = null,
+  runSource = null,
+  keptCanaryWitness = null,
+  readAssignmentIdentity,
+  planUnservedClausesRef,
+  // ── end CR9b ──────────────────────────────────────────────────────────────
 }: {
   readonly busy: boolean;
   readonly ledger: AgentAcceptedMutationLedgerV1;
@@ -61,10 +312,32 @@ export function ApplyRunToProject({
   /** AX16 — optional until the deferred Project Library entry point is wired. */
   readonly scope?: AgentBriefScopeV1 | null;
   readonly visible: boolean;
+  /*
+   * ── CR9b — the four gate values, every one optional and every one defaulting
+   * to the refusing answer. A caller that supplies none of them gets today's
+   * ADR 0028 bridge, byte for byte, and fetches nothing new.
+   */
+  /** The settled run's identity, bound into the grant. */
+  readonly runId?: string | null;
+  /** The live run source. Only `'local-planner'` can open the branch. */
+  readonly runSource?: string | null;
+  /** CR4's explicit Keep verdict on the canary; `null` after any undo/rewind. */
+  readonly keptCanaryWitness?: string | null;
+  /** AX9's Assignment binding, read at call time from the workspace's refs. */
+  readonly readAssignmentIdentity?: () =>
+    | Readonly<{ assignmentId: string; segmentId: string }>
+    | null;
+  /** CR1's unserved goal clauses; a non-empty list withholds the branch. */
+  readonly planUnservedClausesRef?: MutableRefObject<
+    readonly { text: string; reason: string }[] | null
+  >;
 }) {
   const [projectChoice, setProjectChoice] = useState('');
   const [applying, setApplying] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [rollout, setRollout] = useState<ProjectLookRolloutStateV1>({
+    kind: 'idle',
+  });
   const mint = useMemo(
     () => mintAgentRunRecipeV1(ledger, { mutationsUsed }),
     [ledger, mutationsUsed],
@@ -92,11 +365,183 @@ export function ApplyRunToProject({
       (!projectChoiceIsCurrent ||
         selectedProjectId === frozenScope.projectId),
   );
+  /* ── CR9b — the gate, and the one place it is decided ────────────────────
+   *
+   * Read during render rather than in the effect: the Assignment binding lives
+   * in the workspace's refs and moves between two of them at the receipt's
+   * one-shot close, so the value is only correct when it is read at the moment
+   * it is used. It is an identity, never authority.
+   */
+  const rolloutAssignmentId = readAssignmentIdentity?.()?.assignmentId ?? null;
+  const rolloutRecipe = mint.status === 'minted' ? mint.recipe : null;
+  const rolloutGateOpen =
+    visible &&
+    runSource === 'local-planner' &&
+    keptCanaryWitness !== null &&
+    rolloutAssignmentId !== null &&
+    rolloutRecipe !== null;
+  /**
+   * ADR 0075 Decision 3 — "component unmount" revokes.
+   *
+   * The grant is a module singleton so it survives this component; that is
+   * what lets a queued rollout keep running while the workspace re-renders.
+   * It must not survive the workspace going away, so the job id is remembered
+   * here and revoked on unmount. It is set only after a durable receipt, so
+   * a StrictMode double-mount before any press has nothing to revoke.
+   */
+  const queuedJobIdRef = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      const jobId = queuedJobIdRef.current;
+      queuedJobIdRef.current = null;
+      if (jobId === null) return;
+      void import('@/automationRuntime/agentProjectLookRolloutController').then(
+        (module) => {
+          module.agentProjectLookGrantRegistry.revoke(jobId, 'unmounted');
+        },
+      );
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!rolloutGateOpen || rolloutRecipe === null || rolloutAssignmentId === null) {
+      setRollout({ kind: 'idle' });
+      return;
+    }
+    // A plain local flag, not a ref: a ref set before an await and cleared in
+    // cleanup is the one-way latch this repo has now been bitten by twice.
+    let cancelled = false;
+    void (async () => {
+      const copyModule = await import('./projectLookRolloutCopy');
+      if (cancelled) return;
+      setRollout({
+        kind: 'checking',
+        copy: copyModule.PROJECT_LOOK_ROLLOUT_COPY_V1,
+      });
+      const resolved = await resolveProjectLookRolloutOfferV1(
+        rolloutRecipe,
+        rolloutAssignmentId,
+        planUnservedClausesRef?.current ?? null,
+      );
+      if (cancelled) return;
+      setRollout(resolved);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    rolloutAssignmentId,
+    rolloutGateOpen,
+    rolloutRecipe,
+    planUnservedClausesRef,
+  ]);
+  // ── end CR9b gate ────────────────────────────────────────────────────────
   if (!visible) return null;
   // A run without committed edits has nothing to bridge; stay silent rather
   // than explaining an offer that could never have existed.
   if (mint.status === 'refused' && mint.reason === 'no-committed-mutations')
     return null;
+
+  /**
+   * CR9 § 3B — the press.
+   *
+   * The whole eligibility resolution runs a SECOND time here, and the result
+   * must still describe the same project, the same currentness, the same
+   * recipe, the same Assignment digest and the same ordered targets that were
+   * on screen. Anything else and the person would be granting a count for a
+   * set they never saw; the offer is withdrawn rather than reconciled.
+   *
+   * Only then is the durable job written, and only then is one memory-only
+   * grant registered against its id. The job says `executionAuthority: 'none'`
+   * and means it: the grant in this tab is the only thing that can run it.
+   */
+  const queueRollout = async () => {
+    if (rollout.kind !== 'offer' || rollout.queueing) return;
+    const displayed = rollout.offer;
+    const copy = rollout.copy;
+    setRollout({ ...rollout, queueing: true });
+    const [planModule, grantModule, controllerModule] = await Promise.all([
+      import('@/lib/automation/project/jobs/projectLookRolloutPlan'),
+      import('@/lib/automation/agent/project/agentProjectLookGrant'),
+      import('@/automationRuntime/agentProjectLookRolloutController'),
+    ]);
+    const rechecked =
+      rolloutRecipe === null || rolloutAssignmentId === null
+        ? { kind: 'ineligible' as const }
+        : await resolveProjectLookRolloutOfferV1(
+            rolloutRecipe,
+            rolloutAssignmentId,
+            planUnservedClausesRef?.current ?? null,
+          );
+    if (
+      rechecked.kind !== 'offer' ||
+      !projectLookRolloutOffersAgreeV1(displayed, rechecked.offer)
+    ) {
+      setRollout({ kind: 'refused', copy, sentence: copy.expired });
+      return;
+    }
+    const current = rechecked.offer;
+    const grant = grantModule.createAgentProjectLookGrantV1(
+      {
+        runId: runId ?? '',
+        runSource: 'local-planner',
+        canaryKeepWitness: keptCanaryWitness ?? '',
+        assignmentId: current.assignmentId,
+        assignmentRecordDigest: current.assignmentRecordDigest,
+        projectId: current.project.id,
+        projectUpdatedAt: current.project.updatedAt,
+        orderedTargetIds: current.targets.map((target) => target.documentRefId),
+        recipeDigest: current.executable.recipeDigest,
+        // The number the person read, compared rather than recomputed.
+        displayedCount: displayed.targets.length,
+      },
+      Date.now(),
+    );
+    if (grant.status !== 'granted') {
+      setRollout({ kind: 'refused', copy, sentence: copy.expired });
+      return;
+    }
+    let queued: Awaited<
+      ReturnType<typeof controllerModule.submitAgentProjectLookRolloutV1>
+    >;
+    try {
+      const submission = planModule.buildProjectLookRolloutSubmissionV1({
+        dedupeKey: `project-look-rollout:${current.project.id}:${current.canaryDocumentRefId}:${current.executable.recipeDigest}`,
+        assignmentId: current.assignmentId,
+        assignmentRecordDigest: current.assignmentRecordDigest,
+        project: current.project,
+        canaryDocumentRefId: current.canaryDocumentRefId,
+        executable: current.executable,
+        targets: current.targets,
+        excluded: current.skipped.map((entry) => ({
+          documentRefId: entry.documentRefId,
+          reason: entry.reason,
+        })),
+      });
+      queued = await controllerModule.submitAgentProjectLookRolloutV1(
+        submission,
+        grant.grant,
+        { submit: (value) => useAutomationJobsStore.getState().submit(value) },
+      );
+    } catch {
+      setRollout({
+        kind: 'refused',
+        copy,
+        sentence: copy.queueFailed,
+      });
+      return;
+    }
+    if (queued.status !== 'queued') {
+      setRollout({
+        kind: 'refused',
+        copy,
+        sentence: copy.queueFailed,
+      });
+      return;
+    }
+    queuedJobIdRef.current = queued.jobId;
+    setRollout({ kind: 'queued', sentence: displayed.queuedSentence });
+  };
 
   const apply = async () => {
     if (
@@ -132,7 +577,118 @@ export function ApplyRunToProject({
     }
   };
 
+  /*
+   * CR9b — the rollout's own section, rendered INSTEAD of the ADR 0028 bridge
+   * while a rollout is live, and never as a modified version of it.
+   *
+   * `checking`, `offer` and `queued` replace the bridge; `unserved` and `empty`
+   * print one honest sentence and then let the bridge render below, because in
+   * both of those the bridge is exactly the right next step; `idle`,
+   * `ineligible` and every seat that never opened the gate render the bridge
+   * alone, unchanged and with nothing fetched.
+   */
+  const rolloutSection =
+    rollout.kind === 'checking' ||
+    rollout.kind === 'offer' ||
+    rollout.kind === 'refused' ? (
+      <section
+        aria-label={rollout.copy.heading}
+        className="mt-2 rounded border border-border bg-panel p-3"
+        data-testid="agent-run-project-look-rollout"
+      >
+        <h3 className="text-[13px] font-medium text-primary">
+          {rollout.copy.heading}
+        </h3>
+        {rollout.kind === 'checking' ? (
+          <p className="mt-2 text-[12px] text-secondary" role="status">
+            {rollout.copy.capacity}
+          </p>
+        ) : null}
+        {rollout.kind === 'refused' ? (
+          <p className="mt-2 text-[12px] text-secondary" role="status">
+            {rollout.sentence}
+          </p>
+        ) : null}
+        {rollout.kind === 'offer' ? (
+          <>
+            <p className="mt-2 text-[12px] text-secondary">
+              {rollout.offer.body}
+            </p>
+            {rollout.offer.skipped.length > 0 ? (
+              <ul
+                aria-label="Photos this rollout will skip"
+                className="mt-2 space-y-1"
+                data-testid="agent-run-project-look-rollout-skipped"
+              >
+                {rollout.offer.skipped.map((entry) => (
+                  <li
+                    className="rounded border border-border bg-panel px-2 py-1 text-[10px] leading-4 text-muted"
+                    key={entry.documentRefId}
+                  >
+                    {entry.sentence}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <p
+              className="mt-2 text-[11px] leading-5 text-muted"
+              id="agent-run-project-look-rollout-description"
+            >
+              {rollout.offer.primaryDescription}
+            </p>
+            <button
+              aria-describedby="agent-run-project-look-rollout-description"
+              className="focus-ring mt-2 min-h-11 w-full rounded border border-action-border bg-action px-2 text-[12px] text-white hover:bg-action-hover disabled:opacity-45"
+              data-testid="agent-run-project-look-rollout-offer"
+              disabled={busy || rollout.queueing}
+              onClick={() => void queueRollout()}
+              type="button"
+            >
+              {rollout.queueing
+                ? rollout.offer.pendingLabel
+                : rollout.offer.primaryLabel}
+            </button>
+          </>
+        ) : null}
+      </section>
+    ) : rollout.kind === 'queued' ? (
+      <section
+        className="mt-2 rounded border border-border bg-panel p-3"
+        data-testid="agent-run-project-look-rollout-queued"
+      >
+        <p className="text-[12px] text-secondary" role="status">
+          {rollout.sentence}
+        </p>
+      </section>
+    ) : null;
+  if (rolloutSection !== null) return rolloutSection;
+
   return (
+    <>
+      {rollout.kind === 'unserved' ? (
+        <ul
+          aria-label="Goal clauses the canary did not complete"
+          className="mt-2 space-y-1"
+          data-testid="agent-run-project-look-rollout-unserved"
+        >
+          {rollout.sentences.map((sentence) => (
+            <li
+              className="rounded border border-border bg-panel px-2 py-1 text-[11px] leading-4 text-muted"
+              key={sentence}
+            >
+              {sentence}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {rollout.kind === 'empty' ? (
+        <p
+          className="mt-2 text-[11px] leading-4 text-muted"
+          data-testid="agent-run-project-look-rollout-empty"
+        >
+          {rollout.copy.empty}
+        </p>
+      ) : null}
     <section
       aria-label="Apply this result to more images"
       className="mt-2 rounded border border-border bg-panel p-3"
@@ -240,5 +796,6 @@ export function ApplyRunToProject({
         </p>
       ) : null}
     </section>
+    </>
   );
 }
