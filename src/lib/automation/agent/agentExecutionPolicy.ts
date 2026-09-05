@@ -16,6 +16,7 @@ import {
   isMintedSelectionScopedAdjustmentPlanV1,
   selectionScopedAdjustmentPlanAdmitsCallV1,
 } from './local/agentSelectionScopedAdjustmentPlan';
+import { agentProposalStrengthReleaseAdmitsCallV1 } from './trust/agentProposalStrengthRelease';
 import type { AgentRunSourceV1 } from './local/agentLocalPlanner';
 
 /**
@@ -25,6 +26,16 @@ import type { AgentRunSourceV1 } from './local/agentLocalPlanner';
  * runtime edge onto it; the `satisfies` clause is the compile lock.
  */
 const AGENT_REVIEWED_REGION_KEYLESS_SOURCE = 'local-planner' as const satisfies AgentRunSourceV1;
+/**
+ * CR3d / ADR 0069 — the one seat a gesture-released magnitude is admissible on.
+ *
+ * Deliberately its own constant rather than a second use of the reviewed-region
+ * one above. They happen to hold the same literal today and they are not the
+ * same rule: one is ADR 0073's routing provenance, this is ADR 0069's authority
+ * seat, and either could be narrowed without the other. Sharing the constant
+ * would make one lane's edit silently move the other lane's fence.
+ */
+const AGENT_OPERATOR_RELEASE_KEYLESS_SOURCE = 'local-planner' as const satisfies AgentRunSourceV1;
 import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspection';
 import { parseAgentLayerTransformV1, type AgentLayerTransformV1 } from './layer/agentLayerTransform';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from './agentRasterTransform';
@@ -201,6 +212,28 @@ export interface AgentExecutionPolicyOptions {
    * says, which no deserialized or provider-supplied value can satisfy.
    */
   selectionScopedAdjustmentPlan?: unknown;
+  /**
+   * CR3d / ADR 0069 — the one-use magnitude the operator released with their
+   * own hand over the displayed speculative frame, already consumed by the run
+   * loop.
+   *
+   * Typed `unknown` for the same reason `selectionScopedAdjustmentPlan` is: the
+   * only thing this file may conclude from the value is what
+   * `agentProposalStrengthReleaseAdmitsCallV1` says, and that function speaks
+   * only for an object its own module minted, consumed, and sealed to exactly
+   * these args under `authority.kind === 'unplanned-keyless'`. No deserialized
+   * value, no object literal, no provider-supplied field, and no plan-bound
+   * release can satisfy it.
+   *
+   * **What it replaces, and nothing more:** the literal numeric proof
+   * `locallyBindsNumericValue` would otherwise demand from the goal text, for
+   * the three scalar previewable families. Provider fence, region review,
+   * operation/target naming, layer availability, document fence, class, budget,
+   * checkpoint, witness and result review are untouched — a proposal that this
+   * policy would refuse for any non-numeric reason still refuses with a release
+   * in hand, because the release is never consulted for those terms.
+   */
+  operatorReleasedProposal?: unknown;
 }
 
 export interface AgentObservedEffectStateV1 {
@@ -438,6 +471,13 @@ function goalExplicitlyAllowsLayerProperties(
   goal: unknown,
   properties: AgentSetLayerPropertiesV1,
   activeLayerHandle: string | null | undefined,
+  /**
+   * CR3d / ADR 0069. `true` replaces ONE term: the opacity magnitude the goal
+   * would otherwise have to state literally. The goal must still be a positive
+   * direct command naming this layer's opacity with a value; only which value
+   * is authored elsewhere.
+   */
+  releasedMagnitude = false,
 ): boolean {
   if (typeof goal !== 'string'
     || goal.length > LOCAL_SPATIAL_GOAL_PREFLIGHT_MAX_LENGTH
@@ -457,14 +497,20 @@ function goalExplicitlyAllowsLayerProperties(
   }
   if (properties.opacityBps !== undefined) {
     familyVerbs.push('set', 'change', 'adjust', 'make');
-    const numeric = numericLiteralPattern(properties.opacityBps / 100, true);
+    const numeric = releasedMagnitude
+      ? RELEASED_MAGNITUDE_NUMERIC_PATTERN
+      : numericLiteralPattern(properties.opacityBps / 100, true);
     if (!numeric) return false;
     const percent = `(?:\\s*(?:%|percent))?(?![\\p{L}\\p{N}])`;
     const value = `${numeric}${percent}`;
     const directOpacity = `\\b(?:set|change|adjust|make)\\b\\s+${targetPhrase}\\s+opacity\\s*(?:(?:to|:|=)\\s*)?${value}`;
     const trailingOpacity = `\\b(?:set|change|adjust|make)\\b\\s+${targetPhrase}\\s*(?:to|:|=)\\s*${value}\\s+opacity\\b`;
-    if (!new RegExp(`(?:${directOpacity}|${trailingOpacity})`, 'u').test(normalized)
-      || !locallyBindsNumericValue(normalized, 'opacity', properties.opacityBps / 100, '(?:%|percent)')) return false;
+    if (!new RegExp(`(?:${directOpacity}|${trailingOpacity})`, 'u').test(normalized)) return false;
+    // The literal-value proof, or the released magnitude in its place. Under a
+    // release the clause above has already proved the operator asked for THIS
+    // layer's opacity as a direct command with a value; the token proves which.
+    if (!releasedMagnitude
+      && !locallyBindsNumericValue(normalized, 'opacity', properties.opacityBps / 100, '(?:%|percent)')) return false;
   }
   if (properties.blendMode !== undefined) {
     familyVerbs.push('set', 'change', 'make', 'use');
@@ -737,6 +783,40 @@ function hasWholeToken(value: string, token: string): boolean {
   return new RegExp(`\\b${phrasePattern(token)}\\b`, 'u').test(value);
 }
 
+/**
+ * CR3d / ADR 0069 — `numericLiteralPattern`'s shape with the VALUE left open.
+ *
+ * It is used in exactly one situation: a clause whose structure this file
+ * still insists on (the field is named, the unit is right, the clause ends
+ * where it must) but whose magnitude is proved by a consumed release instead of
+ * by the goal's literal. Everything but the digits stays as strict as it was —
+ * a goal that never names the field, or names it without a value, still fails.
+ */
+const RELEASED_MAGNITUDE_NUMERIC_PATTERN = '(?<![\\p{L}\\p{N}+\\-−])[-−]?\\d+(?:\\.\\d+)?';
+
+/**
+ * CR3d / ADR 0069 — whether a consumed release proves the magnitudes of THIS
+ * exact call.
+ *
+ * Two independent fences, both required. The seat must be the run's recorded
+ * keyless planner, and the token must be one this policy's trust module minted,
+ * consumed, and sealed to exactly these arguments under `unplanned-keyless`.
+ * A provider seat fails the first; a plan-bound release, a copied literal, a
+ * revoked token, and a one-per-mille neighbour each fail the second.
+ */
+function operatorReleasedProposalProvesMagnitudeV1(
+  options: AgentExecutionPolicyOptions,
+  family: 'manage-effect' | 'add-adjustment' | 'set-layer-properties',
+  call: AutomationToolCall,
+): boolean {
+  if (options.runSource !== AGENT_OPERATOR_RELEASE_KEYLESS_SOURCE) return false;
+  return agentProposalStrengthReleaseAdmitsCallV1(
+    options.operatorReleasedProposal,
+    family,
+    call.arguments,
+  );
+}
+
 function numericLiteralPattern(value: number, deferEndBoundary = false): string | null {
   if (!Number.isFinite(value)) return null;
   const absolute = Math.abs(value).toString().replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -858,6 +938,14 @@ function goalExplicitlyAllowsAdjustment(
   adjustment: AgentAddAdjustmentV1,
   activeLayerHandle: string | null | undefined,
   status: AutomationEditorStatus,
+  /**
+   * CR3d / ADR 0069. `true` replaces the literal-value proof for numeric
+   * parameters and opacity, and nothing else. Every parameter must still be
+   * NAMED in the goal (`hasWholeToken` below), so a release can never admit a
+   * registry setting the operator's request never mentioned — it can only
+   * change the magnitude of one the request already asked for.
+   */
+  releasedMagnitude = false,
 ): boolean {
   const normalized = normalizedPositiveGoal(goal);
   // V1 carries no immutable selection scope. A live selection would clip the
@@ -881,12 +969,20 @@ function goalExplicitlyAllowsAdjustment(
     const siblingLabels = Object.keys(adjustment.params).map((key) => key.replace(/([a-z])([A-Z])/gu, '$1 $2').toLocaleLowerCase('en-US'));
     const siblingUnits = Object.fromEntries(siblingLabels.map((sibling) => [sibling, sibling === 'exposure' ? '(?:stops?)' : '']));
     const unit = label === 'exposure' ? '(?:stops?)' : '';
-    if (typeof value === 'number' && !locallyBindsNumericValue(normalized, label, value, unit, siblingLabels, siblingUnits)) return false;
+    if (typeof value === 'number' && !releasedMagnitude
+      && !locallyBindsNumericValue(normalized, label, value, unit, siblingLabels, siblingUnits)) return false;
+    // A boolean or enum parameter is never magnitude, so a release proves
+    // nothing about it and these two lines are deliberately unguarded. A
+    // proposal carrying one is not magnitude-pure and cannot mint a token at
+    // all; this is the second, independent statement of that.
     if (typeof value === 'boolean' && !hasWholeToken(normalized, String(value))) return false;
     if (typeof value === 'string' && !hasWholeToken(normalized, value.replace(/-/gu, ' '))) return false;
   }
-  return adjustment.opacityBps === undefined
-    || locallyBindsNumericValue(normalized, 'opacity', adjustment.opacityBps / 100, '(?:%|percent)');
+  if (adjustment.opacityBps === undefined) return true;
+  return releasedMagnitude
+    // Naming is still the operator's, only the magnitude is released.
+    ? hasWholeToken(normalized, 'opacity')
+    : locallyBindsNumericValue(normalized, 'opacity', adjustment.opacityBps / 100, '(?:%|percent)');
 }
 
 function goalExplicitlyAllowsTransform(
@@ -1114,18 +1210,24 @@ function effectParameterIsExplicit(
   label: string,
   value: AgentEffectParamV1,
   siblingLabels: readonly string[],
+  /** CR3d / ADR 0069 — numeric magnitudes only; naming still comes from the goal. */
+  releasedMagnitude = false,
 ): boolean {
   const field = label.replace(/([a-z])([A-Z])/gu, '$1 $2').toLocaleLowerCase('en-US');
   const aliases = [field, name.replace(/([a-z])([A-Z])/gu, '$1 $2').toLocaleLowerCase('en-US')];
   // A Gaussian blur conventionally has one radius. It is admissible only
   // when both axes carry that exact same locally stated value.
   if ((name === 'stdDevX' || name === 'stdDevY') && hasWholeToken(normalized, 'radius') && typeof value === 'number') {
-    const numeric = numericLiteralPattern(value);
+    const numeric = releasedMagnitude ? RELEASED_MAGNITUDE_NUMERIC_PATTERN : numericLiteralPattern(value);
     return numeric !== null && new RegExp(`\\bradius\\b[^,;.!?\\u2026\\u2013\\u2014]{0,20}?${numeric}\\s*(?:px|pixels?)\\b`, 'u').test(normalized);
   }
   if (!aliases.some((candidate) => hasWholeToken(normalized, candidate))) return false;
   if (typeof value === 'number') {
-    return aliases.some((candidate) => locallyBindsNumericValue(normalized, candidate, value, '', siblingLabels));
+    // Under a release the alias check above is the whole structural
+    // requirement: the goal named this parameter, and the operator's hand
+    // authored its magnitude on the displayed frame.
+    return releasedMagnitude
+      || aliases.some((candidate) => locallyBindsNumericValue(normalized, candidate, value, '', siblingLabels));
   }
   if (typeof value === 'boolean') {
     const state = value ? '(?:on|enabled|true)' : '(?:off|disabled|false)';
@@ -1144,6 +1246,13 @@ function goalExplicitlyAllowsEffect(
   activeLayerHandle: string | null | undefined,
   status: AutomationEditorStatus,
   observedEffectStates: readonly AgentObservedEffectStateV1[] | undefined,
+  /**
+   * CR3d / ADR 0069. Reaches only the numeric magnitude terms of `add` and
+   * `update`. `remove` and `toggle` are not magnitude-pure, cannot mint a
+   * token, and their branches below never read this flag — a toggle still has
+   * to prove its observed state and its exact on/off word.
+   */
+  releasedMagnitude = false,
 ): boolean {
   const normalized = normalizedPositiveGoal(goal);
   if (!normalized || (effect.action !== 'toggle' && goalHasConflictingNonnumericValues(normalized)) || status.selection?.active) return false;
@@ -1165,15 +1274,17 @@ function goalExplicitlyAllowsEffect(
     if (Object.keys(params).length !== definition.params.length) return false;
     if (effect.op === 'gaussian-blur') {
       const radius = params.stdDevX;
-      const numeric = typeof radius === 'number' ? numericLiteralPattern(radius) : null;
+      const numeric = releasedMagnitude
+        ? RELEASED_MAGNITUDE_NUMERIC_PATTERN
+        : typeof radius === 'number' ? numericLiteralPattern(radius) : null;
       if (params.stdDevY !== radius || numeric === null
         || !new RegExp(`\\bradius\\b[^,;.!?\\u2026\\u2013\\u2014]{0,20}?${numeric}\\s*(?:px|pixels?)\\b`, 'u').test(normalized)) return false;
       if (!new RegExp(`\\bradius\\b[^,;.!?\\u2026\\u2013\\u2014]{0,20}?${numeric}\\s*(?:px|pixels?)\\b\\s*[.!]?\\s*$`, 'u').test(normalized)) return false;
-      return effect.opacityBps === undefined || locallyBindsNumericValue(normalized, 'opacity', effect.opacityBps / 100, '(?:%|percent)');
+      return effectOpacityIsExplicit(normalized, effect, releasedMagnitude);
     }
     const siblingLabels = definition.params.map((spec) => spec.label.replace(/([a-z])([A-Z])/gu, '$1 $2').toLocaleLowerCase('en-US'));
     if (!definition.params.every((spec) => Object.prototype.hasOwnProperty.call(params, spec.name)
-      && effectParameterIsExplicit(normalized, spec.name, spec.label, params[spec.name]!, siblingLabels))) return false;
+      && effectParameterIsExplicit(normalized, spec.name, spec.label, params[spec.name]!, siblingLabels, releasedMagnitude))) return false;
   } else {
     const ordinal = effect.effectIndex === 0 ? '(?:first|1st|one)' : effect.effectIndex === 1 ? '(?:second|2nd|two)' : effect.effectIndex === 2 ? '(?:third|3rd|three)' : null;
     if (!ordinal || !new RegExp(`\\b${ordinal}\\b[^.!?\\u2026\\u2013\\u2014]{0,48}\\b${phrasePattern(label)}\\b`, 'u').test(normalized)) return false;
@@ -1197,11 +1308,30 @@ function goalExplicitlyAllowsEffect(
       const siblingLabels = definition.params.map((spec) => spec.label.toLocaleLowerCase('en-US'));
       if (!Object.entries(params).every(([name, value]) => {
         const spec = definition.params.find((candidate) => candidate.name === name);
-        return Boolean(spec && effectParameterIsExplicit(normalized, name, spec.label, value, siblingLabels));
+        return Boolean(spec && effectParameterIsExplicit(normalized, name, spec.label, value, siblingLabels, releasedMagnitude));
       })) return false;
     }
   }
-  return effect.opacityBps === undefined || locallyBindsNumericValue(normalized, 'opacity', effect.opacityBps / 100, '(?:%|percent)');
+  return effectOpacityIsExplicit(normalized, effect, releasedMagnitude);
+}
+
+/**
+ * The effect family's optional opacity term, stated once for both of its two
+ * return sites.
+ *
+ * CR3d / ADR 0069: a release proves the magnitude, never the mention. The goal
+ * must still contain the word, so an effect proposal that quietly carries an
+ * opacity the operator's request never raised is still refused.
+ */
+function effectOpacityIsExplicit(
+  normalized: string,
+  effect: AgentManageEffectV1,
+  releasedMagnitude: boolean,
+): boolean {
+  if (effect.opacityBps === undefined) return true;
+  return releasedMagnitude
+    ? hasWholeToken(normalized, 'opacity')
+    : locallyBindsNumericValue(normalized, 'opacity', effect.opacityBps / 100, '(?:%|percent)');
 }
 
 /**
@@ -1420,7 +1550,15 @@ function classifySetLayerPropertiesCall(tool: AgentToolNameV1, call: AutomationT
   const properties = parseAgentSetLayerPropertiesV1(call.arguments);
   if (!properties
     || (!approvedPlanStepMatches(options, tool, undefined, 'active-layer')
-      && !goalExplicitlyAllowsLayerProperties(options.goal, properties, options.activeLayerHandle))) {
+      && !goalExplicitlyAllowsLayerProperties(
+        options.goal,
+        properties,
+        options.activeLayerHandle,
+        // CR3d / ADR 0069 — the released magnitude, or `false`. It is computed
+        // here rather than inside the helper so this branch reads as what it
+        // is: one alternative proof of one term, on one seat.
+        operatorReleasedProposalProvesMagnitudeV1(options, 'set-layer-properties', call),
+      ))) {
     return result('rejected', properties ? 'layer_goal_unproven' : 'malformed_call', call);
   }
   const fence = checkDocumentFence(options, call);
@@ -1468,7 +1606,17 @@ function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCal
     return result('capability-gap', 'effect_target_unavailable', call);
   }
   if (effect.target === 'layer' && !planProvesEffect && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
-  if (!planProvesEffect && !goalExplicitlyAllowsEffect(options.goal, effect, options.activeLayerHandle, options.status, options.observedEffectStates)) {
+  if (!planProvesEffect && !goalExplicitlyAllowsEffect(
+    options.goal,
+    effect,
+    options.activeLayerHandle,
+    options.status,
+    options.observedEffectStates,
+    // CR3d / ADR 0069 — one term, one seat. The local-region-review diverts,
+    // the target-availability gap and the document fence above all ran first
+    // and are untouched by a release.
+    operatorReleasedProposalProvesMagnitudeV1(options, 'manage-effect', call),
+  )) {
     if (effect.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
     return result('rejected', 'effect_goal_unproven', call);
   }
@@ -1585,7 +1733,15 @@ function classifyAddAdjustmentCall(tool: AgentToolNameV1, call: AutomationToolCa
     adjustment.op,
     adjustment.target === 'layer' ? 'active-layer' : 'document',
   );
-  if (!planProvesAdjustment && !goalExplicitlyAllowsAdjustment(options.goal, adjustment, options.activeLayerHandle, options.status)) {
+  if (!planProvesAdjustment && !goalExplicitlyAllowsAdjustment(
+    options.goal,
+    adjustment,
+    options.activeLayerHandle,
+    options.status,
+    // CR3d / ADR 0069 — one term, one seat. The reviewed-region divert, the
+    // document fence and the target-availability gap are all unchanged.
+    operatorReleasedProposalProvesMagnitudeV1(options, 'add-adjustment', call),
+  )) {
     if (!reviewedRegion && adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
     return result('rejected', 'adjustment_goal_unproven', call);
   }

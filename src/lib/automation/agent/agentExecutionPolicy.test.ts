@@ -16,6 +16,19 @@ import {
   type SelectionScopedAdjustmentPlanV1,
 } from './local/agentSelectionScopedAdjustmentPlan';
 import type { AgentAddAdjustmentV1 } from './agentAdjustment';
+import {
+  deriveProposalStrengthVariants,
+  fingerprintProposalStrengthSourceV2,
+  type ProposalPreviewableRequestV1,
+} from '@/automationRuntime/proposalPreviewCoordinator';
+import {
+  consumeAgentProposalStrengthReleaseV1,
+  mintAgentProposalStrengthReleaseV1,
+} from './trust/agentProposalStrengthRelease';
+import { AGENT_RUN_PLAN_VERSION, type AgentRunPlanStateV1 } from './run/agentRunPlan';
+import type { AgentPlanStepV1 } from './agentRunProtocol';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 
 const recipe = {
   steps: [{ action: 'denoise', type: 'apply-photo-action' }],
@@ -1268,5 +1281,233 @@ describe('the reviewed-region adjustment exception', () => {
     })).code).toBe('local_region_review_required');
     // Without a spatial goal, it is still a malformed call.
     expect(classifyAgentExecutionCall(malformed, options()).code).toBe('malformed_call');
+  });
+});
+
+/**
+ * CR3d / ADR 0069 — `operatorReleasedProposal`, the one term it replaces, and
+ * the four fences around it.
+ *
+ * The whole authority increase is this: on the keyless seat, a magnitude the
+ * operator released with their own hand over the displayed speculative frame
+ * may stand in for the literal number the goal text would otherwise have to
+ * carry. Everything else about the call is proved exactly as before, and every
+ * one of these cases is about a way that could go wrong rather than about the
+ * happy path alone.
+ */
+describe('the operator-released magnitude', () => {
+  const DOCUMENT_ID = 'document-1';
+  /** The goal the keyless planner proposed from: it names the field and a value. */
+  const GOAL = 'Set the active layer opacity to 50%.';
+
+  function previewRequest(opacityBps: number): ProposalPreviewableRequestV1 {
+    return {
+      family: 'set-layer-properties',
+      layerBinding: { documentId: DOCUMENT_ID, revision: 4, handle: 'layer-1' },
+      proposal: { layer: 'layer-1', opacityBps },
+    };
+  }
+
+  function documentFixture(): Document {
+    const layer = createRasterLayer({ id: 'layer-1', name: 'Photo', width: 20, height: 20 });
+    const document = createDocument({
+      id: DOCUMENT_ID, name: 'Photo', width: 20, height: 20, layers: [layer], activeLayerId: layer.id,
+    });
+    document.revision = 4;
+    return document;
+  }
+
+  async function derivedAt(permille: number) {
+    const derivation = await deriveProposalStrengthVariants(
+      previewRequest(5_000),
+      { strengthsPermille: [permille] },
+    );
+    if (derivation.code !== 'derived') throw new Error(`expected derived, got ${derivation.code}`);
+    return derivation.variants[0]!;
+  }
+
+  /**
+   * One real token, minted and consumed through the shipped module — never a
+   * hand-built object. A test that forged the token would be pinning the
+   * policy's opinion of a shape rather than of an authority.
+   */
+  async function releasedToken(permille = 1_200) {
+    const document = documentFixture();
+    const frameProof = Object.freeze({ lease: 'frame-1' });
+    const sourceFingerprint = await fingerprintProposalStrengthSourceV2(previewRequest(5_000));
+    if (sourceFingerprint === null) throw new Error('expected a source fingerprint');
+    const released = await derivedAt(permille);
+    const minted = await mintAgentProposalStrengthReleaseV1({
+      source: 'local-planner',
+      family: 'set-layer-properties',
+      authority: { kind: 'unplanned-keyless' },
+      runId: 'run-1',
+      actionId: 'action-1',
+      documentId: DOCUMENT_ID,
+      expectedDocument: document,
+      expectedRevision: 4,
+      documentGeneration: 7,
+      sourceProposal: previewRequest(5_000).proposal,
+      sourceProposalFingerprint: sourceFingerprint,
+      releasedProposal: released.proposal,
+      releasedProposalFingerprint: released.fingerprint,
+      strengthPermille: permille,
+      displayedFrameProof: frameProof,
+      displayedFrameLive: true,
+    });
+    if (!minted.ok) throw new Error(`expected a token, got ${minted.code}`);
+    return { document, frameProof, released, sourceFingerprint, token: minted.release };
+  }
+
+  function consume(subject: Awaited<ReturnType<typeof releasedToken>>, source = 'local-planner') {
+    return consumeAgentProposalStrengthReleaseV1({
+      token: subject.token,
+      source,
+      runId: 'run-1',
+      actionId: 'action-1',
+      documentId: DOCUMENT_ID,
+      currentDocument: subject.document,
+      currentRevision: 4,
+      documentGeneration: 7,
+      approvedProposal: subject.released.proposal,
+      sourceProposalFingerprint: subject.sourceFingerprint,
+      displayedFrameProof: subject.frameProof,
+    });
+  }
+
+  function callFor(proposal: unknown) {
+    return { name: 'gimpshop.set_layer_properties', arguments: proposal };
+  }
+
+  it('refuses the released value exactly as today when no release is supplied', async () => {
+    const subject = await releasedToken();
+    // 40% is a real, parser-valid, clamped proposal that the goal ("…to 50%.")
+    // does not bind. This is the shipped refusal, unchanged.
+    expect(classifyAgentExecutionCall(callFor(subject.released.proposal), options({
+      activeLayerHandle: 'layer-1',
+      goal: GOAL,
+      runSource: 'local-planner',
+    })).code).toBe('layer_goal_unproven');
+  });
+
+  it('admits exactly the consumed release, on the keyless seat, for exactly those args', async () => {
+    const subject = await releasedToken();
+    expect(consume(subject).ok).toBe(true);
+    expect(classifyAgentExecutionCall(callFor(subject.released.proposal), options({
+      activeLayerHandle: 'layer-1',
+      goal: GOAL,
+      runSource: 'local-planner',
+      operatorReleasedProposal: subject.token,
+    }))).toMatchObject({ code: 'allowed_reversible_recipe', disposition: 'reversible-recipe-auto-executable' });
+  });
+
+  it('refuses a released value on every provider seat', async () => {
+    const subject = await releasedToken();
+    expect(consume(subject).ok).toBe(true);
+    // The token is genuine and consumed; only the seat is wrong. ADR 0069 is
+    // keyless-only, and this is the sentence that says so in the policy.
+    for (const runSource of ['gemini', 'openai-browser', 'gemini-browser'] as const) {
+      expect(classifyAgentExecutionCall(callFor(subject.released.proposal), options({
+        activeLayerHandle: 'layer-1',
+        goal: GOAL,
+        runSource,
+        operatorReleasedProposal: subject.token,
+      })).code, runSource).toBe('layer_goal_unproven');
+    }
+    // And with no live source at all — the option must never be self-sufficient.
+    expect(classifyAgentExecutionCall(callFor(subject.released.proposal), options({
+      activeLayerHandle: 'layer-1',
+      goal: GOAL,
+      operatorReleasedProposal: subject.token,
+    })).code).toBe('layer_goal_unproven');
+  });
+
+  it('refuses a neighbouring value, a copied literal, and a token that was never consumed', async () => {
+    const subject = await releasedToken();
+    // Never consumed: the run loop has proved no identity, document or frame.
+    expect(classifyAgentExecutionCall(callFor(subject.released.proposal), options({
+      activeLayerHandle: 'layer-1',
+      goal: GOAL,
+      runSource: 'local-planner',
+      operatorReleasedProposal: subject.token,
+    })).code).toBe('layer_goal_unproven');
+    expect(consume(subject).ok).toBe(true);
+    // One basis point away is a different concrete proposal.
+    const parsed = subject.released.proposal as { layer: string; opacityBps: number };
+    expect(classifyAgentExecutionCall(callFor({ ...parsed, opacityBps: parsed.opacityBps + 1 }), options({
+      activeLayerHandle: 'layer-1',
+      goal: GOAL,
+      runSource: 'local-planner',
+      operatorReleasedProposal: subject.token,
+    })).code).toBe('layer_goal_unproven');
+    // A field-for-field copy is not a token.
+    expect(classifyAgentExecutionCall(callFor(subject.released.proposal), options({
+      activeLayerHandle: 'layer-1',
+      goal: GOAL,
+      runSource: 'local-planner',
+      operatorReleasedProposal: { ...subject.token },
+    })).code).toBe('layer_goal_unproven');
+  });
+
+  it('replaces the magnitude and nothing else: a goal that never asked for opacity still refuses', async () => {
+    const subject = await releasedToken();
+    expect(consume(subject).ok).toBe(true);
+    // The token is genuine, consumed, keyless and args-exact. The request it
+    // arrived on is about something else entirely, so the released magnitude
+    // has no clause to belong to and the call refuses.
+    expect(classifyAgentExecutionCall(callFor(subject.released.proposal), options({
+      activeLayerHandle: 'layer-1',
+      goal: 'Hide the active layer.',
+      runSource: 'local-planner',
+      operatorReleasedProposal: subject.token,
+    })).code).toBe('layer_goal_unproven');
+    // …and a goal naming a different layer field is not widened either.
+    expect(classifyAgentExecutionCall(callFor(subject.released.proposal), options({
+      activeLayerHandle: 'layer-1',
+      goal: 'Set the active layer blend mode to multiply.',
+      runSource: 'local-planner',
+      operatorReleasedProposal: subject.token,
+    })).code).toBe('layer_goal_unproven');
+  });
+
+  it('refuses a plan-bound release: ADR 0069s reader accepts only its own member', async () => {
+    // A completely valid CR3b token, consumed successfully on its own seat, is
+    // still not this option's authority. The two amendments never merge.
+    const document = documentFixture();
+    const frameProof = Object.freeze({ lease: 'frame-2' });
+    const sourceFingerprint = await fingerprintProposalStrengthSourceV2(previewRequest(5_000));
+    const released = await derivedAt(1_200);
+    const step = Object.freeze({
+      tool: 'gimpshop.set_layer_properties', targetKind: 'active-layer', operation: 'opacity',
+    }) as unknown as AgentPlanStepV1;
+    const planBefore = Object.freeze({
+      version: AGENT_RUN_PLAN_VERSION, status: 'approved', steps: Object.freeze([step]), cursor: 0,
+      documentId: DOCUMENT_ID, runId: 'run-1', proposedAtMs: 0, approvedAtMs: 1, teardownCode: null,
+      durability: 'in-memory-session-only', authorityGranted: false, budget: null,
+    }) as AgentRunPlanStateV1;
+    const planAfter = Object.freeze({ ...planBefore, cursor: 1 }) as AgentRunPlanStateV1;
+    const minted = await mintAgentProposalStrengthReleaseV1({
+      source: 'local-planner', family: 'set-layer-properties',
+      authority: { kind: 'approved-plan-step', planBefore, planAfter, step, cursorBefore: 0, cursorAfter: 1 },
+      runId: 'run-1', actionId: 'action-1', documentId: DOCUMENT_ID, expectedDocument: document,
+      expectedRevision: 4, documentGeneration: 7, sourceProposal: previewRequest(5_000).proposal,
+      sourceProposalFingerprint: sourceFingerprint!, releasedProposal: released.proposal,
+      releasedProposalFingerprint: released.fingerprint, strengthPermille: 1_200,
+      displayedFrameProof: frameProof, displayedFrameLive: true,
+    });
+    if (!minted.ok) throw new Error(`expected a token, got ${minted.code}`);
+    expect(consumeAgentProposalStrengthReleaseV1({
+      token: minted.release, source: 'local-planner', runId: 'run-1', actionId: 'action-1',
+      documentId: DOCUMENT_ID, currentDocument: document, currentRevision: 4, documentGeneration: 7,
+      planBefore, planAfter, step, cursorBefore: 0, cursorAfter: 1,
+      approvedProposal: released.proposal, sourceProposalFingerprint: sourceFingerprint!,
+      displayedFrameProof: frameProof,
+    }).ok).toBe(true);
+    expect(classifyAgentExecutionCall(callFor(released.proposal), options({
+      activeLayerHandle: 'layer-1',
+      goal: GOAL,
+      runSource: 'local-planner',
+      operatorReleasedProposal: minted.release,
+    })).code).toBe('layer_goal_unproven');
   });
 });
