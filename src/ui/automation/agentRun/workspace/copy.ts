@@ -1148,8 +1148,14 @@ export const AGENT_PROPOSAL_STRENGTH_UNAVAILABLE_COPY =
 export const AGENT_PROPOSAL_STRENGTH_STALE_FRAME_COPY =
   'The document changed, so the strength handle closed. Nothing was applied.';
 /**
- * Shown while the plan-bound release is not yet lawful. It states the missing
+ * Shown while the release is not yet lawful on this seat. It states the missing
  * decision rather than hiding a control that would silently do nothing.
+ *
+ * CR3d: ADR 0069 (Accepted 2026-09-03) covered the unplanned keyless proposal
+ * review, so the only seats left for this sentence are the ones the ADR is
+ * deliberately keyless-only about — and those are refused by the identity fence
+ * one step earlier, which makes this the second of two layered guards rather
+ * than a surface an operator reaches today.
  */
 export const AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY =
   'You can preview strength here, but applying a different value still needs the gesture-authorship decision.';
