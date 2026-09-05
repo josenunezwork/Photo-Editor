@@ -15,12 +15,12 @@
  *
  * ## What it proves that no unit test can
  * That the gate is reachable at all from a real keyless run: that a person who
- * keeps one look on a canary in a three-photo project is offered exactly two
- * others, by name and with the version promise attached; that the press writes
- * one durable job saying `executionAuthority: 'none'` and one counted grant
- * bound to it; and — the half that matters most — that a run with no
- * Assignment, and a run whose Keep has been undone, both fall back to the ADR
- * 0028 bridge with its existing strings intact.
+ * keeps one look on a canary is offered the rest of that project's photos with
+ * the version promise attached, that a photo open in another tab is named and
+ * refused rather than counted, that the press writes one durable job saying
+ * `executionAuthority: 'none'`; and — the half that matters most — that a kept
+ * run with no Assignment falls back to the ADR 0028 bridge with its existing
+ * strings intact.
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -171,20 +171,32 @@ async function runAndKeepExposureLook(
   await expect(primary).toBeEnabled();
   await primary.click();
 
+  // The exposure goal is a two-turn local plan: one bounded inspection, then
+  // the adjustment itself, and each comes back for its own approval. So the
+  // loop is the honest shape — approving once and waiting for Keep would hang
+  // on the second proposal. It is bounded, and the bound is what fails loudly
+  // if the planner ever needs more turns than a reviewed run should take.
   const conversation = workspace.getByRole('region', {
     exact: true,
     name: 'Agent Run Conversation',
   });
-  const approve = conversation.getByRole('button', { name: 'Approve' });
-  await expect(approve).toBeVisible();
-  const actionId = await approve.getAttribute('data-agent-proposal-action-id');
-  expect(actionId).toBeTruthy();
-  await approve.click();
-  await expect(
-    conversation.locator(`button[data-agent-proposal-action-id="${actionId ?? ''}"]`),
-  ).toHaveCount(0);
-
   const keep = workspace.getByRole('button', { name: 'Keep Result', exact: true });
+  const approve = conversation.getByRole('button', { name: 'Approve' });
+  for (let turn = 0; turn < 4; turn += 1) {
+    // Gate on quiet ground before every press: whichever control appears next
+    // is the run's own signal that the previous turn settled.
+    await expect
+      .poll(async () => (await keep.count()) + (await approve.count()))
+      .toBeGreaterThan(0);
+    if (await keep.count()) break;
+    const actionId = await approve.getAttribute('data-agent-proposal-action-id');
+    expect(actionId).toBeTruthy();
+    await approve.click();
+    await expect(
+      conversation.locator(`button[data-agent-proposal-action-id="${actionId ?? ''}"]`),
+    ).toHaveCount(0);
+  }
+
   await expect(keep).toBeVisible();
   await keep.click();
 }
@@ -206,7 +218,7 @@ async function durableJobs(page: Page): Promise<
   });
 }
 
-test('offers the other two, and queues one authority-none job bound to one grant', async ({
+test('counts only the photo that can actually run, and queues one authority-none job bound to one grant', async ({
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
@@ -219,28 +231,46 @@ test('offers the other two, and queues one authority-none job bound to one grant
   const offer = workspace.getByTestId('agent-run-project-look-rollout');
   await expect(offer).toBeVisible();
   await expect(offer).toContainText('Do This to the Rest');
+  /*
+   * ONE, not two, and the browser is why this scenario says so.
+   *
+   * The fixture leaves `Second photo` open in its own editor tab — creating a
+   * document opens one — and a photo open in a tab is refused by name rather
+   * than changed underneath the person editing it. Written against the source
+   * this scenario expected two, and the run corrected it; asserting the skip
+   * line beside the count is what keeps that correction meaningful, because a
+   * count that silently dropped a photo would look identical.
+   */
   await expect(offer).toContainText(
-    'Each runnable photo gets a Library version before it changes.',
+    'This kept look can run on the other 1 photo in “Rollout portfolio”. '
+      + 'Each runnable photo gets a Library version before it changes.',
   );
+  await expect(
+    workspace.getByTestId('agent-run-project-look-rollout-skipped'),
+  ).toContainText('Close “Second photo” in every editor tab before including it.');
   // The ADR 0028 bridge is REPLACED, not decorated: an eligible rollout and a
   // "save a recipe and go elsewhere" offer must never be on screen together.
   await expect(workspace.getByTestId('agent-run-jobs-bridge')).toHaveCount(0);
 
-  const press = workspace.getByRole('button', { name: 'Do this to the other 2' });
+  const press = workspace.getByRole('button', { name: 'Do this to the other 1' });
   await expect(press).toBeEnabled();
   await press.click();
 
   await expect(
     workspace.getByTestId('agent-run-project-look-rollout-queued'),
-  ).toContainText('2 photos queued locally.');
+  ).toContainText('1 photo queued locally.');
   await expect
-    .poll(async () => (await durableJobs(page)).filter((job) => job.kind === 'project-look-rollout-v1').length)
+    .poll(async () =>
+      (await durableJobs(page)).filter(
+        (job) => job.kind === 'project-look-rollout-v1',
+      ).length,
+    )
     .toBe(1);
   const rollout = (await durableJobs(page)).find(
     (job) => job.kind === 'project-look-rollout-v1',
   );
   expect(rollout?.authority).toBe('none');
-  expect(rollout?.targets).toHaveLength(2);
+  expect(rollout?.targets).toHaveLength(1);
   browserErrors.assertClean();
 });
 
