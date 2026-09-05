@@ -1357,3 +1357,33 @@ CR8 <landed/partially landed/refused> in lanes 8a/8b/8c after CR5a: the dynamic-
 > **DEVIATION (implementation, 2026-09-05):** §10.6 assigns Look's browser proof to `touch-agent-run.browser.spec.ts`, which a concurrent lane owns this wave. Look's chip host is peek-only by `AgentLookFindings`'s own rule — on the desktop column the findings region already IS the accessible twin of the canvas pins — so the reading can only render at phone width. Implementation puts the scenario in `tests/e2e/agent-run.browser.spec.ts` inside a `test.describe` with its own `test.use({ hasTouch, isMobile, viewport: 375 x 812 })`, which scopes the viewport to that block and leaves every other scenario in the file on the project's desktop viewport. It also needs its own fixture: the shipped Look fixture is flat white and therefore already clipped everywhere, so no correction can INTRODUCE clipping over it and the critic would have nothing true to say.
 
 > **DEVIATION (implementation, 2026-09-05):** §3.11 requires three blinded reviewers whose majority label becomes the corpus reference. For the two clipping codes that ceremony would measure human agreement about a question that is not a matter of opinion — §3.11 rollout item 1 says so itself ("a pixel is clipped or it is not — is the one class whose synthetic boundary tests match the physical event"). `tests/e2e/cr8-critic-calibration.editor-canary.spec.ts` therefore adjudicates each trial by an EXHAUSTIVE per-pixel count of the same two frames, written in the spec from the encoded-threshold definition rather than imported, so the reference is a second opinion rather than a second call to the same function; what the corpus then measures is the two things that can actually go wrong between the physical event and the voice, the inspection's stride sampling and the trigger's rounding. The corpus covers the two clipping codes only and calibrates no other code, which is exactly the rollout order §3.11 fixes. Its input is ninety real `Shift+Arrow` presses on the shipped Brightness handle across three fixture families in three browser sessions; no store call is used as input, and the spec's last assertions are that `AGENT_CRITIC_CALIBRATION_V1` is byte-identical to the shipped value, so measuring a rollout can never become approving one.
+
+### CR8-evidence — the clipping calibration measurement (2026-09-05)
+
+`tests/e2e/cr8-critic-calibration.editor-canary.spec.ts`, corpus version
+`cr8-clipping-2026-09-05`, run under `--project=chromium-desktop` on a dev build of
+`cr8evidence-impl` at `81ebd6e2`. **390 trials** — 130 real `Shift+Arrow` presses on the shipped
+Contrast handle over each of three bimodal fixture families, each family in its own browser
+session. Adjudication is an exhaustive per-pixel count of the same two frames, written in the spec
+from the encoded-threshold definition rather than imported (see the deviation above on why the
+clipping class does not need three blinded human reviewers).
+
+| code | TP | FN | FP | TN | FNR (95% Wilson) | FPR (95% Wilson) |
+|---|---:|---:|---:|---:|---|---|
+| `highlight-clipping-introduced` | 40 | 0 | 350 → 0 | 350 | **0.00** (0 – 0.0876) | **0.00** (0 – 0.0109) |
+| `shadow-clipping-introduced` | 40 | 0 | 350 → 0 | 350 | **0.00** (0 – 0.0876) | **0.00** (0 – 0.0109) |
+
+Read honestly, for the owner's § 3.11 rollout decision:
+
+- **The point estimates meet § 11.19 item 4's approved targets** (clipping FNR ≤ 2 %, FPR ≤ 5 %)
+  with no error of either kind in 390 trials. The shipped stride sampler and the trigger's rounding
+  agreed with the exhaustive physical event on every single frame pair.
+- **The false-negative interval does not yet.** With 40 positives the 95 % Wilson upper bound is
+  8.76 %, above the 2 % target; tightening it below 2 % needs roughly 150 positive trials per code,
+  which is more sweep legs and more fixture families, not a different method. The false-positive
+  interval is already inside its 5 % target at 1.09 %.
+- **Nothing was enabled.** The run's last three assertions are that
+  `AGENT_CRITIC_CALIBRATION_V1` is byte-identical to the shipped value — `clipping: 'approved'`,
+  `nonClipping: 'bench-only'`, `corpusVersion: null` — and no non-clipping voice or Guard offer is
+  calibrated by this corpus at all. Enabling either remains the one-line owner commit § 3.11 rollout
+  items 2 and 3 describe, with these numbers as its evidence.
