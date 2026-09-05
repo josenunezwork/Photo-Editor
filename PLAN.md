@@ -1832,3 +1832,45 @@ lease's owner token" **survived** 116 tests and is recorded as an equivalent mut
 monotonic generation and the live-lease check cover a stale owner); a discriminating case — a lease replaced
 by a different owner mid-capture — is handed to the cr8-evidence tail lane. Landed by fast-forward at `44f0acce` (a first landing chain on 2026-09-04 recorded `c3c17f3a` by mistake: its fast-forward was refused because main had moved by one docs commit after the gate's rebase, and the branch was recreated from the gated tip and landed here).
 
+
+## Canvas Reply — cr8c + cr8c-wire: the Guard, the measured reprice, and real ΔE receipts (2026-09-04)  ✅
+
+Landed as one union under north-star §11.37 (a root and its publisher in one landing). **cr8c (Opus, no
+browser):** the Guard root under `editor-coach-lazy/` — the editor-side history cache (`editorStore` gains
+`command` + `generation` on the post-render history target; a divergent push pinned), the two verified
+correction candidates (white-balance drift → Auto White Balance, zone-contrast collapse → Auto Contrast,
+compiled from the shipped auto-enhance math: the staged node proven byte-identical to the node the store's
+own command appends from the same histogram, and the committed node byte-identical to the staged one, with
+a node-fingerprint fence at commit), the Guard line and its copy, the controller behind a memoised dynamic
+edge, and suppression that is keyless, tightening-only (a repeat press cannot shorten a live row), expiring
+(seven days, `gimpshop:editor-guard-suppressions-v1`, ≤ 4 rows, expiry needs no write, unreadable storage →
+no line and no offer) — with `AGENT_CRITIC_GUARD_OFFERS_ENABLED_V1 = false` by §11.19 item 4, so the line
+shows and no correction control renders in this build. **The non-Agent fence repriced 232 → 240** (N =
+ceil(229.45 + 7.79 + 2.55), headroom-neutral, north-star §11.31's argument written onto the constant:
+no eviction set exists, 58 % of the family is LiteRT's hash-pinned glue, zero duplication anywhere in the
+build; `bundle-audit.md` §1/§5 updated). **The private checkpoint-diff capability** cr8b's evidence port
+needed, wired through `useAutomationRuntime.ts`: a Jobs run can now yield a real ΔE receipt and reach the
+digest's "clear batch" copy outside tests. Three pins beyond the granted scope, accepted: the Guard became
+the second importer of the critic projection and the mutation checkpoint, Rollup extracts a module shared
+by two manual chunks into install-precached `assets/` (+3.96 kB against 4.35 of headroom on the first
+build), and pinning by fetcher — projection and calibration beside the evaluator in `agent-learn`, the
+checkpoint in `agent-run` — took that to +0.93 with the Agent fence −0.14. Eight deviations (pasted by the
+wire lane): the commit's binding proof through the executor rather than a re-evaluated witness (the exact
+publication carries no `DocumentCommitWitness`); `generation` as a monotonic per-mint sequence; the
+keyless eligibility fact declared as an authority-free session publication that fails closed, with no
+production publisher (the wire); the Guard's own `checkpointDiff` null; cr1's owner-keyed transient slot
+refusing a Guard with no token (unreachable while offers are off); the staged announcement carrying the
+bench's clause once; `useAutomationRuntime.ts` and two tests edited for deliverable 3; the documentation
+group left to the wire. **cr8c-wire:** the publisher — `AgentRunWorkspace` publishes the retained, explicit `runSourceChoice === 'local-planner'` through a layout effect that fails closed on unmount and on any move to a provider seat (not `effectiveRunSource`, not `instantAvailability`, not a live run's source: each is one of §2.1 constraint 1's forbidden inferences) — plus AX33 clause 16 over the Guard composite (the first surface the scan reads outside `src/ui/automation`), two browser scenarios (a keyless inert Exposure → the clean sentence with zero controls; a Threshold → "Guard · Highlight clipping increased …%" with exactly one suppression button and no Approve; a provider seat → the line goes; a session that never opens Agent Run fetches no `editor-coach-lazy`), the manuals and the changelog row, and **two granted product fixes without which the Guard reached no browser at all**: the seed effect's one-way latch (set before `await loadEvaluator()`, never released in cleanup — StrictMode's remount cancelled the only seed, and any mid-flight dependency change does the same in production; the same class as cr3b's rail) and a clean report that claimed it had not been measured (six of eight critics `clean`, the two perceptual ones `notMeasured` by design → three honest sentences routed off the projection). A third defect the wire could not own — `AgentRunSourceSelector` rendering `checked` from the effective source, so the explicit local-planner choice can never be made on the keyless-only static build — was fixed by a short successor: `AgentRunSourceSelector` painted a *resolution* as a *selection* (`checked={effective === option.value}`), and `resolveAgentRunSourceV1('auto', companionReady=false)` returns `local-planner`, so a press on the already-checked radio fired no change and `runSourceChoice` could never leave `'auto'`; now `checked={choice === option.value}` (`'auto'` checks nothing; the collapsed summary still names the effective source), four selector cases, one workspace case that reproduces the swallowed change event behaviourally, the Guard scenario's manufactured double press removed, three reds under mutation; fourteen unit settle gates in two workspace suites that had leaned on the pre-checked radio now read the source summary (orchestrator edit). The whole agent config ran 134/134 in the fixer's tree, 0.6 min faster than baseline. Seven further deviations, including that reachability narrowing.
+
+**Verification (cr8c).** 86 Guard unit/component tests; 55 files / 882 tests on the Jobs side including
+the new real-receipt case; every cheap `verify` step green; the four registration suites green. Lane
+mutation arms red and restored by sha256 (a candidate offered without proof; the improvement floor
+deleted; the commit's fingerprint fence deleted; the editor-coach precache predicate → 4 red).
+Orchestrator mutant "the suppression duration is zero" → 2 red (`suppresses for exactly seven days`; `suppresses only the implicated code, and expires on its own`), restored by sha256. **Bytes (cr8c):** entry
++0.75, boot +0.74, install-precache +0.93 (`CanvasView` / `CanvasActionsContext` / `editorStore` /
+`useAutomationRuntime` seams), Agent on-demand −0.14, non-Agent 229.45 → **237.24 of 240** (M = 7.62 kB,
+one chunk holding exactly the nine pinned modules; churn outside the root 0.17 kB). **Verification
+(union).** Full serial Vitest on cr8c's rebased tree (the allowlist merged from the feed lane's rewrite and
+cr8c's seven additive entries; the critic scan 19 green) **13,960 passed**. Union gate over the rebased tree (`9b4ebb3c`, the lint debt from the settle-gate repair cleared first): full serial Vitest **13,976 passed** on the union tree, byte gates green (install-precache 1123.42, Agent on-demand 393.96, non-Agent 237.37 of 240), `chromium-desktop` **108 passed**; agent config 130/134 in a 29-minute run under a load average near eight (the three Wave 1 lanes building alongside it, north-star §12) — the four reds are long-landed consent and history scenarios cr8 never touches, and all four pass alone on the same tree, so they are in-suite load timing, not cr8's. The wave-gate rule that follows: the wave gate runs on quiet ground with no lane building.
+
