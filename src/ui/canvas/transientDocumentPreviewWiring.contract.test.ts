@@ -55,6 +55,25 @@ const RELEASED_CANVAS_REPLY_OWNER: AgentWorkspacePeekRegistration = Object.freez
   ...CANVAS_REPLY_OWNER,
   active: false,
 });
+/**
+ * CR6c's two owners (north-star §11.32, §11.39).
+ *
+ * `look-marks` carries the one verb its seat cannot get from anywhere else —
+ * there is no chip host over a photograph — and `ring-assist` carries none at
+ * all, because the ring's single acceptance is `Use Selected Region` on the
+ * canvas's own candidate review.
+ */
+const LOOK_MARKS_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
+  kind: 'look-marks' as const,
+  ownerToken: 'agent-look-marks:document:2',
+  active: true,
+  settle: () => undefined,
+});
+const RING_ASSIST_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
+  kind: 'ring-assist' as const,
+  ownerToken: 'agent-ring-assist:circle-it-noun-1',
+  active: true,
+});
 
 /**
  * CR1's Canvas seam, read as source.
@@ -330,6 +349,8 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     canvasReply: PROPOSAL_REPLY,
     instantFrameGroup: RUN_HISTORY_GROUP,
     instantKeep: KEEP,
+    lookMarks: false,
+    ringAssist: true,
     occupant: 'canvas-reply',
     stripOwner: 'canvas-reply',
   },
@@ -339,6 +360,8 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     canvasReply: PROPOSAL_REPLY,
     instantFrameGroup: null,
     instantKeep: null,
+    lookMarks: false,
+    ringAssist: false,
     occupant: 'canvas-reply',
     stripOwner: 'canvas-reply',
   },
@@ -348,6 +371,8 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     canvasReply: null,
     instantFrameGroup: RUN_HISTORY_GROUP,
     instantKeep: KEEP,
+    lookMarks: true,
+    ringAssist: false,
     occupant: 'instant-run-history',
     stripOwner: 'run-history',
   },
@@ -357,6 +382,8 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     canvasReply: null,
     instantFrameGroup: null,
     instantKeep: KEEP,
+    lookMarks: false,
+    ringAssist: false,
     occupant: null,
     stripOwner: null,
   },
@@ -366,8 +393,32 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     canvasReply: null,
     instantFrameGroup: RUN_HISTORY_GROUP,
     instantKeep: null,
+    lookMarks: false,
+    ringAssist: false,
     occupant: null,
     stripOwner: null,
+  },
+  {
+    id: 'change marks published over the committed frame, nothing pending',
+    owner: 'cr6c',
+    canvasReply: null,
+    instantFrameGroup: null,
+    instantKeep: null,
+    lookMarks: true,
+    ringAssist: false,
+    occupant: null,
+    stripOwner: 'look-marks',
+  },
+  {
+    id: 'an armed Circle It ring, and nothing proposed at all',
+    owner: 'cr6c',
+    canvasReply: null,
+    instantFrameGroup: null,
+    instantKeep: null,
+    lookMarks: false,
+    ringAssist: true,
+    occupant: null,
+    stripOwner: 'ring-assist',
   },
   {
     id: 'no review and no Instant window',
@@ -375,6 +426,8 @@ const CHIP_HOST_OCCUPANT_MATRIX = [
     canvasReply: null,
     instantFrameGroup: null,
     instantKeep: null,
+    lookMarks: false,
+    ringAssist: false,
     occupant: null,
     stripOwner: null,
   },
@@ -403,6 +456,14 @@ function registrationsFor(
     }) === null
       ? []
       : [RUN_HISTORY_OWNER]),
+    // CR6c's two seats are state the run loop already holds — a live marks
+    // presentation over the frame on screen, and an armed ring waiting for a
+    // gesture — so they are row facts rather than derivations. Both are listed
+    // LAST on purpose: registration order must not be able to win the strip,
+    // and the rows above deliberately place them under an owner that outranks
+    // them.
+    ...(row.lookMarks ? [LOOK_MARKS_OWNER] : []),
+    ...(row.ringAssist ? [RING_ASSIST_OWNER] : []),
   ];
 }
 
@@ -503,5 +564,43 @@ describe('who owns the phone peek strip', () => {
 
   it('asks for nothing when no owner is registered', () => {
     expect(agentWorkspacePeekOwnerV1([])).toBeNull();
+  });
+
+  /**
+   * CR6c (north-star §11.32, §11.39) — the whole order, stated once.
+   *
+   * `canvas-reply > run-history > look-marks > ring-assist`. Every step down
+   * is a step further from a live decision: pixels not yet applied, pixels
+   * applied inside an open window, pixels applied and settled with an
+   * explanation over them, and finally a canvas on which nothing has been
+   * proposed at all. Each pair is asserted in BOTH registration orders,
+   * because effect order is not a safety property and the run loop's
+   * registration sequence is not the one a reader would guess.
+   */
+  it('ranks all four owner kinds, in both registration orders', () => {
+    const ORDER = [
+      CANVAS_REPLY_OWNER,
+      RUN_HISTORY_OWNER,
+      LOOK_MARKS_OWNER,
+      RING_ASSIST_OWNER,
+    ] as const;
+    for (let higher = 0; higher < ORDER.length; higher += 1)
+      for (let lower = higher + 1; lower < ORDER.length; lower += 1) {
+        const winner = ORDER[higher]!;
+        const loser = ORDER[lower]!;
+        expect(agentWorkspacePeekOwnerV1([winner, loser]), `${winner.kind} outranks ${loser.kind}`).toBe(winner);
+        expect(agentWorkspacePeekOwnerV1([loser, winner]), `${winner.kind} outranks ${loser.kind}, registered second`).toBe(winner);
+      }
+    // All four at once still resolves to exactly one strip.
+    expect(agentWorkspacePeekOwnerV1([...ORDER].reverse())).toBe(CANVAS_REPLY_OWNER);
+  });
+
+  it('hands the strip down the table when the owner above it goes inactive', () => {
+    const settledMarks = Object.freeze({ ...LOOK_MARKS_OWNER, active: false });
+    expect(agentWorkspacePeekOwnerV1([settledMarks, RING_ASSIST_OWNER])).toBe(RING_ASSIST_OWNER);
+    // And a seat that has settled on its own holds nothing: Keep retires the
+    // marks, and a strip over a photograph with no marks on it is a strip
+    // making a claim about pixels it is no longer annotating.
+    expect(agentWorkspacePeekOwnerV1([settledMarks])).toBeNull();
   });
 });

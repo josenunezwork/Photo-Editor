@@ -648,9 +648,13 @@ describe('the touch-consent invariant (clause 9: the second peek owner asks, it 
     // consent-adjacent surface, and the guard is that it carries no verb — the
     // window's one settlement path stays the host's single `primaryAction`
     // slot, which clauses 4 and 8 already hold to one labelled press.
+    // CR6c added two owner kinds below this one, so the slice ends at the next
+    // declaration rather than at the union: the run-history owner's claim is
+    // about the run-history owner, and reading its successors' members would
+    // make this clause pass or fail for the wrong file.
     const owner = source.slice(
       source.indexOf('export interface AgentWorkspaceRunHistoryPeekOwnerV1'),
-      source.indexOf('export type AgentWorkspacePeekRegistration'),
+      source.indexOf('export interface AgentWorkspaceLookMarksPeekOwnerV1'),
     );
     expect(owner, 'the run-history owner is a declared interface').toContain("readonly kind: 'run-history';");
     for (const verb of ['keep', 'approve', 'settle', 'undo', 'rewind', 'exit', 'returnToReview'])
@@ -1061,5 +1065,106 @@ describe('the touch-consent invariant (clause 16: the Guard line is copy)', () =
       return;
     }
     if (!offer?.staged) {`);
+  });
+});
+
+describe('the touch-consent invariant (clause 17: the post-edit marks seat has one verb)', () => {
+  const CONTEXT = 'agentRun/workspace/AgentWorkspacePeekContext.tsx';
+  const WORKSPACE = 'agentRun/AgentRunWorkspace.tsx';
+
+  /*
+    CR6c (north-star §11.32). Clause 9 holds the run-history owner to identity
+    alone, and its reason is that the window's settlement already reaches the
+    strip through the shared chip host's ONE `primaryAction` slot. The post-edit
+    marks seat has no chip host — the marks are pins on the photograph, not
+    frames in a listbox — so its settlement has to live on the registration.
+
+    That makes the registration a consent-adjacent surface for the second time
+    in this program, and the guard is arithmetic rather than prose: exactly one
+    function member, named `settle`, and in the workspace exactly one binding
+    for it, to the retirement every other route already uses. A second
+    settlement path — a `keep` that also resolves a review, an `undo`, a second
+    `presentTransientCanvasMarks({kind:'clear'})` site — turns this red.
+  */
+  it('gives the look-marks owner identity and exactly one verb', () => {
+    const source = surface(CONTEXT);
+    const owner = source.slice(
+      source.indexOf('export interface AgentWorkspaceLookMarksPeekOwnerV1'),
+      source.indexOf('export interface AgentWorkspaceRingAssistPeekOwnerV1'),
+    );
+    expect(owner, 'the look-marks owner is a declared interface')
+      .toContain("readonly kind: 'look-marks';");
+    expect(owner.match(/=>/gu), 'exactly one callback member').toHaveLength(1);
+    expect(owner).toContain('readonly settle: () => void;');
+    // And it is the retirement verb, never a decision one. `Keep` is the
+    // strip's LABEL — the post-commit verdict from § 4's verb table — but the
+    // registration may not carry a second route to any of these.
+    for (const verb of ['approve', 'keep', 'undo', 'revert', 'rewind', 'stop', 'apply'])
+      expect(owner, `a \`${verb}\` member here would be a second decision route`)
+        .not.toMatch(new RegExp('readonly\\s+' + verb, 'iu'));
+  });
+
+  it('gives the ring-assist owner identity and nothing else', () => {
+    const source = surface(CONTEXT);
+    const owner = source.slice(
+      source.indexOf('export interface AgentWorkspaceRingAssistPeekOwnerV1'),
+      source.indexOf('export type AgentWorkspacePeekRegistration'),
+    );
+    expect(owner).toContain("readonly kind: 'ring-assist';");
+    // cr7 § 3.4: `Use Selected Region` on the canvas's own candidate review is
+    // the ring's single acceptance. Nothing here may become a second one.
+    expect(owner).not.toContain('=>');
+  });
+
+  it('pins the precedence order as data, and consults nothing else', () => {
+    const source = surface(CONTEXT);
+    expect(source).toContain(`const AGENT_WORKSPACE_PEEK_OWNER_PRECEDENCE_V1: readonly AgentWorkspacePeekOwnerKind[] = [
+  'canvas-reply',
+  'run-history',
+  'look-marks',
+  'ring-assist',
+];`);
+    // One table, one reader. A second precedence expression anywhere would let
+    // a handler pick a different owner than the Shell rendered for.
+    expect(
+      source.match(/AGENT_WORKSPACE_PEEK_OWNER_PRECEDENCE_V1/gu),
+      'the table is declared once and read once',
+    ).toHaveLength(2);
+  });
+
+  it('routes the seat’s Keep to the one existing retirement, and to nothing else', () => {
+    // Scanned directly rather than added to `REVIEW_SURFACES`: the run loop is
+    // a 12,000-line file whose handler vocabulary belongs to a dozen surfaces
+    // it composes, and clause 1's whole-file ban is a claim about a component,
+    // not about a coordinator. What is asserted here is this seat's own shape.
+    const workspace = blankComments(readFileSync(join(AUTOMATION_ROOT, WORKSPACE), 'utf8'));
+    expect(workspace).toContain('settle: clearHotspotMarks,');
+    // The strip's primary is that same callback, by identity: no wrapper, no
+    // second effect, nothing chained behind it.
+    expect(workspace).toContain('onClick={clearHotspotMarks}');
+    // And the retirement itself stays the ONE place that clears the marks.
+    expect(
+      workspace.match(/presentTransientCanvasMarks\(\{\n {6}kind: 'clear',/gu),
+      'exactly one marks-clear call site in the workspace',
+    ).toHaveLength(1);
+    // The seat's controls are labelled presses. No gesture vocabulary reaches
+    // the strip at all — the pins on the photograph are the only pointer
+    // surface this feature has, and they live in the canvas overlay.
+    const strip = workspace.slice(
+      workspace.indexOf('data-agent-look-marks-strip="true"'),
+      workspace.indexOf('lookMarksPeekHost,\n              )'),
+    );
+    expect(strip.length, 'the strip is found in source').toBeGreaterThan(0);
+    for (const banned of [
+      'onTouchStart',
+      'onTouchEnd',
+      'onDoubleClick',
+      'onPointerDown',
+      'onPointerUp',
+      'onPointerMove',
+      'onKeyDown',
+    ])
+      expect(strip, `${banned} would put a gesture on the seat`).not.toContain(banned);
+    expect(strip.match(/type="button"/gu), 'both controls are buttons').toHaveLength(2);
   });
 });

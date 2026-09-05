@@ -29,19 +29,52 @@ export interface AgentWorkspaceSheetModeRequest {
 }
 
 /**
- * Who is asking for the strip (north-star § 11.22).
+ * Who is asking for the strip (north-star § 11.22, § 11.32, § 11.39).
  *
  * CR1 shipped one kind: a proposal whose speculative pixels are on the canvas.
  * CR4-mount then put the same chip host on screen for a live run-history group
  * — the state in which nothing is pending review — and that seat had no way to
  * ask for peek at all, so on a phone its Keep and its exit rendered nowhere.
+ * CR6c adds the two remaining states in which the photograph, and not the
+ * review column, is the thing the person needs: post-edit change marks that
+ * have just been published over a committed frame (`look-marks`), and a Circle
+ * It ring that has been armed and is waiting for someone to draw it
+ * (`ring-assist`). Both were measured in Chromium behind an `aria-modal` sheet
+ * that covered the canvas outright.
  *
  * The kind decides exactly two things and nothing else: who may request the
- * strip, and which owner wins when both exist. It mints no authority, carries
- * no verb, and does not change peek entry, exit, focus hand-back, the re-entry
- * guard, or the 375-px geometry — all of which stay CR1's.
+ * strip, and which owner wins when several exist. It mints no authority and
+ * does not change peek entry, exit, focus hand-back, the re-entry guard, or the
+ * 375-px geometry — all of which stay CR1's.
  */
-export type AgentWorkspacePeekOwnerKind = 'canvas-reply' | 'run-history';
+export type AgentWorkspacePeekOwnerKind =
+  | 'canvas-reply'
+  | 'run-history'
+  | 'look-marks'
+  | 'ring-assist';
+
+/**
+ * The precedence order, written once as data (north-star § 11.22's "a later
+ * lane's owner kind is a row in a table instead of a paragraph").
+ *
+ * Earlier wins. The order is not arbitrary and each step is a statement about
+ * what the person is being asked:
+ *
+ *   1. `canvas-reply` — pixels that are NOT applied yet and a decision is
+ *      pending. Nothing may stand over an uncommitted view.
+ *   2. `run-history` — pixels that ARE applied, inside a live Instant window
+ *      whose marks are unsettled.
+ *   3. `look-marks` — pixels that are applied and settled, annotated with what
+ *      measurably changed. It explains; it never re-decides.
+ *   4. `ring-assist` — nothing has happened at all yet; the canvas is waiting
+ *      for a gesture that stages a region for review.
+ */
+const AGENT_WORKSPACE_PEEK_OWNER_PRECEDENCE_V1: readonly AgentWorkspacePeekOwnerKind[] = [
+  'canvas-reply',
+  'run-history',
+  'look-marks',
+  'ring-assist',
+];
 
 /** What every owner supplies, whatever it is presenting. */
 interface AgentWorkspacePeekOwnerIdentityV1 {
@@ -84,12 +117,52 @@ export interface AgentWorkspaceRunHistoryPeekOwnerV1
   readonly kind: 'run-history';
 }
 
-export type AgentWorkspacePeekRegistration =
-  | AgentWorkspaceCanvasReplyPeekOwnerV1
-  | AgentWorkspaceRunHistoryPeekOwnerV1;
+/**
+ * CR6c's owner (north-star § 11.32): the post-edit change marks, published over
+ * a frame that has already committed.
+ *
+ * It carries identity and ONE verb, and the verb is deliberately the one this
+ * seat cannot be given by anybody else. The run-history owner needs none
+ * because its `Keep` reaches the strip through the shared chip host's single
+ * `primaryAction` slot; there is no chip host here — the marks are on the
+ * photograph, not in a listbox — so the seat's own settlement is what the strip
+ * renders.
+ *
+ * `settle` is bound to the SAME retirement every other route already uses (the
+ * next commit, Stop, Clear, a document replacement, closing the workspace). It
+ * is not a second settlement path and it must never become one: retiring the
+ * marks is presentation, it applies nothing, reverts nothing, and touches
+ * neither History nor the run.
+ */
+export interface AgentWorkspaceLookMarksPeekOwnerV1
+  extends AgentWorkspacePeekOwnerIdentityV1 {
+  readonly kind: 'look-marks';
+  /** Retires the published marks. Presentation only; nothing else. */
+  readonly settle: () => void;
+}
 
 /**
- * Which registered owner holds the strip (north-star § 11.22).
+ * CR6c's fourth owner (north-star § 11.39): a Circle It ring that has been
+ * armed and is waiting for a gesture on the canvas.
+ *
+ * Like the run-history owner it carries no verb at all. The ring's one
+ * acceptance is `Use Selected Region` on the candidate review the canvas mounts
+ * for itself, and giving this registration a second route to it would be the
+ * "second decision surface" § 11.22 already refused once.
+ */
+export interface AgentWorkspaceRingAssistPeekOwnerV1
+  extends AgentWorkspacePeekOwnerIdentityV1 {
+  readonly kind: 'ring-assist';
+}
+
+export type AgentWorkspacePeekRegistration =
+  | AgentWorkspaceCanvasReplyPeekOwnerV1
+  | AgentWorkspaceRunHistoryPeekOwnerV1
+  | AgentWorkspaceLookMarksPeekOwnerV1
+  | AgentWorkspaceRingAssistPeekOwnerV1;
+
+/**
+ * Which registered owner holds the strip (north-star § 11.22, § 11.32).
  *
  * A pending review outranks a settled window, always: its strip's primary is
  * `Approve` over pixels that are not applied yet, and the run-history seat's is
@@ -97,25 +170,34 @@ export type AgentWorkspacePeekRegistration =
  * would put the post-commit verb over an uncommitted view — so `canvas-reply`
  * wins whenever both are active, which is also what makes § 11.21's "second
  * control is `Back to Review` only if a review is pending" true by
- * construction rather than by a second condition somewhere else.
+ * construction rather than by a second condition somewhere else. The same
+ * argument extends down the table: change marks explain a frame that is
+ * already settled, and an armed ring is a state in which nothing has been
+ * proposed at all, so neither may take the strip from a live decision.
  *
  * An inactive owner is not an owner: CR1 sets `active: false` once its frame
  * is released but its review is still up, and that state must hand the strip
  * back rather than hold it empty.
  *
  * Exported as a rule rather than written inline so a later lane's owner kind is
- * a row in a table instead of a paragraph in a component.
+ * a row in a table instead of a paragraph in a component. Registration order is
+ * deliberately not consulted: effect order is not a safety property.
  */
 export function agentWorkspacePeekOwnerV1(
   registrations: readonly AgentWorkspacePeekRegistration[],
 ): AgentWorkspacePeekRegistration | null {
-  let runHistory: AgentWorkspacePeekRegistration | null = null;
+  let held: AgentWorkspacePeekRegistration | null = null;
+  let heldRank = Number.POSITIVE_INFINITY;
   for (const registration of registrations) {
     if (!registration.active) continue;
-    if (registration.kind === 'canvas-reply') return registration;
-    runHistory ??= registration;
+    const rank = AGENT_WORKSPACE_PEEK_OWNER_PRECEDENCE_V1.indexOf(registration.kind);
+    // An unranked kind cannot silently win the strip: it is not an owner at all
+    // until it is a row in the table above.
+    if (rank < 0 || rank >= heldRank) continue;
+    held = registration;
+    heldRank = rank;
   }
-  return runHistory;
+  return held;
 }
 
 export interface AgentWorkspacePeekContextValue {

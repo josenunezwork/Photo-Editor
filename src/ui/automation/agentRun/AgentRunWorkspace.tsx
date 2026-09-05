@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 /** Supplied by the IMP24 build flag split (lane A). */
 declare const __LOCAL_AI_COMPANION__: boolean;
@@ -531,7 +532,11 @@ import {
   AGENT_CANVAS_REPLY_CLEARED_COPY,
   AGENT_CANVAS_REPLY_FALLBACK_TARGET,
   AGENT_CANVAS_REPLY_FALLBACK_TITLE,
+  AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
   AGENT_CANVAS_REPLY_VISUAL_LABEL_COPY,
+  AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY,
+  AGENT_LOOK_MARKS_READ_COPY,
+  AGENT_LOOK_MARKS_READ_TOOLTIP_COPY,
   agentCanvasReplyShownSentenceV1,
   agentPlanStrengthReleasedRowsV1,
 } from '@/ui/automation/agentRun/workspace/copy';
@@ -1754,6 +1759,28 @@ export function AgentRunWorkspace({
    */
   const hotspotMarksOwnerToken = useRef<object>({}).current;
   const hotspotMarksLeaseRef = useRef<string | null>(null);
+  /**
+   * CR6c (north-star § 11.32) — the same publication, as RENDERABLE state.
+   *
+   * The lease above is a ref because the run loop clears it synchronously from
+   * paths React has not rendered yet. The phone seat needs the opposite: a
+   * value a render can read, so the workspace can ask CR1's peek registration
+   * for a strip while — and only while — marks are actually on the photograph
+   * for the frame that is actually on screen. It carries the document binding
+   * for that second half; the marks host applies the identical rule to decide
+   * whether to draw (`transientCanvasMarksAreCurrentV1`), and a seat that
+   * outlived the pixels it describes would hold a strip over nothing.
+   *
+   * `firstMarkId` is what the strip's reading control addresses before anyone
+   * has touched a pin. It is presentation, not authority.
+   */
+  const [hotspotMarksSeat, setHotspotMarksSeat] = useState<Readonly<{
+    documentId: string;
+    sourceRevision: number;
+    firstMarkId: string;
+  }> | null>(null);
+  /** The pin the strip's reading control will open. Moved only by an activation. */
+  const hotspotReadMarkIdRef = useRef<string | null>(null);
   /**
    * Exact-object authority for a single local result capture. It exists only
    * after the latest non-skipped mutation receipt proves the current document
@@ -2994,6 +3021,13 @@ export function AgentRunWorkspace({
   const clearHotspotMarks = useCallback(() => {
     const lease = hotspotMarksLeaseRef.current;
     hotspotMarksLeaseRef.current = null;
+    // CR6c — the phone seat ends wherever the marks end, and this is the ONE
+    // retirement: Keep on the strip, the next commit, Stop, Clear, a document
+    // replacement and closing the workspace all arrive here. The seat is
+    // dropped unconditionally, ahead of the early return, because a seat with
+    // no lease is a strip over nothing.
+    setHotspotMarksSeat(null);
+    hotspotReadMarkIdRef.current = null;
     if (!lease) return;
     actionsRef.current?.presentTransientCanvasMarks({
       kind: 'clear',
@@ -6590,15 +6624,22 @@ export function AgentRunWorkspace({
                 observedDocument,
                 committedDocument,
               );
+              const hotspotMarks = agentLookHotspotMarksV1(visualDiff.hotspots);
               const shown = actions.presentTransientCanvasMarks({
                 activeMarkId: null,
                 documentId: committedDocument.id,
                 kind: 'show',
-                marks: agentLookHotspotMarksV1(visualDiff.hotspots),
-                onActivate: () => {
+                marks: hotspotMarks,
+                onActivate: (markId: string) => {
                   // A post-edit pin explains; it never applies, keeps or
                   // reverts. The canvas host opens the human-only provenance
                   // reading when the sidecar below is present.
+                  //
+                  // CR6c — remembering WHICH pin was last activated is the only
+                  // thing this callback now does, and it is presentation: the
+                  // phone strip's reading control addresses that pin instead of
+                  // asking a person to find a 44 px target on a photograph.
+                  hotspotReadMarkIdRef.current = markId;
                 },
                 ownerToken: hotspotMarksOwnerToken,
                 regionLabel: AGENT_LOOK_HOTSPOT_REGION_NAME_COPY,
@@ -6627,6 +6668,18 @@ export function AgentRunWorkspace({
               });
               hotspotMarksLeaseRef.current =
                 shown.code === 'presented' ? shown.leaseToken : null;
+              // CR6c — the seat exists only for a presentation the canvas
+              // actually accepted, and it carries the exact frame the marks
+              // were measured on.
+              const firstMarkId = hotspotMarks[0]?.id ?? null;
+              if (shown.code === 'presented' && firstMarkId !== null) {
+                hotspotReadMarkIdRef.current = firstMarkId;
+                setHotspotMarksSeat(Object.freeze({
+                  documentId: committedDocument.id,
+                  firstMarkId,
+                  sourceRevision: committedDocument.revision,
+                }));
+              }
             }
             // ADR 0033: retain the locally computed heatmap as the `diff`
             // part of the next verify observation — the identical raster the
@@ -10041,6 +10094,126 @@ export function AgentRunWorkspace({
     registerCanvasReplyPeek,
   ]);
 
+  /*
+    ── CR6c: the third peek owner — Look's post-edit marks (north-star §11.32) ─
+
+    CR6b published the change hotspots and Chromium then measured what a phone
+    could do with them: nothing at all. At 375 × 812 the workspace sheet is
+    `aria-modal` again after a keyless commit and covers the photograph outright,
+    so `isolateAgentWorkspaceModalBackground` has marked every sibling branch
+    `inert`; each pin sat in an inert subtree, `elementFromPoint` at a pin's own
+    centre returned a control inside the sheet, and the only exit was Close —
+    which retires the marks with the workspace. The isolation is CORRECT. What
+    was missing is an owner that asks for the non-modal strip, which §11.22 made
+    a table row rather than a paragraph precisely so this lane could add one.
+
+    Three live reads gate it, and they are the same three §11.32 names:
+
+      1. a presentation the canvas accepted, still describing the frame on
+         screen — the marks host's own currency rule, applied here so the seat
+         cannot outlive the pixels it annotates;
+      2. the keyless seat, read from the live run's own recorded source rather
+         than the provisional `effectiveRunSource` a companion probe may still
+         be resolving (CR6b's gate, unchanged);
+      3. nothing pending and no Instant window — which the precedence table
+         also enforces, so a review can never be pushed aside by an
+         explanation of an edit that already landed.
+  */
+  const hotspotSeatCurrent = hotspotMarksSeat !== null
+    && currentDocument !== null
+    && currentDocument.id === hotspotMarksSeat.documentId
+    && currentDocument.revision === hotspotMarksSeat.sourceRevision;
+  const lookMarksSeatActive = hotspotSeatCurrent
+    && runSourceLive === 'local-planner'
+    && canvasReplyOffer === null
+    && !instantStripActive;
+  const lookMarksOwnerToken = hotspotMarksSeat === null
+    ? ''
+    : 'agent-look-marks:' + hotspotMarksSeat.documentId + ':' + hotspotMarksSeat.sourceRevision.toString();
+  useEffect(() => {
+    if (!lookMarksSeatActive) return;
+    return registerCanvasReplyPeek({
+      kind: 'look-marks',
+      ownerToken: lookMarksOwnerToken,
+      active: true,
+      // The seat's ONE verb, and it is the retirement every other route
+      // already uses. A second settlement path here would be a second
+      // decision surface over an edit that has already landed.
+      settle: clearHotspotMarks,
+    });
+  }, [clearHotspotMarks, lookMarksOwnerToken, lookMarksSeatActive, registerCanvasReplyPeek]);
+
+  /**
+   * The strip's reading control, as a forwarded press.
+   *
+   * The provenance reading is started by the canvas host's own marks-activation
+   * handler and by nothing else — that is what keeps it a human-only, one-shot
+   * inspection with no port an automation could call. So this control does not
+   * open a reading: it presses the pin, which is a labelled `type="button"` the
+   * operator could equally press themselves, and the canvas host does the rest.
+   * Nothing is bypassed and no second route exists; the strip simply addresses
+   * a 44 px target on a photograph for someone holding a phone.
+   */
+  const readActiveHotspot = useCallback(() => {
+    const markId = hotspotReadMarkIdRef.current;
+    if (markId === null) return;
+    const pin = window.document.querySelector<HTMLElement>(
+      '[data-transient-canvas-mark-id="' + markId + '"]',
+    );
+    pin?.click();
+  }, []);
+
+  /**
+   * The peek hand-off, on this seat. CR1's rule is unchanged and is the whole
+   * point of copying it rather than inventing one: focus goes to the host
+   * REGION, never to a control, so a key still finishing its press cannot
+   * resolve anything the strip carries.
+   *
+   * A separate effect from CR1's and CR4-peek's because the three seats are
+   * mutually exclusive by construction — this one requires `canvasReplyOffer`
+   * and the Instant seat to be absent — and because a shared effect would have
+   * to re-derive which of them is live, which is exactly the second opinion
+   * `agentWorkspacePeekOwnerV1` exists to prevent.
+   */
+  const lookMarksPeekHost = canvasReplyPeek.peekHost;
+  const lookMarksEffectiveSheetMode = canvasReplyPeek.effectiveSheetMode;
+  useEffect(() => {
+    if (lookMarksEffectiveSheetMode !== 'peek' || !lookMarksPeekHost) return;
+    if (!lookMarksSeatActive) return;
+    if (lookMarksPeekHost.contains(window.document.activeElement)) return;
+    lookMarksPeekHost.focus({ preventScroll: true });
+  }, [lookMarksEffectiveSheetMode, lookMarksPeekHost, lookMarksSeatActive]);
+
+  /**
+   * And the hand-back, on the falling edge. Keep, the next commit, Stop, Clear
+   * and a document replacement all end this seat, and every one of them ends it
+   * while the strip that carries them holds focus. CR1's ordered exit does the
+   * rest: it waits for the render in which peek is gone and for the frame after
+   * it, because the review subtree loses `inert` in the Shell's own effect.
+   */
+  const lookMarksSeatActiveRef = useRef(false);
+  useEffect(() => {
+    const held = lookMarksSeatActiveRef.current;
+    lookMarksSeatActiveRef.current = lookMarksSeatActive;
+    if (!held || lookMarksSeatActive) return;
+    if (canvasReplyPeekModeRef.current === 'peek') canvasReplyPeekExitPendingRef.current = true;
+  }, [lookMarksSeatActive]);
+
+  /*
+    ── CR6c: the fourth peek owner — an armed Circle It ring (north-star §11.39)
+
+    cr7c measured the same shape one lane earlier and could not fix it inside
+    its ownership: at 375 px the sheet covers the canvas, `canvas.hover()` times
+    out naming the goal textarea as the intercepting element, and dismissing the
+    sheet unmounts `GoalComposer`, whose cleanup aborts the request and disarms
+    the ring. A settled noun starts no run, so CR1's peek never opened.
+
+    The registration is made by the composer, which is where the offer's state
+    and its AbortController live; this is only the workspace's record of why a
+    fourth kind exists, kept beside the other three so the whole precedence
+    story is readable in one place.
+  */
+
   /**
    * Peek entry deliberately moves focus out of the soon-inert review subtree —
    * to the peek host region, never to Approve, so a key still being pressed to
@@ -12078,6 +12251,54 @@ export function AgentRunWorkspace({
                 }}
               />
             ) : null}
+            {/*
+              CR6c — Look's post-edit marks, on a phone (north-star §11.32).
+
+              Peek-only, deliberately. On the desktop column the marks sit on a
+              photograph the review never covered, and the result card beside
+              them already carries this run's controls; a second Keep there
+              would be the second decision surface §11.22 refused. On a phone
+              the sheet covered the photograph outright, so this strip is the
+              only place the seat can say what it is and the only place its one
+              settlement can be pressed.
+
+              It renders into the Shell's peek host — a SIBLING of the review
+              subtree — because the column around it is `inert` in peek.
+            */}
+            {lookMarksSeatActive
+              && lookMarksEffectiveSheetMode === 'peek'
+              && lookMarksPeekHost
+              ? createPortal(
+                <div
+                  className="flex flex-col gap-2 rounded border border-border bg-panel p-3"
+                  data-agent-look-marks-strip="true"
+                >
+                  <p className="text-xs font-medium text-primary" data-agent-look-marks-summary="true">
+                    {AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-xs font-medium text-white hover:bg-action-hover"
+                      data-agent-look-marks-action="keep"
+                      onClick={clearHotspotMarks}
+                      type="button"
+                    >
+                      {AGENT_CANVAS_REPLY_VERB_KEEP_COPY}
+                    </button>
+                    <button
+                      className="focus-ring min-h-11 rounded border border-border px-3 text-xs text-primary hover:bg-hover"
+                      data-agent-look-marks-action="read"
+                      onClick={readActiveHotspot}
+                      title={AGENT_LOOK_MARKS_READ_TOOLTIP_COPY}
+                      type="button"
+                    >
+                      {AGENT_LOOK_MARKS_READ_COPY}
+                    </button>
+                  </div>
+                </div>,
+                lookMarksPeekHost,
+              )
+              : null}
             {/* LEDGER — the receipt for this run. It portals into the drawer
                 when the workspace shell is mounted and renders in place when it
                 is not, so the workspace still stands on its own. */}

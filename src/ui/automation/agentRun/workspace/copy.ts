@@ -38,6 +38,7 @@ import type { TimelineEntry } from './types';
 //   7. Procedure recovery, repair, and grep-stable presentation copy — Sentences asserted outside their renderers, so they live where tests import them.
 //   8. CR4 Half A: the Instant posture table                         — Kept last on purpose so the CR4 lanes rebase cleanly against one another.
 //   9. CR8 critic voices: the closed label and stance table          — One repository-authored voice per shipped critic code, and nothing else about the photograph.
+//  10. CR6c: the two phone seats the sheet used to cover             — The post-edit marks seat and the armed-ring seat, both borrowing § 4’s verb table.
 // Search for "── N." to jump. This file is the Agent Run copy module: user-facing sentences live here and render sites interpolate them (AGENTS.md § Copy conventions).
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1693,3 +1694,48 @@ export const AGENT_CRITIC_ADVISORY_COPY =
  */
 export const AGENT_CRITIC_CHECKS_UNAVAILABLE_COPY =
   'Pixel checks are not measured for this frame.';
+
+// ── 10. CR6c: the two phone seats the sheet used to cover ──
+
+/**
+ * CR6c (north-star § 11.32, § 11.39) — the copy for the two peek seats added
+ * after Chromium measured that both surfaces existed and neither could be
+ * reached at 375 px.
+ *
+ * Both sit on the SAME substrate as § 4's chip host and borrow its verb table:
+ * `Keep` below is `AGENT_CANVAS_REPLY_VERB_KEEP_COPY`, the post-commit verdict,
+ * and no new verb is minted for either seat. Nothing here says "undo",
+ * "revert", or "restore" — retiring a mark takes an annotation off the
+ * photograph and leaves the edit exactly where the person put it, and copy that
+ * implied otherwise would be the one lie this seat cannot afford.
+ */
+
+/** The strip's identity/summary line. States what is applied, and what is not. */
+export const AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY =
+  'This edit is applied. The pins mark what measurably changed.';
+/**
+ * The seat's third control. Deliberately a reading verb: it opens the shipped
+ * human-only Pixel Provenance inspection for the pin in hand and changes
+ * nothing. "Read" is not in the program's action-verb table on purpose.
+ */
+export const AGENT_LOOK_MARKS_READ_COPY = 'Read this change';
+/**
+ * Sentence case, no terminal period — it is a tooltip (AGENTS.md § Copy
+ * conventions). The ~20 s cost of the shipped 64-stage provenance walk is
+ * recorded in north-star § 11.32 and is not this seat's to fix, but the person
+ * about to spend it deserves to be told the control is a reading.
+ */
+export const AGENT_LOOK_MARKS_READ_TOOLTIP_COPY =
+  'Open the read-only pixel provenance for this change';
+/** Announced once when the seat takes the strip. A statement, so it ends in a period. */
+export const AGENT_LOOK_MARKS_PEEK_ANNOUNCEMENT_COPY =
+  'The edit is applied. Change marks are on the photo, and the review is a strip.';
+
+/** The ring seat's identity/summary line, over a canvas waiting for a gesture. */
+export const AGENT_RING_ASSIST_PEEK_SUMMARY_COPY = 'Circle Region';
+/**
+ * The ring seat's one control: it withdraws the offer for this goal and hands
+ * the full review sheet back. It accepts nothing — `Use Selected Region` on the
+ * canvas's own candidate review stays the only acceptance (cr7 § 3.4).
+ */
+export const AGENT_RING_ASSIST_PEEK_DISMISS_COPY = 'Back to Review';
