@@ -1366,10 +1366,15 @@ test('Circle It on a phone: the review takes the non-modal peek, and only the la
  */
 const PIXEL_PROVENANCE_READING_TIMEOUT_MS = 45_000;
 
+/** The shipped dialog primitive's own close control (`dialogCloseMeta`). */
+const PROVENANCE_CLOSE_LABEL = 'Close Pixel Provenance Inspector dialog';
+
 test('post-edit change marks take the non-modal seat on a phone, and Keep settles them', async ({
   page,
 }) => {
-  test.setTimeout(120_000);
+  // Two readings of the shipped 64-stage provenance walk, at ~20 s each, plus
+  // the run. The budget is named rather than guessed; see the constant above.
+  test.setTimeout(180_000);
   const browserErrors = collectBrowserErrors(page);
   const workspace = await openAgentRunOnLayeredSample(page);
   const canvas = page.locator('#canvas-workspace');
@@ -1431,44 +1436,55 @@ test('post-edit change marks take the non-modal seat on a phone, and Keep settle
   // exact evaluation CR6b's scenario ran to prove the marks were UNREACHABLE;
   // every value it returned has flipped, and the strip lives in the peek host,
   // a sibling of the review column rather than a descendant of it.
-  expect(
-    await page.evaluate(() => {
-      const sheet = document.querySelector('[data-agent-workspace-sheet="peek"]');
-      const column = document.querySelector('[data-agent-workspace-column="sheet"]');
-      const peekHost = document.querySelector('[data-agent-canvas-reply-peek-host="true"]');
-      const controls = document.querySelector('[data-agent-look-marks-strip="true"]');
-      const marks = [
-        ...document.querySelectorAll<HTMLElement>('[data-transient-canvas-mark-id]'),
-      ];
-      if (!sheet || !column || !peekHost || !controls || marks.length === 0) {
-        throw new Error('The phone marks topology is not mounted.');
-      }
-      return {
-        everyPinIsTopmostAtItsOwnCentre: marks.every((mark) => {
-          const rect = mark.getBoundingClientRect();
-          return (
-            document.elementFromPoint(
-              rect.x + rect.width / 2,
-              rect.y + rect.height / 2,
-            ) === mark
-          );
-        }),
-        everyPinInert: marks.some((mark) => mark.closest('[inert]') !== null),
-        firstPinTakesFocus: (() => {
-          const first = marks[0];
-          first?.focus();
-          return document.activeElement === first;
-        })(),
-        sheetIsModal: sheet.getAttribute('aria-modal'),
-        stripInsidePeekHost: peekHost.contains(controls),
-        stripInsideReviewColumn: column.contains(controls),
-      };
-    }),
-  ).toEqual({
-    everyPinIsTopmostAtItsOwnCentre: true,
+  const topology = await page.evaluate(() => {
+    const sheet = document.querySelector('[data-agent-workspace-sheet="peek"]');
+    const column = document.querySelector('[data-agent-workspace-column="sheet"]');
+    const peekHost = document.querySelector('[data-agent-canvas-reply-peek-host="true"]');
+    const controls = document.querySelector('[data-agent-look-marks-strip="true"]');
+    const marks = [
+      ...document.querySelectorAll<HTMLElement>('[data-transient-canvas-mark-id]'),
+    ];
+    if (!sheet || !column || !peekHost || !controls || marks.length === 0) {
+      throw new Error('The phone marks topology is not mounted.');
+    }
+    const topmost = marks.filter((mark) => {
+      const rect = mark.getBoundingClientRect();
+      return (
+        document.elementFromPoint(
+          rect.x + rect.width / 2,
+          rect.y + rect.height / 2,
+        ) === mark
+      );
+    });
+    return {
+      everyPinInert: marks.some((mark) => mark.closest('[inert]') !== null),
+      everyPinTakesFocus: marks.every((mark) => {
+        mark.focus();
+        return document.activeElement === mark;
+      }),
+      sheetIsModal: sheet.getAttribute('aria-modal'),
+      // The id of a pin a finger can actually land on, so the tap below
+      // addresses one rather than hoping the first is not under the strip.
+      tappablePinId: topmost[0]?.getAttribute('data-transient-canvas-mark-id') ?? null,
+      stripInsidePeekHost: peekHost.contains(controls),
+      stripInsideReviewColumn: column.contains(controls),
+    };
+  });
+  /*
+    Every value CR6b measured has flipped, with one deliberate qualification.
+    `tappablePinId` is a pin rather than "every pin": the strip is a real
+    control occupying the bottom band of the viewport, so an anchor underneath
+    it is occluded by something the person can see — which is exactly why the
+    seat carries `Read this change` as well as the pins, and why cr6 § 4 item 8
+    already says a pin may be absent while its finding stays reachable. What is
+    unconditional is the part that was false before: no pin is inert, every pin
+    takes focus, and the sheet is not a dialog.
+  */
+  expect({ ...topology, tappablePinId: topology.tappablePinId !== null }).toEqual({
     everyPinInert: false,
-    firstPinTakesFocus: true,
+    everyPinTakesFocus: true,
     sheetIsModal: null,
+    tappablePinId: true,
     stripInsidePeekHost: true,
     stripInsideReviewColumn: false,
   });
@@ -1477,15 +1493,27 @@ test('post-edit change marks take the non-modal seat on a phone, and Keep settle
   // changes nothing. `touchTap` scrolls without hovering on purpose: a mouse
   // move over a mark is an audition on the pre-edit host and a phone has no
   // mouse.
-  await touchTap(page, pins.first());
+  await touchTap(page, host.locator(`[data-transient-canvas-mark-id="${topology.tappablePinId ?? ''}"]`));
   const inspector = page.getByRole('dialog', { name: 'Pixel Provenance Inspector' });
   await expect(inspector).toBeVisible({ timeout: PIXEL_PROVENANCE_READING_TIMEOUT_MS });
   await expect(inspector.locator('[data-pixel-provenance-agent-step]'))
     .toContainText(/Agent step \d+ · checkpoint \d+/);
   expect(await editorHistoryState(page)).toEqual(committed);
-  // Addressed to the dialog, never bare: an unaddressed key after a pointer-only
-  // gesture goes to `document.body` and reaches no handler.
-  await inspector.press('Escape');
+  // Closed by its own labelled control rather than by a key: a phone has no
+  // Escape, and the shipped dialog's dismissal is deliberately guarded.
+  await touchTap(page, inspector.getByRole('button', { name: PROVENANCE_CLOSE_LABEL }));
+  await expect(inspector).toHaveCount(0);
+
+  // --- and the strip's own reading control reaches the same reading without
+  // asking anyone to find a 44 px target on a photograph. It forwards the press
+  // to the pin, which is the only route the reading has ever had; nothing is
+  // bypassed, and it still changes nothing.
+  await touchTap(page, read);
+  await expect(inspector).toBeVisible({ timeout: PIXEL_PROVENANCE_READING_TIMEOUT_MS });
+  await expect(inspector.locator('[data-pixel-provenance-agent-step]'))
+    .toContainText(/Agent step \d+ · checkpoint \d+/);
+  expect(await editorHistoryState(page)).toEqual(committed);
+  await touchTap(page, inspector.getByRole('button', { name: PROVENANCE_CLOSE_LABEL }));
   await expect(inspector).toHaveCount(0);
 
   // --- Keep settles the seat. It is the post-commit verdict on an edit that
@@ -1687,7 +1715,10 @@ test.describe('the Circle Region tool option', () => {
     const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
     if (await restore.isVisible()) await restore.getByRole('button', { name: 'Discard' }).click();
 
-    const circleRegion = page.getByRole('button', { name: 'Circle Region lasso mode' });
+    // A radio inside the options bar's `Lasso mode` group — the same shape
+    // `Free` and `Poly` have always had, which is the point: the ring is a
+    // Lasso mode, not a separate tool.
+    const circleRegion = page.getByRole('radio', { name: 'Circle Region lasso mode' });
     await expect(circleRegion).toBeVisible();
     await settleRender(page);
     const before = await circleItFacts(page);
@@ -1752,6 +1783,14 @@ test('the armed ring gets a phone seat, and only the labelled press publishes th
   const modalSheet = page.locator('[data-agent-workspace-sheet="open"]');
   const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
   await expect(modalSheet).toBeVisible();
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    // The ring rides the Lasso's pointer lifecycle, so the Lasso has to be the
+    // active tool. Set through the store, as cr7c's desktop scenario does:
+    // which control selects a tool is the toolbar's contract, not this seat's,
+    // and at 375 px the toolbar is behind the sheet this scenario is about.
+    editor.useEditorStore.getState().setActiveTool('lasso');
+  });
 
   await chooseLocalPlanner(workspace);
   await workspace
@@ -1772,6 +1811,11 @@ test('the armed ring gets a phone seat, and only the labelled press publishes th
 
   const open = readout.getByRole('button', { name: AGENT_RING_ASSIST_PEEK_SUMMARY_COPY });
   await expect(open).toBeVisible();
+  // Scrolled into view before measuring, never hovered: the composer column is
+  // taller than 812 px, and `visibleBox` intersects with every clipping
+  // ancestor — a control below the fold measures 0 and says nothing about its
+  // target size.
+  await open.scrollIntoViewIfNeeded();
   const box = await visibleBox(open);
   expect(box.height).toBeGreaterThanOrEqual(44);
   await settleRender(page);

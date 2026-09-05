@@ -115,6 +115,9 @@ interface DerivedCandidate {
 
 const BASE_KINDS: readonly LocalSegmentationSelectionCandidateKind[] = ['subject', 'background', 'skin'];
 
+/** The one place this panel's bottom offset is written (see the note below). */
+const CIRCLE_IT_HOST_INSET_STYLE = { bottom: 'calc(1rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;
+
 export function CircleItCandidateHost({
   ringPoints,
   ringCoverage,
@@ -302,7 +305,7 @@ export function CircleItCandidateHost({
     <section
       aria-busy={status === 'matching'}
       aria-label={CIRCLE_IT_CANDIDATE_GROUP_LABEL}
-      className="pointer-events-auto absolute bottom-4 left-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-panel p-3 shadow-lg"
+      className="pointer-events-auto absolute left-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-panel p-3 shadow-lg"
       data-testid="circle-it-candidate-host"
       /*
        * The ONE pointer handler on this surface, and it resolves nothing.
@@ -322,6 +325,20 @@ export function CircleItCandidateHost({
        * way.
        */
       onPointerDown={(event) => { event.stopPropagation(); }}
+      /*
+       * CR6c — the review sits above CR1's phone strip, not under it.
+       *
+       * `bottom-4` was a viewport-relative guess that held only while nothing
+       * else occupied the bottom of the canvas. North-star § 11.39's ring seat
+       * puts a non-modal strip exactly there, and Chromium proved the cost on
+       * 2026-09-05: at 375 px the strip covered this panel, a touch aimed at
+       * `Use Selected Region` landed on the strip's own control instead, and
+       * the ring was withdrawn by the press meant to accept it. The shipped
+       * remedy is the published measured inset the notification trigger already
+       * reads (`--agent-canvas-reply-peek-inset`), which is `0px` whenever no
+       * strip is on screen — so the desktop geometry is byte-identical.
+       */
+      style={CIRCLE_IT_HOST_INSET_STYLE}
     >
       {status === 'matching' ? (
         <p className="text-[12px] leading-5 text-secondary">{CIRCLE_IT_MATCHING_STATUS}</p>
