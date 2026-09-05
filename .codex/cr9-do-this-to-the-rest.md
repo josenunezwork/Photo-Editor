@@ -625,6 +625,85 @@ assertion.
 > three modules ARE built (they measured a 0.00 kB delta, because nothing imports them yet and Rollup
 > removes them), so the rehearsal is ready for the same wave that unblocks Phase B.
 
+### 1N — CR9b's implementation deviations (2026-09-05)
+
+> **DEVIATION (implementation, 2026-09-05): the kept-canary witness is DERIVED from the run's own
+> status code, not written beside the four Keep presses.** §1M's refusal said the seam needed a value
+> CR4 does not expose. Source review found that all four explicit Keep presses in
+> `AgentRunWorkspace.tsx` end in `addTimeline`, which sets `statusCode` — `result-kept` from
+> `keepReviewedResult` and `keepDeferredResult`, `instant-window-kept` from `keepInstantWindow` — and
+> that every undo, rewind, rollback, Stop and further turn overwrites it on the same render. CR9b
+> therefore publishes `keptCanaryWitness` as one expression over `statusCode` and `runIdRef` rather
+> than adding a fifth writer. This is strictly better than a stored flag for ADR 0075 Decision 3: a
+> flag and its four clear sites can drift apart, and a derivation cannot. An Instant *admission*
+> (`instant-admitted`) is deliberately not in the vocabulary.
+
+> **DEVIATION (implementation, 2026-09-05): the seam publishes the Assignment ID, not its digest; the
+> branch parses the record itself.** §1M asked for "the Assignment id/digest" on the seam. The
+> workspace holds only `{ assignmentId, segmentId }` (`agentAssignmentSegmentBridge.ts`
+> `AgentAssignmentSegmentBindingV1`); the digest, the scope and the lifecycle live on the
+> `AgentAssignmentRecordV1` in the operator's own store and are read asynchronously. Widening the
+> bridge's binding would have edited a file in no lane's ownership, and reading the store in the
+> workspace would have added an await and a state to the file the brief limits to two seam values. So
+> the seam publishes a call-time identity reader (the binding moves between `assignmentSegmentRef`
+> and AX19's `handoffAssignmentRef` at the receipt's one-shot close, so a snapshot would be stale at
+> terminal stage), and the lazily-loaded branch parses the record — which §3B condition 3 required it
+> to do anyway, since the scope and lifecycle must be re-proved at the press.
+
+> **DEVIATION (implementation, 2026-09-05): the reachable branch lives INSIDE `ApplyRunToProject`,
+> and its gate is four synchronous preconditions.** §3B says the rollout "reuses `ApplyRunToProject`";
+> building it as a sibling component would have needed a second lazy boundary and would have made the
+> ADR 0028 bridge's own render wait on it. Instead the control takes five optional props, every one
+> defaulting to the refusing value, and opens the branch only when the run source is `local-planner`,
+> the ledger mints, a Keep verdict stands and an Assignment is bound. Only then is anything imported.
+> That is what makes "provider seats byte-identical" checkable rather than asserted: two cases in
+> `AgentRunDecisionRegion.projectLook.test.tsx` require the Assignment store never to be read.
+
+> **DEVIATION (implementation, 2026-09-05): the durable job is submitted through the jobs store, with
+> the coordinator publishing its pump.** The branch renders inside Agent Run, outside
+> `AutomationJobCoordinatorProvider`'s subtree, and `useAutomationJobCoordinator` throws when nothing
+> is published — calling it here would have broken every existing `ApplyRunToProject` case and every
+> seat where `AutomationRoot` has not loaded. `submitAgentProjectLookRolloutV1` in the controller
+> writes the job, registers the grant against the returned id, and calls a pump scheduler the
+> provider publishes while mounted. Without a provider the job is still written and simply stays
+> parked, which is the honest behaviour.
+
+> **DEVIATION (implementation, 2026-09-05): four of the six pins, not six.**
+> `agentProjectLookGrant.ts` and `agentProjectLookRolloutController.ts` are NOT pinned to
+> `agent-project`. The coordinator's gate is a synchronous seam (`hasLiveGrant` cannot await), so the
+> install-precached provider must import the controller statically, and
+> `scripts/check-bundle-budget.ts` refuses an install-precached chunk that statically imports an
+> on-demand root. Both stay in the precached graph; the measured cost is the +2.82 kB of install
+> precache reported by this lane, against 97.91 kB of room after §11.38's eviction. The rollout copy
+> and Phase C's three rehearsal modules are pinned as specified.
+
+> **DEVIATION (implementation, 2026-09-05): the e2e spec is
+> `canvas-reply-project-rollout.agent-run.browser.spec.ts`, not `…home-library.spec.ts`.** §10's name
+> routes to `playwright.config.ts`, whose dev server carries neither `GIMPSHOP_LOCAL_AI` nor
+> `GIMPSHOP_AGENT_RUNS`, so the keyless seat the branch lives on does not exist in that suite and the
+> spec would have silently asserted against an Agent Run with no local planner. The agent config's
+> regex requires its alternative immediately before a literal `.browser.spec.ts`
+> (`docs/agents/e2e-discipline.md` §1a), which fixes the name.
+
+> **DEVIATION (implementation, 2026-09-05): one sentence was added to the § 3B copy list.** A press
+> whose durable write fails had no sentence: §3B's list covers expiry, emptiness and every skip, but
+> not "the job could not be recorded". `PROJECT_LOOK_ROLLOUT_COPY_V1.queueFailed` says plainly that
+> nothing was changed and no photo was granted, because "queued" and "refused" are the only two
+> honest answers to a counted press.
+
+> **REFUSAL (implementation, 2026-09-05): Phase D is refused a second time, now on a measured
+> number.** §1M deferred Morning Review because Phase B was unreachable. With Phase B reachable, the
+> blocker is bytes: Phase D's Cull half (`cullReviewKeys`, `cullReviewComposite`, `cullReviewCopy`,
+> and `CullMode.tsx`'s review branch) lands in the `cull-mode` chunk, emitted under `cull-lazy/` and
+> charged to the **non-Agent on-demand** aggregate, which measures **347.98 kB of 351.00** on this
+> lane's tree — **3.02 kB of room** against §6's own +6–10 kB estimate for that slice. North-star
+> §11.20 item 4 rules this case explicitly: cr9 may not raise a fence, and defers Morning Review
+> rather than removing another surface. The Rehearsal Sheet's production adapters (a second hidden
+> `Compositor`, the composite loader, the tile-document builder and the encoder) are likewise not
+> wired: Phase C's three modules are built, pinned and ready, and mounting them is a separate lane
+> with its own byte measurement. A rollout therefore runs to committed Library heads today, and the
+> morning's review of them is still the Versions popover on each photo's tile.
+
 ---
 
 ## 2. Authority

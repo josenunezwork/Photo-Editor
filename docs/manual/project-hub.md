@@ -447,6 +447,51 @@ Project panel while this document is open."* The popover's footer is the honest 
 never uploaded, even for a Cloud-backed project, and they are deliberately excluded from
 portable `.gimpshoproj` archives.
 
+## One kept look, across the rest of the project
+
+On the on-device planner seat only, a look you kept on one photo can be offered to the rest of
+its project. The offer appears in Agent Run's terminal row, in place of the usual **Apply This
+Result to More Images** bridge, and only when every one of these is true at once:
+
+- the run used the **on-device planner**, not a provider;
+- you pressed a labelled **Keep** on the result, and have not undone, rewound, or rolled it back
+  since — keeping is what the offer is made of, so an undo withdraws it;
+- the run was started from an **Assignment** whose scope is a project, and that Assignment is
+  still open and still names the same project;
+- every goal clause was completed — an unfinished clause is named instead, above the ordinary
+  bridge;
+- every committed edit replays as a whole-image adjustment or effect from a small closed list;
+  a look that cannot be replayed whole is never offered in part; and
+- at least one other photo in that project can actually run.
+
+The offer is headed **Do This to the Rest** and says how many photos it covers, followed by the
+promise that makes the count safe to agree to: *"Each runnable photo gets a Library version
+before it changes."* Photos that cannot take part are listed with the reason — already open in
+an editor tab, not a saved Library snapshot, already holding five saved versions, or not enough
+room on the device — and a project with Cloud backup enabled is refused outright, because a
+changed head is not proven to upload.
+
+**Do this to the other N** is the whole permission, and it is deliberately small:
+
+- it covers **exactly** the photos listed, in the order listed, and at most **23** of them — the
+  canary you kept counts inside the reviewed ceiling of 24;
+- it lives in this browser tab only. Reloading, closing the tab, or leaving it for half an hour
+  ends it, and any queued work simply stops where it is rather than resuming later;
+- it is spent one photo at a time. A photo that is skipped does not free its count for a
+  different photo; and
+- keeping a result again does not top it up. A second run is a second decision.
+
+Before a photo is changed, its current state is archived as an ordinary Library **version** —
+the same versions described above, reachable from **Versions (N)** on its tile. A photo that
+cannot be given one, for any reason, is skipped and left exactly as it was. Everything runs
+locally in this tab: nothing is uploaded, nothing is downloaded, and the work pauses if the tab
+reloads or the device sleeps.
+
+Provider seats are unchanged. So is every run without a project Assignment, with an unfinished
+goal clause, or with a look that cannot be replayed whole: those keep the existing **Apply This
+Result to More Images** bridge, which saves a recipe to this device and opens Automate Project
+without queueing anything.
+
 ## On this device: the analytics strip
 
 Below the documents grid, a compact strip headed **On this device** shows **Documents**,
