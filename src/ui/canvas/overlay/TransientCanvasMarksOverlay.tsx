@@ -115,7 +115,29 @@ export function TransientCanvasMarksOverlay({
             data-transient-canvas-mark-active={active ? 'true' : 'false'}
             data-transient-canvas-mark-id={mark.id}
             key={mark.id}
-            onBlur={() => onAudition?.(null)}
+            onBlur={(event) => {
+              /*
+                A pin's blur is a departure only when the operator chose a new
+                control.
+
+                On a phone the owner's strip is the SAME review as these pins,
+                and CR1 hands focus into it by focusing the host REGION — a
+                `tabindex="-1"` container inside the workspace boundary, never
+                a control, so a key still finishing its press cannot resolve
+                anything. Measured in Chromium at 375 x 812 on 2026-09-05: a
+                press anywhere on that strip blurred the auditioned pin, and
+                the "one last clear" here took the very frame the strip was
+                offering to approve down with it. A host hand-off inside the
+                same workspace boundary is not a request to stop looking. A
+                real control — anything sequentially focusable — still is, so
+                a Tab out of the canvas clears exactly as it always did.
+              */
+              const next = event.relatedTarget;
+              if (next instanceof HTMLElement
+                && next.tabIndex < 0
+                && next.closest('[data-automation-workspace-host="true"]') !== null) return;
+              onAudition?.(null);
+            }}
             onClick={(event) => {
               event.stopPropagation();
               const bornOfThisPress = pressAuditionRef.current === mark.id;

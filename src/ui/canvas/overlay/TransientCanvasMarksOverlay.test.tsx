@@ -106,6 +106,48 @@ describe('the transient marks overlay', () => {
   });
 
   /*
+    CR8-evidence's regression, measured in Chromium at 375 x 812 on 2026-09-05.
+
+    CR1's phone peek hands focus into the owner's strip by focusing the host
+    REGION — a `tabindex="-1"` container inside the workspace boundary, never a
+    control — so a press anywhere on the strip blurred the auditioned pin and
+    this boundary's "one last clear" took down the very frame the strip was
+    offering to approve. The strip and the pins are two surfaces of ONE review.
+  */
+  it('does not read a host hand-off inside the workspace boundary as a departure', () => {
+    const { onAudition } = renderOverlay();
+    const [first] = screen.getAllByRole('button');
+    fireEvent.focus(first!);
+    expect(onAudition).toHaveBeenLastCalledWith('a');
+
+    const boundary = window.document.createElement('div');
+    boundary.setAttribute('data-automation-workspace-host', 'true');
+    const host = window.document.createElement('div');
+    host.tabIndex = -1;
+    boundary.append(host);
+    window.document.body.append(boundary);
+
+    fireEvent.blur(first!, { relatedTarget: host });
+    expect(onAudition).toHaveBeenLastCalledWith('a');
+
+    // A control the operator actually chose still is a departure, boundary or
+    // not: this exempts the hand-off, never the gesture.
+    const control = window.document.createElement('button');
+    boundary.append(control);
+    fireEvent.blur(first!, { relatedTarget: control });
+    expect(onAudition).toHaveBeenLastCalledWith(null);
+
+    fireEvent.focus(first!);
+    const outside = window.document.createElement('div');
+    outside.tabIndex = -1;
+    window.document.body.append(outside);
+    fireEvent.blur(first!, { relatedTarget: outside });
+    expect(onAudition).toHaveBeenLastCalledWith(null);
+    boundary.remove();
+    outside.remove();
+  });
+
+  /*
     The phantom cursor a tap leaves behind. Chromium re-hit-tests when the DOM
     changes under a resting pointer and fires `pointerover`/`pointerenter` with
     `pointerType: 'mouse'` and NO movement — measured at 375 x 812 on

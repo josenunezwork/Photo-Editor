@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -622,6 +622,45 @@ describe('a Look audition carries the critics’ reading, and loses it with the 
         'a reading outlived the frame it describes',
       ).toBeNull();
     });
+  });
+
+  /**
+   * The pin path of the tap-twin rule, with a reading already on screen.
+   *
+   * Green on the tip this lane started from — the phone regression it belongs
+   * to was geometric, not stateful (CR1's strip grew past the pin and took the
+   * second tap) — so this is a PIN, not the lane's red-then-green case. It
+   * exists because no jsdom case drove `onActivate` at all: every activation
+   * case above goes through the findings ROW, and the phone's only finding
+   * surface in peek is the pin.
+   */
+  it('still approves on a pin’s second activation once the reading has arrived', async () => {
+    const document = installDocument();
+    const view = harness(document, { committedHighlightsBp: 0, displayedHighlightsBp: 240 });
+    renderLookInPeek(view);
+    await screen.findByRole('button', { name: /Highlights are clipped/ });
+    const presentation = () => {
+      const show = [...view.marks].reverse().find((request) => request.kind === 'show');
+      if (show?.kind !== 'show') throw new Error('the marks were never presented');
+      return show;
+    };
+    const findingId = presentation().marks[0]?.id ?? '';
+    expect(findingId).not.toBe('');
+
+    // The FIRST activation of the pin auditions and resolves nothing.
+    act(() => { presentation().onActivate(findingId); });
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'show')).toBe(true); });
+    await screen.findByText(
+      (_text, element) => element?.getAttribute('data-critic-code') === 'highlight-clipping-introduced',
+      {},
+      { timeout: 5_000 },
+    );
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // The SECOND activation of the SAME pin, with the reading on screen.
+    act(() => { presentation().onActivate(findingId); });
+    await waitFor(() => { expect(useEditorStore.getState().history.undoStack).toHaveLength(1); });
+    expect(useEditorStore.getState().document?.revision).toBe(document.revision + 1);
   });
 
   it('measures nothing at all when the host offers no displayed-frame readback', async () => {
