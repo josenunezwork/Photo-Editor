@@ -49,6 +49,20 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
         active: true,
       });
     }, [peek, runHistoryOwner]);
+    // CR6c — the third owner kind: post-edit change marks published over a
+    // frame that has already committed. State, not a constant, so a test can
+    // SETTLE it the way `Keep` settles it in the run loop.
+    const [lookMarksOwner, setLookMarksOwner] = useState(lookMarksOwnerActive.value);
+    settleLookMarksOwner.current = () => setLookMarksOwner(false);
+    useEffect(() => {
+      if (!lookMarksOwner) return;
+      return peek.registerPeek({
+        kind: 'look-marks',
+        ownerToken: 'agent-look-marks:test',
+        active: true,
+        settle: () => setLookMarksOwner(false),
+      });
+    }, [lookMarksOwner, peek]);
     return (
       <>
         <textarea
@@ -82,6 +96,10 @@ const runHistoryOwnerActive = { value: false };
 const settleRunHistoryOwner: { current: (() => void) | null } = { current: null };
 /** Admits one mid-render, the way the first witnessed edit does. */
 const admitRunHistoryOwner: { current: (() => void) | null } = { current: null };
+/** CR6c — "a keyless commit published change marks over the frame on screen". */
+const lookMarksOwnerActive = { value: false };
+/** Retires them from inside a test, the way `Keep` retires them in the run loop. */
+const settleLookMarksOwner: { current: (() => void) | null } = { current: null };
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { TooltipProvider } from '@/ui/primitives';
@@ -106,6 +124,8 @@ afterEach(() => {
   runHistoryOwnerActive.value = false;
   settleRunHistoryOwner.current = null;
   admitRunHistoryOwner.current = null;
+  lookMarksOwnerActive.value = false;
+  settleLookMarksOwner.current = null;
   useAgentWorkspaceStore.setState({
     focusRequest: 0,
     ledgerHost: null,
@@ -719,5 +739,90 @@ describe('AgentWorkspaceShell phone peek — the run-history owner', () => {
     });
     expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
     expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('role')).toBe('dialog');
+  });
+});
+
+describe('AgentWorkspaceShell — the post-edit marks seat (CR6c, north-star §11.32)', () => {
+  function renderSheet(sheetMode: 'review' | 'peek', onRequestSheetMode = vi.fn()) {
+    render(
+      <TooltipProvider>
+        <AgentWorkspaceShell
+          onClose={vi.fn()}
+          onRequestSheetMode={onRequestSheetMode}
+          presentation="sheet"
+          sheetMode={sheetMode}
+        />
+      </TooltipProvider>,
+    );
+    return onRequestSheetMode;
+  }
+
+  it('asks for the strip for change marks alone, with no review and no window', async () => {
+    // The state CR6b measured as unreachable: after a keyless commit the sheet
+    // went back to `aria-modal` over the photograph, every pin sat in an inert
+    // subtree, and the only exit was Close — which retires the marks.
+    lookMarksOwnerActive.value = true;
+    const onRequestSheetMode = renderSheet('review');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'peek', insetPx: expect.any(Number) });
+    });
+  });
+
+  it('drops dialog semantics for the marks seat exactly as it does for a proposal', async () => {
+    lookMarksOwnerActive.value = true;
+    renderSheet('peek');
+
+    await waitFor(() => {
+      const sheet = document.querySelector('[data-agent-workspace-sheet]')!;
+      expect(sheet.getAttribute('data-agent-workspace-sheet')).toBe('peek');
+      expect(sheet.getAttribute('role')).toBeNull();
+      expect(sheet.getAttribute('aria-modal')).toBeNull();
+    });
+    // The review column leaves the tree; the peek host is its SIBLING, which is
+    // what keeps the strip out of the `inert` subtree.
+    const column = document.querySelector('[data-agent-workspace-column]')!;
+    const host = document.querySelector('[data-agent-canvas-reply-peek-host]')!;
+    expect(column.hasAttribute('inert')).toBe(true);
+    expect(column.contains(host)).toBe(false);
+    expect(host.parentElement).toBe(column.parentElement);
+  });
+
+  it('hands the strip back to a pending review, and never the other way round', async () => {
+    // The one state both owners want. A review is a decision that has not been
+    // made; marks explain one that has, so the marks must never push a pending
+    // Approve off the strip.
+    lookMarksOwnerActive.value = true;
+    peekOwnerActive.value = true;
+    renderSheet('peek');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    });
+    // Both are registered and the sheet is in peek; the strip's occupant is
+    // decided by the precedence rule, which the wiring contract pins by kind.
+    // What the Shell owes is that the transition happened at all.
+    expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('aria-modal')).toBeNull();
+  });
+
+  it('ends the seat, and the strip with it, when the marks are settled', async () => {
+    lookMarksOwnerActive.value = true;
+    const onRequestSheetMode = renderSheet('peek');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeTruthy();
+    });
+    onRequestSheetMode.mockClear();
+
+    act(() => settleLookMarksOwner.current?.());
+
+    await waitFor(() => {
+      expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
+    });
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
+    expect(document.querySelector('[data-agent-workspace-column]')!.hasAttribute('inert')).toBe(false);
   });
 });

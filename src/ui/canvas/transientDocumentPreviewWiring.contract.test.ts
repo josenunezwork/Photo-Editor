@@ -89,6 +89,7 @@ const RING_ASSIST_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
 const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
 const actionsSource = readFileSync(new URL('./CanvasActionsContext.tsx', import.meta.url), 'utf8');
 const notificationCenterSource = readFileSync(new URL('./overlay/NotificationCenter.tsx', import.meta.url), 'utf8');
+const circleItHostSource = readFileSync(new URL('./segmentation-lazy/CircleItCandidateHost.tsx', import.meta.url), 'utf8');
 
 const importSpecifiers = [
   ...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/gu),
@@ -650,5 +651,29 @@ describe('the Circle Region tool option', () => {
       source.match(/state\.setSelectionDirect\(selection, label\)/gu),
       'exactly one Circle It publish',
     ).toHaveLength(1);
+  });
+});
+
+/**
+ * CR6c — every over-canvas surface reads CR1's published inset, or it collides.
+ *
+ * The variable is `0px` whenever no strip is on screen, so consuming it costs a
+ * desktop nothing; NOT consuming it cost the ring its acceptance. Chromium
+ * proved that on 2026-09-05: at 375 x 812 the ring seat's strip covered the
+ * candidate review, a touch aimed at `Use Selected Region` landed on the
+ * strip's own control, and the press meant to accept the region withdrew it.
+ */
+describe('over-canvas surfaces and the peek inset', () => {
+  it('gives the Circle It candidate review a measured bottom offset, not a fixed one', () => {
+    expect(circleItHostSource).toContain(
+      "const CIRCLE_IT_HOST_INSET_STYLE = { bottom: 'calc(1rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;",
+    );
+    expect(circleItHostSource).toContain('style={CIRCLE_IT_HOST_INSET_STYLE}');
+    // The Tailwind literal it replaced would silently win over the style prop's
+    // sibling properties if it came back on the same element.
+    expect(
+      circleItHostSource,
+      'a fixed bottom offset here is what the strip collided with',
+    ).not.toContain('absolute bottom-4 left-1/2');
   });
 });
