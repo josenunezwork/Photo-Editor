@@ -890,6 +890,11 @@ test('keeps the proposal strength handle operable at 375 by 812', async ({ page 
   const backBox = await back.boundingBox();
   expect(backBox!.height).toBeGreaterThanOrEqual(44);
 
+  // The strip's primary carries the exact value it would apply BEFORE the tap,
+  // so nobody presses it blind. Read here, while the value is still only
+  // displayed and nothing has been applied.
+  await expect(apply).toHaveAccessibleName(/^Apply \d/);
+
   // A real captured touch on the rail: the canvas follows, the document does
   // not. The tap is deliberately a quarter down the band rather than at its
   // centre — the centre IS the proposed 100%, and a tap there would resolve
@@ -898,26 +903,22 @@ test('keeps the proposal strength handle operable at 375 by 812', async ({ page 
     laneBox!.x + laneBox!.width / 2,
     laneBox!.y + laneBox!.height / 4,
   );
+  // CR3d / ADR 0069 — a tap is a captured release, and this seat is the one the
+  // ADR covers: a keyless proposal review with no plan step behind it. So the
+  // tap APPLIES, where until 2026-09-03 it was answered with the
+  // authority-pending sentence. One tap, one edit: one revision and one undo
+  // entry, and no second handle left over the canvas to spend again.
   await expect
-    .poll(async () => thumb.getAttribute('aria-valuenow'))
-    .not.toBe('1');
-  await expect(canvas).toHaveAttribute(
-    'data-transient-document-preview-active',
-    'true',
-  );
-  // A tap is a captured release, and Cut 1 answers it in words: this keyless
-  // seat captured no approved plan step, so a CHANGED value has no lawful
-  // numeric authority and nothing is applied. The refusal is stated on the
-  // rail's own readout rather than left as a control that silently does
-  // nothing (`.codex/cr3-the-handle.md` § 1, the plan-seat deviation).
+    .poll(async () => (await editorHistoryState(page)).revision)
+    .toBe((before.revision ?? 0) + 1);
+  const afterTap = await editorHistoryState(page);
+  expect(afterTap.undo).toBe(before.undo + 1);
   await expect(
-    page.locator('[data-agent-proposal-strength-readout="true"]'),
-  ).toContainText(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY);
-  expect(await editorHistoryState(page)).toEqual(before);
+    page.getByText(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY),
+  ).toHaveCount(0);
+  await expect(page.locator('[data-agent-proposal-strength-rail="true"]')).toHaveCount(0);
 
-  // The strip's primary carries the exact value it would apply, so nobody
-  // presses it blind, and nothing has overflowed the viewport.
-  await expect(apply).toHaveAccessibleName(/^Apply \d/);
+  // …and nothing has overflowed the viewport.
   await assertNoViewportOverflow(page);
   browserErrors.assertClean();
 });
