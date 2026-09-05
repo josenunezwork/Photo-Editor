@@ -48,7 +48,13 @@ export type EffectDropPosition = 'above' | 'below';
 export type MarqueeShape = 'rectangle' | 'ellipse';
 export type MarqueeStyle = 'normal' | 'fixed-size';
 export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'both' | 'radial';
-export type LassoMode = 'freehand' | 'polygon';
+/**
+ * `ring-assist` is Circle It's ring (cr7 § 3.4, north-star § 11.39). It draws
+ * with the freehand path and differs in exactly one place: pointer-up STAGES
+ * the ring for review instead of publishing a selection, and only the candidate
+ * review's own labelled press accepts one.
+ */
+export type LassoMode = 'freehand' | 'polygon' | 'ring-assist';
 export type AspectRatioPreset = 'free' | '1:1' | '4:3' | '3:2' | '16:9';
 export type PickerTarget = 'foreground' | 'background';
 export type MoveAutoSelect = 'off' | 'layer' | 'group';

@@ -154,6 +154,7 @@ const MARQUEE_SHAPE_STATUS_LABELS: Record<SelectionToolOptions['marqueeShape'], 
 const LASSO_MODE_STATUS_LABELS: Record<SelectionToolOptions['lassoMode'], string> = {
   freehand: 'Freehand lasso',
   polygon: 'Polygon lasso',
+  'ring-assist': 'Circle Region lasso',
 };
 const ASPECT_RATIO_STATUS_LABELS: Record<SelectionToolOptions['marqueeAspectRatio'], string> = {
   '1:1': 'Square',
@@ -441,6 +442,25 @@ export function lassoModeToggleItems(): ToolToggleOptionMeta[] {
       label: 'Poly',
       tooltip: 'Click points to build a straight-edge polygon selection.',
       value: 'polygon',
+    },
+    /*
+      Circle It's ring (cr7 § 3.4, north-star § 11.39). The mode, the gesture,
+      the staging rule and the copy shipped one lane earlier with no visible
+      way to choose them; this row is that way.
+
+      The label is restated here rather than imported from
+      `src/ui/canvas/segmentation-lazy/circleItCopy.ts`, where the same words
+      already live as `CIRCLE_IT_RING_OPTION_LABEL`. That module is pinned into
+      the `local-segmentation` manual chunk (`vite.config.ts`), so a static
+      import from this eager shell module would make the segmentation root a
+      boot dependency — the exact boundary the three pins cr7c wrote exist to
+      hold. Copy that must cross a chunk fence is restated, never imported.
+    */
+    {
+      ariaLabel: 'Circle Region lasso mode',
+      label: 'Circle',
+      tooltip: 'Draw a ring around the area to match it locally; the ring is reviewed before it becomes a selection.',
+      value: 'ring-assist',
     },
   ];
 }

@@ -324,7 +324,7 @@ describe('selection toggle metadata', () => {
     ]);
   });
 
-  it('describes freehand and polygon lasso modes', () => {
+  it('describes freehand, polygon, and Circle Region lasso modes', () => {
     expect(lassoModeToggleItems()).toEqual([
       {
         ariaLabel: 'Freehand lasso mode',
@@ -338,7 +338,35 @@ describe('selection toggle metadata', () => {
         tooltip: 'Click points to build a straight-edge polygon selection.',
         value: 'polygon',
       },
+      {
+        ariaLabel: 'Circle Region lasso mode',
+        label: 'Circle',
+        tooltip: 'Draw a ring around the area to match it locally; the ring is reviewed before it becomes a selection.',
+        value: 'ring-assist',
+      },
     ]);
+  });
+
+  it('names the ring mode in the status line without claiming it selects', () => {
+    // CR6c / north-star § 11.39. The status line is read at a glance while the
+    // Lasso is active, and the one thing it must not imply is that a released
+    // ring has already changed the selection: it stages a candidate, and only
+    // `Use Selected Region` accepts one.
+    const line = selectionToolGuideText('lasso', {
+      featherRadius: 0,
+      lassoMode: 'ring-assist',
+      magneticContrast: 50,
+      magneticSampleMerged: true,
+      marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
+      selectionMode: 'replace',
+    });
+    expect(line).toContain('Circle Region lasso');
+    for (const claim of ['selected', 'applied', 'Selected', 'Applied'])
+      expect(line, `the status line may not claim the ring ${claim} anything`).not.toContain(claim);
   });
 });
 

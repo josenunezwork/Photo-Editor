@@ -7378,17 +7378,40 @@ export function CanvasView() {
     });
   }, []);
 
+  /*
+    CR6c / north-star § 11.39 — the ring's second door: the Lasso's own
+    `Circle Region` tool option.
+
+    cr7c shipped the mode, the gesture, the staging rule and the copy with only
+    one way in — an agent composer's settled noun — and left the tool-options
+    toggle for a lane that owns the option's five files. The toggle is a mode,
+    so the arming is a derivation rather than a second piece of state: the ring
+    is armed while a caller has asked for one OR while the person has the Lasso
+    set to `Circle Region`. There is still exactly one armed flag, one staging
+    branch, and one acceptance.
+  */
+  const circleItToolMode = toolOptions.lassoMode === 'ring-assist';
+  const circleItToolRingRef = useRef(0);
   const circleItRing = useMemo(() => ({
-    armed: circleItArmed,
+    armed: circleItArmed || circleItToolMode,
     onRingStaged: (points: readonly PointShape[]) => {
       const pending = circleItPendingRef.current;
       const currentDocument = useEditorStore.getState().document;
-      if (!pending || !currentDocument) return;
+      // A ring drawn from the tool option has no awaiting caller — nobody
+      // asked for a noun, the person chose a mode — so the request is optional
+      // here where it used to be required. What is NOT optional is the
+      // document: a ring over nothing stages nothing.
+      if (!currentDocument) return;
       circleItPendingRef.current = null;
       setCircleItArmed(false);
+      circleItToolRingRef.current += 1;
       setCircleItRegion(Object.freeze({
-        candidate: pending.candidate,
-        correlationId: pending.correlationId,
+        // `subject` is the candidate the review OPENS on, and the review's own
+        // radio group is what chooses among the four. It is a starting point,
+        // never an answer: `Keep Ring Selection` needs no model at all.
+        candidate: pending?.candidate ?? 'subject',
+        correlationId: pending?.correlationId
+          ?? `circle-region-tool-${String(circleItToolRingRef.current)}`,
         points,
         coverage: null,
         width: currentDocument.width,
@@ -7396,14 +7419,14 @@ export function CanvasView() {
         // An exact content key, not a hash: every coordinate the person drew.
         ringKey: points.map((point) => `${point.x},${point.y}`).join(';'),
       }));
-      pending.resolve({
+      pending?.resolve({
         correlationId: pending.correlationId, status: 'shown',
         documentId: currentDocument.id, revision: currentDocument.revision,
         generation: canvasGenerationRef.current, inspection: null,
       });
     },
     onRingCleared: clearCircleItRegion,
-  }), [circleItArmed, clearCircleItRegion]);
+  }), [circleItArmed, circleItToolMode, clearCircleItRegion]);
 
   /**
    * One bounded readback, summarised into the two scopes CR7 reasons about.

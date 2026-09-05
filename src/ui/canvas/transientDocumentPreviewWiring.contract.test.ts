@@ -604,3 +604,51 @@ describe('who owns the phone peek strip', () => {
     expect(agentWorkspacePeekOwnerV1([settledMarks])).toBeNull();
   });
 });
+
+/**
+ * CR6c / north-star § 11.39 — the ring's second door, read as source.
+ *
+ * `CanvasView` has no headless render harness, so the property that matters is
+ * structural: the tool option arms the SAME flag the composer's request arms,
+ * and there is still exactly one staging branch and one acceptance. A second
+ * armed flag, or a second `setCircleItRegion` reachable from a gesture, is what
+ * this guard exists to catch.
+ */
+describe('the Circle Region tool option', () => {
+  it('derives the armed ring from the mode, rather than adding a second flag', () => {
+    expect(source).toContain("const circleItToolMode = toolOptions.lassoMode === 'ring-assist';");
+    expect(source).toContain('armed: circleItArmed || circleItToolMode,');
+    expect(
+      source.match(/setCircleItArmed\(true\)/gu),
+      'the request and Draw Again are the only things that arm the state flag',
+    ).toHaveLength(2);
+  });
+
+  it('stages a tool-drawn ring without an awaiting caller, and publishes nothing', () => {
+    const staged = source.slice(
+      source.indexOf('onRingStaged: (points: readonly PointShape[]) => {'),
+      source.indexOf('onRingCleared: clearCircleItRegion,'),
+    );
+    expect(staged.length, 'the staging branch is found in source').toBeGreaterThan(0);
+    // The request became optional; the document did not. A ring over no
+    // document stages nothing at all.
+    expect(staged).toContain('if (!currentDocument) return;');
+    expect(staged).toContain('candidate: pending?.candidate ?? \'subject\',');
+    // Staging is not accepting: the branch mounts the review and touches
+    // neither the selection nor History (cr7 § 3.4, ADR 0073).
+    for (const banned of ['applySelection', 'setSelectionDirect', 'commitDocumentChange', 'publishCircleItSelection'])
+      expect(staged, `${banned} in the staging branch would make pointer-up an acceptance`)
+        .not.toContain(banned);
+  });
+
+  it('keeps one acceptance for both doors', () => {
+    expect(
+      source.match(/onAccept=\{publishCircleItSelection\}/gu),
+      'the candidate review is mounted once, with one accept callback',
+    ).toHaveLength(1);
+    expect(
+      source.match(/state\.setSelectionDirect\(selection, label\)/gu),
+      'exactly one Circle It publish',
+    ).toHaveLength(1);
+  });
+});
