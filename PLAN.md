@@ -1874,3 +1874,157 @@ one chunk holding exactly the nine pinned modules; churn outside the root 0.17 k
 (union).** Full serial Vitest on cr8c's rebased tree (the allowlist merged from the feed lane's rewrite and
 cr8c's seven additive entries; the critic scan 19 green) **13,960 passed**. Union gate over the rebased tree (`9b4ebb3c`, the lint debt from the settle-gate repair cleared first): full serial Vitest **13,976 passed** on the union tree, byte gates green (install-precache 1123.42, Agent on-demand 393.96, non-Agent 237.37 of 240), `chromium-desktop` **108 passed**; agent config 130/134 in a 29-minute run under a load average near eight (the three Wave 1 lanes building alongside it, north-star §12) — the four reds are long-landed consent and history scenarios cr8 never touches, and all four pass alone on the same tree, so they are in-suite load timing, not cr8's. The wave-gate rule that follows: the wave gate runs on quiet ground with no lane building.
 
+
+## Canvas Reply — cr-precache-evict: two install-precache evictions (2026-09-05)  ✅
+
+North-star §11.38, executed. A read-only attribution of the precached family had found zero duplicated
+modules and no dead code anywhere in the build, and the `PRECACHED` constant's own stacked comment
+demanded the eviction lane before any fourth reprice. **Eviction A:** the automation workspace chunk —
+already behind `AutomationWorkspaceHost`'s `await import()`, precached only because it emitted to
+`assets/` for want of a reserved root — moved to a reserved `project-automation-lazy/` root registered
+in all four registration files and their four tests, with its dispatch arm and 35 exact pins (Rollup
+does not follow a manual chunk's exclusive dependencies into it: the six pins the brief named moved
+63 kB, and the pin list had to name every member of the baseline chunk with no external static
+importer — now a rule in `bundle-audit.md` §5.5). **Eviction C:** the provider seat's remaining
+precached modules (`responsesProtocol`, `openaiSmoke`, `openaiBrowser`, `visionGrid`) moved to a
+reserved `agent-provider-lazy/` root behind seven static import sites converted to `await import()`,
+the model-name constant relocated to `providerDefaults.ts` and the run-event guard to `recipe/bridge.ts`
+(it had to stay synchronous), the offline mock harness pinned to keep working after the first online
+visit; `agentProviderTurn.ts` under `agent-lazy/` is a second fetcher, stated on the constant. **The
+non-Agent fence repriced once for the move, 240 → 348** (a relocation from install cost to first-use
+cost, not a size win; the honest cost is a cold offline first open of the AI Treatment, Full Project
+Request and Local Region Cleanup workspaces, whose engines were already un-precached; the `.psd` graph,
+103.58 kB, is the next eviction and is not taken). The CHANGELOG row says so in the user's words. Nine
+dated deviations appended to the lane brief (the panel's real path is `src/ui/panels/`;
+`agentKit.ts` is not in the browser bundle, so two of the brief's seven sites bought nothing; the second
+fetcher). Opus lane, orchestrator audit; landed with Wave 1 at `704e7532`.
+
+**Measured:** install-precache 1123.42 → **1020.49** (−102.93; headroom 2.58 → 105.51 kB, which is
+cr9's room), non-Agent 237.38 → 345.42 of 348, entry +0.01, boot +0.02, Agent +0.04, precache URLs
+64 → 65; the sum grew 5.11 kB of chunk framing — splitting relocates, it never shrinks. **The lane's
+own mutation pass found the source-resolution gap again:** hoisting one prefix pin above the eviction
+block returned 23 of the 35 workspace modules to install precache with every registration suite green,
+every fence green and the boundary satisfied — the same gap the whole-layer-filters lane found on
+2026-09-03 — closed with four assertions over `manualChunkForPinnedSource`; then all three mutations red
+(hoist → 2, delete the arm → 1, delete a pin → 1), restored by sha256. Orchestrator mutant "delete one
+exact workspace pin" → 2 red (`binds every project automation source to the first-use root`; `keeps the
+eviction pins ahead of every prefix pin`), restored. 186 registration-suite tests and the touched
+provider, panel and bridge units green; typecheck, typecheck:scripts, lint, lint:imports, docs:check,
+automation checks green.
+
+
+## Canvas Reply — cr3d: the handle's Cut 2, the unplanned keyless release (2026-09-05)  ✅
+
+Legally downstream of ADR 0069 (Accepted 2026-09-03, keyless-only) and its ADR 0027 §3 narrowing. A
+handle release over an already-admissible proposal on `runSource === 'local-planner'` with no plan step
+now satisfies the execution policy's numeric-authorship term: one `unplanned-keyless` token, minted
+against a displayed frame, consumed once with no plan transition stated, and read by exactly one policy
+option (`operatorReleasedProposal`) that replaces the goal's numeric *literal* and nothing else — naming,
+verb, target, region review, the document fence and the class all still prove themselves — with
+provider seats refused three times over (mint, consume, policy). The authority decision moved from the
+rail into the session module (a resolver returning the member only when the run's recorded source is the
+local planner and both plan seats are null; `AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY` is now the
+second of two layered guards and is pinned per layer, not dead). **A shipped cr3b defect, found and fixed:**
+on the proposal seat the rail staged its minted token in a ref and then called the resolver, which
+unmounts the rail, whose cleanup revoked the grant before the run loop could consume it — every
+proposal-seat release had died as `release-already-consumed` and torn the run down as plan drift, unseen
+because every test stopped at the handoff array or asserted the refusal; the ref is now cleared at the
+handoff, and the lane preamble carries the rule. Six dated deviations. Three ownership extensions granted
+(the rail's one arm, the keyless positive arm in the local-planner suite, the touch spec's one scenario
+tail). Opus lane (Playwright in-lane), orchestrator audit; landed with Wave 1 at `704e7532`.
+
+**Verification.** 584 targeted unit tests plus the six textual scans green; every `verify` step green;
+four browser scenarios run green in `chromium-agent-run` (the desktop and touch arms re-pinned from
+cr3b's refusal to the applied release — one revision, one undo — plus the provider-seat and plan-card
+arms). Four lane mutation arms red and restored by sha256 (both provider-seat layers; both exact-args
+matchers; the un-cleared ref; the two-reader fence). Orchestrator mutant "the ADR 0069 reader admits every
+call" → 7 red across the release and policy suites (a plan-bound release admitted; a provider seat spending a released value; a copied literal; a token never consumed), restored by sha256. **Bytes:** Agent on-demand 393.96 → 394.18 (+0.22, `agent-lazy` and
+`agent-review-lazy`), everything else flat, no new module.
+
+
+## Canvas Reply — cr9: "Do this to the rest", the inert half (2026-09-04)  ✅  ·  Phase B's branch and Phase D → cr9b ⬜
+
+Under **ADR 0075** (Accepted 2026-09-03; its ADR 0008 clause narrowed per north-star §11.20 to admit exactly
+one Library write kind), cr9 landed the durable output and the counted grant with the reachable branch
+deliberately absent: the closed `library-version` compiler and the awaited target-explicit AX21 arm;
+cr4's `pushProjectDocumentVersionIfCapacityV1` extended — never a second primitive — with a
+head-preserving append (`preserve-head`) and an expected-head compare-and-set (`install-head`), so each
+admitted target reserves a non-evicting version before mutation and commits an exact editable head; the
+transient lease generalised as `withTransientLibrarySnapshotDocument`; the `project-look-rollout-v1`
+plan, receipt and decoders; the grant-gated coordinator branch with fenced receipt writes and a
+per-target executor that performs zero mutation, capture or commit when the reservation refuses; Phase
+C's derivation adapter, rehearsal host and Rehearsal Sheet (one shared compositor, one live source,
+≤ 192 px, generation abort, context loss terminal); the six ADR 0028 bridge strings pinned before any
+branch; and Phase B's counted session-only grant (23 others: the canary counts inside ADR 0060's 24,
+proven at the grant, the plan decoder and the preflight) with its registry and Library port. **Phase B's
+reachable branch was refused and Phase D deferred**: §3B's eligibility needs cr4's explicit kept-canary
+witness (the nearest value, an Instant *admission*, is not a Keep verdict, and treating it as one would
+grant cross-document authority from a value the operator never released) and the Assignment id/digest
+(private to `AgentRunWorkspace.tsx`, beyond the one conditional mount permitted); building the branch
+would have invented sibling semantics, so every run keeps the ADR 0028 bridge verbatim — now enforced by
+six assertions each proven red on rename — and the grant gate is left unwired because wiring it cost
++1.67 kB of install precache for a path nothing could reach. Both go to lane **cr9b** (north-star §11.38's
+eviction lands first). Eight dated deviations plus the two refusals in §1M. Two orchestrator actions:
+the two exact `agent-project` pins for `projectLookRolloutPlan.ts` and `libraryVersionOutput.ts`
+(without them the dynamic rollout chunk fell into precached `assets/` at 1128.32, red) and the landing
+itself. One process incident, reported by the lane and harmless: a `git checkout main -- .` while
+probing, restored by `git reset --hard HEAD` with everything committed. Opus lane, orchestrator audit;
+landed by fast-forward at `704e7532`.
+
+**Verification.** 672 targeted tests including the six textual scans; every cheap `verify` step green;
+parity unchanged at 423 decisions. Lane mutation arms red in the CR9-owned contract test and restored by
+sha256 (the post-mint skip branch; `preserve-head` adopting `next`; the `install-head` expectation
+comparison; an evicting Library writer imported into a CR9 sink), with cr4's five-slot assertions green
+throughout and a positive control proving the assertions are not vacuous. Orchestrator mutant "the
+`install-head` CAS ignores a moved head" → 1 red (`install-head refuses every expectation that moved,
+and changes nothing`), restored. **Bytes** (on cr9's own tree with the pins): entry 288.57 → 288.75,
+**boot 515.07 → 515.60** (the whole eager Library reservation/CAS slice, +0.53 against the ≤ 1.5 kB cap),
+install-precache 1122.39 → 1125.54, Agent on-demand 394.07 → 397.54 (`agent-project-lazy` 3.49),
+non-Agent unmoved; all fences green on that tree — and precisely because install-precache was left with
+0.46 kB of room while cr8 adds its own +0.93, the eviction lane of §11.38 lands before this one. Wave
+gate over the rebased tree at `704e7532`: Wave 1 gate (quiet ground, copied `node_modules`) over the stacked tip `83835693` (rebased over one docs commit to land as `704e7532`): full serial Vitest **14,226 passed**, byte gates green (install-precache 1025.38 of 1126, Agent on-demand 399.52 of 430, non-Agent inside 351), the segmentation-boundary evaluator green against the real build, agent config **137 passed**, `chromium-desktop` **108 passed**. An earlier run of the same gate under a load average near twenty (system daemons plus an accidental concurrent suite) had produced sixteen unattributed browser reds; the quiet run is the record.
+
+
+## Canvas Reply — cr7c: Circle It Cuts 2 and 3 (2026-09-05)  ✅
+
+**Cut 2, the ring assist** inside the existing Lasso lifecycle: a `ring-assist` mode where pointer-up
+*stages* and publishes nothing, `CircleItCandidateHost` reviews the candidates, one bound capture and one
+inference derive every candidate (`segmentSelectionSet`, `withLogits` de-duplicated), thresholds
+boundary-tested at exactly 1500 and 5000 bps, ties falling back to the raw ring, Face never a candidate;
+consent is the labelled `Use Selected Region` press; the canvas *reports* the exact binding rather than
+the caller asserting a revision it never read. **Cut 3, the nouns:** `agentCircleItNounPreflight` admits
+Subject / Background / Sky Estimate only over a document with a settled inspection pair (two requests, the
+reading before the offer, one guard deciding both), `useCircleItNounCandidate` and the `GoalComposer`
+hook-in, `agentSelectionInspectionPair` wired as the inspection twin's first consumer with its `agent-run`
+pin, the CHANGELOG row. Three `local-segmentation` pins the emitted artifact demanded were written and are
+ratified (north-star §11.39); parity is unchanged at 423 decisions (the subject/background re-tier landed
+in cr7b). **The browser found a real defect the unit suite could not:** `Use Selected Region` rendered
+inside the canvas section, which takes pointer capture, so a real press was swallowed — blind-spot 1 of
+the e2e discipline doc — fixed with that section's own remedy and pinned in the consent contract. Ten
+dated deviations (§17): the `Circle Region` tool-options toggle and the ring's phone form could not be
+built inside Cut 2's ownership and join cr6c (§11.39); `AgentRunWorkspace.tsx` untouched (the composer
+reads the canvas registry itself); §3.8's latency measurement is owed and is a task for the owner —
+Circle It ships explicit-only, §3.8's own > 1000 ms tier. Opus lane (Playwright in-lane; one stall,
+resumed), orchestrator audit; landed with Wave 1 at `704e7532`.
+
+**Verification.** 380 targeted unit assertions plus the six textual scans (164) green; every `verify`
+step green; the full `chromium-agent-run` suite **137 passed** in the lane including its three new
+scenarios. Two lane mutation arms red and restored by sha256 (a released ring falls through to publish; a
+noun over an unreadable document). Orchestrator mutant "the noun preflight admits a face candidate" →
+4 red (the preflight's two face cases and the hook's two), restored by sha256. **Bytes (cr7c alone, against its tree's fences):** entry +1.78, boot +1.78,
+install-precache +1.79, Agent on-demand +1.73, **non-Agent +2.58** (Cut 2 on the segmentation root;
+above the 2 kB clause; accepted, §11.39). Module → chunk: the candidate host, model and copy in
+`segmentation-lazy/`; the noun preflight and the inspection pair in `agent-lazy/`. **Two integration
+defects where Wave 1's lanes met, found by the wave's full unit suite and fixed by a wave fixer:** the noun
+hook read the canvas actions context through the throwing accessor, so the intake and the workspace —
+which legitimately render with no canvas beneath them — threw `CanvasActionsProvider is missing` (cr6's
+seven Look-door cases and one workspace case red); the hook now reads a new `useOptionalCanvasActions()`
+and absent means absent (idle, no sentence, no request), pinned by a case and a mutation (the throwing
+accessor restored → 9 red). And the segmentation-boundary evaluator's test fixtures predated cr7c's three
+reviewed modules; the reviewed membership is now named once in the fixture, the evaluator untouched
+(dropping one module from the shared list → all four cases red). The wave's non-Agent fence was set once
+more from the measured stack, 348 → 351, because this lane's Cut 2 consumed the eviction lane's churn
+margin (the stack measured 348.01).
+
+
+**Wave 1 landing note.** The four lanes above landed as one stack under north-star §12 — eviction → cr3d → cr9 → cr7c — plus the orchestrator's non-Agent reprice (348 → 351) and a wave fixer's two integration repairs (the noun hook reading the canvas optionally; the segmentation-boundary fixtures naming the reviewed set once). Wave 1 gate (quiet ground, copied `node_modules`) over the stacked tip `83835693` (rebased over one docs commit to land as `704e7532`): full serial Vitest **14,226 passed**, byte gates green (install-precache 1025.38 of 1126, Agent on-demand 399.52 of 430, non-Agent inside 351), the segmentation-boundary evaluator green against the real build, agent config **137 passed**, `chromium-desktop` **108 passed**. An earlier run of the same gate under a load average near twenty (system daemons plus an accidental concurrent suite) had produced sixteen unattributed browser reds; the quiet run is the record.
