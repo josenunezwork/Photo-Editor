@@ -26,10 +26,12 @@ npx vite-node scripts/check-bundle-budget.ts
 - **ON-DEMAND** — JavaScript under a reviewed first-use path such as `agent-lazy/`. It is excluded
   from install precache but still fenced so lazy loading cannot become an unlimited budget. It is
   **two** aggregates, not one: the Agent family (`AGENT_ON_DEMAND_JS_ROOTS`, **430 kB**) and
-  everything else (`NON_AGENT_ON_DEMAND_JS_ROOTS`, **240 kB**), because an Agent Run fetch and an
+  everything else (`NON_AGENT_ON_DEMAND_JS_ROOTS`, **348 kB**), because an Agent Run fetch and an
   editor-menu fetch are paid by different people at different moments. Both numbers moved by owner
-  decision on 2026-09-03, and the non-Agent one again on 2026-09-04 (232 → 240, CR8c's
-  `editor-coach-lazy`); each carries its measured argument on its own constant.
+  decision on 2026-09-03, and the non-Agent one twice more: 232 → 240 on 2026-09-04 (CR8c's
+  `editor-coach-lazy`, room for new code) and 240 → **348** on 2026-09-05 (cr-precache-evict, room
+  for two graphs *leaving* install precache so that fence did not have to rise a third time). Each
+  carries its measured argument on its own constant.
 
 Plus the **shape guard**: the entry chunk's sourcemap must contain no sources under the
 `ENTRY_FORBIDDEN_SOURCE_PREFIXES` (the graphs IMP13 evicted). Byte budgets cannot see one careless
@@ -55,7 +57,9 @@ ranking is needed:
 
 - **Splitting relocates parse/execute off the boot path; it cannot shrink the byte sum.** IMP13
   Lanes A+B moved ~95 kB gzip out of entry while the full chunk sum grew 943 → 954 kB
-  (per-chunk overhead).
+  (per-chunk overhead). The 2026-09-05 eviction lane is the same physics on the install fence:
+  install-precache fell 102.91 kB while the non-Agent aggregate rose 108.05, so the sum grew
+  5.14 kB of framing for two new roots.
 - Therefore: an install-precache overage is fixed by removing code, moving a genuinely optional
   graph behind a reviewed first-use boundary, or repricing a newly proven mandatory cost with exact
   measurements. ENTRY/BOOT overages are what lazy boundaries are for.
@@ -95,7 +99,11 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    gate's own line, then divide by the lanes still to land. Measured 2026-09-03 by the Canvas Reply
    fence lane, after both reprices and the `whole-layer-filters` move: **Agent on-demand 89.87 kB**
    (340.13 / 430.00), **non-Agent on-demand 2.88 kB** (229.12 / 232.00), **install-precache
-   15.19 kB** (1110.81 / 1126.00), **boot 14.66 kB** (509.34 / 524.00). Two cautions on that line.
+   15.19 kB** (1110.81 / 1126.00), **boot 14.66 kB** (509.34 / 524.00). Superseded by the
+   2026-09-05 eviction lane, measured on the cr8 union: **Agent 35.99 kB** (394.01 / 430.00),
+   **non-Agent 2.57 kB** (345.43 / 348.00), **install-precache 105.49 kB** (1020.51 / 1126.00),
+   **boot 8.15 kB** (515.85 / 524.00) — install-precache is the fence with room now, and boot is
+   the tight one. Two cautions on the older line.
    It was taken on a tree that does **not** yet include cr3b's rail, which the orchestrator measured
    at 350.81 kB for the Agent family — so treat the Agent figure as a floor and re-measure. The
    non-Agent 2.88 kB was the whole aggregate's remaining room, too small for `editor-coach-lazy`;
@@ -128,9 +136,14 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    - **Reached from the editor's own menus or canvas, with no Agent Run workspace open** → an
      editor-side first-use root, charged to the non-Agent aggregate
      (`NON_AGENT_ON_DEMAND_JS_ROOTS`): `whole-layer-filters-lazy/` (the 22 CPU filters behind
-     Image > Filters), `editor-coach-lazy/` (CR8's Guard), `lut-lazy/`, `provenance-lazy/`,
-     `segmentation-lazy/`, `cull-lazy/`, `creative-studio-lazy/`, `performance-lazy/`,
-     `history-recorder-lazy/`, `project-mission-lazy/` and the five `design-*-lazy/` roots.
+     Image > Filters), `editor-coach-lazy/` (CR8's Guard), `project-automation-lazy/` (the AI
+     Treatment / Full Project Request / Local Region Cleanup workspace, evicted from install
+     precache 2026-09-05), `agent-provider-lazy/` (the OpenAI-shaped provider seat, same lane —
+     charged here and NOT to the Agent family, because the fetcher is the Automation panel's
+     harness, even though an opened Agent Run is a second fetcher of the same protocol),
+     `lut-lazy/`, `provenance-lazy/`, `segmentation-lazy/`, `cull-lazy/`, `creative-studio-lazy/`,
+     `performance-lazy/`, `history-recorder-lazy/`, `project-mission-lazy/` and the five
+     `design-*-lazy/` roots.
      The same contention rule applies: they share ONE fence.
    - `assets/` for a new heavy or optional surface → never (the AGENTS.md guardrail).
 4. **The static-import boundary is one-directional and load-bearing.** A precached chunk may
@@ -141,7 +154,12 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    shared chunk after any module inside it. Bind your modules to a reserved family by **exact**
    `MANUAL_CHUNK_SOURCE_PINS` path in `vite.config.ts` at the moment those files exist — never by
    prefix guesswork, and never before the file exists: `evaluateSourcePathPinExistence` fails a
-   dead pin, which is why AX3 reserved the roots without writing any pin.
+   dead pin, which is why AX3 reserved the roots without writing any pin. **And pin the whole
+   graph, not its doors**: Rollup does not follow a manual chunk's exclusive dependencies into it.
+   Measured 2026-09-05 — pinning the six entry modules of a 44-module dynamic-import chunk moved
+   63.48 kB and left the other 38 in install precache; the 35 with no precached importer had to be
+   named one per line. The remaining nine stayed unpinned on purpose, because a module a precached
+   chunk statically imports must stay precached or rule 4's boundary reds.
 6. **The registration points are the orchestrator's files, not yours.** A lane needing a **new**
    root must stop and escalate: reserving one touches `chunk-policy.ts`, `vite.config.ts`,
    `sw-build.ts`, `check-bundle-budget.ts` and all four registration tests —

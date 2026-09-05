@@ -518,7 +518,112 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
 // constant into a vendor-runtime fence (`litert-wasm` + `raw-wasm`, ~135 kB)
 // and an editor-first-use fence (the ten `*-lazy` roots, ~100 kB), so a LiteRT
 // security patch and an editor feature stop consuming each other's room.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 240 * KB;
+// ── 240 -> 348 kB. Owner decision via north-star §11.38, 2026-09-05 (Canvas
+// Reply cr-precache-evict). This one pays for a RELOCATION, like the 220 -> 232
+// argument two blocks above and unlike the 232 -> 240 one — at eight times the
+// scale, and this time the install fence is what moves. ──
+//
+// Why it was done at all. cr9's inert half adds +3.23 kB to install precache and
+// its reachable half about +1.67 kB more; with cr8's +0.93 the 1126 kB install
+// fence would have been crossed before Phase D. A read-only attribution of the
+// precached family at cr8's build found ZERO duplicated modules across the whole
+// build and no dead code, so docs/agents/bundle-audit.md §5.7's step (ii) was
+// exhausted — and the PRECACHED constant's own stacked comment had already said
+// that a third reprice must do the eviction lane first, because "a ceiling that
+// only ever rises is not a budget". This is that lane. The install fence stays
+// at 1126 and gains ~103 kB of room; this constant pays for it.
+//
+// The two graphs that moved, and why each was honest to move.
+//
+//   • `project-automation-lazy/` — the project automation workspace and the
+//     three treatment surfaces it hosts (AI Treatment, Full Project Request,
+//     Local Region Cleanup), 96.16 kB gzip in one chunk over 35 pinned modules.
+//     It was ALREADY behind `AutomationWorkspaceHost`'s
+//     `lazy(() => import('@/ui/automation/projectMission/ProjectAutomationWorkspace'))`
+//     and had been since it shipped; it was warmed into every install only
+//     because a chunk with no on-demand route emits into `assets/`. Exactly the
+//     `whole-layer-filters` shape, at eight times the weight.
+//   • `agent-provider-lazy/` — the OpenAI-shaped provider seat
+//     (`responsesProtocol`, `openaiSmoke`, `openaiBrowser`,
+//     `openaiBrowserApiResult`, `visionGrid`), 11.95 kB gzip in one chunk. This
+//     one needed real work rather than a pin: seven static import sites in
+//     `AutomationPanel.tsx` and `AutomationBridge.tsx` became `await import()`
+//     at their asynchronous call sites, and the two things those consumers need
+//     SYNCHRONOUSLY moved to always-precached homes instead of being awaited —
+//     the model name to `provider/providerDefaults.ts` and the run-event guard
+//     to `recipe/bridge.ts`, beside the event name it validates.
+//
+// Measured on this tree, before -> after both evictions:
+//
+//   install-precache   1123.42 -> 1020.51 kB gzip  (-102.91)
+//   non-Agent on-demand 237.38 ->  345.43          (+108.05)
+//   entry               289.35 ->  289.36          (+0.01)
+//   boot                515.84 ->  515.85          (+0.01)
+//   Agent on-demand     393.96 ->  394.01          (+0.05)
+//
+// So this is a **relocation from install cost to first-use cost, not a size
+// win**: the sum grew 5.14 kB, which is per-chunk framing for two new roots plus
+// the re-grouping around them, exactly as bundle-audit §3 says splitting always
+// behaves. Neither entry nor boot moved, and no precache eviction ever buys boot
+// a byte.
+//
+// N is measured, not forecast: N = ceil(345.43 + 2.55) = 348. The 2.55 kB is the
+// headroom this aggregate had before the lane (237.38 of 240.00 = 2.62) carried
+// forward, so the reprice is headroom-neutral — sized for chunk-hash churn, not
+// for the next feature. cr9 gets its room from the INSTALL fence this lane
+// opened (~103 kB), and still owes its own §5.2 accounting there.
+//
+// What a person pays, stated plainly because it is the real cost. Zero at boot
+// and zero at install: both roots are on `PRECACHE_ON_DEMAND_PATH_SEGMENTS` and
+// no `<link rel=modulepreload>` names either. The honest half is the same one
+// the filters move accepted, and it is larger here: a COLD FIRST open of the AI
+// Treatment, Full Project Request or Local Region Cleanup workspace with no
+// network now fails until the browser has been online once, and so does a cold
+// first use of the Automation panel's mock provider harness. After one online
+// visit the service worker runtime-caches both roots and offline behaviour is
+// what it was. This is not a new shape for that surface: Local Region's LiteRT
+// engine and the Batch Treatment matcher (`project-mission-lazy/`) were already
+// un-precached, and `ProjectMissionWorkspaceBoundary.tsx` already catches
+// exactly this failure one level down with "The local matcher needs to load once
+// while you're online."
+//
+// Alternatives measured and rejected.
+//   - Raise `PRECACHED_JS_GZIP_BUDGET_BYTES` a third time instead. Refused by
+//     that constant's own comment, which is the reason this lane exists.
+//   - Pin only the six workspace entry modules. MEASURED on this lane's first
+//     build: it moves 63.48 kB and leaves the other 38 members of the one
+//     baseline chunk in install precache, because Rollup does not follow a
+//     manual chunk's exclusive dependencies into it. The pin list is 35.
+//   - Pin the nine members of that chunk that a precached consumer statically
+//     imports (`referenceImages/types`, `referenceImages/encodedImage`,
+//     `image/encodedDimensions`, `provider/localPlanningFailure`,
+//     `project/projectVisualAnalysis`, `spatial/regionSuggestionText`,
+//     `project/memory/procedureSkillRetrieval`, `projectMission/projectMissionModel`,
+//     `shared/BatchTreatmentJourney`). Refused: each has a precached fetcher, so
+//     pinning them reds `evaluatePrecacheStaticImportBoundary` — correctly. They
+//     stay warmed, which is why the drop is 102.91 and not the chunk's 100.57
+//     plus the seat's 9.52 in isolation.
+//   - Charge `agent-provider-lazy` to the Agent family (36 kB free there).
+//     Dishonest by §5.3: the seat's reason for existing is the Automation
+//     panel's harness, reached with no Agent Run workspace open. Stated in full:
+//     `agent/agentProviderTurn.ts` — emitted under `agent-lazy/` — is a SECOND
+//     static consumer of the Responses protocol, so an opened Agent Run also
+//     fetches this root. That is a shared fetcher, not an Agent-family root, and
+//     pricing it against the Agent fence would charge Agent Run for a harness it
+//     does not own.
+//   - Take the `.psd` graph too. It measures 103.58 kB gzip here
+//     (`photoshop` 15.20 + `photoshop-vendor` 88.38) behind one static importer
+//     in `bulkIngest.ts`, and it is the next eviction if one is ever needed. NOT
+//     taken now: this lane's job was to open room for cr9, that is done, and
+//     un-precaching PSD import is a separate product decision about a file
+//     format people open offline.
+//
+// What this reprice deliberately does not do. It does not move
+// `PRECACHED_JS_GZIP_BUDGET_BYTES` or `BOOT_GZIP_BUDGET_BYTES` — it exists so
+// the first of those does not have to move — and it does not relax §5.2: a lane
+// measuring above 2 kB on the shared parts of this aggregate still stops and
+// escalates. The fence having room is not permission.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 348 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.

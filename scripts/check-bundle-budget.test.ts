@@ -885,7 +885,20 @@ describe('evaluatePrecacheManifest', () => {
     // carried forward unchanged. The full argument is written on the constant
     // itself; both reprices left install-precache and boot exactly where they
     // were, and neither relaxed the 2 kB per-lane stop on the shared parts.
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(240 * KB);
+    //
+    // Repriced again 240 -> 348 kB on 2026-09-05 (owner decision via north-star
+    // §11.38, cr-precache-evict). Unlike the CR8c reprice this one buys no room
+    // for new code: it pays for two graphs LEAVING install precache, so that
+    // fence does not have to rise a third time. Measured across the lane:
+    // install-precache 1123.42 -> 1020.51 (-102.91) and this aggregate
+    // 237.38 -> 345.43 (+108.05); the 5.14 kB the sum grew is per-chunk framing
+    // for `project-automation-lazy` (96.16 kB) and `agent-provider-lazy`
+    // (11.95 kB). N = ceil(345.43 + 2.55) carries the previous headroom forward
+    // unchanged, so the reprice is headroom-neutral. Entry and boot did not
+    // move — no precache eviction ever buys boot a byte. The full argument,
+    // including the honest cold-offline cost and the five rejected
+    // alternatives, is written on the constant itself.
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(348 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

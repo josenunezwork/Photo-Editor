@@ -583,7 +583,12 @@ future agent at once.
   or large goes behind an on-demand segment (`PRECACHE_ON_DEMAND_PATH_SEGMENTS`) rather than into
   an eager import with a raised fence. This is already how the app carries ~5.7 MB gzip of reachable
   LiteRT WASM plus a 16.4 MB segmentation model, and Agent Run's ~225 kB at **zero** install-time cost — more
-  weight than every precached chunk combined. Do NOT exempt a feature category from the budgets
+  weight than every precached chunk combined. The converse also holds and is now precedent: a graph
+  already behind an `await import()` still lands in `assets/` — and so in every install — unless a
+  reserved root routes it out, which is how the whole-layer filters (2026-09-03), the project
+  automation workspace and the OpenAI provider seat (2026-09-05, ~103 kB gzip) were evicted; the
+  price each time is that a cold *first* use with no network degrades until the browser has been
+  online once. Do NOT exempt a feature category from the budgets
   instead ("Pro does not count"): that is a hole that widens, because every feature eventually
   finds a reason to be optional. Boot-critical is the gate to defend hardest — it is what a user
   waits for before first paint, so raising it slows the app for people who never open the feature
