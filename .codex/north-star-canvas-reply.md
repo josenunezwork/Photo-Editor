@@ -746,3 +746,29 @@ run source the workspace already knows, extends the AX33 scan with the Guard com
 Chromium that a keyless clipping edit shows the Guard line and, with offers calibrated off, renders no
 correction control; the union of cr8c and its wire lands together. The seven additive critic-isolation
 entries cr8c added are kept by the feed lane's rewrite (already landed in the union) and by the wire lane.
+
+### 11.38 Install precache is evicted, not repriced, before cr9 lands (orchestrator, 2026-09-04)
+
+cr9's inert half adds +3.23 kB to install precache and its reachable half will add ≈ +1.67 kB more; with
+cr8's +0.93 the fence (1126) would be crossed before Phase D. A read-only attribution of the precached family
+at cr8's build found **zero duplicated modules across the whole build** and no dead code, so bundle-audit
+§5.7's step (ii) is exhausted, and the `PRECACHED` constant's own stacked comment says the next proposal
+must do the eviction lane first ("a ceiling that only ever rises is not a budget"). Two honest evictions
+exist, and both are taken as lane **cr-precache-evict** (`lanes/crprecache.impl.md`), landing between the cr8
+union and cr9: **(A)** the `ProjectAutomationWorkspace` chunk, 100.47 kB gzip — already behind
+`AutomationWorkspaceHost`'s `await import()`, precached only because it emits to `assets/` for want of a
+reserved root (exactly the `whole-layer-filters` shape) — moves to a reserved `project-automation-lazy/`
+root with exact pins and its dispatch arm; **(C)** the provider seat's remaining precached modules
+(`responsesProtocol`, `openaiSmoke`, `openaiBrowser`, `visionGrid`, 9.52 kB) move to a reserved
+`agent-provider-lazy/` root behind their seven import sites, the model-name constant relocated to a tiny
+precached module. Neither touches boot or entry. The non-Agent on-demand fence is repriced once more for
+the move, to a measured N sized for the relocation and not for cr9 (the 220 → 232 argument at eight times
+the scale); cr9's own precache charge still owes its §5.2 accounting against the ~113 kB of room the
+eviction opens. **The product consequence, stated for the owner:** the AI Treatment, Full Project Request
+and Local Region Cleanup workspaces are no longer warmed at install — a cold offline *first* open of one of
+them fails until the browser has been online once (runtime caching keeps it after that); Local Region's
+engine and the mission runner were already un-precached, so that surface already behaved this way. The
+`.psd` graph (103.58 kB, one static importer in `bulkIngest.ts`) is the next eviction if ever needed and is
+**not** taken now. Two names the brief guessed were wrong and are recorded so nobody repeats them:
+`providerDefaults-*.js` is the automation library's shared core (its 3 kB namesake contributes 0.24 kB),
+and the companion / hosted / BYO-key transports were already on-demand.
