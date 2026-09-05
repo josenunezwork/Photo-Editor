@@ -24,6 +24,7 @@ import {
   AGENT_PROPOSAL_STRENGTH_FRAME_GROUP_LABEL_COPY,
   AGENT_PROPOSAL_STRENGTH_REGION_COPY,
   AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY,
+  AGENT_PROPOSAL_STRENGTH_STALE_FRAME_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
 
 import {
@@ -561,8 +562,13 @@ describe('the proposed value takes the unchanged approval path', () => {
   });
 });
 
-describe('Cut 1 is plan-bound, and says so when it is not', () => {
-  it('refuses a changed release with no captured approved plan step, and applies nothing', async () => {
+describe('CR3d — an unplanned keyless proposal review, under ADR 0069', () => {
+  it('mints the unplanned member for a changed release with no plan step at all', async () => {
+    // This is the case cr3b had to refuse: a keyless proposal review that no
+    // approved step and no plan card backs. ADR 0069 (Accepted 2026-09-03,
+    // keyless-only) is what changed, and the release it admits is exactly one
+    // displayed magnitude — the token still proves identity, frame, both
+    // fingerprints and the exact concrete proposal.
     const user = userEvent.setup();
     const subject = harness({ plan: null });
     renderRail(subject);
@@ -571,8 +577,47 @@ describe('Cut 1 is plan-bound, and says so when it is not', () => {
 
     thumb.focus();
     await user.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(subject.released.length).toBe(1));
+
+    const handoff = subject.released[0]!;
+    expect(handoff.release.authority).toEqual({ kind: 'unplanned-keyless' });
+    // No plan was invented to carry it, which is the alternative ADR 0069
+    // explicitly rejects ("a workspace-minted one-step plan launders an
+    // unplanned value").
+    expect(handoff.release.actionId).toBe('action-1');
+    expect(subject.approvedProposed.count).toBe(0);
+    // The seat is covered now, so the rail no longer says it is waiting on one.
+    expect(screen.queryByText(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY)).toBeNull();
+  });
+
+  it('stages nothing on any seat but the keyless planner', async () => {
+    /*
+      Two layered guards stand between a provider seat and a released value, and
+      this pins the FIRST of them.
+
+      1. The identity fence (`agentProposalStrengthIdentityIsCurrentV1`) refuses
+         any run source but the literal keyless planner, so a release on a
+         provider seat never reaches the authority question at all — the notice
+         it produces is the stale-frame one, and nothing is staged.
+      2. `agentProposalStrengthReleaseAuthorityV1` refuses the same seats a
+         second time, independently, and its refusal is what
+         `AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY` still speaks for. That
+         guard is pinned directly in `agentProposalStrengthSession.test.ts`,
+         because guard 1 keeps it from being reachable through this surface.
+
+      Beyond both, the workspace never builds a binding for a provider seat, and
+      `mintAgentProposalStrengthReleaseV1` refuses a non-keyless source outright.
+    */
+    const user = userEvent.setup();
+    const subject = harness({ plan: null, runSource: 'gemini' });
+    renderRail(subject);
+    const thumb = await findThumb();
+    stubLaneRect();
+
+    thumb.focus();
+    await user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() =>
-      expect(screen.getByText(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY)).toBeTruthy());
+      expect(screen.getByText(AGENT_PROPOSAL_STRENGTH_STALE_FRAME_COPY)).toBeTruthy());
     expect(subject.released).toHaveLength(0);
     expect(subject.approvedProposed.count).toBe(0);
   });

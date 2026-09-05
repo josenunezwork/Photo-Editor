@@ -98,6 +98,7 @@ import {
 } from './agentProposalStrengthRailModel';
 import {
   agentProposalStrengthIdentityIsCurrentV1,
+  agentProposalStrengthReleaseAuthorityV1,
   agentProposalStrengthSettleAdmissibleV1,
   beginAgentProposalStrengthSessionV1,
   beginAgentProposalStrengthSettleV1,
@@ -542,17 +543,17 @@ export function AgentProposalStrengthRail({
       return;
     }
     /**
-     * Cut 1 is plan-bound on both of its seats: an already approved plan step
-     * whose proposal is under review, or one step of the plan card the operator
-     * is reviewing right now. With neither there is no lawful numeric authority
-     * for a changed value — ADR 0069 is not minted — so the rail says exactly
-     * that and applies nothing.
+     * CR3d — which authority this release is minted under, decided by the
+     * session module (`agentProposalStrengthReleaseAuthorityV1`).
+     *
+     * Two of the three are Cut 1's plan-bound seats: an already approved plan
+     * step whose proposal is under review, or one step of the plan card the
+     * operator is reviewing right now. The third is ADR 0069's unplanned
+     * keyless proposal, accepted 2026-09-03. `null` remains a real answer — a
+     * seat the ADR does not cover has no lawful numeric authority for a changed
+     * value, so the rail says exactly that and applies nothing.
      */
-    const authority = current.plan !== null
-      ? Object.freeze({ kind: 'approved-plan-step' as const, ...current.plan })
-      : current.planSeat !== null
-        ? Object.freeze({ kind: 'proposed-plan-step' as const, ...current.planSeat })
-        : null;
+    const authority = agentProposalStrengthReleaseAuthorityV1(current);
     if (authority === null) {
       setNotice(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY);
       setSession(Object.freeze({

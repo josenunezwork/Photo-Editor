@@ -327,6 +327,48 @@ export function agentProposalStrengthIdentityIsCurrentV1(
     && live.plan.cursorAfter === plan.cursorAfter;
 }
 
+/**
+ * CR3d / ADR 0069 — which authority, if any, a release on this identity may be
+ * minted under.
+ *
+ * The rail had this decision inline while Cut 1 was the whole story, and it
+ * moves here because it is now a three-way answer that an ADR governs rather
+ * than a two-line fallback:
+ *
+ * - a captured approved plan step → the ADR 0034 amendment's first half;
+ * - the plan card's own step → its second half;
+ * - **neither**, on the keyless seat → ADR 0069's `unplanned-keyless`;
+ * - **neither**, on any other seat → `null`, and the rail says so in words.
+ *
+ * The last two are the whole reason this is a function. The seat is read from
+ * the identity the session was opened under — the run's own source, captured
+ * with the review — and it is compared against the literal keyless planner. No
+ * default, no build flag, and no "if there is no provider, it must be keyless"
+ * inference: a source this module does not recognise refuses, which is what
+ * keeps ADR 0069 keyless-only at the surface as well as in the token.
+ *
+ * Exactly one authority is ever returned. An identity that somehow carried both
+ * plan seats is a contradiction — two amendments claiming one release — and the
+ * plan-step half wins only because it is the one the run loop can still prove
+ * this turn; the rail's own invariant is that the workspace never sets both.
+ */
+export function agentProposalStrengthReleaseAuthorityV1(
+  identity: AgentProposalStrengthReviewIdentityV1,
+):
+  | Readonly<{ kind: 'approved-plan-step' } & AgentProposalStrengthPlanCaptureV1>
+  | Readonly<{ kind: 'proposed-plan-step' } & AgentProposalStrengthPlanSeatV1>
+  | Readonly<{ kind: 'unplanned-keyless' }>
+  | null {
+  if (identity.plan !== null) {
+    return Object.freeze({ kind: 'approved-plan-step' as const, ...identity.plan });
+  }
+  if (identity.planSeat !== null) {
+    return Object.freeze({ kind: 'proposed-plan-step' as const, ...identity.planSeat });
+  }
+  if (identity.runSource !== AGENT_PROPOSAL_STRENGTH_SOURCE_V1) return null;
+  return Object.freeze({ kind: 'unplanned-keyless' as const });
+}
+
 /** Opens a session at the supplied starting position; nothing is displayed yet. */
 export function beginAgentProposalStrengthSessionV1(
   identity: AgentProposalStrengthReviewIdentityV1,

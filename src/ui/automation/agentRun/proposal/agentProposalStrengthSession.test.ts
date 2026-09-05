@@ -12,6 +12,7 @@ import type { Document } from '@/model/Document';
 
 import {
   agentProposalStrengthIdentityIsCurrentV1,
+  agentProposalStrengthReleaseAuthorityV1,
   agentProposalStrengthSettleAdmissibleV1,
   agentProposalStrengthSourceAdmissibleV1,
   beginAgentProposalStrengthSessionV1,
@@ -164,6 +165,56 @@ describe('review identity', () => {
   it('refuses a missing identity or a missing live snapshot', () => {
     expect(agentProposalStrengthIdentityIsCurrentV1(null, live())).toBe(false);
     expect(agentProposalStrengthIdentityIsCurrentV1(identity(), null)).toBe(false);
+  });
+});
+
+/**
+ * CR3d / ADR 0069 — the three-way authority answer, and the seat that keeps it
+ * keyless.
+ */
+describe('the release authority for one identity', () => {
+  const SEAT: AgentProposalStrengthPlanSeatV1 = Object.freeze({
+    planProposed: PLAN_BEFORE,
+    step: STEP,
+    stepIndex: 0,
+  });
+
+  it('names the approved plan step when one was captured', () => {
+    expect(agentProposalStrengthReleaseAuthorityV1(identity())).toEqual({
+      kind: 'approved-plan-step',
+      planBefore: PLAN_BEFORE,
+      planAfter: PLAN_AFTER,
+      step: STEP,
+      cursorBefore: 0,
+      cursorAfter: 1,
+    });
+  });
+
+  it('names the plan card seat when the handle is bound to a proposed step', () => {
+    expect(agentProposalStrengthReleaseAuthorityV1(identity({ plan: null, planSeat: SEAT })))
+      .toEqual({ kind: 'proposed-plan-step', planProposed: PLAN_BEFORE, step: STEP, stepIndex: 0 });
+  });
+
+  it('names ADR 0069s unplanned member for a keyless proposal review with no plan at all', () => {
+    expect(agentProposalStrengthReleaseAuthorityV1(identity({ plan: null, planSeat: null })))
+      .toEqual({ kind: 'unplanned-keyless' });
+  });
+
+  it('refuses every seat but the keyless planner, and never infers one', () => {
+    // ADR 0069 is keyless-only. A provider seat, a browser provider, and a
+    // source this module has never heard of all answer `null`, which is what
+    // leaves the rail on its authority-pending copy.
+    for (const runSource of ['gemini', 'openai-browser', 'gemini-browser', 'auto', ''] as const) {
+      expect(
+        agentProposalStrengthReleaseAuthorityV1(identity({ plan: null, planSeat: null, runSource })),
+        runSource,
+      ).toBeNull();
+    }
+  });
+
+  it('returns exactly one authority, and prefers the step the run loop can still prove', () => {
+    const both = identity({ planSeat: SEAT });
+    expect(agentProposalStrengthReleaseAuthorityV1(both)).toMatchObject({ kind: 'approved-plan-step' });
   });
 });
 
