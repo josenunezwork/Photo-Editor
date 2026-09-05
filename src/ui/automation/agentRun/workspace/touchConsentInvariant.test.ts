@@ -1166,5 +1166,115 @@ describe('the touch-consent invariant (clause 17: the post-edit marks seat has o
     ])
       expect(strip, `${banned} would put a gesture on the seat`).not.toContain(banned);
     expect(strip.match(/type="button"/gu), 'both controls are buttons').toHaveLength(2);
+/*
+  CR8-evidence (north-star § 11.36) — the two seats cr8a-feed refused.
+
+  A reading about a COMMITTED history state and a reading about a Look audition
+  are the two places in this program where a measurement sits beside a control
+  that reverses or applies something: the run-history group's own
+  `Rewind to This Point…`, and Look's `Approve`. Clause 15 already holds the
+  voices themselves to copy; this clause holds their two new SUPPLIERS to the
+  same rule, because a supplier is where a reading would first acquire a reason
+  to act — a history record that offered itself as an alternative, or a Look
+  measurement that restaged the correction it was measuring.
+
+  Neither file is added to `REVIEW_SURFACES`: the frames module is already
+  there, and the Look surfaces have their own boundary contract. What is new
+  here is the shape of what they publish.
+*/
+describe('the touch-consent invariant (clause 18: a reading supplies, it never acts)', () => {
+  const frames = reviewSurface('agentRun/run/AgentInstantRunHistoryFrames.tsx');
+  const controller = reviewSurface('agentRun/look/AgentLookController.tsx');
+  const findings = reviewSurface('agentRun/look/AgentLookFindings.tsx');
+  const workspace = reviewSurface('agentRun/AgentRunWorkspace.tsx');
+
+  it('publishes every history reading as a history state, and no other kind', () => {
+    const start = frames.indexOf('export function agentInstantRunHistoryFrameMeasurementsV1(');
+    expect(start).toBeGreaterThan(-1);
+    const body = frames.slice(start, frames.indexOf('\n}', start));
+    // `run-history` is what the critic surface reads to refuse a frame both an
+    // alternative and a control (clause 15's own third case). A record that
+    // published any other `kind` would put a button under a committed state.
+    expect(body).toContain("kind: 'run-history' as const");
+    for (const other of ["'shipped-scale'", "'shipped-preset'", "'human-handle'"])
+      expect(body, `${other} would make a committed state offerable`).not.toContain(other);
+    // The projection is data. It reaches no callback of the group's at all.
+    for (const callback of ['onCommit', 'onAudition', 'onInvoke', 'onConfirmRewind'])
+      expect(body, `${callback} is an action, and a reading is not one`)
+        .not.toContain(callback);
+  });
+
+  it('binds the history readings to the marked command, in one place', () => {
+    // The pairing fence is called exactly once, at the mark — the one boundary
+    // where the mutation checkpoint and the commit witness have proven whose
+    // edit this was. A second call site would be a reading attached somewhere
+    // that proof does not hold.
+    expect(workspace.match(/agentInstantRunHistoryReadingV1\(/gu)).toHaveLength(1);
+    const start = workspace.indexOf('agentInstantRunHistoryReadingV1({');
+    const mark = workspace.lastIndexOf('const markInstantCommand = useCallback(', start);
+    expect(mark).toBeGreaterThan(-1);
+    expect(mark).toBeLessThan(start);
+  });
+
+  it('gives the Look measurement no route to a stage, a commit, or a preview', () => {
+    const start = controller.indexOf('const measureAuditionedFrame = useCallback(');
+    expect(start).toBeGreaterThan(-1);
+    const body = controller.slice(start, controller.indexOf('\n  }, [previewOwnerToken]);', start));
+    for (const name of [
+      'stageAgentLookFixV1',
+      'commitAgentLookFixV1',
+      'previewTransientDocument',
+      'presentMarks',
+      'setStaged',
+      'setStatus',
+      'onApprove',
+    ])
+      expect({ name, reachable: body.includes(name) }).toEqual({ name, reachable: false });
+    // Its one publication is the readings state, and nothing else.
+    expect(body.match(/set[A-Z][A-Za-z]*\(/gu)).toEqual(['setLookFrameMeasurements(']);
+  });
+
+  it('names no program verb in either supplier’s published record', () => {
+    /*
+      Clause 15's rule, applied where the two new records are BUILT. A reading
+      is a measurement, and the moment one of these bodies spells a verb it has
+      either grown a label of its own or started assembling a call to action
+      beside the copy module's — which is how a reading becomes an offer
+      without any control being added anywhere.
+    */
+    const bodies = [
+      ['the history projection', (() => {
+        const start = frames.indexOf('export function agentInstantRunHistoryFrameMeasurementsV1(');
+        return frames.slice(start, frames.indexOf('\n}', start));
+      })()],
+      ['the Look measurement', (() => {
+        const start = controller.indexOf('const measureAuditionedFrame = useCallback(');
+        return controller.slice(start, controller.indexOf('\n  }, [previewOwnerToken]);', start));
+      })()],
+    ] as const;
+    for (const [name, body] of bodies)
+      for (const verb of [
+        'Approve',
+        'Apply',
+        'Keep',
+        'Undo',
+        'Revert',
+        'Decline',
+        'Restore',
+        'Rewind',
+        'Stop',
+      ])
+        expect(body, `${verb} is an action, and ${name} publishes a reading`)
+          .not.toContain(verb);
+  });
+
+  it('forwards the Look readings to the one host and reads them nowhere else', () => {
+    // Four mentions: the prop type, the destructure, and the two halves of the
+    // single optional spread onto CR1's host. A fifth would be this component
+    // deciding something from a measurement it is only meant to carry.
+    expect(findings.match(/frameMeasurements/gu)).toHaveLength(4);
+    expect(findings).toContain(
+      '{...(frameMeasurements === undefined ? {} : { frameMeasurements })}',
+    );
   });
 });
