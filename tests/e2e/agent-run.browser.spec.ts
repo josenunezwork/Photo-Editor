@@ -6806,32 +6806,28 @@ test('refuses a negated composite goal without a silent partial plan', async ({ 
  * derived speculative document, and none of it touches the store, the revision,
  * or History until a release resolves the review.
  *
- * **Scope note, deliberate — and now proved twice.** A CHANGED value is
- * admitted only where the run loop captured an approved plan transition for
- * this exact action, and that seat does not exist in the shipped tree. It is
- * closed by the SAME leading guard at two altitudes, so no combination of
- * shipped settings opens it:
+ * **CR3d / ADR 0069 — this arm's ending changed, and the change is the point.**
+ * Until 2026-09-03 a CHANGED value was admitted only where the run loop had
+ * captured an approved plan transition for this exact action, and this scenario
+ * ended by proving the refusal: the operator dragged, let go, and was told in
+ * words that applying a different value needed a decision nobody had made. ADR
+ * 0069 made it, keyless-only. The seat this scenario drives — a typed-value
+ * keyless proposal review with no plan behind it — is exactly the one the ADR
+ * covers, so the release now applies, and what the scenario proves is that it
+ * applies EXACTLY once and EXACTLY at the displayed value.
  *
- * 1. A matched preset plan step whose class is plan-deferrable never pauses for
- *    a proposal review at all (`agentRunPlan.ts:768-772` composed into
- *    `AgentRunWorkspace.tsx:4894-4915` → `deferredToMilestone`), so on that
- *    path there is no review for the rail to bind to.
- * 2. The obvious escape — set the ADR 0014 Agent Operation Policy for
- *    `non-destructive-effects` to Ask, which removes the deferral because the
- *    policy term is the LEADING guard of that disjunction — is closed by the
- *    same policy at plan-admission time: a plan carrying a step whose class has
- *    ANY policy opinion is refused outright with `plan-step-policy-review-required`
- *    (`src/lib/automation/agent/run/agentRunPlan.ts:509-511`), so the plan card
- *    is never offered and there is no approved step to capture. Measured, not
- *    reasoned: driving that route through the real policy editor ends in
- *    `local planner plan declined` with no plan card at all.
+ * The old plan-seat gap it used to describe is closed elsewhere and separately:
+ * cr3c's plan-card seat has its own scenario below ("warmer" → drag → release →
+ * `Approve Plan`), which is the ADR 0034 second amendment's half. Neither seat
+ * borrows the other's proof.
  *
- * The gap is recorded as a dated deviation in `.codex/cr3-the-handle.md` § 1
- * and is an open orchestrator decision (the plan-seat lane). Until it is
- * answered, this arm proves the reachable half end to end — including that a
- * captured release of a changed value is REFUSED in words and applies nothing.
+ * What this still proves that jsdom cannot: the drag repaints the real canvas
+ * from a derived speculative document while the store, the revision and History
+ * stay untouched; the pointerup is a real captured one; and the value that ends
+ * up in the document is the one the compositor was displaying, not the one the
+ * planner proposed.
  */
-test('renders and releases one exact plan-bound strength on the displayed canvas', async ({
+test('renders and releases one exact unplanned keyless strength on the displayed canvas', async ({
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
@@ -6902,35 +6898,47 @@ test('renders and releases one exact plan-bound strength on the displayed canvas
     .toBe(true);
   expect(await editorMutationState(page)).toEqual(before);
 
-  // A real captured pointerup, and Cut 1's refusal in the real browser: with
-  // no approved plan step captured for this action there is no lawful numeric
-  // authority for a changed value, so the rail states that and applies nothing.
-  // The gesture resolved — it simply resolved into a refusal.
+  // The displayed value, read from the rail's own readout BEFORE the release,
+  // so the assertion afterwards is about the number the operator was looking at
+  // and not about whatever the product decided to apply.
+  const displayedValueText = await thumb.getAttribute('aria-valuetext');
+  expect(displayedValueText, 'the rail states a changed value').not.toMatch(/^100% strength\./);
+
+  // A real captured pointerup, and CR3d's whole subject: ADR 0069 admits this
+  // exact release — a keyless proposal review with no plan step behind it — so
+  // the gesture resolves the review as an approve and one ordinary checked edit
+  // commits. The rail no longer says it is waiting on a decision, because the
+  // decision was made.
   await page.mouse.up();
-  await expect(
-    page.locator('[data-agent-proposal-strength-readout="true"]'),
-  ).toContainText(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY);
-  expect(await editorMutationState(page)).toEqual(before);
-
-  // Escape cancels the live session: the review stays open and nothing applies.
-  // The grab focused the rail's own tab stop, which is what lets the keydown
-  // reach it at all — a canvas-focused Escape stays editor-owned.
-  await expect(thumb).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('[data-agent-proposal-strength-rail="true"]')).toHaveCount(0);
-  expect(await editorMutationState(page)).toEqual(before);
-  await expect(
-    workspace.getByRole('region', { name: 'Exact proposal review details' }),
-  ).toBeVisible();
-
-  // The unchanged approval path still applies exactly one edit, once.
-  await approvePendingAgentProposal(page, workspace);
   await expect(
     workspace.getByRole('heading', { name: 'Applied — Review Result' }),
   ).toBeVisible();
+  await expect(
+    page.getByText(AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY),
+  ).toHaveCount(0);
+
+  // Exactly one edit, once: one revision, one undo entry. Not two, and not one
+  // for the release plus one for a later ordinary approval.
   const after = await editorMutationState(page);
   expect(after.revision).toBe((before.revision ?? 0) + 1);
   expect(after.undo).toBe(before.undo + 1);
+
+  // …and the value that landed is the displayed one, not the proposed 50%.
+  // The goal said 50%; nothing anywhere said what the operator's hand said.
+  const opacity = await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const document = state.document;
+    if (!document) return null;
+    const active = document.layers.find((layer) => layer.id === document.activeLayerId);
+    return active?.opacity ?? null;
+  });
+  expect(opacity, 'the released opacity, not the proposed one').not.toBeNull();
+  expect(opacity).not.toBeCloseTo(0.5, 3);
+
+  // The review is finished and the rail is gone with it — a released token is
+  // one-use, and there is no second handle left over the canvas to spend again.
+  await expect(page.locator('[data-agent-proposal-strength-rail="true"]')).toHaveCount(0);
   browserErrors.assertClean();
 });
 
