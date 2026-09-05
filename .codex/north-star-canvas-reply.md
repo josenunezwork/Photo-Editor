@@ -826,3 +826,25 @@ daemon, which slowed every gate by a third when it ran.
 **Outside the program, waiting for the owner as task chips:** the Mask → Selection vertical inversion,
 the Pixel Provenance 20 s stall, the vendor/editor split of the non-Agent fence, the in-suite Project Hub
 phone-width flake, and the hardcoded status sentences.
+
+### 11.39 Wave 1 closes: cr7c's charge accepted, its pins ratified, two tail items (orchestrator, 2026-09-05)
+
+cr7c built Circle It's Cut 2 (the ring assist inside the existing Lasso lifecycle — pointer-up stages, only
+`Use Selected Region` publishes, every candidate from one bound capture and one inference on the existing
+segmentation root) and Cut 3 (honest Subject / Background / Sky Estimate noun preflight that admits nothing
+over a document with no settled inspection pair; Face stays a refusal), ran a 137-scenario browser suite
+green, and found a real pointer-capture defect the unit suite could not see (the consent button rendered
+inside the canvas section that takes pointer capture, so a real press was swallowed; fixed with the
+discipline doc's own remedy). Three readings stand. (1) **Cut 2's +2.58 kB on the non-Agent fence is
+accepted** — above §6's estimate and the 2 kB clause, reported not trimmed; it consumes the 2.5 kB margin the
+eviction lane sized for churn, so the constant is set once more from the measured stacked tree at the wave
+gate (N = ceil(measured + 2.5)), with that sentence on the constant. (2) **The three `local-segmentation`
+pins the lane wrote are ratified**: without them the members became an install-precached chunk statically
+importing the segmentation root, which is the boundary the precache guard exists to hold. (3) Two things it
+could not build inside its ownership go to the tail: the `Circle Region` tool-options toggle (five files
+outside Cut 2's list — the mode, gesture, staging rule and copy exist) and the ring's phone form (at 375 px
+the workspace sheet still covers the canvas and dismissing it aborts the request; a settled noun starts no
+run, so cr1's peek never opens — an `AppShell` / workspace edit of the cr6c kind); both join lane **cr6c**
+(`lanes/cr6c.impl.md`) as its second and third deliverables. §3.8's latency measurement is owed and recorded
+as a task for the owner: Circle It ships explicit-only, which is §3.8's own > 1000 ms tier, and nothing
+shipped claims otherwise.
