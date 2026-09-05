@@ -772,3 +772,57 @@ engine and the mission runner were already un-precached, so that surface already
 **not** taken now. Two names the brief guessed were wrong and are recorded so nobody repeats them:
 `providerDefaults-*.js` is the automation library's shared core (its 3 kB namesake contributes 0.24 kB),
 and the companion / hosted / BYO-key transports were already on-demand.
+
+## 12. The finishing plan — two parallel waves (orchestrator, 2026-09-04, written at the owner's pause)
+
+**Where the train stopped.** On main: cr1, cr2, cr2b, cr3a, cr3b, cr3c, the cr4 train (Half B, Half A, host,
+mount, peek, window, restore, hold), RENAME, cr6 Cut A, cr6b, cr7 Cut 0 + Cut 1, cr5a, cr8b, and the cr8a
+union. In its final gate at the pause: the cr8 union (cr8c's Guard root and reprice, cr8c-wire's publisher and
+two product fixes, the selector fix). Built and audited but not landed: cr9's inert half (branch `cr9-impl`,
+pinned, green on its own tree). Everything else below has a written brief in the orchestrator's scratchpad.
+
+**Why the remainder can run in parallel.** The serial rule bought two things: no two lanes writing one file,
+and one gate per landing. The remaining lanes are file-disjoint in two groups, and every one is now
+browser-enabled (a copied `node_modules`, Playwright in-lane), which removes the fixer round trip that cost
+half of every landing so far — since the browser-enabled rule, cr4-window, cr4-restore, cr7b, cr8c-wire and
+the selector fix each ran their own scenarios green before reporting. The remaining cost is the gate, so
+**each wave gets one union gate** instead of one per lane.
+
+**Wave 1 (three lanes, concurrent, all from main after the cr8 union lands):**
+- `cr-precache-evict` (§11.38): the two install-precache evictions and the non-Agent reprice for the move.
+  Files: the four registration files and tests, `vite.config.ts`, seven provider import sites. Must land
+  before cr9.
+- `cr7c`: Circle It Cuts 2 and 3 (the ring assist on the segmentation root, the nouns, the inspection pair
+  pin). Files: `useCanvasInteraction`, `interactionTypes`, `segmentation-lazy/`, `GoalComposer`, the
+  noun preflight, one `vite.config.ts` pin.
+- `cr3d`: the handle's Cut 2 under ADR 0069 (a released value on the keyless seat without a plan). Files:
+  `agentProposalStrengthRelease`, `agentExecutionPolicy`, the rail session, one run-loop consume point,
+  `copy.ts`.
+  Shared file risk: `vite.config.ts` (two lanes add pins — bannered regions) and `AgentRunWorkspace.tsx`
+  (cr7c's hook-in, cr3d's consume point — contiguous regions). Then: rebase cr9 over the wave, one union
+  gate, land in order evict → cr7c → cr3d → cr9.
+
+**Wave 2 (three lanes, concurrent, all from main after wave 1 and cr9 land; cr9b from cr9's tip is the same
+thing once cr9 is on main):**
+- `cr9b`: Phase B's reachable branch (the kept-canary witness and the assignment identity exposed on the
+  decision-region seam, the grant gate wired) and Phase D (Morning Review, the six pins, e2e, docs).
+- `cr6c`: Look's post-edit marks get a phone seat (a third peek owner kind).
+- `cr8-evidence`: the critics on run-history frames and on a Look audition, the disclosure allowlist line,
+  the calibration corpus spec, and the discriminating owner-token case.
+  All three touch `AgentRunWorkspace.tsx` in different regions (a seam publication, a peek registration, a
+  mark-time capture) — bannered, orchestrator-merged. Then one union gate and the landing.
+
+**What the orchestrator still does per wave:** create the worktrees (copied `node_modules`), launch, answer
+ownership questions by editing shared guard files on main (the pattern from cr8b), rebase and merge the
+wave, run one full gate (serial Vitest, both byte gates, both Playwright configs), audit each lane by one
+mutation, write the PLAN entries and paste the deviations the specs' rules keep lanes from writing.
+
+**Time.** At today's measured pace (a lane 40–75 min, a union gate 25 min, a rebase-and-merge 10 min):
+wave 1 ≈ 1.5 h + 0.5 h, cr9's landing inside that gate, wave 2 ≈ 2 h + 0.5 h — about 4.5 hours of wall
+clock for the whole remainder, against roughly 9 serial. The two things that could stretch it: a wave gate
+red that needs attribution (each lane's own browser run makes this rarer), and the machine's media-analysis
+daemon, which slowed every gate by a third when it ran.
+
+**Outside the program, waiting for the owner as task chips:** the Mask → Selection vertical inversion,
+the Pixel Provenance 20 s stall, the vendor/editor split of the non-Agent fence, the in-suite Project Hub
+phone-width flake, and the hardcoded status sentences.
