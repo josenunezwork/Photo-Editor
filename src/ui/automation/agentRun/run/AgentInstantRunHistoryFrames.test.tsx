@@ -5,11 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_INSTANT_RUN_HISTORY_BEFORE_FRAME_ID_V1,
   AGENT_INSTANT_RUN_HISTORY_GROUP_ID_V1,
+  agentInstantRunHistoryFrameMeasurementsV1,
+  agentInstantRunHistoryReadingV1,
   AgentInstantRunHistoryFrames,
   buildAgentInstantRunHistoryFrameGroupV1,
   type AgentInstantRunHistoryEditV1,
+  type AgentInstantRunHistoryEvidenceHalfV1,
   type AgentInstantRunHistoryFrameGroupInputV1,
 } from './AgentInstantRunHistoryFrames';
+import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCanvasReplyFrameGroup } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
 import {
   AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1,
@@ -294,5 +298,195 @@ describe('the frames component publishes a group and owns the History badge life
     expect(uninstallSurface).not.toHaveBeenCalled();
     view.unmount();
     expect(uninstallSurface).toHaveBeenCalledOnce();
+  });
+});
+
+/*
+  ══ CR8-evidence: readings belong to one command, or to none ═══════════════
+
+  § 3.3 requires the comparison to be "frame-after versus that frame's real
+  predecessor, never recomputed against whichever frame happens to be selected
+  later". The run loop captures its two halves several awaits apart and marks
+  the command later still, so the ONLY thing standing between an honest reading
+  and a reading of somebody else's edit is the revision arithmetic below.
+
+  These cases are the mutation the lane's verification runs: neutralise the
+  predecessor conjunct and the "wrong command" case goes green, which is what
+  a frame silently carrying its neighbour's numbers looks like from the inside.
+*/
+
+function inspection(highlightsBp: number): AgentImageInspectionV1 {
+  return {
+    digest: 'd'.repeat(64),
+    metrics: { clipping: { highlights: highlightsBp, shadows: 0 } },
+    sampleCount: 4_096,
+    scope: 'document',
+    version: 'agent-image-inspection-v1',
+  };
+}
+
+/** The one metric these cases vary, read back out of the opaque metric map. */
+function highlightsOf(value: AgentImageInspectionV1 | null | undefined): number | null {
+  const metrics = value?.metrics as
+    | Readonly<Record<string, { readonly highlights?: number } | undefined>>
+    | undefined;
+  return metrics?.['clipping']?.highlights ?? null;
+}
+
+function half(
+  revision: number,
+  highlightsBp: number,
+  documentId = 'doc-1',
+): AgentInstantRunHistoryEvidenceHalfV1 {
+  return { documentId, inspection: inspection(highlightsBp), revision };
+}
+
+describe('a marked command carries the readings of that command, or none', () => {
+  it('pairs the capture whose after IS the published revision and whose before is its predecessor', () => {
+    const reading = agentInstantRunHistoryReadingV1({
+      after: half(6, 240),
+      before: half(5, 0),
+      documentGeneration: 3,
+      documentId: 'doc-1',
+      revisionAfter: 6,
+    });
+    expect(reading).not.toBeNull();
+    expect(highlightsOf(reading?.beforeInspection)).toBe(0);
+    expect(highlightsOf(reading?.afterInspection)).toBe(240);
+    expect(reading?.documentRevision).toBe(6);
+    expect(reading?.documentGeneration).toBe(3);
+  });
+
+  it('refuses a before that is not this command’s immediate predecessor', () => {
+    // The capture of the PREVIOUS edit (4 → 5), offered to the mark of the next
+    // one (6 → 7). Every field is well formed and the numbers are real; they
+    // are just somebody else's, which is the whole point.
+    expect(agentInstantRunHistoryReadingV1({
+      after: half(7, 240),
+      before: half(4, 0),
+      documentGeneration: 3,
+      documentId: 'doc-1',
+      revisionAfter: 7,
+    })).toBeNull();
+  });
+
+  it('refuses an after that is not the published revision', () => {
+    expect(agentInstantRunHistoryReadingV1({
+      after: half(6, 240),
+      before: half(5, 0),
+      documentGeneration: 3,
+      documentId: 'doc-1',
+      revisionAfter: 7,
+    })).toBeNull();
+  });
+
+  it('refuses a pair read from a different document', () => {
+    expect(agentInstantRunHistoryReadingV1({
+      after: half(6, 240, 'doc-2'),
+      before: half(5, 0),
+      documentGeneration: 3,
+      documentId: 'doc-1',
+      revisionAfter: 6,
+    })).toBeNull();
+    expect(agentInstantRunHistoryReadingV1({
+      after: half(6, 240),
+      before: half(5, 0, 'doc-2'),
+      documentGeneration: 3,
+      documentId: 'doc-1',
+      revisionAfter: 6,
+    })).toBeNull();
+  });
+
+  it('refuses a lone half, and a non-integer revision', () => {
+    for (const input of [
+      { after: half(6, 240), before: null },
+      { after: null, before: half(5, 0) },
+      { after: null, before: null },
+    ])
+      expect(agentInstantRunHistoryReadingV1({
+        ...input,
+        documentGeneration: 3,
+        documentId: 'doc-1',
+        revisionAfter: 6,
+      })).toBeNull();
+    expect(agentInstantRunHistoryReadingV1({
+      after: half(6, 240),
+      before: half(5, 0),
+      documentGeneration: 3,
+      documentId: 'doc-1',
+      revisionAfter: 6.5,
+    })).toBeNull();
+  });
+});
+
+describe('the run-history frames carry their readings, keyed by frame id', () => {
+  const reading = (revisionAfter: number, highlightsBp: number) =>
+    agentInstantRunHistoryReadingV1({
+      after: half(revisionAfter, highlightsBp),
+      before: half(revisionAfter - 1, 0),
+      documentGeneration: 3,
+      documentId: 'doc-1',
+      revisionAfter,
+    }) ?? undefined;
+
+  it('keys each reading to the frame the host displays for that edit', () => {
+    const measurements = agentInstantRunHistoryFrameMeasurementsV1([
+      edit(1, { reading: reading(6, 240) }),
+      edit(2, { reading: reading(7, 10) }),
+    ]);
+    const group = buildAgentInstantRunHistoryFrameGroupV1({
+      ...spies(),
+      armed: false,
+      edits: [edit(1), edit(2)],
+      selectedCheckpointIndex: null,
+    });
+    // Frame 1 is "after the first edit", so its reading is the first edit's.
+    expect(measurements.map((frame) => frame.frameId))
+      .toEqual([group.frames[1]?.id, group.frames[2]?.id]);
+    expect(highlightsOf(measurements[0]?.afterInspection)).toBe(240);
+    expect(highlightsOf(measurements[1]?.afterInspection)).toBe(10);
+  });
+
+  it('gives the before-window frame no reading at all', () => {
+    const measurements = agentInstantRunHistoryFrameMeasurementsV1([
+      edit(1, { reading: reading(6, 240) }),
+    ]);
+    expect(
+      measurements.some((frame) => frame.frameId === AGENT_INSTANT_RUN_HISTORY_BEFORE_FRAME_ID_V1),
+    ).toBe(false);
+  });
+
+  it('omits an unmeasured edit rather than publishing an empty record', () => {
+    // § 3.3's degradation, and the reason cr8a-feed refused this seat: a frame
+    // with no record shows no reading line, never "8 checks not measured".
+    const measurements = agentInstantRunHistoryFrameMeasurementsV1([
+      edit(1),
+      edit(2, { reading: reading(7, 240) }),
+    ]);
+    expect(measurements).toHaveLength(1);
+    const group = buildAgentInstantRunHistoryFrameGroupV1({
+      ...spies(),
+      armed: false,
+      edits: [edit(1), edit(2)],
+      selectedCheckpointIndex: null,
+    });
+    expect(measurements[0]?.frameId).toBe(group.frames[2]?.id);
+  });
+
+  it('marks every reading as a history state, which is what refuses it a control', () => {
+    const measurements = agentInstantRunHistoryFrameMeasurementsV1([
+      edit(1, { reading: reading(6, 240) }),
+    ]);
+    expect(measurements[0]?.choice).toEqual({
+      historyCommandId: 'agent-history-1',
+      kind: 'run-history',
+    });
+    // No diff receipt describes exactly this command, so the perceptual pair
+    // stays honestly unmeasured rather than borrowing another turn's.
+    expect(measurements[0]?.checkpointDiff).toBeNull();
+  });
+
+  it('publishes nothing for a window that has applied nothing', () => {
+    expect(agentInstantRunHistoryFrameMeasurementsV1([])).toEqual([]);
   });
 });

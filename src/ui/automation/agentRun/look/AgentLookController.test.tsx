@@ -18,6 +18,8 @@ import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import type { HistogramData } from '@/model/Histogram';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 
+import { AgentWorkspacePeekProvider } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
+
 import { AgentLookController, agentLookBindingIsLiveV1, type AgentLookControllerPortsV1 } from './AgentLookController';
 
 /*
@@ -95,6 +97,8 @@ const BASELINE_AFTER = { contrast: { p01ToP99: 5_000 }, 'white-balance': { redGr
 interface Harness {
   readonly ports: AgentLookControllerPortsV1;
   readonly inspections: AgentImageInspectionRequest[];
+  /** CR8-evidence — the metric groups each displayed-frame readback asked for. */
+  readonly displayedInspections: readonly string[][];
   readonly previews: TransientDocumentPreviewRequest[];
   readonly marks: TransientCanvasMarksRequestV1[];
   readonly binding: AgentLookSourceBindingV1;
@@ -105,10 +109,19 @@ function harness(document: Document, options: {
   readonly baselineAfterCommit?: Record<string, unknown> | null;
   readonly captureHistogram?: () => HistogramData | null;
   readonly bindingIsLive?: () => boolean;
+  /*
+    CR8-evidence — the two reading ports, present only for the cases that
+    exercise them. Absent, the controller measures nothing and every case above
+    runs exactly as it did before this lane, which is also the shipped answer
+    for a host with no compositor readback.
+  */
+  readonly displayedHighlightsBp?: number;
+  readonly committedHighlightsBp?: number;
 } = {}): Harness {
   const inspections: AgentImageInspectionRequest[] = [];
   const previews: TransientDocumentPreviewRequest[] = [];
   const marks: TransientCanvasMarksRequestV1[] = [];
+  const displayedInspections: string[][] = [];
   let documentReads = 0;
   const binding: AgentLookSourceBindingV1 = {
     activeTabId: 'tab-1',
@@ -127,6 +140,7 @@ function harness(document: Document, options: {
   const cells = options.cells ?? [CLIPPED_CELL, ...Array.from({ length: AGENT_LOOK_CELL_COUNT - 1 }, () => CLEAN_CELL)];
   return {
     binding,
+    displayedInspections,
     inspections,
     marks,
     previews,
@@ -138,6 +152,13 @@ function harness(document: Document, options: {
           const metrics = cells[index];
           return metrics ? inspection('rect', metrics) : null;
         }
+        // CR8-evidence — the critics ask for groups Look never does, so the
+        // committed half is answered by what it asked for rather than by a
+        // read counter it does not participate in.
+        if (request.metrics.includes('zone-stats'))
+          return inspection('document', {
+            clipping: { highlights: options.committedHighlightsBp ?? 0, shadows: 0 },
+          });
         documentReads += 1;
         if (documentReads === 1) return inspection('document', BASELINE);
         const after = options.baselineAfterCommit === undefined ? BASELINE_AFTER : options.baselineAfterCommit;
@@ -156,6 +177,27 @@ function harness(document: Document, options: {
           : Object.freeze({ code: 'cleared' as const });
       },
       readBinding: () => ({ ...binding, sourceDocument: useEditorStore.getState().document ?? binding.sourceDocument }),
+      ...(options.displayedHighlightsBp === undefined ? {} : {
+        awaitDisplayedTransientFrame: async (ownerToken: string, leaseToken: string) =>
+          Object.freeze({
+            documentId: document.id,
+            frameSequence: 1,
+            lease: Object.freeze({}),
+            leaseToken,
+            ownerToken,
+            sourceRevision: document.revision,
+            transientRenderRevision: -1,
+          }),
+        inspectDisplayedTransientFrame: async (
+          _frame: unknown,
+          request: { readonly metrics: readonly string[] },
+        ) => {
+          displayedInspections.push([...request.metrics]);
+          return inspection('document', {
+            clipping: { highlights: options.displayedHighlightsBp, shadows: 0 },
+          });
+        },
+      }),
       execution: {
         getState: () => useEditorStore.getState(),
         captureHistogram: options.captureHistogram ?? (() => histogram()),
@@ -484,5 +526,118 @@ describe('the out-of-model half of the binding fence', () => {
     expect(agentLookBindingIsLiveV1(binding, { ...binding, resourceBridge: Object.freeze({}) })).toBe(false);
     // And the model half still answers for the same binding.
     expect(agentLookBindingIsExactV1(binding, view.ports.execution)).toBe(true);
+  });
+});
+
+/* ── CR8-evidence: the critics on a Look audition ─────────────────────────── */
+
+/*
+  cr8a-feed refused this seat because Look's one speculative frame is admitted,
+  held and revoked inside the controller (its fifth deviation). With the
+  controller in scope, the audition is measurable by exactly the mechanism that
+  lane built: the committed half through the shipped store-bound `inspectImage`
+  against the binding's own source document, the speculative half through
+  cr3b's displayed-frame readback under this controller's preview lease.
+
+  The asymmetry is the whole test. The committed photograph clips nothing and
+  the staged correction clips 2.4% of its highlights, so a reading can only
+  appear if each half was read from the right document — swapping them inverts
+  the subtraction and the finding disappears.
+
+  Look's host is CR1's peek strip, so these cases run in effective peek, which
+  is where the strip renders at all (`AgentLookFindings`'s own rule).
+*/
+const PEEK_CONTEXT = {
+  effectiveSheetMode: 'peek' as const,
+  peekHost: null as HTMLElement | null,
+  registerPeek: () => () => undefined,
+  sheetPresentation: true,
+};
+
+function renderLookInPeek(harnessValue: Harness) {
+  const host = window.document.createElement('div');
+  window.document.body.append(host);
+  const view = render(
+    <AgentWorkspacePeekProvider value={{ ...PEEK_CONTEXT, peekHost: host }}>
+      <AgentLookController onDismiss={vi.fn()} ports={harnessValue.ports} />
+    </AgentWorkspacePeekProvider>,
+  );
+  return { host, view };
+}
+
+describe('a Look audition carries the critics’ reading, and loses it with the frame', () => {
+  it('speaks a measured clipping reading about the staged correction', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document, { committedHighlightsBp: 0, displayedHighlightsBp: 240 });
+    renderLookInPeek(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+
+    await user.click(row);
+    const voice = await screen.findByText(
+      (_text, element) => element?.getAttribute('data-critic-code') === 'highlight-clipping-introduced',
+      {},
+      { timeout: 5_000 },
+    );
+    // The evaluator's own clause, from the 240 bp the readback reported.
+    expect(voice.textContent).toContain('2.4%');
+
+    // Each half was read from its own document, with the critics' own groups.
+    expect(view.displayedInspections).toHaveLength(1);
+    expect([...(view.displayedInspections[0] ?? [])].sort()).toEqual([
+      'clipping', 'luminance-histogram', 'saturation', 'white-balance', 'zone-stats',
+    ]);
+    const committed = view.inspections.filter(
+      (request) => request.scope === 'document' && request.metrics.includes('zone-stats'),
+    );
+    expect(committed).toHaveLength(1);
+    expect(committed[0]?.expectedDocument).toBe(document);
+    expect(committed[0]?.expectedRevision).toBe(document.revision);
+  });
+
+  it('withdraws the reading when the audition ends, and takes no reading before one', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document, { committedHighlightsBp: 0, displayedHighlightsBp: 240 });
+    renderLookInPeek(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+    // Findings on screen, nothing auditioned: no readback of either half.
+    expect(view.displayedInspections).toHaveLength(0);
+
+    await user.click(row);
+    await screen.findByText(
+      (_text, element) => element?.getAttribute('data-critic-code') === 'highlight-clipping-introduced',
+      {},
+      { timeout: 5_000 },
+    );
+
+    // The findings region's own Cancel — the peek strip renders a second one
+    // with the same label, which is the strip's caller-supplied third control.
+    const cancel = window.document.querySelector<HTMLButtonElement>('[data-agent-look-cancel="true"]');
+    expect(cancel).not.toBeNull();
+    fireEvent.click(cancel!);
+    await waitFor(() => {
+      expect(
+        window.document.querySelector('[data-critic-frame-voices]'),
+        'a reading outlived the frame it describes',
+      ).toBeNull();
+    });
+  });
+
+  it('measures nothing at all when the host offers no displayed-frame readback', async () => {
+    // The shipped answer for a host with no compositor readback, and the state
+    // every other case in this file runs in: the findings render exactly as
+    // they do today and no reading is claimed.
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document);
+    renderLookInPeek(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+    await user.click(row);
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'show')).toBe(true); });
+    expect(
+      view.inspections.filter((request) => request.metrics.includes('zone-stats')),
+    ).toEqual([]);
+    expect(window.document.querySelector('[data-critic-frame-voices]')).toBeNull();
   });
 });

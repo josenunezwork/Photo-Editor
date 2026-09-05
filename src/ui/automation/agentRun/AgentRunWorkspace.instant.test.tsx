@@ -25,7 +25,7 @@ import {
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
-import { AgentRunWorkspace } from './AgentRunWorkspace';
+import { AgentRunWorkspace, canvasReplyMeasurementIsLiveV1 } from './AgentRunWorkspace';
 import {
   AgentWorkspacePeekProvider,
   type AgentWorkspacePeekContextValue,
@@ -703,5 +703,55 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     // A revoked window's version is still a legitimate saved version; it is
     // simply no longer a proof, so the next run mints its own restore point.
     expect(restorePointTrigger.read?.('run-3') ?? null).toBeNull();
+  });
+});
+
+/*
+  ══ CR8-evidence: a reading may not outlive its occupant ═══════════════════
+
+  The canvas-reply capture publishes only if three things still hold, and the
+  orchestrator's audit found the third — that the LIVE lease is still the one
+  the capture was taken for — surviving every mutation, because the two
+  reachable ways a frame is replaced also bump the measurement generation.
+
+  The conjunct is not redundant. The admission effect installs a new offer's
+  lease synchronously and touches no generation; the bump happens later, when
+  that offer's own frame is presented. Between the two, an in-flight capture
+  for the previous owner resolves against a lease that is no longer its own,
+  and without this term it would publish a reading of one proposal's pixels
+  beside another proposal's photograph.
+
+  It is pinned as the predicate rather than through the component precisely
+  because no component-level path can discriminate it today — which is what
+  made it an equivalent mutant, and what makes the equivalence a property of
+  the current call graph rather than of the rule.
+*/
+describe('the canvas-reply capture fence', () => {
+  const live = {
+    capturedGeneration: 4,
+    currentGeneration: 4,
+    leaseOwnerToken: 'owner-a',
+    measuredOwnerToken: 'owner-a',
+    mounted: true,
+  };
+
+  it('publishes for the mounted, current, still-leased capture', () => {
+    expect(canvasReplyMeasurementIsLiveV1(live)).toBe(true);
+  });
+
+  it('discards a capture whose lease was replaced by a DIFFERENT owner', () => {
+    // Same generation, same mount: only the occupant changed.
+    expect(canvasReplyMeasurementIsLiveV1({ ...live, leaseOwnerToken: 'owner-b' }))
+      .toBe(false);
+  });
+
+  it('discards a capture with no live lease at all', () => {
+    expect(canvasReplyMeasurementIsLiveV1({ ...live, leaseOwnerToken: null }))
+      .toBe(false);
+  });
+
+  it('discards a superseded capture and an unmounted one', () => {
+    expect(canvasReplyMeasurementIsLiveV1({ ...live, currentGeneration: 5 })).toBe(false);
+    expect(canvasReplyMeasurementIsLiveV1({ ...live, mounted: false })).toBe(false);
   });
 });
