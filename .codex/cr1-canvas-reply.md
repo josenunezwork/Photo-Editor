@@ -1029,3 +1029,43 @@ gap in this substrate's proof; nothing in `AgentWorkspaceShell.tsx` changed.
 > **NOTE (orchestrator RENAME lane, 2026-09-04): the canonical e2e helper this spec calls by its pre-rename name no longer exists — `prepareAndRunAgentGoal` is now `prepareAndRunProviderGoal` (provider seats, unchanged body and assertions), and the keyless seat has `runInstantLocalGoal` in `tests/e2e/instant-local.agent-run.browser.spec.ts`. This spec landed before the rename and its `file:line` citations are correct for the tree it landed on; a lane rebasing onto main today calls the new names.**
 
 > **NOTE (e2e lane, 2026-09-04): §11.16's capture-at-pointer-down deviation is now proven in a real browser, by mutation.** The deviation above moved `setPointerCapture` from "once the press outlasts 250 ms" into `onPointerDown`, arguing that the later capture leaves a window in which a release that wandered off the button never fires `pointerup` on it and the audition's pixels stand in for the document. That argument was made in jsdom, which does not implement pointer capture at all. `tests/e2e/instant-local.agent-run.browser.spec.ts` › `a press released off the chip still ends the hold` now presses the chip with a real mouse, drags 220 px clear of it, and releases there; it passes with the capture and goes red without it (the comparison announcement is still on screen at the release, count 1 where 0 was expected). The host's other release paths carry the same weight in the same file: the hidden-tab path is proven by deleting the `visibilitychange` registration, and both mutations were restored byte-identically to sha256 `25e66a2cddd1a038c3becff1141cd7e3b966007bb233e42e7eb2b5fb39d3aebf`.
+
+## CR6c implementation deviations (2026-09-05)
+
+Appended by lane cr6c, which added the third and fourth owner kinds to this spec's peek
+registration (north-star § 11.32 and § 11.39). Peek entry, exit, focus hand-back, the re-entry
+guard and the 375-px geometry are unchanged; only the table of who may ask for the strip grew.
+
+> **DEVIATION (implementation, 2026-09-05): CR4-peek's `agentWorkspacePeekOwnerV1` encoded its
+> precedence in control flow — an early `return` for `canvas-reply` and a `??=` for everything
+> else — which is exactly a two-kind rule and cannot express a third.** Its own doc comment asked
+> for the opposite ("a later lane's owner kind is a row in a table instead of a paragraph in a
+> component"), so the rule is now a declared order,
+> `AGENT_WORKSPACE_PEEK_OWNER_PRECEDENCE_V1 = ['canvas-reply', 'run-history', 'look-marks',
+> 'ring-assist']`, and the function picks the active registration with the lowest rank. A kind
+> absent from the table cannot win the strip at all, which is the fail-closed half. Registration
+> order is still never consulted; `transientDocumentPreviewWiring.contract.test.ts` now asserts all
+> six ordered pairs in BOTH registration orders, and AX33 clause 17 pins the table's literal text
+> and that it is read exactly once.
+
+> **DEVIATION (implementation, 2026-09-05): § 11.22's "the owner kind … carries no verb" is true of
+> `run-history` for a reason that does not hold for `look-marks`.** The run-history seat's `Keep`
+> reaches the strip through the shared chip host's one `primaryAction` slot, so its registration can
+> stay identity-only. The post-edit marks seat has no chip host — the marks are pins on the
+> photograph, not frames in a listbox — so its settlement has nowhere else to live.
+> `AgentWorkspaceLookMarksPeekOwnerV1` therefore carries identity plus exactly one callback,
+> `settle`, bound by identity to `clearHotspotMarks`: the same retirement the next commit, Stop,
+> Clear, a document replacement and closing the workspace already use. AX33 gained clause 17 to hold
+> that at one function member and one binding, and clause 9's slice was narrowed to end at the next
+> declaration so it keeps making its claim about the run-history owner alone. The fourth kind,
+> `ring-assist`, carries no verb: the ring's single acceptance stays `Use Selected Region` on the
+> canvas's own candidate review.
+
+> **DEVIATION (implementation, 2026-09-05): this spec's peek strip is portalled into the Shell's
+> peek host by `AgentCanvasReplyControls`; both CR6c seats render their own strip instead.**
+> Neither seat has a frame group, a listbox or a speculative source, so mounting the chip host for
+> them would put a `Canvas Preview: Showing, Not Applied` trigger over pixels that are applied (the
+> marks) or over a canvas with nothing on it at all (the ring). Both follow `CircleItReviewStrip`'s
+> shipped pattern — a small labelled composite, `createPortal`ed into `peekHost`, rendered only in
+> effective peek — so there is still exactly one strip in the document at any width, and it is still
+> a sibling of the `inert` review column rather than a descendant of it.

@@ -1349,3 +1349,113 @@ scenario passed on its first run; the other two did not, for three separate reas
 > e2e repair may take. The phone scenario now proves what is true there instead — the marks publish
 > with whole 44 px targets, no gesture reaches one, and they retire with the workspace — and the
 > reading is proven on the desktop seat.
+
+## 18. Implementation deviations (Canvas Reply cr6c-impl, 2026-09-05)
+
+Appended by the CR6c lane, which built § 4 item 5's phone form for Cut B (north-star § 11.32) and,
+as its second and third deliverables, the two Circle It items north-star § 11.39 handed to this
+lane's tail — the `Circle Region` tool option and the ring's phone seat. Cut A and Cut B's compute,
+gating, copy and provenance sidecar are unchanged.
+
+> **DEVIATION (implementation, 2026-09-05): § 17's third finding said Cut B "has no phone form, and
+> cannot be reached from what landed". It is now reachable, and the negative scenario it wrote is
+> replaced by the positive one.** `tests/e2e/touch-agent-run.browser.spec.ts` › `post-edit change
+> marks take the non-modal seat on a phone, and Keep settles them` runs the identical
+> `elementFromPoint` / `inert` / `aria-modal` evaluation CR6b used to prove the marks were
+> unreachable, and every value has flipped: `sheetIsModal` is `null`, no pin is inert, every pin
+> takes focus, and the strip is inside the peek host rather than inside the review column. One
+> qualification is deliberate and is asserted as a `some`, not an `every`: the strip is a real
+> control occupying the bottom band, so an anchor underneath it is occluded by something the person
+> can see. § 4 item 8 already says a pin may be absent while its finding stays reachable, and this
+> is why the seat carries `Read this change` beside the pins.
+
+> **DEVIATION (implementation, 2026-09-05): § 3.11 says a post-edit pin's activation "starts the
+> existing human-only Pixel Provenance inspection at the anchor", and CR6b's § 16 recorded that the
+> canvas host is the only thing that can start it — there is no port, deliberately.** The strip's
+> third control therefore does not open a reading: it presses the pin, which is a labelled
+> `type="button"` the operator could equally press themselves, and the canvas host does the rest.
+> Nothing is bypassed and no second route is created; the strip simply addresses a 44 px target on a
+> photograph for someone holding a phone. The pin it addresses is rank 1 until an activation moves
+> it, and the workspace learns that only from the marks' own `onActivate` callback — which is
+> presentation, and which does not change the published `activeMarkId`, so the canvas re-shows
+> nothing. The browser scenario proves both routes reach the same reading and that neither moves
+> History.
+
+> **DEVIATION (implementation, 2026-09-05): the seat's liveness is not "a lease exists".** The
+> marks host stops DRAWING when the canvas shows any other frame
+> (`transientCanvasMarksAreCurrentV1`), but the presentation and the lease survive it, so a seat
+> keyed on the lease alone would hold a strip over a photograph with no marks on it after the next
+> edit. The workspace therefore keeps a second, renderable record of the publication — document id
+> and source revision — and the seat requires it to match the live document. That is the same rule
+> the host applies, applied in the one other place that needs it.
+
+> **DEVIATION (implementation, 2026-09-05): CR6b's § 16 noted that `AgentRunWorkspace.test.tsx`'s
+> harness drives the COMPANION seat only, so a keyless unit run was out of that lane's reach. That
+> is still true, and this lane did not build one either.** The seat's substrate is instead proven
+> behaviourally where it is drivable: `AgentWorkspaceShell.test.tsx` gained a `look-marks`
+> registration to its mock workspace and four cases over it (the transition is requested for change
+> marks alone; dialog semantics drop and the review column goes `inert` while the peek host stays
+> its sibling; both owners may stand at once; settling ends the seat and takes the host with it).
+> The keyless half — that the seat exists at all after a keyless commit and not after a provider one
+> — is the browser scenario, and it is RUN, not handed up.
+
+> **DEVIATION (implementation, 2026-09-05, second deliverable): cr7's § 17 deviation 1 named five
+> sites in four files for the `Circle Region` tool option. The wiring needed one more file, and the
+> reason is that a toggle that arms nothing is dormant code, which AGENTS.md forbids outright.**
+> Built: `LassoMode` gains `'ring-assist'` (`src/model/EditorValueTypes.ts`), the exhaustive status
+> table and the toggle-item table gain their rows (`src/lib/shell/toolStatus.ts` + its test), and
+> `ToolOptionsBar.tsx` needed no edit at all — its `ToggleGroup` renders whatever
+> `lassoModeToggleItems()` returns. The sixth file is `src/ui/canvas/CanvasView.tsx`, where the ring
+> is armed: the option is a MODE, so the arming is a derivation —
+> `armed: circleItArmed || circleItToolMode` — rather than a second flag, and `onRingStaged`'s
+> awaiting caller became optional where it used to be required, because a ring drawn from the tool
+> option has nobody waiting on it. The document did NOT become optional. There is still one armed
+> flag, one staging branch and one acceptance, pinned in
+> `transientDocumentPreviewWiring.contract.test.ts`.
+
+> **DEVIATION (implementation, 2026-09-05, second deliverable): the `Circle Region` label is
+> restated in `toolStatus.ts` rather than imported from `circleItCopy.ts`, where
+> `CIRCLE_IT_RING_OPTION_LABEL` already holds the same words.** That module is pinned into the
+> `local-segmentation` manual chunk (`vite.config.ts`, the three exact rows cr7c wrote and § 11.39
+> ratified), so a static import from the eager editor shell would make the segmentation root a boot
+> dependency — the exact boundary those pins exist to hold. Copy that must cross a chunk fence is
+> restated with the reason beside it, never imported. The visible toggle label is `Circle`, matching
+> its `Free` / `Poly` siblings; the full phrase is the control's accessible name and its status line.
+
+> **DEVIATION (implementation, 2026-09-05, third deliverable): the ring's phone seat is entered by a
+> LABELLED PRESS, not by the offer appearing.** north-star § 11.39 asks for a non-modal seat so a
+> phone can draw the ring; the obvious implementation — register the seat whenever the composer's
+> settled noun is awaiting a region — was rejected after reading what peek does: it takes the whole
+> review column out of the tab order, so a seat that opened itself the moment a goal settled would
+> take the goal field away from someone still typing into it, 250 ms after they paused. The
+> composer's noun readout therefore gains one control, rendered only in the narrow sheet
+> presentation where the canvas is actually covered, and the hook gains `awaitingRing` (the canvas's
+> own answer, not a guess from the verdict) and `dismiss` (which aborts the request — the signal the
+> canvas listens to — so "not now" disarms the ring rather than only hiding a strip). Two files
+> outside this lane's list were needed for it: `workspace/useCircleItNounCandidate.ts` and
+> `workspace/GoalComposer.tsx`, plus their own tests.
+
+> **DEVIATION (implementation, 2026-09-05, browser repair): the ring seat's strip covered the
+> candidate review it exists to make reachable, and the press meant to accept a region withdrew
+> it.** Measured in Chromium at 375 x 812 on 2026-09-05: `CircleItCandidateHost` is positioned
+> `absolute bottom-4` inside the canvas section, CR1's peek strip is `fixed` at the bottom of the
+> same band, and the strip wins on z-order — so a touch aimed at `Use Selected Region` landed on the
+> strip's own `Back to Review`, which aborted the request, disarmed the ring and unmounted the
+> panel. The fix is the measured inset CR1 already publishes and the notification trigger already
+> reads: the panel's bottom offset is now
+> `calc(1rem + var(--agent-canvas-reply-peek-inset, 0px))`, which is `0px` whenever no strip is on
+> screen, so desktop geometry is byte-identical. Pinned in
+> `transientDocumentPreviewWiring.contract.test.ts`. This is the seventh file outside the list, and
+> it is the ring's phone form: without it the deliverable does not work.
+
+> **DEVIATION (implementation, 2026-09-05): § 11's mutation script is Cut A's and its two arms
+> target Cut A modules this lane did not change.** CR6c's own script is
+> `<scratchpad>/magic/cr6c-mutate.sh`, with two arms and a sha256-verified restore. Arm A swaps
+> `run-history` below `look-marks` in the precedence table and turns
+> `transientDocumentPreviewWiring.contract.test.ts` red on the ordered-pair assertion (2 failed / 41
+> passed); arm B routes the seat's `settle` through a second settlement
+> (`() => { clearHotspotMarks(); stopOrClear(); }`) and turns AX33 clause 17 red (1 failed / 71
+> passed). Both files restored byte-identically —
+> `AgentWorkspacePeekContext.tsx` sha256
+> `eee723cf8343a438204581e388c17d1b74243e6557c1df65a964db79181672a5`, `AgentRunWorkspace.tsx` sha256
+> `9f3ad648fee9862a288c0fe662fa2950259484f0808da88b04082df36abbe298`.
