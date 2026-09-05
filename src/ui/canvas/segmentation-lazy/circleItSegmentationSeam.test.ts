@@ -32,22 +32,28 @@ describe('Circle It segmentation seam', () => {
     expect(host).toContain("export { CircleItCandidateHost, type CircleItCandidateHostProps } from './CircleItCandidateHost';");
   });
 
-  it('adds its three members to the existing root allowlist and asks for no new root', async () => {
+  it('joins the existing root as exact members, and reserves no new root', async () => {
     const [boundary, config] = await Promise.all([
       read('scripts/check-segmentation-lazy-boundary.ts'),
       read('vite.config.ts'),
     ]);
-    for (const member of [
+    const members = [
       'src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx',
       'src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts',
       'src/ui/canvas/segmentation-lazy/circleItCopy.ts',
-    ]) {
-      expect(boundary).toContain(member);
+    ];
+    for (const member of members) {
+      expect(boundary, `${member} must be in the boundary allowlist`).toContain(member);
+      // Each member needs its OWN exact pin: a manual chunk claims its pinned
+      // modules and nothing else, so an unpinned file statically owned by a
+      // pinned one becomes a separate install-precached chunk. That is the
+      // AX5/AX30 rule, and the emitted artifact proved it for these three.
+      expect(config, `${member} must carry its own exact local-segmentation pin`)
+        .toContain(`{ chunk: 'local-segmentation', match: 'exact', path: '${member}' }`);
     }
-    // No lane may reserve a root or write a pin; cr7 § 6 and orchestrator
-    // decision 8 both say so, and this is the assertion that proves none did.
+    // No new root, and no new fetcher: cr7 § 6 and orchestrator decision 8.
     expect(config).not.toContain('circle-it');
-    expect(config).not.toContain('CircleItCandidateHost');
+    expect(config).not.toContain("chunk: 'circleIt'");
   });
 
   it('keeps the Agent Run graph out of the canvas seam entirely', async () => {

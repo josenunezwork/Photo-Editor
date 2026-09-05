@@ -451,6 +451,30 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
+  /*
+   * CR7c Cut 2 — Circle It's ring review, measured into this existing root.
+   *
+   * The lane first tried to need NO pin: `LocalSegmentationSelectionHost.tsx`
+   * (pinned above) statically re-exports `CircleItCandidateHost`, and the eager
+   * canvas reaches it only through that one dynamic import. The emitted
+   * artifact refused the shortcut, exactly as the AX5/AX30 note below predicts
+   * — a manual chunk claims its PINNED members and nothing else, so the three
+   * unpinned files became `assets/CircleItCandidateHost-CBH27Tww.js`, an
+   * install-precached chunk statically importing
+   * `segmentation-lazy/local-segmentation-VUI6FjpN.js`. That is two failures at
+   * once: install-precache went 1123.42 -> 1127.86 kB (over the 1126.00 fence),
+   * and the precache guard reported the chunk would fail to resolve offline
+   * because `segmentation-lazy/` is never warmed at install. The segmentation
+   * boundary script agreed from the other side ("normal asset sourcemap reaches
+   * local segmentation implementation").
+   *
+   * These three rows are that measurement's answer. They add no root and no
+   * budget: the members move OUT of install precache and into the already
+   * registered `segmentation-lazy` first-use root.
+   */
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/circleItCopy.ts' },
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/PixelProvenanceInspector.tsx' },
   // AX29: GoalComposer reaches this provider-free planning and reversible
   // preview surface only through its settled-goal dynamic import. Exact pins
