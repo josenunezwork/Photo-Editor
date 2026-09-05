@@ -2025,6 +2025,71 @@ export function AgentRunWorkspace({
     [],
   );
 
+  // ── CR9b — the two decision-region seam values, and nothing else ──────────
+  //
+  // CR9's Phase B refused its reachable branch because § 3B's eligibility
+  // needs two facts this workspace holds privately: an EXPLICIT Keep verdict
+  // on the canary, and which Assignment the run belongs to. Both are published
+  // here, read-only, in one region, and neither carries authority: the branch
+  // may use them to decide what to OFFER, and every mutation it later performs
+  // still passes the counted grant, the coordinator gate, and the per-target
+  // version reservation.
+  //
+  // The witness is derived from the run's own status code rather than set by a
+  // new writer at the four Keep sites, because a value written beside a press
+  // can drift from the press; this one cannot. Every code below is reached
+  // only from a human press on a labelled Keep control — the result card's
+  // Keep (`keepReviewedResult`), a deferred milestone's Keep
+  // (`keepDeferredResult`), and the Instant host's Keep (`keepInstantWindow`,
+  // through `settleInstantWindowKept`). An Instant *admission* is deliberately
+  // not among them: admission is the operator agreeing to a window, not a
+  // verdict on an edit, and CR9 § 3B condition 2 asks for the verdict.
+  //
+  // It is therefore self-clearing. `addTimeline` writes `statusCode` on every
+  // subsequent event, so an undo (`result-undone`), a rewind
+  // (`run-rewound-to-checkpoint`), a rollback (`run-rolled-back`), a Stop, or
+  // any further turn replaces the witness with `null` on the same render that
+  // records the event — which is exactly ADR 0075 Decision 3's revocation on
+  // canary undo/rewind, without a second latch to keep in step.
+  const keptCanaryWitnessV1 =
+    statusCode === 'result-kept' || statusCode === 'instant-window-kept'
+      ? `agent-run-keep:v1:${runIdRef.current ?? ''}:${statusCode}`
+      : null;
+  /**
+   * Which Assignment this run was drafted from, for correlation only.
+   *
+   * A function rather than a value because the binding lives in two refs whose
+   * hand-off happens at the receipt's one-shot close: `assignmentSegmentRef`
+   * holds it during the run and is nulled when the segment outcome is
+   * recorded, and AX19's `handoffAssignmentRef` retains the same pair past
+   * that close. Reading both at call time is what makes the identity survive
+   * into the terminal stage where CR9's branch renders.
+   *
+   * It returns ids only. The Assignment record — its scope, its lifecycle, its
+   * digest — is parsed from the operator's own store by the branch that needs
+   * it, so no Assignment content, and no ability to act on one, crosses this
+   * seam.
+   */
+  const readAgentRunAssignmentIdentityV1 = useCallback(
+    (): Readonly<{ assignmentId: string; segmentId: string }> | null => {
+      const bound = assignmentSegmentRef.current;
+      if (bound)
+        return {
+          assignmentId: bound.assignmentId,
+          segmentId: bound.segmentId,
+        };
+      const retained = handoffAssignmentRef.current;
+      return retained
+        ? {
+            assignmentId: retained.assignmentId,
+            segmentId: retained.priorSegmentId,
+          }
+        : null;
+    },
+    [],
+  );
+  // ── end CR9b seam ────────────────────────────────────────────────────────
+
   const publishAgentSaysLive = useCallback((text: string | null) => {
     for (const listener of agentSaysLiveListenersRef.current) listener(text);
   }, []);
@@ -11928,6 +11993,9 @@ export function AgentRunWorkspace({
               handoffBusy={handoffBusy}
               handoffProjectId={handoffProjectId}
               hasRunReceipt={hasRunReceipt}
+              /* ── CR9b seam — the two published values, side by side ── */
+              keptCanaryWitness={keptCanaryWitnessV1}
+              readAssignmentIdentity={readAgentRunAssignmentIdentityV1}
               keepDeferredResult={keepDeferredResult}
               keepReviewedResult={keepReviewedResult}
               libraryProjects={libraryProjects}

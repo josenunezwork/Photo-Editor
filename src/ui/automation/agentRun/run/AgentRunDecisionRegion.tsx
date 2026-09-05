@@ -347,6 +347,31 @@ export interface AgentRunDecisionRegionProps {
   readonly handoffBusy: boolean;
   readonly handoffProjectId: string;
   readonly hasRunReceipt: boolean;
+  /*
+   * ── CR9b — the two seam values the rollout branch is gated on ────────────
+   *
+   * Both optional and both defaulting to the refusing value, so every seat
+   * that does not supply them — and every existing test — renders the ADR
+   * 0028 bridge exactly as it renders today. Neither carries authority: they
+   * decide what may be OFFERED, and the offer still ends in a counted grant.
+   */
+  /**
+   * CR9 § 3B condition 2 — a witness for an EXPLICIT Keep verdict on this run,
+   * or `null`. Never an Instant admission, never a timer: the workspace
+   * derives it from the run's own status code, so an undo, a rewind, a
+   * rollback, a Stop, or any further turn clears it on the same render.
+   */
+  readonly keptCanaryWitness?: string | null;
+  /**
+   * CR9 § 3B condition 3 — which Assignment this run was drafted from, read at
+   * call time because the binding moves between two refs at the receipt's
+   * one-shot close. Ids only; the record's scope, lifecycle and digest are
+   * parsed by the branch from the operator's own store.
+   */
+  readonly readAssignmentIdentity?: () =>
+    | Readonly<{ assignmentId: string; segmentId: string }>
+    | null;
+  // ── end CR9b seam ────────────────────────────────────────────────────────
   readonly keepDeferredResult: (card: DeferredMilestoneResult) => void;
   readonly keepReviewedResult: () => Promise<void>;
   readonly libraryProjects: LibraryProject[];
@@ -495,6 +520,10 @@ export function AgentRunDecisionRegion({
   handoffBusy,
   handoffProjectId,
   hasRunReceipt,
+  // ── CR9b seam ────────────────────────────────────────────────────────────
+  keptCanaryWitness = null,
+  readAssignmentIdentity,
+  // ── end CR9b seam ────────────────────────────────────────────────────────
   keepDeferredResult,
   keepReviewedResult,
   libraryProjects,
@@ -958,6 +987,18 @@ export function AgentRunDecisionRegion({
         <AgentRunDeferredSurface>
           <ApplyRunToProject
             busy={handoffBusy}
+            /*
+              CR9b — CR9 § 3B's reachable branch, gated inside the control on
+              five values this region already holds or now relays. Every one of
+              them is optional there and defaults to the refusing answer, so a
+              provider seat, an un-kept run, or a run with no Assignment renders
+              the ADR 0028 bridge byte-for-byte and fetches nothing new.
+            */
+            keptCanaryWitness={keptCanaryWitness}
+            planUnservedClausesRef={planUnservedClausesRef}
+            readAssignmentIdentity={readAssignmentIdentity}
+            runId={runIdRef.current}
+            runSource={activeRunSource}
             ledger={acceptedMutationLedger}
             mutationsUsed={mutations}
             onOpenAutomateProject={openAutomateProjectForMintedRecipe}
