@@ -291,12 +291,19 @@ export function agentInstantCanvasReplyHostV1(input: {
  */
 function AgentInstantCanvasReplyHost({
   exit,
+  frameMeasurements,
   group,
   keep,
   onReturnToReview,
   selectedFrameId,
 }: {
   readonly exit: (() => void) | null;
+  // ── cr8-evidence seam (orchestrator edit on main, 2026-09-05): the ordinary
+  // Instant seat is the one `agentInstantCanvasReplyHostV1` selects when nothing
+  // is pending review, so the critics' readings for history frames reach it
+  // only through its own optional prop — the same forward the pending-review
+  // host already carries. Additive; absent means no readings.
+  readonly frameMeasurements?: readonly CanvasReplyMeasuredFrameV1[];
   readonly group: AgentCanvasReplyFrameGroup;
   readonly keep: () => void;
   readonly onReturnToReview: (() => void) | null;
@@ -304,6 +311,7 @@ function AgentInstantCanvasReplyHost({
 }) {
   return (
     <AgentCanvasReplyControls
+      {...(frameMeasurements === undefined ? {} : { frameMeasurements })}
       detail={AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY}
       frameGroups={[group]}
       // § 4.2's identity/summary slot: the group's own singular/plural label,
@@ -799,6 +807,7 @@ export function AgentRunDecisionRegion({
       {instantHost === null ? null : (
         <AgentInstantCanvasReplyHost
           exit={instantExit}
+          frameMeasurements={canvasReplyFrameMeasurements}
           group={instantHost.group}
           keep={instantHost.keep}
           // Back to Review only when there IS a review to go back to; on the
