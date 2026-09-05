@@ -1166,6 +1166,9 @@ describe('the touch-consent invariant (clause 17: the post-edit marks seat has o
     ])
       expect(strip, `${banned} would put a gesture on the seat`).not.toContain(banned);
     expect(strip.match(/type="button"/gu), 'both controls are buttons').toHaveLength(2);
+  });
+});
+
 /*
   CR8-evidence (north-star § 11.36) — the two seats cr8a-feed refused.
 
