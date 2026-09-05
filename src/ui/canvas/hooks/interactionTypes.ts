@@ -169,9 +169,16 @@ export interface TransformInteraction {
   handleIndex?: number;
 }
 
+/*
+ * `ring-assist` is CR7 Cut 2's Circle It ring. It reuses the freehand pointer
+ * lifecycle exactly — down starts, move appends, up ends the gesture — and
+ * differs in one load-bearing way: pointer-up STAGES the ring for review and
+ * changes neither `document.selection` nor History. Acceptance is a separate
+ * labelled press (cr7 § 3.4 "Pointer-up only stages").
+ */
 interface LassoInteraction {
   type: 'lasso';
-  mode: 'freehand' | 'polygon';
+  mode: 'freehand' | 'polygon' | 'ring-assist';
   points: PointShape[];
   preview?: PointShape;
 }

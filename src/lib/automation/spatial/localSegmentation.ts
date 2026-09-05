@@ -13,6 +13,13 @@ export const LOCAL_SEGMENTATION_MODEL = Object.freeze({
 });
 
 export type LocalSegmentationCandidateKind = 'subject' | 'background' | 'skin' | 'sky-estimate';
+/**
+ * The kinds the ORDINARY human-reviewed selection lane may propose. It is a
+ * separate union from the treatment-mask lane's on purpose: this one carries no
+ * destructive authority and no `ApprovedMaskAuthority` reach, which is what lets
+ * CR7 Cut 2 offer `skin` here and nowhere else.
+ */
+export type LocalSegmentationSelectionCandidateKind = 'subject' | 'background' | 'skin' | 'sky-estimate';
 export type LocalSegmentationBackend = 'wasm' | 'webgpu';
 
 export interface LocalSegmentationSourceBinding {
@@ -238,16 +245,20 @@ export async function createLocalSegmentationCandidate(input: { readonly binding
  * ordinary selections may cover any non-empty portion of the document. Its
  * distinct opaque handle is intentionally absent from ApprovedMaskAuthority.
  */
-export async function createLocalSegmentationSelectionCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: 'subject' | 'background' | 'sky-estimate'; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; }): Promise<LocalSegmentationSelectionCandidate> {
+export async function createLocalSegmentationSelectionCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationSelectionCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; }): Promise<LocalSegmentationSelectionCandidate> {
   if (!validBinding(input.binding) || input.rgba.length !== input.binding.width * input.binding.height * 4) throw new Error('Invalid local segmentation source binding.');
   const subject = input.kind === 'sky-estimate'
     ? skyEstimate(input.rgba, confidenceMap(input.logits, BACKGROUND_CLASS_MASK), input.preprocess, input.binding.width, input.binding.height, input.threshold)
-    : upscaleProbability(confidenceMap(input.logits, SUBJECT_CLASS_MASK), input.preprocess, input.binding.width, input.binding.height, input.threshold);
+    // CR7 Cut 2 — `skin` is the shipped two-bit skin aggregate and nothing more.
+    // It is a class-mask swap on the same already-shipped confidence path, not
+    // a new model output and emphatically not a face class: the model has none
+    // (cr7 § 1.7, § 9). Its only honest name is "Skin Estimate".
+    : upscaleProbability(confidenceMap(input.logits, input.kind === 'skin' ? SKIN_CLASS_MASK : SUBJECT_CLASS_MASK), input.preprocess, input.binding.width, input.binding.height, input.threshold);
   const alpha8 = input.kind === 'background'
     ? Uint8Array.from(subject, (value) => value === 0 ? 255 : 0)
     : subject;
   if (selectedCount(alpha8) === 0) throw new Error('The local segmentation selection candidate is empty.');
-  const descriptor = freezeDescriptor({ kind: 'local-segmentation-candidate', version: 1, candidate: input.kind, confidenceThreshold: input.threshold, model: LOCAL_SEGMENTATION_MODEL, backend: input.backend, preprocess: input.preprocess, documentId: input.binding.documentId, revision: input.binding.revision, generation: input.binding.generation, sourceDigest: input.binding.sourceDigest, width: input.binding.width, height: input.binding.height, invertStoredSubject: false, experimental: input.kind === 'sky-estimate', alpha8Digest: await sha256Bytes(alpha8, { domain: 'gimpshop-web:local-segmentation-selection-alpha8:v1' }) });
+  const descriptor = freezeDescriptor({ kind: 'local-segmentation-candidate', version: 1, candidate: input.kind, confidenceThreshold: input.threshold, model: LOCAL_SEGMENTATION_MODEL, backend: input.backend, preprocess: input.preprocess, documentId: input.binding.documentId, revision: input.binding.revision, generation: input.binding.generation, sourceDigest: input.binding.sourceDigest, width: input.binding.width, height: input.binding.height, invertStoredSubject: false, experimental: input.kind === 'sky-estimate' || input.kind === 'skin', alpha8Digest: await sha256Bytes(alpha8, { domain: 'gimpshop-web:local-segmentation-selection-alpha8:v1' }) });
   const candidate = Object.freeze(Object.assign(Object.create(null), { selectionDescriptor: descriptor })) as LocalSegmentationSelectionCandidate;
   selectionCandidates.set(candidate, { source: input.binding, alpha8: new Uint8Array(alpha8) });
   return candidate;

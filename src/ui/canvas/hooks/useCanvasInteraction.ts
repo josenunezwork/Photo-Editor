@@ -1285,6 +1285,28 @@ export interface CanvasInteractionPorts {
   readonly setBackgroundColor: EditorState['setBackgroundColor'];
   readonly recordPickedColor: EditorState['recordPickedColor'];
   readonly activeRasterLayer: (document: EditorDocument | null) => Layer | null;
+  /**
+   * CR7 Cut 2 — Circle It's ring assist. Absent, or `armed: false`, and the
+   * Lasso behaves exactly as it always has; nothing about this port can change
+   * a selection, and the hook never calls `applySelection` for a ring.
+   */
+  readonly circleItRing?: CircleItRingPortV1;
+}
+
+/**
+ * The ring assist's one seam into the interaction hook.
+ *
+ * `onRingStaged` receives the finished pointer path in document space. It is
+ * the ONLY thing pointer-up does for a ring: staging is not accepting, so this
+ * callback may open a review surface and may not publish a selection, mint a
+ * capability, or push History. `onRingCleared` fires on Escape, on a second
+ * press, and on any abandoned gesture, so a staged ring can never outlive the
+ * gesture that drew it.
+ */
+export interface CircleItRingPortV1 {
+  readonly armed: boolean;
+  readonly onRingStaged: (points: readonly PointShape[]) => void;
+  readonly onRingCleared: () => void;
 }
 
 export interface CanvasInteractionResult {
@@ -1701,6 +1723,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     applySelection,
     backgroundColor,
     beginInlineTextEdit,
+    circleItRing,
     commitCompletedResourceCommand,
     commitDocumentChange,
     commitInlineTextEdit,
@@ -1731,6 +1754,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     viewport,
     zoomAtPoint,
   } = ports;
+  /*
+   * CR7 Cut 2 — the ring port is read through a ref so the keydown effect below
+   * keeps its existing dependency list. A caller may rebuild the port object
+   * every render; the gesture must not restart because of it.
+   */
+  const circleItRingRef = useRef<CircleItRingPortV1 | undefined>(circleItRing);
+  circleItRingRef.current = circleItRing;
   const {
     brushCursorRef,
     cloneAlignedOffsetRef,
@@ -4547,6 +4577,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         } else {
           setInteraction({ type: 'lasso', mode: 'polygon', points, preview: docPoint });
         }
+      } else if (circleItRingRef.current?.armed) {
+        // A new press abandons whatever ring was staged before it. Starting a
+        // ring is never an acceptance of the previous one — the phone's
+        // "second touch cancels" rule (cr7 § 4) and the desktop's are one rule.
+        circleItRingRef.current.onRingCleared();
+        setInteraction({ type: 'lasso', mode: 'ring-assist', points: [docPoint] });
       } else {
         setInteraction({ type: 'lasso', mode: 'freehand', points: [docPoint] });
       }
@@ -4976,7 +5012,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const last = interaction.points[interaction.points.length - 1];
 
       if (!last || Math.hypot(docPoint.x - last.x, docPoint.y - last.y) >= 2) {
-        setInteraction({ type: 'lasso', mode: 'freehand', points: [...interaction.points, docPoint] });
+        // `interaction.mode` is carried through unchanged: a ring gesture and a
+        // freehand gesture sample the pointer identically, and only pointer-up
+        // tells them apart.
+        setInteraction({ type: 'lasso', mode: interaction.mode, points: [...interaction.points, docPoint] });
       }
 
       event.preventDefault();
@@ -5222,6 +5261,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (interaction.type === 'transform') {
         restoreDragStartDocument(interaction.before);
       }
+      if (interaction.type === 'lasso' && interaction.mode === 'ring-assist') {
+        // A lost pointer is not a ring. Clearing here is what keeps a cancelled
+        // gesture from leaving a staged ring behind for the next press to
+        // "accept" (cr7 § 3.4: cancel clears the transient candidate).
+        circleItRingRef.current?.onRingCleared();
+      }
       setInteraction(null);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
       commitQuadTransform(interaction);
@@ -5248,6 +5293,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       setInteraction(null);
+    } else if (document && interaction?.type === 'lasso' && interaction.mode === 'ring-assist') {
+      // CR7 Cut 2's one behavioural difference from freehand: this branch calls
+      // nothing that mutates — no selection publish, no history entry, no
+      // capability. It hands the finished path to the review surface and ends
+      // the gesture. Its guard is textual, in
+      // `useCanvasInteraction.circleIt.test.ts`, which reads this exact branch
+      // and fails on any mutating identifier inside it. Keep that in mind
+      // before naming one in a comment here.
+      const staged = interaction.points;
+      setInteraction(null);
+      if (staged.length >= 3) {
+        circleItRingRef.current?.onRingStaged(staged.map((point) => ({ x: point.x, y: point.y })));
+      } else {
+        // A tap is not a ring: fewer than three points cannot enclose an area.
+        circleItRingRef.current?.onRingCleared();
+      }
     } else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {
       if (interaction.points.length >= 3) {
         const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
@@ -5434,6 +5495,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
+        if (interaction.type === 'lasso' && interaction.mode === 'ring-assist') {
+          circleItRingRef.current?.onRingCleared();
+        }
         if (interaction.type === 'transform' && interaction.mode !== 'scale') {
           // Rotate and every quad drag preview live, so cancelling must replay the
           // pre-drag document; a box-scale drag never published a preview.
