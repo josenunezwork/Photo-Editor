@@ -99,7 +99,13 @@ export interface AgentProposalStrengthReviewIdentityV1 {
   readonly operationClass: AgentOperationClassV1;
   /** CR1's slot owner token, so a re-admitted lease can be told from a new one. */
   readonly slotOwnerToken: string;
-  /** `null` when no approved plan step backs this review; Cut 1 then refuses. */
+  /**
+   * `null` when no approved plan step backs this review.
+   *
+   * CR3d: that is no longer a refusal by itself. With `planSeat` also null it is
+   * ADR 0069's unplanned keyless seat, and `agentProposalStrengthReleaseAuthorityV1`
+   * below decides — on the run source, and on nothing else.
+   */
   readonly plan: AgentProposalStrengthPlanCaptureV1 | null;
   /** CR3c — `null` on the proposal seat; the proposed step on the plan seat. */
   readonly planSeat: AgentProposalStrengthPlanSeatV1 | null;
