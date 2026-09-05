@@ -26,7 +26,7 @@ npx vite-node scripts/check-bundle-budget.ts
 - **ON-DEMAND** — JavaScript under a reviewed first-use path such as `agent-lazy/`. It is excluded
   from install precache but still fenced so lazy loading cannot become an unlimited budget. It is
   **two** aggregates, not one: the Agent family (`AGENT_ON_DEMAND_JS_ROOTS`, **430 kB**) and
-  everything else (`NON_AGENT_ON_DEMAND_JS_ROOTS`, **348 kB**), because an Agent Run fetch and an
+  everything else (`NON_AGENT_ON_DEMAND_JS_ROOTS`, **351 kB**), because an Agent Run fetch and an
   editor-menu fetch are paid by different people at different moments. Both numbers moved by owner
   decision on 2026-09-03, and the non-Agent one twice more: 232 → 240 on 2026-09-04 (CR8c's
   `editor-coach-lazy`, room for new code) and 240 → **348** on 2026-09-05 (cr-precache-evict, room

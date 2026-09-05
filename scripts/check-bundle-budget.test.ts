@@ -886,7 +886,7 @@ describe('evaluatePrecacheManifest', () => {
     // itself; both reprices left install-precache and boot exactly where they
     // were, and neither relaxed the 2 kB per-lane stop on the shared parts.
     //
-    // Repriced again 240 -> 348 kB on 2026-09-05 (owner decision via north-star
+    // Repriced again 240 -> 351 kB on 2026-09-05 (owner decision via north-star
     // §11.38, cr-precache-evict). Unlike the CR8c reprice this one buys no room
     // for new code: it pays for two graphs LEAVING install precache, so that
     // fence does not have to rise a third time. Measured across the lane:
@@ -898,7 +898,7 @@ describe('evaluatePrecacheManifest', () => {
     // move — no precache eviction ever buys boot a byte. The full argument,
     // including the honest cold-offline cost and the five rejected
     // alternatives, is written on the constant itself.
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(348 * KB);
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(351 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

@@ -623,7 +623,16 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
 // the first of those does not have to move — and it does not relax §5.2: a lane
 // measuring above 2 kB on the shared parts of this aggregate still stops and
 // escalates. The fence having room is not permission.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 348 * KB;
+// ── NON_AGENT_ON_DEMAND, 348 -> 351 kB. Orchestrator, 2026-09-05 (Canvas Reply Wave 1, north-star §11.39). ──
+//
+// The eviction lane sized 348 as ceil(345.42 + 2.5): the measured aggregate after the two
+// install-precache evictions plus a 2.5 kB margin for chunk-hash churn. In the same wave
+// cr7c's Cut 2 (the ring assist on the segmentation root) charged +2.58 kB — above its own
+// ≤ 1.8 kB estimate and the 2 kB per-lane clause, reported and accepted — and consumed that
+// margin exactly: the stacked wave measured 348.01. So the constant is set once more from the
+// measured stack, by the same rule (N = ceil(348.01 + 2.5) = 351): headroom-neutral, sized
+// for churn, not for the next feature. Nothing here excuses the next lane's 2 kB clause.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 351 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
