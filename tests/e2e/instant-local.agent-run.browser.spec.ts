@@ -54,7 +54,17 @@ import {
 } from '@/ui/automation/agentRun/workspace/copy';
 import { MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
 
-import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
+import {
+  AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+  CRITIC_VOICE_COPY_V1,
+} from '@/ui/automation/agentRun/workspace/copy';
+
+import {
+  collectBrowserErrors,
+  libraryApi,
+  openFreshEditor,
+  openLayeredSample,
+} from './helpers';
 
 function agentRunWorkspace(page: Page) {
   return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
@@ -215,6 +225,34 @@ async function openInstantEligibleAgentRun(page: Page, name: string): Promise<vo
  * must drive the intake itself — this helper would time out on the exit that a
  * refused admission never publishes, which is the correct failure.
  */
+/**
+ * CR8-evidence — the same Instant-eligible fixture over the layered SAMPLE.
+ *
+ * Identical to `openInstantEligibleAgentRun` in everything Instant admission
+ * cares about — a live, Library-tracked, snapshot-backed document with Agent
+ * Run open on it — and different in the one thing a measured reading cares
+ * about: it has pixels. The quick canvas is fully transparent, and every
+ * inspection metric in this tree is coverage-weighted, so no critic can say
+ * anything true about it.
+ */
+async function openInstantEligibleLayeredSample(page: Page, name: string): Promise<void> {
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  const api = libraryApi(page);
+  await api.runEditorCommand('editor.window.toggle-project-panel');
+  const project = await api.createProject(name);
+  await page.locator(`[data-project-add-document="${project.id}"]`).click();
+  await expect
+    .poll(async () => (await api.getProjectAnalytics(project.id)).documentCount)
+    .toBe(1);
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().setExperienceMode('pro');
+  });
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await expect(agentRunWorkspace(page)).toBeVisible();
+}
+
 async function runInstantLocalGoal(page: Page, goal: string): Promise<void> {
   const workspace = agentRunWorkspace(page);
 
@@ -1517,5 +1555,135 @@ test('a hold the window loses focus mid-press restores exactly once', async ({
   await expect(comparingHold(page)).toHaveCount(0);
   expect(await editorFacts(page)).toEqual(before);
   await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
+  browserErrors.assertClean();
+});
+
+/**
+ * CR8-evidence (north-star § 11.36) — the critics speak under a history frame.
+ *
+ * ## What this proves that no unit test can
+ * That the run loop's WIDENED capture gate produces readings a person can
+ * actually see, on the seat where an Instant window lives. Three things have to
+ * be true at once and only a real browser has all three: a real GPU readback of
+ * the committed document, a real marked commit at the checkpoint/witness
+ * boundary, and cr1's chip host rendering the group that a marked commit
+ * publishes. jsdom has none of them — the workspace's own instant suite says
+ * so in as many words ("the positive half needs a witnessed, marked commit,
+ * which only a full local run produces").
+ *
+ * ## Why these two steps, in this order
+ * `exposure 3` is eight stops of gain: whatever the sample's highlights were,
+ * they are at the ceiling afterwards, so the first edit introduces highlight
+ * clipping by a margin no sampler jitter can erase. It also carries an outcome
+ * expectation of its own (`luminance-percentiles`), so it exercises the UNION
+ * half of the widened gate — the critics ride the readback the expectation was
+ * already paying for. `posterize levels 4` carries no inspection group at all,
+ * so the second edit exercises the other half: a capture taken for the critics
+ * alone. Applied to an already-blown image it introduces no NEW clipping, which
+ * is why the voice belongs to the first frame and to that frame only.
+ *
+ * ## The fixture is the layered sample, not the quick canvas
+ * Every scenario above runs on a 1600 × 1000 TRANSPARENT canvas, which has no
+ * coverage weight at all — the inspection metrics that describe clipped
+ * highlights are coverage-weighted, so a transparent document cannot produce a
+ * reading about anything. This one opens the shipped layered sample and tracks
+ * that in the project instead, which is the same Library-backed, snapshot-source
+ * state Instant admission requires.
+ */
+test('a history frame carries the readings of its own edit, and no other', async ({
+  page,
+}) => {
+  // Two real captures per edit on a 1600 × 1000 photograph, two executor
+  // commits, and two post-commit previews. Long by construction; nothing waits
+  // on a clock.
+  test.setTimeout(240_000);
+  const browserErrors = collectBrowserErrors(page);
+  await openInstantEligibleLayeredSample(page, 'Instant history readings');
+  const workspace = agentRunWorkspace(page);
+
+  await runInstantLocalGoal(
+    page,
+    'Add an exposure adjustment to the whole image with exposure 3, and add a posterize effect to the whole image with levels 4.',
+  );
+
+  // ADR 0013 approval is the operator's, and the only press before the edits.
+  const card = workspace.getByTestId('agent-run-plan-review');
+  await expect(card).toBeVisible();
+  await expect(card.locator('[data-agent-plan-step-tool]')).toHaveCount(2);
+  await card.getByRole('button', { name: 'Approve Plan' }).click();
+
+  const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
+  await expect
+    .poll(async () => host.textContent(), { timeout: 180_000 })
+    .toContain(agentInstantRunHistoryGroupLabelV1(2));
+
+  const trigger = workspace.getByRole('button', {
+    name: agentInstantCanvasReplyAccessibleNameV1(agentInstantRunHistoryGroupLabelV1(2)),
+  });
+  await trigger.click();
+  const frames = workspace.getByRole('listbox');
+  await expect(frames).toBeVisible();
+
+  /*
+    The displayed frame is the window's before-state, which is a STATE and not
+    an edit: it has no predecessor to be compared against, so it carries no
+    record — and § 3.3's degradation is that a frame with no record says
+    nothing at all rather than announcing eight unmeasured checks.
+  */
+  const readings = workspace.locator('[data-critic-frame-voices="true"]');
+  await expect(readings).toHaveCount(0);
+
+  /*
+    Hovering an option is how this host changes which frame is displayed
+    (`onPointerEnter` → audition), and `hover()` scrolls the option into view
+    and waits for it to be the event target first — the Agent Run column is
+    taller than the viewport, and a raw press at a bounding box would land on
+    empty viewport with no locator error at all.
+  */
+  await frames.getByRole('option', { name: /Agent edit 1/ }).hover();
+
+  const clipping = readings.locator('[data-critic-code="highlight-clipping-introduced"]');
+  await expect(clipping).toBeVisible({ timeout: 30_000 });
+  await expect(clipping).toContainText(CRITIC_VOICE_COPY_V1['highlight-clipping-introduced'].label);
+  await expect(clipping).toContainText(CRITIC_VOICE_COPY_V1['highlight-clipping-introduced'].stance);
+
+  /*
+    A history frame is the one non-committing frame group (§ 3.3): the reading
+    is text, and CR8's `Frame suggestions` region carries no control at all —
+    not a rewind, not a preview button, not a disabled mystery button.
+  */
+  const suggestions = workspace.getByRole('region', {
+    name: AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+  });
+  await expect(suggestions).toBeVisible();
+  await expect(suggestions.getByRole('button')).toHaveCount(0);
+
+  // The option the reading describes points at it, so a screen reader hears the
+  // measurement as part of the frame rather than as loose text beside it.
+  await expect(
+    frames.getByRole('option', { name: /Agent edit 1/ }),
+  ).toHaveAttribute('aria-describedby', /critic/);
+
+  /*
+    The second edit is posterize over an already-blown image: it introduces no
+    NEW clipping, so the clipping voice belongs to the first frame and goes with
+    it. This is the half that proves the readings are keyed to their own
+    command — a feed that published one array for the whole group, or that
+    re-derived the comparison against whichever frame is selected, would keep
+    the voice here.
+  */
+  await frames.getByRole('option', { name: /Agent edit 2/ }).hover();
+  await expect
+    .poll(async () => readings.locator('[data-critic-code]').evaluateAll(
+      (nodes) => nodes.map((node) => node.getAttribute('data-critic-code')),
+    ))
+    .not.toContain('highlight-clipping-introduced');
+
+  // And nothing here reversed, kept, or approved anything: two edits, two undo
+  // entries, and the window is still open.
+  expect((await editorFacts(page)).undo).toBe(2);
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
+  ).toBeVisible();
   browserErrors.assertClean();
 });

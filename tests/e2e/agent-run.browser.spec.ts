@@ -8237,3 +8237,124 @@ test('measures a keyless hand edit on the canvas and leaves every provider seat 
 
   browserErrors.assertClean();
 });
+
+/* ── CR8-evidence — the critics on a Look audition ────────────────────────────
+ *
+ * cr8a-feed fed the proposal and plan seats and refused Look's, because Look's
+ * one speculative frame is admitted, held and revoked inside cr6's controller
+ * rather than by the workspace (its fifth deviation, north-star § 11.36). With
+ * the controller in scope the audition is measurable by exactly the mechanism
+ * that lane built — and this is the browser half of that, because three things
+ * only a real browser has must be true at once: a GPU readback of the committed
+ * photograph, a second readback of the exact staged frame the compositor is
+ * presenting, and the peek strip Look's host renders into.
+ *
+ * ## Why 375 x 812
+ * Look's chip host is peek-only by its own rule: on the desktop column the
+ * findings region already IS the accessible twin of the canvas pins, so
+ * mounting the host there too would put a second listbox of the same findings
+ * on screen. The reading therefore lives where the host does. `test.use`
+ * scopes the viewport to this block; every other scenario in this file keeps
+ * the project's desktop viewport.
+ *
+ * ## The fixture, and why it is what it is
+ * The shipped Look fixture above is flat WHITE — already clipped everywhere —
+ * so a correction cannot INTRODUCE clipping there and the critic would have
+ * nothing true to say. This one is an opaque two-tone dark frame: #141414 over
+ * #3c3c3c. Every cell then measures a tone spread at or under Look's own
+ * threshold, so Look reports exactly one finding and stages Auto Contrast; and
+ * stretching a 20..60 range to the full domain puts half the coverage weight at
+ * the ceiling, so the staged frame clips highlights the committed one does not.
+ * The asymmetry is the point: each half must be read from its own document or
+ * the subtraction has no finding in it.
+ */
+test.describe('CR8-evidence: a Look audition carries the critics’ reading', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { height: 812, width: 375 } });
+
+  async function openLookClippingFixtureEditor(page: Page, name: string): Promise<void> {
+    await openFreshEditor(page);
+    await expect
+      .poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation)))
+      .toBe(true);
+    await page.evaluate(async (fileName) => {
+      const api = (window as Window & {
+        gimpshopAutomation?: {
+          openImageDataUrl: (request: { dataUrl: string; name: string }) => Promise<unknown>;
+        };
+      }).gimpshopAutomation;
+      if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+      const source = document.createElement('canvas');
+      source.width = 96;
+      source.height = 96;
+      const context = source.getContext('2d');
+      if (!context) throw new Error('No 2D context for the Look clipping fixture.');
+      context.fillStyle = '#141414';
+      context.fillRect(0, 0, 96, 96);
+      context.fillStyle = '#3c3c3c';
+      context.fillRect(0, 48, 96, 48);
+      await api.openImageDataUrl({ dataUrl: source.toDataURL('image/png'), name: fileName });
+    }, `${name}.png`);
+    // The fixture's own postcondition, asserted before anything depends on it.
+    await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
+    await settleRender(page);
+    await page.evaluate(async () => {
+      const editor = await import('/src/state/editorStore.ts');
+      editor.useEditorStore.getState().setExperienceMode('pro');
+    });
+    await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+    await expect(agentRunWorkspaceRegion(page)).toBeVisible();
+  }
+
+  test('speaks about the staged correction, and loses the reading with it', async ({
+    page,
+  }) => {
+    const browserErrors = collectBrowserErrors(page);
+    await openLookClippingFixtureEditor(page, 'CR8 look reading');
+    const workspace = agentRunWorkspaceRegion(page);
+    const canvas = page.locator('#canvas-workspace');
+    await pressLook(page);
+
+    const region = workspace.locator('[data-agent-look-region="true"]');
+    await expect(region).toBeVisible();
+    const row = region.locator('[data-agent-look-finding-id]').first();
+    await expect(row).toBeVisible();
+    const before = await editorMutationState(page);
+
+    // Quiet ground: measuring drew no reading, because nothing is auditioned.
+    await expect(page.locator('[data-critic-frame-voices="true"]')).toHaveCount(0);
+
+    /*
+      `hover()` before the press scrolls the row into view and waits for it to
+      be the event target — the Agent Run column is taller than 812 px and a
+      raw press at a bounding box would land on empty viewport with no locator
+      error at all.
+    */
+    await row.hover();
+    await row.focus();
+    await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
+
+    const suggestions = page.getByRole('region', {
+      name: AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+    });
+    await expect(suggestions).toBeVisible({ timeout: 30_000 });
+    const printer = CRITIC_VOICE_COPY_V1['highlight-clipping-introduced'];
+    const clipping = suggestions.locator(
+      '[data-critic-code="highlight-clipping-introduced"]',
+    );
+    await expect(clipping).toHaveCount(1);
+    await expect(clipping).toContainText(printer.label);
+    await expect(clipping).toContainText(printer.stance);
+    await expect(clipping).toContainText(/\d+\.\d%/u);
+
+    // A reading is copy: the audition applied nothing, and the region that
+    // carries it offers nothing to press.
+    await expect(suggestions.getByRole('button')).toHaveCount(0);
+    expect(await editorMutationState(page)).toEqual(before);
+
+    // The audition ends; the reading goes with the frame it described.
+    await region.locator('[data-agent-look-cancel="true"]').click();
+    await expect(page.locator('[data-critic-frame-voices="true"]')).toHaveCount(0);
+    expect(await editorMutationState(page)).toEqual(before);
+    browserErrors.assertClean();
+  });
+});
