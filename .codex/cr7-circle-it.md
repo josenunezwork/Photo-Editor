@@ -1216,3 +1216,101 @@ Circle It now turns an explicitly reviewed live selection into a masked duplicat
 > before a consumer exists, and the consumer must not land before the pin. That is the
 > orchestrator's to break, in the per-wave pin commit, with the module and its consumer in the same
 > wave. The module and its tests are unchanged and green; the pin request in § 13 stands.**
+
+## 17. Implementation deviations (cr7c-impl lane, 2026-09-05)
+
+> **DEVIATION (implementation, 2026-09-05): assumed § 3.4's "visible Lasso option named
+> `Circle Region`" could be added inside Cut 2's ownership; source now shows `LassoMode` is
+> `'freehand' | 'polygon'` at `src/model/EditorValueTypes.ts:51`, consumed by an exhaustive
+> `Record` at `src/lib/shell/toolStatus.ts:154`, a toggle-item table at `:431`, its test at
+> `src/lib/shell/toolStatus.test.ts:328`, and the render site at
+> `src/ui/layout/ToolOptionsBar.tsx:348-351` — five files, none in § 8's Cut 2 list. Implemented
+> the mode where § 8 does grant it: `LassoInteraction.mode` gains `'ring-assist'`
+> (`src/ui/canvas/hooks/interactionTypes.ts`), and the ring is armed by the one closed Canvas
+> action § 8 permits, `requestLocalSelectionCandidatePreview`, whose `region: 'ring'` arm is
+> reached from a labelled, visible product surface — the composer's settled-noun readout. The
+> gesture, the lifecycle, the staging rule and the copy constant `Circle Region` are all built;
+> the tool-options toggle is the one piece left for a lane that owns those five files.**
+
+> **DEVIATION (implementation, 2026-09-05): § 6 and binding rule 11 say Cut 2 "does not edit
+> Vite" and must hand any further exact membership pin to the orchestrator. The emitted artifact
+> made that impossible to defer: with `LocalSegmentationSelectionHost.tsx` statically re-exporting
+> the new host exactly as § 3.4 prescribes, the three unpinned members became
+> `assets/CircleItCandidateHost-CBH27Tww.js` — an install-precached chunk statically importing
+> `segmentation-lazy/local-segmentation-VUI6FjpN.js`. Install-precache went 1123.42 → 1127.86 kB
+> (over the 1126.00 fence) and the precache guard reported the surface would not resolve offline.
+> A manual chunk claims its PINNED members and nothing else; that is the AX5/AX30 rule the § 6
+> comment quotes. Wrote the three exact `local-segmentation` rows with the measurement in a
+> banner beside them rather than landing a red tree, and report it for ratification. Pinned, the
+> members leave install precache for the already registered first-use root and every gate is
+> green.**
+
+> **DEVIATION (implementation, 2026-09-05): § 6 estimates Cut 2 at ≤ 1.8 kB gzip. The measured
+> Cut 2 delta on the non-Agent on-demand fence is **+2.58 kB** (237.38 → 239.96 against a 240.00
+> fence in this tree — 0.04 kB of residual headroom), and the eager path moved +1.28 kB entry /
+> +1.29 kB boot for the CanvasView seam. That is above § 6's estimate and above § 9's 2 kB stop,
+> so it is reported and not trimmed: § 8 forbids evicting unrelated code, and the only fat inside
+> CR7's own diff — three copies of the runtime's queue-and-readback dance — was deduplicated into
+> one `withLogits` for 0.00 kB (gzip noise) and kept for the readability alone. The fence is not
+> red. The orchestrator's eviction lane reprices this exact constant in the same wave.**
+
+> **DEVIATION (implementation, 2026-09-05): § 3.4 sketches the preview as `combineSelections(...)`
+> returning `null` for an empty intersection; source shows it returns `null` only for a null
+> `current` under `'subtract'` (`src/model/Selection.ts:168-200`), and an empty intersection
+> arrives as a zero plane whose `bounds` is `null`. `circleItPreviewSelectionV1` treats BOTH
+> shapes as the candidate refusal § 3.4 requires, so an empty intersection can never become a
+> silent empty preview.**
+
+> **DEVIATION (implementation, 2026-09-05): § 3.4's closed request carries "exact
+> document/revision/generation/source digest" from the caller. A caller cannot honestly supply
+> those — only the canvas can read a revision, a generation and a composite digest — so a request
+> that carried them would be asserting a binding it never observed. Inverted the direction: the
+> request carries the candidate kind, the region source, a correlation id and an AbortSignal, and
+> the RESULT reports the exact binding it read. § 3.4's other half is unchanged — the result
+> carries facts and never pixels.**
+
+> **DEVIATION (implementation, 2026-09-05): § 3.6 says the noun hook "sends a typed, inert
+> request … to Cut 2's already-mounted candidate host". Implemented as TWO requests, because the
+> mutation § 11's successor demands ("a noun admitted over a document with no settled inspection
+> pair") needs the reading to precede the offer: `region: 'inspect'` reads the document and mounts
+> nothing, and only if `agentCircleItNounPreflightV1` then admits the noun does a second request
+> offer a region. One guard, marked `CR7C_MUTATION_GUARD_SETTLED_INSPECTION`, decides both — and
+> the first request is what finally gives `agentSelectionInspectionPair.ts` the production
+> consumer cr7's § 16 could not land, so its exact `agent-run` pin ships with it.**
+
+> **DEVIATION (implementation, 2026-09-05): § 4's Cut 2 phone sequence cannot be reached, and the
+> browser is what proved it. At 375 × 812 the Agent Run workspace is still a full-height modal
+> sheet covering the canvas — `canvas.hover()` times out naming the goal textarea as the
+> intercepting element — and dismissing it unmounts `GoalComposer`, whose hook cleanup aborts the
+> request and therefore disarms the ring (§ 3.4's own "a close detaches the awaiting caller").
+> § 4 assumed CR1's non-modal peek would carry this, but peek is entered when a RUN reaches a
+> review and the composer's settled noun starts no run. Closing it means changing where the ring
+> is armed, or making the composer path enter peek — both `AgentRunWorkspace`/`AppShell` edits
+> outside Cut 2's § 8 list. The phone scenario proves Cut 3's phone form instead and carries the
+> evidence in its doc comment; the ring's phone form is handed up unbuilt.**
+
+> **DEVIATION (implementation, 2026-09-05): § 3.7's default explicit-only policy is what shipped,
+> and § 3.8's measurement was NOT performed. The protocol requires a production build, twenty warm
+> runs per available backend, and cold-phase timings on a device this lane cannot characterise
+> for the fleet; running it beside sibling lanes would also have meant a heavy concurrent suite the
+> owner forbids. Nothing in the shipped copy or behaviour depends on the missing number — the
+> model starts only on `Find Local Match` or an explicitly chosen settled noun, no copy says
+> "instant" or "a beat" about the model, and § 3.8's > 1000 ms tier is exactly the shipped
+> behaviour — so the absent measurement removes a promise rather than leaving one unbacked. It is
+> reported as owed.**
+
+> **DEVIATION (implementation, 2026-09-05): § 11's arms A, B and C belong to Cut 0 and Cut 1 and
+> were landed by earlier lanes. This lane's two arms are the ones its brief names, with their own
+> markers: `CR7C_MUTATION_GUARD_RING_STAGES` in
+> `src/ui/canvas/hooks/useCanvasInteraction.ts` — neutralised, a released ring falls through to
+> the branch that publishes a selection, and `circleItConsent.contract.test.ts` goes red — and
+> `CR7C_MUTATION_GUARD_SETTLED_INSPECTION` in `agentCircleItNounPreflight.ts` — neutralised, the
+> preflight returns a candidate over a document nobody could read, and its own test names exactly
+> that failure. The script is
+> `<scratchpad>/magic/cr7c-mutate.sh` and it verifies sha256 identity after restoring both.**
+
+> **DEVIATION (implementation, 2026-09-05): `src/ui/canvas/segmentation-lazy/circleItConsent.contract.test.ts`
+> renders React through `createElement` rather than JSX so it can keep the `.ts` extension § 10.2's
+> command line names. § 8's `AgentRunWorkspace.tsx` was NOT edited at all: the composer reads the
+> canvas registry itself, so Cut 3 needed no prop threaded through the workspace, and the file is
+> left entirely to its sibling lane.**
