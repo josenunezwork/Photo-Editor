@@ -295,11 +295,22 @@ export function transientCanvasMarkFanRadiusV1(count: number): number {
  * narrower than about 96 screen pixels can hold neither pin whatever we do —
  * and on a photograph large enough to hold them, the centre is already far
  * enough from the cell edges that containment holds without a clamp.
+ *
+ * `bottomInsetPx` is CR1's published phone-peek strip height. The strip is a
+ * panel drawn over the photograph, not part of the canvas, so the bottom edge
+ * a finger can reach is above it — measured in Chromium at 375 x 812 on
+ * 2026-09-05: with CR8-evidence's reading on screen the strip stood at its
+ * 45 vh cap (365.56 px, top at y 421.6) while the second Look pin projected to
+ * y 410.8, and `document.elementFromPoint` at that pin's centre returned the
+ * strip, so the second tap of the pair reached the panel instead of the pin.
+ * The inset is `0` with no strip on screen, which is what keeps every desktop
+ * point byte-identical.
  */
 export function transientCanvasMarkFannedScreenPointsV1(
   marks: readonly TransientCanvasMarkV1[],
   viewport: TransientCanvasMarkViewportV1,
   canvasSize: TransientCanvasMarkCanvasSizeV1,
+  bottomInsetPx = 0,
 ): readonly (Readonly<{ x: number; y: number }> | null)[] {
   const points: (Readonly<{ x: number; y: number }> | null)[] = marks.map(
     (mark) => transientCanvasMarkScreenPoint(mark.anchor, viewport, canvasSize),
@@ -311,8 +322,36 @@ export function transientCanvasMarkFannedScreenPointsV1(
     if (group) group.push(index); else groups.set(key, [index]);
   });
   const half = TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / 2;
+  /*
+    The bottom of the canvas a finger can still reach.
+
+    A pin is placed by geometry, not by a CSS box, so it is the one bottom
+    canvas surface that cannot lift itself with
+    `calc(... + var(--agent-canvas-reply-peek-inset))` the way the notification
+    trigger and CR6c's candidate host do. The host resolves that same published
+    value and hands it in here. It is `0` whenever no phone strip is on screen,
+    and at `0` this limit IS `canvasSize.height`, so every point below is
+    byte-for-byte the one it has always been.
+  */
+  const inset = Number.isFinite(bottomInsetPx) && bottomInsetPx > 0 ? bottomInsetPx : 0;
+  const bottomLimit = canvasSize.height - inset;
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
+    if (group.length < 2) {
+      /*
+        A lone pin is not fanned, and nothing about de-collision touches it —
+        but the strip is not the fan: it is a panel drawn over the photograph,
+        and a 44 px target under it is no target at all. Only the inset may
+        move a lone pin, so with no strip this branch does nothing.
+      */
+      if (inset <= 0) continue;
+      const index = group[0]!;
+      const point = points[index];
+      if (!point) continue;
+      const lift = Math.max(0, point.y + half - bottomLimit);
+      if (lift === 0) continue;
+      points[index] = Object.freeze({ x: point.x, y: Math.max(half, point.y - lift) });
+      continue;
+    }
     const base = points[group[0]!];
     if (!base) continue;
     const radius = transientCanvasMarkFanRadiusV1(group.length);
@@ -321,17 +360,19 @@ export function transientCanvasMarkFannedScreenPointsV1(
       return { x: base.x + radius * Math.cos(angle), y: base.y + radius * Math.sin(angle) };
     });
     /*
-      Bring the WHOLE fan back on screen, never one pin at a time. Clamping a
-      single point collapses the very separation this exists to create: at the
-      canvas edge two pins 44 px apart became 38, and the covered target came
-      back. Translating the group preserves every pairwise distance exactly.
+      Bring the WHOLE fan back onto the reachable canvas, never one pin at a
+      time. Clamping a single point collapses the very separation this exists
+      to create: at the canvas edge two pins 44 px apart became 38, and the
+      covered target came back. Translating the group preserves every pairwise
+      distance exactly — which is why the strip inset enters as a smaller
+      `bottomLimit` rather than as a per-pin clamp.
     */
     const left = Math.min(...fanned.map((point) => point.x));
     const right = Math.max(...fanned.map((point) => point.x));
     const top = Math.min(...fanned.map((point) => point.y));
     const bottom = Math.max(...fanned.map((point) => point.y));
     const shiftX = Math.max(0, half - left) - Math.max(0, right + half - canvasSize.width);
-    const shiftY = Math.max(0, half - top) - Math.max(0, bottom + half - canvasSize.height);
+    const shiftY = Math.max(0, half - top) - Math.max(0, bottom + half - bottomLimit);
     group.forEach((markIndex, position) => {
       const point = fanned[position]!;
       points[markIndex] = Object.freeze({ x: point.x + shiftX, y: point.y + shiftY });

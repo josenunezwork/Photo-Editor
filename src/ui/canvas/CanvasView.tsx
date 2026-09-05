@@ -8298,6 +8298,54 @@ export function CanvasView() {
     transientCanvasMarksPaintRef.current = transientCanvasMarksVisible ? transientCanvasMarks : null;
   }, [transientCanvasMarks, transientCanvasMarksVisible]);
   /*
+    How much of the canvas's bottom edge a pin has to clear, in canvas pixels.
+
+    Every other bottom canvas surface lifts itself with
+    `calc(... + var(--agent-canvas-reply-peek-inset))`; a pin cannot, because
+    its position is computed by the fan rather than by a CSS box. So this reads
+    that SAME published value off the element that declares it — one source, no
+    second opinion — and re-reads when that element's inline style changes,
+    which is the only thing that moves it.
+
+    The strip is not the whole band, though: the strip lifts the canvas's own
+    bottom controls by exactly the same inset, so the reachable photograph ends
+    above THEM. Measured in Chromium at 375 x 812 on 2026-09-05 with
+    CR8-evidence's reading on screen — section bottom 785, strip top 436.6,
+    zoom controls 353 to 423 (two wrapped rows) — a pin clamped to the strip
+    alone landed inside the controls and `elementFromPoint` returned them.
+
+    With no strip on screen this is `0` and nothing here runs: the controls sit
+    where they always have and desktop pin geometry is byte-identical.
+  */
+  const [transientCanvasMarksBottomInsetPx, setTransientCanvasMarksBottomInsetPx] = useState(0);
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node || typeof window === 'undefined') return;
+    const controls = node.querySelector<HTMLElement>('[data-canvas-bottom-controls="true"]');
+    const read = () => {
+      const published = Number.parseFloat(
+        window.getComputedStyle(node).getPropertyValue(CANVAS_PEEK_INSET_VARIABLE),
+      );
+      const strip = Number.isFinite(published) && published > 0 ? published : 0;
+      if (strip <= 0) { setTransientCanvasMarksBottomInsetPx(0); return; }
+      const chrome = controls?.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      setTransientCanvasMarksBottomInsetPx(
+        chrome && chrome.height > 0 ? Math.max(strip, box.bottom - chrome.top) : strip,
+      );
+    };
+    read();
+    const resize = new ResizeObserver(read);
+    if (controls) resize.observe(controls);
+    let declaring: HTMLElement | null = node;
+    while (declaring && declaring.style.getPropertyValue(CANVAS_PEEK_INSET_VARIABLE) === '') {
+      declaring = declaring.parentElement;
+    }
+    const style = declaring === null ? null : new MutationObserver(read);
+    if (declaring && style) style.observe(declaring, { attributeFilter: ['style'], attributes: true });
+    return () => { resize.disconnect(); style?.disconnect(); };
+  }, []);
+  /*
     CR6b — the post-edit half of the marks seam.
 
     A pre-edit finding's activation is the owner's alone. A post-edit hotspot
@@ -8525,6 +8573,7 @@ export function CanvasView() {
       {transientCanvasMarksVisible && transientCanvasMarks ? (
         <TransientCanvasMarksOverlay
           activeMarkId={transientCanvasMarks.activeMarkId}
+          bottomInsetPx={transientCanvasMarksBottomInsetPx}
           canvasSize={canvasSize}
           marks={transientCanvasMarks.marks}
           onActivate={activateTransientCanvasMark}
@@ -9159,6 +9208,10 @@ export function CanvasView() {
       ) : null}
       <div
         className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
+        // The lowest, widest piece of the canvas's own bottom chrome: it wraps
+        // to two rows at phone width and its top is where the reachable
+        // photograph ends once the peek strip has lifted it.
+        data-canvas-bottom-controls="true"
         onPointerDown={(event) => event.stopPropagation()}
         style={CANVAS_BOTTOM_INSET_STYLE}
       >

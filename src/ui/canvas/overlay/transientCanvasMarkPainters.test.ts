@@ -346,6 +346,58 @@ describe('pin de-collision', () => {
     }
   });
 
+  /*
+    CR8-evidence's regression, measured in Chromium at 375 x 812 on 2026-09-05.
+
+    A reading published under a Look audition grew CR1's phone peek strip from
+    177.56 px to its 45 vh cap (365.56 px, top at y 421.6) while the second
+    fanned pin projected to y 410.8 — so `document.elementFromPoint` at that
+    pin's centre returned the strip, the second tap of the tap-twin pair landed
+    on a panel instead of on the pin, and the audition went back to review on
+    the pin's own blur. The strip is not part of the canvas; the reachable
+    bottom edge is above it.
+  */
+  it('lifts a lone pin whose whole target would sit under the phone strip', () => {
+    const under = [mark('a', { anchor: { x: 150, y: 870 }, rect: cell })];
+    const clear = transientCanvasMarkFannedScreenPointsV1(under, viewport, canvasSize, 0);
+    expect(clear).toEqual([{ x: 150, y: 870 }]);
+    const half = TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / 2;
+    const lifted = transientCanvasMarkFannedScreenPointsV1(under, viewport, canvasSize, 200);
+    // The WHOLE 44 px target clears the strip, not just the pin's centre.
+    expect(lifted[0]?.y).toBeLessThanOrEqual(canvasSize.height - 200 - half);
+    expect(lifted[0]?.x).toBe(150);
+  });
+
+  it('lifts a whole fan clear of the strip without collapsing its separation', () => {
+    const shared = [
+      mark('a', { anchor: { x: 150, y: 870 }, rect: cell }),
+      mark('b', { anchor: { x: 150, y: 870 }, rect: cell }),
+    ];
+    const half = TRANSIENT_CANVAS_MARK_PIN_SIZE_PX / 2;
+    const points = transientCanvasMarkFannedScreenPointsV1(shared, viewport, canvasSize, 200);
+    for (const point of points) {
+      expect(point?.y).toBeLessThanOrEqual(canvasSize.height - 200 - half);
+    }
+    // The fan is translated, never clamped pin by pin, so de-collision holds.
+    expect(distance(points[0] ?? null, points[1] ?? null))
+      .toBeGreaterThanOrEqual(TRANSIENT_CANVAS_MARK_PIN_SIZE_PX);
+  });
+
+  it('is byte-identical with no strip on screen, which is every desktop', () => {
+    const marks = [
+      mark('a', { anchor: { x: 10, y: 10 }, rect: cell }),
+      mark('b', { anchor: { x: 150, y: 898 }, rect: cell }),
+      mark('c', { anchor: { x: 150, y: 898 }, rect: cell }),
+    ];
+    // The default, the explicit zero, and the values a missing measurement can
+    // produce all mean the same thing: no strip, so nothing moves.
+    const shipped = transientCanvasMarkFannedScreenPointsV1(marks, viewport, canvasSize);
+    for (const inset of [0, -12, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(transientCanvasMarkFannedScreenPointsV1(marks, viewport, canvasSize, inset))
+        .toEqual(shipped);
+    }
+  });
+
   it('keeps the existing offscreen rule: a mark nobody can see draws no pin', () => {
     const points = transientCanvasMarkFannedScreenPointsV1([
       mark('a', { anchor: { x: -50, y: -50 }, rect: cell }),

@@ -29,6 +29,16 @@ export interface TransientCanvasMarksOverlayProps {
   readonly regionLabel: string;
   readonly viewport: TransientCanvasMarkViewportV1;
   readonly canvasSize: TransientCanvasMarkCanvasSizeV1;
+  /**
+   * CR1's published phone-peek strip height, in the overlay's own pixels.
+   *
+   * A pin is a 44 px touch target placed by geometry rather than by a CSS box,
+   * so unlike every other bottom canvas corner it cannot lift itself with
+   * `calc(... + var(--agent-canvas-reply-peek-inset))`. The host resolves that
+   * one published value and hands it here. Absent — and `0`, its value with no
+   * strip on screen — leaves every pin exactly where it has always projected.
+   */
+  readonly bottomInsetPx?: number;
   /** A deliberate activation. Never fired by hover, drag, or pointer cancel. */
   readonly onActivate: (markId: string) => void;
   /** Focus/hover twins. An audition may only change what is displayed. */
@@ -41,6 +51,7 @@ export function TransientCanvasMarksOverlay({
   regionLabel,
   viewport,
   canvasSize,
+  bottomInsetPx = 0,
   onActivate,
   onAudition,
 }: TransientCanvasMarksOverlayProps) {
@@ -74,7 +85,7 @@ export function TransientCanvasMarksOverlay({
     is their other surface is inert. The fan is applied to the PROJECTED
     points, in screen pixels, because a pin is 44 CSS px at every zoom.
   */
-  const points = transientCanvasMarkFannedScreenPointsV1(marks, viewport, canvasSize);
+  const points = transientCanvasMarkFannedScreenPointsV1(marks, viewport, canvasSize, bottomInsetPx);
   const stop = (event: ReactPointerEvent<HTMLButtonElement>) => event.stopPropagation();
   return (
     <div
