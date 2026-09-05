@@ -365,3 +365,132 @@ describe('every reserved chunk name has a manualChunks dispatch arm', () => {
     });
   }
 });
+
+/**
+ * The 35 modules of the project automation workspace graph that have no static
+ * value importer outside it, and the five modules of the OpenAI provider seat.
+ *
+ * Written out rather than derived from the pin list, for the reason the
+ * whole-layer block above gives: a list derived from the pins shrinks along with
+ * a deleted pin instead of failing.
+ */
+const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
+  'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx',
+  'src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx',
+  'src/ui/automation/projectMission/OutcomeMemoryDisclosure.tsx',
+  'src/ui/automation/projectMission/ProjectIntentCandidateReviewDialog.tsx',
+  'src/ui/automation/projectMission/ProjectMissionWorkspaceBoundary.tsx',
+  'src/ui/automation/projectMission/fullProjectRequestModel.ts',
+  'src/ui/automation/projectMission/projectIntentPlanComparisonModel.ts',
+  'src/ui/automation/projectMission/projectIntentPlanningModel.ts',
+  'src/ui/automation/projectMission/projectIntentReviewSummary.ts',
+  'src/ui/automation/projectMission/projectIntentReviewerDecisions.ts',
+  'src/ui/automation/projectMission/projectIntentTreatmentHandoffReviewModel.ts',
+  'src/ui/automation/projectMission/projectIntentTreatmentImportModel.ts',
+  'src/ui/automation/aiTreatment/AiTreatmentWorkspace.tsx',
+  'src/ui/automation/aiTreatment/AiTreatmentPlanChangesCard.tsx',
+  'src/ui/automation/aiTreatment/aiTreatmentComposeIssues.ts',
+  'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts',
+  'src/ui/automation/aiTreatment/aiTreatmentWorkspaceModel.ts',
+  'src/ui/automation/localRegion/LocalRegionCleanupWorkspace.tsx',
+  'src/ui/automation/localRegion/LocalRegionSuggestionPanel.tsx',
+  'src/ui/automation/localRegion/localRegionCleanupModel.ts',
+  'src/ui/automation/localRegion/regionSuggestionUiModel.ts',
+  'src/ui/automation/jobs/AdaptiveBatchWorkspace.tsx',
+  'src/ui/automation/jobs/AutomationCurrentRun.tsx',
+  'src/lib/automation/project/projectIntentTreatmentHandoff.ts',
+  'src/lib/automation/spatial/localSpatialReview.ts',
+  'src/lib/automation/spatial/regionSuggestionProvenance.ts',
+  'src/lib/automation/spatial/regionalBlurFullResolutionIntegrity.ts',
+  'src/lib/automation/spatial/spatialCleanup.ts',
+  'src/lib/automation/spatial/spatialCleanupReceiptExport.ts',
+  'src/lib/automation/spatial/spatialTreatment.ts',
+  'src/lib/automation/spatial/spatialTreatmentReceiptExport.ts',
+  'src/lib/automation/spatial/spatialTreatmentReceiptExportV3.ts',
+  'src/lib/automation/spatial/spatialTreatmentReceiptExportV4.ts',
+  'src/lib/automation/spatial/spatialTreatmentV3.ts',
+  'src/lib/automation/spatial/spatialTreatmentV4.ts',
+];
+
+const AGENT_PROVIDER_SOURCES: readonly string[] = [
+  'src/lib/automation/provider/responsesProtocol.ts',
+  'src/lib/automation/provider/openaiSmoke.ts',
+  'src/lib/automation/provider/openaiBrowser.ts',
+  'src/lib/automation/provider/openaiBrowserApiResult.ts',
+  'src/lib/automation/provider/visionGrid.ts',
+];
+
+/**
+ * Members of the one baseline `assets/ProjectAutomationWorkspace-*.js` chunk that
+ * are deliberately NOT pinned, because each has a static value importer that is
+ * itself install-precached. Pinning one would red
+ * `evaluatePrecacheStaticImportBoundary` — correctly — so this list is the other
+ * half of the eviction's contract, and a later lane adding one of these to the
+ * pin block should fail here first rather than at a build.
+ */
+const DELIBERATELY_PRECACHED_NEIGHBOURS: readonly string[] = [
+  'src/lib/referenceImages/types.ts',
+  'src/lib/referenceImages/encodedImage.ts',
+  'src/lib/image/encodedDimensions.ts',
+  'src/lib/automation/provider/localPlanningFailure.ts',
+  'src/lib/automation/project/projectVisualAnalysis.ts',
+  'src/lib/automation/project/memory/procedureSkillRetrieval.ts',
+  'src/lib/automation/spatial/regionSuggestionText.ts',
+  'src/ui/automation/projectMission/projectMissionModel.ts',
+  'src/ui/automation/shared/BatchTreatmentJourney.tsx',
+];
+
+describe('the 2026-09-05 eviction pins resolve to their roots, in order', () => {
+  // Found by mutation on this lane, and this block is the answer to it, exactly
+  // as the whole-layer block above answers the same finding. Adding ONE prefix
+  // pin — `{ chunk: 'editor-core', match: 'prefix', path: 'src/ui/automation/' }`
+  // — above the eviction block returns 23 of the 35 workspace modules to the
+  // install-precached side while every registry list still agrees, every byte
+  // fence stays green (install-precache would simply rise inside its 105 kB of
+  // new headroom), the shape guard stays clean, and the precache static-import
+  // boundary is still satisfied because on-demand → precached is allowed.
+  // Nothing in the four registration files could see it: they check that a ROOT
+  // is wired, never that the right SOURCES resolve into it.
+
+  it('binds every project automation source to the first-use root', () => {
+    for (const path of PROJECT_AUTOMATION_SOURCES) {
+      expect(`${path} -> ${String(manualChunkForPinnedSource(`/${path}`))}`)
+        .toBe(`${path} -> project-automation`);
+    }
+  });
+
+  it('binds every provider seat source to the first-use root', () => {
+    for (const path of AGENT_PROVIDER_SOURCES) {
+      expect(`${path} -> ${String(manualChunkForPinnedSource(`/${path}`))}`)
+        .toBe(`${path} -> agent-provider`);
+    }
+  });
+
+  it('leaves the neighbours with a precached fetcher unpinned', () => {
+    // The other half of the contract. If one of these ever resolved to
+    // `project-automation`, an install-precached chunk would statically import a
+    // never-warmed root and an offline reload of that surface would fail to
+    // resolve its module graph.
+    for (const path of DELIBERATELY_PRECACHED_NEIGHBOURS) {
+      const chunk = manualChunkForPinnedSource(`/${path}`);
+      expect(`${path} -> ${String(chunk)}`).not.toBe(`${path} -> project-automation`);
+      expect(`${path} -> ${String(chunk)}`).not.toBe(`${path} -> agent-provider`);
+    }
+  });
+
+  it('keeps the eviction pins ahead of every prefix pin', () => {
+    // The mechanism behind the three assertions above, pinned directly so a
+    // failure names the cause rather than the symptom:
+    // `manualChunkForPinnedSource` returns the FIRST matching pin, so a prefix
+    // pin hoisted above this block silently captures part of it.
+    const evictionIndexes = MANUAL_CHUNK_SOURCE_PINS
+      .map((pin, index) => (pin.chunk === 'project-automation' || pin.chunk === 'agent-provider' ? index : -1))
+      .filter((index) => index >= 0);
+    expect(evictionIndexes).toHaveLength(
+      PROJECT_AUTOMATION_SOURCES.length + AGENT_PROVIDER_SOURCES.length,
+    );
+    const firstPrefixIndex = MANUAL_CHUNK_SOURCE_PINS.findIndex((pin) => pin.match === 'prefix');
+    expect(firstPrefixIndex).toBeGreaterThan(-1);
+    for (const index of evictionIndexes) expect(index).toBeLessThan(firstPrefixIndex);
+  });
+});
