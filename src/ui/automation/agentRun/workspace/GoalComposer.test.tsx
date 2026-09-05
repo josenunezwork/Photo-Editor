@@ -13,7 +13,19 @@ import { createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/run/agentSegmentTrain';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import {
+  CanvasActionsProvider,
+  useCanvasActionsRegistry,
+  type CanvasActions,
+  type LocalSelectionCandidatePreviewRequestV1,
+  type LocalSelectionCandidatePreviewResultV1,
+} from '@/ui/canvas/CanvasActionsContext';
+
+import {
+  AgentWorkspacePeekProvider,
+  type AgentWorkspacePeekContextValue,
+  type AgentWorkspacePeekRegistration,
+} from './AgentWorkspacePeekContext';
 
 import {
   GOAL_CAP_NOTICE_ID,
@@ -1302,5 +1314,135 @@ describe('Goal composer — region-brief binding readout (AX14)', () => {
       /Every capability this goal matches can be proposed through Agent Run/u,
     );
     expect(screen.queryByTestId('agent-run-region-brief-binding')).toBeNull();
+  });
+});
+
+/*
+ * CR6c (north-star § 11.39) — the ring's phone seat.
+ *
+ * cr7c shipped the ring with no way to use it at 375 px: the workspace sheet
+ * covers the canvas, and dismissing the sheet unmounts this composer, whose
+ * cleanup aborts the request and disarms the ring. The seat is a fourth peek
+ * owner kind, and the two properties that matter are that it is entered by a
+ * LABELLED PRESS (peek takes this column out of the tab order, so a seat that
+ * opened itself would take the goal field away mid-sentence) and that it exists
+ * only where the canvas is actually covered.
+ */
+describe('Goal composer — the armed ring asks for a phone seat, and only when pressed', () => {
+  const RING_GOAL = 'brighten the subject';
+
+  function ringHarness(sheetPresentation: boolean) {
+    const registrations: AgentWorkspacePeekRegistration[] = [];
+    const requests: LocalSelectionCandidatePreviewRequestV1[] = [];
+    const actions = {
+      requestLocalSelectionCandidatePreview: vi.fn(
+        async (request: LocalSelectionCandidatePreviewRequestV1): Promise<LocalSelectionCandidatePreviewResultV1> => {
+          requests.push(request);
+          const bound = { correlationId: request.correlationId, documentId: 'document-1', revision: 1, generation: 1 };
+          if (request.region === 'inspect') {
+            return {
+              ...bound,
+              status: 'inspected' as const,
+              inspection: {
+                grid: { width: 64, height: 64 },
+                selected: { sampleCount: 0, meanLuma: 0, meanAlpha: 0 },
+                complement: { sampleCount: 4_000, meanLuma: 128, meanAlpha: 255 },
+              },
+            };
+          }
+          return { ...bound, status: 'awaiting-region' as const, inspection: null };
+        },
+      ),
+    } as unknown as CanvasActions;
+    const peekHost = document.createElement('div');
+    document.body.append(peekHost);
+
+    function Register({ children }: { readonly children: React.ReactNode }) {
+      const registry = useCanvasActionsRegistry();
+      if (registry.actions !== actions) registry.setActions(actions);
+      return <>{children}</>;
+    }
+
+    const value: AgentWorkspacePeekContextValue = {
+      effectiveSheetMode: 'peek',
+      sheetPresentation,
+      peekHost,
+      registerPeek: (registration) => {
+        registrations.push(registration);
+        return () => {
+          const at = registrations.indexOf(registration);
+          if (at >= 0) registrations.splice(at, 1);
+        };
+      },
+    };
+
+    render(
+      <CanvasActionsProvider>
+        <Register>
+          <AgentWorkspacePeekProvider value={value}>
+            <GoalComposer
+              canSubmit
+              continuationSeed={null}
+              continuationUnservedClauses={null}
+              onChange={() => undefined}
+              onDismissContinuationSeed={() => undefined}
+              onSubmit={() => undefined}
+              preflightDebounceMs={0}
+              readOnly={false}
+              runSource="local-planner"
+              value={RING_GOAL}
+            />
+          </AgentWorkspacePeekProvider>
+        </Register>
+      </CanvasActionsProvider>,
+    );
+    return { peekHost, registrations, requests };
+  }
+
+  it('offers no seat on the desktop column, where the photograph is already beside the readout', async () => {
+    const { registrations } = ringHarness(false);
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-run-circle-it-noun')).toBeTruthy(),
+    );
+    expect(document.querySelector('[data-agent-ring-assist-action="open"]')).toBeNull();
+    expect(registrations).toHaveLength(0);
+  });
+
+  it('asks for the strip only after the labelled press, and withdraws the canvas request on the way back', async () => {
+    const { peekHost, registrations, requests } = ringHarness(true);
+    const open = await waitFor(() => {
+      const found = document.querySelector<HTMLButtonElement>('[data-agent-ring-assist-action="open"]');
+      expect(found, 'the way into the seat is a labelled button').toBeTruthy();
+      return found as HTMLButtonElement;
+    });
+    // The offer alone registers nothing: until this press the sheet is still
+    // the full review and the goal field is still reachable.
+    expect(registrations).toHaveLength(0);
+
+    act(() => { open.click(); });
+    await waitFor(() => expect(registrations).toHaveLength(1));
+    expect(registrations[0]?.kind).toBe('ring-assist');
+    // Identity only — the ring's one acceptance stays `Use Selected Region` on
+    // the canvas's own candidate review.
+    expect(Object.keys(registrations[0] ?? {}).sort()).toEqual(['active', 'kind', 'ownerToken']);
+
+    // The strip renders into the peek host, never into this column, which peek
+    // marks `inert`.
+    const strip = await waitFor(() => {
+      const found = peekHost.querySelector('[data-agent-ring-assist-strip="true"]');
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+
+    const ring = requests.find((request) => request.region === 'ring');
+    expect(ring?.signal.aborted).toBe(false);
+    const dismiss = strip.querySelector<HTMLButtonElement>('[data-agent-ring-assist-action="dismiss"]');
+    expect(dismiss, 'one control, and it is a button').toBeTruthy();
+    act(() => { dismiss?.click(); });
+
+    // The abort is what disarms the ring on the canvas; the seat ends with it.
+    await waitFor(() => expect(ring?.signal.aborted).toBe(true));
+    await waitFor(() => expect(registrations).toHaveLength(0));
+    expect(peekHost.querySelector('[data-agent-ring-assist-strip="true"]')).toBeNull();
   });
 });

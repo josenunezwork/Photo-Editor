@@ -6,6 +6,7 @@ import {
   type ComponentType,
   type Ref,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 import {
   CheckCircle2,
@@ -53,6 +54,7 @@ import {
 import { IntakeDisclosure } from './intakeDisclosure';
 import { CIRCLE_IT_NOUN_HEADING_COPY } from './circleItNounCopy';
 import { useCircleItNounCandidate } from './useCircleItNounCandidate';
+import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
 import {
   AGENT_CONTINUATION_FRESH_CONSENT_COPY,
   AGENT_CREATIVE_RECIPE_DRAFT_BOUNDARY_COPY,
@@ -62,6 +64,8 @@ import {
   AGENT_MANUAL_GESTURE_REQUIRED_COPY,
   AGENT_MANUAL_REGION_CHOICE_COPY,
   AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY,
+  AGENT_RING_ASSIST_PEEK_DISMISS_COPY,
+  AGENT_RING_ASSIST_PEEK_SUMMARY_COPY,
 } from './copy';
 
 /**
@@ -511,6 +515,43 @@ export function GoalComposer({
     settledGoal,
   });
   /* ── end CR7 Cut 3 ─────────────────────────────────────────────────────── */
+
+  /* ── CR6c: the armed ring's phone seat (north-star § 11.39) ──────────────
+   *
+   * cr7c measured this and could not fix it inside its ownership: at 375 px the
+   * workspace sheet covers the canvas outright — `canvas.hover()` times out
+   * naming this very textarea as the intercepting element — and dismissing the
+   * sheet unmounts this composer, whose cleanup aborts the request and
+   * therefore disarms the ring. § 4 assumed CR1's peek would carry it, but peek
+   * is entered when a RUN reaches a review, and a settled noun starts no run.
+   *
+   * The fix is a fourth peek owner kind, and it is entered by a LABELLED PRESS
+   * rather than by the offer appearing. That is not caution for its own sake:
+   * peek takes this whole column out of the tab order, so a seat that opened
+   * itself the moment a goal settled would take the goal field away from
+   * someone in the middle of typing into it. Nothing here accepts a region —
+   * `Use Selected Region`, on the canvas's own candidate review, stays the
+   * ring's single acceptance (cr7 § 3.4, ADR 0073).
+   */
+  const { effectiveSheetMode, peekHost, registerPeek, sheetPresentation } = useAgentWorkspacePeek();
+  const [ringSeatRequested, setRingSeatRequested] = useState(false);
+  const ringSeatActive = ringSeatRequested && circleItNoun.awaitingRing;
+  // The offer ending — a new keystroke, a published selection, a source switch,
+  // a withdrawal — ends the request for the seat with it, so a later offer
+  // never inherits a press nobody made for it.
+  useEffect(() => {
+    if (!circleItNoun.awaitingRing) setRingSeatRequested(false);
+  }, [circleItNoun.awaitingRing]);
+  useEffect(() => {
+    if (!ringSeatActive) return;
+    return registerPeek({
+      kind: 'ring-assist',
+      ownerToken: 'agent-ring-assist:' + settledGoal,
+      active: true,
+    });
+  }, [registerPeek, ringSeatActive, settledGoal]);
+  const dismissRingSeat = circleItNoun.dismiss;
+  /* ── end CR6c ──────────────────────────────────────────────────────────── */
   const showPreflight = settledGoal.trim().length > 0;
   const atCap = value.length >= AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP;
   const VerdictIcon = VERDICT_ICONS[preflight.admissibility];
@@ -803,8 +844,52 @@ export function GoalComposer({
           {circleItNoun.experimentalNote ? (
             <p className="text-[12px] text-secondary">{circleItNoun.experimentalNote}</p>
           ) : null}
+          {/*
+            CR6c — the way in, and only where there is something to get into.
+            On the desktop column the photograph is already beside this readout
+            and the ring is already armed, so the readout stays exactly the
+            readout CR7 shipped; the control exists only in the narrow sheet
+            presentation, which is the one place the canvas is covered.
+          */}
+          {sheetPresentation && circleItNoun.awaitingRing && !ringSeatActive ? (
+            <button
+              className="focus-ring mt-1 min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
+              data-agent-ring-assist-action="open"
+              onClick={() => setRingSeatRequested(true)}
+              type="button"
+            >
+              {AGENT_RING_ASSIST_PEEK_SUMMARY_COPY}
+            </button>
+          ) : null}
         </div>
       ) : null}
+      {/*
+        CR6c — the ring seat's strip. It renders into the Shell's peek host,
+        a SIBLING of this column, because peek marks this column `inert`; a
+        control rendered inline here would be reachable by nobody. It says
+        which region is being asked for and carries one control, which
+        withdraws the offer and hands the review sheet back.
+      */}
+      {ringSeatActive && effectiveSheetMode === 'peek' && peekHost
+        ? createPortal(
+          <div
+            className="flex flex-col gap-2 rounded border border-border bg-panel p-3"
+            data-agent-ring-assist-strip="true"
+          >
+            <p className="text-[12px] font-medium text-primary">{AGENT_RING_ASSIST_PEEK_SUMMARY_COPY}</p>
+            <p className="text-[12px] text-secondary">{circleItNoun.sentence}</p>
+            <button
+              className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
+              data-agent-ring-assist-action="dismiss"
+              onClick={dismissRingSeat}
+              type="button"
+            >
+              {AGENT_RING_ASSIST_PEEK_DISMISS_COPY}
+            </button>
+          </div>,
+          peekHost,
+        )
+        : null}
       {/*
         Everything below is a SIBLING of the polite live region above, never a
         child: buttons inside `aria-live` are re-announced on every debounce

@@ -70,6 +70,8 @@ function harness(options: {
         <span data-testid="sentence">{state.sentence ?? ''}</span>
         <span data-testid="label">{state.candidateLabel ?? ''}</span>
         <span data-testid="experimental">{state.experimentalNote ?? ''}</span>
+        <span data-testid="awaiting-ring">{state.awaitingRing ? 'yes' : 'no'}</span>
+        <button data-testid="dismiss" onClick={state.dismiss} type="button">dismiss</button>
       </div>
     );
   }
@@ -237,5 +239,55 @@ describe('useCircleItNounCandidate — no canvas under it at all', () => {
     await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('idle'));
     expect(screen.getByTestId('sentence').textContent).toBe('');
     expect(screen.getByTestId('label').textContent).toBe('');
+  });
+});
+
+
+/*
+ * CR6c (north-star § 11.39) — the two facts the phone seat is built on.
+ *
+ * `awaitingRing` is the state cr7c measured as unreachable at 375 px: a ring
+ * armed on a canvas the workspace sheet is covering. `dismiss` is how a person
+ * says "not now" without editing their goal, and it has to reach the canvas —
+ * the request's AbortSignal is what disarms the ring there.
+ */
+describe('useCircleItNounCandidate — the armed ring is a state a seat can be built on', () => {
+  it('reports awaitingRing only for a ring the canvas says it is waiting for', async () => {
+    const { view } = harness();
+    view(local);
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('offered'));
+    expect(screen.getByTestId('sentence').textContent).toBe(CIRCLE_IT_NOUN_DRAW_PROMPT_COPY);
+    expect(screen.getByTestId('awaiting-ring').textContent).toBe('yes');
+  });
+
+  it('reports no ring for an offer over the selection the person already has', async () => {
+    const { view } = harness();
+    // A live selection compiles the same noun to `current-selection`, which
+    // needs no canvas gesture — so it needs no seat.
+    view({ ...local, settledGoal: 'brighten her face', hasLiveSelection: true });
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('offered'));
+    expect(screen.getByTestId('sentence').textContent).toBe(CIRCLE_IT_FACE_CURRENT_SELECTION_COPY);
+    expect(screen.getByTestId('awaiting-ring').textContent).toBe('no');
+  });
+
+  it('withdraws the canvas request when the offer is dismissed, and stays withdrawn', async () => {
+    const { calls, view } = harness();
+    view(local);
+    await waitFor(() => expect(screen.getByTestId('awaiting-ring').textContent).toBe('yes'));
+    const ring = calls.find((call) => call.region === 'ring');
+    expect(ring, 'the ring request was made').toBeDefined();
+    expect(ring?.signal.aborted).toBe(false);
+
+    screen.getByTestId('dismiss').click();
+    // The abort is what the canvas listens to; without it the ring would stay
+    // armed under a sheet the person just asked to have back.
+    await waitFor(() => expect(ring?.signal.aborted).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('idle'));
+    expect(screen.getByTestId('awaiting-ring').textContent).toBe('no');
+
+    // "Not now" means not now: nothing re-asks until an input changes.
+    const asked = calls.length;
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('idle'));
+    expect(calls).toHaveLength(asked);
   });
 });

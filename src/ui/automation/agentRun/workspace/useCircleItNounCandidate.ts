@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   agentCircleItNounPreflightV1,
@@ -52,10 +52,31 @@ export interface CircleItNounCandidateStateV1 {
   readonly candidateLabel: string | null;
   /** Sky's honesty line, when sky is the candidate. */
   readonly experimentalNote: string | null;
+  /**
+   * CR6c — true only while the canvas has armed a ring and is waiting for
+   * someone to draw one. It is the exact state north-star § 11.39 says has no
+   * phone form: at 375 px the workspace sheet covers the photograph the ring
+   * would be drawn on, and a settled noun starts no run, so CR1's peek never
+   * opened. The composer reads it to offer a labelled way into peek.
+   *
+   * A `current-selection` offer is deliberately NOT this state: it needs no
+   * canvas gesture at all, so it needs no seat.
+   */
+  readonly awaitingRing: boolean;
+}
+
+export interface CircleItNounCandidateResultV1 extends CircleItNounCandidateStateV1 {
+  /**
+   * CR6c — withdraws the offer and the canvas request behind it, until the
+   * person changes the goal (or the selection, or the source) and the hook asks
+   * again. It aborts; it accepts nothing and publishes nothing.
+   */
+  readonly dismiss: () => void;
 }
 
 const IDLE: CircleItNounCandidateStateV1 = Object.freeze({
   status: 'idle', sentence: null, candidateLabel: null, experimentalNote: null,
+  awaitingRing: false,
 });
 
 export interface CircleItNounCandidateInputV1 {
@@ -75,7 +96,7 @@ function namesARegion(verdict: CircleItNounPreflightV1): boolean {
 
 export function useCircleItNounCandidate(
   input: CircleItNounCandidateInputV1,
-): CircleItNounCandidateStateV1 {
+): CircleItNounCandidateResultV1 {
   const { settledGoal, runSource, settled, hasLiveSelection } = input;
   // Optional on purpose: the composer renders under the workspace, under the
   // hub's intake door and under its own suites, and only some of those have a
@@ -85,6 +106,16 @@ export function useCircleItNounCandidate(
   const canvasActions = useOptionalCanvasActions();
   const [state, setState] = useState<CircleItNounCandidateStateV1>(IDLE);
   const correlationRef = useRef(0);
+  /**
+   * The live request's controller, so a dismissal can withdraw it.
+   *
+   * It is assigned before the awaits below and CLEARED in the same effect's
+   * cleanup, so a remount while a request is still in flight cannot leave the
+   * previous controller reachable — the shape the 2026-09-04 one-way-latch note
+   * is about. `dismiss` is idempotent for the same reason: aborting an
+   * already-aborted controller is a no-op.
+   */
+  const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!settled || !canvasActions) {
@@ -102,10 +133,11 @@ export function useCircleItNounCandidate(
     }
 
     const controller = new AbortController();
+    controllerRef.current = controller;
     correlationRef.current += 1;
     const correlationId = `circle-it-noun-${correlationRef.current}`;
     let current = true;
-    setState({ status: 'inspecting', sentence: null, candidateLabel: null, experimentalNote: null });
+    setState({ status: 'inspecting', sentence: null, candidateLabel: null, experimentalNote: null, awaitingRing: false });
 
     void (async () => {
       const reading = await canvasActions.requestLocalSelectionCandidatePreview({
@@ -123,6 +155,7 @@ export function useCircleItNounCandidate(
           sentence: verdict.reason === 'unsettled-document' ? CIRCLE_IT_NOUN_UNAVAILABLE_COPY : null,
           candidateLabel: null,
           experimentalNote: null,
+          awaitingRing: false,
         });
         return;
       }
@@ -130,7 +163,7 @@ export function useCircleItNounCandidate(
       if (verdict.kind === 'face-refusal') {
         setState({
           status: 'face-refused', sentence: CIRCLE_IT_FACE_REFUSAL_COPY,
-          candidateLabel: null, experimentalNote: null,
+          candidateLabel: null, experimentalNote: null, awaitingRing: false,
         });
         return;
       }
@@ -145,11 +178,15 @@ export function useCircleItNounCandidate(
       });
       if (!current || controller.signal.aborted || shown.correlationId !== correlationId) return;
       if (shown.status !== 'shown' && shown.status !== 'awaiting-region') {
-        setState({ status: 'unavailable', sentence: CIRCLE_IT_NOUN_UNAVAILABLE_COPY, candidateLabel: null, experimentalNote: null });
+        setState({ status: 'unavailable', sentence: CIRCLE_IT_NOUN_UNAVAILABLE_COPY, candidateLabel: null, experimentalNote: null, awaitingRing: false });
         return;
       }
       setState({
         status: 'offered',
+        // The canvas said it is armed and waiting for a gesture, and this
+        // offer is the ring one. Both halves are read from the canvas's own
+        // answer, never assumed from the verdict.
+        awaitingRing: region === 'ring' && shown.status === 'awaiting-region',
         sentence: verdict.kind === 'human-region'
           ? CIRCLE_IT_FACE_CURRENT_SELECTION_COPY
           : region === 'ring' ? CIRCLE_IT_NOUN_DRAW_PROMPT_COPY : CIRCLE_IT_NOUN_SELECTION_PROMPT_COPY,
@@ -159,7 +196,7 @@ export function useCircleItNounCandidate(
           : null,
       });
     })().catch(() => {
-      if (current) setState({ status: 'unavailable', sentence: CIRCLE_IT_NOUN_UNAVAILABLE_COPY, candidateLabel: null, experimentalNote: null });
+      if (current) setState({ status: 'unavailable', sentence: CIRCLE_IT_NOUN_UNAVAILABLE_COPY, candidateLabel: null, experimentalNote: null, awaitingRing: false });
     });
 
     return () => {
@@ -168,8 +205,22 @@ export function useCircleItNounCandidate(
       // here is a latch — the next run allocates its own controller.
       current = false;
       controller.abort();
+      if (controllerRef.current === controller) controllerRef.current = null;
     };
   }, [canvasActions, hasLiveSelection, runSource, settled, settledGoal]);
 
-  return state;
+  /*
+    CR6c — the withdrawal. It aborts the live request, which is what the canvas
+    listens to (`disarmCircleIt`), and returns the readout to idle. The effect
+    above does not re-run, because none of its inputs changed — so the offer
+    stays withdrawn until the person edits the goal, changes their selection, or
+    switches source, which is exactly what "not now" should mean.
+  */
+  const dismiss = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setState(IDLE);
+  }, []);
+
+  return useMemo(() => Object.freeze({ ...state, dismiss }), [dismiss, state]);
 }
