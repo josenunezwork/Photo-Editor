@@ -689,6 +689,24 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // value import would put 11.99 kB gzip of pixel math back into every cold
   // boot while staying well under the byte fences.
   'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
+  // cr-precache-evict (2026-09-05, north-star §11.38): the project automation
+  // workspace moved out of install precache into `project-automation-lazy/`.
+  // Its single door is `AutomationWorkspaceHost`'s
+  // `lazy(() => import('@/ui/automation/projectMission/ProjectAutomationWorkspace'))`,
+  // and the whole 40-module graph hangs off that one module — so banning this
+  // one source prefix from the boot set is what keeps the eviction from being
+  // silently undone. This is the SECOND, independent arm; the first is the
+  // chunk-name ban on `project-automation-lazy` below. A static value import
+  // from any boot chunk would put the workspace back on the cold path while
+  // every byte fence stayed green, which is exactly the regression a byte
+  // budget cannot see and a shape guard can.
+  //
+  // The provider seat gets no source prefix here on purpose: its modules live
+  // under `src/lib/automation/provider/`, which the ENTRY list already bans
+  // wholesale, and their remaining static consumers are on-demand chunks that
+  // are allowed to reach them. The chunk-name ban on `agent-provider-lazy` is
+  // its arm.
+  'src/ui/automation/projectMission/ProjectAutomationWorkspace.',
 ] as const;
 
 export interface SourcePathPin {
@@ -799,6 +817,14 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   // second, independent arm — a preload of the emitted directory would put the
   // graph back on the cold path without any source moving.
   'whole-layer-filters-lazy',
+  // The project automation workspace and the provider seat, evicted from
+  // install precache 2026-09-05 (north-star §11.38). Registry hygiene here, as
+  // for `whole-layer-filters-lazy` above: both roots are already banned from
+  // the boot set by source prefix, and this chunk-name ban is the second,
+  // independent arm — a preload of either emitted directory would put the graph
+  // back on the cold path without any source moving.
+  'project-automation-lazy',
+  'agent-provider-lazy',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -870,6 +896,16 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // install. Charged to NON_AGENT_ON_DEMAND_JS_ROOTS — the fetcher is a person
   // picking a filter from the editor menu, not an Agent Run workspace.
   'whole-layer-filters-lazy/',
+  // The project automation workspace (AI Treatment, Full Project Request,
+  // Local Region Cleanup) and the OpenAI-shaped provider seat, evicted
+  // 2026-09-05 with the non-Agent reprice below. Both are the
+  // `whole-layer-filters-lazy/` shape: code already behind an `await import()`
+  // that still emitted into `assets/` for want of a route, so every install
+  // warmed it. Charged to NON_AGENT_ON_DEMAND_JS_ROOTS — the fetchers are the
+  // editor's own Jobs launcher and the Automation panel's provider harness,
+  // not an open Agent Run workspace.
+  'project-automation-lazy/',
+  'agent-provider-lazy/',
 ] as const;
 
 /**
@@ -931,6 +967,19 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   // is why NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES is repriced alongside it.
   // A relocation from install cost to first-use cost, not a size win.
   'whole-layer-filters-lazy',
+  // The two 2026-09-05 evictions, both arriving carrying weight rather than
+  // reserving space for it, exactly like the filters above.
+  //
+  // `project-automation-lazy` is the workspace `AutomationWorkspaceHost` has
+  // always fetched with `await import()`; `agent-provider-lazy` is the
+  // OpenAI-shaped protocol and mock harness the Automation panel and the
+  // automation bridge now reach the same way. Neither belongs to the Agent
+  // family: the fetcher is an editor user opening Jobs or the panel's harness.
+  // `agentProviderTurn.ts` under `agent-lazy/` is a second, stated fetcher of
+  // the provider seat — see the reprice comment on
+  // NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES.
+  'project-automation-lazy',
+  'agent-provider-lazy',
 ] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 

@@ -198,6 +198,71 @@ export type WholeLayerFiltersOnDemandChunkName =
   (typeof WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES)[number];
 
 
+/**
+ * The project automation workspace and the three treatment surfaces it hosts:
+ * AI Treatment, Full Project Request, and Local Region Cleanup.
+ *
+ * Like `whole-layer-filters` above, this root reserves a name for code that
+ * ALREADY SHIPS behind a first-use door. `AutomationWorkspaceHost` has reached
+ * it through `lazy(() => import('@/ui/automation/projectMission/ProjectAutomationWorkspace'))`
+ * since it shipped, so opening the workspace was already a separate fetch —
+ * but with no on-demand route the graph still emitted into `assets/`, and
+ * everything in `assets/` is warmed into every install. Every visitor
+ * therefore downloaded a workspace most never open, on every deploy, because
+ * `CACHE_VERSION` is per-deploy and the install handler refetches every
+ * manifest URL. Reserving the root converts that install cost into first-use
+ * fetch cost, runtime-cached by the service worker on the same gesture that
+ * already loads the module.
+ *
+ * Charged to the NON-AGENT on-demand aggregate (`NON_AGENT_ON_DEMAND_JS_ROOTS`):
+ * the fetcher is a person opening the automation workspace from the editor's
+ * own Jobs launcher, with no Agent Run workspace involved. The root question is
+ * always "who fetches this?" (docs/agents/bundle-audit.md §5.3).
+ *
+ * The honest cost, stated because this is a relocation and not a size win: a
+ * COLD first open with no network now degrades where the workspace previously
+ * opened offline, until the browser has been online once. That is not a new
+ * behaviour for this surface — `ProjectMissionWorkspaceBoundary.tsx` already
+ * catches exactly this failure for the Batch Treatment matcher one level down
+ * ("The local matcher needs to load once while you're online"), and Local
+ * Region's LiteRT engine has always been first-use.
+ *
+ * Exact names only, never a `startsWith('project-')` heuristic: `project-mission`
+ * is a different reserved root with its own chunk and its own boundary check.
+ */
+export const PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-automation'] as const);
+
+export type ProjectAutomationOnDemandChunkName =
+  (typeof PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES)[number];
+
+/**
+ * The OpenAI-shaped provider seat: the Responses protocol, its mock smoke
+ * fixtures, the browser mock runner, the derived browser-run result, and the
+ * vision grid they share.
+ *
+ * These modules shipped inside the install-precached
+ * `assets/automationMutationExecutor-*.js` chunk, so every visitor installed
+ * the whole provider protocol whether or not they ever opened the Automation
+ * panel's harness. Every consumer reaches them from an asynchronous call site,
+ * so an `await import()` at each site plus this root moves them onto the
+ * reviewed first-use side.
+ *
+ * Charged to the NON-AGENT aggregate, and the name is the SEAT, not the Agent
+ * family: `agent-provider-lazy` is deliberately NOT in
+ * `AGENT_ON_DEMAND_JS_ROOTS`. The modules exist for the Automation panel's and
+ * the bridge's provider harness, which an editor user reaches with no Agent Run
+ * workspace open. `agentProviderTurn.ts` — emitted under `agent-lazy/` — is a
+ * second, honest fetcher of the same protocol, so an opened Agent Run also
+ * pulls this root; that is stated on the fence constant rather than hidden, and
+ * it is not a reason to price the seat against the Agent family, which would
+ * charge Agent Run for a harness it does not own.
+ */
+export const AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES = Object.freeze(['agent-provider'] as const);
+
+export type AgentProviderOnDemandChunkName =
+  (typeof AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES)[number];
+
+
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
 }
@@ -296,6 +361,42 @@ export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {
  */
 export function wholeLayerFiltersOnDemandChunkRoot(name: string): string | null {
   return isWholeLayerFiltersOnDemandChunkName(name) ? `${name}-lazy` : null;
+}
+
+export function isProjectAutomationOnDemandChunkName(name: string): boolean {
+  return (PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+/**
+ * The emitted directory for the project automation workspace chunk, or null.
+ *
+ * `project-automation` and `project-mission` are deliberately near-neighbours in
+ * name and deliberately NOT related by any prefix rule: `ProjectMissionWorkspace`
+ * keeps its own `project-mission-lazy/` root and its own boundary check
+ * (`scripts/check-project-mission-boundary.ts` requires exactly one chunk
+ * there), and a `startsWith('project-')` rule would swallow it. Fail-closed
+ * like every mapper above — an unlisted name gets no root and falls through to
+ * `assets/`, where the precache and boot guards see it.
+ */
+export function projectAutomationOnDemandChunkRoot(name: string): string | null {
+  return isProjectAutomationOnDemandChunkName(name) ? `${name}-lazy` : null;
+}
+
+export function isAgentProviderOnDemandChunkName(name: string): boolean {
+  return (AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+/**
+ * The emitted directory for the provider seat chunk, or null.
+ *
+ * The `agent-` in the name is the seat's subject, not a family claim: this root
+ * is charged to the non-Agent aggregate, and no `startsWith('agent-')` rule
+ * exists anywhere in this file precisely so a name cannot smuggle itself into
+ * the Agent family (see AGENT_RUN_ON_DEMAND_CHUNK_NAMES above, where an
+ * `agentRun*` prefix once mislabelled a boot-reachable Jobs graph).
+ */
+export function agentProviderOnDemandChunkRoot(name: string): string | null {
+  return isAgentProviderOnDemandChunkName(name) ? `${name}-lazy` : null;
 }
 
 

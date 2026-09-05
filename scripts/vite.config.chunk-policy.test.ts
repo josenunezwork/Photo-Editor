@@ -29,6 +29,7 @@ import { MANUAL_CHUNK_SOURCE_PINS, emittedChunkFileName, manualChunkForPinnedSou
 import {
   AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
   AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
+  AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
   CULL_ON_DEMAND_CHUNK_NAMES,
@@ -38,6 +39,7 @@ import {
   LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
   PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+  PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
   PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
   WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
 } from './chunk-policy';
@@ -71,6 +73,8 @@ const RESERVED_CHUNK_NAMES: readonly string[] = [
   ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
   ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
   ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
+  ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
+  ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
   HISTORY_RECORDER_CHUNK_NAME,
 ];
 
@@ -124,6 +128,18 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('editor-coach')).toBe('editor-coach-lazy/[name]-[hash].js');
   });
 
+  it('routes the two 2026-09-05 evictions out of assets/ while project-mission keeps its own root', () => {
+    // north-star §11.38. Both roots carry live bytes on the day they are added,
+    // like `whole-layer-filters` above, so both halves are asserted together:
+    // the workspace and the provider seat leave `assets/`, and the separately
+    // reserved Batch Treatment matcher one level down keeps its own directory —
+    // `scripts/check-project-mission-boundary.ts` requires exactly one chunk
+    // there, so a `project-` prefix rule would break it silently.
+    expect(emittedChunkFileName('project-automation')).toBe('project-automation-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('agent-provider')).toBe('agent-provider-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('ProjectMissionWorkspace')).toBe('project-mission-lazy/[name]-[hash].js');
+  });
+
   it('routes the whole-layer filters out of assets/ while Merge stays in it', () => {
     // The one reserved root that carries live bytes on the day it is added, so
     // both halves of the split are asserted together. `whole-layer-pixel-ops`
@@ -149,7 +165,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('fails closed for a name no registry reserves', () => {
     // Unknown names must fall through to `assets/`, where the byte, precache
     // and boot guards can all see them — never to a silent exemption.
-    for (const name of ['agent', 'agent-look-extra', 'agentLook', 'editor-coach-extra', 'whole-layer', 'whole-layer-filters-extra', 'wholeLayerFilters', 'vendor', 'index', '']) {
+    for (const name of ['agent', 'agent-look-extra', 'agentLook', 'editor-coach-extra', 'whole-layer', 'whole-layer-filters-extra', 'wholeLayerFilters', 'vendor', 'index', '', 'project', 'project-automation-extra', 'projectAutomation', 'agent-provider-extra', 'agentProvider']) {
       expect(emittedChunkFileName(name)).toBe('assets/[name]-[hash].js');
     }
   });
@@ -195,6 +211,14 @@ describe('the reserved roots agree across all four registration files', () => {
     // in the editor, with no Agent Run workspace open, so they are non-Agent.
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('whole-layer-filters-lazy');
     expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('whole-layer-filters-lazy');
+    // The 2026-09-05 evictions. The provider seat is the one whose NAME could
+    // mislead: `agent-provider-lazy` is charged to the NON-Agent aggregate,
+    // because the fetcher is the Automation panel's harness rather than an
+    // Agent Run workspace, and §5.3 routes by fetcher.
+    expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('project-automation-lazy');
+    expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('project-automation-lazy');
+    expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('agent-provider-lazy');
+    expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('agent-provider-lazy');
   });
 
   it('bans every reserved root from the boot preload list', () => {

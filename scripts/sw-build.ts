@@ -115,6 +115,12 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // parse time, not install cost. Runtime-cached on the same gesture that
     // already loads the module.
     if (isOnDemandWholeLayerFiltersAssetPath(normalized)) continue;
+    // The project automation workspace and the provider seat, evicted
+    // 2026-09-05. Both are the whole-layer-filters shape again: code that was
+    // already behind an `await import()` but emitted into `assets/` for want of
+    // a route, so every install warmed it. Runtime-cached on first use.
+    if (isOnDemandProjectAutomationAssetPath(normalized)) continue;
+    if (isOnDemandAgentProviderAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -272,6 +278,31 @@ export function isOnDemandWholeLayerFiltersAssetPath(path: string): boolean {
   return normalized.startsWith('whole-layer-filters-lazy/');
 }
 /**
+ * The project automation workspace and the three treatment surfaces it hosts.
+ * Unlike every reservation above it, this root arrives carrying weight that
+ * already shipped: the graph sat behind `AutomationWorkspaceHost`'s
+ * `await import()` but still emitted into `assets/`, so it was warmed into
+ * every install. Runtime-cached on the same gesture that already fetches it.
+ *
+ * The exact top-level root is matched, so `project-mission-lazy/` — the
+ * separately reserved Batch Treatment matcher one level down — is untouched,
+ * as is any nested `assets/project-automation-lazy/…` lookalike.
+ */
+export function isOnDemandProjectAutomationAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('project-automation-lazy/');
+}
+/**
+ * The OpenAI-shaped provider seat: the Responses protocol and the mock harness
+ * built on it, reached from the Automation panel's and the bridge's own
+ * asynchronous call sites (and, honestly, from an opened Agent Run). It shipped
+ * inside an install-precached `assets/` chunk until 2026-09-05.
+ */
+export function isOnDemandAgentProviderAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('agent-provider-lazy/');
+}
+/**
  * Return a deterministic precache manifest source list for the standalone
  * worker. Vite emits hashed imports (including the local .tflite model) under
  * `assets/`; LiteRT's browser-selected WASM runtime is deliberately copied to
@@ -289,7 +320,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; wholeLayerFilters?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -310,5 +341,7 @@ export function standalonePrecachePaths(
     ...(optionalRoots.agentLook ?? []).map((path) => `agent-look-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.editorCoach ?? []).map((path) => `editor-coach-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.wholeLayerFilters ?? []).map((path) => `whole-layer-filters-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.projectAutomation ?? []).map((path) => `project-automation-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.agentProvider ?? []).map((path) => `agent-provider-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }

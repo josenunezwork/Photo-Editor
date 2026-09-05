@@ -19,6 +19,8 @@ import {
   agentLookOnDemandChunkRoot,
   editorCoachOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
+  projectAutomationOnDemandChunkRoot,
+  agentProviderOnDemandChunkRoot,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -179,6 +181,12 @@ function hostedArtifactBoundary() {
         // non-empty from the day it is created, so an un-enumerated root would
         // be a silent behaviour question rather than a dormant one.
         wholeLayerFilters: emittedFiles(resolve(dist, 'whole-layer-filters-lazy')),
+        // cr-precache-evict (2026-09-05). Like the filters root above, both of
+        // these are non-empty from the day they are created, so an
+        // un-enumerated root would be a silent behaviour question rather than a
+        // dormant one.
+        projectAutomation: emittedFiles(resolve(dist, 'project-automation-lazy')),
+        agentProvider: emittedFiles(resolve(dist, 'agent-provider-lazy')),
       };
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
@@ -225,6 +233,77 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  // ── cr-precache-evict (2026-09-05, north-star §11.38) ──────────────────────
+  // Two install-precache evictions, kept as ONE contiguous block at the head of
+  // the list because `manualChunkForPinnedSource` returns the FIRST match: these
+  // are all exact pins for paths no other pin names, so their position cannot
+  // shadow anything below, and holding them together keeps a concurrent lane's
+  // added pin from interleaving with them.
+  //
+  // (A) `project-automation` — the workspace `AutomationWorkspaceHost` already
+  // fetches with `lazy(() => import(...))`, plus the three treatment surfaces
+  // exclusively inside its graph.
+  //
+  // Exact paths, one line per module, and NOT a `src/ui/automation/` prefix
+  // rule: that directory also holds the Agent Run workspace (pinned to
+  // `agent-run` below), the Jobs surfaces and the shared automation panels,
+  // none of which move.
+  //
+  // The list is 35 modules, not the 6 doors, and that is the whole-layer-filters
+  // lesson repeated: MEASURED on this lane's first build, pinning only the six
+  // workspace entry modules moved 63.48 kB and left the other 38 members of the
+  // one baseline `assets/ProjectAutomationWorkspace-*.js` chunk behind in
+  // install precache. Rollup does not follow a manual chunk's exclusive
+  // dependencies into it; the pin list has to name them.
+  //
+  // Nine members of that baseline chunk are deliberately NOT pinned, because a
+  // module a precached consumer statically imports must stay precached or the
+  // static-import boundary reds: `referenceImages/types.ts` and
+  // `referenceImages/encodedImage.ts` (the `referenceImages/` barrel and its
+  // database), `image/encodedDimensions.ts` (`spatial/regionSuggestionPreview`),
+  // `provider/localPlanningFailure.ts` (five companions),
+  // `project/projectVisualAnalysis.ts` (`projectAnalysisCompanion`),
+  // `spatial/regionSuggestionText.ts` (`spatial/regionSuggestion` and its
+  // companion), `project/memory/procedureSkillRetrieval.ts` (the `memory/`
+  // barrel), and `projectMission/projectMissionModel.ts` +
+  // `shared/BatchTreatmentJourney.tsx` (`ProjectMissionWorkspace`, which has
+  // its own reserved root). They extract into `assets/` and stay warmed, which
+  // is the honest answer for code with a precached fetcher.
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/OutcomeMemoryDisclosure.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectIntentCandidateReviewDialog.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectMissionWorkspaceBoundary.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/fullProjectRequestModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentPlanComparisonModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentPlanningModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentReviewSummary.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentReviewerDecisions.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentTreatmentHandoffReviewModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentTreatmentImportModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/AiTreatmentWorkspace.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/AiTreatmentPlanChangesCard.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/aiTreatmentComposeIssues.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/aiTreatmentWorkspaceModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/localRegion/LocalRegionCleanupWorkspace.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/localRegion/LocalRegionSuggestionPanel.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/localRegion/localRegionCleanupModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/localRegion/regionSuggestionUiModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AdaptiveBatchWorkspace.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localSpatialReview.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionProvenance.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionalBlurFullResolutionIntegrity.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialCleanup.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialCleanupReceiptExport.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatment.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExport.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExportV3.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExportV4.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV3.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV4.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeTypes.' },
@@ -518,6 +597,14 @@ export function emittedChunkFileName(chunkName: string): string {
   // cold offline merge works.
   const wholeLayerFiltersRoot = wholeLayerFiltersOnDemandChunkRoot(chunkName);
   if (wholeLayerFiltersRoot) return `${wholeLayerFiltersRoot}/[name]-[hash].js`;
+  // cr-precache-evict (2026-09-05). `project-mission` keeps its own arm below
+  // and its own root: these two names are near-neighbours on purpose and share
+  // no prefix rule, because `check-project-mission-boundary.ts` requires
+  // exactly one chunk under `project-mission-lazy/`.
+  const projectAutomationRoot = projectAutomationOnDemandChunkRoot(chunkName);
+  if (projectAutomationRoot) return `${projectAutomationRoot}/[name]-[hash].js`;
+  const agentProviderRoot = agentProviderOnDemandChunkRoot(chunkName);
+  if (agentProviderRoot) return `${agentProviderRoot}/[name]-[hash].js`;
   return isAgentRunChunk
     ? 'agent-lazy/[name]-[hash].js'
     : isLutPickerChunk
@@ -656,6 +743,18 @@ export default defineConfig(({ command }) => {
           // Order matters here exactly as it does in the pin list: the filters
           // are tested first, because the `src/lib/pixelOps/` prefix pin below
           // them would otherwise claim all 21 filter modules.
+          // ── cr-precache-evict (2026-09-05, north-star §11.38) ─────────────
+          // The two eviction arms, kept together with their pins at the head of
+          // the pin list. cr6 proved these arms are load-bearing and invisible
+          // to the four registration files: `agent-look` was reserved
+          // everywhere and its first pinned module still landed in
+          // install-precached `assets/`, because nothing here returned the
+          // name. `scripts/vite.config.chunk-policy.test.ts` reads this file as
+          // text and requires an arm for every reserved name that carries an
+          // exact pin, so a pin without an arm is now a red test rather than a
+          // silent 100 kB.
+          if (manualChunkForPinnedSource(id) === 'project-automation') return 'project-automation';
+          if (manualChunkForPinnedSource(id) === 'agent-provider') return 'agent-provider';
           if (manualChunkForPinnedSource(id) === 'whole-layer-filters') return 'whole-layer-filters';
           if (manualChunkForPinnedSource(id) === 'whole-layer-pixel-ops') return 'whole-layer-pixel-ops';
           if (manualChunkForPinnedSource(id) === 'cull-mode') return 'cull-mode';

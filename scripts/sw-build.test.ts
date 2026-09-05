@@ -8,6 +8,7 @@ import {
   isOnDemandAgentLearnAssetPath,
   isOnDemandAgentLookAssetPath,
   isOnDemandAgentProjectAssetPath,
+  isOnDemandAgentProviderAssetPath,
   isOnDemandAgentReviewAssetPath,
   isOnDemandAgentRunAssetPath,
   isOnDemandLutPickerAssetPath,
@@ -19,6 +20,7 @@ import {
   isOnDemandLocalSegmentationAssetPath,
   isOnDemandLocalSegmentationJavaScriptAssetPath,
   isOnDemandWholeLayerFiltersAssetPath,
+  isOnDemandProjectAutomationAssetPath,
   isOnDemandProjectMissionAssetPath,
   isOnDemandRawDecoderAssetPath,
   rewriteServiceWorkerVersion,
@@ -163,6 +165,8 @@ describe('buildPrecacheManifest', () => {
         'agent-look-lazy/agent-look-abc123.js',
         'editor-coach-lazy/editor-coach-abc123.js',
         'whole-layer-filters-lazy/whole-layer-filters-abc123.js',
+        'project-automation-lazy/project-automation-abc123.js',
+        'agent-provider-lazy/agent-provider-abc123.js',
       ]),
     ) as string[];
     // The specialist RAW decoder (ADR 0011) and the ~35.6 MB shipped LiteRT
@@ -192,6 +196,10 @@ describe('buildPrecacheManifest', () => {
     // The whole-layer CPU filters: the one root whose code already shipped
     // install-precached before it was reserved.
     expect(list).not.toContain('./whole-layer-filters-lazy/whole-layer-filters-abc123.js');
+    // The two 2026-09-05 evictions (north-star §11.38), same standard again:
+    // both roots carry code that already shipped install-precached.
+    expect(list).not.toContain('./project-automation-lazy/project-automation-abc123.js');
+    expect(list).not.toContain('./agent-provider-lazy/agent-provider-abc123.js');
     // A lookalike nested below assets is normal install surface, never an
     // unmeasured optional-root exemption.
     expect(JSON.parse(buildPrecacheManifest(['assets/lut-lazy/lookalike.js']))).toContain('./assets/lut-lazy/lookalike.js');
@@ -289,6 +297,29 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandEditorCoachAssetPath('assets/editor-coach-lazy-shim.js')).toBe(false);
     expect(isOnDemandEditorCoachAssetPath('agent-look-lazy/look-abc.js')).toBe(false);
     expect(isOnDemandAgentLookAssetPath('editor-coach-lazy/coach-abc.js')).toBe(false);
+  });
+
+  it('matches the two 2026-09-05 eviction roots without capturing project-mission', () => {
+    expect(isOnDemandProjectAutomationAssetPath('project-automation-lazy/workspace-abc123.js')).toBe(true);
+    expect(isOnDemandProjectAutomationAssetPath('./project-automation-lazy/workspace-abc123.js')).toBe(true);
+    // The load-bearing negative: `project-mission-lazy/` is a SEPARATE reserved
+    // root whose own boundary check requires exactly one chunk in it. No prefix
+    // of this predicate may reach it, in either direction.
+    expect(isOnDemandProjectAutomationAssetPath('project-mission-lazy/ProjectMissionWorkspace-abc.js')).toBe(false);
+    expect(isOnDemandProjectMissionAssetPath('project-automation-lazy/workspace-abc.js')).toBe(false);
+    // Nested lookalikes and sibling names stay ordinary install surface.
+    expect(isOnDemandProjectAutomationAssetPath('assets/project-automation-lazy/x.js')).toBe(false);
+    expect(isOnDemandProjectAutomationAssetPath('assets/project-automation-lazy-shim.js')).toBe(false);
+    expect(isOnDemandAgentProviderAssetPath('agent-provider-lazy/protocol-abc123.js')).toBe(true);
+    expect(isOnDemandAgentProviderAssetPath('./agent-provider-lazy/protocol-abc123.js')).toBe(true);
+    expect(isOnDemandAgentProviderAssetPath('assets/agent-provider-lazy/x.js')).toBe(false);
+    expect(isOnDemandAgentProviderAssetPath('assets/agent-provider-lazy-shim.js')).toBe(false);
+    // The provider seat is charged to the non-Agent aggregate and its
+    // directory is its own: `agent-lazy/` must not capture it, nor it them.
+    expect(isOnDemandAgentRunAssetPath('agent-provider-lazy/protocol-abc.js')).toBe(false);
+    expect(isOnDemandAgentProviderAssetPath('agent-lazy/agent-provider-abc.js')).toBe(false);
+    expect(isOnDemandAgentProviderAssetPath('project-automation-lazy/workspace-abc.js')).toBe(false);
+    expect(isOnDemandProjectAutomationAssetPath('agent-provider-lazy/protocol-abc.js')).toBe(false);
   });
 
   it('matches the whole-layer filter root without capturing the precached pixel-ops chunk', () => {
@@ -429,6 +460,35 @@ describe('standalonePrecachePaths', () => {
     // at install so Layer > Merge keeps working on a cold offline open.
     expect(list).toContain('./assets/whole-layer-pixel-ops-abc123.js');
     expect(list).toContain('./assets/whole-layer-filters-lazy/nested.js');
+    expect(list).toContain('./assets/app.js');
+  });
+
+  it('enumerates and omits the two 2026-09-05 eviction roots', () => {
+    // north-star §11.38. Both are enumerated by vite.config.ts and filtered
+    // here, so the exclusion is proven by the pure builder rather than resting
+    // on the builder never being handed the directory — the DT0 mistake.
+    const list = JSON.parse(standalonePrecachePaths(
+      [
+        'app.js',
+        'project-mission-lazy/ProjectMissionWorkspace-abc123.js',
+        'project-automation-lazy/nested.js',
+        'agent-provider-lazy/nested.js',
+      ], [], [], {
+        projectAutomation: ['project-automation-abc123.js'],
+        agentProvider: ['agent-provider-abc123.js'],
+      },
+    )) as string[];
+    expect(list).not.toContain('./project-automation-lazy/project-automation-abc123.js');
+    expect(list).not.toContain('./agent-provider-lazy/agent-provider-abc123.js');
+    expect(list.some((path) => path.includes('project-automation-lazy/project-automation'))).toBe(false);
+    expect(list.some((path) => path.includes('agent-provider-lazy/agent-provider'))).toBe(false);
+    // Nested lookalikes below assets/ stay ordinary install surface. The
+    // `assets/project-mission-lazy/...` entry is the near-miss that matters:
+    // the separately reserved matcher root must not be swept up by a
+    // `project-` prefix, and a nested copy of it is ordinary surface.
+    expect(list).toContain('./assets/project-automation-lazy/nested.js');
+    expect(list).toContain('./assets/agent-provider-lazy/nested.js');
+    expect(list).toContain('./assets/project-mission-lazy/ProjectMissionWorkspace-abc123.js');
     expect(list).toContain('./assets/app.js');
   });
 });

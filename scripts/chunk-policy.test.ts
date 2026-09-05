@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
   AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
+  AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
   DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
@@ -10,6 +11,7 @@ import {
   LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
   LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+  PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
   PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
   WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
   type ChunkPolicyModuleInfo,
@@ -17,10 +19,12 @@ import {
   isEagerReachable,
   agentExperienceOnDemandChunkRoot,
   agentLookOnDemandChunkRoot,
+  agentProviderOnDemandChunkRoot,
   designerTeamOnDemandChunkRoot,
   editorCoachOnDemandChunkRoot,
   isAgentExperienceOnDemandChunkName,
   isAgentLookOnDemandChunkName,
+  isAgentProviderOnDemandChunkName,
   isEditorCoachOnDemandChunkName,
   isDesignerTeamOnDemandChunkName,
   isAgentRunOnDemandChunkName,
@@ -28,8 +32,10 @@ import {
   isLutPickerOnDemandChunkName,
   isLocalSegmentationOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
+  isProjectAutomationOnDemandChunkName,
   isProjectMissionOnDemandChunkName,
   isWholeLayerFiltersOnDemandChunkName,
+  projectAutomationOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
 } from './chunk-policy';
 
@@ -257,8 +263,10 @@ describe('Designer Team on-demand roots', () => {
       ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
   });
@@ -302,8 +310,10 @@ describe('Agent Experience on-demand roots', () => {
       ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
   });
@@ -358,8 +368,10 @@ describe('Canvas Reply reserved on-demand roots', () => {
       ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of AGENT_LOOK_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
     for (const name of EDITOR_COACH_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
@@ -414,8 +426,97 @@ describe('the whole-layer CPU filter root', () => {
       ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
+  });
+});
+
+describe('the two 2026-09-05 install-precache eviction roots', () => {
+  // north-star §11.38. Both arrive carrying weight rather than reserving space
+  // for it: each names a graph that was ALREADY behind an `await import()` and
+  // was warmed into every install anyway, because a chunk with no on-demand
+  // route emits into `assets/`.
+  it('names exactly the two roots the eviction lane reserved', () => {
+    expect([...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES]).toEqual(['project-automation']);
+    expect([...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES]).toEqual(['agent-provider']);
+  });
+
+  it('maps each name to its own emitted directory', () => {
+    for (const name of PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES) {
+      expect(isProjectAutomationOnDemandChunkName(name)).toBe(true);
+      expect(projectAutomationOnDemandChunkRoot(name)).toBe(`${name}-lazy`);
+    }
+    for (const name of AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES) {
+      expect(isAgentProviderOnDemandChunkName(name)).toBe(true);
+      expect(agentProviderOnDemandChunkRoot(name)).toBe(`${name}-lazy`);
+    }
+    expect(projectAutomationOnDemandChunkRoot('project-automation')).toBe('project-automation-lazy');
+    expect(agentProviderOnDemandChunkRoot('agent-provider')).toBe('agent-provider-lazy');
+  });
+
+  it('never captures the separately reserved project-mission root', () => {
+    // The load-bearing near-miss for this pair. `project-mission-lazy/` holds
+    // the Batch Treatment matcher and `scripts/check-project-mission-boundary.ts`
+    // requires EXACTLY ONE chunk under it; a `startsWith('project-')` rule here
+    // would route the matcher into the workspace root and break that boundary
+    // while every byte fence stayed green.
+    expect(isProjectAutomationOnDemandChunkName('project-mission')).toBe(false);
+    expect(projectAutomationOnDemandChunkRoot('project-mission')).toBeNull();
+    expect(isProjectMissionOnDemandChunkName('project-automation')).toBe(false);
+  });
+
+  it('never captures an Agent family name, and is never captured by one', () => {
+    // `agent-provider` is the provider SEAT, charged to the non-Agent
+    // aggregate. The Agent registries must not claim it, and it must not claim
+    // them — an `agentRun*` prefix rule once mislabelled a boot-reachable Jobs
+    // graph as Agent-Run-only, which is why every registry here is exact.
+    expect(isAgentProviderOnDemandChunkName('agent-run')).toBe(false);
+    expect(agentProviderOnDemandChunkRoot('agent-run')).toBeNull();
+    expect(agentProviderOnDemandChunkRoot('agent-look')).toBeNull();
+    expect(agentProviderOnDemandChunkRoot('agent-learn')).toBeNull();
+    expect(isAgentRunOnDemandChunkName('agent-provider')).toBe(false);
+    expect(isAgentExperienceOnDemandChunkName('agent-provider')).toBe(false);
+    expect(isAgentLookOnDemandChunkName('agent-provider')).toBe(false);
+    expect(agentExperienceOnDemandChunkRoot('agent-provider')).toBeNull();
+    expect(agentLookOnDemandChunkRoot('agent-provider')).toBeNull();
+  });
+
+  it('fails closed for a name it does not own', () => {
+    expect(isProjectAutomationOnDemandChunkName('project-automation-extra')).toBe(false);
+    expect(projectAutomationOnDemandChunkRoot('project-automation-extra')).toBeNull();
+    expect(projectAutomationOnDemandChunkRoot('projectAutomation')).toBeNull();
+    expect(projectAutomationOnDemandChunkRoot('project')).toBeNull();
+    expect(projectAutomationOnDemandChunkRoot('')).toBeNull();
+    expect(isAgentProviderOnDemandChunkName('agent-provider-extra')).toBe(false);
+    expect(agentProviderOnDemandChunkRoot('agent-provider-extra')).toBeNull();
+    expect(agentProviderOnDemandChunkRoot('agentProvider')).toBeNull();
+    expect(agentProviderOnDemandChunkRoot('agent')).toBeNull();
+    expect(agentProviderOnDemandChunkRoot('')).toBeNull();
+    expect(editorCoachOnDemandChunkRoot('project-automation')).toBeNull();
+    expect(wholeLayerFiltersOnDemandChunkRoot('agent-provider')).toBeNull();
+  });
+
+  it('does not collide with another feature reserved name', () => {
+    const others = new Set<string>([
+      ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+      ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+      ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
+      ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
+      ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+      ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+      ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+      ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
+    ]);
+    for (const name of PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
+    for (const name of AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
+    for (const name of PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES) {
+      expect((AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name)).toBe(false);
+    }
   });
 });
