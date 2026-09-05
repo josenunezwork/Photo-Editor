@@ -51,6 +51,8 @@ import {
   RunContinuationUnservedClauses,
 } from '@/ui/automation/agentRun/run/RunContinuationCard';
 import { IntakeDisclosure } from './intakeDisclosure';
+import { CIRCLE_IT_NOUN_HEADING_COPY } from './circleItNounCopy';
+import { useCircleItNounCandidate } from './useCircleItNounCandidate';
 import {
   AGENT_CONTINUATION_FRESH_CONSENT_COPY,
   AGENT_CREATIVE_RECIPE_DRAFT_BOUNDARY_COPY,
@@ -493,6 +495,22 @@ export function GoalComposer({
     (state) =>
       state.savedSelections[state.document?.id ?? ''] ?? EMPTY_SAVED_SELECTIONS,
   );
+  /* ── CR7 Cut 3: the settled-noun local region readout ────────────────────
+   *
+   * A boolean, not the Selection: subscribing to the object would re-render the
+   * composer on every marching-ants frame, and the only thing the preflight
+   * asks is whether the person already has a region of their own.
+   */
+  const hasLiveSelection = useEditorStore(
+    (state) => state.document?.selection?.bounds != null,
+  );
+  const circleItNoun = useCircleItNounCandidate({
+    hasLiveSelection,
+    runSource,
+    settled: value === settledGoal,
+    settledGoal,
+  });
+  /* ── end CR7 Cut 3 ─────────────────────────────────────────────────────── */
   const showPreflight = settledGoal.trim().length > 0;
   const atCap = value.length >= AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP;
   const VerdictIcon = VERDICT_ICONS[preflight.admissibility];
@@ -767,6 +785,25 @@ export function GoalComposer({
         <p className="text-[12px] text-secondary" role="status">
           {AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY}
         </p>
+      ) : null}
+      {/*
+        CR7 Cut 3 — what the settled noun can honestly offer. It is a readout,
+        not a control: nothing here selects, accepts, or mutates, and the
+        acceptance lives on the canvas behind its own labelled press. It is a
+        sibling of the polite region above for the same reason the blocks below
+        are, and it carries no live region of its own — CR7 adds none (§ 5).
+      */}
+      {circleItNoun.sentence ? (
+        <div className="grid gap-1 rounded border border-border bg-panel p-2" data-testid="agent-run-circle-it-noun">
+          <p className="text-[12px] font-medium text-primary">{CIRCLE_IT_NOUN_HEADING_COPY}</p>
+          {circleItNoun.candidateLabel ? (
+            <p className="text-[12px] text-primary">{circleItNoun.candidateLabel}</p>
+          ) : null}
+          <p className="text-[12px] text-secondary">{circleItNoun.sentence}</p>
+          {circleItNoun.experimentalNote ? (
+            <p className="text-[12px] text-secondary">{circleItNoun.experimentalNote}</p>
+          ) : null}
+        </div>
       ) : null}
       {/*
         Everything below is a SIBLING of the polite live region above, never a

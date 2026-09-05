@@ -249,6 +249,8 @@ import {
 } from '@/lib/project/projectFileKinds';
 import { captureAgentImageInspectionV1, captureAgentRectInspectionV2, type AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import { computeAgentColorRangeSelectionV1, type AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
+// Type-only: erased at build time, so this names the module without importing it.
+import type { AgentSelectionInspectionPairV1 } from './agent/agentSelectionInspectionPair';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 // Checkpoint-diff math and heatmap encoding are agent-run traffic only, so
 // both modules are type-only here and resolved through the memoized dynamic
@@ -7372,7 +7374,7 @@ export function CanvasView() {
     circleItPendingRef.current = null;
     pending?.resolve({
       correlationId: pending.correlationId, status: 'cancelled',
-      documentId: null, revision: null, generation: null,
+      documentId: null, revision: null, generation: null, inspection: null,
     });
   }, []);
 
@@ -7397,18 +7399,73 @@ export function CanvasView() {
       pending.resolve({
         correlationId: pending.correlationId, status: 'shown',
         documentId: currentDocument.id, revision: currentDocument.revision,
-        generation: canvasGenerationRef.current,
+        generation: canvasGenerationRef.current, inspection: null,
       });
     },
     onRingCleared: clearCircleItRegion,
   }), [circleItArmed, clearCircleItRegion]);
+
+  /**
+   * One bounded readback, summarised into the two scopes CR7 reasons about.
+   *
+   * This is the production consumer of `agentSelectionInspectionPair.ts`, which
+   * cr7's Cut 1 lane landed without one. It is resolved by dynamic import for
+   * the reason the comment at the head of this file gives for its two
+   * neighbours: `src/ui/canvas/agent/` is agent-run traffic and must stay out
+   * of the precached entry. An unavailable module reads as an absent seam and
+   * the caller gets `null` — which its own preflight then refuses.
+   *
+   * The complement arm is why the pair exists: "is there a subject here" is not
+   * answerable from the selected side alone, and a noun offered over a document
+   * nobody could read would be a promise about pixels nobody looked at.
+   */
+  const readCircleItInspectionPair = useCallback(async (): Promise<AgentSelectionInspectionPairV1 | null> => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    if (!compositor || !currentDocument) return null;
+    try {
+      const sampleModule = await resolveAgentInspectionSampleModule();
+      if (!sampleModule) return null;
+      const maxEdge = sampleModule.agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
+      if (maxEdge === null) return null;
+      const pairModule = await import('./agent/agentSelectionInspectionPair').catch(() => null);
+      if (!pairModule) return null;
+      const live = useEditorStore.getState().document;
+      if (live !== currentDocument) return null;
+      const pixels = readPixelOnlyDocumentOutput(
+        'agent-observation-preview',
+        currentDocument,
+        (target) => compositor.captureCompositeSample(target, maxEdge),
+      );
+      // The region under review, at the document grid. With no live selection
+      // this is an empty plane, and the pair honestly reports "nothing selected
+      // yet, and here is everything outside it".
+      const approvedAlpha8 = new Uint8Array(currentDocument.width * currentDocument.height);
+      const selection = currentDocument.selection;
+      if (selection && selection.width === currentDocument.width && selection.height === currentDocument.height) {
+        for (let index = 0; index < approvedAlpha8.length; index += 1) {
+          approvedAlpha8[index] = Math.round(Math.min(1, Math.max(0, selection.data[index] ?? 0)) * 255);
+        }
+      }
+      return pairModule.computeAgentSelectionInspectionPairV1({
+        pixels,
+        documentWidth: currentDocument.width,
+        documentHeight: currentDocument.height,
+        selectionWidth: currentDocument.width,
+        selectionHeight: currentDocument.height,
+        approvedAlpha8,
+      });
+    } catch {
+      return null;
+    }
+  }, [resolveAgentInspectionSampleModule]);
 
   const requestLocalSelectionCandidatePreview = useCallback(
     (request: LocalSelectionCandidatePreviewRequestV1): Promise<LocalSelectionCandidatePreviewResultV1> => {
       const currentDocument = useEditorStore.getState().document;
       const unavailable: LocalSelectionCandidatePreviewResultV1 = {
         correlationId: request.correlationId, status: 'unavailable',
-        documentId: null, revision: null, generation: null,
+        documentId: null, revision: null, generation: null, inspection: null,
       };
       if (!compositorRef.current || !currentDocument) return Promise.resolve(unavailable);
       if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) return Promise.resolve(unavailable);
@@ -7420,7 +7477,7 @@ export function CanvasView() {
       circleItPendingRef.current = null;
       superseded?.resolve({
         correlationId: superseded.correlationId, status: 'cancelled',
-        documentId: null, revision: null, generation: null,
+        documentId: null, revision: null, generation: null, inspection: null,
       });
 
       const bound = {
@@ -7428,7 +7485,17 @@ export function CanvasView() {
         documentId: currentDocument.id,
         revision: currentDocument.revision,
         generation: canvasGenerationRef.current,
+        inspection: null,
       };
+
+      if (request.region === 'inspect') {
+        // Reads and reports. Mounts nothing, arms nothing, changes nothing.
+        return readCircleItInspectionPair().then((inspection) => (
+          request.signal.aborted
+            ? { ...bound, status: 'cancelled' as const }
+            : { ...bound, status: 'inspected' as const, inspection }
+        ));
+      }
 
       if (request.region === 'current-selection') {
         const selection = currentDocument.selection;
@@ -7459,7 +7526,7 @@ export function CanvasView() {
         resolve({ ...bound, status: 'awaiting-region' as const });
       });
     },
-    [disarmCircleIt],
+    [disarmCircleIt, readCircleItInspectionPair],
   );
 
   /**

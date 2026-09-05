@@ -233,16 +233,20 @@ describe('Goal composer — textarea contract the workspace relies on', () => {
 
   it("hands the mounted node to the workspace's focus target ref", () => {
     const nodes: (HTMLTextAreaElement | null)[] = [];
+    // CR7 Cut 3 — the composer reads the canvas registry for its settled-noun
+    // readout, so it needs the provider every other case here already renders.
     const { unmount } = render(
-      <GoalComposer
-        canSubmit
-        onChange={() => undefined}
-        onSubmit={() => undefined}
-        preflightDebounceMs={0}
-        readOnly={false}
-        textareaRef={(node) => nodes.push(node)}
-        value=""
-      />,
+      <CanvasActionsProvider>
+        <GoalComposer
+          canSubmit
+          onChange={() => undefined}
+          onSubmit={() => undefined}
+          preflightDebounceMs={0}
+          readOnly={false}
+          textareaRef={(node) => nodes.push(node)}
+          value=""
+        />
+      </CanvasActionsProvider>,
     );
     expect(nodes[0]).toBeInstanceOf(HTMLTextAreaElement);
     unmount();

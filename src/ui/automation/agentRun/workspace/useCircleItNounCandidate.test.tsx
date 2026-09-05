@@ -1,0 +1,210 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+
+import type { AgentSelectionInspectionPairV1 } from '@/ui/canvas/agent/agentSelectionInspectionPair';
+import {
+  CanvasActionsProvider,
+  useCanvasActionsRegistry,
+  type CanvasActions,
+  type LocalSelectionCandidatePreviewRequestV1,
+  type LocalSelectionCandidatePreviewResultV1,
+} from '@/ui/canvas/CanvasActionsContext';
+
+import {
+  CIRCLE_IT_FACE_CURRENT_SELECTION_COPY,
+  CIRCLE_IT_FACE_REFUSAL_COPY,
+  CIRCLE_IT_NOUN_DRAW_PROMPT_COPY,
+  CIRCLE_IT_NOUN_SELECTION_PROMPT_COPY,
+  CIRCLE_IT_NOUN_SKY_EXPERIMENTAL_COPY,
+  CIRCLE_IT_NOUN_UNAVAILABLE_COPY,
+} from './circleItNounCopy';
+import { useCircleItNounCandidate, type CircleItNounCandidateInputV1 } from './useCircleItNounCandidate';
+
+afterEach(cleanup);
+
+const SETTLED_READING: AgentSelectionInspectionPairV1 = Object.freeze({
+  grid: Object.freeze({ width: 64, height: 64 }),
+  selected: Object.freeze({ sampleCount: 0, meanLuma: 0, meanAlpha: 0 }),
+  complement: Object.freeze({ sampleCount: 4_000, meanLuma: 128, meanAlpha: 255 }),
+});
+
+interface Recorded {
+  readonly region: LocalSelectionCandidatePreviewRequestV1['region'];
+  readonly candidate: LocalSelectionCandidatePreviewRequestV1['candidate'];
+  readonly correlationId: string;
+  readonly signal: AbortSignal;
+}
+
+function harness(options: {
+  readonly inspection?: AgentSelectionInspectionPairV1 | null;
+  readonly showStatus?: LocalSelectionCandidatePreviewResultV1['status'];
+  readonly hold?: Promise<void>;
+} = {}) {
+  const calls: Recorded[] = [];
+  const requestLocalSelectionCandidatePreview = vi.fn(
+    async (request: LocalSelectionCandidatePreviewRequestV1): Promise<LocalSelectionCandidatePreviewResultV1> => {
+      calls.push({ region: request.region, candidate: request.candidate, correlationId: request.correlationId, signal: request.signal });
+      if (options.hold) await options.hold;
+      const bound = { correlationId: request.correlationId, documentId: 'document-1', revision: 1, generation: 1 };
+      if (request.region === 'inspect') {
+        return { ...bound, status: 'inspected', inspection: options.inspection === undefined ? SETTLED_READING : options.inspection };
+      }
+      return { ...bound, status: options.showStatus ?? (request.region === 'ring' ? 'awaiting-region' : 'shown'), inspection: null };
+    },
+  );
+  const actions = { requestLocalSelectionCandidatePreview } as unknown as CanvasActions;
+
+  function Register({ children }: { readonly children: ReactNode }) {
+    const registry = useCanvasActionsRegistry();
+    if (registry.actions !== actions) registry.setActions(actions);
+    return <>{children}</>;
+  }
+
+  function Probe(props: CircleItNounCandidateInputV1) {
+    const state = useCircleItNounCandidate(props);
+    return (
+      <div>
+        <span data-testid="status">{state.status}</span>
+        <span data-testid="sentence">{state.sentence ?? ''}</span>
+        <span data-testid="label">{state.candidateLabel ?? ''}</span>
+        <span data-testid="experimental">{state.experimentalNote ?? ''}</span>
+      </div>
+    );
+  }
+
+  function view(props: CircleItNounCandidateInputV1) {
+    return render(
+      <CanvasActionsProvider>
+        <Register><Probe {...props} /></Register>
+      </CanvasActionsProvider>,
+    );
+  }
+
+  return { calls, requestLocalSelectionCandidatePreview, view };
+}
+
+const local: CircleItNounCandidateInputV1 = {
+  settledGoal: 'brighten the subject', runSource: 'local-planner', settled: true, hasLiveSelection: false,
+};
+
+describe('useCircleItNounCandidate — nothing happens without a settled noun', () => {
+  it('asks the canvas nothing while the person is still typing', async () => {
+    const { calls, view } = harness();
+    view({ ...local, settled: false });
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('idle'));
+    expect(calls).toHaveLength(0);
+  });
+
+  it('asks the canvas nothing on a provider seat', async () => {
+    const { calls, view } = harness();
+    view({ ...local, runSource: 'gemini' });
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('idle'));
+    expect(calls).toHaveLength(0);
+  });
+
+  it('asks the canvas nothing for a goal with no region noun', async () => {
+    const { calls, view } = harness();
+    view({ ...local, settledGoal: 'add 10 warmth' });
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('idle'));
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('useCircleItNounCandidate — two phases, one guard', () => {
+  it('reads before it offers, and the read mounts nothing', async () => {
+    const { calls, view } = harness();
+    view(local);
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('offered'));
+    expect(calls.map((call) => call.region)).toEqual(['inspect', 'ring']);
+    expect(calls[0]!.correlationId).toBe(calls[1]!.correlationId);
+    expect(screen.getByTestId('sentence').textContent).toBe(CIRCLE_IT_NOUN_DRAW_PROMPT_COPY);
+    expect(screen.getByTestId('label').textContent).toBe('Subject');
+  });
+
+  it('offers nothing at all when the document could not be read', async () => {
+    const { calls, view } = harness({ inspection: null });
+    view(local);
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unavailable'));
+    // The second request is the one that would mount a surface. It never happens.
+    expect(calls.map((call) => call.region)).toEqual(['inspect']);
+    expect(screen.getByTestId('sentence').textContent).toBe(CIRCLE_IT_NOUN_UNAVAILABLE_COPY);
+  });
+
+  it('offers the region the person already made instead of asking for a ring', async () => {
+    const { calls, view } = harness();
+    view({ ...local, hasLiveSelection: true });
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('offered'));
+    expect(calls.map((call) => call.region)).toEqual(['inspect', 'current-selection']);
+    expect(screen.getByTestId('sentence').textContent).toBe(CIRCLE_IT_NOUN_SELECTION_PROMPT_COPY);
+  });
+
+  it('reports the canvas refusing to show a region', async () => {
+    const { view } = harness({ showStatus: 'unavailable' });
+    view(local);
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unavailable'));
+    expect(screen.getByTestId('sentence').textContent).toBe(CIRCLE_IT_NOUN_UNAVAILABLE_COPY);
+  });
+});
+
+describe('useCircleItNounCandidate — the honest nouns', () => {
+  it('carries sky as an experimental estimate', async () => {
+    const { calls, view } = harness();
+    view({ ...local, settledGoal: 'warm the sky' });
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('offered'));
+    expect(calls[1]!.candidate).toBe('sky-estimate');
+    expect(screen.getByTestId('label').textContent).toBe('Sky Estimate (Experimental)');
+    expect(screen.getByTestId('experimental').textContent).toBe(CIRCLE_IT_NOUN_SKY_EXPERIMENTAL_COPY);
+  });
+
+  it('refuses face, and asks the canvas for no region at all', async () => {
+    const { calls, view } = harness();
+    view({ ...local, settledGoal: 'soften the face' });
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('face-refused'));
+    expect(screen.getByTestId('sentence').textContent).toBe(CIRCLE_IT_FACE_REFUSAL_COPY);
+    expect(screen.getByTestId('label').textContent).toBe('');
+    expect(calls.map((call) => call.region)).toEqual(['inspect']);
+  });
+
+  it('lets face use the person’s own region, and says exactly that', async () => {
+    const { calls, view } = harness();
+    view({ ...local, settledGoal: 'soften the face', hasLiveSelection: true });
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('offered'));
+    expect(screen.getByTestId('sentence').textContent).toBe(CIRCLE_IT_FACE_CURRENT_SELECTION_COPY);
+    // No candidate label: nothing here claims a face was found.
+    expect(screen.getByTestId('label').textContent).toBe('');
+    expect(calls[1]!.region).toBe('current-selection');
+  });
+});
+
+describe('useCircleItNounCandidate — abort and staleness', () => {
+  it('aborts the in-flight request when the goal changes under it', async () => {
+    const { calls, view } = harness();
+    const { rerender } = view(local);
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    const first = calls[0]!;
+
+    rerender(
+      <CanvasActionsProvider>
+        <div />
+      </CanvasActionsProvider>,
+    );
+    await waitFor(() => expect(first.signal.aborted).toBe(true));
+  });
+
+  it('lets a remount request again while the first flight is still pending', async () => {
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const first = harness({ hold });
+    const view = first.view(local);
+    await waitFor(() => expect(first.calls).toHaveLength(1));
+    view.unmount();
+
+    const second = harness();
+    second.view(local);
+    release();
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('offered'));
+    expect(second.calls.map((call) => call.region)).toEqual(['inspect', 'ring']);
+  });
+});

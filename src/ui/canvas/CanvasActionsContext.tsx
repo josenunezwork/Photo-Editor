@@ -22,6 +22,7 @@ import type {
   CanvasEdgeOverlayRegistrationRequestV1,
   CanvasEdgeOverlayRegistrationResultV1,
 } from './agent/agentCanvasEdgeOverlayGeometry';
+import type { AgentSelectionInspectionPairV1 } from './agent/agentSelectionInspectionPair';
 import type {
   TransientCanvasMarksRequestV1,
   TransientCanvasMarksResultV1,
@@ -613,7 +614,15 @@ export function useEditorCoachKeylessSessionV1(): boolean {
  */
 export interface LocalSelectionCandidatePreviewRequestV1 {
   readonly candidate: 'subject' | 'background' | 'skin' | 'sky-estimate';
-  readonly region: 'ring' | 'current-selection';
+  /**
+   * `'inspect'` reads the document and mounts NOTHING — it is how a caller
+   * learns whether this device can see the picture at all before it offers
+   * anyone a region. `'ring'` arms Circle It's Lasso mode and waits for a drawn
+   * path; `'current-selection'` offers the region that already exists, which is
+   * the keyboard-operable path because canvas drawing is not
+   * (`docs/manual/accessibility.md`).
+   */
+  readonly region: 'inspect' | 'ring' | 'current-selection';
   /** Echoed back so a caller can discard a completion it no longer wants. */
   readonly correlationId: string;
   readonly signal: AbortSignal;
@@ -627,10 +636,17 @@ export interface LocalSelectionCandidatePreviewRequestV1 {
  */
 export interface LocalSelectionCandidatePreviewResultV1 {
   readonly correlationId: string;
-  readonly status: 'shown' | 'awaiting-region' | 'unavailable' | 'stale' | 'cancelled';
+  readonly status: 'shown' | 'awaiting-region' | 'inspected' | 'unavailable' | 'stale' | 'cancelled';
   readonly documentId: string | null;
   readonly revision: number | null;
   readonly generation: number | null;
+  /**
+   * The two-scope summary of one bounded readback: what is inside the current
+   * region and what is outside it, as counts and means. It is the reading a
+   * caller must have before it may offer a noun, and it is deliberately the
+   * only thing here derived from pixels — the pixels themselves never leave.
+   */
+  readonly inspection: AgentSelectionInspectionPairV1 | null;
 }
 
 interface CanvasActionsRegistry {

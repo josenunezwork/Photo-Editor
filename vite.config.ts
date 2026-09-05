@@ -537,6 +537,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentImageInspectionSample' },
+  // CR7c — the inverted inspection twin. cr7's first lane landed the module with
+  // no consumer and no pin, because the two cannot be separated: the budget gate
+  // fails a dead pin, and an unpinned member of this directory forms its own
+  // chunk off the eager CanvasView importer. CR7c's `readCircleItInspectionPair`
+  // is that consumer, reached by `await import()` like its two neighbours, so
+  // the pin and the reachability arrive together.
+  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionInspectionPair' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentCheckpointDiff' },
   // cr-bytes B3: the run limits and the tool-name table were emitted as their
   // own install-precached `assets/agentRunLimits-*` chunk. Every static
