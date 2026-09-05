@@ -61,9 +61,9 @@ import {
 
 import {
   collectBrowserErrors,
+  getStatus,
   libraryApi,
   openFreshEditor,
-  openLayeredSample,
 } from './helpers';
 
 function agentRunWorkspace(page: Page) {
@@ -226,18 +226,51 @@ async function openInstantEligibleAgentRun(page: Page, name: string): Promise<vo
  * refused admission never publishes, which is the correct failure.
  */
 /**
- * CR8-evidence — the same Instant-eligible fixture over the layered SAMPLE.
+ * CR8-evidence — the same Instant-eligible fixture, over pixels.
  *
  * Identical to `openInstantEligibleAgentRun` in everything Instant admission
  * cares about — a live, Library-tracked, snapshot-backed document with Agent
  * Run open on it — and different in the one thing a measured reading cares
- * about: it has pixels. The quick canvas is fully transparent, and every
+ * about: it has coverage. The quick canvas is fully transparent and every
  * inspection metric in this tree is coverage-weighted, so no critic can say
- * anything true about it.
+ * anything true about it; the layered sample has seven layers and content
+ * nobody chose, so what a tone step does to its highlights is a property of
+ * the artwork rather than of the edit.
+ *
+ * A single opaque 1600 x 1000 black-to-white ramp is neither. It is the same
+ * size as the quick canvas every scenario above uses, and its histogram is
+ * flat by construction, so `posterize levels 4` sends its top quarter to the
+ * ceiling exactly — a highlight-clipping increase that does not depend on a
+ * photograph.
  */
-async function openInstantEligibleLayeredSample(page: Page, name: string): Promise<void> {
+async function openInstantEligibleRampFixture(page: Page, name: string): Promise<void> {
   await openFreshEditor(page);
-  await openLayeredSample(page);
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation)))
+    .toBe(true);
+  await page.evaluate(async (fileName) => {
+    const api = (window as Window & {
+      gimpshopAutomation?: {
+        openImageDataUrl: (request: { dataUrl: string; name: string }) => Promise<unknown>;
+      };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+    const width = 1600;
+    const height = 1000;
+    const source = document.createElement('canvas');
+    source.width = width;
+    source.height = height;
+    const context = source.getContext('2d');
+    if (!context) throw new Error('No 2D context for the ramp fixture.');
+    const gradient = context.createLinearGradient(0, 0, width, 0);
+    gradient.addColorStop(0, '#000000');
+    gradient.addColorStop(1, '#ffffff');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, width, height);
+    await api.openImageDataUrl({ dataUrl: source.toDataURL('image/png'), name: fileName });
+  }, `${name}.png`);
+  // The fixture's own postcondition, asserted before anything depends on it.
+  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
   const api = libraryApi(page);
   await api.runEditorCommand('editor.window.toggle-project-panel');
   const project = await api.createProject(name);
@@ -1598,12 +1631,26 @@ test('a history frame carries the readings of its own edit, and no other', async
   // on a clock.
   test.setTimeout(240_000);
   const browserErrors = collectBrowserErrors(page);
-  await openInstantEligibleLayeredSample(page, 'Instant history readings');
+  await openInstantEligibleRampFixture(page, 'Instant history readings');
   const workspace = agentRunWorkspace(page);
 
+  /*
+    Two mutating steps and no read in front of them. Every clause here declares
+    an EMPTY inspection group, so the synthesized plan is two mutations — the
+    shape the four-edit scenario above already proves an Instant window applies
+    without pausing. (A clause that declares its own inspection group, such as
+    exposure, adds a bounded read step and this window then parks at an
+    ordinary proposal review instead; measured in Chromium on 2026-09-05.)
+
+    `posterize levels 4` sends the ramp's top quarter to the ceiling, which is
+    a highlight-clipping increase no sampler jitter can erase. `sepia amount
+    0.8` over that already-blown top band leaves its encoded luminance above
+    the same clip level, so the second edit introduces no NEW clipping — which
+    is why the voice belongs to the first frame and to that frame only.
+  */
   await runInstantLocalGoal(
     page,
-    'Add an exposure adjustment to the whole image with exposure 3, and add a posterize effect to the whole image with levels 4.',
+    'Add a posterize effect to the whole image with levels 4, and add a sepia effect to the whole image with amount 0.8.',
   );
 
   // ADR 0013 approval is the operator's, and the only press before the edits.

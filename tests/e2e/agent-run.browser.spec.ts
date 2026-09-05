@@ -18,6 +18,7 @@ import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/capa
 import { AGENT_CAPABILITY_STARTERS_V1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentSelectRectProposalV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import {
+  AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
   AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
   AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
   AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY,
@@ -8328,9 +8329,14 @@ test.describe('CR8-evidence: a Look audition carries the critics’ reading', ()
       be the event target — the Agent Run column is taller than 812 px and a
       raw press at a bounding box would land on empty viewport with no locator
       error at all.
+
+      Nothing is addressed to the ROW after this. The audition is what puts
+      cr1's sheet into peek, and peek takes the whole review column out of the
+      tree, so a second call on the row waits forever on an element the product
+      has correctly made unreachable (measured in Chromium, 2026-09-05). From
+      here the strip is the surface, which is the point of the strip.
     */
     await row.hover();
-    await row.focus();
     await expect(canvas).toHaveAttribute('data-transient-document-preview-active', 'true');
 
     const suggestions = page.getByRole('region', {
@@ -8351,8 +8357,13 @@ test.describe('CR8-evidence: a Look audition carries the critics’ reading', ()
     await expect(suggestions.getByRole('button')).toHaveCount(0);
     expect(await editorMutationState(page)).toEqual(before);
 
-    // The audition ends; the reading goes with the frame it described.
-    await region.locator('[data-agent-look-cancel="true"]').click();
+    // The audition ends through the strip's own fixed return control — cr1's
+    // `Back to Review`, which for Look means "stop auditioning this finding".
+    // The reading goes with the frame it described.
+    const strip = page.getByRole('region', { exact: true, name: 'Agent Preview Controls' });
+    await strip
+      .getByRole('button', { exact: true, name: AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY })
+      .click();
     await expect(page.locator('[data-critic-frame-voices="true"]')).toHaveCount(0);
     expect(await editorMutationState(page)).toEqual(before);
     browserErrors.assertClean();
