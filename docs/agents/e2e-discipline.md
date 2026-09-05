@@ -194,3 +194,11 @@ failure notes as potential product bugs, not spec debt.
    product is right to ignore it (the fan, the Look list and cr1's chip host all keep Escape on their
    own element so they never take it from whatever else owns it). Use `locator.press()` so the key has
    a target, and pin the negative half — an unaddressed key changes nothing.
+
+7. **Anything that grows the phone peek strip shrinks the canvas targets under it.** The strip is
+   `fixed` at the bottom band and capped at 45 vh; a reading, a second row of controls or a longer
+   sentence can take a 44 px pin target down to 11 px, and the tap then lands on the strip — the
+   canvas control blurs and its blur handler reads as "stop looking". Every canvas-side control that
+   can sit under the strip (candidate hosts, marks, pins) must consume the one inset the strip
+   publishes (0 px with no strip); after adding strip content, assert `document.elementFromPoint`
+   at each target's centre at 375 × 812, not just the target's visibility.
