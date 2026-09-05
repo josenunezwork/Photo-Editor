@@ -222,7 +222,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     const local = (await screen.findByTestId(
       'agent-run-source-local-planner',
     )) as HTMLInputElement;
-    await waitFor(() => expect(local.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
     await waitFor(() => expect(hostedSeam.resolve).toHaveBeenCalled());
     // No hosted presentation anywhere: not the option copy, not the pill.
     expect(screen.queryByText(/hosted service/i)).toBeNull();
@@ -246,7 +246,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     const gemini = (await screen.findByTestId(
       'agent-run-source-gemini',
     )) as HTMLInputElement;
-    await waitFor(() => expect(gemini.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     // Appears twice by design: the option label and the collapsed summary.
     expect(screen.getAllByText('Gemini (hosted service)').length).toBeGreaterThan(0);
     expect(
@@ -320,7 +320,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     const gemini = (await screen.findByTestId(
       'agent-run-source-gemini',
     )) as HTMLInputElement;
-    await waitFor(() => expect(gemini.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     expect(
       screen.getByTestId('agent-run-interactive-s-consent').parentElement
@@ -361,7 +361,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     const gemini = (await screen.findByTestId(
       'agent-run-source-gemini',
     )) as HTMLInputElement;
-    await waitFor(() => expect(gemini.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     expect(
       screen.getByTestId('agent-run-interactive-s-consent').parentElement
@@ -412,7 +412,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     const gemini = (await screen.findByTestId(
       'agent-run-source-gemini',
     )) as HTMLInputElement;
-    await waitFor(() => expect(gemini.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await user.click(screen.getByTestId('agent-run-source-local-planner'));
 
     const localExplorer = screen.getByRole('button', {
@@ -447,7 +447,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     const gemini = (await screen.findByTestId(
       'agent-run-source-gemini',
     )) as HTMLInputElement;
-    await waitFor(() => expect(gemini.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     await user.click(
       screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
@@ -492,7 +492,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     const gemini = (await screen.findByTestId(
       'agent-run-source-gemini',
     )) as HTMLInputElement;
-    await waitFor(() => expect(gemini.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
 
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     await user.click(
@@ -512,7 +512,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     const local = (await screen.findByTestId(
       'agent-run-source-local-planner',
     )) as HTMLInputElement;
-    await waitFor(() => expect(local.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
     expect(
       await screen.findByText(
         /provider-free local planner recognizes this outcome/u,
@@ -555,7 +555,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
       screen.getByRole('textbox', { name: 'Agent Run goal' }),
       ' again',
     );
-    await waitFor(() => expect(local.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
     // The failure never fell through to the (not-ready) dev companion: the
     // hosted transport failed closed and nothing else was dispatched.
     expect(companion.requestTurn).not.toHaveBeenCalled();

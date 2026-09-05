@@ -403,7 +403,7 @@ describe('Agent Run local planner wiring', () => {
     const local = (await screen.findByTestId(
       'agent-run-source-local-planner',
     )) as HTMLInputElement;
-    await waitFor(() => expect(local.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
     // The run affordances work with no companion connected.
     expect(
       screen.getByRole('button', { name: 'Prepare Exact Preview' }),
@@ -421,7 +421,7 @@ describe('Agent Run local planner wiring', () => {
     const local = (await screen.findByTestId(
       'agent-run-source-local-planner',
     )) as HTMLInputElement;
-    await waitFor(() => expect(local.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
 
     const helpers = screen.getByTestId('agent-run-goal-help');
     if (!helpers.hasAttribute('open')) {
@@ -468,7 +468,7 @@ describe('Agent Run local planner wiring', () => {
     const local = (await screen.findByTestId(
       'agent-run-source-local-planner',
     )) as HTMLInputElement;
-    await waitFor(() => expect(local.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
 
     const goal = screen.getByRole('textbox', {
       name: 'Agent Run goal',
@@ -512,7 +512,7 @@ describe('Agent Run local planner wiring', () => {
     const local = (await screen.findByTestId(
       'agent-run-source-local-planner',
     )) as HTMLInputElement;
-    await waitFor(() => expect(local.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
 
     await user.type(
       screen.getByRole('textbox', { name: 'Agent Run goal' }),
@@ -923,7 +923,7 @@ describe('Agent Run local planner wiring', () => {
     const gemini = (await screen.findByTestId(
       'agent-run-source-gemini',
     )) as HTMLInputElement;
-    await waitFor(() => expect(gemini.checked).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Gemini'));
     await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     // Remote copy is shown for the Gemini source.
     expect(screen.getByText(/sends Google Gemini/)).toBeTruthy();
