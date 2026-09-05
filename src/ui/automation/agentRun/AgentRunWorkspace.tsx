@@ -3324,6 +3324,21 @@ export function AgentRunWorkspace({
       observation: Awaited<ReturnType<typeof buildAgentObservationV1>>,
       signal: AbortSignal,
       approvedPlanStep: AgentExecutionPolicyOptions['approvedPlanStep'],
+      /*
+        CR3d / ADR 0069 — the consumed unplanned-keyless release, or `null`.
+
+        It is an explicit PARAMETER rather than a ref on purpose: the reader of
+        this function must be able to see, from the signature alone, that a
+        numeric authority can arrive here, and the parity and consent scans read
+        this file as text. A ref would hide the authority's path from both.
+
+        The run loop is its only supplier, and it supplies it only after
+        `consumeAgentProposalStrengthReleaseV1` returned `ok` for an
+        `unplanned-keyless` token on the run's recorded keyless source. Passing
+        it makes exactly one term provable — the exact numeric args — and every
+        other policy check below runs unchanged.
+      */
+      operatorReleasedProposal: AgentProposalStrengthReleaseV1 | null,
     ): Promise<'continue' | 'pause' | 'finish' | 'stop'> => {
       const api = window.gimpshopAutomation;
       if (!api) return 'stop';
@@ -3585,6 +3600,18 @@ export function AgentRunWorkspace({
           goal: runGoal,
           observedEffectStates: observedEffectStates ?? undefined,
           approvedPlanStep,
+          /*
+            CR3d / ADR 0069 — the two halves of one fence, stated together.
+
+            `runSource` is the RUN's recorded locked source, never the
+            provisional `effectiveRunSource`: the policy option must key on the
+            seat that actually ran, and a resolved-from-`'auto'` value would
+            read an unanswered companion probe as a keyless choice. The token
+            carries its own `'local-planner'` from mint and was consumed against
+            this same recorded source, so a provider run fails all three.
+          */
+          runSource: runSourceRef.current,
+          operatorReleasedProposal,
           status: currentStatus,
         });
       } catch {
@@ -6001,56 +6028,115 @@ export function AgentRunWorkspace({
          * itself is plan drift, and this call reaches no executor.
          */
         let releasedStrength: AgentProposalStrengthHandoffV1 | null = null;
+        /*
+          CR3d / ADR 0069 — the consumed unplanned-keyless token, and the only
+          thing that ever reaches the execution policy's numeric term.
+
+          It is non-null ONLY on the branch below that consumed an
+          `unplanned-keyless` release successfully. A plan-bound release leaves
+          it null: that seat is proved by its plan step, and the policy option
+          refuses plan members outright, so handing one down would be noise
+          pretending to be authority.
+        */
+        let operatorReleasedProposal: AgentProposalStrengthReleaseV1 | null = null;
         if (strengthHandoff) {
           const capture = strengthHandoff.release.authority;
-          // CR3c — the plan seat seals no before→after transition, because at
-          // release time `Approve Plan` had not happened. Its transition is
-          // therefore stated from the LIVE facts of this turn and proved
-          // against the sealed card inside `consume`; the proposal seat keeps
-          // stating the transition its token already carries, unchanged.
-          const planSeat = capture.kind === 'proposed-plan-step';
-          const consumed = livePlan === null || planEvaluation.state === null
-            ? Object.freeze({ ok: false as const, code: 'release-drifted' as const })
-            : consumeAgentProposalStrengthReleaseV1({
+          if (capture.kind === 'unplanned-keyless') {
+            /*
+              CR3d / ADR 0069 — the unplanned keyless seat.
+
+              There is no plan step here and the token must not be allowed to
+              behave as though there were: every plan field is left OFF the
+              consume request, which `consume` requires of this member (a
+              stated transition refuses `release-plan-transition-invalid`).
+              `approvedPlanStep === undefined` is then re-asserted below, so a
+              turn that DID match a plan step can never spend this token and
+              quietly keep its step, budget relief and standing consent.
+
+              The seat itself is proved twice over: `source` is the run's
+              recorded locked source, which `consume` requires to be the keyless
+              planner, and the token's own `source` was fixed at mint. A
+              provider run reaches neither.
+            */
+            const consumed = consumeAgentProposalStrengthReleaseV1({
               token: strengthHandoff.release,
               source: runSourceRef.current,
               runId: runIdRef.current ?? '',
               actionId: response.actionId,
-              planActionId: approvedPlanActionIdRef.current ?? '',
               documentId: observedDocument.id,
               currentDocument: observedDocument,
               currentRevision: observedDocument.revision,
               documentGeneration: observedDocumentGeneration,
-              planBefore: planSeat ? livePlan : capture.planBefore,
-              planAfter: planSeat ? planEvaluation.state : capture.planAfter,
-              step: planSeat ? (approvedPlanStep ?? capture.step) : capture.step,
-              cursorBefore: planSeat ? livePlan.cursor : capture.cursorBefore,
-              cursorAfter: planSeat ? planEvaluation.state.cursor : capture.cursorAfter,
               approvedProposal: strengthHandoff.proposal,
               sourceProposalFingerprint: strengthHandoff.release.sourceProposalFingerprint,
               displayedFrameProof: strengthHandoff.release.displayedFrameProof,
             });
-          if (
-            !consumed.ok
-            || response.proposal.kind !== 'tool-call'
-            || approvedPlanStep === undefined
-            || livePlan === null
-            || (planSeat
-              ? planStateRef.current !== planEvaluation.state
-              : capture.planBefore !== livePlan
-                || capture.step !== approvedPlanStep
-                || planStateRef.current !== capture.planAfter)
-          ) {
-            const planForRefusal = planStateRef.current ?? livePlan;
-            if (planForRefusal) planStateRef.current = tearDownAgentRunPlanV1(planForRefusal, 'plan-drift');
-            activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
-            setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
-            revokePreviewConsentGrants();
-            addTimeline('agent-plan-drift', 'rejected', turn);
-            setStage('finished');
-            return;
+            if (
+              !consumed.ok
+              || response.proposal.kind !== 'tool-call'
+              || approvedPlanStep !== undefined
+            ) {
+              const planForRefusal = planStateRef.current ?? livePlan;
+              if (planForRefusal) planStateRef.current = tearDownAgentRunPlanV1(planForRefusal, 'plan-drift');
+              activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+              setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+              revokePreviewConsentGrants();
+              addTimeline('agent-plan-drift', 'rejected', turn);
+              setStage('finished');
+              return;
+            }
+            releasedStrength = strengthHandoff;
+            operatorReleasedProposal = strengthHandoff.release;
+          } else {
+            // CR3c — the plan seat seals no before→after transition, because at
+            // release time `Approve Plan` had not happened. Its transition is
+            // therefore stated from the LIVE facts of this turn and proved
+            // against the sealed card inside `consume`; the proposal seat keeps
+            // stating the transition its token already carries, unchanged.
+            const planSeat = capture.kind === 'proposed-plan-step';
+            const consumed = livePlan === null || planEvaluation.state === null
+              ? Object.freeze({ ok: false as const, code: 'release-drifted' as const })
+              : consumeAgentProposalStrengthReleaseV1({
+                token: strengthHandoff.release,
+                source: runSourceRef.current,
+                runId: runIdRef.current ?? '',
+                actionId: response.actionId,
+                planActionId: approvedPlanActionIdRef.current ?? '',
+                documentId: observedDocument.id,
+                currentDocument: observedDocument,
+                currentRevision: observedDocument.revision,
+                documentGeneration: observedDocumentGeneration,
+                planBefore: planSeat ? livePlan : capture.planBefore,
+                planAfter: planSeat ? planEvaluation.state : capture.planAfter,
+                step: planSeat ? (approvedPlanStep ?? capture.step) : capture.step,
+                cursorBefore: planSeat ? livePlan.cursor : capture.cursorBefore,
+                cursorAfter: planSeat ? planEvaluation.state.cursor : capture.cursorAfter,
+                approvedProposal: strengthHandoff.proposal,
+                sourceProposalFingerprint: strengthHandoff.release.sourceProposalFingerprint,
+                displayedFrameProof: strengthHandoff.release.displayedFrameProof,
+              });
+            if (
+              !consumed.ok
+              || response.proposal.kind !== 'tool-call'
+              || approvedPlanStep === undefined
+              || livePlan === null
+              || (planSeat
+                ? planStateRef.current !== planEvaluation.state
+                : capture.planBefore !== livePlan
+                  || capture.step !== approvedPlanStep
+                  || planStateRef.current !== capture.planAfter)
+            ) {
+              const planForRefusal = planStateRef.current ?? livePlan;
+              if (planForRefusal) planStateRef.current = tearDownAgentRunPlanV1(planForRefusal, 'plan-drift');
+              activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+              setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+              revokePreviewConsentGrants();
+              addTimeline('agent-plan-drift', 'rejected', turn);
+              setStage('finished');
+              return;
+            }
+            releasedStrength = strengthHandoff;
           }
-          releasedStrength = strengthHandoff;
         }
         // The approved proposal may be a human-chosen strength variant. The
         // swap grants nothing: it was derived locally from the validated
@@ -6277,6 +6363,9 @@ export function AgentRunWorkspace({
           observation,
           controller.signal,
           approvedPlanStep,
+          // CR3d / ADR 0069 — null for every call but a consumed unplanned
+          // keyless release; see the consume point above.
+          operatorReleasedProposal,
         );
         rememberLatestConfirmedMutationDocument(
           useEditorStore.getState().document,
