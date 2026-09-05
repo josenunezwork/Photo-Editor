@@ -10,6 +10,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Selection } from '@/model/Selection';
 
+import { circleItRingGestureFinishedV1 } from '@/ui/canvas/hooks/useCanvasInteraction';
+import type { CanvasInteraction } from '@/ui/canvas/hooks/interactionTypes';
+import type { Document as EditorDocument } from '@/model/Document';
+
 import { CircleItCandidateHost } from './CircleItCandidateHost';
 import { CIRCLE_IT_ACCEPT_LABEL, CIRCLE_IT_FIND_MATCH_LABEL } from './circleItCopy';
 
@@ -43,7 +47,7 @@ const interactionSource = blankComments(
 );
 
 /** The pointer-up branches, named exactly so one slice means one branch. */
-const RING_BRANCH = "} else if (document && interaction?.type === 'lasso' && interaction.mode === 'ring-assist') {";
+const RING_BRANCH = '} else if (circleItRingGestureFinishedV1(document, interaction)) {';
 const FREEHAND_BRANCH = "} else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {";
 
 afterEach(cleanup);
@@ -65,6 +69,24 @@ describe('clause 1 — pointer-up stages, it does not accept', () => {
     const branch = interactionSource.slice(start, end);
     expect(branch).not.toContain('applySelection');
     expect(branch).not.toContain('rasterizePolygon');
+  });
+});
+
+describe('clause 1b — the predicate that decides which pointer-up it was', () => {
+  const documentStub = { id: 'document-1' } as unknown as EditorDocument;
+  const ring = { type: 'lasso', mode: 'ring-assist', points: [{ x: 1, y: 1 }] } as unknown as CanvasInteraction;
+  const freehand = { type: 'lasso', mode: 'freehand', points: [{ x: 1, y: 1 }] } as unknown as CanvasInteraction;
+  const polygon = { type: 'lasso', mode: 'polygon', points: [{ x: 1, y: 1 }] } as unknown as CanvasInteraction;
+
+  it('recognises a finished ring, which is what routes it to review instead of to a selection', () => {
+    expect(circleItRingGestureFinishedV1(documentStub, ring)).toBe(true);
+  });
+
+  it('recognises nothing else', () => {
+    expect(circleItRingGestureFinishedV1(documentStub, freehand)).toBe(false);
+    expect(circleItRingGestureFinishedV1(documentStub, polygon)).toBe(false);
+    expect(circleItRingGestureFinishedV1(documentStub, null)).toBe(false);
+    expect(circleItRingGestureFinishedV1(null, ring)).toBe(false);
   });
 });
 

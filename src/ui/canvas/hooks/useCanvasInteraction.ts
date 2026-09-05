@@ -1309,6 +1309,27 @@ export interface CircleItRingPortV1 {
   readonly onRingCleared: () => void;
 }
 
+/**
+ * CR7 Cut 2 — the consent boundary of the whole ring assist, as a predicate.
+ *
+ * True means "this pointer-up finished a Circle It ring", and the pointer-up
+ * handler must then STAGE it for review. False means the gesture is an ordinary
+ * Lasso, whose pointer-up publishes a selection. Getting this wrong in the
+ * permissive direction is precisely the shortcut ADR 0073 refuses in words:
+ * pointer-up stages, a labelled press accepts.
+ *
+ * It is a named export, and named exactly, so the guard can be neutralised
+ * mechanically and a test can prove the neutralisation is not equivalent
+ * (`circleItConsent.contract.test.ts`).
+ */
+export function circleItRingGestureFinishedV1(
+  document: EditorDocument | null,
+  interaction: CanvasInteraction,
+): boolean {
+  // CR7C_MUTATION_GUARD_RING_STAGES
+  return document !== null && interaction?.type === 'lasso' && interaction.mode === 'ring-assist';
+}
+
 export interface CanvasInteractionResult {
   readonly cursorClass: string;
   readonly onCanvasContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -5293,7 +5314,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       setInteraction(null);
-    } else if (document && interaction?.type === 'lasso' && interaction.mode === 'ring-assist') {
+    } else if (circleItRingGestureFinishedV1(document, interaction)) {
       // CR7 Cut 2's one behavioural difference from freehand: this branch calls
       // nothing that mutates — no selection publish, no history entry, no
       // capability. It hands the finished path to the review surface and ends
@@ -5301,7 +5322,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // `useCanvasInteraction.circleIt.test.ts`, which reads this exact branch
       // and fails on any mutating identifier inside it. Keep that in mind
       // before naming one in a comment here.
-      const staged = interaction.points;
+      const staged: readonly PointShape[] = interaction?.type === 'lasso' ? interaction.points : [];
       setInteraction(null);
       if (staged.length >= 3) {
         circleItRingRef.current?.onRingStaged(staged.map((point) => ({ x: point.x, y: point.y })));

@@ -36,7 +36,7 @@ function sliceRequired(haystack: string, start: string, end: string): string {
 function ringPointerUpBranch(): string {
   return sliceRequired(
     source,
-    "} else if (document && interaction?.type === 'lasso' && interaction.mode === 'ring-assist') {",
+    '} else if (circleItRingGestureFinishedV1(document, interaction)) {',
     "} else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {",
   );
 }
