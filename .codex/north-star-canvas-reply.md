@@ -848,3 +848,19 @@ run, so cr1's peek never opens — an `AppShell` / workspace edit of the cr6c ki
 (`lanes/cr6c.impl.md`) as its second and third deliverables. §3.8's latency measurement is owed and recorded
 as a task for the owner: Circle It ships explicit-only, which is §3.8's own > 1000 ms tier, and nothing
 shipped claims otherwise.
+
+### 11.40 The program closes with cr9b; Phase D and the rehearsal mount are post-program follow-ons (orchestrator, 2026-09-05)
+
+cr9b built the reachable "Do this to the other N": a kept-canary witness derived from the run's own status
+code (every explicit Keep writes it, every undo, rewind, rollback and Stop clears it on the same render — no
+second latch, and an Instant admission is never a Keep verdict) and a call-time Assignment identity reader on
+the decision-region seam; the branch inside `ApplyRunToProject` gated on four synchronous preconditions so
+a provider seat or an un-kept run fetches nothing; the counted press that refuses unless project, currentness,
+digests and ordered targets still match the screen; the grant gate wired to its producer. Proven in Chromium
+(the browser corrected the scenario three times, honestly). Two refusals stand and are **not** a third
+wave: Phase D (Morning Review's Cull half is charged to the non-Agent family, which has 3.02 kB of room
+against a +6–10 kB estimate; §11.20 item 4 defers it rather than raising a fence) and the rehearsal
+adapters (a second hidden compositor, composite loader, tile-document builder, encoder — their own lane with
+their own byte measurement). Both are recorded as post-program follow-ons for the owner: they add to a
+feature that now works end to end. The four `agent-project` pins the lane wrote are ratified; the two modules
+that must stay precached (the synchronous coordinator seam) are the +2.90 kB against 97.83 of room.
