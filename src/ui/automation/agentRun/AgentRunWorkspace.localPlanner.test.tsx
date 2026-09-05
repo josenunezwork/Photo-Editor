@@ -1356,6 +1356,80 @@ describe('Agent Run local planner wiring', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history + 1);
   });
 
+  /**
+   * CR3d / ADR 0069 — the proposal seat's sibling of the case above, and the
+   * whole of Cut 2 end to end.
+   *
+   * cr3b had to refuse this exact gesture: a keyless proposal review that no
+   * approved plan step and no plan card backs had no lawful numeric-authorship
+   * channel, so the rail auditioned and said so. ADR 0069 (Accepted
+   * 2026-09-03, keyless-only) opened one — and this drives every link of it in
+   * one run: the rail mints an `unplanned-keyless` token against a displayed
+   * frame, the release resolves the review, the run loop consumes the token
+   * with NO plan transition stated, the execution policy accepts the released
+   * magnitude in place of the literal the goal never carried, and one ordinary
+   * checked edit commits.
+   *
+   * The goal states 50%. Nothing anywhere states 40%, which is what makes the
+   * executed value evidence rather than coincidence: it is the operator's hand
+   * on the displayed pixels, and it is the number that runs.
+   */
+  it('carries an unplanned keyless release through one proposal review into one scaled edit', async () => {
+    installDocument();
+    installLocalToolExecution();
+    const actions = railCapableCanvasActions();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    const before = {
+      revision: useEditorStore.getState().document?.revision ?? 0,
+      history: useEditorStore.getState().history.undoStack.length,
+    };
+
+    await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    // A proposal review, not a plan card: this seat has no plan at all, which
+    // is precisely the case ADR 0069 is about.
+    await screen.findByRole('button', { name: 'Approve' });
+    expect(screen.queryByTestId('agent-run-plan-review')).toBeNull();
+
+    const thumb = await screen.findByRole('slider', {
+      name: AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY,
+    });
+    await waitFor(() => expect(thumb.getAttribute('aria-valuetext')).toMatch(/^100% strength\./));
+
+    // One captured gesture authors one magnitude, and on THIS seat the release
+    // resolves the review in the same breath (cr3b's declared AX33 § 3.5
+    // narrowing). 120% of a 50% opacity is 40%, scaled from the fully-opaque
+    // baseline the derivation uses.
+    thumb.focus();
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    await waitFor(() => expect(thumb.getAttribute('aria-valuetext')).toMatch(/^102% strength\./));
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(
+        localExecution.execute.mock.calls.some(
+          ([input]) => (input as { tool: string }).tool === 'gimpshop.set_layer_properties',
+        ),
+      ).toBe(true);
+    }, { timeout: 5_000 });
+    const act = localExecution.execute.mock.calls
+      .map(([input]) => input as { tool: string; args?: Record<string, unknown> })
+      .find((input) => input.tool === 'gimpshop.set_layer_properties');
+    // The RELEASED value executed, and it is not the proposed one. The goal
+    // said 50%; the operator's hand said something else, and the policy proved
+    // that something else from the token rather than from the sentence.
+    expect(act?.args?.['opacityBps']).not.toBe(5_000);
+    expect(act?.args?.['opacityBps']).toBe(4_900);
+    // One ordinary edit: one revision, one undo entry, nothing else.
+    await waitFor(() =>
+      expect(useEditorStore.getState().document?.revision).toBe(before.revision + 1));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history + 1);
+  });
+
   // ── CR8a-feed: the critics speak about the frame the host is displaying ──
   /**
    * The evidence half of cr8a. cr8a landed the projection, the voices and the

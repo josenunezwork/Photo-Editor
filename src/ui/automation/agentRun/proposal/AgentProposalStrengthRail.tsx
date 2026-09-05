@@ -631,6 +631,23 @@ export function AgentProposalStrengthRail({
       exactValues: settled.variant.exactValues,
       percentText: formatAgentProposalStrengthPercentV1(permille),
     });
+    /**
+     * Ownership transferred with the handoff — on this seat too.
+     *
+     * `stagedReleaseRef` exists so a token that was minted and then orphaned
+     * (an unmount between the mint and the handoff) dies instead of lingering.
+     * Once `releaseStrength` has been called, the token belongs to the
+     * workspace, and on the PROPOSAL seat that call also resolves the review —
+     * which unmounts this rail before the resumed run loop can consume it. The
+     * unmount cleanup would then revoke the very grant the operator just
+     * authored, and the run loop would refuse `release-already-consumed` and
+     * tear the run down as plan drift.
+     *
+     * cr3c stated exactly this reasoning for the plan seat and expressed it by
+     * never staging there; the proposal seat needs the same sentence, and this
+     * is it. See the CR3d deviations in `.codex/cr3-the-handle.md`.
+     */
+    stagedReleaseRef.current = null;
   }, [displayStrength, identityIsLive]);
 
   // ── Geometry ────────────────────────────────────────────────────────────

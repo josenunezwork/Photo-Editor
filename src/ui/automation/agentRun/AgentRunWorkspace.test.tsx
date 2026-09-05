@@ -2527,6 +2527,21 @@ describe('Agent Run operational authority', () => {
    * the operator never typed and never released still cannot execute, and the
    * arms that admit one exact release live beside it in
    * `agentProposalStrengthRelease.test.ts` under the same title.
+   *
+   * CR3d re-pins it again, now that ADR 0069 is Accepted (2026-09-03) and one
+   * released magnitude CAN satisfy numeric authorship. What that ADR opened is
+   * one channel on one seat, and this file is the other seat: every case here
+   * runs on the Gemini companion, and ADR 0069 is keyless-only. So the refusal
+   * below is unchanged in body and stronger in meaning — it is now the pin that
+   * says the new authority did not leak to a provider run — and the second half
+   * added to it proves the provider seat cannot even reach the release surface.
+   *
+   * The POSITIVE arm cannot live here, because it cannot exist on this seat. It
+   * is `AgentRunWorkspace.localPlanner.test.tsx` → "carries an unplanned keyless
+   * release through one proposal review into one scaled edit", beside cr3c's
+   * plan-card twin, with the token-level arms in
+   * `agentProposalStrengthRelease.test.ts` and the policy-level arms in
+   * `agentExecutionPolicy.test.ts` under "the operator-released magnitude".
    */
   it('the goal proof is never widened by a variant choice: an unprovable strength is rejected fail-closed', async () => {
     const user = userEvent.setup();
@@ -2573,6 +2588,12 @@ describe('Agent Run operational authority', () => {
       { timeout: 6000 },
     );
     expect(localExecution.execute).not.toHaveBeenCalled();
+    // CR3d / ADR 0069 — and the release surface the ADR admits is not merely
+    // refused on this seat, it is absent from it. There is no strength rail on
+    // a provider run, so there is no gesture that could author a magnitude
+    // here in the first place; Compare Options remains this seat's only way to
+    // look at a different value, and looking still grants nothing.
+    expect(screen.queryByRole('slider', { name: 'Proposal strength' })).toBeNull();
   }, 15000);
 
   it('offers no preview affordance for a non-previewable proposal family', async () => {
