@@ -10,17 +10,28 @@ import {
   AGENT_CANVAS_REPLY_APPROVE_COPY,
   AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
   AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY,
+  AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
   AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+  AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY,
+  AGENT_LOOK_MARKS_READ_COPY,
   AGENT_PROPOSAL_STRENGTH_AUTHORITY_PENDING_COPY,
+  AGENT_RING_ASSIST_PEEK_DISMISS_COPY,
+  AGENT_RING_ASSIST_PEEK_SUMMARY_COPY,
   CRITIC_VOICE_COPY_V1,
   agentDeferredMilestoneWaitingSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import {
+  CIRCLE_IT_ACCEPT_LABEL,
+  CIRCLE_IT_RING_LABEL,
+} from '@/ui/canvas/segmentation-lazy/circleItCopy';
+import {
   assertNoViewportOverflow,
   collectBrowserErrors,
+  mainCanvas,
   openFreshEditor,
   openLayeredSample,
+  settleRender,
 } from './helpers';
 
 /**
@@ -1316,38 +1327,57 @@ test('Circle It on a phone: the review takes the non-modal peek, and only the la
 });
 
 /*
- * CR6b / ADR 0072 decision 8 — the post-edit marks on a phone.
+ * CR6c / north-star § 11.32 — the post-edit marks, on a phone that can reach them.
  *
- * A hotspot explains and does nothing else. On a phone that claim is sharper
- * than on a desktop, because a tap is the same gesture that commits
- * everywhere else in this workspace — so what a tap can REACH is the whole
- * question, and on a phone the answer is measured, not assumed.
+ * CR6b published the change hotspots and then measured, in Chromium on
+ * 2026-09-04, that a phone could do nothing at all with them: after a keyless
+ * commit at 375 x 812 the sheet was `aria-modal="true"` again and covered the
+ * photograph (sheet 323 x 812 over a canvas of 323 x 672), so AppShell's
+ * `isolateAgentWorkspaceModalBackground` had marked all eight sibling branches
+ * `inert`. Every pin sat in an inert subtree, `elementFromPoint` at a pin's own
+ * centre returned a control inside the sheet, and the only exit was Close —
+ * which retires the marks with the workspace. That isolation is CORRECT; what
+ * was missing was an owner that asks for the non-modal strip.
  *
- * Measured in Chromium on 2026-09-04, at 375 x 812, after this scenario's own
- * keyless commit: the Agent Run sheet is back to `aria-modal="true"` and
- * covers the photograph outright (sheet 323 x 812 over a canvas of 323 x 672),
- * so AppShell's `isolateAgentWorkspaceModalBackground` has marked all eight
- * sibling branches around it `inert`. Every published pin therefore sits in an
- * inert subtree, `elementFromPoint` at a pin's own centre returns a control
- * inside the sheet, and the pin cannot even take focus. That isolation is
- * correct — it is exactly the "no focusable background control under an
- * aria-modal ancestor" rule the CR6 spec's § 4 stops on — but its consequence
- * is that Cut B has no phone form yet: the only exit from the sheet is Close,
- * and Close retires the marks with the workspace. Opening the reading from a
- * pin is therefore proved on the desktop seat instead (see § CR6b in
- * `agent-run.browser.spec.ts`), and this scenario proves the three things that
- * ARE true on a phone: the marks publish with whole 44 px targets, no gesture
- * can reach one, and they retire with the workspace rather than being left
- * behind as focusable controls on a canvas the operator can touch again.
+ * This scenario is the positive form of the three `aria-modal` / `inert` /
+ * `elementFromPoint` assertions that stood here before it. The seat is CR1's
+ * peek substrate with a third owner kind (§ 11.22 made that a table row), its
+ * strip primary is `Keep` — the post-commit verdict, wired to the SAME
+ * retirement the next commit, Stop, Clear and Close already use — and its third
+ * control opens the shipped human-only reading for the pin in hand.
+ *
+ * A hotspot still explains and does nothing else, so History is sampled after
+ * the commit and asserted unchanged through the reading and through Keep.
  */
-test('post-edit change marks on a phone publish behind the modal sheet, and no tap of any pair mutates', async ({
+
+/**
+ * How long the shipped human-only Pixel Provenance reading may take to appear.
+ *
+ * `inspectPixelProvenance` is a synchronous walk of up to 64 compositor stages
+ * and the spatial ones re-render the whole document, so on the 1600 x 1000
+ * layered sample it blocks the main thread for about twenty seconds. Measured
+ * in Chromium on 2026-09-04 from the desktop scenario's own pin: 19,861 ms WITH
+ * CR6b's display-only sidecar and 20,447 ms WITHOUT it — the sidecar is not the
+ * cost, the shipped reading is, and `docs-screenshots.spec.ts` has budgeted
+ * 30 s for the same dialog on the same document since 2026-08-31. North-star
+ * § 11.32 recorded shrinking it as a `pixelProvenance.ts` task for the owner,
+ * outside this program. The wait below still rides the dialog itself; only its
+ * budget is honest about what the product does.
+ */
+const PIXEL_PROVENANCE_READING_TIMEOUT_MS = 45_000;
+
+test('post-edit change marks take the non-modal seat on a phone, and Keep settles them', async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   const browserErrors = collectBrowserErrors(page);
   const workspace = await openAgentRunOnLayeredSample(page);
   const canvas = page.locator('#canvas-workspace');
+  const modalSheet = page.locator('[data-agent-workspace-sheet="open"]');
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
   // Quiet ground: opening a document and the workspace marks nothing.
   await expect(canvas.locator('[data-transient-canvas-marks="true"]')).toHaveCount(0);
+  await expect(modalSheet).toBeVisible();
 
   await chooseLocalPlanner(workspace);
   await workspace
@@ -1359,8 +1389,8 @@ test('post-edit change marks on a phone publish behind the modal sheet, and no t
   await expect(primary).toBeEnabled();
   await primary.click();
 
-  // The keyless proposal shows on the canvas, which drops the sheet into
-  // CR1's non-modal peek; its primary control is the Approve this run needs.
+  // The keyless proposal shows on the canvas, which drops the sheet into CR1's
+  // non-modal peek; its primary control is the Approve this run needs.
   const strip = page.locator('[data-agent-canvas-reply-controls="true"]');
   const approve = strip.locator('[data-agent-canvas-reply-primary="true"]');
   await expect(approve).toBeVisible();
@@ -1371,35 +1401,50 @@ test('post-edit change marks on a phone publish behind the modal sheet, and no t
     .toBe(before.undo + 1);
   const committed = await editorHistoryState(page);
 
-  // The marks describe the frame that just committed.
+  // --- the marks describe the frame that just committed, and the seat takes
+  // the strip from CR1's owner the moment the review it belonged to is gone.
   const host = canvas.locator('[data-transient-canvas-marks="true"]');
   await expect(host).toHaveAttribute('aria-label', 'Change hotspots');
   const pins = host.locator('[data-transient-canvas-mark-id]');
   await expect.poll(async () => pins.count()).toBeGreaterThan(0);
   expect(await pins.count()).toBeLessThanOrEqual(3);
-  for (const pin of await pins.all()) {
-    const box = await visibleBox(pin);
-    expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
-    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+
+  const marksStrip = page.locator('[data-agent-look-marks-strip="true"]');
+  await expect(marksStrip).toBeVisible();
+  await expect(marksStrip).toContainText(AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY);
+  await expect(peekSheet).toHaveCount(1);
+  await expect(modalSheet).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveCount(0);
+
+  // --- and the strip's two controls are labelled 44 px buttons, measured
+  // against their clipping ancestors rather than by their own rectangles.
+  const keep = marksStrip.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY });
+  const read = marksStrip.getByRole('button', { name: AGENT_LOOK_MARKS_READ_COPY });
+  for (const [name, control] of [['keep', keep], ['read', read]] as const) {
+    await expect(control).toBeVisible();
+    const box = await visibleBox(control);
+    expect(box.height, name).toBeGreaterThanOrEqual(44);
+    expect(box.width, name).toBeGreaterThan(0);
   }
 
-  // --- what a tap can reach, asked of the DOM rather than assumed. The review
-  // sheet is aria-modal over the whole photograph, so the shell has isolated
-  // every branch around it: each pin is inside an `inert` subtree, the point
-  // at a pin's own centre belongs to the sheet, and focus cannot be placed on
-  // one either. There is no gesture here that reaches a hotspot, which is the
-  // strongest form of "no tap of any pair mutates".
+  // --- what a tap can reach, asked of the DOM rather than assumed. This is the
+  // exact evaluation CR6b's scenario ran to prove the marks were UNREACHABLE;
+  // every value it returned has flipped, and the strip lives in the peek host,
+  // a sibling of the review column rather than a descendant of it.
   expect(
     await page.evaluate(() => {
-      const sheet = document.querySelector('[data-agent-workspace-sheet="open"]');
+      const sheet = document.querySelector('[data-agent-workspace-sheet="peek"]');
+      const column = document.querySelector('[data-agent-workspace-column="sheet"]');
+      const peekHost = document.querySelector('[data-agent-canvas-reply-peek-host="true"]');
+      const controls = document.querySelector('[data-agent-look-marks-strip="true"]');
       const marks = [
         ...document.querySelectorAll<HTMLElement>('[data-transient-canvas-mark-id]'),
       ];
-      if (!sheet || marks.length === 0) {
+      if (!sheet || !column || !peekHost || !controls || marks.length === 0) {
         throw new Error('The phone marks topology is not mounted.');
       }
       return {
-        anyPinIsTopmostAtItsOwnCentre: marks.some((mark) => {
+        everyPinIsTopmostAtItsOwnCentre: marks.every((mark) => {
           const rect = mark.getBoundingClientRect();
           return (
             document.elementFromPoint(
@@ -1408,44 +1453,57 @@ test('post-edit change marks on a phone publish behind the modal sheet, and no t
             ) === mark
           );
         }),
-        anyPinTakesFocus: marks.some((mark) => {
-          mark.focus();
-          return document.activeElement === mark;
-        }),
-        everyPinInert: marks.every((mark) => mark.closest('[inert]') !== null),
+        everyPinInert: marks.some((mark) => mark.closest('[inert]') !== null),
+        firstPinTakesFocus: (() => {
+          const first = marks[0];
+          first?.focus();
+          return document.activeElement === first;
+        })(),
         sheetIsModal: sheet.getAttribute('aria-modal'),
+        stripInsidePeekHost: peekHost.contains(controls),
+        stripInsideReviewColumn: column.contains(controls),
       };
     }),
   ).toEqual({
-    anyPinIsTopmostAtItsOwnCentre: false,
-    anyPinTakesFocus: false,
-    everyPinInert: true,
-    sheetIsModal: 'true',
+    everyPinIsTopmostAtItsOwnCentre: true,
+    everyPinInert: false,
+    firstPinTakesFocus: true,
+    sheetIsModal: null,
+    stripInsidePeekHost: true,
+    stripInsideReviewColumn: false,
   });
-  expect(await editorHistoryState(page)).toEqual(committed);
 
-  // --- and they retire with the workspace. Closing the sheet is the only way
-  // back to the photograph on a phone, and it takes the pins with it: the
-  // canvas the operator can finally touch is never left holding focusable
-  // controls for a run that is no longer on screen. A live run makes Close a
-  // deliberate two-step, and discarding the run still keeps the edit it
-  // already applied — so History must not move here either.
-  await touchTap(page, page.getByRole('button', { name: 'Close the Agent workspace' }));
-  const closeConfirmation = page.getByRole('alertdialog', {
-    name: 'Close the Agent Workspace?',
-  });
-  await expect(closeConfirmation).toBeVisible();
-  await touchTap(page, closeConfirmation.getByRole('button', { name: 'Close & Discard Run' }));
+  // --- a tap on a pin opens the shipped human-only reading, and the reading
+  // changes nothing. `touchTap` scrolls without hovering on purpose: a mouse
+  // move over a mark is an audition on the pre-edit host and a phone has no
+  // mouse.
+  await touchTap(page, pins.first());
+  const inspector = page.getByRole('dialog', { name: 'Pixel Provenance Inspector' });
+  await expect(inspector).toBeVisible({ timeout: PIXEL_PROVENANCE_READING_TIMEOUT_MS });
+  await expect(inspector.locator('[data-pixel-provenance-agent-step]'))
+    .toContainText(/Agent step \d+ · checkpoint \d+/);
+  expect(await editorHistoryState(page)).toEqual(committed);
+  // Addressed to the dialog, never bare: an unaddressed key after a pointer-only
+  // gesture goes to `document.body` and reaches no handler.
+  await inspector.press('Escape');
+  await expect(inspector).toHaveCount(0);
+
+  // --- Keep settles the seat. It is the post-commit verdict on an edit that
+  // already landed, so it retires the annotation and touches nothing else: the
+  // pins go, peek ends, the sheet is the ordinary review again, focus is not
+  // stranded on `<body>`, and History is exactly where the commit left it.
+  await touchTap(page, keep);
   await expect(host).toHaveCount(0);
+  await expect(marksStrip).toHaveCount(0);
+  await expect(peekSheet).toHaveCount(0);
+  await expect(modalSheet).toBeVisible();
   await expect
-    .poll(async () =>
-      page.evaluate(() => {
-        const workspace = document.querySelector('#canvas-workspace');
-        if (!workspace) return 'missing';
-        return workspace.closest('[inert]') === null ? 'live' : 'inert';
-      }),
-    )
-    .toBe('live');
+    .poll(async () => page.evaluate(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body) return 'body';
+      return active.closest('[data-agent-workspace-sheet]') === null ? 'outside' : 'inside-sheet';
+    }))
+    .toBe('inside-sheet');
   expect(await editorHistoryState(page)).toEqual(committed);
   await assertNoViewportOverflow(page);
   browserErrors.assertClean();
@@ -1549,5 +1607,274 @@ test('reads the critics\u2019 measurement in phone peek at 375 by 812', async ({
   await expect(suggestions.getByRole('button')).toHaveCount(0);
   await assertNoViewportOverflow(page);
   expect(await editorHistoryState(page)).toEqual(before);
+  browserErrors.assertClean();
+});
+
+/* ── CR6c — the two Circle It gaps cr7c handed up (north-star § 11.39) ───────
+ *
+ * Cut 2 shipped the ring's mode, gesture, staging rule and copy with no visible
+ * way to choose them, and with no phone form at all. The two scenarios below
+ * are one each. They deliberately sit at opposite widths: the tool option is an
+ * editor control and belongs beside the canvas it draws on, and the phone form
+ * is only a question at the width where the sheet covers that canvas.
+ */
+
+/** Draws a ring on the canvas with real mouse input, gated on quiet ground. */
+async function drawRingWithMouse(page: Page, canvas: Locator): Promise<void> {
+  // `hover()` first, for the reason the playbook's first proven trap gives: a
+  // raw `mouse.down()` at a `boundingBox()` neither scrolls nor complains, so
+  // it presses empty viewport and the scenario fails with no locator error.
+  await canvas.hover();
+  const box = await canvas.boundingBox();
+  expect(box, 'the canvas has no box to draw on').not.toBeNull();
+  const cx = box!.x + box!.width / 2;
+  const cy = box!.y + box!.height / 2;
+  const r = Math.min(box!.width, box!.height) / 6;
+  await page.mouse.move(cx + r, cy);
+  await page.mouse.down();
+  for (let step = 1; step <= 12; step += 1) {
+    const angle = (step / 12) * Math.PI * 2;
+    await page.mouse.move(cx + r * Math.cos(angle), cy + r * Math.sin(angle));
+  }
+  await page.mouse.up();
+}
+
+/** Document identity and History depth — the "nothing was published" witness. */
+async function circleItFacts(page: Page): Promise<{
+  hasSelection: boolean;
+  undo: number;
+  undoTop: string | null;
+}> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const undo = state.history.undoStack;
+    return {
+      hasSelection: state.document?.selection?.bounds != null,
+      undo: undo.length,
+      undoTop: undo.length > 0 ? (undo[undo.length - 1]?.label ?? null) : null,
+    };
+  });
+}
+
+test.describe('the Circle Region tool option', () => {
+  // Desktop, and no touch: this is the editor's own Lasso options bar, which is
+  // where a person choosing a selection mode actually is. The file's 375 px
+  // touch context is the wrong question for it.
+  test.use({ hasTouch: false, isMobile: false, viewport: { height: 1000, width: 1440 } });
+
+  /**
+   * cr7 § 3.4 asked for "a visible Lasso option named `Circle Region`" and
+   * cr7c could not build it: `LassoMode` and its exhaustive tables sit in five
+   * files outside Cut 2's ownership, so the ring shipped armed only by the
+   * Agent Run composer's settled noun. This is the option, end to end — chosen
+   * from the options bar, drawn with a real pointer, staged rather than
+   * published, and accepted by the one labelled press the ring has ever had.
+   */
+  test('arms the ring from the Lasso options bar, and pointer-up still only stages it', async ({
+    page,
+  }) => {
+    const browserErrors = collectBrowserErrors(page);
+    await openFreshEditor(page);
+    await openLayeredSample(page);
+    await page.evaluate(async () => {
+      const editor = await import('/src/state/editorStore.ts');
+      editor.useEditorStore.getState().setExperienceMode('pro');
+      // Which control selects a TOOL is the toolbar's contract, not this
+      // option's; what this scenario owns is the mode toggle beside it.
+      editor.useEditorStore.getState().setActiveTool('lasso');
+    });
+    const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
+    if (await restore.isVisible()) await restore.getByRole('button', { name: 'Discard' }).click();
+
+    const circleRegion = page.getByRole('button', { name: 'Circle Region lasso mode' });
+    await expect(circleRegion).toBeVisible();
+    await settleRender(page);
+    const before = await circleItFacts(page);
+    expect(before.hasSelection).toBe(false);
+
+    // --- a freehand ring first, to show the option is what changes the
+    // behaviour rather than the gesture. This drag publishes a selection.
+    await drawRingWithMouse(page, mainCanvas(page));
+    await expect.poll(async () => (await circleItFacts(page)).hasSelection).toBe(true);
+    const freehand = await circleItFacts(page);
+    expect(freehand.undo).toBe(before.undo + 1);
+    expect(freehand.undoTop).toBe('Lasso select');
+    await expect(page.getByTestId('circle-it-candidate-host')).toHaveCount(0);
+
+    // --- the same gesture with the option chosen stages instead of publishing.
+    await circleRegion.click();
+    await settleRender(page);
+    const armed = await circleItFacts(page);
+    await drawRingWithMouse(page, mainCanvas(page));
+
+    const host = page.getByTestId('circle-it-candidate-host');
+    await expect(host).toBeVisible();
+    const staged = await circleItFacts(page);
+    expect(staged.undo, 'pointer-up added a History entry').toBe(armed.undo);
+    expect(staged.undoTop, 'pointer-up published a selection').toBe(armed.undoTop);
+
+    // --- and the ring's one acceptance is unchanged: a labelled press, on the
+    // review the canvas mounts for itself, with no model result required.
+    const accept = host.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL });
+    await expect(accept).toBeVisible();
+    await accept.click();
+    await expect.poll(async () => (await circleItFacts(page)).undo).toBe(armed.undo + 1);
+    expect((await circleItFacts(page)).undoTop).toBe(CIRCLE_IT_RING_LABEL);
+    await expect(host).toHaveCount(0);
+    browserErrors.assertClean();
+  });
+});
+
+/**
+ * CR6c — the ring's phone form (north-star § 11.39).
+ *
+ * cr7c measured the gap here and recorded it rather than papering over it: at
+ * 375 x 812 the Agent Run sheet is a full-height modal over the canvas —
+ * `canvas.hover()` times out naming the goal textarea as the intercepting
+ * element — and dismissing the sheet to reach the canvas unmounts
+ * `GoalComposer`, whose cleanup aborts the request and so disarms the ring.
+ * cr7 § 4 assumed CR1's peek would carry it, but peek is entered when a RUN
+ * reaches a review and a settled noun starts no run.
+ *
+ * The seat is a fourth peek owner kind, and it is entered by a LABELLED PRESS
+ * rather than by the offer appearing: peek takes the whole review column out of
+ * the tab order, so a seat that opened itself the moment a goal settled would
+ * take the goal field away from someone still typing into it. That press is the
+ * first assertion below.
+ */
+test('the armed ring gets a phone seat, and only the labelled press publishes the region', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await openAgentRunOnLayeredSample(page);
+  const canvas = page.locator('#canvas-workspace');
+  const modalSheet = page.locator('[data-agent-workspace-sheet="open"]');
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+  await expect(modalSheet).toBeVisible();
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('brighten the subject by 20');
+
+  // The composer's settled noun is the door, and it opens only after the canvas
+  // returned a settled two-scope reading of this document.
+  const readout = workspace.getByTestId('agent-run-circle-it-noun');
+  await expect(readout).toBeVisible();
+  await expect(readout).toContainText('Subject');
+
+  // --- the offer alone changes nothing: the sheet is still the full review and
+  // the goal field is still reachable.
+  await expect(modalSheet).toBeVisible();
+  await expect(peekSheet).toHaveCount(0);
+  await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toBeEnabled();
+
+  const open = readout.getByRole('button', { name: AGENT_RING_ASSIST_PEEK_SUMMARY_COPY });
+  await expect(open).toBeVisible();
+  const box = await visibleBox(open);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  await settleRender(page);
+  const before = await circleItFacts(page);
+  expect(before.hasSelection).toBe(false);
+  await touchTap(page, open);
+
+  // --- the seat: non-modal, canvas live, strip in the peek host.
+  await expect(peekSheet).toHaveCount(1);
+  await expect(modalSheet).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveCount(0);
+  const ringStrip = page.locator('[data-agent-ring-assist-strip="true"]');
+  await expect(ringStrip).toBeVisible();
+  expect(
+    await page.evaluate(() => {
+      const column = document.querySelector('[data-agent-workspace-column="sheet"]');
+      const peekHost = document.querySelector('[data-agent-canvas-reply-peek-host="true"]');
+      const controls = document.querySelector('[data-agent-ring-assist-strip="true"]');
+      const workspaceCanvas = document.querySelector('#canvas-workspace');
+      if (!column || !peekHost || !controls || !workspaceCanvas) {
+        throw new Error('The ring seat topology is not mounted.');
+      }
+      return {
+        canvasInert: workspaceCanvas.closest('[inert]') !== null,
+        columnInert: column.hasAttribute('inert'),
+        stripInsidePeekHost: peekHost.contains(controls),
+        stripInsideReviewColumn: column.contains(controls),
+      };
+    }),
+  ).toEqual({
+    canvasInert: false,
+    columnInert: true,
+    stripInsidePeekHost: true,
+    stripInsideReviewColumn: false,
+  });
+
+  // --- and now the gesture cr7c could not reach at all. Pointer-up stages;
+  // nothing is published between the release and the press.
+  await drawRingWithMouse(page, canvas);
+  const host = page.getByTestId('circle-it-candidate-host');
+  await expect(host).toBeVisible();
+  const staged = await circleItFacts(page);
+  expect(staged.undo, 'pointer-up added a History entry').toBe(before.undo);
+  expect(staged.hasSelection, 'pointer-up published a selection').toBe(false);
+
+  const accept = host.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL });
+  await expect(accept).toBeVisible();
+  await touchTap(page, accept);
+  await expect.poll(async () => (await circleItFacts(page)).hasSelection).toBe(true);
+  const applied = await circleItFacts(page);
+  expect(applied.undo).toBe(before.undo + 1);
+  expect(applied.undoTop).toBe(CIRCLE_IT_RING_LABEL);
+  await expect(host).toHaveCount(0);
+
+  // --- the region is the person's now, so the seat is over: the offer no
+  // longer names a ring, the strip is gone, and the review sheet is back.
+  await expect(ringStrip).toHaveCount(0);
+  await expect(peekSheet).toHaveCount(0);
+  await expect(modalSheet).toBeVisible();
+  await assertNoViewportOverflow(page);
+  browserErrors.assertClean();
+});
+
+/**
+ * The other half of the seat: "not now".
+ *
+ * The strip's one control withdraws the offer, and withdrawing has to reach the
+ * canvas — the request's AbortSignal is what disarms the ring there. A seat
+ * that only hid its own strip would leave a Lasso quietly staging rings behind
+ * a sheet the person just asked to have back.
+ */
+test('the ring seat hands the review sheet back, and the ring with it', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await openAgentRunOnLayeredSample(page);
+  const modalSheet = page.locator('[data-agent-workspace-sheet="open"]');
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('brighten the subject by 20');
+  const readout = workspace.getByTestId('agent-run-circle-it-noun');
+  await expect(readout).toBeVisible();
+  await touchTap(page, readout.getByRole('button', { name: AGENT_RING_ASSIST_PEEK_SUMMARY_COPY }));
+
+  const ringStrip = page.locator('[data-agent-ring-assist-strip="true"]');
+  await expect(ringStrip).toBeVisible();
+  await expect(peekSheet).toHaveCount(1);
+
+  await settleRender(page);
+  const before = await circleItFacts(page);
+  await touchTap(page, ringStrip.getByRole('button', { name: AGENT_RING_ASSIST_PEEK_DISMISS_COPY }));
+
+  await expect(ringStrip).toHaveCount(0);
+  await expect(peekSheet).toHaveCount(0);
+  await expect(modalSheet).toBeVisible();
+  // The goal field is reachable again, which is the whole reason the seat is a
+  // press rather than an automatic transition.
+  await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toBeEnabled();
+
+  // And the ring is disarmed: a drag on the canvas that the sheet no longer
+  // covers would have staged one. Nothing was published either way.
+  expect(await circleItFacts(page)).toEqual(before);
+  await assertNoViewportOverflow(page);
   browserErrors.assertClean();
 });
