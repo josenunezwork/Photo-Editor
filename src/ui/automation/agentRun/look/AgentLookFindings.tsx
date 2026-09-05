@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type Point
 
 import type { AgentLookFindingV1 } from '@/lib/automation/agent/agentLookFinding';
 import { AgentCanvasReplyControls } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
+import type { CanvasReplyMeasuredFrameV1 } from '@/ui/automation/agentRun/workspace/CriticFrameVoices';
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import {
   transientCanvasMarkHoverAuditionsV1,
@@ -36,6 +37,16 @@ export interface AgentLookFindingsProps {
   /** True once a staged model for the active finding is on the canvas. */
   readonly auditionReady: boolean;
   readonly busy: boolean;
+  /**
+   * CR8-evidence — the controller's reading of the auditioned frame, keyed by
+   * the finding id this component renders as that frame.
+   *
+   * Forwarded and nothing else: this component derives no evidence, holds no
+   * inspection port, and cannot tell a reading from any other prop. Absent or
+   * empty, the host renders no readings — measurement is a thing the caller
+   * opts into by having measured.
+   */
+  readonly frameMeasurements?: readonly CanvasReplyMeasuredFrameV1[];
   readonly statusMessage: string;
   readonly onAudition: (findingId: string | null) => void;
   readonly onApprove: (findingId: string) => void;
@@ -48,6 +59,7 @@ export function AgentLookFindings({
   activeFindingId,
   auditionReady,
   busy,
+  frameMeasurements,
   statusMessage,
   onAudition,
   onApprove,
@@ -237,6 +249,7 @@ export function AgentLookFindings({
       */}
       {peekActive && activeFinding ? (
         <AgentCanvasReplyControls
+          {...(frameMeasurements === undefined ? {} : { frameMeasurements })}
           frameGroups={[{
             frames: findings.map((finding) => ({
               id: finding.id,

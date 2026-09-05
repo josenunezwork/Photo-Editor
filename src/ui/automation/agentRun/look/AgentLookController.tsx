@@ -22,12 +22,19 @@ import {
   type AgentLookStagedFixV1,
 } from '@/lib/automation/agent/execution/agentLookExecution';
 import { evaluateAgentOutcomeExpectationV1, type AgentOutcomeExpectationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
-import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
+import type {
+  AgentImageInspectionMetric,
+  AgentImageInspectionV1,
+} from '@/lib/automation/agent/agentImageInspection';
 import type { AgentImageInspectionRequest } from '@/lib/automation/agent/canvasPort';
 import type {
   TransientDocumentPreviewActionResult,
   TransientDocumentPreviewRequest,
 } from '@/lib/shell/transientDocumentPreview';
+import type {
+  DisplayedTransientFrameInspectionRequestV1,
+  DisplayedTransientFrameV1,
+} from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
 import type {
   TransientCanvasMarksRequestV1,
   TransientCanvasMarksResultV1,
@@ -36,6 +43,10 @@ import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
+import {
+  loadAgentCriticInspectionGroupsV1,
+  type CanvasReplyMeasuredFrameV1,
+} from '@/ui/automation/agentRun/workspace/CriticFrameVoices';
 
 import { AgentLookFindings } from './AgentLookFindings';
 import {
@@ -77,6 +88,25 @@ export interface AgentLookControllerPortsV1 {
   readonly previewTransientDocument: (request: TransientDocumentPreviewRequest) => TransientDocumentPreviewActionResult;
   readonly readBinding: () => AgentLookSourceBindingV1 | null;
   readonly execution: AgentLookExecutionPortsV1;
+  /*
+    ── CR8-evidence (north-star § 11.36) — the audition's two reading ports ──
+
+    Optional, and absent means the audition is simply unmeasured: a host with
+    no compositor readback renders the findings exactly as it does today. They
+    are the SAME two ports cr8a-feed reads for a proposal frame, in the same
+    order and with the same meaning — the committed half through the
+    store-bound `inspectImage` above, and the speculative half through cr3b's
+    displayed-frame readback, which refuses outright rather than substituting
+    the committed canvas for the frame nobody has committed.
+  */
+  readonly awaitDisplayedTransientFrame?: (
+    ownerToken: string,
+    leaseToken: string,
+  ) => Promise<DisplayedTransientFrameV1 | null>;
+  readonly inspectDisplayedTransientFrame?: (
+    frame: DisplayedTransientFrameV1,
+    request: DisplayedTransientFrameInspectionRequestV1,
+  ) => Promise<AgentImageInspectionV1 | null>;
 }
 
 export type AgentLookStatusV1 =
@@ -146,6 +176,8 @@ export function useAgentLookPortsV1(): AgentLookControllerPortsV1 | null {
       };
     };
     return {
+      awaitDisplayedTransientFrame: actions.awaitDisplayedTransientFrame,
+      inspectDisplayedTransientFrame: actions.inspectDisplayedTransientFrame,
       inspectImage: actions.inspectImage,
       presentMarks: actions.presentTransientCanvasMarks,
       previewTransientDocument: actions.previewTransientDocument,
@@ -216,6 +248,8 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
     clearMarks();
     setStaged(null);
     setActiveFindingId(null);
+    // CR8-evidence — the readings go with the frame they describe.
+    setLookFrameMeasurements([]);
   }, [clearMarks, clearPreview]);
 
   const sentences = useMemo(() => {
@@ -411,6 +445,104 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
 
   /* ── Audition ───────────────────────────────────────────────────────────── */
 
+  /*
+    ══ CR8-evidence: the critics on a Look audition (north-star § 11.36) ═════
+
+    cr8a-feed refused this seat because Look's one speculative frame is
+    admitted, held and revoked inside THIS controller, and threading an
+    optional prop through the presentational component with no caller able to
+    fill it would have landed dead code. With the controller in scope the
+    audition is measurable by exactly the mechanism that lane built.
+
+    ## The two halves, and why neither is a new capability
+    The committed half is the photograph the findings were measured on — the
+    binding's own source document, read through the shipped store-bound
+    `inspectImage`. The speculative half is the staged correction the operator
+    is looking at, read through cr3b's displayed-frame readback under this
+    controller's own preview lease. Both ports already ship; this adds no
+    readback the audition did not already justify, and it takes none at all
+    until a human has auditioned a finding.
+
+    ## What it may never become
+    A reading. It cannot approve, keep, revert, stage, or restage anything —
+    the staged model, the commit and the Look check are untouched — and it is
+    revoked with the audition it describes: every generation bump clears it, so
+    a reading can never outlive the pixels it read.
+  */
+  const [lookFrameMeasurements, setLookFrameMeasurements] =
+    useState<readonly CanvasReplyMeasuredFrameV1[]>([]);
+
+  /**
+   * Measures one auditioned finding's frame and publishes the reading, or
+   * nothing.
+   *
+   * Fire-and-forget by construction: the audition must not wait on a readback,
+   * and a refused import, a refused inspection, or a frame replaced mid-capture
+   * all publish nothing rather than describing pixels that have left the
+   * screen. The generation captured at the call is re-checked after every
+   * await, which is the same fence every other continuation in this file uses.
+   */
+  const measureAuditionedFrame = useCallback((input: {
+    readonly binding: AgentLookSourceBindingV1;
+    readonly findingId: string;
+    readonly actionId: string;
+    readonly generation: number;
+    readonly leaseToken: string;
+    readonly ports: AgentLookControllerPortsV1;
+  }): void => {
+    const awaitFrame = input.ports.awaitDisplayedTransientFrame;
+    const inspectDisplayed = input.ports.inspectDisplayedTransientFrame;
+    if (!awaitFrame || !inspectDisplayed) return;
+    const live = () => generationRef.current === input.generation;
+    void (async () => {
+      let metrics: readonly AgentImageInspectionMetric[];
+      try {
+        metrics = await loadAgentCriticInspectionGroupsV1();
+      } catch {
+        // Offline before first use, or a failed chunk. The findings render
+        // exactly as they do today; nothing about the audition changes.
+        return;
+      }
+      if (!live()) return;
+      const frame = await awaitFrame(previewOwnerToken, input.leaseToken);
+      if (!live() || frame === null) return;
+      const afterInspection = await inspectDisplayed(frame, { metrics, scope: 'document' });
+      if (!live() || afterInspection === null) return;
+      const beforeInspection = await input.ports.inspectImage({
+        documentId: input.binding.documentId,
+        expectedDocument: input.binding.sourceDocument,
+        expectedRevision: input.binding.revision,
+        metrics,
+        scope: 'document',
+      });
+      if (!live() || beforeInspection === null) return;
+      setLookFrameMeasurements([Object.freeze({
+        afterInspection,
+        beforeInspection,
+        // The perceptual pair needs an ADR 0031 checkpoint diff, and a
+        // speculative frame has no diff receipt of its own — the same reading
+        // cr8a-feed, cr8b and cr8c recorded for the same shared capability.
+        checkpointDiff: null,
+        // The shipped auto-enhance derivation at its own magnitude, which is
+        // cr8a-feed's reading of an unscrubbed proposal. Look offers no
+        // magnitude handle, so there is no other position this could be.
+        choice: Object.freeze({
+          id: input.actionId,
+          kind: 'shipped-scale' as const,
+          scalePercent: 100,
+        }),
+        documentGeneration: input.binding.documentReplacementEpoch,
+        documentId: input.binding.documentId,
+        documentRevision: input.binding.revision,
+        // CR1's frame id for this finding inside Look's own group, which is
+        // the key the host looks the evidence up by.
+        frameId: input.findingId,
+        proposalFingerprint: input.findingId,
+        reportGeneration: input.generation,
+      })]);
+    })();
+  }, [previewOwnerToken]);
+
   const audition = useCallback((findingId: string | null) => {
     if (!ports || !measurement) return;
     if (findingId === null) {
@@ -426,6 +558,8 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
       clearPreview();
       setStaged(null);
       setActiveFindingId(null);
+      // CR8-evidence — the audition ended, so the reading about it does too.
+      setLookFrameMeasurements([]);
       setStatus(measurement.findings.length > 0 ? 'findings' : 'empty');
       setStatusMessage(measurement.findings.length > 0 ? agentLookReadyMessage(measurement.findings.length) : AGENT_LOOK_EMPTY_COPY);
       return;
@@ -439,6 +573,13 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
     setActiveFindingId(findingId);
     setStatus('auditioning');
     setStatusMessage(agentLookAuditionMessage(finding.actionId));
+    /*
+      CR8-evidence — the readings on screen describe the frame that is being
+      replaced, so they are withdrawn before the next capture starts rather
+      than left to be overwritten. A short gap is honest; a stale reading
+      beside new pixels is not (cr8a-feed's same rule, same reason).
+    */
+    setLookFrameMeasurements([]);
 
     void (async () => {
       const result = await stageAgentLookFixV1(finding, measurement.binding, ports.execution, generation);
@@ -472,8 +613,27 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
       }
       previewLeaseRef.current = shown.leaseToken;
       setStaged(result.staged);
+      // CR8-evidence — measure the pixels the compositor has actually been
+      // asked to present, under this exact lease. Scheduling is outside the
+      // audition's own path: a reading may add a microtask and must never add
+      // a wait to the gesture that produced it.
+      measureAuditionedFrame({
+        actionId: finding.actionId,
+        binding: measurement.binding,
+        findingId,
+        generation,
+        leaseToken: shown.leaseToken,
+        ports,
+      });
     })();
-  }, [activeFindingId, clearPreview, measurement, ports, previewOwnerToken]);
+  }, [
+    activeFindingId,
+    clearPreview,
+    measureAuditionedFrame,
+    measurement,
+    ports,
+    previewOwnerToken,
+  ]);
 
   /* ── The one explicit activation ────────────────────────────────────────── */
 
@@ -508,6 +668,10 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
       clearMarks();
       setActiveFindingId(null);
       setStaged(null);
+      // CR8-evidence — the audition became a commit, so its reading is retired
+      // with the findings below. The Look check that follows is the shipped
+      // outcome verdict, and no critic reading feeds it.
+      setLookFrameMeasurements([]);
       /*
         The findings described the frame this commit just replaced, so they are
         retired with it — not left on screen offering to preview a correction
@@ -596,6 +760,10 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
       auditionReady={staged !== null}
       busy={status === 'committing'}
       findings={measurement?.findings ?? []}
+      // CR8-evidence — the readings for the one auditioned frame, keyed by the
+      // finding id the peek host renders as its frame. Empty is the ordinary
+      // state and renders nothing at all.
+      frameMeasurements={lookFrameMeasurements}
       onApprove={approve}
       onAudition={audition}
       onCancel={dismiss}

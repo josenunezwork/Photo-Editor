@@ -346,8 +346,11 @@ import {
 import type { AgentInstantPostureAvailabilityV1 } from '@/ui/automation/agentRun/run/AgentInstantPostureControl';
 import {
   AGENT_INSTANT_RUN_HISTORY_BEFORE_FRAME_ID_V1,
+  agentInstantRunHistoryFrameMeasurementsV1,
+  agentInstantRunHistoryReadingV1,
   AgentInstantRunHistoryFrames,
   type AgentInstantRunHistoryEditV1,
+  type AgentInstantRunHistoryEvidenceHalfV1,
 } from '@/ui/automation/agentRun/run/AgentInstantRunHistoryFrames';
 import type { TransientComparisonCheckpointHandleV1 } from '@/lib/effect/effectComparison';
 import { automationTransientBranchActive } from '@/ui/canvas/transientDocumentLifecycle';
@@ -6378,25 +6381,72 @@ export function AgentRunWorkspace({
         const expectationGroups = expectationForEvaluation
           ? outcomeExpectationInspectionGroupsV1(expectationForEvaluation)
           : [];
+        /*
+          ── CR8-evidence: the run loop's capture gate, widened (§ 3.3) ──────
+
+          The critics read five metric groups the outcome expectation does not
+          ask for, and cr8a-feed refused the run-history seat rather than print
+          "8 checks not measured" under every frame. Widening is what makes an
+          honest reading possible, and it is deliberately a UNION rather than a
+          second readback: the evaluator's own docblock says "a capture host
+          unions these with whatever the outcome expectation already requests,
+          so the critics ride the same single readback rather than adding one".
+
+          Three properties this must not lose, and does not:
+
+           * the OUTCOME baseline is unchanged. `expectationBaseline` is still
+             assigned only under the exact condition it always was, so a turn
+             with no expectation still evaluates against `null` and a widened
+             capture can never turn an unverifiable verdict into a graded one.
+             The extra groups ride along in the same object; the evaluator
+             reads the assertions it was given and ignores the rest.
+           * nothing is captured for a seat that cannot use it. The critic half
+             is asked for only while a live Instant window could mark the edit
+             that is about to be executed — no window, no import, no readback,
+             and every provider seat is untouched.
+           * the capture carries the identity it read. `revision` and
+             `documentId` travel with the pixels so the mark below can prove
+             the pair describes ITS command rather than assuming the last
+             capture belongs to the next mark.
+        */
+        const criticGroups = await instantCriticInspectionGroups();
+        const captureGroups: readonly AgentImageInspectionMetric[] =
+          criticGroups.length === 0
+            ? expectationGroups
+            : Object.freeze([...new Set([...expectationGroups, ...criticGroups])]);
+        instantCriticEvidenceRef.current = { after: null, before: null };
         let expectationBaseline: AgentImageInspectionV1 | null = null;
         if (
-          expectationForEvaluation &&
-          expectationGroups.length > 0 &&
+          ((expectationForEvaluation && expectationGroups.length > 0) ||
+            criticGroups.length > 0) &&
           actions?.inspectImage &&
           !controller.signal.aborted &&
           !stopRequestedRef.current
         ) {
+          let captured: AgentImageInspectionV1 | null = null;
           try {
-            expectationBaseline = await actions.inspectImage({
+            captured = await actions.inspectImage({
               documentId: observedDocument.id,
               expectedDocument: observedDocument,
               expectedRevision: observedDocument.revision,
-              metrics: expectationGroups,
+              metrics: captureGroups,
               scope: 'document',
             });
           } catch {
-            expectationBaseline = null;
+            captured = null;
           }
+          expectationBaseline =
+            expectationForEvaluation && expectationGroups.length > 0 ? captured : null;
+          instantCriticEvidenceRef.current = {
+            after: null,
+            before: criticGroups.length > 0 && captured !== null
+              ? Object.freeze({
+                documentId: observedDocument.id,
+                inspection: captured,
+                revision: observedDocument.revision,
+              })
+              : null,
+          };
         }
         // Visual checkpoint baseline (lane B): a bounded local raster capture
         // taken immediately before the approved mutation so the result review
@@ -6709,26 +6759,56 @@ export function AgentRunWorkspace({
             // already exist (numeric before/after inspections plus any local
             // checkpoint-diff receipt). A missing receipt reads as absent and
             // the evaluator classifies the verdict unverifiable — fail closed.
+            /*
+              ── CR8-evidence: the after half, on the same widened gate ───────
+
+              The mirror of the baseline above. One readback of the committed
+              document serves both readers, the outcome half is still assigned
+              only under its original condition, and the critic half is kept
+              only when the before half exists — a lone after is not a
+              measurement of anything and must never be paired with a stale
+              baseline from an earlier turn.
+
+              It runs before `markInstantCommand` below, which is the boundary
+              where the mutation checkpoint and the commit witness have proven
+              this exact published command; that is why the pair can be bound
+              to the mark rather than to a guess about which edit it was.
+            */
+            let criticAfterCapture: AgentImageInspectionV1 | null = null;
+            const criticBeforeCapture = instantCriticEvidenceRef.current.before;
+            if (
+              ((expectationForEvaluation && expectationGroups.length > 0) ||
+                criticBeforeCapture !== null) &&
+              committedDocument &&
+              actions?.inspectImage &&
+              committedDocument === useEditorStore.getState().document
+            ) {
+              try {
+                criticAfterCapture = await actions.inspectImage({
+                  documentId: committedDocument.id,
+                  expectedDocument: committedDocument,
+                  expectedRevision: committedDocument.revision,
+                  metrics: captureGroups,
+                  scope: 'document',
+                });
+              } catch {
+                criticAfterCapture = null;
+              }
+            }
+            instantCriticEvidenceRef.current = {
+              after: criticBeforeCapture !== null && criticAfterCapture !== null && committedDocument
+                ? Object.freeze({
+                  documentId: committedDocument.id,
+                  inspection: criticAfterCapture,
+                  revision: committedDocument.revision,
+                })
+                : null,
+              before: criticBeforeCapture,
+            };
             let outcomeEvaluation: AgentOutcomeEvaluationV1 | null = null;
             if (expectationForEvaluation && committedDocument) {
-              let afterInspection: AgentImageInspectionV1 | null = null;
-              if (
-                expectationGroups.length > 0 &&
-                actions?.inspectImage &&
-                committedDocument === useEditorStore.getState().document
-              ) {
-                try {
-                  afterInspection = await actions.inspectImage({
-                    documentId: committedDocument.id,
-                    expectedDocument: committedDocument,
-                    expectedRevision: committedDocument.revision,
-                    metrics: expectationGroups,
-                    scope: 'document',
-                  });
-                } catch {
-                  afterInspection = null;
-                }
-              }
+              const afterInspection: AgentImageInspectionV1 | null =
+                expectationGroups.length > 0 ? criticAfterCapture : null;
               outcomeEvaluation = evaluateAgentOutcomeExpectationV1(
                 expectationBaseline,
                 afterInspection,
@@ -7867,6 +7947,92 @@ export function AgentRunWorkspace({
     [instantPlanDigest],
   );
 
+  /*
+    ══ CR8-evidence (north-star § 11.36, spec § 3.3) ════════════════════════
+
+    Everything this lane adds to the run loop, in one place: the memoised
+    request for the critics' metric groups, the two evidence halves the
+    widened capture gate above fills in, and — at the mark below — the one
+    call that binds them to the command that was just proven to be the
+    agent's own.
+
+    ## Why the mark is the boundary
+    A reading is only honest if it names the edit it describes, and this file
+    has exactly one place where an edit's identity is proven rather than
+    assumed: the branch where the mutation checkpoint and the commit witness
+    have both confirmed a newly published top command, which is the branch
+    that calls `markInstantCommand`. An edit some other relief source deferred
+    gets no mark — and therefore no reading, no frame and no slot.
+
+    ## What it may never become
+    Readings only. No branch here approves, keeps, undoes, reverts, rewinds,
+    retries, grades, or resolves anything; the critics' evidence never reaches
+    the outcome evaluator, the repair driver, the trust ledger, or a receipt.
+    A failed import, a refused inspection or a pair that does not fence
+    publishes nothing, and the frame then shows no reading line at all.
+  */
+
+  /**
+   * The metric groups the critics read, over the memoised dynamic edge.
+   *
+   * Asked for only while a live Instant window could mark the edit about to be
+   * executed, so a provider seat, a run with no window, and a session that
+   * never opens Agent Run all issue zero fetches and zero readbacks. The
+   * groups are the evaluator's own — this file names no metric, no threshold
+   * and no critic code — and a failed chunk answers with an empty list, which
+   * leaves the capture gate exactly as it was before this lane.
+   */
+  const instantCriticGroupsRef = useRef<readonly AgentImageInspectionMetric[] | null>(null);
+  const instantCriticInspectionGroups = useCallback(async (): Promise<
+    readonly AgentImageInspectionMetric[]
+  > => {
+    if (!instantGrantRef.current || instantRevokingRef.current) return [];
+    const cached = instantCriticGroupsRef.current;
+    if (cached !== null) return cached;
+    try {
+      const groups = await loadAgentCriticInspectionGroupsV1();
+      instantCriticGroupsRef.current = groups;
+      return groups;
+    } catch {
+      // Offline before first use, or a failed chunk. The frames say nothing;
+      // editing, the run and its review are untouched.
+      return [];
+    }
+  }, []);
+
+  /**
+   * The turn's two captured halves, each carrying the identity it read.
+   *
+   * Rewritten at the start of every capture, so a turn that never commits
+   * cannot leave a baseline behind for the next turn's mark to adopt. The
+   * pairing fence proves the revisions anyway; this is the belt to its braces.
+   */
+  const instantCriticEvidenceRef = useRef<Readonly<{
+    after: AgentInstantRunHistoryEvidenceHalfV1 | null;
+    before: AgentInstantRunHistoryEvidenceHalfV1 | null;
+  }>>({ after: null, before: null });
+
+  /**
+   * The run-history group's readings, and the one array the host reads.
+   *
+   * Derived from the witnessed-edit records, so the readings are retired
+   * exactly when the window is: every path that clears `instantEdits` — the
+   * exit, a revoked grant, a document replacement, a rewind — takes the
+   * readings with it, and there is no second lifetime to keep in step. They
+   * are session-only by construction: nothing here writes to the Library, a
+   * receipt, a recipe or a project file.
+   */
+  const instantFrameMeasurements = useMemo(
+    () => agentInstantRunHistoryFrameMeasurementsV1(instantEdits),
+    [instantEdits],
+  );
+  const canvasReplyAndInstantMeasurements = useMemo(
+    () => (instantFrameMeasurements.length === 0
+      ? canvasReplyFrameMeasurements
+      : [...canvasReplyFrameMeasurements, ...instantFrameMeasurements]),
+    [canvasReplyFrameMeasurements, instantFrameMeasurements],
+  );
+
   /**
    * Marks one proven Instant commit, spends its window slot, and projects it
    * into the run-history frame group.
@@ -7945,6 +8111,19 @@ export function AgentRunWorkspace({
       );
       instantGrantRef.current = spent;
       setInstantGrant(spent);
+      // CR8-evidence — the readings, bound to the command this branch has just
+      // proven. The fence is the pure pairing rule: the after must be this
+      // published revision and the before exactly the revision below it, in
+      // this same document, or the edit carries none. Consumed here and
+      // cleared, so no later mark can adopt this turn's capture.
+      const reading = agentInstantRunHistoryReadingV1({
+        after: instantCriticEvidenceRef.current.after,
+        before: instantCriticEvidenceRef.current.before,
+        documentGeneration: agentRunDocumentGeneration(publishedDocument),
+        documentId: publishedDocument.id,
+        revisionAfter,
+      });
+      instantCriticEvidenceRef.current = { after: null, before: null };
       setInstantEdits((edits) => [
         ...edits,
         Object.freeze({
@@ -7952,6 +8131,7 @@ export function AgentRunWorkspace({
           historyCommandId: marked,
           pastHandBoundary: false,
           thumbnailStatus: 'pending' as const,
+          ...(reading === null ? {} : { reading }),
         }),
       ]);
     },
@@ -12176,7 +12356,19 @@ export function AgentRunWorkspace({
               allowlistStateRef={allowlistStateRef}
               canvasReply={canvasReplyPresentation}
               canvasReplyApprove={approveFromCanvasReply}
-              canvasReplyFrameMeasurements={canvasReplyFrameMeasurements}
+              /*
+                CR8-evidence — one array, two kinds of frame, and the host
+                looks each one up by the id of the frame it is displaying.
+
+                cr8a-feed's speculative reading describes the frame a pending
+                review is showing; the run-history entries describe committed
+                edits this window marked. They never collide, because a
+                proposal frame and a history frame have different ids and only
+                one frame is ever displayed. Concatenation is deliberate: a
+                merge would have to decide which reading wins for an id, and
+                there is no id for which both exist.
+              */
+              canvasReplyFrameMeasurements={canvasReplyAndInstantMeasurements}
               canvasReplySelectCommittedFrame={selectCommittedCanvasFrame}
               canvasReplySelectProposalFrame={selectProposalCanvasFrame}
               compareProposalOptions={compareProposalOptions}

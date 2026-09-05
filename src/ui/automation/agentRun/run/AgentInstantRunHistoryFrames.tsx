@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type {
   AgentCanvasReplyFrameDescriptor,
   AgentCanvasReplyFrameGroup,
 } from '@/ui/automation/agentRun/proposal/AgentCanvasReplyControls';
+import type { CanvasReplyMeasuredFrameV1 } from '@/ui/automation/agentRun/workspace/CriticFrameVoices';
 import {
   AGENT_INSTANT_BEFORE_WINDOW_FRAME_LABEL_V1,
   AGENT_INSTANT_FRAME_THUMBNAIL_UNAVAILABLE_V1,
@@ -69,6 +71,77 @@ export interface AgentInstantRunHistoryEditV1 {
   readonly pastHandBoundary: boolean;
   readonly thumbnailStatus: AgentInstantRunHistoryThumbnailStatusV1;
   readonly thumbnailUrl?: string;
+  /**
+   * CR8-evidence — what the checks read across THIS edit, or absent.
+   *
+   * Absent is the ordinary state, and it renders nothing: a frame with no
+   * record shows no reading line at all rather than announcing that eight
+   * checks were not measured, which reads as a defect rather than as the
+   * spec's stated degradation (§ 3.3, cr8a-feed's fourth deviation).
+   */
+  readonly reading?: AgentInstantRunHistoryReadingV1;
+}
+
+/**
+ * One half of a marked command's evidence, carrying the identity it describes.
+ *
+ * The identity travels WITH the pixels on purpose. A capture is taken in the
+ * run loop several awaits before the mark, and the only way to know that a
+ * baseline still describes the command about to be marked is to ask it which
+ * document and revision it read — never to assume the last capture belongs to
+ * the next mark.
+ */
+export interface AgentInstantRunHistoryEvidenceHalfV1 {
+  readonly documentId: string;
+  readonly revision: number;
+  readonly inspection: AgentImageInspectionV1;
+}
+
+/** The predecessor-bound pair one marked command carries (§ 3.3). */
+export interface AgentInstantRunHistoryReadingV1 {
+  readonly beforeInspection: AgentImageInspectionV1;
+  readonly afterInspection: AgentImageInspectionV1;
+  readonly documentId: string;
+  readonly documentGeneration: number;
+  readonly documentRevision: number;
+}
+
+/**
+ * Pairs a captured before/after with the command that has just been marked, or
+ * refuses.
+ *
+ * § 3.3 requires "frame-after versus that frame's real predecessor, never
+ * recomputed against whichever frame happens to be selected later", and this
+ * is the whole of that requirement: the after must be the published revision,
+ * the before must be exactly the revision below it, and both must be the same
+ * document. Every other combination — a baseline left over from a turn that
+ * never committed, an after read from a document a hand edit replaced, a
+ * capture that skipped a revision — is a reading of some other command, and a
+ * reading attributed to the wrong command is worse than no reading at all.
+ *
+ * Pure and total: it returns the record or `null`, and it never reads a store,
+ * a clock, or a document.
+ */
+export function agentInstantRunHistoryReadingV1(input: {
+  readonly after: AgentInstantRunHistoryEvidenceHalfV1 | null;
+  readonly before: AgentInstantRunHistoryEvidenceHalfV1 | null;
+  readonly documentGeneration: number;
+  readonly documentId: string;
+  readonly revisionAfter: number;
+}): AgentInstantRunHistoryReadingV1 | null {
+  const { after, before, documentGeneration, documentId, revisionAfter } = input;
+  if (before === null || after === null) return null;
+  if (before.documentId !== documentId || after.documentId !== documentId) return null;
+  if (!Number.isSafeInteger(revisionAfter)) return null;
+  if (after.revision !== revisionAfter) return null;
+  if (before.revision !== revisionAfter - 1) return null;
+  return Object.freeze({
+    afterInspection: after.inspection,
+    beforeInspection: before.inspection,
+    documentGeneration,
+    documentId,
+    documentRevision: revisionAfter,
+  });
 }
 
 export interface AgentInstantRunHistoryFrameGroupInputV1 {
@@ -225,6 +298,58 @@ export function buildAgentInstantRunHistoryFrameGroupV1(
     // not every agent command that has ever been in this History.
     label: agentInstantRunHistoryGroupLabelV1(edits.length),
   });
+}
+
+/**
+ * The readings this window's frames carry, in CR1's per-frame evidence shape.
+ *
+ * Keyed by the same `frameId` the group above publishes, because the host
+ * looks the evidence up by the id of the frame it is displaying. Only edits
+ * that actually carry a record appear: an unmeasured edit contributes no
+ * entry, and the before-window frame never has one at all — it is a state, not
+ * an edit, so there is no predecessor to compare it against.
+ *
+ * `choice` is `run-history` for every entry, which is what makes these frames
+ * voice-only: the critic surface refuses to offer a history frame as an
+ * alternative, and refuses to put a control under one, on that discriminant
+ * alone (§ 3.3). Nothing here can reach rewind, Keep, or Undo.
+ */
+export function agentInstantRunHistoryFrameMeasurementsV1(
+  edits: readonly AgentInstantRunHistoryEditV1[],
+): readonly CanvasReplyMeasuredFrameV1[] {
+  return Object.freeze(edits.flatMap((edit, index) => {
+    const reading = edit.reading;
+    if (reading === undefined) return [];
+    return [Object.freeze({
+      afterInspection: reading.afterInspection,
+      beforeInspection: reading.beforeInspection,
+      /*
+        The perceptual pair needs an ADR 0031 checkpoint diff of exactly this
+        command, and the run's one diff receipt is computed at the NEXT turn's
+        observation edge — it describes the previous mutation, not this one.
+        Handing it over would attribute one command's ΔE to another, so the two
+        perceptual critics report "not measured" here, the same reading cr8b,
+        cr8a-feed and cr8c recorded for the same shared capability.
+      */
+      checkpointDiff: null,
+      choice: Object.freeze({
+        historyCommandId: edit.historyCommandId,
+        kind: 'run-history' as const,
+      }),
+      documentGeneration: reading.documentGeneration,
+      documentId: reading.documentId,
+      documentRevision: reading.documentRevision,
+      frameId: frameId(index + 1),
+      // The command's own marked identity. A history reading is never offered
+      // as an alternative to anything, so this names the edit it describes
+      // rather than a proposal that no longer exists.
+      proposalFingerprint: edit.historyCommandId,
+      // A marked command's readings are captured once, at the one boundary
+      // where its before and after are both proven, and are never recaptured;
+      // there is nothing for a generation to distinguish.
+      reportGeneration: 1,
+    })];
+  }));
 }
 
 /**
