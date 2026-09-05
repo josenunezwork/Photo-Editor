@@ -933,6 +933,17 @@ are measured and available in detail, but stay out of the two-reading line until
 been established against a dated review corpus. Nothing measured here leaves the device, and
 provider runs are unchanged.
 
+The same readings appear in two more places, and both describe pixels rather than offering
+anything. Under an **Instant** window's run-history filmstrip, each frame carries the readings of
+its own edit — the comparison is always that edit against the state immediately before it, never
+against whichever frame you happen to have selected — so moving along the filmstrip tells you which
+edit introduced what. A history frame is a committed state, so its reading is text with no control
+at all: selecting one still only previews it, and `Rewind to This Point…` remains the only thing
+that reverses anything. And while a **Look** finding is auditioning its correction, the same
+reading appears beside it on a phone, describing the staged correction against the photograph it
+was measured on; it goes away with the audition. An edit or a frame that was not measured shows no
+reading line rather than claiming that its checks came back clean.
+
 ### Why this step?
 
 A collapsed, locally derived disclosure titled **Why this step?**. It states, in words, the facts a
