@@ -267,12 +267,13 @@ describe('the count the button shows', () => {
               id: `version-${index.toString()}`,
               tileDocumentId: `library/doc-full-v${index.toString()}`,
               savedAt: index,
+              estimatedBytes: 10,
+              revisionAtSave: index,
               fidelity: 'editable' as const,
               title: 'doc-full.png',
               width: 100,
               height: 100,
               layerCount: 2,
-              storageBytes: 10,
             })),
           }),
         ]),
@@ -296,7 +297,10 @@ describe('the count the button shows', () => {
         project([
           snapshotRef('doc-canary'),
           snapshotRef('doc-handle', {
-            source: { kind: 'handle', handleId: 'handle-1' } as LibraryDocumentRef['source'],
+            source: {
+              kind: 'handle',
+              handle: {} as FileSystemFileHandle,
+            },
           }),
         ]),
       ],

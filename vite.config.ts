@@ -330,6 +330,22 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // chunk (install-precache 1128.32, red). Exact pins ahead of every prefix pin.
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/projectLookRolloutPlan.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/recipe/libraryVersionOutput.ts' },
+  // CR9b (2026-09-05): the rollout's own sentences and Phase C's rehearsal, all
+  // four reached only through `await import()` from the eligible branch in
+  // `ApplyRunToProject` — which itself only opens for a kept keyless canary
+  // bound to a project Assignment. Unpinned they would fall into whatever chunk
+  // first reaches them; pinned, nobody who never presses Keep downloads them.
+  //
+  // `agentProjectLookGrant.ts` and `agentProjectLookRolloutController.ts` are
+  // deliberately NOT here. The coordinator's grant gate is a synchronous seam —
+  // `hasLiveGrant` cannot await — so the install-precached provider must import
+  // the controller statically, and a precached chunk statically importing an
+  // on-demand root is exactly what `check-bundle-budget.ts` refuses. They stay
+  // in the precached graph and are accounted for in this lane's byte report.
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/workspace/projectLookRolloutCopy.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/agentProjectRehearsal.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/agentProjectRehearsalHost.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/RehearsalSheet.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeTypes.' },
