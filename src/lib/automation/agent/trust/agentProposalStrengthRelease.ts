@@ -15,14 +15,19 @@
  * mutation checkpoint, commit witness, History entry, budget, and result
  * review all remain mandatory after a token is consumed.
  *
- * ## Cut 1 only — the plan-bound authority
- * The only authority member that exists here is `approved-plan-step`, admitted
- * by the ADR 0034 second amendment: a released magnitude inside ONE already
- * approved keyless preset step. ADR 0069's `unplanned-keyless` member is
- * deliberately **absent at compile time** — there is no type for it, no
- * accepted kind, and no branch that could reach one. Cut 2 adds the member and
- * its policy option in a separate change, after that ADR is accepted; until
- * then an unplanned release is not "disabled by a flag", it is unrepresentable.
+ * ## Two authorities, two readers, no merge
+ * `approved-plan-step` and `proposed-plan-step` are the two plan-bound halves
+ * of the ADR 0034 second amendment: a released magnitude inside ONE already
+ * approved keyless preset step, or inside one step of the plan card still on
+ * screen. `unplanned-keyless` is ADR 0069's separate authority (Accepted
+ * 2026-09-03, keyless-only): the operator's hand on an ordinary keyless
+ * proposal that no plan step backs at all.
+ *
+ * The token shape is shared; the authorities are not merged. The ADR 0034
+ * readers accept only the two plan members, and ADR 0069's policy option
+ * accepts only `unplanned-keyless` — each rejects the other's member. That is
+ * why `consume` refuses an `unplanned-keyless` token that arrives with any plan
+ * transition stated, and why the plan members can never reach the policy option.
  *
  * ## Why the token cannot be forged or replayed
  * The exported shape is readable data, but a value is a token only if THIS
@@ -82,9 +87,10 @@ export type AgentProposalStrengthReleaseFamilyV1 =
   (typeof AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1)[number];
 
 /**
- * The accepted authority kinds. Both are plan-bound halves of the SAME ADR 0034
- * second amendment, and ADR 0069's `unplanned-keyless` is in neither: it is not
- * minted, so it has no member, no type, and no branch that could reach one.
+ * The accepted authority kinds. The first two are plan-bound halves of the SAME
+ * ADR 0034 second amendment; the third is ADR 0069's own, separately accepted
+ * authority and is read by exactly one thing (the execution policy's
+ * `operatorReleasedProposal` option).
  *
  * - `approved-plan-step` — the release happened at a proposal review that the
  *   run loop had already matched to a live approved step, so the exact
@@ -99,11 +105,21 @@ export type AgentProposalStrengthReleaseFamilyV1 =
  *   record of which plan card it approved. Step OBJECTS cannot be compared
  *   across that gap: `freezeState` clones every step on approval and on every
  *   advance. See the CR3c deviations in `.codex/cr3-the-handle.md`.
+ * - `unplanned-keyless` — CR3d / ADR 0069. There is no plan step, and that is
+ *   the member's whole content: an ordinary keyless proposal review, an already
+ *   admissible proposal, and one exact magnitude the operator released over the
+ *   displayed frame. It seals no plan, states no cursor, and carries no field
+ *   beyond its `kind`; every identity, fingerprint, magnitude-purity, frame and
+ *   exact-args term of the other members applies to it byte for byte.
  */
 export const AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1 = Object.freeze([
   'approved-plan-step',
   'proposed-plan-step',
+  'unplanned-keyless',
 ] as const);
+
+/** The single member ADR 0069's policy option reads, and the only one it reads. */
+export const AGENT_PROPOSAL_STRENGTH_UNPLANNED_AUTHORITY_KIND_V1 = 'unplanned-keyless' as const;
 
 export const AGENT_PROPOSAL_STRENGTH_MIN_PERMILLE_V1 = 0;
 export const AGENT_PROPOSAL_STRENGTH_MAX_PERMILLE_V1 = 2_000;
@@ -167,13 +183,31 @@ export interface AgentProposalStrengthReleaseProposedPlanAuthorityV1 {
 }
 
 /**
- * Cut 1's whole authority union — two plan-bound members of the one ADR 0034
- * second amendment. ADR 0069's `unplanned-keyless` member is absent at compile
- * time; adding it is a deliberate, separate change with its own ADR.
+ * CR3d / ADR 0069 — the unplanned keyless seat, in full.
+ *
+ * The interface is one literal field on purpose. A release that no plan step
+ * backs must prove exactly what every other release proves — source, family,
+ * identity, magnitude purity, both fingerprints, the displayed frame, and the
+ * exact concrete proposal — and must prove **nothing about a plan**, because
+ * there is no plan to be right or wrong about. Any extra own property is
+ * refused at mint rather than ignored: an authority object carrying a
+ * plan-shaped field is a caller that believes this member is plan-bound, and
+ * the safest reading of that belief is that one of us is wrong.
+ */
+export interface AgentProposalStrengthReleaseUnplannedAuthorityV1 {
+  readonly kind: typeof AGENT_PROPOSAL_STRENGTH_UNPLANNED_AUTHORITY_KIND_V1;
+}
+
+/**
+ * The whole authority union — two plan-bound members of the ADR 0034 second
+ * amendment, and ADR 0069's unplanned member. They share a token shape and
+ * nothing else: the plan readers reject `unplanned-keyless`, and the policy
+ * option rejects both plan members.
  */
 export type AgentProposalStrengthReleaseAuthorityV1 =
   | AgentProposalStrengthReleasePlanAuthorityV1
-  | AgentProposalStrengthReleaseProposedPlanAuthorityV1;
+  | AgentProposalStrengthReleaseProposedPlanAuthorityV1
+  | AgentProposalStrengthReleaseUnplannedAuthorityV1;
 
 export interface AgentProposalStrengthReleaseV1 {
   readonly kind: typeof AGENT_PROPOSAL_STRENGTH_RELEASE_KIND_V1;
@@ -268,11 +302,20 @@ export interface AgentProposalStrengthReleaseConsumeRequestV1 {
   readonly currentDocument: Document;
   readonly currentRevision: number;
   readonly documentGeneration: number;
-  readonly planBefore: AgentRunPlanStateV1;
-  readonly planAfter: AgentRunPlanStateV1;
-  readonly step: AgentPlanStepV1;
-  readonly cursorBefore: number;
-  readonly cursorAfter: number;
+  /**
+   * The live plan transition this call is executing under.
+   *
+   * Optional since CR3d, and the optionality is a fence rather than a
+   * convenience: an `unplanned-keyless` release must arrive with **every** one
+   * of these five absent, and a plan-bound release must arrive with all of them
+   * present and matching. A caller that states a transition for an unplanned
+   * token is refused, not tolerated.
+   */
+  readonly planBefore?: AgentRunPlanStateV1;
+  readonly planAfter?: AgentRunPlanStateV1;
+  readonly step?: AgentPlanStepV1;
+  readonly cursorBefore?: number;
+  readonly cursorAfter?: number;
   /** The exact proposal object the run loop is about to hand the executor. */
   readonly approvedProposal: unknown;
   readonly sourceProposalFingerprint: string;
@@ -300,6 +343,18 @@ interface SealedReleaseRecordV1 {
 const SEALED = new WeakMap<object, SealedReleaseRecordV1>();
 /** Minted and not yet spent. Consume removes before it validates anything. */
 const LIVE = new WeakSet<object>();
+/**
+ * Spent AND fully validated — the only tokens `agentProposalStrengthReleaseAdmitsCallV1`
+ * will speak for.
+ *
+ * A failed consume never lands here, so the policy option cannot be reached by
+ * a token that was minted and revoked, minted and drifted, or handed straight
+ * to the policy without ever passing the run loop's consume. Membership is
+ * permanent within the tab session on purpose: one-use is `consume`'s fence,
+ * and a predicate that flipped to `false` under a second read would turn a
+ * retried classification of the SAME call into a refusal.
+ */
+const CONSUMED = new WeakSet<object>();
 
 const FAMILIES = new Set<string>(AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1);
 const HEX_64 = /^[0-9a-f]{64}$/;
@@ -499,7 +554,7 @@ function validProposedPlanAuthority(
   });
 }
 
-function validPlanAuthority(
+function validReleaseAuthority(
   authority: unknown,
   runId: string,
   documentId: string,
@@ -508,10 +563,17 @@ function validPlanAuthority(
     return 'release-authority-invalid';
   }
   const candidate = authority as Record<string, unknown>;
-  // Cut 1 admits exactly two plan-bound kinds. ADR 0069's `unplanned-keyless`
-  // is in neither list and has no type, so it lands here as invalid.
+  // Three accepted kinds, and nothing else. A kind outside the frozen list —
+  // including a future member some other lane has only drafted — lands here.
   if (!AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1.includes(candidate['kind'] as never)) {
     return 'release-authority-invalid';
+  }
+  if (candidate['kind'] === AGENT_PROPOSAL_STRENGTH_UNPLANNED_AUTHORITY_KIND_V1) {
+    // ADR 0069's member is its `kind` and nothing else. A plan-shaped field
+    // smuggled alongside it is refused rather than dropped, so no later reader
+    // can find a transition on a token that never had one.
+    if (Object.getOwnPropertyNames(candidate).length !== 1) return 'release-authority-invalid';
+    return Object.freeze({ kind: AGENT_PROPOSAL_STRENGTH_UNPLANNED_AUTHORITY_KIND_V1 });
   }
   if (candidate['kind'] === 'proposed-plan-step') {
     return validProposedPlanAuthority(candidate, runId, documentId);
@@ -575,7 +637,7 @@ export async function mintAgentProposalStrengthReleaseV1(
   if (document.revision !== request.expectedRevision) return refuse('release-identity-invalid');
   if (!Number.isSafeInteger(request.documentGeneration)) return refuse('release-identity-invalid');
 
-  const authority = validPlanAuthority(request.authority, request.runId, request.documentId);
+  const authority = validReleaseAuthority(request.authority, request.runId, request.documentId);
   if (typeof authority === 'string') return refuse(authority);
 
   if (
@@ -698,7 +760,28 @@ export function consumeAgentProposalStrengthReleaseV1(
   if (request.sourceProposalFingerprint !== release.sourceProposalFingerprint) return refuse('release-drifted');
 
   const authority = release.authority;
-  if (authority.kind === 'proposed-plan-step') {
+  if (authority.kind === AGENT_PROPOSAL_STRENGTH_UNPLANNED_AUTHORITY_KIND_V1) {
+    /**
+     * CR3d / ADR 0069 — the unplanned seat proves no plan, and refuses to be
+     * consumed as though it did.
+     *
+     * Every identity, fingerprint, frame and exact-args term above and below
+     * already ran. What is left is the negative half of the ADR's "either
+     * reader rejects the other member": a stated transition here means the run
+     * loop is executing a plan step and reached for the wrong token, so the
+     * call fails closed instead of borrowing a proof this member never had.
+     */
+    if (request.planBefore !== undefined) return refuse('release-plan-transition-invalid');
+    if (request.planAfter !== undefined) return refuse('release-plan-transition-invalid');
+    if (request.step !== undefined) return refuse('release-plan-transition-invalid');
+    if (request.cursorBefore !== undefined) return refuse('release-plan-transition-invalid');
+    if (request.cursorAfter !== undefined) return refuse('release-plan-transition-invalid');
+  } else if (authority.kind === 'proposed-plan-step') {
+    // The five plan terms are required on this seat; `undefined` is drift, not
+    // an omission the checks below could survive by comparison alone.
+    if (!request.planBefore || !request.planAfter || !request.step) {
+      return refuse('release-plan-transition-invalid');
+    }
     // The plan seat's whole proof: the live approved transition must be the
     // continuation of the exact card the operator scrubbed on. Approval carries
     // the same `steps` array object and `proposedAtMs` forward, so an
@@ -761,7 +844,53 @@ export function consumeAgentProposalStrengthReleaseV1(
   if (approvedCanonical === null) return refuse('release-proposal-invalid');
   if (approvedCanonical !== sealed.releasedCanonical) return refuse('release-proposal-mismatch');
 
+  CONSUMED.add(token);
   return Object.freeze({ ok: true as const, release });
+}
+
+/**
+ * CR3d / ADR 0069 — the execution policy's whole question, answered
+ * synchronously: *is this exact call the magnitude the operator released, on a
+ * token that already proved itself?*
+ *
+ * It is deliberately narrow on all four axes:
+ *
+ * - **Minted here.** A field-for-field copy, a deserialized token, or any
+ *   object literal is not a key of `SEALED` and answers `false`.
+ * - **Consumed here.** Only a token that survived a complete
+ *   `consumeAgentProposalStrengthReleaseV1` is in `CONSUMED`, so the policy can
+ *   never be the first thing to look at a release. Every drift, identity,
+ *   frame and fingerprint term ran before this function can say `true`.
+ * - **ADR 0069's member only.** A plan-bound release answers `false` here, and
+ *   the plan readers answer `false` for this one. The authorities never merge.
+ * - **Exactly these args.** The call is re-parsed by the token's own family
+ *   parser and canonicalized with the sealed budget; a one-per-mille neighbour,
+ *   a different target, or an extra field canonicalizes differently. The
+ *   caller's own `family` label must agree too, so a manage-effect classifier
+ *   cannot be answered by an add-adjustment token.
+ *
+ * It grants nothing by itself. It replaces one term — the literal numeric proof
+ * the goal text would otherwise have to carry — inside a classifier whose every
+ * other check (provider fence, region review, target availability, document
+ * fence, operation naming) still runs unchanged.
+ */
+export function agentProposalStrengthReleaseAdmitsCallV1(
+  token: unknown,
+  family: string,
+  call: unknown,
+): boolean {
+  if (typeof token !== 'object' || token === null) return false;
+  const sealed = SEALED.get(token);
+  if (sealed === undefined) return false;
+  if (!CONSUMED.has(token)) return false;
+  const release = token as AgentProposalStrengthReleaseV1;
+  if (release.source !== AGENT_PROPOSAL_STRENGTH_RELEASE_SOURCE_V1) return false;
+  if (release.authority.kind !== AGENT_PROPOSAL_STRENGTH_UNPLANNED_AUTHORITY_KIND_V1) return false;
+  if (family !== sealed.family) return false;
+  const parsed = parseProposal(sealed.family, call);
+  if (parsed === null) return false;
+  const canonical = canonicalProposal(sealed.family, parsed);
+  return canonical !== null && canonical === sealed.releasedCanonical;
 }
 
 const INSPECTION_METRICS = new Set<string>(

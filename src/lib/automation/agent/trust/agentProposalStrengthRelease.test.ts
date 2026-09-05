@@ -20,6 +20,7 @@ import {
   AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1,
   AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1,
   AGENT_PROPOSAL_STRENGTH_RELEASE_KIND_V1,
+  agentProposalStrengthReleaseAdmitsCallV1,
   consumeAgentProposalStrengthReleaseV1,
   isAgentProposalStrengthReleaseV1,
   mintAgentProposalStrengthReleaseV1,
@@ -161,6 +162,37 @@ function consumeRequest(
   };
 }
 
+/**
+ * CR3d / ADR 0069 — the same fixture with the plan-less authority.
+ *
+ * Everything else is byte-identical to the plan-bound one on purpose: the two
+ * seats differ in exactly one field, so an arm that passes here and fails there
+ * (or the reverse) is telling the truth about the authority and not about some
+ * incidental difference in the document, digest, or frame.
+ */
+async function unplannedFixture(
+  overrides: Partial<AgentProposalStrengthReleaseMintRequestV1> = {},
+): Promise<Fixture> {
+  return fixture({ authority: { kind: 'unplanned-keyless' }, ...overrides });
+}
+
+/** A consume request with no plan transition stated — the unplanned seat's shape. */
+function unplannedConsumeRequest(
+  subject: Fixture,
+  token: unknown,
+  overrides: Partial<AgentProposalStrengthReleaseConsumeRequestV1> = {},
+): AgentProposalStrengthReleaseConsumeRequestV1 {
+  const {
+    planBefore: _planBefore,
+    planAfter: _planAfter,
+    step: _step,
+    cursorBefore: _cursorBefore,
+    cursorAfter: _cursorAfter,
+    ...rest
+  } = consumeRequest(subject, token);
+  return { ...rest, ...overrides };
+}
+
 async function mintOk(subject: Fixture): Promise<AgentProposalStrengthReleaseV1> {
   const minted = await mintAgentProposalStrengthReleaseV1(subject.mint);
   if (!minted.ok) throw new Error(`expected a token, got ${minted.code}`);
@@ -175,14 +207,22 @@ describe('agent proposal strength release — shape and Cut 1 boundary', () => {
       .toEqual([...PROPOSAL_PREVIEWABLE_FAMILIES]);
   });
 
-  it('admits only plan-bound authority kinds: ADR 0069s unplanned member is absent, not disabled', async () => {
-    // Both members are halves of the ONE ADR 0034 second amendment: the seat
-    // where the plan step is already approved, and the plan card itself.
-    // ADR 0069's `unplanned-keyless` is in neither and has no type.
+  it('admits exactly three authority kinds, and nothing that merely looks like one', async () => {
+    // Two halves of the ONE ADR 0034 second amendment — the seat where the plan
+    // step is already approved, and the plan card itself — plus ADR 0069's own
+    // plan-less member (CR3d). The list is closed: a fourth kind is invalid.
     expect([...AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1])
-      .toEqual(['approved-plan-step', 'proposed-plan-step']);
-    const subject = await fixture({ authority: { kind: 'unplanned-keyless' } });
-    await expect(mintAgentProposalStrengthReleaseV1(subject.mint))
+      .toEqual(['approved-plan-step', 'proposed-plan-step', 'unplanned-keyless']);
+    const invented = await fixture({ authority: { kind: 'operator-said-so' } });
+    await expect(mintAgentProposalStrengthReleaseV1(invented.mint))
+      .resolves.toEqual({ ok: false, code: 'release-authority-invalid' });
+    // ADR 0069's member is its `kind` and nothing else. A plan-shaped field
+    // beside it is refused rather than ignored, so no later reader can find a
+    // transition on a token that never had one.
+    const smuggled = await fixture({
+      authority: { kind: 'unplanned-keyless', planBefore: planState({ cursor: 0 }) },
+    });
+    await expect(mintAgentProposalStrengthReleaseV1(smuggled.mint))
       .resolves.toEqual({ ok: false, code: 'release-authority-invalid' });
   });
 
@@ -310,15 +350,100 @@ describe('agent proposal strength release — shape and Cut 1 boundary', () => {
  */
 describe('the goal proof is never widened by a variant choice', () => {
   it('the goal proof is never widened by a variant choice: an unprovable strength is rejected fail-closed', async () => {
-    // Arm 1, preserved from the shipped refusal: without the plan-bound
-    // authority this Cut admits, a released number has no channel at all.
-    const unplanned = await fixture({ authority: { kind: 'unplanned-keyless' } });
-    await expect(mintAgentProposalStrengthReleaseV1(unplanned.mint))
-      .resolves.toEqual({ ok: false, code: 'release-authority-invalid' });
-    // A provider seat can never mint one, whatever else is valid.
+    // Arm 1, preserved from the shipped refusal and re-pinned by CR3d: ADR 0069
+    // opened ONE channel, on ONE seat. A provider seat can never mint a token,
+    // whatever else about the request is valid — that is the sentence the whole
+    // guard exists for, and it is byte-unchanged.
     const provider = await fixture({ source: 'gemini' });
     await expect(mintAgentProposalStrengthReleaseV1(provider.mint))
       .resolves.toEqual({ ok: false, code: 'release-source-not-keyless' });
+    // …and an authority this module does not admit still has no channel at all.
+    const invented = await fixture({ authority: { kind: 'operator-said-so' } });
+    await expect(mintAgentProposalStrengthReleaseV1(invented.mint))
+      .resolves.toEqual({ ok: false, code: 'release-authority-invalid' });
+  });
+
+  it('the goal proof is never widened by a variant choice: one exact unplanned keyless release is admitted once', async () => {
+    // CR3d / ADR 0069, the new positive arm — exactly the accepted shape: a
+    // keyless proposal review with NO plan step, one released magnitude, one
+    // consume, and a policy that speaks only for these exact arguments.
+    const subject = await unplannedFixture();
+    const release = await mintOk(subject);
+    expect(release.authority).toEqual({ kind: 'unplanned-keyless' });
+    // Before consume the policy says nothing: the token has proved no identity,
+    // no document, no frame. The run loop's consume is the first reader.
+    expect(agentProposalStrengthReleaseAdmitsCallV1(
+      release, 'add-adjustment', subject.released.proposal,
+    )).toBe(false);
+    const consumed = consumeAgentProposalStrengthReleaseV1(unplannedConsumeRequest(subject, release));
+    expect(consumed).toEqual({ ok: true, release });
+    expect(agentProposalStrengthReleaseAdmitsCallV1(
+      release, 'add-adjustment', subject.released.proposal,
+    )).toBe(true);
+    // One per-mille away is a different concrete proposal, and the policy
+    // refuses it although the token beside it is genuine and consumed.
+    const neighbour = await derivedAt(1_701);
+    expect(agentProposalStrengthReleaseAdmitsCallV1(
+      release, 'add-adjustment', neighbour.proposal,
+    )).toBe(false);
+    // A different family label cannot be answered by this token either.
+    expect(agentProposalStrengthReleaseAdmitsCallV1(
+      release, 'manage-effect', subject.released.proposal,
+    )).toBe(false);
+    // One use: a second consume is refused, and the earlier success is not
+    // undone — the policy still speaks for the call that already ran.
+    expect(consumeAgentProposalStrengthReleaseV1(unplannedConsumeRequest(subject, release)))
+      .toEqual({ ok: false, code: 'release-already-consumed' });
+  });
+
+  it('the goal proof is never widened by a variant choice: an unplanned token cannot be spent as a plan step', async () => {
+    // The negative half of "either reader rejects the other member". A run loop
+    // that matched a plan step and reached for this token states a transition,
+    // and the transition itself is what refuses it.
+    const subject = await unplannedFixture();
+    const release = await mintOk(subject);
+    expect(consumeAgentProposalStrengthReleaseV1(unplannedConsumeRequest(subject, release, {
+      planBefore: subject.planBefore,
+      planAfter: subject.planAfter,
+      step: STEP,
+      cursorBefore: 0,
+      cursorAfter: 1,
+    }))).toEqual({ ok: false, code: 'release-plan-transition-invalid' });
+    // Spent anyway — a refused consume is never retryable.
+    expect(consumeAgentProposalStrengthReleaseV1(unplannedConsumeRequest(subject, release)))
+      .toEqual({ ok: false, code: 'release-already-consumed' });
+    // And the failed consume granted the policy nothing.
+    expect(agentProposalStrengthReleaseAdmitsCallV1(
+      release, 'add-adjustment', subject.released.proposal,
+    )).toBe(false);
+  });
+
+  it('the goal proof is never widened by a variant choice: a plan-bound release is refused by the ADR 0069 reader', async () => {
+    // The other direction, on a token that is completely valid: the plan seat's
+    // release consumes fine and still cannot reach the policy option, because
+    // its authority is the ADR 0034 amendment's and not ADR 0069's.
+    const subject = await fixture();
+    const release = await mintOk(subject);
+    expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release)))
+      .toEqual({ ok: true, release });
+    expect(agentProposalStrengthReleaseAdmitsCallV1(
+      release, 'add-adjustment', subject.released.proposal,
+    )).toBe(false);
+  });
+
+  it('the goal proof is never widened by a variant choice: a provider seat cannot spend a released value', async () => {
+    // The mutation target the orchestrator re-runs. Mint is keyless-only, and
+    // consume is keyless-only INDEPENDENTLY: a genuine keyless token handed to
+    // a run whose recorded source is a provider seat is refused, spent, and
+    // grants the policy nothing.
+    const subject = await unplannedFixture();
+    const release = await mintOk(subject);
+    expect(consumeAgentProposalStrengthReleaseV1(
+      unplannedConsumeRequest(subject, release, { source: 'gemini' }),
+    )).toEqual({ ok: false, code: 'release-source-not-keyless' });
+    expect(agentProposalStrengthReleaseAdmitsCallV1(
+      release, 'add-adjustment', subject.released.proposal,
+    )).toBe(false);
   });
 
   it('the goal proof is never widened by a variant choice: one exact plan-bound release is admitted once', async () => {
@@ -329,6 +454,11 @@ describe('the goal proof is never widened by a variant choice', () => {
     expect(consumed).toEqual({ ok: true, release });
     if (!consumed.ok) throw new Error('expected a consumed release');
     expect(consumed.release.strengthPermille).toBe(1_700);
+    // CR3d — the union gained ADR 0069's plan-less member, so the step read has
+    // to name the seat it is asserting about. The assertion itself is unchanged.
+    if (consumed.release.authority.kind !== 'approved-plan-step') {
+      throw new Error('expected the approved-plan-step seat');
+    }
     expect(consumed.release.authority.step).toBe(STEP);
   });
 
