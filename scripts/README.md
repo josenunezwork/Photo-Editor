@@ -25,7 +25,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | *(TypeScript)* | `typecheck`, `typecheck:scripts` | Checks the application project or the strict scripts-and-tests companion project. |
 | *(ESLint)* | `lint`, `lint:fix` | Reports repository lint findings or applies the configured safe fixes. |
 | *(Vitest)* | `test`, `test:watch`, `test:coverage`, `test:fast` | Runs the unit suite, watch mode, serialized coverage, or changed-file fast path. |
-| *(qualified Vitest concurrency)* | `test:parallel`, `test:coverage:parallel` | Runs the complete corpus with two fresh source workers and exclusive process-boundary tests, optionally with the unchanged coverage report and floors. |
+| *(qualified Vitest concurrency)* | `test:parallel` | Runs the complete corpus with two fresh source workers and exclusive process-boundary tests, with unchanged test discovery. Coverage can be requested through the same CLI, but has no newly accepted speed claim. |
 | `tests/runner/qualify.mjs` | `test:runner:qualify` | Checks fresh Node/DOM worker isolation and native-load refusal for a candidate runner runtime (add `-- --two-source-workers` for the concurrent isolation probe); does not replace full-suite or coverage acceptance. |
 | *(Playwright)* | `test:e2e`, `test:e2e:agent-run`, `test:e2e:agent-run:shipped`, `test:e2e:agent-run:live`, `test:e2e:agent-run:agentic`, `test:e2e:install` | Runs the selected browser project, the admission-gated live evaluator, or installs Chromium. |
 | *(Playwright)* | `docs:screenshots` | Runs the documentation screenshot project. |

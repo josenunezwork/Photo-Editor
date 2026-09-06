@@ -1,6 +1,6 @@
 # TSP4 — Minutes off complete verification commands
 
-Status: in progress. Baseline c5ed465c on codex/test-suite-performance.
+Status: complete for the accepted publication scope; owner requested a stopping point. Deferred browser experiments are preserved separately. Baseline c5ed465c on codex/test-suite-performance.
 
 ## Read first
 
@@ -410,3 +410,42 @@ select this mode. Maintained qualification on Node 24/26, exact production disco
 full actual npm coverage and verify/build remain required before the requested direct-main push.
 Browser proof may carry from the published checkpoint only after confirming the entire product,
 selected specs and canonical browser configuration are unchanged.
+
+
+## Final verification and publication boundary (2026-09-06)
+
+All final gates pass on `47bf4888`: full verify/build in 54.08 s, complete actual npm parallel
+coverage in 331.95 s, standalone privacy and bundle/WASM/precache checks. The Node 24/26 concurrent
+qualifier passes all seven scenarios on each runtime; ten unsafe-option/pin-mode refusals and exact
+1079-file default/serial/parallel discovery pass. The actual production scheduling smoke passes
+31 cases in three modules with two source workers, one exclusive fork and no overlap or errors.
+Its first attempt failed before execution because Vite could not load the temporary reporter outside
+the workspace. The identical reporter under ignored node_modules/.cache passes; no production code
+or qualification condition changed. Retain the original failure and its successful successor.
+
+The final coverage run uses 603.03 CPU seconds and reports 2,826,993,664 bytes maximum RSS, versus
+326.18 s / 402.28 CPU / 2,995,093,504 bytes in the earlier serial coverage run. These are not a fresh
+matched pair and no cause is established for the timing differences. **No additional coverage
+speedup is accepted.** The extra named coverage alias is removed before publication; `test:parallel`
+is the sole new public alias. Manual `npm run test:parallel -- --coverage` remains the equivalent
+leaf command that produced this complete correctness gate. Canonical coverage and `verify:full`
+retain their original scheduling. The accepted performance result remains the matched ordinary
+265.30 → 164.86 s comparison, with its 1.44% CPU and 22.73% reported maximum-RSS tradeoffs.
+
+Browser gates carry from the published passing checkpoint by an empty diff over the entire product,
+all browser specs, Vite and canonical browser configurations, plus the exact nine-file frozen GPU
+manifest. No plan-recovery, browser-fixture or lane-launcher changes are included in this checkpoint.
+Final acceptance receipt: `/private/tmp/tsp5-stop-final-2.json`; coverage report:
+`/private/tmp/tsp5-stop-final-2-coverage-outcomes.json`; qualification receipt directory:
+`/private/tmp/tsp5-production-parallel-nr4noiz2`; corrected scheduling evidence:
+`/private/tmp/tsp5-production-scheduling.json`. Final changes after these gates are documentation
+and removal of the unadvertised coverage alias, with unchanged effective Vitest inputs.
+
+
+Final report comparison confirms exact equality of all 14290 identities/statuses across 1079 files
+(14289 passes, one existing skip), all 1075 covered source paths, all statement-coordinate multisets
+and the 255284 statement denominator. Statement IDs are reordered, so raw maps are not identical.
+No retained exact function loses all hits. All seven coverage groups / 28 floors pass. V8 branch
+records and incidental asynchronous hit counts differ; no identical per-path execution is claimed.
+Root comparison receipt: `/private/tmp/tsp5-stop-final-root-comparison.json`. Final documentation
+checks pass after alias indexing and publication-scope edits.

@@ -58,8 +58,9 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **Creative Continuity — CC0–CC9 (2026-09-06)** — Implementation plans drafted for a continuous single-photo request/correction/Keep/Undo experience, followed by instruments, retained directions, visual planning, references and series adaptation. Parallel packets, shared-file ownership, authority decisions and wave gates are specified; no implementation or new authority is claimed. [Program and execution order](.codex/north-star-creative-continuity.md).
-- 🔵 **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. GPU/workflow gates are complete and published; fresh-worker qualification and isolated browser scheduling remain active. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
+- 🔵 **Creative Continuity — CC0–CC9 (2026-09-06)** — Implementing all authorized waves for a continuous single-photo request/correction/Keep/Undo experience, followed by instruments, retained directions, visual planning, references and series adaptation. The real request/correction/Keep/Undo route is verified; advanced mounts and the full release gate remain in progress. [Program and execution order](.codex/north-star-creative-continuity.md).
+- ✅ **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. GPU/workflow and serial-worker improvements are published. The qualified two-worker ordinary mode is accepted; browser scheduling experiments are preserved separately at the owner-requested stopping point. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
+
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
   IMP62 waves 1, 2, 4a, 4b and B1 have landed. See the entry under "Recent rounds" for what is
@@ -2287,7 +2288,7 @@ browser outcomes, privacy and bundle checks. Ordinary command wall is 347.00 s, 
 default 412.87 s and Agent 506.94 s. Focused improvements are supported; a whole-suite speedup is
 not. The owner requested minutes-scale gains, which continue in TSP4.
 
-## TSP4 — Minutes off complete verification commands (2026-09-06) 🔵
+## TSP4 — Minutes off complete verification commands (2026-09-06) ✅
 
 The [spec](.codex/tsp4-minute-scale-test-runtime.md) raises the acceptance bar to complete-command
 minutes, with CPU and wall time reported separately. The local gate duplicates the complete unit
@@ -2336,6 +2337,16 @@ statement coordinates/denominator and 28 floors remain. V8 function/branch maps 
 counts differ; source review found no weakened assertion. Build/static, Node 24/26 qualification,
 privacy and bundle gates pass. This improvement is ready for the requested direct-main push;
 two-worker scheduling and independent Agent/default browser lanes continue separately.
+
+
+**Owner-requested stopping point (2026-09-06):** the new opt-in `test:parallel` ordinary mode saves
+100.44 s (37.86%) in its matched complete-unit comparison, with 1.44% more CPU and 22.73% more
+reported maximum RSS. Production qualification on Node 24/26, exact discovery/scheduling, complete
+coverage, verify/build, privacy and bundle checks pass. The final parallel coverage gate takes
+331.95 s, so no additional coverage speedup is claimed; canonical coverage and full verification
+remain unchanged. Browser scheduling, recovery and fixture experiments are preserved on
+`codex/tsp5-browser-candidates` and excluded from this publication. No further optimization work
+is active; this verified unit checkpoint is being pushed directly to main.
 
 ## Creative Continuity — implementation planning (2026-09-06)  ⬜
 

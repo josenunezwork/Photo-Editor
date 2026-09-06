@@ -22,7 +22,7 @@ The accepted experiment threshold is at least 60 seconds of full serial command 
 
 ## Explicit two-source-worker mode
 
-`npm run test:parallel` runs two fresh source workers at a time, followed by one fresh process-boundary worker at a time. `npm run test:coverage:parallel` applies the same reports, source coverage and floors as the canonical coverage command. Both are additive; existing commands keep their behavior. This mode trades additional memory and some CPU for elapsed time.
+`npm run test:parallel` runs two fresh source workers at a time, followed by one fresh process-boundary worker at a time. `npm run test:parallel -- --coverage` can collect the same reports, source coverage and floors as the canonical coverage command. The new command is additive; existing commands keep their behavior. This mode trades additional memory and some CPU for elapsed time.
 
 The alternate configuration requires its explicit `--file-parallelism` option and refuses unsupported runtimes, dependency locks, launch options and worker overrides. It also refuses the three source-pin regeneration modes. Use the canonical serial command on an unqualified platform. Filters, output reporters and coverage options remain available; arbitrary concurrency overrides do not.
 
@@ -36,4 +36,4 @@ node tests/runner/qualify.mjs --two-source-workers
 
 This additionally requires two simultaneous source fixtures to exchange private peer acknowledgements while proving independent JavaScript module caches, environments and identities. It retains all negative native-load checks. Full discovery, complete ordinary outcomes and complete coverage must also pass before accepting a runtime or dependency change.
 
-The matched original-corpus experiment on Node 26.3.0 saved 100.44 seconds: 265.30 → 164.86 s across all 1079 files / 14290 cases. CPU rose 1.44% and the command's reported maximum RSS rose 22.73%. Production integration and full coverage qualification are tracked in the performance spec; this experiment alone does not establish those gates.
+The matched original-corpus experiment on Node 26.3.0 saved 100.44 seconds: 265.30 → 164.86 s across all 1079 files / 14290 cases. CPU rose 1.44% and the command's reported maximum RSS rose 22.73%. Production Node 24/26 qualification and full coverage now pass. The final parallel coverage gate took 331.95 s and 603.03 CPU seconds, versus 326.18 s and 402.28 CPU seconds in the earlier serial run. These were not a fresh matched pair; no cause is established and no new coverage speedup is claimed. Keep `npm run test:coverage` as the canonical coverage command. The accepted speed claim is the matched ordinary-suite result above.

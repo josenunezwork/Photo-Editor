@@ -20,7 +20,6 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --no-file-parallelism",
     "test:parallel": "vitest run --config vitest.parallel.config.ts --file-parallelism",
-    "test:coverage:parallel": "npm run test:parallel -- --coverage",
     "test:runner:qualify": "node tests/runner/qualify.mjs",
     "test:e2e": "playwright test",
     "test:e2e:agent-run": "playwright test --config=playwright.agent.config.ts",
