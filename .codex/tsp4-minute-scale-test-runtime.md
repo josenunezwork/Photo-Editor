@@ -262,3 +262,31 @@ coverage after the fixture correction, plus scripts types, focused lint and docs
 complete static/build gate carries because product/build inputs are unchanged; browser hashes still
 match the accepted full GPU runs. These failures came from using the actual npm entrypoint, unlike
 the earlier direct public-runner measurement harness.
+
+
+## GPU/workflow acceptance complete (2026-09-06)
+
+Final actual-npm coverage at 5985ebaa passes 1078 files plus one skip and 14289 cases plus one
+skip, all 14290 collected cases, with no failures. All seven coverage groups and 28 floors remain
+unchanged and pass. Command time is 449.90 s / 524.79 CPU seconds; this is correctness evidence,
+not a coverage speedup claim. Report totals: statements/lines 200084/255284 (78.37%), branches
+68460/80404 (85.14%), functions 10597/12572 (84.29%). Product LUT source changes and observed
+V8 execution maps mean counters are not claimed byte-identical to the older pre-GPU report.
+
+The full static/build gate passed at 75d062f0 (37.59 s), followed after the two test-only fixture
+edits by clean scripts typing, focused lint and documentation checks at 5985ebaa. Product/build
+inputs did not change. Standalone privacy passes; bundle/WASM/precache/shape gates pass (entry
+291.84 kB, boot 518.70 kB, install-precache 1028.74 kB, Agent on-demand 405.11 kB and non-Agent
+348.08 kB gzip). Every measurement clock is valid. Browser full gates carry by identical engine,
+test and config hashes; other differences from the verified GPU lane are documentation, the
+additive npm alias and the two isolated CLI-test fixture repairs.
+
+Acceptance receipt: /private/tmp/tsp4-final-attempt-3.json and its full coverage outcome JSON.
+All rejected attempts remain preserved. The GPU/workflow portion is ready for direct-main
+publication; the broad runner remains a separate, unintegrated candidate.
+
+The owner additionally requested two hours of further large-lever work, from 18:00:33 to
+20:00:33 UTC on 2026-09-06. A larger Astra read-only fanout has rejected below-minute coverage
+reporting, source-index, import-graph, DOM cleanup, CPU-corpus and protocol-wait proposals.
+Priority candidates are the corrected fresh-thread runner, two isolated Agent browser lanes and
+carefully bounded scheduling. Final verification/publication retains a 25–30-minute reserve.

@@ -2312,3 +2312,11 @@ improvement. The broad-thread full candidate failed native-build-tool collection
 twenty missing cases invalidate its apparent timing gain. It remains isolated. Root final
 acceptance now prioritizes the integrated GPU/workflow improvement for publication, with subsequent
 runner work retaining its own complete verification boundary.
+
+
+**Verified publication checkpoint (2026-09-06):** GPU/workflow acceptance is complete at
+5985ebaa: actual npm coverage 14289 passes plus one skip, all 28 floors; static/build,
+scripts typing/lint/docs, standalone privacy and bundle/WASM/precache gates pass. Browser gates
+retain all 266 expected outcomes by verified unchanged inputs. This portion is being pushed
+directly to main; the broad-thread candidate remains isolated. The owner requested two further
+hours on large levers, with each subsequent accepted improvement published after verification.
