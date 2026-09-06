@@ -29,7 +29,7 @@ function fixture(treatment?: CreativeWholePhotoTreatmentV1) {
   const common = { head: { kind: 'creative-source-head-v1' as const, token: {} }, frame: { kind: 'creative-displayed-candidate-v1' as const, token: {} },
     candidate, previewDocument: built.document, actionDigest: 'a'.repeat(64), evidence: { kind: 'whole-photo-exact' as const,
       candidate: candidate.identity, source: candidate.identity.source, recipeDigest: candidate.recipeDigest, rendererGeneration: 1 } };
-  const input: CreativeCandidateKeepInputV1 = treatment ? { ...common, kind: 'whole-photo', derivation: typed } : { ...common, kind: 'initial', derivation: initial };
+  const input: Extract<CreativeCandidateKeepInputV1, { kind: 'initial' | 'whole-photo' }> = treatment ? { ...common, kind: 'whole-photo', derivation: typed } : { ...common, kind: 'initial', derivation: initial };
   let consumed = false;
   const recovery = vi.fn();
   const ports: CreativeCandidateKeepPortsV1 = { admissionIsCurrent: () => true, onRecovery: recovery,
