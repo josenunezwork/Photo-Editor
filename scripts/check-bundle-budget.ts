@@ -381,7 +381,28 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
 // from its own stop-and-escalate clause: a lane that measures 2.94 kB against
 // its own 2.0 kB trigger still stops and reports. The fence having room is not
 // permission.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 430 * KB;
+// Creative Continuity, 2026-09-06: 430 -> 487 kB. The owner delegated all
+// program decisions to the integrating root; this is the measured owner-level
+// decision after all six waves are mounted, not speculative feature headroom.
+// Same Node 26.3 / npm 11.16 baseline 47bf4888 -> product a65b4cf4:
+// entry 291.842 -> 292.805; boot 518.708 -> 523.606; install 1028.640 ->
+// 1042.403; Agent 405.090 -> 483.900; non-Agent 348.038 -> 348.692 kB gzip.
+// Production/dependency sources in the later main baseline 22720d98 match
+// 47bf4888. The Agent delta is +78.810 kB, principally agent-run +51.800
+// and agent-project +22.857 for continuous correction, native proof/lifecycle,
+// instruments/directions, explicit examples and complete per-photo series.
+// The real emitted sourcemap inventory contains no duplicated source module.
+// Fix order: these graphs already load through the user's Agent first-use
+// gesture; splitting again only relocates this aggregate. No duplicate graph
+// is available to delete. All shape, static-precache, source and WASM checks
+// pass. The new constants leaf remains under the existing agent-lazy root
+// and fixes actual artifact initialization; it creates no eager import edge.
+// Accept ceil(483.900 + 2.5) = 487 for build/hash churn. Opening Agent Run
+// pays the added optional bytes. The measured +4.898 boot and +13.763 install
+// kB are separately charged under their unchanged fences; this reprice never
+// excuses eager residency. Entry, boot, install, non-Agent and WASM budgets
+// remain unchanged. Evidence: .codex/north-star-creative-continuity.md.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 487 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays

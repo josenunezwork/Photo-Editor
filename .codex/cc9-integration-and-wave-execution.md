@@ -1,6 +1,6 @@
 # CC9 — Integration and Wave Execution
 
-Status: implementation plan, 2026-09-06. Planning baseline `f69f12b6` on `codex/creative-session-plans`. This document schedules future implementation; it reports no product change or completed runtime proof.
+Status: All six waves are implemented and integrated in `codex/creative-continuity`. Stage-specific native browser evidence is complete; root is running the frozen full-wave gate and artifact checks. No remote publication is claimed.
 
 ## Read first and dependency order
 

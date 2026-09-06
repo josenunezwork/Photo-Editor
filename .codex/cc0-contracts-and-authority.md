@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: implementation plan, not accepted authority. Evidence baseline: `f69f12b6`, read-only worktree `/private/tmp/creative-session-plans`. This drafting assignment changes no product code or ADR. Symbolic decisions CC-A through CC-D have **unassigned numeric ADR slots**; the root records allocation and acceptance before dependent authority code starts.
+Status: Contracts CC-A–CC-D are accepted as ADRs 0076–0079 under delegated owner authority. The original planning baseline was `f69f12b6`; the accepted ADRs and dated implementation records supersede the draft proposals below.
 
 ## Read First
 

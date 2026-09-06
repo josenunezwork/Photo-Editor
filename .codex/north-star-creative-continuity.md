@@ -1,6 +1,6 @@
 # North star — Creative Continuity (CC0–CC9)
 
-Opened 2026-09-06 after the owner's creative exploration and request: “awesome draft plans you can implement in parallel or in waves of many agents.” **Status: implementation authorized and in progress; no release claimed.** Planning branch `codex/creative-session-plans`, baseline `f69f12b6`. The earlier 14-lane Astra investigation supplied hypotheses, and this planning pass rechecked critical seams against a stable checkout.
+Opened 2026-09-06 after the owner's creative exploration and request: “awesome draft plans you can implement in parallel or in waves of many agents.” **Status: all six waves implemented and mounted; frozen full-wave verification in progress; no release claimed.** Planning branch `codex/creative-session-plans`, baseline `f69f12b6`. The earlier 14-lane Astra investigation supplied hypotheses, and this planning pass rechecked critical seams against a stable checkout.
 
 ## 1. Product outcome
 
@@ -129,13 +129,33 @@ Execution checkout: `/private/tmp/creative-continuity`, branch `codex/creative-c
 
 **Program ADR allocation:** after reconciling the current registry (through 0075), declined slots, and active team authors, the integrating root assigns **CC-A → 0076**, **CC-B → 0077**, **CC-C → 0078**, **CC-D → 0079**. No other active CC author owns these slots. Their records will explicitly cite this schedule and the owner's delegated decision authority. Record acceptance before dependent authority implementation.
 
-Current dispatch: CC0 mask/contract diagnosis; CC2 nonpublishing GPU feasibility; CC9 resource/preview port audit; CC8 fixture/runner inventory; CC1 canonical types and pure session substrate. Shared contracts are owned by CC1 and production execution waits for accepted CC-A. Root is the sole integration-checkout writer.
+Initial dispatch comprised CC0 diagnosis, CC2 GPU feasibility, CC9 resource audit, CC8 fixture inventory and CC1 contracts. Those dependencies are complete. Root remains the sole integration-checkout writer; current work is final verification and handoff.
 
 
 ### Integrated execution checkpoint — 2026-09-06
 
-ADRs 0076–0079 are accepted under the owner's delegated decision authority. Independent implementation packets have joined the integration branch for session continuity, native regional proof, the real request/canvas mount, exact resource-aware Keep, closed instruments/directions, bounded provider proposal/review, explicit reference/example storage, project rehearsal/review and expected-head restore. Advanced mounts and adaptive Jobs are still being completed; module presence does not mean their wave has shipped.
+All six waves are implemented and mounted. ADRs 0076–0079 are accepted under delegated owner authority. Source is frozen after the final Compare ownership repair at `a65b4cf4`; the integrated full gate and artifact checks are still pending. Targeted evidence establishes functionality, not human creative preference or live-model competence.
 
-The first real browser request/audition/cancel and 375/390 px keyboard cases passed at `1376911a`; native repeated-correction/Keep/Undo evidence is in progress on its descendant. Independent adversarial checks found and fixed a final execution revalidation gap, mutable provider admission exposure, and a pre-existing resource-replay cursor bug, each with causal regressions. Full integrated release verification has not yet run. Human preference, live model quality and publication remain separate evidence levels.
+| Wave | Integrated outcome | Actual evidence |
+|---|---|---|
+| 0 | Accepted contracts, source-mask diagnosis, canonical ownership and resource admission | ADRs 0076–0079; CC0 diagnosis; canonical and native proof tests |
+| 1–2 | Continuous local first result, reviewed regional correction, one exact Keep and coherent Undo/Redo | CC8 first-correction, repeated corrections, manual invalidation, real context loss, 375/390 px touch and keyboard |
+| 3 | Light Balance, retained directions, actual-recipe rehearsal and expected-head restore | CC-I1/I2 native exposure continuity; three direction browser cases; real project rehearsal and Put Back |
+| 4 | Reviewed typed visual proposals, separate critique, retained property borrowing and explicit local references | Two actual agentic artifact scenarios with mocked provider; CC-R1 and reference file/reload/deletion cases |
+| 5 | Local saved examples/preferences, per-photo adaptation, exact subset execution, Stop and fresh remaining review | Two mounted preference/Undo cases; eight project browser cases; real database quota, revocation and rollback tests |
 
-A later whole-photo direction explicitly starts a fresh reference epoch within the same Assignment. Initial whole-photo Keep and subsequent regional edits can stay within one epoch. Instrument-bearing corrections retain both inside/outside exposure stacks and use the dedicated composition proof, preserving the original reference as provenance without falsely promising unchanged original outside pixels. Saved examples resolve their own explicitly retained bounded asset on reload (ADR 0078 clarification), while operations independently revalidate the current photograph. Series statistics are sampled, full-size alpha/clipping proof is not; the canary must be explicitly saved from the actual kept image before it becomes the series anchor (ADR 0079 clarification).
+Native resource evidence covers the exact 3 MP cap, above-cap refusal before Creative capture, six stable resource cycles, real RGBA8 preservation, partial-allocation cleanup and stale-source refusal. The mask-destruction mutant is causally red; the isolated source-revision mutant survives independent fences and does not establish final-gate sensitivity. See [resource evidence](cc-resource-evidence.md).
+
+The quiet timing run at `a748b899` uses trusted input through actual displayed/proven UI, on Apple M5 Pro / Chromium ANGLE Metal. A 384×240 photo measured 82.2 ms for the first session request and 86.35 ms median / 133.0 ms nearest-rank p95 for ten warm regional corrections. At 2000×1500, the same values were 156.0 ms and 1496.6 / 3388.1 ms. This is session-cold after editor setup, not app boot; the full-size regional path misses the proposed interaction targets. All 22 events reached proven preview with no history publication. See [CC8](cc8-experience-and-release-evidence.md) for raw evidence and methodology.
+
+A later whole-photo direction explicitly starts a fresh reference epoch within the same Assignment. Initial whole-photo Keep and subsequent regional edits can stay within one epoch. Light Balance corrections retain both exposure stacks and use a dedicated composition proof; they do not promise unchanged original outside pixels. Whole-photo replacement of a committed regional pair requires Undo first. Saved examples retain their own bounded local assets; new operations independently revalidate the current photo.
+
+The adaptive UI deliberately exposes one reviewed lighting group within a schema capped at three, with at most 24 photos including the canary. Statistics are sampled; full-size alpha/clipping proof is not. The actual kept canary is explicitly saved before it anchors plans. Stopped jobs retain completed receipts. Remaining review creates fresh plans, a new exact acceptance and a new job from the still-current saved anchor; it never resumes old authority. A changed anchor refuses.
+
+Final code-complete, automated-verification, human-evaluation and publication states will be recorded separately after the central gate. No new arbitrary-object understanding, general multilayer editing or unattended execution is implied.
+
+### Final bundle decision — 2026-09-06
+
+The same-runtime standalone audit compares `47bf4888` with product `a65b4cf4`; the intervening main `22720d98` changes no production/dependency source in this comparison. Exact kB gzip totals are entry 291.842 → 292.805, boot 518.708 → 523.606, install 1028.640 → 1042.403, Agent 405.090 → 483.900 and non-Agent 348.038 → 348.692. The original gate fails only the 430 kB Agent aggregate. No emitted module is duplicated; all shape, precache/static, WASM and standalone privacy checks pass.
+
+Root accepts the fully mounted Agent cost under delegated owner authority: `ceil(483.900 + 2.5) = 487 kB`, with the measured argument on the constant itself. All other ceilings remain fixed, including the narrow 524 kB boot ceiling. The added Agent bytes are on demand; the separately measured 4.898 kB boot and 13.763 kB install growth are not hidden by this reprice. Principal optional growth is agent-run +51.800 kB and agent-project +22.857 kB. Final integration gates must still pass this policy.

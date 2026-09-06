@@ -18,7 +18,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Light Balance** adjusts the relationship between a reviewed region and its surroundings. Warmth refinements retain the displayed exposure settings before or after Keep. **Explore Directions** checks actual rendered alternatives, retains up to three choices, and separates audition, Compare, and **Use as New Reference** from Keep.
 - Agentic builds add reviewed visual planning with the existing browser provider controls: inspect the exact image parts, explicitly send one request, and audition only supported typed proposals. A separate result review presents advisory observations; it does not apply an edit or retry automatically.
 - Explicit project examples retain bounded local previews and offer **Use Saved Temperature**. Saving preferences is a separate choice; Undo withdraws their influence even after the workspace closes. Examples can be inspected, deleted, and reused after reload without sending them to a provider.
-- Preview a kept look across a fixed project contact sheet, exclude photos, and queue exactly the reviewed selection with saved versions.
+- Preview a kept look across a project contact sheet, review bounded exposure and temperature adjustments for each photo, exclude exceptions, and run exactly the accepted selection with saved versions. Stop preserves completed results; **Put Back** checks the current saved head before restoring. Remaining photos require fresh plans, review and acceptance in a new job.
 
 - Library version restore now checks reviewed head/version identities and open editor state inside its write transaction.
 - Failed document-resource Undo/Redo hooks preserve the history cursor when publication has not occurred.

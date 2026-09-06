@@ -2,6 +2,8 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
+Status: Warmth, two-region Light Balance and retained rendered directions are implemented and mounted. Native continuation and actual direction-screening browser evidence are recorded below; the frozen full-wave gate remains pending.
+
 ## Read First / Baseline
 
 Read `AGENTS.md`, `PLAN.md`, `docs/agents/spec-authoring.md`, and the accepted CC0/CC1 contracts before implementation. Planning checkout: `/private/tmp/creative-session-plans`, clean at `f69f12b6` on 2026-09-06. Rebase each packet onto its accepted dependencies; falsify the source assumptions before coding. Record a dated **DEVIATION** here when evidence changes the design. The orchestrator owns spec indexing and PLAN/CHANGELOG entries.

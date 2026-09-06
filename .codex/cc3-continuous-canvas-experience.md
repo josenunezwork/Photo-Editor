@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: implementation handoff draft; no product implementation. Baseline: `f69f12b6`, clean planning checkout `/private/tmp/creative-session-plans`, inspected 2026-09-06.
+Status: The continuous request/correction/Keep experience, keyboard and phone presentation are implemented and mounted. Actual first-result, repeated correction, Compare and Undo/Redo evidence is recorded in CC8; the frozen full-wave gate remains pending.
 
 ## READ FIRST and merge order
 

@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: implementation plan only, 2026-09-06. Source baseline: `/private/tmp/creative-session-plans`, `f69f12b6`; clean on inspection. No baseline tests, provider calls, or browser runs performed while drafting. This is a later provider wave; CC1/CC2/CC3/CC9's bounded local continuous-correction release must ship independently.
+Status: Typed visual planning and separately reviewed comparative critique are implemented and mounted in the agentic artifact. Two actual artifact browser scenarios pass with intercepted provider responses. Human preference and live-model quality remain unmeasured; the frozen full-wave gate remains pending.
 
 > **DEVIATION (implementation, 2026-09-06):** Implementation is now authorized across all waves; source work starts at `811cc8c4` in isolated `codex/cc-planner`. Candidate/provider runtime still waits for CC1/CC4's accepted schema and CC9 image admission. Independent offline evidence accounting proceeds first. The 12-case JSON is an explicitly unfilled controlled-replay manifest, not fabricated visual outputs or approved image uploads. Its report always distinguishes recorded rubric scores from verified live quality. No live provider calls have run; existing transport baseline: 112 tests passed in 3 files (2.42 s).
 

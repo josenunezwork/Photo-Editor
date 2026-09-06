@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: implementation draft; no authority granted by this document. Baseline inspected: `f69f12b6`, `/private/tmp/creative-session-plans`. Proposed paths below are NEW unless stated otherwise.
+Status: Canonical session, correction, proof, provider and series contracts are implemented and integrated. Focused reducer, ownership and real-host evidence is recorded in the program; the frozen full-wave gate remains pending.
 
 ## READ FIRST and merge order
 

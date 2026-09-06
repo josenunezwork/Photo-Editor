@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: the mounted local first-result/first-correction path has targeted Chromium evidence recorded below; advanced-wave browser coverage and the central release gate remain pending. No human study, live-model quality result, or latency target is claimed. Original planning snapshot: `/private/tmp/creative-session-plans`, `f69f12b6` (2026-09-06).
+Status: all-wave targeted native browser evidence and quiet timing are recorded here, in the feature lane reports and in the program evidence map. The central full-wave gate remains pending. No human study or live-model quality result is claimed; the 3 MP regional latency targets were measured and missed.
 
 ## Read first and order
 
@@ -120,7 +120,7 @@ Persisted execution artifacts live under `/private/tmp/cc-execution/`:
 
 Those failures identified a compiler/placeholder mismatch, photo occlusion during ring marking, unreachable phone Keep, and a missing context-loss UI notification. A separate cancellation/fallback expectation error was corrected in the test. Screenshot review still flags excessive photo shrink at phone width (27%, roughly 104×65 for this source); controls are functional, but phone visual polish is not declared complete from these results.
 
-### Commands, remaining evidence and release state
+### First-journey checkpoint: commands and then-remaining evidence
 
 Executed focused commands use the existing runner:
 
@@ -135,11 +135,11 @@ npm run test:e2e:agent-run -- tests/e2e/cc-first-correction.agent-run.browser.sp
 
 Scoped lint passes. Latest discovery reports 13 tests in one file. Earlier scripts typechecks exposed sibling test diagnostics that were reported to their owners; no latest full typecheck or full-suite pass is inferred from discovery. Port 4193 leases are coordinated directly with CC7 and released when the focused command stops; no shared-checkout HMR edits or duplicate servers are used.
 
-Still owed after the relevant mounts freeze: instrument pointer/numeric/keyboard continuity and exact Keep values; actual-render distinct alternatives and retained/new-reference invalidation; reviewed provider request/late-response parser-to-canvas integration; reference save/reload/remove and later-photo application; counted series grant, partial targets, stop/resume and restore boundaries. CC6/CC7 own their deeper feature scenarios; CC8 verifies cross-feature handoffs without claiming their source tests are browser evidence. Pending negative evidence also includes forced partial publication, the isolated mutation-test sensitivity check, RGBA8 fallback, and broader full-resolution/GPU resource behavior.
+**Historical checkpoint, superseded by the advanced records and program evidence map:** still owed at this first-journey stage: instrument pointer/numeric/keyboard continuity and exact Keep values; actual-render distinct alternatives and retained/new-reference invalidation; reviewed provider request/late-response parser-to-canvas integration; reference save/reload/remove and later-photo application; counted series grant, partial targets, stop/resume and restore boundaries. CC6/CC7 own their deeper feature scenarios; CC8 verifies cross-feature handoffs without claiming their source tests are browser evidence. Pending negative evidence also includes forced partial publication, the isolated mutation-test sensitivity check, RGBA8 fallback, and broader full-resolution/GPU resource behavior.
 
 The root retains one quiet final `npm run verify:full` gate, whose current expansion still includes `verify`, serial coverage, both browser suites, privacy inspection and bundle inspection. It has **not** been run for this integrated program. Shipped-artifact and affected agentic checks remain separate as specified above; no redundant full sweeps were launched by CC8.
 
-Report states separately: the bounded local path is implemented; targeted automation at the recorded stages is verified; current all-wave/full-gate readiness is pending. Human participants/reviewer ratings, live-model creative quality and a quiet gesture-to-settled-frame latency distribution are all pending. Synthetic source fixtures prove mechanics, not preference or “magic.” The proposed 150ms/1s latency targets have not been demonstrated; future timing must record actual machine/backend and cold/warm samples at both the supported compact fixture and near the admitted photo-size cap. Absence of human/provider evidence does not defer authorized implementation, and does not authorize fabricated experience claims.
+Report states separately: the bounded local path is implemented; targeted automation at the recorded stages is verified; current all-wave/full-gate readiness is pending. At this checkpoint, human participants/reviewer ratings, live-model creative quality and quiet latency were pending; the later quiet timing section supplies the latency distribution. Synthetic source fixtures prove mechanics, not preference or “magic.” The proposed 150ms/1s latency targets have not been demonstrated; future timing must record actual machine/backend and cold/warm samples at both the supported compact fixture and near the admitted photo-size cap. Absence of human/provider evidence does not defer authorized implementation, and does not authorize fabricated experience claims.
 
 ### Advanced continuation evidence — frozen `63d3ba16` and `25d1b00f`
 

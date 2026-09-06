@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-**Draft only, 2026-09-06.** Source baseline `/private/tmp/creative-session-plans`, `f69f12b6`. No implementation or test execution is represented here. Source references below are repository-relative at that revision. Implementers are not alone: use isolated worktrees, preserve sibling changes, and do not edit shared files without a recorded ownership reassignment.
+Status: Detached region admission, native preservation proof and catalog-reference regional Keep are implemented and integrated. Actual Float32 and RGBA8 browser evidence is recorded below and in the resource report; the frozen full-wave gate remains pending.
 
 ## Read first and merge order
 

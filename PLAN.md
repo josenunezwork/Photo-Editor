@@ -58,7 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **Creative Continuity — CC0–CC9 (2026-09-06)** — Implementing all authorized waves for a continuous single-photo request/correction/Keep/Undo experience, followed by instruments, retained directions, visual planning, references and series adaptation. The real request/correction/Keep/Undo route is verified; advanced mounts and the full release gate remain in progress. [Program and execution order](.codex/north-star-creative-continuity.md).
+- 🔵 **Creative Continuity — CC0–CC9 (2026-09-06)** — Implementing all authorized waves for a continuous single-photo request/correction/Keep/Undo experience, followed by instruments, retained directions, visual planning, references and series adaptation. All six waves are implemented and mounted with targeted native browser evidence; the frozen full release gate is in progress. [Program and execution order](.codex/north-star-creative-continuity.md).
 - ✅ **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. GPU/workflow and serial-worker improvements are published. The qualified two-worker ordinary mode is accepted; browser scheduling experiments are preserved separately at the owner-requested stopping point. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
 
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
@@ -2348,7 +2348,9 @@ remain unchanged. Browser scheduling, recovery and fixture experiments are prese
 `codex/tsp5-browser-candidates` and excluded from this publication. No further optimization work
 is active; this verified unit checkpoint is being pushed directly to main.
 
-## Creative Continuity — implementation planning (2026-09-06)  ⬜
+## Creative Continuity — implementation planning (2026-09-06)  ✅
+
+*Status note:* the planning deliverable is complete. The later all-wave entry records implementation and current verification; the following paragraphs preserve the original planning boundary.
 
 The owner requested plans that Codex can execute with many agents in parallel or in waves. The
 Creative Continuity program defines ten owned specifications and a five-wave implementation
@@ -2385,15 +2387,19 @@ No product tests, provider calls or human experience study ran for this document
 
 ## Creative Continuity — all-wave implementation (2026-09-06) 🔵
 
-The owner authorized every wave and delegated implementation decisions. Work runs in the isolated
-`codex/creative-continuity` integration branch, refreshed from `47bf4888`, with separate agent
-worktrees and one shared-host writer. Wave 0 is active; the [program schedule](.codex/north-star-creative-continuity.md)
-allocates ADRs 0076–0079. The scoped first release remains request → whole-photo audition →
-regional correction → exact Keep → coherent Undo/Redo. Later waves remain required work.
+All six waves are implemented in the isolated `codex/creative-continuity` integration branch,
+including the latest test-performance main baseline `22720d98`. Independent agents used owned
+worktrees and one shared-host writer. ADRs 0076–0079 record the delegated decisions. The
+[program and evidence map](.codex/north-star-creative-continuity.md) records exact boundaries.
 
+The mounted experience now includes request → whole-photo preview → reviewed regional
+correction → exact Keep → Undo/Redo, Light Balance, retained directions, reviewed visual
+planning in the agentic artifact, explicit local references and preferences, project rehearsal,
+per-photo adaptation, Stop, expected-head Put Back and fresh review of remaining photos.
+Stage-specific native browser tests cover all of these paths, including RGBA8 fallback,
+3 MP admission, resource cleanup, phone input and post-disposal preference withdrawal.
 
-**Integrated execution progress:** accepted ADRs 0076–0079 and the comparative-review addendum;
-canonical CC1 contracts and preservation proof ports; CC9 atomic expected-head Library restore
-(148 focused cases, typecheck/lint passed in its isolated lane); CC5 offline evidence accounting;
-CC6 initial candidate-property borrowing. First mounted creative journey and all later wave
-acceptance remain in progress. Root validated refreshed-base documentation and application types.
+The final Compare ownership regression is causally green on `a65b4cf4`. Quiet timing at
+`a748b899` measured small-photo warm correction median 86.35 ms and 3 MP median 1496.6 ms;
+the latter misses the proposed 150 ms / 1 s targets. Full integration and artifact gates are
+pending. Human preference, live-model quality and remote publication are not claimed.

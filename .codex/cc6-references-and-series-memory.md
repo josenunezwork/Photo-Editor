@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: implementation plan only. Source inspected at `f69f12b6` in `/private/tmp/creative-session-plans` on 2026-09-06. No implementation or acceptance command has run.
+Status: Explicit temperature borrowing, local image references, saved project examples and preference lifecycle are implemented and mounted. Actual reload, deletion and Undo-withdrawal browser evidence passes; the frozen full-wave gate remains pending.
 
 > **IMPLEMENTATION (2026-09-06):** All-wave work is now authorized. CC6a consumes CC1 canonical contracts `787c869f` and accepted ADR 0078 from `05c6ba2b`. The first borrowed property is the accepted temperature scalar, not the plan's illustrative contrast/effect-stack example. `referenceBorrow.ts` resolves an explicitly selected retained candidate, fences exact source/session/frozen reference/region/semantic ownership, and emits an inert current-parent correction. CC4's temperature reader is injected so no template mapping is duplicated. Fourteen focused tests, scoped ESLint and `npm run typecheck` pass. The actual candidate-list/reader binding and UI mount remain CC9-owned; this is not a delivered reference workflow. Local image admission and durable examples await the corresponding canonical type additions and shared adapter.
 
