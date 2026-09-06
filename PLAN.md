@@ -2270,5 +2270,7 @@ round ownership, proof preservation, rejection criteria and the final integratio
 
 Six rounds are integrated: compact real editor fixtures, secondary mounted goal entry, source-scan
 reuse, isolated module-browser hosting, exhaustive numerical scans and compiler/CLI startup. Each
-has controlled before/after evidence and review. The final runner partition is undergoing exact
-discovery, isolation, runtime-version and coverage verification before the combined full gates.
+has controlled before/after evidence and review. The seventh round demonstrated isolated-thread
+savings but rejected automatic routing: its broad fingerprint would require frequent manual
+requalification for a small whole-suite gain. Existing runner behavior remains. The combined full
+gates are pending.

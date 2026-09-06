@@ -2,7 +2,7 @@
 
 Owner request (2026-09-06): “do 7 more rounds of this on areas with a lot of time still. get creative.”
 Baseline: `15efc48166b87673d7a693a2cfb88507230dc2dd`, clean `codex/test-suite-performance`.
-Status: in progress. Seven investigation and implementation rounds form one integration milestone.
+Status: seven investigations resolved, six accepted implementations integrated; final gates pending.
 
 ## Read first
 
@@ -82,8 +82,9 @@ ideas and remaining work. Commit locally in coherent chunks. No push has been re
 
 ## Round receipts
 
-Six reviewed rounds are integrated through `4639a791`. Round 3 routing and final integrated gates
-remain pending. Raw receipts are temporary; durable findings follow.
+Six reviewed rounds are integrated through `4639a791`; Round 3 is rejected after measurement and
+independent review. Final integrated gates remain pending. Raw receipts are temporary; durable
+findings follow.
 
 | Round / cohort | Baseline command wall | Candidate command wall | Baseline CPU | Candidate CPU | Integrated commit |
 |---|---:|---:|---:|---:|---|
@@ -133,28 +134,41 @@ Round 6's integrated typecheck remains part of the final gate. Temporary records
 `tsp3-round5-receipt.md`, `tsp3-r6-receipt.md`, and the authoritative
 `/private/tmp/tsp3-measurements.jsonl`.
 
-### Remaining runner and compiler decisions
+### Round 3 resolved: reject automatic thread routing
 
-Round 3's exact 148-file, 2065-test CLI pool experiment passed four runs: forks 21.970/21.780 s,
-threads 10.770/10.790 s. Midpoint CPU was 24.630/14.555 s. This proves a substantial cohort
-opportunity, not the final routing implementation. The earlier 178 count was arithmetic; the
-exact reviewed inventory contains 148 files. Native ESM/CJS, environment, global, mock, timer and
-storage isolation sentinels pass with distinct actual thread IDs. All process-sensitive, browser,
-provider, UI and unreviewed tests remain candidates for the original fork boundary.
+The exact 148-file, 2065-test pool experiment passed four runs: forks 21.970/21.780 s,
+threads 10.770/10.790 s; midpoint CPU 24.630/14.555 s. The earlier 178 count was arithmetic.
+A guarded routing prototype also passed an actual standard CLI run over those files plus its
+42 policy tests: Node 26 explicit forks 24.63 s / 27.78 CPU, mixed pools 12.42 s / 16.93 CPU.
+Resolved discovery proved 148 thread files plus one fork file, no duplicates, maximum active
+module count one, and the fork began 209 ms after the last thread completed.
 
-Adoption must resolve review findings about inherited include-array concatenation, CLI environment
-and browser overrides, and multiple pools running concurrently despite no-file-parallelism. The
-final configuration must prove exact discovery, preserved global serial execution, unchanged coverage
-surfaces and fallback after source/path/config/runtime drift. Watch and unknown/programmatic callers
-fall back. No private Vitest options mutation is accepted. A temporary official Node 24.20.0 runtime
-was downloaded and checked against its published SHA256 for version qualification; installed defaults
-and dependencies are unchanged. Node 24 routing is not qualified yet.
+Native CJS/ESM caches, globals, environment, storage, mocks and timers retained fresh-file isolation
+under both pools on Node 26.3.0 and a temporary official, SHA256-verified Node 24.20.0 runtime.
+Node 24's 149-file explicit-pool comparison passed: forks 19.15 s / 21.28 CPU, threads 11.95 s /
+16.36 CPU. Node 24 automatic admission and mixed coverage qualification were not completed,
+because the proposal failed the maintenance decision first. All accepted experiment clocks are
+valid. These results establish an opportunity, not a shipped runner improvement.
 
-Round 7 additionally investigates the compiler's native incremental option in tsconfig.json, with
-separate inferred app/scripts cache names and unchanged npm commands, strictness and inclusion.
-Cold population, warm reuse and source/dependency/config-error invalidation are measured separately.
-This is distinct from TSP2's rejected Node compilation-cache experiment. The conditional Vite plugin
-proposal is deferred; no production Vite configuration change is planned.
+> **DEVIATION (Round 3, 2026-09-06): reject automatic root routing.**
+> The safely guarded partition requires reviewing and fingerprinting 317 inputs, including 311
+> source files, plus the source-path inventory. Editing any input or adding/removing any source
+> file restores ordinary forks for all 148 tests until a human reviews the boundary again. This
+> produces an intermittent roughly eleven-second saving against a 327-second full-suite baseline,
+> while adding an admission helper, policy tests, a large manifest and recurring approval work.
+> Root and independent review concluded the maintenance cost outweighs the gain. Automatically
+> refreshing the fingerprint or weakening isolation would undermine the reason it was safe.
+
+Three prototype review defects were repaired before the final bounded probe: inherited include
+arrays could concatenate, CLI environment overrides could escape qualification, and two pools
+could overlap despite no-file-parallelism. Exact include/complement configuration, conservative
+CLI fallback and sequential groups resolved them. This is a measured rejection on value and
+maintenance, not an unresolved claim that threads cannot isolate these tests.
+
+No runner config, admission helper, manifest, policy tests or new runtime/dependency is integrated.
+The uncommitted isolated prototype and native/resolved-routing records remain in
+`/private/tmp/tsp3-round3` and `/private/tmp/tsp3-r3-*`; ordinary and watch commands retain their
+existing runner. The full root coverage gate still runs because accepted test inputs changed.
 
 ### Round 7 accepted: compiler reuse and runtime startup
 
