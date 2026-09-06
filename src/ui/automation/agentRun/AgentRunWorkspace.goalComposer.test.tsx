@@ -185,7 +185,10 @@ describe('Agent Run workspace — goal composer seam', () => {
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const goalInput = goalBox();
+    goalInput.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    expect(goalInput.value).toBe('Set the active layer opacity to 50%.');
     const prepare = screen.getByRole('button', {
       name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
@@ -213,7 +216,10 @@ describe('Agent Run workspace — goal composer seam', () => {
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const goalInput = goalBox();
+    goalInput.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    expect(goalInput.value).toBe('Set the active layer opacity to 50%.');
     const prepare = screen.getByRole('button', {
       name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
@@ -244,7 +250,10 @@ describe('Agent Run workspace — goal composer seam', () => {
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const goalInput = goalBox();
+    goalInput.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    expect(goalInput.value).toBe('Set the active layer opacity to 50%.');
     const prepare = screen.getByRole('button', {
       name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
@@ -263,7 +272,10 @@ describe('Agent Run workspace — goal composer seam', () => {
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const goalInput = goalBox();
+    goalInput.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    expect(goalInput.value).toBe('Set the active layer opacity to 50%.');
     const prepare = screen.getByRole('button', {
       name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
@@ -284,7 +296,10 @@ describe('Agent Run workspace — goal composer seam', () => {
     const user = userEvent.setup();
     renderWorkspace();
 
-    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const goalInput = goalBox();
+    goalInput.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    expect(goalInput.value).toBe('Set the active layer opacity to 50%.');
     expect(
       await screen.findByText(
         STATUS_COPY['document-or-canvas-unavailable'],
@@ -319,7 +334,10 @@ describe('Agent Run workspace — goal composer seam', () => {
       ),
     ).toBe(true);
 
-    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const goalInput = goalBox();
+    goalInput.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    expect(goalInput.value).toBe('Set the active layer opacity to 50%.');
     const prepare = screen.getByRole('button', {
       name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
@@ -342,7 +360,10 @@ describe('Agent Run workspace — goal composer seam', () => {
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), 'Merge the layers and flatten everything.');
+    const goalInput = goalBox();
+    goalInput.focus();
+    await user.paste('Merge the layers and flatten everything.');
+    expect(goalInput.value).toBe('Merge the layers and flatten everything.');
     expect(await screen.findByText('Outside Agent Run')).toBeTruthy();
     // Advisory only: a refused-looking verdict neither blocks preparing nor
     // creates consent.

@@ -232,10 +232,10 @@ async function prepareAndConsent(
   goal?: string,
 ) {
   if (goal) {
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      goal,
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste(goal);
+    expect(goalInput.value).toBe(goal);
   }
   const prepare = screen.getByRole('button', {
     name: /Prepare Exact Preview|Refresh Exact Preview/,

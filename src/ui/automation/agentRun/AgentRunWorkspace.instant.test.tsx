@@ -353,10 +353,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     }));
     trackDocumentInLibrary(0, push);
     await renderSettledKeylessWorkspace();
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'brighten the sky',
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste('brighten the sky');
+    expect(goalInput.value).toBe('brighten the sky');
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
     await waitFor(() => expect(run.disabled).toBe(false));
@@ -384,10 +384,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     trackDocumentInLibrary(0, push);
     const revisionBefore = useEditorStore.getState().document?.revision;
     await renderSettledKeylessWorkspace();
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'brighten the sky',
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste('brighten the sky');
+    expect(goalInput.value).toBe('brighten the sky');
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
     await waitFor(() => expect(run.disabled).toBe(false));
@@ -427,10 +427,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
       vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
     );
     const { container } = await renderSettledKeylessWorkspace();
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'brighten the sky',
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste('brighten the sky');
+    expect(goalInput.value).toBe('brighten the sky');
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
     await waitFor(() => expect(run.disabled).toBe(false));
@@ -467,10 +467,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     );
     renderPhoneWorkspace(probe);
     await screen.findByTestId('agent-instant-posture-ask');
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'brighten the sky',
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste('brighten the sky');
+    expect(goalInput.value).toBe('brighten the sky');
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
     await waitFor(() => expect(run.disabled).toBe(false));
@@ -489,10 +489,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
       vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
     );
     await renderSettledKeylessWorkspace();
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'brighten the sky',
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste('brighten the sky');
+    expect(goalInput.value).toBe('brighten the sky');
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
     await waitFor(() => expect(run.disabled).toBe(false));
@@ -532,10 +532,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     // Nothing admitted yet: there is no proof to hand anyone.
     expect(restorePointTrigger.read?.('run-1') ?? null).toBeNull();
 
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'brighten the sky',
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste('brighten the sky');
+    expect(goalInput.value).toBe('brighten the sky');
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
     await waitFor(() => expect(run.disabled).toBe(false));
@@ -596,10 +596,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
   async function admitInstantWindow(
     user: ReturnType<typeof userEvent.setup>,
   ): Promise<void> {
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'brighten the sky',
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste('brighten the sky');
+    expect(goalInput.value).toBe('brighten the sky');
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
     await waitFor(() => expect(run.disabled).toBe(false));
@@ -688,10 +688,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
       vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
     );
     await renderSettledKeylessWorkspace();
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'brighten the sky',
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste('brighten the sky');
+    expect(goalInput.value).toBe('brighten the sky');
     await user.click(screen.getByTestId('agent-instant-posture-instant'));
     const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
     await waitFor(() => expect(run.disabled).toBe(false));

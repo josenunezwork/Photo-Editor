@@ -259,10 +259,10 @@ function renderWorkspace(props: { readonly now?: () => number } = {}) {
 }
 
 async function prepareAndApprove(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(
-    screen.getByRole('textbox', { name: 'Agent Run goal' }),
-    PARKED_GOAL,
-  );
+  const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+  goalInput.focus();
+  await user.paste(PARKED_GOAL);
+  expect(goalInput.value).toBe(PARKED_GOAL);
   const prepare = screen.getByRole('button', {
     name: 'Prepare Exact Preview',
   }) as HTMLButtonElement;
@@ -372,10 +372,10 @@ describe('AX9 park and resume', () => {
     // Idle: no run state exists, so a reload must not prompt.
     expect(dispatchBeforeUnload()).toBe(false);
 
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      PARKED_GOAL,
-    );
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    goalInput.focus();
+    await user.paste(PARKED_GOAL);
+    expect(goalInput.value).toBe(PARKED_GOAL);
     const prepare = screen.getByRole('button', {
       name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
