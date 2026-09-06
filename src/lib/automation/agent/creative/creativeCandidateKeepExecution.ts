@@ -78,8 +78,8 @@ async function executeCreativeWholePhotoKeepV1(
     try { ports.onRecovery({ phase: 'publication', reason, resourceState: 'installed' }); } catch { /* Reporting has no mutation authority. */ }
   };
   const current = (): boolean => {
-    try { return !input.signal?.aborted && useEditorStore.getState().document === expected
-      && useEditorStore.getState().history === initialHistory && ports.host.sourceHeadIsCurrent(input.head) && ports.admissionIsCurrent(); }
+    try { return ports.admissionIsCurrent() && ports.host.sourceHeadIsCurrent(input.head) && !input.signal?.aborted
+      && useEditorStore.getState().document === expected && useEditorStore.getState().history === initialHistory; }
     catch { return false; }
   };
   if (!current()) return refused(input.signal?.aborted ? 'cancelled' : 'stale-document');
@@ -120,7 +120,7 @@ async function executeCreativeWholePhotoKeepV1(
       const published: { value: ExactAgentPublication | null; checkpoint: AgentMutationCheckpoint | null } = { value: null, checkpoint: null };
       attempted = true;
       const result = await executeExactAgentDocumentCommand({ expectedDocument: expected, label: LABEL,
-        executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, assertActive: active,
+        executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, signal: input.signal, assertActive: active,
         build: () => ({ ok: true, after: built.document, receipt: { candidateId: candidate.identity.candidateId,
           revisionBefore: expected.revision, revisionAfter: expected.revision + 1 } }),
         onExactPublication: publication => {
@@ -165,8 +165,9 @@ async function executeCreativeInstrumentKeepV1(
   const history = useEditorStore.getState().history;
   const owner: { value: CreativeCorrectionResourceOwnerV1 | null } = { value: null };
   let attempted = false;
-  const current = () => !input.signal?.aborted && useEditorStore.getState().document === expected
-    && useEditorStore.getState().history === history && ports.host.sourceHeadIsCurrent(input.head) && ports.admissionIsCurrent();
+  const sourceCurrent = () => ports.host.sourceHeadIsCurrent(input.head) && !input.signal?.aborted
+    && useEditorStore.getState().document === expected && useEditorStore.getState().history === history;
+  const current = () => ports.admissionIsCurrent() && sourceCurrent();
   const notify = (reason: CreativeCorrectionRecoveryV1['reason']) => {
     try { ports.onRecovery({ phase: 'publication', reason, resourceState: 'unknown' }); } catch { /* Reporting never grants authority. */ }
   };
@@ -229,10 +230,10 @@ async function executeCreativeInstrumentKeepV1(
       const regionBinding = structuredClone(accepted.binding);
       const active = () => {
         const liveProof = regional.composition.resolveCompositionProof(input.compositionProof);
-        return current() && (!owner.value || owner.value.verifyInstalled())
+        return ports.admissionIsCurrent() && (!owner.value || owner.value.verifyInstalled())
           && regional.regions.regionIsCurrent(input.region, regionBinding) && liveProof !== null
           && regional.composition.compositionProofIsCurrent(input.compositionProof, liveProof)
-          && JSON.stringify(liveProof) === proofEvidence && matches()
+          && JSON.stringify(liveProof) === proofEvidence && matches() && sourceCurrent()
           && evidenceData() === evidence && JSON.stringify(built.document) === afterEvidence;
       };
       if (first) {
@@ -252,7 +253,7 @@ async function executeCreativeInstrumentKeepV1(
       const published: { value: ExactAgentPublication | null; checkpoint: AgentMutationCheckpoint | null } = { value: null, checkpoint: null };
       attempted = true;
       const result = await executeExactAgentDocumentCommand({ expectedDocument: expected, label: LABEL,
-        executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, assertActive: active,
+        executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, signal: input.signal, assertActive: active,
         build: () => ({ ok: true, after: built.document, receipt: { candidateId: candidate.identity.candidateId,
           revisionBefore: expected.revision, revisionAfter: expected.revision + 1, maskDigest: accepted.binding.maskDigest } }),
         ...(owner.value ? { resourceRedo: owner.value.redo, resourceUndo: owner.value.undo,

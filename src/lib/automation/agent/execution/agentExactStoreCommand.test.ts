@@ -202,3 +202,22 @@ describe('exact agent document command', () => {
     expect(events).toEqual(['published', 'committed']);
   });
 });
+
+describe('exact publication after injected callback', () => {
+  it.each(['stop', 'source-object', 'history', 'source-data', 'after-data'])('rejects final callback %s drift before publishing', async drift => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const history = useEditorStore.getState().history; const after = rename(document);
+    const controller = new AbortController(); let built = false;
+    const result = await executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(), signal: controller.signal,
+      build: () => { built = true; return { ok: true, after, receipt: {} }; },
+      assertActive: () => { if (built) {
+        if (drift === 'stop') controller.abort();
+        if (drift === 'source-object') useEditorStore.setState({ document: { ...document } });
+        if (drift === 'history') useEditorStore.setState({ history: { ...history } });
+        if (drift === 'source-data') document.name = 'Unexpected source mutation';
+        if (drift === 'after-data') after.name = 'Unexpected output mutation';
+      } return true; },
+    });
+    expect(result.code).not.toBe('committed'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});

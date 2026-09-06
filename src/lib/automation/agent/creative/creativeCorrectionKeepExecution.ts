@@ -100,8 +100,9 @@ export async function executeCreativeCorrectionKeepV1(
   };
   const current = (): boolean => {
     try {
-      return input.signal?.aborted !== true && useEditorStore.getState().document === expected
-        && ports.host.sourceHeadIsCurrent(input.head) && ports.admissionIsCurrent();
+      return ports.admissionIsCurrent() && ports.host.sourceHeadIsCurrent(input.head)
+        && input.signal?.aborted !== true && useEditorStore.getState().document === expected
+        && useEditorStore.getState().history === initialHistory;
     } catch { return false; }
   };
   if (!current()) return refuse(input.signal?.aborted ? 'cancelled' : 'stale-document');
@@ -136,7 +137,7 @@ export async function executeCreativeCorrectionKeepV1(
       const finalAdmissionIsCurrent = (): boolean => {
         try {
           const liveProof = ports.preservation.resolvePreservationProof(input.preservationProof);
-          return current() && (!resources.owner || resources.owner.verifyInstalled())
+          return ports.admissionIsCurrent() && (!resources.owner || resources.owner.verifyInstalled())
             && ports.regions.regionIsCurrent(input.region, regionEvidence)
             && liveProof !== null && ports.preservation.preservationProofIsCurrent(input.preservationProof, liveProof)
             && JSON.stringify(liveProof) === proofEvidence
@@ -144,6 +145,8 @@ export async function executeCreativeCorrectionKeepV1(
             // is retained by this invocation; verify that its exact model and the
             // CC4-derived commit have not changed during resource preparation.
             && ports.commitMatchesPreview(input.previewDocument, built.document, input.previewOwnership, pair)
+            && ports.host.sourceHeadIsCurrent(input.head) && input.signal?.aborted !== true
+            && useEditorStore.getState().document === expected && useEditorStore.getState().history === initialHistory
             && admissionData() === admissionEvidence && JSON.stringify(built.document) === committedEvidence;
         } catch { return false; }
       };
@@ -181,6 +184,7 @@ export async function executeCreativeCorrectionKeepV1(
         expectedDocument: expected,
         label: KEEP_LABEL,
         executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
+        signal: input.signal,
         assertActive: finalAdmissionIsCurrent,
         build: () => ({ ok: true, after: built.document, receipt: { candidateId: candidate.identity.candidateId,
           revisionBefore: expected.revision, revisionAfter: expected.revision + 1, maskDigest: accepted.binding.maskDigest } }),

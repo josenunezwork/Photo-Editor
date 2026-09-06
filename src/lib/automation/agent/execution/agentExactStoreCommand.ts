@@ -72,7 +72,7 @@ function result<TReceipt extends object, TRejection extends string = never>(code
 }
 
 function active<TReceipt extends object, TRejection extends string>(options: ExecuteExactAgentDocumentCommandOptions<TReceipt, TRejection>): boolean {
-  try { return options.signal?.aborted !== true && options.assertActive?.() !== false; } catch { return false; }
+  try { return options.assertActive?.() !== false && options.signal?.aborted !== true; } catch { return false; }
 }
 
 function abortError(error: unknown): boolean {
@@ -246,11 +246,18 @@ function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends object,
   if (!plan) return result('plan-rejected');
   if (!plan.ok) return result(plan.code);
   if (plan.after === before) return result('no-op');
+  const afterFingerprint = fingerprint(plan.after);
+  if (afterFingerprint === null) return result('plan-rejected');
   if (!(options.validateAfter ?? isCanonicalAgentDocumentAfter)(before, plan.after)) return result('plan-rejected');
   if (options.historyRecipeMintWitness && !bindHistoryRecipeMintWitnessPlanV1(options.historyRecipeMintWitness, before, plan.after)) return result('plan-rejected');
   const receipt = inertReceipt(plan.receipt, before, plan.after);
   if (!receipt) return result('plan-rejected');
   if (!active(options)) return result('cancelled');
+  // Every injected validator/predicate has returned. Re-read authoritative model
+  // and history state without another caller callback before the one publication.
+  const finalState = useEditorStore.getState();
+  if (finalState.document !== before || finalState.history !== historyBefore) return result('document-changed');
+  if (fingerprint(before) !== beforeFingerprint || fingerprint(plan.after) !== afterFingerprint) return result('plan-rejected');
   try {
     const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.resourceDisposeRetainedData
       ? {

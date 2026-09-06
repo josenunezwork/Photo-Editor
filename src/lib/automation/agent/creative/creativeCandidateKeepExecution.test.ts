@@ -93,3 +93,15 @@ describe('closed whole-photo Keep', () => {
     finally { useEditorStore.setState({ commitDocumentChange: commit }); }
   });
 });
+
+describe('whole-photo final admission callback', () => {
+  it.each(['stop', 'source'])('refuses %s invalidation in the last admission callback', async drift => {
+    const f = fixture(); const controller = new AbortController(); let calls = 0; let sourceCurrent = true;
+    const original = f.ports.host.sourceHeadIsCurrent;
+    const result = await executeCreativeCandidateKeepV1({ ...f.input, signal: controller.signal }, { ...f.ports,
+      host: { ...f.ports.host, sourceHeadIsCurrent: head => sourceCurrent && original(head) },
+      admissionIsCurrent: () => { if (++calls === 5) { if (drift === 'stop') controller.abort(); else sourceCurrent = false; } return true; },
+    });
+    expect(calls).toBe(5); expect(result.code).toBe('refused'); expect(useEditorStore.getState().history).toBe(f.history);
+  });
+});

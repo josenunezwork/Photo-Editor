@@ -140,3 +140,16 @@ describe('checked two-region creative Keep', () => {
     expect(f.bridge.copyLayerChecked).not.toHaveBeenCalled();
   });
 });
+
+describe('instrument final admission callback', () => {
+  it.each(['stop', 'source'])('refuses %s invalidation in the last admission callback', async drift => {
+    const f = fixture(); const input = f.request(); const history = useEditorStore.getState().history;
+    const controller = new AbortController(); let calls = 0; let sourceCurrent = true;
+    const original = f.ports.host.sourceHeadIsCurrent;
+    const result = await executeCreativeCandidateKeepV1({ ...input, signal: controller.signal }, { ...f.ports,
+      host: { ...f.ports.host, sourceHeadIsCurrent: head => sourceCurrent && original(head) },
+      admissionIsCurrent: () => { if (++calls === 5) { if (drift === 'stop') controller.abort(); else sourceCurrent = false; } return true; },
+    });
+    expect(calls).toBe(5); expect(result.code).toBe('refused'); expect(useEditorStore.getState().history).toBe(history); expect(f.map.has('top')).toBe(false);
+  });
+});
