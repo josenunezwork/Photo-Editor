@@ -549,6 +549,35 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-look', match: 'exact', path: 'src/ui/automation/agentRun/look/AgentLookFindings.tsx' },
   { chunk: 'agent-look', match: 'exact', path: 'src/lib/automation/agent/agentLookFinding.ts' },
   { chunk: 'agent-look', match: 'exact', path: 'src/lib/automation/agent/execution/agentLookExecution.ts' },
+  // Creative Continuity (2026-09-06): checked canvas sessions and project
+  // preparation are optional Agent work. Name the exclusive runtime/Library
+  // dependencies explicitly because onlyExplicitManualChunks does not absorb
+  // a caller's graph. Project UI exacts precede the broad workspace prefix.
+  // Assignment cleanup and synchronous Jobs wire parsing stay in precached
+  // seams; they must never acquire a static dependency on these optional roots.
+  { chunk: 'agent-run', match: 'exact', path: 'src/automationRuntime/creativeSessionCoordinator.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/automationRuntime/creativePlannerCoordinator.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativeSessionCanvasHost.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/library/creativeExampleDb.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderAdmission.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderTurn.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesRehearsalBinding.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesReview.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesDecision.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesMeasurements.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesAdaptation.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesIntent.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/projectSeriesRestore.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/creativeSeriesJobPort.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/projectSeriesCopy.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/projectSeriesManifestCopy.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
