@@ -29,6 +29,7 @@ export const CREATIVE_SESSION_COPY = Object.freeze({
   removeRegion: 'Remove Region',
   regionNone: 'Mark an area when you want to adjust it separately.',
   regionCandidate: 'Review the marked area on the photo, then use it for your correction.',
+  regionDrawing: 'Mark the area on the photo. Your correction will still be here when you finish.',
   regionAccepted: 'Corrections apply inside the accepted region.',
   regionStale: 'This region no longer matches the photo. Mark it again before making a regional correction.',
 });

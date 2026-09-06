@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createRef, useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeActionIdV1, CreativeDraftBindingV1, CreativeSessionViewV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { CreativeSessionExperience, type CreativeSessionExperienceProps } from './CreativeSessionExperience';
@@ -180,5 +180,66 @@ describe('CreativeSessionExperience controlled presentation', () => {
     expect(ref.current).toBe(field);
     expect(field?.value).toBe('');
     ref.current?.focus(); expect(document.activeElement).toBe(field);
+  });
+
+  it('releases a refused async action even when the host keeps the same frame', async () => {
+    let acknowledge: (result: boolean) => void = () => undefined;
+    const response = new Promise<boolean>((resolve) => { acknowledge = resolve; });
+    const input = props({ view: preview(), draft: 'Less warmth', onIntent: vi.fn(() => response) });
+    render(<CreativeSessionExperience {...input} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.submitCorrection }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.submitCorrection }));
+    expect(input.onIntent).toHaveBeenCalledTimes(1);
+    await act(async () => { acknowledge(false); await response; });
+    fireEvent.click(screen.getByRole('button', { name: COPY.submitCorrection }));
+    expect(input.onIntent).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not let an old acknowledgment release a newer action', async () => {
+    let finishFirst: () => void = () => undefined;
+    const first = new Promise<void>((resolve) => { finishFirst = resolve; });
+    const second = new Promise<void>(() => undefined);
+    const dispatch = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const input = props({ view: preview(), onIntent: dispatch });
+    const rendered = render(<CreativeSessionExperience {...input} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.less }));
+    rendered.rerender(<CreativeSessionExperience {...input} view={preview({ displayedBinding: { ...binding, candidateId: 'new', intentSequence: 2 } })} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.more }));
+    await act(async () => { finishFirst(); await first; });
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect(dispatch).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains the composer while compact drawing exposes just region acceptance and cancellation', () => {
+    const ref = createRef<HTMLTextAreaElement>();
+    const input = props({ view: preview(), draft: 'Less warmth', compact: true, composerRef: ref });
+    const rendered = render(<CreativeSessionExperience {...input} />);
+    const field = ref.current;
+    rendered.rerender(<CreativeSessionExperience {...input} view={preview({ regionStatus: 'candidate' })} />);
+    expect(ref.current).toBe(field);
+    expect(ref.current?.value).toBe(input.draft);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    const accept = screen.getByRole('button', { name: COPY.acceptRegion });
+    expect(accept.closest('[data-creative-session-actions]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.cancel })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+    rendered.rerender(<CreativeSessionExperience {...input} />);
+    expect(screen.getByRole('textbox')).toBe(field);
+    expect(screen.getByRole('button', { name: COPY.keep }).closest('[data-creative-session-scroll-body]')).toBeNull();
+    ref.current?.focus(); expect(document.activeElement).toBe(field);
+  });
+
+  it('restores compact controls after a cancelled ring promise without a changed view', async () => {
+    let cancelRing: () => void = () => undefined;
+    const ring = new Promise<void>((resolve) => { cancelRing = resolve; });
+    const input = props({ view: preview({ regionStatus: 'none' }), compact: true, onIntent: vi.fn(() => ring) });
+    render(<CreativeSessionExperience {...input} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.requestRegion }));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.cancel })).toBeTruthy();
+    await act(async () => { cancelRing(); await ring; });
+    expect(screen.getByRole('textbox')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.requestRegion }));
+    expect(input.onIntent).toHaveBeenCalledTimes(2);
   });
 });

@@ -5,11 +5,12 @@ import { CREATIVE_CONTROL_CLASS, CREATIVE_PRESERVATION_COPY, CREATIVE_REFUSAL_CO
 export interface CreativeRegionActionsProps {
   readonly view: CreativeSessionViewV1;
   readonly disabled: boolean;
+  readonly showAction?: boolean;
   readonly onAction: (action: Extract<CreativeActionIdV1, 'request-region' | 'accept-region' | 'remove-region'>) => void;
 }
 
 /** Region acceptance is an explicit gesture; a visible outline supplies no authority. */
-export function CreativeRegionActions({ view, disabled, onAction }: CreativeRegionActionsProps) {
+export function CreativeRegionActions({ view, disabled, onAction, showAction = true }: CreativeRegionActionsProps) {
   const id = useId();
   if (!view.displayedBinding) return null;
   const description = {
@@ -27,7 +28,7 @@ export function CreativeRegionActions({ view, disabled, onAction }: CreativeRegi
       <h3 id={id} className="text-[12px] font-medium text-primary">{COPY.regionHeading}</h3>
       <p className="text-[12px] leading-5 text-secondary">{description}</p>
       {preservation ? <p data-preservation={view.preservationStatus} className="text-[12px] leading-5 text-secondary">{preservation}</p> : null}
-      <button type="button" className={CREATIVE_CONTROL_CLASS} aria-describedby={reason ? `${id}-reason` : undefined} disabled={disabled || !view.actions[action].enabled} onClick={() => onAction(action)}>{label}</button>
+      {showAction || view.regionStatus === 'accepted' ? <button type="button" className={CREATIVE_CONTROL_CLASS} aria-describedby={reason ? `${id}-reason` : undefined} disabled={disabled || !view.actions[action].enabled} onClick={() => onAction(action)}>{label}</button> : null}
       {reason ? <p id={`${id}-reason`} className="text-[12px] leading-5 text-secondary">{CREATIVE_REFUSAL_COPY[reason]}</p> : null}
     </section>
   );
