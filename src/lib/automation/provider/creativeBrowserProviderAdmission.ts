@@ -53,6 +53,17 @@ interface Secret {
   state: 'review' | 'approved' | 'spent' | 'revoked';
 }
 const secrets = new WeakMap<object, Secret>();
+const leases = new WeakMap<object, Secret>();
+
+/** Immutable data projection only; no mutable authority or controller escapes. */
+export interface CreativeBrowserProviderLeaseSnapshotV1 {
+  readonly request: CreativeBrowserProviderRequestV1;
+  readonly provider: AgentBrowserProviderV1;
+  readonly runId: string;
+  readonly providerGrant: object;
+  readonly captures: readonly CreativeBrowserProviderCaptureV1[];
+  readonly signal: AbortSignal;
+}
 
 function current(secret: Secret): boolean {
   try { return !secret.controller.signal.aborted && secret.isCurrent() === true; } catch { return false; }
@@ -177,7 +188,7 @@ export function revokeCreativeBrowserProviderAdmissionV1(token: object): void {
 }
 
 /** @internal Only the dedicated runner consumes; not a feature transport API. */
-export function consumeCreativeBrowserProviderAdmissionV1(token: object, value: unknown): Secret | null {
+export function consumeCreativeBrowserProviderAdmissionV1(token: object, value: unknown): object | null {
   const secret = secrets.get(token);
   if (!approvals.has(token) || !secret || secret.state !== 'approved' || !current(secret)) return null;
   // Every attempt burns the one-use admission, including a mismatched payload.
@@ -185,16 +196,37 @@ export function consumeCreativeBrowserProviderAdmissionV1(token: object, value: 
   try {
     const request = requestSnapshot(value);
     if (!request || canonical(request) !== secret.requestJson) return null;
-    return secret;
+    const lease = Object.freeze({});
+    leases.set(lease, secret);
+    return lease;
   } catch { return null; }
 }
 
 /** @internal Recheck across key lookup, dispatch and response validation awaits. */
-export function creativeBrowserProviderAdmissionIsCurrentV1(lease: Secret): boolean {
-  return lease.state === 'spent' && current(lease);
+export function creativeBrowserProviderAdmissionIsCurrentV1(lease: object): boolean {
+  const secret = leases.get(lease);
+  return !!secret && secret.state === 'spent' && current(secret);
+}
+
+/** @internal Frozen request/captures are owned copies, never the registry record. */
+export function snapshotCreativeBrowserProviderLeaseV1(lease: object): CreativeBrowserProviderLeaseSnapshotV1 | null {
+  const secret = leases.get(lease);
+  if (!secret || secret.state !== 'spent' || !current(secret)
+    || secret.captures.length !== secret.request.images.length) return null;
+  return Object.freeze({
+    request: secret.request,
+    provider: secret.provider,
+    runId: secret.runId,
+    providerGrant: secret.providerGrant,
+    captures: Object.freeze([...secret.captures]),
+    signal: secret.controller.signal,
+  });
 }
 
 /** @internal Drop encoded captures after settlement while retaining revocation state. */
-export function releaseCreativeBrowserProviderAdmissionV1(lease: Secret): void {
-  lease.captures = [];
+export function releaseCreativeBrowserProviderAdmissionV1(lease: object): void {
+  const secret = leases.get(lease);
+  if (!secret) return;
+  secret.captures = [];
+  leases.delete(lease);
 }

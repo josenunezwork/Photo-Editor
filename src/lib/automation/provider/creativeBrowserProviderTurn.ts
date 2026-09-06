@@ -27,6 +27,8 @@ import {
   consumeCreativeBrowserProviderAdmissionV1,
   creativeBrowserProviderAdmissionIsCurrentV1,
   releaseCreativeBrowserProviderAdmissionV1,
+  snapshotCreativeBrowserProviderLeaseV1,
+  type CreativeBrowserProviderLeaseSnapshotV1,
   type CreativeBrowserProviderRequestV1,
 } from './creativeBrowserProviderAdmission';
 import { readBoundedJsonResponseText } from './boundedJsonResponse';
@@ -109,8 +111,7 @@ function critiqueTool(request: CreativeCritiqueRequestV1): OpenAiAutomationFunct
   };
 }
 
-type Lease = NonNullable<ReturnType<typeof consumeCreativeBrowserProviderAdmissionV1>>;
-function wireRequest(lease: Lease): OpenAiResponsesRequest {
+function wireRequest(lease: CreativeBrowserProviderLeaseSnapshotV1): OpenAiResponsesRequest {
   const request = lease.request;
   const critique = request.version === 'creative-critique-request-v1';
   // Local IDs, grant identities, source stamps, resource digests and keys never
@@ -152,6 +153,11 @@ export async function runCreativeBrowserProviderTurnV1(options: TurnOptions): Pr
   if (options.signal.aborted) throw new CreativeBrowserProviderFailureV1('cancelled');
   const lease = consumeCreativeBrowserProviderAdmissionV1(options.admission, options.request);
   if (!lease) throw new CreativeBrowserProviderFailureV1('consent-required');
+  const snapshot = snapshotCreativeBrowserProviderLeaseV1(lease);
+  if (!snapshot) {
+    releaseCreativeBrowserProviderAdmissionV1(lease);
+    throw new CreativeBrowserProviderFailureV1('consent-required');
+  }
   const controller = new AbortController();
   let reason: 'cancelled' | 'timeout' = 'cancelled';
   let dispatches = 0;
@@ -164,33 +170,33 @@ export async function runCreativeBrowserProviderTurnV1(options: TurnOptions): Pr
     settleAbort(new CreativeBrowserProviderFailureV1(reason, dispatches));
   };
   options.signal.addEventListener('abort', abort, { once: true });
-  lease.controller.signal.addEventListener('abort', abort, { once: true });
+  snapshot.signal.addEventListener('abort', abort, { once: true });
   const timeout = Number.isFinite(options.timeoutMs)
     ? Math.max(1, Math.min(CREATIVE_BROWSER_PROVIDER_TIMEOUT_MS_V1, options.timeoutMs!))
     : CREATIVE_BROWSER_PROVIDER_TIMEOUT_MS_V1;
   const timer = setTimeout(() => { reason = 'timeout'; abort(); }, timeout);
   const assertCurrent = () => {
-    if (controller.signal.aborted || options.signal.aborted || lease.controller.signal.aborted) {
+    if (controller.signal.aborted || options.signal.aborted || snapshot.signal.aborted) {
       throw new CreativeBrowserProviderFailureV1(reason, dispatches);
     }
     if (!creativeBrowserProviderAdmissionIsCurrentV1(lease)) throw new CreativeBrowserProviderFailureV1('stale-request', dispatches);
-    if (!agentBrowserProviderGrantIsCurrentV1(lease.providerGrant, { documentId: lease.request.source.documentId, provider: lease.provider, runId: lease.runId })) {
+    if (!agentBrowserProviderGrantIsCurrentV1(snapshot.providerGrant, { documentId: snapshot.request.source.documentId, provider: snapshot.provider, runId: snapshot.runId })) {
       throw new CreativeBrowserProviderFailureV1('consent-required', dispatches);
     }
   };
   const run = async () => {
     assertCurrent();
-    const request = wireRequest(lease);
+    const request = wireRequest(snapshot);
     if (new TextEncoder().encode(JSON.stringify(request)).byteLength > CREATIVE_BROWSER_PROVIDER_MAX_REQUEST_BYTES_V1) {
       throw new CreativeBrowserProviderFailureV1('invalid-request');
     }
-    const apiKey = await getProviderKey(lease.provider);
+    const apiKey = await getProviderKey(snapshot.provider);
     assertCurrent();
     if (apiKey === null) throw new CreativeBrowserProviderFailureV1('provider-unavailable');
     // The exact image/text admission and the existing provider-spend grant are
     // independent. Both are consumed, neither can be restored from a receipt.
-    const consumed = consumeAgentBrowserProviderGrantV1(lease.providerGrant, {
-      documentId: lease.request.source.documentId, runId: lease.runId, provider: lease.provider,
+    const consumed = consumeAgentBrowserProviderGrantV1(snapshot.providerGrant, {
+      documentId: snapshot.request.source.documentId, runId: snapshot.runId, provider: snapshot.provider,
     });
     if (!consumed.ok) throw new CreativeBrowserProviderFailureV1('consent-required');
     const boundedFetcher: typeof fetch = async (url, init) => {
@@ -206,16 +212,16 @@ export async function runCreativeBrowserProviderTurnV1(options: TurnOptions): Pr
       assertCurrent();
       return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
     };
-    handle.current = createAgentBrowserProviderResponderV1({ apiKey, provider: lease.provider, signal: controller.signal, fetcher: boundedFetcher });
+    handle.current = createAgentBrowserProviderResponderV1({ apiKey, provider: snapshot.provider, signal: controller.signal, fetcher: boundedFetcher });
     const raw = await handle.current.respond(request);
     assertCurrent();
     const parsed = parseOpenAiAutomationResponse(raw);
-    const expectedTool = lease.request.version === 'creative-planning-request-v1' ? CREATIVE_CANDIDATE_REPLY_TOOL_V1 : CREATIVE_CRITIQUE_REPLY_TOOL_V1;
+    const expectedTool = snapshot.request.version === 'creative-planning-request-v1' ? CREATIVE_CANDIDATE_REPLY_TOOL_V1 : CREATIVE_CRITIQUE_REPLY_TOOL_V1;
     if (parsed.errors.length !== 0 || parsed.outputText.trim() !== '' || parsed.functionCalls.length !== 1
       || parsed.functionCalls[0]?.name !== expectedTool) throw new CreativeBrowserProviderFailureV1('invalid-response', dispatches);
-    const reply = lease.request.version === 'creative-planning-request-v1'
-      ? parseCreativeCandidateProposalV1(parsed.functionCalls[0].arguments, lease.request)
-      : parseCreativeCritiqueReplyV1(parsed.functionCalls[0].arguments, lease.request);
+    const reply = snapshot.request.version === 'creative-planning-request-v1'
+      ? parseCreativeCandidateProposalV1(parsed.functionCalls[0].arguments, snapshot.request)
+      : parseCreativeCritiqueReplyV1(parsed.functionCalls[0].arguments, snapshot.request);
     if (!reply) throw new CreativeBrowserProviderFailureV1('invalid-response', dispatches);
     assertCurrent();
     return reply;
@@ -235,7 +241,7 @@ export async function runCreativeBrowserProviderTurnV1(options: TurnOptions): Pr
   } finally {
     clearTimeout(timer);
     options.signal.removeEventListener('abort', abort);
-    lease.controller.signal.removeEventListener('abort', abort);
+    snapshot.signal.removeEventListener('abort', abort);
     handle.current?.dispose();
     releaseCreativeBrowserProviderAdmissionV1(lease);
   }

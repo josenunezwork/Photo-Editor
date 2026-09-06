@@ -12,6 +12,10 @@ import {
 } from '@/lib/automation/agent/trust/agentBrowserProviderConsent';
 import {
   approveCreativeBrowserProviderReviewV1,
+  consumeCreativeBrowserProviderAdmissionV1,
+  creativeBrowserProviderAdmissionIsCurrentV1,
+  snapshotCreativeBrowserProviderLeaseV1,
+  releaseCreativeBrowserProviderAdmissionV1,
   prepareCreativeBrowserProviderReviewV1,
   revokeCreativeBrowserProviderAdmissionV1,
   type CreativeBrowserProviderCaptureV1,
@@ -151,6 +155,39 @@ describe('creative browser exact image/text admission', () => {
     await expect(runCreativeBrowserProviderTurnV1({ ...options, request: { ...input.request, goal: 'Send something else' } })).rejects.toMatchObject({ code: 'consent-required' });
     await expect(runCreativeBrowserProviderTurnV1({ ...options, request: input.request })).rejects.toMatchObject({ code: 'consent-required' });
     expect(seams.key).not.toHaveBeenCalled();
+  });
+  it('never exposes mutable authority: resetting a consumed lease or replacing its captures cannot reopen admission', async () => {
+    const input = await fixture();
+    const { admission, providerGrant } = await approved(input);
+    const lease = consumeCreativeBrowserProviderAdmissionV1(admission, input.request);
+    expect(lease).not.toBeNull();
+    if (!lease) throw new Error('test lease missing');
+    // This was the concrete exploit: consume returned its private Secret, and
+    // these writes reopened the original admission with unreviewed image bytes.
+    Reflect.set(lease, 'state', 'approved');
+    Reflect.set(lease, 'captures', [{ ...input.captures[0], dataUrl: 'data:image/png;base64,dW5yZXZpZXdlZA==' }]);
+    expect(consumeCreativeBrowserProviderAdmissionV1(admission, input.request)).toBeNull();
+    expect(Object.getOwnPropertyNames(lease)).toEqual([]);
+    expect(Object.isFrozen(lease)).toBe(true);
+    const snapshot = snapshotCreativeBrowserProviderLeaseV1(lease);
+    expect(snapshot).not.toBeNull();
+    if (!snapshot) throw new Error('test snapshot missing');
+    expect(Reflect.set(snapshot, 'captures', [])).toBe(false);
+    expect(Reflect.set(snapshot.captures, '0', input.captures[0])).toBe(false);
+    expect(Reflect.set(snapshot.captures[0]!, 'dataUrl', 'replacement')).toBe(false);
+    expect(Reflect.set(snapshot.request.source, 'revision', 999)).toBe(false);
+    expect(Reflect.set(snapshot.request.images[0]!, 'digest', 'f'.repeat(64))).toBe(false);
+    expect(snapshot.captures[0]?.dataUrl).toBe(input.dataUrl);
+    expect(snapshotCreativeBrowserProviderLeaseV1({ ...snapshot, state: 'spent' })).toBeNull();
+    expect(creativeBrowserProviderAdmissionIsCurrentV1({ ...snapshot, state: 'spent' })).toBe(false);
+    const fetcher = fetchResponse();
+    await expect(runCreativeBrowserProviderTurnV1({ admission, request: input.request, signal: signal(), fetcher })).rejects.toMatchObject({ code: 'consent-required', providerRequestCount: 0 });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(seams.key).not.toHaveBeenCalled();
+    expect(agentBrowserProviderGrantRemainingV1(providerGrant)).toBe(4);
+    releaseCreativeBrowserProviderAdmissionV1(lease);
+    expect(snapshotCreativeBrowserProviderLeaseV1(lease)).toBeNull();
+    expect(creativeBrowserProviderAdmissionIsCurrentV1(lease)).toBe(false);
   });
   it('revocation and source changes invalidate a displayed review before approval', async () => {
     const input = await fixture();
