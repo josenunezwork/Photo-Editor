@@ -3,7 +3,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { CreativeCorrectionDocumentInputV1 } from './creativeSessionTypes';
 import { buildCreativeInitialDocumentV1 } from './candidateInitialDocumentV1';
-import { buildCreativeCorrectionDocumentV1, creativeCorrectionCommitMatchesPreviewV1 } from './candidateCorrectionDocumentV1';
+import { buildCreativeCorrectionDocumentV1, buildCreativeCorrectionOracleDocumentV1, creativeCorrectionCommitMatchesPreviewV1 } from './candidateCorrectionDocumentV1';
 
 function input(): CreativeCorrectionDocumentInputV1 {
   const source = createDocument({ id: 'doc', name: 'Photo', width: 8, height: 4,
@@ -23,6 +23,17 @@ function input(): CreativeCorrectionDocumentInputV1 {
 }
 
 describe('creative correction document', () => {
+  it('derives the independent unmasked regional treatment on the base source resource', () => {
+    const args = input();
+    const result = buildCreativeCorrectionOracleDocumentV1(args);
+    if (!result.ok) throw new Error('oracle refused');
+    expect(result.document.layers).toHaveLength(1);
+    expect(result.document.layers[0]).toMatchObject({ id: 'base', hasMask: false,
+      effects: [{ id: 'regional-warm', params: { temperature: .08, tint: 0 } }] });
+    expect(result.sourceLayerId).toBe('base');
+    expect(result.correctionLayerId).toBeNull();
+    expect(args.referenceDocument.layers[0]!.effects[0]!.params.temperature).toBe(.18);
+  });
   it('replaces inherited temperature on the top, retaining the full unmasked base', () => {
     const args = input(); const before = structuredClone(args);
     const result = buildCreativeCorrectionDocumentV1(args);

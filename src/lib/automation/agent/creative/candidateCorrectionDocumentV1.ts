@@ -76,6 +76,21 @@ export function buildCreativeCorrectionDocumentV1(input: CreativeCorrectionDocum
     affectedEffectNodeIds: Object.freeze([baseEffectId, correctionEffectId]) };
 }
 
+/** Full regional treatment R for CC2's independent C + m(R-C) pixel oracle. */
+export function buildCreativeCorrectionOracleDocumentV1(input: CreativeCorrectionDocumentInputV1): CreativeDocumentBuildResultV1 {
+  const corrected = buildCreativeCorrectionDocumentV1(input);
+  if (!corrected.ok) return corrected;
+  const full = corrected.document.layers[1]!;
+  full.id = input.ownership.baseLayerId;
+  full.hasMask = false;
+  full.maskEnabled = input.referenceDocument.layers[0]!.maskEnabled;
+  full.maskLinked = input.referenceDocument.layers[0]!.maskLinked;
+  corrected.document.layers = [full];
+  corrected.document.activeLayerId = full.id;
+  return { ok: true, document: corrected.document, sourceLayerId: full.id, correctionLayerId: null,
+    affectedEffectNodeIds: Object.freeze([input.ownership.correctionEffectId]) };
+}
+
 /** Only the fresh correction resource/node IDs may differ at first publication. */
 export function creativeCorrectionCommitMatchesPreviewV1(
   preview: Document,
