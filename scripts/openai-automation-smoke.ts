@@ -11,7 +11,6 @@ import { openAiNodeResponder } from '@/lib/automation/provider/openaiNodeTranspo
 import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import { assertProviderModelMatch } from '@/lib/automation/provider/providerModelSelection';
 import type { AutomationPhotoActionId } from '@/lib/automation/recipe/recipeTypes';
-import { createProviderImageDecoder } from './openai-automation-image';
 import { createProviderDeadline } from './provider-deadline';
 import { isRecord } from '@/lib/guards';
 
@@ -257,7 +256,7 @@ async function run(): Promise<{ exitCode: number }> {
     throw new Error('GEMINI_API_KEY or GOOGLE_API_KEY is required for live Gemini automation. Use --provider openai to choose OpenAI explicitly.');
   }
 
-  const decoder = args.imagePath ? await createProviderImageDecoder() : null;
+  const decoder = args.imagePath ? await (await import('./openai-automation-image')).createProviderImageDecoder() : null;
   let imageContext = null;
   try { imageContext = args.imagePath && decoder ? await decoder.imageContextFromPath(args.imagePath) : null; }
   finally { await decoder?.close(); }

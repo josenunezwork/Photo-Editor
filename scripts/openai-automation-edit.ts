@@ -13,7 +13,7 @@ import {
   type OpenAiAutomationEditQueueJob,
 } from '@/lib/automation/provider/openaiEditQueue';
 import { mockOpenAiAutomationEditFetcher, mockOpenAiAutomationResponder } from '@/lib/automation/provider/openaiSmoke';
-import { createProviderImageDecoder, type ProviderImageDecoder } from './openai-automation-image';
+import type { ProviderImageDecoder } from './openai-automation-image';
 import { createProviderDeadline } from './provider-deadline';
 
 interface ParsedArgs {
@@ -287,7 +287,7 @@ async function runOpenAiEditQueue(args: ParsedArgs): Promise<{ exitCode: number 
     throw new Error('GEMINI_API_KEY or GOOGLE_API_KEY is required for live Gemini automation. Use --provider openai to choose OpenAI explicitly.');
   }
   const summaries: QueueJobSummary[] = [];
-  const decoder = queue.jobs.some((job) => job.imagePath) ? await createProviderImageDecoder() : null;
+  const decoder = queue.jobs.some((job) => job.imagePath) ? await (await import('./openai-automation-image')).createProviderImageDecoder() : null;
 
   try {
     mkdirSync(root, { recursive: true });
@@ -391,7 +391,7 @@ async function run(): Promise<{ exitCode: number }> {
   }
 
   validateVisualInputs(args.imageContexts);
-  const decoder = args.imageContexts.length > 0 ? await createProviderImageDecoder() : null;
+  const decoder = args.imageContexts.length > 0 ? await (await import('./openai-automation-image')).createProviderImageDecoder() : null;
   const roleOrdinals: Record<OpenAiAutomationImageRole, number> = { before: 0, 'desired-after': 0, reference: 0, target: 0 };
   let imageContexts: OpenAiAutomationImageContext[];
   try { imageContexts = []; for (const { path, role } of args.imageContexts) { roleOrdinals[role] += 1; imageContexts.push(await decoder!.imageContextFromPath(path, role, roleOrdinals[role])); } }
