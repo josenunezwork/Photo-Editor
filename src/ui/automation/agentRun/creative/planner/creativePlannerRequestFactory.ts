@@ -26,6 +26,7 @@ const canonical = (value: unknown): string => canonicalStableJson(value, AUTOMAT
 function binding(context: ReturnType<FactoryInput['controller']['getContext']>) {
   return { source: { ...context.source }, sourceDigest: context.sourceDigest, sessionId: context.sessionId,
     intentRevision: context.intentRevision, sequence: context.sequence,
+    comparing: context.comparing === true, displayedCandidateAvailable: context.displayedCandidateAvailable !== false,
     candidateId: context.candidate?.identity.candidateId ?? null,
     referenceId: context.reference?.identity.candidateId ?? null,
     regionId: context.correctionContext?.region.acceptanceId ?? null };
@@ -40,7 +41,7 @@ async function prepare(input: CreativePlannerDirectionsInputV1 | CreativePlanner
       try { return !signal.aborted && inputIsCurrent() === true && canonical(binding(controller.getContext())) === boundJson; }
       catch { return false; }
     };
-    if (!isCurrent()) return null;
+    if (!isCurrent() || bound.comparing || !bound.displayedCandidateAvailable) return null;
     const critique = 'clauses' in input;
     const correction = !critique && context.correctionContext !== null;
     if (critique && (!bound.referenceId || !bound.candidateId)) return null;

@@ -18,7 +18,7 @@ async function fixture(regional = false) {
   const input = { controller: { getContext: () => context, captureImage }, provider: 'openai' as const,
     runId: 'run-1', providerGrant: {}, isCurrent: () => true, requestId: 'request-1', goal: 'Warm, with natural shadows',
     allowedTemplates: ['temperature-v1', 'exposure-v1'] as const, correctionScope: 'region' as const };
-  return { input, captureImage, bytes, changeSource: () => { context = { ...context, source: { ...source, revision: source.revision + 1 } }; } };
+  return { input, captureImage, bytes, changeDisplay: (comparing: boolean, displayedCandidateAvailable: boolean) => { context = { ...context, comparing, displayedCandidateAvailable }; }, changeSource: () => { context = { ...context, source: { ...source, revision: source.revision + 1 } }; } };
 }
 const signal = () => new AbortController().signal;
 
@@ -54,6 +54,19 @@ describe('local creative request and exact PNG assembly', () => {
     expect(await prepareCreativePlannerDirectionsV1(f.input, signal())).toBeNull();
     const fresh = await fixture(); const result = await prepareCreativePlannerDirectionsV1(fresh.input, signal());
     expect(result?.isCurrent()).toBe(true); fresh.changeSource(); expect(result?.isCurrent()).toBe(false);
+  });
+  it('withdraws exact admission when Compare or another canvas audition replaces its shown frame', async () => {
+    const f = await fixture();
+    const review = await prepareCreativePlannerDirectionsV1(f.input, signal());
+    expect(review?.isCurrent()).toBe(true);
+    f.changeDisplay(true, false); expect(review?.isCurrent()).toBe(false);
+    expect(await prepareCreativePlannerDirectionsV1(f.input, signal())).toBeNull();
+    expect(f.captureImage).toHaveBeenCalledTimes(1);
+    f.changeDisplay(false, true);
+    const restored = await prepareCreativePlannerDirectionsV1(f.input, signal());
+    f.changeDisplay(false, false); expect(restored?.isCurrent()).toBe(false);
+    expect(await prepareCreativePlannerDirectionsV1(f.input, signal())).toBeNull();
+    expect(f.captureImage).toHaveBeenCalledTimes(2);
   });
   it('refuses wrong digest, unsupported image roles, cancellation, and bad canonical clauses', async () => {
     const f = await fixture(); const capture = f.captureImage.getMockImplementation()!;
