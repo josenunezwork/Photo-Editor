@@ -16,11 +16,14 @@ export function projectSeriesReviewRowsV1(items: readonly AutomationJobItem[], p
   return items.map((item) => {
     const ref = project?.documents.find((candidate) => candidate.id === item.documentRefId);
     const receipt = item.libraryVersion;
+    const incomplete = receipt?.state === 'committed' || receipt?.state === 'put-back' ? null
+      : item.status === 'pending' ? 'pending' as const : item.status === 'skipped' ? 'skipped' as const : 'unconfirmed' as const;
     const afterTileId = receipt?.state === 'put-back'
       ? ref?.versions?.find((version) => version.id === receipt.alternateVersionId)?.tileDocumentId ?? null
       : receipt?.currentTileId ?? null;
     return {
       item,
+      incomplete,
       title: ref?.title ?? null,
       category: projectSeriesReviewCategoryV1(item),
       beforeTileId: receipt?.priorTileId ?? null,

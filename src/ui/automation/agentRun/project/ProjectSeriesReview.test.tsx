@@ -99,3 +99,15 @@ describe('series review projection and explicit decisions', () => {
     expect(row.beforeTileId).toBe('before0'); expect(row.afterTileId).toBe('after0'); expect(row.expectation).toBeNull();
   });
 });
+
+it.each(['pending', 'skipped', 'running', 'uncertain'] as const)('labels an uncommitted %s row without inventing an after result or later manual work', async (status) => {
+  const f = fixture(); f.items[0] = { ...f.items[0], status, libraryVersion: undefined, criticReceipt: undefined };
+  render(<ProjectSeriesReview jobId="job" {...f} />);
+  await screen.findByText(status === 'pending' ? COPY.pending : status === 'skipped' ? COPY.skipped : COPY.unconfirmed);
+  expect(screen.queryByRole('group', { name: COPY.comparison })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.putBack })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+  expect(screen.queryByText(COPY.laterWork)).toBeNull();
+  expect(screen.queryByText(COPY.previewUnavailable)).toBeNull();
+  expect(f.onDecision).not.toHaveBeenCalled();
+});

@@ -445,11 +445,27 @@ test(stopRemaining ? 'stops an accepted six-photo series and preserves every unc
       const job = (await automationJobsDatabase.list()).jobs.find((entry) => entry.plan.kind === 'creative-series-adaptation-v1');
       return { project: await loadProjectStrict(id), items: job ? (await automationJobsDatabase.listItems(job.id)).items : [] };
     }, created.id);
+    await test.info().attach('stopped-series-items', { body: JSON.stringify(stopped.items), contentType: 'application/json' });
     expect(stopped.items).toHaveLength(3);
     const unfinished = stopped.items.filter((item) => item.libraryVersion?.state !== 'committed');
     expect(unfinished.length).toBeGreaterThan(0);
     for (const item of unfinished) expect(stopped.project?.documents.find((ref) => ref.id === item.documentRefId)?.source).toEqual(before.find((ref) => ref.id === item.documentRefId)?.source);
     for (const id of ['target-30', 'target-160']) expect(stopped.project?.documents.find((ref) => ref.id === id)?.source).toEqual(before.find((ref) => ref.id === id)?.source);
+    const { AUTOMATION_JOB_SERIES_COPY } = await import('@/ui/automation/jobs/automationJobSeriesCopy');
+    const { PROJECT_SERIES_REVIEW_COPY: REVIEW } = await import('@/ui/automation/agentRun/project/projectSeriesCopy');
+    await page.getByRole('button', { name: 'Close the Agent workspace', exact: true }).click();
+    await page.getByRole('button', { name: /Open automation jobs/ }).click();
+    await page.getByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review, exact: true }).click();
+    const remainingReview = page.getByTestId('project-series-review');
+    await expect(remainingReview.getByRole('listitem')).toHaveCount(3);
+    for (const item of unfinished) {
+      const title = stopped.project!.documents.find((ref) => ref.id === item.documentRefId)!.title;
+      await remainingReview.getByRole('button', { name: REVIEW.inspect(title), exact: true }).click();
+      await expect(remainingReview.getByText(item.status === 'pending' ? REVIEW.pending : item.status === 'skipped' ? REVIEW.skipped : REVIEW.unconfirmed, { exact: true })).toBeVisible();
+      await expect(remainingReview.getByRole('button', { name: REVIEW.putBack, exact: true })).toHaveCount(0);
+      await expect(remainingReview.getByRole('group', { name: REVIEW.comparison, exact: true })).toHaveCount(0);
+      await expect(remainingReview.getByText(REVIEW.laterWork, { exact: true })).toHaveCount(0);
+    }
     errors.assertClean();
     return;
   }
