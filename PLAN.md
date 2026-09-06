@@ -2327,3 +2327,11 @@ command wall time and 21.22% CPU, with reported maximum RSS increasing 59.29%. P
 integration/full coverage remain pending; this is not yet a published runner gain. An independent
 two-server Agent browser candidate is under review with a theoretical 156.8-second scheduling
 ceiling, not a measured result.
+
+**Runner acceptance (2026-09-06):** production serial worker routing is verified at `b164c644`.
+Actual full coverage falls **449.90 → 326.18 s**, saving **2m03.72s (27.50%)**, with CPU down
+23.34% and reported maximum RSS up 13.57%. All 14290 original outcomes, 1075 covered source paths,
+statement coordinates/denominator and 28 floors remain. V8 function/branch maps and incidental async
+counts differ; source review found no weakened assertion. Build/static, Node 24/26 qualification,
+privacy and bundle gates pass. This improvement is ready for the requested direct-main push;
+two-worker scheduling and independent Agent/default browser lanes continue separately.

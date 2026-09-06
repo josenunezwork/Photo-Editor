@@ -340,3 +340,35 @@ the cause. Using fileURLToPath for environment and direct-dlopen fixture referen
 routing and native guard code are unchanged. Preserve `/private/tmp/tsp5-runner-final-1.json`
 and the failed qualification artifact directory `vitest-runner-qualification-KUlUKm` under the
 system temporary directory. Full coverage had not started when qualification correctly stopped.
+
+## Accepted production serial runner (2026-09-06)
+
+Final production acceptance passes at `b164c644`. Actual `npm run test:coverage` takes
+**326.18 s versus 449.90 s**, saving **123.72 s (27.50%)**. Reported command CPU falls
+524.79 → 402.28 s (122.51 s / 23.34%). Maximum RSS rises 2,637,266,944 → 2,995,093,504 bytes
+(13.57%); this is not aggregate process-tree memory. Both clocks are valid. This is one complete
+before/after coverage sample on Node 26.3.0, with about twenty minutes between baseline finish
+and candidate start; it does not establish cold caches or Linux/default-parallel performance.
+
+All 14290 original test identities and statuses match exactly (14289 passes plus one skip).
+All 1075 covered source paths, every statement coordinate and the 255284 statement denominator
+match. Coverage configuration and all seven groups / 28 floors are unchanged and pass. V8 reports
+200103/255284 statements/lines, 68672/80449 branches and 10596/12563 functions. Branch/function
+denominators are not identical: the nine fewer function records come from duplicated/generated
+proposalReview mappings; its ten real source functions remain covered. Several incidental async
+paths also change hit counts. Independent source/witness review found no removed, skipped or
+weakened assertion, including cancellation, publication and focus contracts. Do not claim identical
+per-path execution. Detailed audit: `/private/tmp/tsp5-coverage-location-audit.md` and its JSON.
+
+Full verify/build passed at `41771226`; the only later changes are the qualification fixture path
+repair and this evidence. The exact diff supports carrying that build gate. Focused lint/docs,
+maintained qualification and standalone privacy/bundle/WASM/precache gates pass. The path-corrected
+qualifier also passes all seven checks on the existing Node 24.20.0 runtime. Browser gates carry by
+the frozen nine-file GPU manifest; no browser/product source changed. Receipt:
+`/private/tmp/tsp5-runner-final-2.json`; exact outcome/coverage comparison:
+`/private/tmp/tsp5-runner-final-2-coverage-outcomes-comparison.json`.
+
+This production coverage result independently clears the minutes threshold. The ordinary prototype
+result (94.36 s saved) remains separate, as does the earlier 347-second duplicate-gate workflow
+saving. Default parallel `npm test` still uses original forks. Production runner publication is
+authorized; two-worker scheduling and independent browser lanes remain separate experiments.
