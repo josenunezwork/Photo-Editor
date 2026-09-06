@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Imported 3D LUT adjustments now interpolate colors explicitly in the shader, correcting hardware-filter rounding differences exposed by Metal GPU rendering. Domain clamping and alpha remain unchanged.
+
 - Automation CLI startup is faster: AI Treatment proceeds when the editor's canvas actions are ready, and edit/smoke commands load the image decoder only when an image is supplied. Existing URL, redirect, credential, and image-validation checks remain in place.
 
 - On the on-device planner seat, a look you kept on one photo can now run across the rest of its project. Keep a result on a photo that belongs to a project you started from an Assignment, and Agent Run offers **Do This to the Rest**: it names how many other photos can take the same look, names every photo it will skip and why — already open in a tab, no saved snapshot, five saved versions already, not enough room — and asks once. **Do this to the other 5** is the whole permission: it covers exactly the photos you were shown, in the order you were shown them, it is gone if you reload, and it grants nothing to any later run. Each photo that runs gets a Library version of its current state *before* it changes, and a photo that cannot be given one is skipped rather than changed. It is on-device only and never leaves the tab — provider seats keep the existing “Apply This Result to More Images” offer exactly as it was, and so does any run without a project Assignment, an unfinished goal, or a look that cannot be replayed whole.

@@ -104,8 +104,11 @@ WebGL2, float color rendering and context loss. All eight unchanged full-size wi
 
 These are controlled witnesses, not a measured whole-suite saving. Full command experiments
 were held when the unchanged Metal LUT oracle failed, while blend/Blend If passed. The exact
-same parity configuration passes all three specs on SwiftShader. The original failure trace
-and original test/config sources are retained under `/private/tmp/tsp4-gpu`.
+same parity configuration passes all three specs on SwiftShader. The original failure log and trace-extracted numerical counterexample are retained under
+`/private/tmp`. The repaired parity run reused its scratch output directory and Playwright removed
+the original trace ZIP; it is not preserved. Original test/config sources remain available from
+the baseline and saved scratch files. This evidence-retention mistake does not change the recorded
+failure or subsequent verification.
 
 > **DEVIATION (precision contract, 2026-09-06): a blanket browser-only switch cannot preserve
 > the old hardware-interpolation promise.** CPU RGB is approximately
@@ -131,3 +134,69 @@ precision review is `astra_lut_precision`. Subsequent acceptance includes Metal 
 parity, executor-path proof, a representative full-image LUT cost check, complete browser commands
 and the affected unit/coverage/build gates. No tolerance reduction or platform-specific forced
 renderer is authorized.
+
+
+## Accepted full browser result (2026-09-06)
+
+GPU implementation `8fe594a7` is integrated as `f5e6932d`. All nine integrated file SHA256 values
+match the frozen full-run inputs in `/private/tmp/tsp4-gpu-frozen-inputs.json`; the tested diff
+on `c5ed465c` hashes to `76733c2140f9a0926386a7032e17874762ee5837d368036f82804f8960452e16`.
+
+| Complete command | Baseline wall | Candidate wall | Saved wall | Baseline CPU | Candidate CPU |
+|---|---:|---:|---:|---:|---:|
+| `npm run test:e2e` | 412.87 s | 331.35 s | 81.52 s / 19.74% | 1400.66 s | 632.81 s |
+| `npm run test:e2e:agent-run` | 506.94 s | 339.95 s | 166.99 s / 32.94% | 2029.33 s | 765.64 s |
+| Combined | 919.81 s | 671.30 s | **248.51 s / 27.02%** | 3429.99 s | 1398.45 s |
+
+This removes **4m08.51s from the two full browser commands** and reduces reported command CPU
+by 59.23%. It meets the individual and combined nonduplicated runtime goals. These are one full
+baseline/candidate sample per suite on this Mac, supported separately by the two alternating
+unchanged-witness pairs above. Clock gaps were below 0.01 s. Fresh test contexts do not establish
+cold OS, browser, Vite or shader caches. Command CPU is not a measurement of total machine energy
+or GPU utilization. Other hosts may use different graphics backends; no Linux speedup is claimed.
+The full comparison includes the channel change and the necessary precision correction together.
+
+All 266 expected outcomes remain accounted for: default 122 passes; Agent 143 ordinary passes
+plus the same one narrow authoring expected failure. Zero retries and no status changes. Agent
+identities match exactly. Default has one explicit LUT identity mapping:
+
+- Before: `Chromium 3D LUT hardware and manual interpolation match nonlinear CPU pixels`
+- After: `Chromium 3D LUT shader interpolation matches nonlinear CPU pixels and clamped boundaries`
+
+The obsolete raw hardware/mode assertion is replaced by the corrected shipped precision contract;
+it is not literally unchanged parity coverage. The nonlinear counterexample and RGB/alpha bounds
+remain, while twelve size-2/3/32 interior, endpoint and out-of-domain inputs exercise both the direct
+shader and actual `OpExecutor.applyEffects` with its asset, texture, uniform and framebuffer wiring.
+Other browser assertions and fixtures are unchanged. Independent numerical review found no blockers;
+an independent receipt review checked the exact identities, logs, frozen diff and arithmetic.
+
+Repaired parity passed on both Metal and SwiftShader (3/3 each). Focused units passed 15 with the
+historical Node-without-WebGL skip; browser runs provide real GPU proof. Types, scripts types, lint
+(0 warnings), imports, docs, source-pin inventory and diff checks passed on the frozen lane inputs.
+The representative 1600×1000 size-32 LUT check measured twenty readback-completed frames per sample:
+old hardware 24.3/13.6 ms versus precise shader 19.5/17.4 ms. These overlap; no faster-LUT claim is
+supported. Earlier zero-time and coalesced batch probes were not accepted as per-frame evidence.
+
+Evidence files: `/private/tmp/tsp4-gpu-receipt.md`, `tsp4-gpu-full-comparison.json`,
+`tsp4-gpu-full-default-timing.json`, `tsp4-gpu-full-agent-timing.json`,
+`tsp4-gpu-original-counterexample.json`, and full logs `tsp3-tsp4-gpu-full-default-1.log` /
+`tsp3-tsp4-gpu-full-agent-1.log`, all under `/private/tmp`. The original failure log is
+`/private/tmp/tsp3-tsp4-gpu-parity-candidate-1.log`. The original trace ZIP is absent as disclosed above.
+Root build/full coverage and final acceptance documentation remain pending.
+
+## Broad-runner qualification in progress
+
+The corrected candidate routes 993 source tests to fresh isolated threads and retains 86 process
+boundary files as forks. Actual public CLI discovery matches all 1079 files. Native loader attempts,
+including swallowed optional environment imports, are recorded before the environment initializes;
+ordinary setup and cleanup check the record while `--no-addons` independently blocks loading. Node
+24 and 26 Node/DOM isolation probes passed. These guardrails enforce a test contract, not an
+adversarial security sandbox or equivalence of native C++ process state.
+
+The first 65-file canary failed despite 876 passing assertions: Vitest mutated a shared `define`
+object, leaving a UI build flag undefined and producing an unhandled error. That sample is rejected.
+Independent define copies fix the aliasing; actual runtime flags and alias checks passed in both
+projects. The corrected canary passed 65 files / 876 tests with zero errors, 18.52 s wall / 25.32 CPU
+versus 23.37 s / 29.63 CPU baseline. This screens the full experiment; it is not a full-suite saving.
+A same-source ordinary CLI baseline/candidate pair, including the integrated GPU correction, is now
+authorized. Acceptance still requires at least 60 s off that complete command and improved CPU.

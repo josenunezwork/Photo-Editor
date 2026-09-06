@@ -58,7 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. Consolidate duplicate unit acceptance, then test hardware rendering and broad fresh-worker startup. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
+- 🔵 **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. Broad fresh-worker qualification and final build/coverage remain active. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
   IMP62 waves 1, 2, 4a, 4b and B1 have landed. See the entry under "Recent rounds" for what is
@@ -2295,3 +2295,13 @@ first compares actual GPU backends, then qualifies a broad fresh-thread test fam
 process-sensitive exceptions. Shared server startup and another small fixture sweep are rejected
 by their measured ceilings. Existing assertions, isolation, coverage floors and failure evidence
 remain binding. No publishing action was requested.
+
+
+**Status note (2026-09-06):** TSP4 GPU implementation `f5e6932d` is integrated. Default browser
+412.87 → 331.35 s; Agent browser 506.94 → 339.95 s. Combined savings are **4m08.51s (27.02%)**,
+with reported command CPU down 59.23%. All 266 expected outcomes remain, zero retries; the LUT
+oracle has one documented title/contract correction with stronger inputs and unchanged numerical
+bounds. Canonical shader interpolation fixes a product precision discrepancy exposed by Metal.
+The `verify:full` entrypoint also removes the duplicate ordinary unit pass from local acceptance;
+that workflow saving is separate. Full-runner qualification and final integrated build/coverage
+continue; no push has been requested.
