@@ -71,10 +71,14 @@ it('borrows a named trusted version and persists a witnessed preference only thr
   fireEvent.click(screen.getByRole('button', { name: copy.borrowAction('Earlier Warmth') }));
   await screen.findByText(copy.borrowed);
   expect(onBorrow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ temperaturePermille: 80, parentCandidateId: candidate.identity.candidateId, referenceCandidateId: candidate.identity.referenceCandidateId }));
+  onBorrow.mockReturnValue(false);
+  fireEvent.click(screen.getByRole('button', { name: copy.borrowAction('Earlier Warmth') }));
+  await screen.findByText(copy.borrowRefused);
+  expect(onBorrow).toHaveBeenCalledTimes(2);
   trusted = false;
   fireEvent.click(screen.getByRole('button', { name: copy.borrowAction('Earlier Warmth') }));
   await screen.findByText(copy.borrowRefused);
-  expect(onBorrow).toHaveBeenCalledOnce();
+  expect(onBorrow).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole('button', { name: copy.preferenceAction('Use This Warmth') }));
   await screen.findByText(copy.preferenceSaved);
   expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', events: [event] });
