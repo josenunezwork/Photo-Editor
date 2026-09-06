@@ -67,6 +67,8 @@ function candidateAgrees(state: CreativeSessionStateV1, candidate: CreativeCandi
     || !ownership.ownedEffects.some((slot) => slot.role === 'outside-exposure' && slot.layerId === ownership.baseLayerId))) return false;
   if (candidate.intent.kind === 'initial' || candidate.intent.kind === 'whole-photo') return region === null && ownership.regionAcceptanceId === null
     && ownership.correctionLayerId === null && ownership.correctionEffectId === null;
+  const retainedSlots = state.ownership?.ownedEffects ?? [];
+  if (retainedSlots.some((prior) => !ownership.ownedEffects?.some((slot) => slot.role === prior.role && slot.layerId === prior.layerId && slot.effectId === prior.effectId))) return false;
   return region !== null && state.region !== null && region.acceptanceId === state.region.acceptanceId
     && region.maskDigest === state.region.maskDigest && ownership.regionAcceptanceId === region.acceptanceId
     && ownership.semanticEditId === state.ownership?.semanticEditId && ownership.baseLayerId === state.ownership.baseLayerId

@@ -76,6 +76,12 @@ describe('advanced intents in the same creative session', () => {
     expect(reduceCreativeSessionV1(state, { type: 'accept-started', candidate: candidate.identity, proof: proofFixture() })).toBe(state);
     const evidence = { kind: 'two-region-composition' as const, proof: { ...proofFixture(), referenceRecipeDigest: 'reference-recipe', insideRecipeDigest: 'inside-recipe', outsideRecipeDigest: 'outside-recipe' } };
     expect(reduceCreativeSessionV1(state, { type: 'accept-started', candidate: candidate.identity, evidence }).phase).toBe('accepting');
+    const successor: CreativeCandidateRecordV1 = { ...candidate,
+      identity: { ...candidate.identity, candidateId: 'candidate-3', parentCandidateId: candidate.identity.candidateId, sequence: 3, intentRevision: 3 },
+      intent: { ...intent, parentCandidateId: candidate.identity.candidateId },
+      ownership: { ...candidate.ownership, ownedEffects: candidate.ownership.ownedEffects!.map((slot) => slot.role === 'outside-exposure' ? { ...slot, effectId: 'replaced-outside' } : slot) },
+    };
+    expect(ready(state, successor).phase).toBe('computing');
     const corrected: CreativeCandidateRecordV1 = { ...candidate, intent: correction.intent };
     const correctedState = { ...state, currentCandidate: corrected };
     expect(reduceCreativeSessionV1(correctedState, { type: 'accept-started', candidate: corrected.identity, evidence }).phase).toBe('accepting');
