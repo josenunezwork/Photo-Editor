@@ -275,3 +275,15 @@ describe('the project-update chain', () => {
       .toEqual({ status: 'revoked', reason: 'project-missing' });
   });
 });
+
+describe('durable rehearsal correlation', () => {
+  it('round-trips the exact digest and rejects invalid evidence instead of dropping it', async () => {
+    const current = project([snapshotRef('canary'), snapshotRef('target')]);
+    const targets = classifyProjectLookTargetsV1({ project: current, canaryDocumentRefId: 'canary', openDocumentRefIds: new Set(), aggregateSnapshotBytes: 0 }).runnable;
+    const base = { dedupeKey: 'rehearsal', assignmentId: 'assignment', assignmentRecordDigest: 'assignment-digest', project: current, canaryDocumentRefId: 'canary', executable: await executable(), targets, excluded: [] };
+    const submission = buildProjectLookRolloutSubmissionV1({ ...base, rehearsalDigest: 'a'.repeat(64) });
+    expect(decodeProjectLookRolloutPlanV1(submission.plan)?.scope.rehearsalDigest).toBe('a'.repeat(64));
+    expect(() => buildProjectLookRolloutSubmissionV1({ ...base, rehearsalDigest: '' })).toThrow();
+    expect(buildProjectLookRolloutSubmissionV1(base).plan.projectLookRollout?.rehearsalDigest).toBeUndefined();
+  });
+});

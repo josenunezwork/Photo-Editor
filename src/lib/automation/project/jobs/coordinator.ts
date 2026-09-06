@@ -28,6 +28,7 @@ import {
 } from './projectBatchReport';
 import { PROJECT_LOOK_ROLLOUT_JOB_KIND } from './types';
 import type {
+  ProjectLookRolloutPlanV1,
   AutomationJobFence,
   AutomationJobPlannerProvenance,
   AutomationJobRecord,
@@ -82,7 +83,7 @@ export interface ProjectLookRolloutGateV1 {
   /** Is a live, unexpired grant bound to this exact job right now? */
   hasLiveGrant(jobId: string): boolean;
   /** Spend one count on one exact target. `false` means do not mutate it. */
-  claimTarget(jobId: string, documentRefId: string): boolean;
+  claimTarget(jobId: string, documentRefId: string, rehearsalDigest?: string, scope?: ProjectLookRolloutPlanV1): boolean;
   /** The per-target Library operations, or `null` when they are unavailable. */
   createTargetPort(jobId: string): ProjectLookRolloutTargetPortV1 | null;
   revoke(jobId: string, reason: string): void;
@@ -867,7 +868,7 @@ export class AutomationJobCoordinator {
                   await this.options.database.skipItem(job.id, fence, item.ordinal, 'This project changed after the rollout was queued, so this photo was not run.'),
                   'record a skipped target',
                 );
-              } else if (!this.options.projectLookRolloutGate?.claimTarget(job.id, item.documentRefId)) {
+              } else if (!this.options.projectLookRolloutGate?.claimTarget(job.id, item.documentRefId, rollout.scope.rehearsalDigest, rollout.scope)) {
                 // The count is spent, expired, or revoked. Park by skipping
                 // this target with a truthful sentence; nothing was mutated.
                 requireMutation(

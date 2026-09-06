@@ -1,3 +1,5 @@
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+
 /**
  * CR9 § 3B — the counted grant, and everything it deliberately is not.
  *
@@ -21,6 +23,11 @@
  */
 
 /** ADR 0075 Decision 3 — the grant expires on its own, without a press. */
+/** Exact decoded durable scope, held only for the lifetime of one approval. */
+export function projectLookGrantScopeBindingV1(scope: unknown): string {
+  return canonicalStableJson(scope, { maxDepth: 8, maxNodes: 1_000, maxStringCodeUnits: 64_000, maxUtf8Bytes: 128_000 });
+}
+
 export const PROJECT_LOOK_GRANT_TTL_MS = 30 * 60 * 1_000;
 
 export type AgentProjectLookGrantRevocationV1 =
@@ -32,6 +39,7 @@ export type AgentProjectLookGrantRevocationV1 =
   | 'assignment-drift'
   | 'project-drift'
   | 'recipe-drift'
+  | 'rehearsal-drift'
   | 'target-drift'
   | 'uncertain-mutation'
   | 'unmounted'
@@ -48,6 +56,8 @@ export interface AgentProjectLookGrantV1 {
   readonly projectUpdatedAt: number;
   readonly orderedTargetIds: readonly string[];
   readonly recipeDigest: string;
+  /** Correlation with the displayed rehearsal; absent only on the legacy canary route. */
+  readonly rehearsalDigest?: string;
   readonly grantedCount: number;
   readonly remainingCount: number;
   readonly grantedAt: number;
@@ -64,6 +74,8 @@ export interface AgentProjectLookGrantRequestV1 {
   readonly projectUpdatedAt: number;
   readonly orderedTargetIds: readonly string[];
   readonly recipeDigest: string;
+  /** Correlation with the displayed rehearsal; absent only on the legacy canary route. */
+  readonly rehearsalDigest?: string;
   /** The number the person read on the button, passed back for comparison. */
   readonly displayedCount: number;
 }
@@ -72,7 +84,7 @@ export type AgentProjectLookGrantResultV1 =
   | { readonly status: 'granted'; readonly grant: AgentProjectLookGrantV1 }
   | {
       readonly status: 'refused';
-      readonly reason: 'provider-seat' | 'count-mismatch' | 'no-targets' | 'duplicate-targets' | 'too-many-targets';
+      readonly reason: 'provider-seat' | 'count-mismatch' | 'no-targets' | 'duplicate-targets' | 'too-many-targets' | 'invalid-rehearsal-digest';
     };
 
 /** ADR 0060's ceiling minus the canary, which is one of the photos it covers. */
@@ -93,6 +105,9 @@ export function createAgentProjectLookGrantV1(
   // ADR 0075 Decision 1: this exception exists on the keyless seat only. A
   // provider seat keeps the ADR 0028 bridge, whatever else is true.
   if (request.runSource !== 'local-planner') return { status: 'refused', reason: 'provider-seat' };
+  if (request.rehearsalDigest !== undefined && !/^[a-f0-9]{64}$/.test(request.rehearsalDigest)) {
+    return { status: 'refused', reason: 'invalid-rehearsal-digest' };
+  }
   if (request.orderedTargetIds.length === 0) return { status: 'refused', reason: 'no-targets' };
   if (new Set(request.orderedTargetIds).size !== request.orderedTargetIds.length) {
     return { status: 'refused', reason: 'duplicate-targets' };
@@ -116,6 +131,7 @@ export function createAgentProjectLookGrantV1(
       projectUpdatedAt: request.projectUpdatedAt,
       orderedTargetIds: Object.freeze([...request.orderedTargetIds]),
       recipeDigest: request.recipeDigest,
+      ...(request.rehearsalDigest !== undefined ? { rehearsalDigest: request.rehearsalDigest } : {}),
       grantedCount: request.orderedTargetIds.length,
       remainingCount: request.orderedTargetIds.length,
       grantedAt: now,
@@ -126,11 +142,11 @@ export function createAgentProjectLookGrantV1(
 
 export interface AgentProjectLookGrantRegistryV1 {
   /** Binds one grant to one durable job id. A second bind for that id refuses. */
-  register(jobId: string, grant: AgentProjectLookGrantV1): boolean;
+  register(jobId: string, grant: AgentProjectLookGrantV1, scopeBinding?: string): boolean;
   /** True while a live, unexpired grant is bound to this job. */
   hasLiveGrant(jobId: string, now: number): boolean;
   /** Spends one count on one exact target. `false` means: do not mutate it. */
-  claimTarget(jobId: string, documentRefId: string, now: number): boolean;
+  claimTarget(jobId: string, documentRefId: string, now: number, rehearsalDigest?: string, scopeBinding?: string): boolean;
   revoke(jobId: string, reason: AgentProjectLookGrantRevocationV1): void;
   revokeAll(reason: AgentProjectLookGrantRevocationV1): void;
   /** Read-only view for copy and tests. Never handed to durable code. */
@@ -146,6 +162,7 @@ export interface AgentProjectLookGrantRegistryV1 {
  */
 export function createAgentProjectLookGrantRegistryV1(): AgentProjectLookGrantRegistryV1 {
   const grants = new Map<string, AgentProjectLookGrantV1>();
+  const scopeBindings = new Map<string, string>();
   const claimed = new Map<string, Set<string>>();
   const revocations = new Map<string, AgentProjectLookGrantRevocationV1>();
 
@@ -153,18 +170,20 @@ export function createAgentProjectLookGrantRegistryV1(): AgentProjectLookGrantRe
     const grant = grants.get(jobId);
     if (grant && now >= grant.expiresAt) {
       grants.delete(jobId);
+      scopeBindings.delete(jobId);
       claimed.delete(jobId);
       revocations.set(jobId, 'expired');
     }
   };
 
   return {
-    register(jobId, grant) {
+    register(jobId, grant, scopeBinding) {
       dropExpired(jobId, grant.grantedAt);
       // One press, one grant, one job. Re-registering would let a second press
       // silently top the count back up.
       if (grants.has(jobId)) return false;
       grants.set(jobId, grant);
+      if (scopeBinding !== undefined) scopeBindings.set(jobId, scopeBinding);
       claimed.set(jobId, new Set());
       revocations.delete(jobId);
       return true;
@@ -173,10 +192,20 @@ export function createAgentProjectLookGrantRegistryV1(): AgentProjectLookGrantRe
       dropExpired(jobId, now);
       return grants.has(jobId);
     },
-    claimTarget(jobId, documentRefId, now) {
+    claimTarget(jobId, documentRefId, now, rehearsalDigest, scopeBinding) {
       dropExpired(jobId, now);
       const grant = grants.get(jobId);
       if (!grant) return false;
+      // Never downgrade a rehearsed approval to the legacy route. Drift
+      // revokes the entire remaining grant, rather than skipping one target.
+      if (grant.rehearsalDigest !== rehearsalDigest
+        || (scopeBindings.has(jobId) && scopeBindings.get(jobId) !== scopeBinding)) {
+        grants.delete(jobId);
+        scopeBindings.delete(jobId);
+        claimed.delete(jobId);
+        revocations.set(jobId, 'rehearsal-drift');
+        return false;
+      }
       // The target must be one the person saw counted, and must not already
       // have been claimed. A replacement for a skipped photo is a different
       // decision, and this grant does not cover it.
@@ -189,6 +218,7 @@ export function createAgentProjectLookGrantRegistryV1(): AgentProjectLookGrantRe
       const next: AgentProjectLookGrantV1 = { ...grant, remainingCount: grant.remainingCount - 1 };
       if (next.remainingCount <= 0) {
         grants.delete(jobId);
+        scopeBindings.delete(jobId);
         revocations.set(jobId, 'spent');
       } else {
         grants.set(jobId, Object.freeze(next));
@@ -198,12 +228,14 @@ export function createAgentProjectLookGrantRegistryV1(): AgentProjectLookGrantRe
     revoke(jobId, reason) {
       if (!grants.has(jobId) && !revocations.has(jobId)) return;
       grants.delete(jobId);
+      scopeBindings.delete(jobId);
       claimed.delete(jobId);
       revocations.set(jobId, reason);
     },
     revokeAll(reason) {
       for (const jobId of [...grants.keys()]) {
         grants.delete(jobId);
+        scopeBindings.delete(jobId);
         claimed.delete(jobId);
         revocations.set(jobId, reason);
       }

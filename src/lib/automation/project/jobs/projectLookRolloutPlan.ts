@@ -158,6 +158,7 @@ export function classifyProjectLookTargetsV1(
 
 export interface ProjectLookRolloutEnqueueRequestV1 {
   readonly dedupeKey: string;
+  readonly rehearsalDigest?: string;
   readonly assignmentId: string;
   readonly assignmentRecordDigest: string;
   readonly project: LibraryProject;
@@ -185,6 +186,7 @@ export function buildProjectLookRolloutSubmissionV1(
     canaryDocumentRefId: request.canaryDocumentRefId,
     targetWitnesses: request.targets.map((target, ordinal) => ({ ...target, ordinal })),
     recipeDigest: request.executable.recipeDigest,
+    ...(request.rehearsalDigest !== undefined ? { rehearsalDigest: request.rehearsalDigest } : {}),
     excluded: request.excluded,
   };
   const plan: AutomationJobPlan = {

@@ -181,3 +181,37 @@ describe('the grant registry', () => {
     expect(serialised).not.toMatch(/token|secret|password|consent|authoriz/i);
   });
 });
+
+describe('rehearsal-bound grants', () => {
+  it('keeps the canonical digest and rejects malformed supplied evidence', () => {
+    expect(granted({ rehearsalDigest: 'a'.repeat(64) }).rehearsalDigest).toBe('a'.repeat(64));
+    for (const rehearsalDigest of ['', 'a'.repeat(63), 'A'.repeat(64), 'not-a-digest']) {
+      expect(createAgentProjectLookGrantV1(request({ rehearsalDigest }), NOW))
+        .toEqual({ status: 'refused', reason: 'invalid-rehearsal-digest' });
+    }
+  });
+
+  it.each([undefined, 'b'.repeat(64)])('revokes all unspent targets when evidence becomes %s', (digest) => {
+    const registry = createAgentProjectLookGrantRegistryV1();
+    registry.register('rehearsed', granted({ rehearsalDigest: 'a'.repeat(64) }));
+    expect(registry.claimTarget('rehearsed', 'doc-a', NOW, digest)).toBe(false);
+    expect(registry.lastRevocation('rehearsed')).toBe('rehearsal-drift');
+    expect(registry.claimTarget('rehearsed', 'doc-b', NOW, 'a'.repeat(64))).toBe(false);
+  });
+
+  it('spends matching evidence and rejects upgrading a legacy grant after approval', () => {
+    const registry = createAgentProjectLookGrantRegistryV1();
+    registry.register('rehearsed', granted({ rehearsalDigest: 'a'.repeat(64) }));
+    expect(registry.claimTarget('rehearsed', 'doc-a', NOW, 'a'.repeat(64))).toBe(true);
+    registry.register('legacy', granted());
+    expect(registry.claimTarget('legacy', 'doc-a', NOW, 'a'.repeat(64))).toBe(false);
+  });
+});
+
+it('revokes a changed durable scope even when its rehearsal digest was left unchanged', () => {
+  const registry = createAgentProjectLookGrantRegistryV1();
+  registry.register('bound', granted({ rehearsalDigest: 'a'.repeat(64) }), 'original-scope');
+  expect(registry.claimTarget('bound', 'doc-a', NOW, 'a'.repeat(64), 'changed-target-witness')).toBe(false);
+  expect(registry.lastRevocation('bound')).toBe('rehearsal-drift');
+  expect(registry.hasLiveGrant('bound', NOW)).toBe(false);
+});

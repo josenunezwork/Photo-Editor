@@ -354,6 +354,8 @@ export interface ProjectLookRolloutPlanV1 {
   readonly targetWitnesses: readonly ProjectLookTargetWitnessV1[];
   /** Identity of the executable recipe; the steps live in `recipeSnapshot`. */
   readonly recipeDigest: string;
+  /** Rehearsal evidence only; never execution authority. */
+  readonly rehearsalDigest?: string;
   readonly excluded: readonly ProjectLookSkipV1[];
 }
 
@@ -896,12 +898,13 @@ function decodeAutomationJobCriticReceipt(value: unknown): AutomationJobCriticRe
 function decodeProjectLookRolloutPlanV1(value: unknown): ProjectLookRolloutPlanV1 | null {
   if (!isObject(value) || !hasOnlyKeys(value, [
     'kind', 'executionAuthority', 'assignmentId', 'assignmentRecordDigest', 'projectId',
-    'projectUpdatedAt', 'canaryDocumentRefId', 'targetWitnesses', 'recipeDigest', 'excluded',
+    'projectUpdatedAt', 'canaryDocumentRefId', 'targetWitnesses', 'recipeDigest', 'rehearsalDigest', 'excluded',
   ])) return null;
   if (value.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND || value.executionAuthority !== 'none') return null;
   if (!isNonEmptyString(value.assignmentId, 256) || !isNonEmptyString(value.assignmentRecordDigest, 256)
     || !isNonEmptyString(value.projectId, 256) || !isNonEmptyString(value.canaryDocumentRefId, 256)
     || !isNonEmptyString(value.recipeDigest, 256) || !isFiniteNumber(value.projectUpdatedAt)) return null;
+  if (value.rehearsalDigest !== undefined && (typeof value.rehearsalDigest !== 'string' || !/^[a-f0-9]{64}$/.test(value.rehearsalDigest))) return null;
   if (!Array.isArray(value.targetWitnesses) || !Array.isArray(value.excluded)) return null;
   if (value.targetWitnesses.length === 0 || value.targetWitnesses.length > MAX_PROJECT_LOOK_ROLLOUT_TARGETS) return null;
   if (value.excluded.length > MAX_PROJECT_LOOK_ROLLOUT_TARGETS + 1) return null;
@@ -944,6 +947,7 @@ function decodeProjectLookRolloutPlanV1(value: unknown): ProjectLookRolloutPlanV
     canaryDocumentRefId: value.canaryDocumentRefId,
     targetWitnesses,
     recipeDigest: value.recipeDigest,
+    ...(value.rehearsalDigest !== undefined ? { rehearsalDigest: value.rehearsalDigest as string } : {}),
     excluded,
   };
 }

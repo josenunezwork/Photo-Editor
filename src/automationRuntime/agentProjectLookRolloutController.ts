@@ -26,6 +26,7 @@ import type { ProjectLookRolloutGateV1 } from '@/lib/automation/project/jobs/coo
 import type { ProjectLookRolloutTargetPortV1 } from '@/lib/automation/project/jobs/projectLookRolloutPlan';
 import {
   createAgentProjectLookGrantRegistryV1,
+  projectLookGrantScopeBindingV1,
   type AgentProjectLookGrantRegistryV1,
   type AgentProjectLookGrantV1,
 } from '@/lib/automation/agent/project/agentProjectLookGrant';
@@ -81,7 +82,15 @@ export function createProjectLookRolloutGateV1(
 
   return {
     hasLiveGrant: (jobId) => registry.hasLiveGrant(jobId, now()),
-    claimTarget: (jobId, documentRefId) => registry.claimTarget(jobId, documentRefId, now()),
+    claimTarget: (jobId, documentRefId, rehearsalDigest, scope) => {
+      try {
+        return registry.claimTarget(jobId, documentRefId, now(), rehearsalDigest,
+          scope ? projectLookGrantScopeBindingV1(scope) : undefined);
+      } catch {
+        registry.revoke(jobId, 'rehearsal-drift');
+        return false;
+      }
+    },
     revoke: (jobId, reason) => {
       // Any reason the coordinator gives is a real revocation: it saw drift,
       // a missing target, or an uncertain mutation. The registry keeps the
@@ -265,6 +274,18 @@ export async function submitAgentProjectLookRolloutV1(
   deps: SubmitAgentProjectLookRolloutDepsV1,
 ): Promise<SubmitAgentProjectLookRolloutResultV1> {
   const registry = deps.registry ?? agentProjectLookGrantRegistry;
+  const scope = submission.plan.projectLookRollout;
+  // A rehearsal approval and its durable submission are one exact binding.
+  // In particular, omission on either side must not become a legacy bypass.
+  if (!scope || scope.rehearsalDigest !== grant.rehearsalDigest
+    || scope.assignmentId !== grant.assignmentId
+    || scope.assignmentRecordDigest !== grant.assignmentRecordDigest
+    || scope.projectId !== grant.projectId || scope.projectUpdatedAt !== grant.projectUpdatedAt
+    || scope.recipeDigest !== grant.recipeDigest
+    || scope.targetWitnesses.length !== grant.grantedCount
+    || scope.targetWitnesses.some((target, index) => target.documentRefId !== grant.orderedTargetIds[index])) {
+    return { status: 'refused', reason: 'grant-refused' };
+  }
   let result: AutomationJobSubmitResult;
   try {
     result = await deps.submit(submission);
@@ -272,7 +293,7 @@ export async function submitAgentProjectLookRolloutV1(
     return { status: 'refused', reason: 'submit-failed' };
   }
   if (result.status !== 'created') return { status: 'refused', reason: 'duplicate-job' };
-  if (!registry.register(result.job.id, grant)) {
+  if (!registry.register(result.job.id, grant, projectLookGrantScopeBindingV1(scope))) {
     return { status: 'refused', reason: 'grant-refused' };
   }
   const pump = deps.pump === undefined ? projectLookRolloutPump : deps.pump;

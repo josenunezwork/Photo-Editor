@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { buildProjectLookRolloutSubmissionV1 } from '@/lib/automation/project/jobs/projectLookRolloutPlan';
+import { createProjectLookExecutableRecipeV1 } from '@/lib/automation/recipe/libraryVersionOutput';
+import { AUTOMATION_MINTED_RECIPE_TAG } from '@/lib/automation/recipe/recipeValidation';
 
 import { createBlankDocument } from '@/model/Document';
 import {
@@ -9,6 +14,7 @@ import type { LibraryProject } from '@/lib/library/types';
 
 import {
   createProjectLookRolloutGateV1,
+  submitAgentProjectLookRolloutV1,
   projectLookCommitSentenceV1,
   projectLookReservationSentenceV1,
   type ProjectLookRolloutPortDepsV1,
@@ -260,5 +266,51 @@ describe('the refusal sentences', () => {
       expect(projectLookReservationSentenceV1(reason)).not.toContain(reason);
       expect(projectLookCommitSentenceV1(reason)).not.toContain(reason);
     }
+  });
+});
+
+describe('rehearsal approval admission', () => {
+  async function fixture(rehearsalDigest?: string) {
+    const parsed = await createProjectLookExecutableRecipeV1({
+      id: 'agent-run-minted', name: 'Reviewed look', description: 'Reviewed local look.', loop: 'product-cleanup',
+      tags: ['agent-run', AUTOMATION_MINTED_RECIPE_TAG],
+      steps: [{ type: 'minted-adjustment-add', op: 'exposure', scope: 'document', params: { exposure: 0.35 } }],
+    });
+    if (parsed.status !== 'accepted') throw new Error('fixture recipe');
+    const result = createAgentProjectLookGrantV1({
+      runId: 'run', runSource: 'local-planner', canaryKeepWitness: 'kept', assignmentId: 'assignment',
+      assignmentRecordDigest: 'assignment-digest', projectId: 'project-1', projectUpdatedAt: 1_000,
+      orderedTargetIds: ['doc-a'], recipeDigest: parsed.executable.recipeDigest, displayedCount: 1, rehearsalDigest,
+    }, NOW);
+    if (result.status !== 'granted') throw new Error('fixture grant');
+    const submission = buildProjectLookRolloutSubmissionV1({
+      dedupeKey: 'rehearsed', assignmentId: 'assignment', assignmentRecordDigest: 'assignment-digest',
+      project: project(), canaryDocumentRefId: 'canary', executable: parsed.executable,
+      targets: [{ documentRefId: 'doc-a', ordinal: 0, headTileDocumentId: 'library/head-a', versionCount: 0 }],
+      excluded: [], rehearsalDigest,
+    });
+    return { grant: result.grant, submission };
+  }
+
+  it('persists the reviewed digest and requires it again at the execution gate', async () => {
+    const { grant, submission } = await fixture('a'.repeat(64));
+    const registry = createAgentProjectLookGrantRegistryV1();
+    const database = new AutomationJobsDatabase({ databaseName: 'rehearsal-admission', indexedDb: new IDBFactory(), now: () => NOW });
+    const result = await submitAgentProjectLookRolloutV1(submission, grant, { registry, submit: (value) => database.submit(value), pump: null });
+    expect(result.status).toBe('queued');
+    if (result.status !== 'queued') throw new Error('expected queued');
+    expect((await database.list()).jobs[0]?.plan.projectLookRollout?.rehearsalDigest).toBe('a'.repeat(64));
+    const gate = createProjectLookRolloutGateV1({ ...deps(), registry });
+    expect(gate.claimTarget(result.jobId, 'doc-a', 'b'.repeat(64))).toBe(false);
+    expect(registry.lastRevocation(result.jobId)).toBe('rehearsal-drift');
+  });
+
+  it.each([undefined, 'b'.repeat(64)])('refuses submission with changed or omitted rehearsal evidence %s before persistence', async (digest) => {
+    const { grant, submission } = await fixture('a'.repeat(64));
+    const submit = vi.fn();
+    const changed = { ...submission, plan: { ...submission.plan, projectLookRollout: { ...submission.plan.projectLookRollout!, rehearsalDigest: digest } } };
+    expect(await submitAgentProjectLookRolloutV1(changed, grant, { submit, pump: null }))
+      .toEqual({ status: 'refused', reason: 'grant-refused' });
+    expect(submit).not.toHaveBeenCalled();
   });
 });
