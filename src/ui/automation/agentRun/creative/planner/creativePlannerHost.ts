@@ -9,6 +9,8 @@ export interface CreativePlannerHostOptionsV1 {
   prepareCritique(signal: AbortSignal): Promise<ReviewInput | null>;
   /** Retain a trusted proposal for requestId/index selection; this does not apply it. */
   onProposal(request: CreativePlanningRequestV1, proposal: CreativeCandidateProposalV1): boolean | Promise<boolean>;
+  /** Original source/provider/request eligibility; own auditions may change displayed candidate epochs. */
+  retainedProposalIsCurrent(request: CreativePlanningRequestV1): boolean;
   /** Resolve true only when the checked candidate frame is actually displayed. */
   onSelectCandidate(requestId: string, candidateIndex: number, signal: AbortSignal): Promise<boolean>;
   onCritique?(request: CreativeCritiqueRequestV1, reply: CreativeCritiqueReplyV1): void;
@@ -23,7 +25,7 @@ export interface CreativePlannerSharingReviewV1 {
 export function createCreativePlannerHostV1(options: CreativePlannerHostOptionsV1) {
   let generation = 0;
   let disposed = false;
-  let pending: { presentation: CreativePlannerSharingReviewV1; isCurrent: () => boolean; sourceIsCurrent: () => boolean } | null = null;
+  let pending: { presentation: CreativePlannerSharingReviewV1; isCurrent: () => boolean } | null = null;
   let retained: { request: CreativePlanningRequestV1; proposal: CreativeCandidateProposalV1; isCurrent: () => boolean } | null = null;
   let controller: AbortController | null = null;
   let activeAdmission: object | null = null;
@@ -41,6 +43,7 @@ export function createCreativePlannerHostV1(options: CreativePlannerHostOptionsV
 
   async function prepare(kind: 'directions' | 'critique', signal: AbortSignal): Promise<CreativePlannerSharingReviewV1 | null> {
     cancel();
+    if (kind === 'directions') retained = null;
     if (disposed || signal.aborted) return null;
     const epoch = generation;
     const local = new AbortController(); controller = local;
@@ -57,7 +60,7 @@ export function createCreativePlannerHostV1(options: CreativePlannerHostOptionsV
       if (!review) return null;
       if (!isCurrent()) { revokeCreativeBrowserProviderAdmissionV1(review.token); return null; }
       const presentation = Object.freeze({ review, images: Object.freeze(captures.map(({ partId, dataUrl }) => Object.freeze({ partId, dataUrl }))) });
-      pending = { presentation, isCurrent, sourceIsCurrent: input.isCurrent };
+      pending = { presentation, isCurrent };
       return presentation;
     } catch { return null; }
     finally { signal.removeEventListener('abort', abort); if (controller === local) controller = null; }
@@ -85,8 +88,10 @@ export function createCreativePlannerHostV1(options: CreativePlannerHostOptionsV
       if (request.version === 'creative-planning-request-v1') {
         const result = await coordinator.plan(request, local.signal);
         if (result.code !== 'proposed') return result;
-        if (!isCurrent() || !await options.onProposal(request, result.proposal) || !isCurrent()) return { code: 'refused', reason: 'stale-request' };
-        retained = { request, proposal: result.proposal, isCurrent: prepared.sourceIsCurrent };
+        const retainedIsCurrent = () => safelyCurrent(() => options.retainedProposalIsCurrent(request));
+        if (!isCurrent() || !retainedIsCurrent() || !await options.onProposal(request, result.proposal)
+          || epoch !== generation || local.signal.aborted || !retainedIsCurrent()) return { code: 'refused', reason: 'stale-request' };
+        retained = { request, proposal: result.proposal, isCurrent: retainedIsCurrent };
         return result;
       }
       const result = await coordinator.review(request, local.signal);
@@ -108,6 +113,7 @@ export function createCreativePlannerHostV1(options: CreativePlannerHostOptionsV
     const candidate = retained;
     if (disposed || activeAdmission || signal.aborted || !candidate || candidate.request.requestId !== requestId
       || !Number.isSafeInteger(candidateIndex) || candidateIndex < 0 || candidateIndex >= candidate.proposal.candidates.length || !safelyCurrent(candidate.isCurrent)) return false;
+    cancel(); // Any prepared sharing referred to the previous exact frame.
     try { return await options.onSelectCandidate(requestId, candidateIndex, signal) && !signal.aborted && safelyCurrent(candidate.isCurrent); }
     catch { return false; }
   }

@@ -5,7 +5,7 @@ import { CREATIVE_PLANNER_FAILURE_COPY, CREATIVE_PLANNER_UI_COPY as COPY, creati
 
 export interface CreativePlannerPanelProps {
   readonly host: CreativePlannerHostV1;
-  /** Source/draft identity, not every transient frame or panel render. */
+  /** Original source/provider/request identity; exclude own audition candidate/reference epochs. */
   readonly contextKey: string;
   readonly canPlan?: boolean;
   readonly canReview?: boolean;
@@ -55,6 +55,7 @@ export function CreativePlannerPanel({ host, contextKey, canPlan = false, canRev
     active.current?.abort(); host.cancel();
     const controller = new AbortController(); active.current = controller;
     const currentEpoch = ++epoch.current;
+    if (kind === 'directions') { setProposal(null); setSelected(null); setCritique(null); }
     setPending(true); setSharing(null); setPresentedImages(new Set()); setImageFailed(false); setStatus(COPY.preparing);
     let review: CreativePlannerSharingReviewV1 | null = null;
     try { review = await (kind === 'directions' ? host.prepareDirections(controller.signal) : host.prepareCritique(controller.signal)); } catch { /* Admission failure remains local. */ }
@@ -83,6 +84,7 @@ export function CreativePlannerPanel({ host, contextKey, canPlan = false, canRev
     sending.current = true;
     const controller = new AbortController(), currentEpoch = epoch.current;
     active.current?.abort(); active.current = controller;
+    host.cancel(); setSharing(null);
     setPending(true); setStatus(COPY.selecting);
     let shown = false;
     try { shown = await host.select(proposal.requestId, index, controller.signal); } catch { /* A failed frame cannot become selected. */ }

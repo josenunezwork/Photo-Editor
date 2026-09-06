@@ -27,15 +27,15 @@ async function fixture() {
   const providerGrant = mintAgentBrowserProviderGrantV1({ descriptor, trustedHumanReviewToken: token });
   if (!providerGrant) throw new Error('fixture grant failed');
   const reviewRequest: CreativeCritiqueRequestV1 = { version: 'creative-critique-request-v1', requestId: 'review-1', sessionId: request.sessionId, source: SOURCE, referenceCandidateId: 'ref-1', candidateId: 'candidate-1', intentRevision: 1, sequence: 2, admissionDigest: 'review-admission', clauses: [{ clauseId: 'natural', text: 'Keep colors natural' }], images: [{ partId: 'before', role: 'reference', candidateId: 'ref-1', digest, width: 2, height: 1 }, { partId: 'after', role: 'candidate', candidateId: 'candidate-1', digest, width: 2, height: 1 }] };
-  let live = true;
-  const common = { provider: 'openai' as const, runId: 'run-1', providerGrant, isCurrent: () => live };
+  let live = true, captureCurrent = true;
+  const common = { provider: 'openai' as const, runId: 'run-1', providerGrant, isCurrent: () => live && captureCurrent };
   const onProposal = vi.fn(async () => true), onSelectCandidate = vi.fn(async () => true), onCritique = vi.fn();
   const host = createCreativePlannerHostV1({
     prepareDirections: async () => ({ ...common, request, captures }),
     prepareCritique: async () => ({ ...common, request: reviewRequest, captures: reviewRequest.images.map((part) => ({ partId: part.partId, candidateId: part.candidateId, source: SOURCE, dataUrl })) }),
-    onProposal, onSelectCandidate, onCritique,
+    onProposal, onSelectCandidate, onCritique, retainedProposalIsCurrent: () => live,
   });
-  return { host, request, dataUrl, onProposal, onSelectCandidate, onCritique, invalidate: () => { live = false; } };
+  return { host, request, dataUrl, onProposal, onSelectCandidate, onCritique, invalidate: () => { live = false; }, changeAuditionFrame: () => { captureCurrent = false; } };
 }
 beforeEach(() => { seams.available = true; seams.key.mockReset().mockResolvedValue('test-only-creative-fixture-key'); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -60,6 +60,19 @@ describe('planner presentation host through the real admitted browser runner', (
     expect(await f.host.select('other-plan', 0, signal())).toBe(false);
     expect(await f.host.select('plan-1', 3, signal())).toBe(false);
     expect(await f.host.send(review, signal())).toEqual({ code: 'refused', reason: 'invalid-request' });
+    expect(fetcher).toHaveBeenCalledTimes(1); f.host.dispose();
+  });
+  it('retains A then B through own frame changes but refuses a changed original source', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => response(proposal)); vi.stubGlobal('fetch', fetcher);
+    const f = await fixture(), review = await f.host.prepareDirections(signal());
+    if (!review) throw new Error('fixture review missing');
+    expect((await f.host.send(review, signal())).code).toBe('proposed');
+    f.onSelectCandidate.mockImplementation(async () => { f.changeAuditionFrame(); return true; });
+    expect(await f.host.select('plan-1', 0, signal())).toBe(true);
+    expect(await f.host.select('plan-1', 1, signal())).toBe(true);
+    f.invalidate();
+    expect(await f.host.select('plan-1', 0, signal())).toBe(false);
+    expect(f.onSelectCandidate).toHaveBeenCalledTimes(2);
     expect(fetcher).toHaveBeenCalledTimes(1); f.host.dispose();
   });
   it('rejects stale sharing before key access and leaves selection unavailable', async () => {

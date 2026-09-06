@@ -45,6 +45,20 @@ describe('creative planner explicit presentation gestures', () => {
     expect(host.select).toHaveBeenCalledWith('plan-1', 1, expect.any(AbortSignal));
     expect(screen.queryByRole('button', { name: 'Keep' })).toBeNull();
   });
+  it('keeps both cards across own audition renders and clears them for a changed source', async () => {
+    const host = fixture(); const view = render(<CreativePlannerPanel host={host} contextKey="source-1" canPlan />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.prepareDirections }));
+    const button = await screen.findByRole('button', { name: COPY.requestDirections });
+    presentImages(); fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('button', { name: creativePlannerPreviewLabel(proposal.candidates[0]!, 0) }));
+    await screen.findByText(COPY.selected);
+    view.rerender(<CreativePlannerPanel host={host} contextKey="source-1" canPlan canReview />);
+    fireEvent.click(screen.getByRole('button', { name: creativePlannerPreviewLabel(proposal.candidates[1]!, 1) }));
+    await waitFor(() => expect(host.select).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('region', { name: COPY.candidatesTitle })).toBeTruthy();
+    view.rerender(<CreativePlannerPanel host={host} contextKey="source-2" canPlan />);
+    expect(screen.queryByRole('region', { name: COPY.candidatesTitle })).toBeNull();
+  });
   it('replaces a stale sharing view without sending it when context changes', async () => {
     const host = fixture(); const view = render(<CreativePlannerPanel host={host} contextKey="source-1" canPlan />);
     fireEvent.click(screen.getByRole('button', { name: COPY.prepareDirections }));
