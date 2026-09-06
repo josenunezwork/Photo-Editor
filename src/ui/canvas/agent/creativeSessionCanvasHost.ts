@@ -14,6 +14,7 @@ import type {
   CreativeSourceHeadHandleV1,
   CreativePreservationProofHandleV1, CreativeWholePhotoExactEvidenceV1, CreativeTwoRegionCompositionHandleV1,
 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import type { Command } from '@/state/history';
 import type { Document } from '@/model/Document';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -46,7 +47,7 @@ import {
   type CreativeWorkspaceSessionControllerV1, type CreativePreparedCandidateV1,
 } from '@/automationRuntime/creativeSessionCoordinator';
 import type {
-  CreativeInstrumentDocumentInputV1, CreativeLightBalanceIntentV1, CreativeLightBalanceOwnedEffectsV1, CreativeCompositionFrameV1, CreativeProvisionalInstrumentParentHandleV1, CreativeProvisionalInstrumentV1,
+  CreativePublicationOutcomeV1, CreativeInstrumentDocumentInputV1, CreativeLightBalanceIntentV1, CreativeLightBalanceOwnedEffectsV1, CreativeCompositionFrameV1, CreativeProvisionalInstrumentParentHandleV1, CreativeProvisionalInstrumentV1,
   CreativeAcceptedRegionSnapshotV1, CreativeCandidateRecordV1, CreativeCorrectionDocumentInputV1,
   CreativeOwnedPairV1, CreativeRegionProofHandleV1, CreativeSourceStampV1, CreativeWholePhotoTreatmentV1, CreativeWholePhotoContinuationDocumentInputV1, CreativeTypedCandidateDocumentInputV1, CreativeOwnedEffectSlotV1, CreativeSessionCoordinatorPortsV1,
   CreativePreservationFrameV1, CreativeSemanticEditOwnershipV1, CreativeRefusalCodeV1,
@@ -426,14 +427,25 @@ export async function createCreativeCanvasSessionV1(
   let currentPrepared: CreativePreparedCandidateV1 | null = null;
   let currentFrameHandle: CreativeDisplayedCandidateHandleV1 | null = null;
   const retainedCandidates = new Map<string, CreativeCandidateRecordV1>();
-  let currentDerivation: CreativeCorrectionDocumentInputV1 | null = null;
-  let instrumentDerivation: CreativeInstrumentDocumentInputV1 | null = null;
-  let instrumentIntent: CreativeLightBalanceIntentV1 | null = null;
+  const retainCandidate = (candidate: CreativeCandidateRecordV1) => {
+    retainedCandidates.set(candidate.identity.candidateId, candidate);
+    // One frozen reference plus at most three inspected alternatives. These
+    // records own no full-resolution buffers or compositor resources.
+    while (retainedCandidates.size > 4) {
+      const oldest = [...retainedCandidates.keys()].find(id => id !== reference?.candidate.identity.candidateId);
+      if (!oldest) break;
+      retainedCandidates.delete(oldest);
+    }
+  };
+
+
+  let displayedInstrumentIntent: CreativeLightBalanceIntentV1 | null = null;
   let exposureIds: CreativeLightBalanceOwnedEffectsV1 = { insideExposureEffectId: createId('creative-inside-exposure'), outsideExposureEffectId: createId('creative-outside-exposure') };
   const composition = createCreativeTwoRegionCompositionRegistryV1();
   let provisionalParents = new WeakMap<CreativeProvisionalInstrumentParentHandleV1, { descriptor: CreativeProvisionalInstrumentV1; head: CreativeSourceHeadHandleV1 }>();
+  const preparedDetails = new WeakMap<CreativePreparedCandidateV1, Readonly<{ correction: CreativeCorrectionDocumentInputV1 | null; instrument: CreativeInstrumentDocumentInputV1 | null; instrumentIntent: CreativeLightBalanceIntentV1 | null; provisional: CreativeProvisionalInstrumentParentHandleV1 | null }>>();
   let latestProvisional: CreativeProvisionalInstrumentParentHandleV1 | null = null;
-  let preparedProvisional: CreativeProvisionalInstrumentParentHandleV1 | null = null;
+
   let committedPair: CreativeOwnedPairV1 | null = null;
   let previewPair: CreativeOwnedPairV1 = Object.freeze({ baseLayerId, baseEffectId,
     correctionLayerId: createId('creative-preview-layer'), correctionEffectId: createId('creative-preview-effect') });
@@ -443,6 +455,16 @@ export async function createCreativeCanvasSessionV1(
   let correctionInheritedIds: readonly string[] = [];
   let wholeDerivation: CreativeTypedCandidateDocumentInputV1 | CreativeWholePhotoContinuationDocumentInputV1 | null = null;
   let priorWhole: { document: Document; treatment: CreativeWholePhotoTreatmentV1; ids: readonly string[] } | null = null;
+  let lastSettlement: { candidateId: string; outcome: Extract<CreativePublicationOutcomeV1, { code: 'committed' }>; createdAt: number } | null = null;
+  const settlementCommands = new Map<string, Command>();
+  const watchedSettlements = new Set<string>();
+  const recordKeep = (outcome: Extract<CreativePublicationOutcomeV1, { code: 'committed' }>, candidate: CreativeCandidateRecordV1, published: Document): CreativePublicationOutcomeV1 => {
+    const command = commandPublishedForDocument(published);
+    if (!command || !useEditorStore.getState().history.undoStack.includes(command) || useEditorStore.getState().document !== published) return { code: 'uncertain' };
+    settlementCommands.set(outcome.commandId, command);
+    lastSettlement = { candidateId: candidate.identity.candidateId, outcome, createdAt: Date.now() };
+    return outcome;
+  };
   let recovery = false;
   let localRefusal: CreativeRefusalCodeV1 | null = null;
   let disposed = false;
@@ -483,6 +505,10 @@ export async function createCreativeCanvasSessionV1(
   };
   const coordinatorPorts: CreativeSessionCoordinatorPortsV1 = { initialState: state, host,
     prepare: async (session, identity, intent, signal) => {
+      let currentDerivation: CreativeCorrectionDocumentInputV1 | null = null;
+      let instrumentDerivation: CreativeInstrumentDocumentInputV1 | null = null;
+      let preparedProvisional: CreativeProvisionalInstrumentParentHandleV1 | null = null;
+      let instrumentIntent = displayedInstrumentIntent;
       const live = ports.readEnvironment();
       if (!live || !baseCurrent() || signal.aborted) return 'stale-document';
       const head = host.captureSourceHead(live.document);
@@ -508,6 +534,7 @@ export async function createCreativeCanvasSessionV1(
         correctionInheritedIds = document.layers[0]!.effects.filter(effect => effect.type !== 'color-temperature').map(() => createId('creative-inherited-effect'));
         const ownedEffects: CreativeOwnedEffectSlotV1[] = document.layers[0]!.effects.map(effect => ({ layerId: baseLayerId, effectId: effect.id, role: effect.type === 'exposure' ? 'whole-photo-exposure' : effect.type === 'color-temperature' ? 'whole-photo-temperature' : effect.type === 'brightness-contrast' ? 'whole-photo-contrast' : 'whole-photo-clarity' }));
         ownership = { semanticEditId, referenceCandidateId: identity.referenceCandidateId, operation: 'whole-photo-catalog', baseLayerId, baseEffectId, correctionLayerId: null, correctionEffectId: null, regionAcceptanceId: null, ownedEffects, nodeFingerprint: await sha256Text(JSON.stringify(document.layers[0]!.effects)), status: 'candidate' };
+        if (signal.aborted || !host.sourceHeadIsCurrent(head)) return 'stale-document';
         preservation.clear(); preservation = intent.treatment.templateId === 'exposure-v1' || intent.treatment.templateId === 'exposure-temperature-v1' ? createCreativeCatalogHdrPreservationProofRegistryV1() : createCreativePreservationProofRegistryV1();
       } else {
         if (intent.kind !== 'correction' && intent.kind !== 'light-balance') return 'unsupported-intent';
@@ -523,9 +550,9 @@ export async function createCreativeCanvasSessionV1(
           instrumentDerivation = { ...common, intent, ...exposureIds, temperaturePermille };
           built = buildCreativeInstrumentDocumentV1(instrumentDerivation); currentDerivation = null;
         } else {
-          const parent = !committedPair && latestProvisional ? provisionalParents.get(latestProvisional) : null;
+          const parent = latestProvisional ? provisionalParents.get(latestProvisional) : null;
           currentDerivation = { ...common, intent,
-            ...(instrumentIntent && committedPair ? { retainedInstrument: { intent: instrumentIntent, ...exposureIds } } : {}),
+            ...(instrumentIntent && committedPair && !parent ? { retainedInstrument: { intent: instrumentIntent, ...exposureIds } } : {}),
             ...(parent ? { provisionalInstrument: parent.descriptor } : {}) };
           preparedProvisional = parent ? latestProvisional : null;
           built = buildCreativeCorrectionDocumentV1(currentDerivation);
@@ -540,26 +567,31 @@ export async function createCreativeCanvasSessionV1(
         ownership = { semanticEditId, referenceCandidateId: identity.referenceCandidateId, operation: intent.kind === 'light-balance' || instrumentIntent ? 'light-balance' : 'color-temperature',
           ...pair, regionAcceptanceId: region.binding.acceptanceId,
           nodeFingerprint: await sha256Text(JSON.stringify(document.layers.map((layer) => layer.effects))), status: 'candidate' };
-        if (ownership.operation === 'light-balance') ownership = { ...ownership, ownedEffects: document.layers.flatMap(layer => layer.effects.map(effect => ({ layerId: layer.id, effectId: effect.id,
+        ownership = { ...ownership, ownedEffects: document.layers.flatMap(layer => layer.effects.map(effect => ({ layerId: layer.id, effectId: effect.id,
           role: effect.id === exposureIds.insideExposureEffectId ? 'inside-exposure' as const : effect.id === exposureIds.outsideExposureEffectId ? 'outside-exposure' as const : effect.id === pair.correctionEffectId ? 'region-temperature' as const : effect.type === 'exposure' ? 'whole-photo-exposure' as const : effect.type === 'color-temperature' ? 'whole-photo-temperature' as const : effect.type === 'brightness-contrast' ? 'whole-photo-contrast' as const : 'whole-photo-clarity' as const }))) };
         if (intent.kind === 'light-balance') instrumentIntent = intent;
       }
       if (signal.aborted || !host.sourceHeadIsCurrent(head)) return 'stale-document';
       const recipeDigest = await sha256Text(JSON.stringify({ intent, region: intent.kind === 'correction' || intent.kind === 'light-balance' ? region?.binding.maskDigest : null }));
+      if (signal.aborted || !host.sourceHeadIsCurrent(head)) return 'stale-document';
       const candidate: CreativeCandidateRecordV1 = Object.freeze({ identity, intent, recipeDigest, ownership: Object.freeze(ownership), region: intent.kind === 'correction' || intent.kind === 'light-balance' ? region!.binding : null, ...(intent.kind === 'light-balance' ? { regionalTemperaturePermille: instrumentDerivation!.temperaturePermille } : {}) });
       if (intent.kind === 'initial' || intent.kind === 'whole-photo') reference = { candidate, document };
       const prepared = { candidate, document, head, affectedEffectNodeIds, resources };
+      preparedDetails.set(prepared, Object.freeze({ correction: currentDerivation, instrument: instrumentDerivation, instrumentIntent, provisional: preparedProvisional }));
       currentPrepared = prepared;
       parentDocument = session.currentCandidate ? parentDocument : document;
       return prepared;
     },
     prove: async (prepared, frame, signal) => {
+      const metadata = preparedDetails.get(prepared);
+      if (!metadata || signal.aborted || currentPrepared !== prepared) return null;
+      const { correction: currentDerivation, instrument: instrumentDerivation, instrumentIntent } = metadata;
       currentFrameHandle = frame;
       if (prepared.candidate.intent.kind === 'initial' || prepared.candidate.intent.kind === 'whole-photo') {
         const evidence: CreativeWholePhotoExactEvidenceV1 = { kind: 'whole-photo-exact', candidate: prepared.candidate.identity,
           recipeDigest: prepared.candidate.recipeDigest, source: prepared.candidate.identity.source, rendererGeneration: environment.contextGeneration };
         if (signal.aborted || !host.bindWholePhotoEvidence(frame, evidence)) return null;
-        retainedCandidates.set(prepared.candidate.identity.candidateId, prepared.candidate);
+        retainCandidate(prepared.candidate);
         return { evidence, handle: null };
       }
       if (prepared.candidate.ownership.operation === 'light-balance') {
@@ -579,14 +611,14 @@ export async function createCreativeCanvasSessionV1(
             binding: { candidate: identity, recipeDigest: prepared.candidate.recipeDigest, referenceCandidateId: identity.referenceCandidateId, referenceRecipeDigest: reference.candidate.recipeDigest, parentCandidateId: identity.parentCandidateId, regionAcceptanceId: region.binding.acceptanceId, maskDigest: region.binding.maskDigest, insideRecipeDigest, outsideRecipeDigest, rendererGeneration: environment.contextGeneration, proofDigest: 'pending' } });
           const binding = handle && composition.resolveCompositionProof(handle);
           if (!handle || !binding || signal.aborted || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
-          if (!committedPair) {
+          {
             const descriptor = parseCreativeProvisionalInstrumentV1({ parentCandidate: identity, parentRecipeDigest: prepared.candidate.recipeDigest, intent: instrumentIntent,
-              temperaturePermille: getCreativeCandidateTemperaturePermilleV1(prepared.candidate), ownership: previewPair, ...exposureIds, inheritedEffectIds: correctionInheritedIds });
+              temperaturePermille: getCreativeCandidateTemperaturePermilleV1(prepared.candidate), ownership: committedPair ?? previewPair, ...exposureIds, inheritedEffectIds: correctionInheritedIds });
             if (!descriptor) return null;
             latestProvisional = Object.freeze({ kind: 'creative-provisional-instrument-parent-v1', token: Object.freeze({}) });
             provisionalParents.set(latestProvisional, { descriptor, head: prepared.head });
           }
-          parentDocument = prepared.document; retainedCandidates.set(identity.candidateId, prepared.candidate);
+          displayedInstrumentIntent = instrumentIntent; parentDocument = prepared.document; retainCandidate(prepared.candidate);
           return { handle, evidence: { kind: 'two-region-composition', proof: binding } };
         } finally { renderer.invalidate(); ports.markDirty(); }
       }
@@ -614,11 +646,14 @@ export async function createCreativeCanvasSessionV1(
         if (signal.aborted || !handle || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
         const binding = preservation.resolvePreservationProof(handle);
         parentDocument = prepared.document;
-        if (binding) retainedCandidates.set(prepared.candidate.identity.candidateId, prepared.candidate);
+        if (binding) retainCandidate(prepared.candidate);
         return binding ? { handle, evidence: { kind: 'preserve-complement', proof: binding } } : null;
       } finally { renderer.invalidate(); ports.markDirty(); }
     },
     publish: async (prepared, frame, acceptance, signal) => {
+      const metadata = preparedDetails.get(prepared);
+      if (!metadata || currentPrepared !== prepared || signal.aborted) return { code: 'refused', reason: 'stale-candidate' };
+      const { correction: currentDerivation, instrument: instrumentDerivation, instrumentIntent, provisional: preparedProvisional } = metadata;
       if ((prepared.candidate.intent.kind === 'initial' || prepared.candidate.intent.kind === 'whole-photo') && acceptance.evidence.kind === 'whole-photo-exact') {
         const common = { head: prepared.head, frame, candidate: prepared.candidate, previewDocument: prepared.document, actionDigest: prepared.candidate.recipeDigest, signal, evidence: acceptance.evidence };
         const execution = prepared.candidate.intent.kind === 'initial' ? { ...common, kind: 'initial' as const, derivation: { sourceDocument, sourceLayerId: baseLayerId, ownedEffectId: baseEffectId, intent: prepared.candidate.intent } } : wholeDerivation && 'currentDocument' in wholeDerivation ? { ...common, kind: 'whole-photo-continuation' as const, derivation: wholeDerivation } : wholeDerivation ? { ...common, kind: 'whole-photo' as const, derivation: wholeDerivation } : null;
@@ -631,8 +666,8 @@ export async function createCreativeCanvasSessionV1(
         parentDocument = result.publication.published;
         priorWhole = { document: parentDocument, treatment: referenceTreatment, ids: referenceEffectIds };
         if (result.recoveryRequired) return { code: 'uncertain' };
-        return { code: 'committed', source: sourceStamp(result.publication.published),
-          ownership: { ...prepared.candidate.ownership, status: 'committed' }, commandId: createId('creative-command') };
+        return recordKeep({ code: 'committed', source: sourceStamp(result.publication.published),
+          ownership: { ...prepared.candidate.ownership, status: 'committed' }, commandId: createId('creative-command') }, prepared.candidate, result.publication.published);
       }
       if (acceptance.evidence.kind === 'two-region-composition' && acceptance.handle?.kind === 'creative-two-region-composition-v1') {
         if (!regionHandle || !region || !instrumentIntent) return { code: 'refused', reason: 'stale-region' };
@@ -666,8 +701,8 @@ export async function createCreativeCanvasSessionV1(
         committedPair = pair; exposureIds = nextExposure; correctionInheritedIds = nextInherited; parentDocument = result.publication.published;
         latestProvisional = null; provisionalParents = new WeakMap();
         if (result.recoveryRequired) return { code: 'uncertain' };
-        return { code: 'committed', source: sourceStamp(parentDocument), ownership, commandId: createId('creative-command'),
-          ...(first ? { identityRemap: { candidateId: prepared.candidate.identity.candidateId, from, to: pair, ownedEffects: { from: prepared.candidate.ownership.ownedEffects!, to: ownedEffects } } } : {}) };
+        return recordKeep({ code: 'committed', source: sourceStamp(parentDocument), ownership, commandId: createId('creative-command'),
+          ...(first ? { identityRemap: { candidateId: prepared.candidate.identity.candidateId, from, to: pair, ownedEffects: { from: prepared.candidate.ownership.ownedEffects!, to: ownedEffects } } } : {}) }, prepared.candidate, result.publication.published);
       }
       if (acceptance.evidence.kind !== 'preserve-complement' || acceptance.handle?.kind !== 'creative-preservation-proof-v1') return { code: 'refused', reason: 'unsupported-intent' };
       const proof = acceptance.handle;
@@ -692,12 +727,16 @@ export async function createCreativeCanvasSessionV1(
         onRecovery: () => { recovery = true; emit(); },
       });
       if (result.code !== 'committed') return result.code === 'uncertain' ? { code: 'uncertain' } : result;
+      const from = committedPair ?? previewPair;
+      const ownedEffects = prepared.candidate.ownership.ownedEffects!.map(slot => ({ ...slot,
+        layerId: slot.layerId === from.correctionLayerId ? pair.correctionLayerId : slot.layerId,
+        effectId: slot.effectId === from.correctionEffectId ? pair.correctionEffectId : correctionInheritedIds.includes(slot.effectId) ? committedInheritedIds[correctionInheritedIds.indexOf(slot.effectId)]! : slot.effectId }));
       committedPair = pair; correctionInheritedIds = committedInheritedIds;
       parentDocument = result.publication.published;
-      const ownership = { ...prepared.candidate.ownership, ...pair, status: 'committed' as const };
+      const ownership = { ...prepared.candidate.ownership, ...pair, ownedEffects, status: 'committed' as const };
       if (result.recoveryRequired || !commandPublishedForDocument(result.publication.published)) return { code: 'uncertain' };
-      return { code: 'committed', source: sourceStamp(result.publication.published), ownership,
-        commandId: createId('creative-command'), ...(first ? { identityRemap: { candidateId: prepared.candidate.identity.candidateId, from: previewPair, to: pair } } : {}) };
+      return recordKeep({ code: 'committed', source: sourceStamp(result.publication.published), ownership,
+        commandId: createId('creative-command'), ...(first ? { identityRemap: { candidateId: prepared.candidate.identity.candidateId, from, to: pair, ownedEffects: { from: prepared.candidate.ownership.ownedEffects!, to: ownedEffects } } } : {}) }, prepared.candidate, result.publication.published);
     },
   };
   let coordinator = createCreativeSessionCoordinatorV1(coordinatorPorts);
@@ -724,7 +763,8 @@ export async function createCreativeCanvasSessionV1(
       const temperature = candidate ? getCreativeCandidateTemperaturePermilleV1(candidate) : null;
       return { sessionId: state.identity.sessionId, intentRevision: state.intent?.revision ?? 0, sequence: state.sequence, source: state.source, assignmentId: state.identity.assignmentId, sourceDigest, candidate,
         reference: reference?.candidate ?? null, retainedCandidates: [...retainedCandidates.values()],
-        lightBalance: instrumentIntent,
+        lightBalance: displayedInstrumentIntent,
+        lastSettlement: state.phase === 'kept' && candidate && lastSettlement?.candidateId === candidate.identity.candidateId ? { candidate, outcome: lastSettlement.outcome, createdAt: lastSettlement.createdAt, sourceDigest } : null,
         treatment: temperature === null ? null : { templateId: 'temperature-v1', temperaturePermille: temperature },
         correctionContext: candidate && state.ownership && state.region ? { parent: candidate, ownership: state.ownership, region: state.region, source: state.source } : null };
     },
@@ -746,6 +786,22 @@ export async function createCreativeCanvasSessionV1(
           digest, width: pixels.width, height: pixels.height } };
       } finally { renderer.invalidate(); ports.markDirty(); }
     },
+    observeSettlementUndo(commandId, onUndo) {
+      const command = settlementCommands.get(commandId);
+      if (!command || !useEditorStore.getState().history.undoStack.includes(command)) return false;
+      if (watchedSettlements.has(commandId)) return true;
+      watchedSettlements.add(commandId);
+      // This listener belongs to the explicitly recorded settlement, so closing
+      // the workspace does not detach its exact native Undo evidence.
+      const unsubscribe = useEditorStore.subscribe((next, previous) => {
+        if (previous.history.undoStack.includes(command) && next.history.redoStack.includes(command)) {
+          unsubscribe(); settlementCommands.delete(commandId); watchedSettlements.delete(commandId); try { onUndo(); } catch { /* Withdrawal callback cannot change native Undo. */ }
+        } else if (!next.history.undoStack.includes(command) && !next.history.redoStack.includes(command)) {
+          unsubscribe(); settlementCommands.delete(commandId); watchedSettlements.delete(commandId); // Eviction is not Undo.
+        }
+      });
+      return true;
+    },
     async previewTreatment(inputTreatment) {
       const treatment = parseCreativeTypedCandidateV1(inputTreatment);
       const live = ports.readEnvironment();
@@ -753,7 +809,7 @@ export async function createCreativeCanvasSessionV1(
       if (!treatment || treatment.templateId === 'light-balance-v1' || disposed || recovery || !live || !baseCurrent() || committedPair || !['preview-ready', 'kept'].includes(previous.phase)) return false;
       const next = createCreativeSessionV1({ ...previous.identity, sessionId: createId('creative-session') }, previous.source);
       if (!next) return false;
-      coordinator.dispose(); regions.clear(); preservation.clear(); region = null; regionHandle = null; regionCandidate = null; reference = null; currentPrepared = null; currentFrameHandle = null; currentDerivation = null; wholeDerivation = null; retainedCandidates.clear(); composition.clear(); provisionalParents = new WeakMap(); latestProvisional = null; preparedProvisional = null; instrumentIntent = null; instrumentDerivation = null; exposureIds = { insideExposureEffectId: createId('creative-inside-exposure'), outsideExposureEffectId: createId('creative-outside-exposure') };
+      coordinator.dispose(); regions.clear(); preservation.clear(); region = null; regionHandle = null; regionCandidate = null; reference = null; currentPrepared = null; currentFrameHandle = null; wholeDerivation = null; retainedCandidates.clear(); composition.clear(); provisionalParents = new WeakMap(); latestProvisional = null; displayedInstrumentIntent = null; exposureIds = { insideExposureEffectId: createId('creative-inside-exposure'), outsideExposureEffectId: createId('creative-outside-exposure') };
       semanticEditId = createId('creative-edit'); ports.previewRegion(null);
       coordinator = createCreativeSessionCoordinatorV1({ ...coordinatorPorts, initialState: next }); coordinator.subscribe(emit);
       return coordinator.request({ kind: 'whole-photo', treatment }, CREATIVE_SESSION_COPY.title);

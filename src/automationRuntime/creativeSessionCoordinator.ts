@@ -25,11 +25,13 @@ export interface CreativeWorkspaceSessionContextV1 {
   readonly retainedCandidates: readonly CreativeCandidateRecordV1[];
   readonly treatment: CreativeTypedCandidateV1 | null;
   readonly lightBalance: CreativeLightBalanceIntentV1 | null;
+  readonly lastSettlement: Readonly<{ candidate: CreativeCandidateRecordV1; outcome: Extract<CreativePublicationOutcomeV1, { code: 'committed' }>; sourceDigest: string; createdAt: number }> | null;
   readonly correctionContext: CreativeCorrectionCompileContextV1 | null;
 }
 export interface CreativeWorkspaceSessionControllerV1 extends CreativeCanvasSessionControllerV1 {
   getContext(): CreativeWorkspaceSessionContextV1;
   captureImage(role: CreativePlanningImagePartV1['role']): Promise<Readonly<{ blob: Blob; part: CreativePlanningImagePartV1 }> | null>;
+  observeSettlementUndo(commandId: string, onUndo: () => void): boolean;
   previewTreatment(treatment: CreativeTypedCandidateV1): Promise<boolean>;
   previewCorrection(intent: CreativeCorrectionIntentV1): Promise<boolean>;
 }
@@ -136,7 +138,11 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
         }
         prepared = result; frame = shown; proof = evidence;
         event({ type: 'candidate-ready', candidate: result.candidate });
-        return state.phase === 'preview-ready';
+        if (state.phase !== 'preview-ready') {
+          if (current()) { ports.host.clear(); prepared = null; frame = null; proof = null; event({ type: 'candidate-refused', candidate: identity, reason: 'ownership-changed' }); }
+          return false;
+        }
+        return true;
       } catch {
         if (current()) { ports.host.clear(); event({ type: 'candidate-refused', candidate: identity, reason: 'atomic-commit-unavailable' }); }
         return false;

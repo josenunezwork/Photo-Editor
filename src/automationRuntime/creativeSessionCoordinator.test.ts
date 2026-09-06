@@ -122,3 +122,21 @@ it('turns a real source replacement into stale state without publishing or losin
   expect(coordinator.getState().source).toEqual(changed);
   expect(h.ports.publish).not.toHaveBeenCalled();
 });
+
+it('clears an actually shown candidate rejected by the owned graph guard instead of hanging', async () => {
+  const h = fixture();
+  const prepare = h.ports.prepare;
+  const coordinator = createCreativeSessionCoordinatorV1({ ...h.ports,
+    prepare: async (state, identity, intent, signal) => {
+      const result = await prepare(state, identity, intent, signal);
+      if (typeof result === 'string') return result;
+      return { ...result, candidate: { ...result.candidate, ownership: { ...result.candidate.ownership, referenceCandidateId: 'wrong-reference' } } };
+    },
+  });
+  expect(await coordinator.request({ kind: 'initial', templateId: 'cc-warm-evening-v1' }, 'Warm evening')).toBe(false);
+  expect(coordinator.getState().phase).not.toBe('computing');
+  expect(coordinator.getView().refusal).toBe('ownership-changed');
+  expect(coordinator.getView().actions.keep.enabled).toBe(false);
+  expect(h.host.clear).toHaveBeenCalled();
+  expect(h.ports.publish).not.toHaveBeenCalled();
+});

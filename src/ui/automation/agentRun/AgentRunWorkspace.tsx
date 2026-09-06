@@ -1,4 +1,5 @@
 import { isCreativeSeriesOwnedTransientV1 } from '@/automationRuntime/agentProjectLookRolloutController';
+import { createCreativePreferenceChoicesV1 } from '@/ui/automation/agentRun/creative/references/creativePreferenceChoices';
 import { InstrumentDeck } from '@/ui/automation/agentRun/creative/instruments/InstrumentDeck';
 import { createCreativeReferenceHostV1, CREATIVE_REFERENCE_HOST_COPY } from '@/ui/automation/agentRun/creative/references/creativeReferenceHost';
 import { CreativeReferencesPanel } from '@/ui/automation/agentRun/creative/references/CreativeReferencesPanel';
@@ -10012,12 +10013,24 @@ export function AgentRunWorkspace({
       if (accepted && (intent.type === 'accept-region' || intent.type === 'keep')) requestAnimationFrame(() => creativeComposerRef.current?.focus({ preventScroll: true }));
     });
   };
+  const creativeReferenceHostRef = useRef<ReturnType<typeof createCreativeReferenceHostV1> | null>(null);
   const creativeReferences = useMemo(() => creativeSession ? createCreativeReferenceHostV1({
     getSaveContext: () => {
       const context = creativeSession.getContext();
       if (!handoffProjectId || !context.candidate || !context.treatment || !['preview-ready', 'kept'].includes(creativeSession.getView().phase)) return null;
       return { projectId: handoffProjectId, assignmentId: null, sourceDigest: context.sourceDigest, sourceGeneration: context.source.generation,
         candidateId: context.candidate.identity.candidateId, treatment: context.treatment };
+    },
+    onWithdrawalFailure: () => actionsRef.current?.showToast(CREATIVE_REFERENCE_HOST_COPY.withdrawalFailed, 'error'),
+    getPreferenceBinding: () => handoffProjectId ? { projectId: handoffProjectId, assignmentId: creativeSession.getContext().assignmentId } : null,
+    onPreferenceRecording: event => {
+      const context = creativeSession.getContext();
+      const settled = context.lastSettlement;
+      const inspected = creativeReferenceHostRef.current?.getSnapshot().inspectedExampleId;
+      if (!handoffProjectId || !settled || event.settlementId !== settled.outcome.commandId || event.exampleId !== inspected || event.sourceDigest !== settled.sourceDigest) return false;
+      const binding = { projectId: handoffProjectId, assignmentId: context.assignmentId };
+      const capturedHost = creativeReferenceHostRef.current;
+      return !!capturedHost && creativeSession.observeSettlementUndo(event.settlementId, () => { void capturedHost.revoke(event.settlementId, binding); });
     },
     captureCurrentPreview: async () => (await creativeSession.captureImage('candidate'))?.blob ?? null,
     onPropose: treatment => creativeSession.previewTreatment(treatment),
@@ -10033,10 +10046,16 @@ export function AgentRunWorkspace({
     },
     onBorrow: intent => creativeSession.previewCorrection(intent),
   }) : null, [creativeSession, handoffProjectId]);
+  creativeReferenceHostRef.current = creativeReferences;
   useEffect(() => () => creativeReferences?.dispose(), [creativeReferences]);
+  useEffect(() => creativeReferences?.subscribe(() => refreshCreativeView(value => value + 1)), [creativeReferences]);
   const creativeBorrowChoices = creativeSession?.getContext().retainedCandidates.filter(candidate => getCreativeCandidateTemperaturePermilleV1(candidate) !== null)
     .map((candidate, index) => ({ candidateId: candidate.identity.candidateId, label: CREATIVE_REFERENCE_HOST_COPY.versionLabel(index + 1) })) ?? [];
   const creativeContext = creativeSession?.getContext() ?? null;
+  const creativeReferenceSnapshot = creativeReferences?.getSnapshot();
+  const creativeInspectedExample = creativeReferenceSnapshot?.examples.find(example => example.id === creativeReferenceSnapshot.inspectedExampleId && example.projectId === handoffProjectId);
+  const creativePreference = creativeContext?.lastSettlement && creativeInspectedExample ? createCreativePreferenceChoicesV1({ ...creativeContext.lastSettlement,
+    example: creativeInspectedExample, assignmentId: creativeContext.assignmentId }) : null;
   const creativeInstrument = creativeContext?.correctionContext && creativeView?.displayedBinding ? { kind: 'light-balance' as const, target: 'both-regions' as const,
     balanceMillistops: creativeContext.lightBalance?.balanceMillistops ?? 0, liftMillistops: creativeContext.lightBalance?.liftMillistops ?? 0,
     semanticEditId: creativeContext.correctionContext.ownership.semanticEditId, regionAcceptanceId: creativeContext.correctionContext.region.acceptanceId,
@@ -10045,7 +10064,7 @@ export function AgentRunWorkspace({
     <CreativeSessionExperience compact={canvasReplyPeek.effectiveSheetMode === 'peek'} view={{ ...creativeView, draftBinding: creativeDraftBinding }} draft={creativeDraft}
       onDraftChange={(text, binding) => { setCreativeDraft(text); setCreativeDraftBinding(binding); }}
       onIntent={dispatchCreativeIntent} composerRef={creativeComposerRef}
-      fallback={<>{creativeInstrument && <InstrumentDeck value={creativeInstrument} disabled={!creativeView.actions['submit-correction'].enabled} pending={creativeView.phase === 'computing'} onChange={value => { if (creativeView.displayedBinding) void dispatchCreativeIntent({ type: 'change-light-balance', binding: creativeView.displayedBinding, balanceMillistops: value.balanceMillistops, liftMillistops: value.liftMillistops }); }} />}{creativeReferences && <CreativeReferencesPanel host={creativeReferences} projectId={handoffProjectId || null} borrowChoices={creativeView.regionStatus === 'accepted' ? creativeBorrowChoices : []} />}</>} />
+      fallback={<>{creativeInstrument && <InstrumentDeck value={creativeInstrument} disabled={!creativeView.actions['submit-correction'].enabled} pending={creativeView.phase === 'computing'} onChange={value => { if (creativeView.displayedBinding) void dispatchCreativeIntent({ type: 'change-light-balance', binding: creativeView.displayedBinding, balanceMillistops: value.balanceMillistops, liftMillistops: value.liftMillistops }); }} />}{creativeReferences && <CreativeReferencesPanel host={creativeReferences} projectId={handoffProjectId || null} borrowChoices={creativeView.regionStatus === 'accepted' ? creativeBorrowChoices : []} preferenceChoices={creativePreference?.choices ?? []} />}</>} />
   ) : null;
 
   const [canvasReplyAttempt, setCanvasReplyAttempt] = useState(0);
