@@ -58,6 +58,9 @@ test('CC-D1: screened directions preserve A-B-A and Compare before explicit refe
       [{ type: 'brightness-contrast', params: { brightness: 0, contrast: .18 } }],
       [{ type: 'clarity', params: { amount: -.18, radius: 42 } }],
     ]);
+    const screeningArtifact = testInfo.outputPath('cc-direction-screening.json');
+    await writeFile(screeningArtifact, JSON.stringify(screening, null, 2));
+    await testInfo.attach('cc-direction-screening.json', { path: screeningArtifact, contentType: 'application/json' });
     const offeredIds = screening.selected.map(index => IDS[index - 1]!);
     expect(offeredIds.length).toBeGreaterThanOrEqual(2);
     for (const id of IDS) await expect(deck.getByRole('button', { name: LABELS[id], exact: true })).toHaveCount(offeredIds.includes(id) ? 1 : 0);
@@ -98,9 +101,16 @@ test('CC-D1: screened directions preserve A-B-A and Compare before explicit refe
     const input = experience.getByRole('textbox', { name: COPY.correctionLabel, exact: true });
     await input.fill(COPY.correctionPlaceholder); await input.press('ControlOrMeta+Enter');
     await expect(experience.locator('[data-preservation="proven"]')).toBeVisible();
+    expect(await readCcDocument(page)).toEqual(source);
     const keep = experience.getByRole('button', { name: COPY.keep, exact: true });
     await expectCcHitTarget(keep); await keep.click();
-    await expect(experience).toHaveAttribute('data-phase', 'kept');
+    try { await expect(experience).toHaveAttribute('data-phase', 'kept'); }
+    finally {
+      const keepArtifact = testInfo.outputPath('cc-direction-keep-outcome.json');
+      await writeFile(keepArtifact, JSON.stringify({ phase: await experience.getAttribute('data-phase'),
+        notice: await experience.getByRole('status').first().textContent(), document: await readCcDocument(page) }, null, 2));
+      await testInfo.attach('cc-direction-keep-outcome.json', { path: keepArtifact, contentType: 'application/json' });
+    }
     const kept = (await readCcDocument(page))!;
     expect(kept.undo).toBe(1); expect(kept.redo).toBe(0); expect(kept.layers).toHaveLength(2);
     expect(kept.layers.map(layer => layer.sourceHash)).toEqual([source.layers[0]!.sourceHash, source.layers[0]!.sourceHash]);
