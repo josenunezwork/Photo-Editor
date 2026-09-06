@@ -567,7 +567,9 @@ function renderLookInPeek(harnessValue: Harness) {
 
 describe('a Look audition carries the critics’ reading, and loses it with the frame', () => {
   it('speaks a measured clipping reading about the staged correction', async () => {
-    const user = userEvent.setup();
+    // This checks one first activation; a preceding hover is a separate audition
+    // whose inspection may finish before focus starts the activation's audition.
+    const user = userEvent.setup({ skipHover: true });
     const document = installDocument();
     const view = harness(document, { committedHighlightsBp: 0, displayedHighlightsBp: 240 });
     renderLookInPeek(view);

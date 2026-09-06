@@ -452,3 +452,36 @@ Final whole-suite comparison is pending. Per-step exclusive durations subtract t
 immediate child intervals; root/sibling intervals can overlap and may extend beyond the result's
 clock boundary. Keep step envelopes and result durations separate rather than forcing a false
 exclusive wall budget.
+
+## Integration verification: first attempt and diagnosed baseline race
+
+`fa0495f1` passed verify (70.11 s), standalone privacy (0.48 s), and bundle budgets (1.20 s).
+The full passive-reporter Vitest run completed in 363.96 s runner / 364.34 s command wall,
+but was correctly rejected: 1 file/test failed, 1,077 files / 14,287 tests passed, one existing
+skip. The failure was `AgentLookController.test.tsx` expecting one displayed inspection and
+receiving two. Remaining gates stopped automatically; this is not a green performance result.
+
+> **DEVIATION (integration, 2026-09-05):** add one root-owned test-only repair to
+> `AgentLookController.test.tsx`. Its default `user.click` issues a hover before press/focus.
+> Both hover and focus request an audition; lazy critic timing determines whether the first
+> inspection completes before the second invalidates its generation. The test intends to count
+> one first activation but accidentally exercises two independent auditions. `skipHover: true`
+> for this case removes only that preceding gesture. Pointerdown/focus/click remain real
+> user-event input, and exact one displayed/committed inspection, metric groups, document,
+> revision and 2.4% output assertions all remain unchanged. Product code is unchanged.
+
+Both normal isolated current and baseline runs passed twice. With the same shuffle command,
+current failed seeds 1, 2 and 3; baseline `4a85509d` (test/product-equivalent to `1b560ac3`)
+failed seeds 2 and 3 with the identical expected-1/received-2 assertion. Fixed current passed all
+22 tests on all three seeds. Command is the passive Vitest wrapper plus
+`run src/ui/automation/agentRun/look/AgentLookController.test.tsx --no-file-parallelism
+--sequence.shuffle --sequence.seed=<seed>`. Current/baseline command times were 1.66–1.86 s;
+fixed 1.65 / 1.65 / 1.79 s. Focused ESLint and whitespace checks pass. Logs are
+`/private/tmp/tsp1-look-{baseline,current,fixed}-seed-{1,2,3}.log`.
+
+Independent source review identified this race before the shuffled reproduction. The DOM setup
+still awaits the same 5,000 ms configuration; the test also specifies that deadline explicitly.
+No claim is made that setup caused the race. Verification resumes with typecheck, docs, a fresh
+full Vitest run, coverage and both browsers. The already-green full verification and artifact
+checks remain evidence for the pre-repair revision; this final repair changes only test input
+and documentation, so it does not invalidate emitted product behavior or artifact boundaries.
