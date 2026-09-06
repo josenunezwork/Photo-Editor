@@ -4,6 +4,8 @@ Program: [Creative Continuity](north-star-creative-continuity.md). Its wave sche
 
 Status: implementation plan only, 2026-09-06. Source baseline: `/private/tmp/creative-session-plans`, `f69f12b6`; clean on inspection. No baseline tests, provider calls, or browser runs performed while drafting. This is a later provider wave; CC1/CC2/CC3/CC9's bounded local continuous-correction release must ship independently.
 
+> **DEVIATION (implementation, 2026-09-06):** Implementation is now authorized across all waves; source work starts at `811cc8c4` in isolated `codex/cc-planner`. Candidate/provider runtime still waits for CC1/CC4's accepted schema and CC9 image admission. Independent offline evidence accounting proceeds first. The 12-case JSON is an explicitly unfilled controlled-replay manifest, not fabricated visual outputs or approved image uploads. Its report always distinguishes recorded rubric scores from verified live quality. No live provider calls have run; existing transport baseline: 112 tests passed in 3 files (2.42 s).
+
 ## READ FIRST and entry gate
 
 Read `AGENTS.md`, `PLAN.md`, `docs/agents/spec-authoring.md`, `docs/agents/automation-contracts.md`, and `docs/agents/e2e-discipline.md`. Then read the merged CC0 decision record and CC1/CC4/CC9 specs. Treat every source claim here as a hypothesis; record dated DEVIATION blocks here when falsified.
