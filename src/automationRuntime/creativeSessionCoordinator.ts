@@ -1,57 +1,15 @@
 import { createId } from '@/model/Layer';
-import type { Document } from '@/model/Document';
 import type {
-  CreativeCandidateIdentityV1, CreativeCandidateRecordV1, CreativeDisplayedCandidateHandleV1,
-  CreativeDraftBindingV1, CreativeIntentV1, CreativePreservationProofBindingV1,
-  CreativePreservationProofHandleV1, CreativePublicationOutcomeV1, CreativeRefusalCodeV1,
-  CreativeRegionBindingRefV1, CreativeSessionStateV1, CreativeSessionViewV1,
-  CreativeShowCandidateInputV1, CreativeSourceHeadHandleV1,
-  CreativePresentationIntentV1,
+  CreativeCandidateIdentityV1, CreativeDisplayedCandidateHandleV1,
+  CreativeDraftBindingV1,
+  CreativePublicationOutcomeV1,
+  CreativeSessionViewV1,
+  CreativePreparedCandidateV1, CreativeSessionCoordinatorPortsV1, CreativeSessionCoordinatorV1, CreativePreparedAcceptanceV1,
 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { reduceCreativeSessionV1 } from '@/lib/automation/agent/creative/creativeSessionReducer';
 
-/** Prepared model and proofs stay local, outside the serializable session view. */
-export interface CreativePreparedCandidateV1 {
-  readonly candidate: CreativeCandidateRecordV1;
-  readonly document: Document;
-  readonly head: CreativeSourceHeadHandleV1;
-  readonly affectedEffectNodeIds: readonly string[];
-  readonly resources: CreativeShowCandidateInputV1['resources'];
-}
-export interface CreativeCoordinatorHostV1 {
-  sourceHeadIsCurrent(head: CreativeSourceHeadHandleV1): boolean;
-  showCandidate(input: CreativeShowCandidateInputV1): Promise<CreativeDisplayedCandidateHandleV1 | null>;
-  displayedCandidateIsCurrent(frame: CreativeDisplayedCandidateHandleV1, head: CreativeSourceHeadHandleV1, id: string, sequence: number): boolean;
-  bindPreservationProof(frame: CreativeDisplayedCandidateHandleV1, proof: CreativePreservationProofHandleV1): boolean;
-  clear(): boolean;
-  recoveryRequired(): boolean;
-}
-export interface CreativeSessionCoordinatorPortsV1 {
-  readonly initialState: CreativeSessionStateV1;
-  readonly host: CreativeCoordinatorHostV1;
-  readonly prepare: (state: CreativeSessionStateV1, identity: CreativeCandidateIdentityV1, intent: CreativeIntentV1, signal: AbortSignal) => Promise<CreativePreparedCandidateV1 | CreativeRefusalCodeV1>;
-  readonly prove: (prepared: CreativePreparedCandidateV1, frame: CreativeDisplayedCandidateHandleV1, signal: AbortSignal) => Promise<Readonly<{ handle: CreativePreservationProofHandleV1; binding: CreativePreservationProofBindingV1 }> | null>;
-  readonly publish: (prepared: CreativePreparedCandidateV1, frame: CreativeDisplayedCandidateHandleV1, proof: CreativePreservationProofHandleV1, signal: AbortSignal) => Promise<CreativePublicationOutcomeV1>;
-}
-export interface CreativeSessionCoordinatorV1 {
-  getState(): CreativeSessionStateV1;
-  getView(): CreativeSessionViewV1;
-  subscribe(listener: () => void): () => void;
-  request(intent: CreativeIntentV1, text: string): Promise<boolean>;
-  acceptRegion(binding: CreativeRegionBindingRefV1): boolean;
-  removeRegion(): void;
-  keep(binding: CreativeDraftBindingV1): Promise<boolean>;
-  stop(): void;
-  dispose(): void;
-}
-
-/** Narrow local controller exposed by the Canvas host to the existing workspace. */
-export interface CreativeCanvasSessionControllerV1 {
-  getView(): CreativeSessionViewV1;
-  subscribe(listener: () => void): () => void;
-  dispatch(intent: CreativePresentationIntentV1): Promise<boolean>;
-  dispose(): void;
-}
+export type { CreativePreparedCandidateV1, CreativeCoordinatorHostV1, CreativeSessionCoordinatorPortsV1,
+  CreativeSessionCoordinatorV1, CreativeCanvasSessionControllerV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 
 /** Equality is local view binding, never an execution proof. */
 export function creativeDraftBindingsMatchV1(left: CreativeDraftBindingV1 | null, right: CreativeDraftBindingV1 | null): boolean {
@@ -72,7 +30,7 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
   let controller: AbortController | null = null;
   let prepared: CreativePreparedCandidateV1 | null = null;
   let frame: CreativeDisplayedCandidateHandleV1 | null = null;
-  let proof: Readonly<{ handle: CreativePreservationProofHandleV1; binding: CreativePreservationProofBindingV1 }> | null = null;
+  let proof: CreativePreparedAcceptanceV1 | null = null;
   let disposed = false;
   const listeners = new Set<() => void>();
   const emit = (): void => { for (const listener of listeners) { try { listener(); } catch { /* Observers cannot authorize a transition. */ } } };
@@ -94,7 +52,7 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
     return Object.freeze({ phase: state.phase,
       displayedBinding: displayedBinding(), draftBinding: null,
       regionStatus: state.region ? 'accepted' : 'none',
-      preservationStatus: proof ? 'proven' : state.currentCandidate?.intent.kind === 'correction' ? 'pending' : 'not-requested',
+      preservationStatus: proof ? 'proven' : state.currentCandidate?.intent.kind === 'correction' || state.currentCandidate?.intent.kind === 'light-balance' ? 'pending' : 'not-requested',
       refusal: state.refusal,
       actions: Object.freeze({
         'submit-initial': action(!busy && !blocked),
@@ -141,13 +99,16 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
           preservationProof: null, signal: requestController.signal });
         if (!current()) return false;
         if (!shown) { event({ type: 'candidate-refused', candidate: identity, reason: 'preview-mismatch' }); return false; }
-        let evidence: Readonly<{ handle: CreativePreservationProofHandleV1; binding: CreativePreservationProofBindingV1 }> | null = null;
-        if (intent.kind === 'correction') {
-          evidence = await ports.prove(result, shown, requestController.signal);
-          if (!current()) return false;
-          if (!evidence || !ports.host.bindPreservationProof(shown, evidence.handle)) {
-            ports.host.clear(); event({ type: 'candidate-refused', candidate: identity, reason: 'preservation-unverifiable' }); return false;
-          }
+        const evidence = await ports.prove(result, shown, requestController.signal);
+        if (!current()) return false;
+        const bound = evidence?.evidence.kind === 'whole-photo-exact'
+          ? ports.host.displayedCandidateIsCurrent(shown, result.head, id, sequence)
+          : evidence?.evidence.kind === 'preserve-complement' && evidence.handle?.kind === 'creative-preservation-proof-v1'
+            ? ports.host.bindPreservationProof(shown, evidence.handle)
+            : evidence?.evidence.kind === 'two-region-composition' && evidence.handle?.kind === 'creative-two-region-composition-v1'
+              ? ports.host.bindCompositionProof(shown, evidence.handle) : false;
+        if (!evidence || !bound) {
+          ports.host.clear(); event({ type: 'candidate-refused', candidate: identity, reason: 'preservation-unverifiable' }); return false;
         }
         prepared = result; frame = shown; proof = evidence;
         event({ type: 'candidate-ready', candidate: result.candidate });
@@ -158,7 +119,7 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
       }
     },
     acceptRegion(binding) {
-      if (!currentFrame() || state.phase !== 'preview-ready' || binding.referenceCandidateId !== state.referenceCandidateId) return false;
+      if ((!currentFrame() && state.phase !== 'kept') || !['preview-ready', 'kept'].includes(state.phase) || binding.referenceCandidateId !== state.referenceCandidateId) return false;
       event({ type: 'region-accepted', binding });
       return state.region?.acceptanceId === binding.acceptanceId;
     },
@@ -173,16 +134,17 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
         || !prepared || !frame || !proof || !currentFrame() || !controller) return false;
       const accepted = prepared; const acceptedFrame = frame; const acceptedProof = proof;
       const signal = controller.signal;
-      event({ type: 'accept-started', candidate: accepted.candidate.identity, proof: acceptedProof.binding });
+      event({ type: 'accept-started', candidate: accepted.candidate.identity, evidence: acceptedProof.evidence });
       if (getView().phase !== 'accepting') return false;
       let outcome: CreativePublicationOutcomeV1;
-      try { outcome = await ports.publish(accepted, acceptedFrame, acceptedProof.handle, signal); }
+      try { outcome = await ports.publish(accepted, acceptedFrame, acceptedProof, signal); }
       catch { outcome = { code: 'uncertain' }; }
       // Stop cannot erase a synchronous publication that has already happened.
       event({ type: 'accept-finished', candidate: accepted.candidate.identity, outcome });
       if (outcome.code === 'committed') { proof = null; frame = null; emit(); }
       return outcome.code === 'committed';
     },
+    invalidateSource(source) { controller?.abort(); ports.host.clear(); event({ type: 'source-changed', source }); },
     stop,
     dispose() { stop(); disposed = true; listeners.clear(); },
   };

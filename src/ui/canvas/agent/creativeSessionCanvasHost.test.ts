@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
-import type { CreativeShowCandidateInputV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import { initialCandidateFixture } from '@/lib/automation/agent/creative/creativeSessionTestFixtures';
+import type { CreativeShowCandidateInputV1, CreativeWholePhotoExactEvidenceV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { createCreativeSessionCanvasHostV1, type CreativeCanvasEnvironmentV1, type CreativeCanvasHostDependenciesV1 } from './creativeSessionCanvasHost';
 
-function harness() {
+function harness(overrides: Partial<CreativeCanvasHostDependenciesV1> = {}) {
   const document = createDocument({ id: 'doc', name: 'Fixture', width: 2, height: 2 });
   let environment: CreativeCanvasEnvironmentV1 = { document, history: {}, bridge: {}, renderer: {}, documentEpoch: 1, contextGeneration: 1 };
   let live: DisplayedTransientFrameV1 | null = null;
+  let environmentAvailable = true;
   let resourcesCurrent = true;
   let preservationCurrent = true;
   let cleanupFails = false;
@@ -19,7 +21,7 @@ function harness() {
   const waiters = new Map<string, (frame: DisplayedTransientFrameV1 | null) => void>();
   const ports: CreativeCanvasHostDependenciesV1 = {
     ownerToken: 'creative-fixture',
-    readEnvironment: () => environment,
+    readEnvironment: () => environmentAvailable ? environment : null,
     captureSourceResources: () => ({}),
     sourceResourcesAreCurrent: () => resourcesCurrent,
     resourceAbsent: (id) => !resourceIds.has(id),
@@ -46,6 +48,7 @@ function harness() {
       return installFails ? { code: 'unavailable' } : { code: 'installed', installedLayerIds: [...resourceIds] };
     }),
     awaitDisplayedTransientFrame: (_owner, token) => new Promise((resolve) => { waiters.set(token, resolve); }),
+    ...overrides,
   };
   const host = createCreativeSessionCanvasHostV1(ports);
   const head = host.captureSourceHead(document)!;
@@ -64,6 +67,7 @@ function harness() {
   };
   return { host, ports, head, input, controller, present, resourceIds,
     environment: () => environment,
+    blockEnvironmentRead: () => { environmentAvailable = false; },
     changeEnvironment: (changes: Partial<CreativeCanvasEnvironmentV1>) => { environment = { ...environment, ...changes }; },
     loseSourceResources: () => { resourcesCurrent = false; },
     losePreservation: () => { preservationCurrent = false; },
@@ -205,4 +209,30 @@ describe('creative canvas source/frame/release proofs', () => {
     mutable.previewDocument.name = 'Changed model';
     expect(h.host.releaseForKeep(frame, h.head, 'candidate-1', 1)).toBeNull();
   });
+});
+
+
+it('requires private exact whole-photo binding before releasing a no-resource frame', async () => {
+  const h = harness({ wholePhotoEvidenceIsCurrent: (request, evidence) => evidence.candidate.candidateId === request.candidateId && evidence.candidate.sequence === request.intentSequence });
+  const shown = h.host.showCandidate({ ...h.input, resources: [], preservationProof: null }); h.present();
+  const frame = (await shown)!;
+  const candidate = initialCandidateFixture();
+  const evidence: CreativeWholePhotoExactEvidenceV1 = { kind: 'whole-photo-exact', candidate: candidate.identity,
+    recipeDigest: candidate.recipeDigest, source: candidate.identity.source, rendererGeneration: 1 };
+  expect(h.host.releaseForKeep(frame, h.head, 'candidate-1', 1)).toBeNull();
+  expect(h.host.bindWholePhotoEvidence(frame, { ...evidence, candidate: { ...candidate.identity, candidateId: 'forged' } })).toBe(false);
+  expect(h.host.bindWholePhotoEvidence(frame, evidence)).toBe(true);
+  const release = h.host.releaseForKeep(frame, h.head, 'candidate-1', 1)!;
+  expect(release).not.toBeNull();
+  expect(h.host.consumeKeepRelease(release, h.head, 'candidate-1', 1)).toBe(true);
+});
+
+it('attests cleanup during a source transition without reauthorizing that source', async () => {
+  const h = harness({ runtimeIsCurrent: () => true });
+  const shown = h.host.showCandidate(h.input); h.present(); await shown;
+  h.blockEnvironmentRead();
+  expect(h.host.sourceHeadIsCurrent(h.head)).toBe(false);
+  expect(h.host.clear()).toBe(true);
+  expect(h.resourceIds.size).toBe(0);
+  expect(h.host.recoveryRequired()).toBe(false);
 });

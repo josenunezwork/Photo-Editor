@@ -4,7 +4,7 @@ import type {
   CreativeKeepFrameReleaseV1,
   CreativeShowCandidateInputV1,
   CreativeSourceHeadHandleV1,
-  CreativePreservationProofHandleV1,
+  CreativePreservationProofHandleV1, CreativeWholePhotoExactEvidenceV1, CreativeTwoRegionCompositionHandleV1,
 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import type { Document } from '@/model/Document';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
@@ -31,6 +31,7 @@ import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creati
 import { createCreativePreservationProofRegistryV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationProof';
 import { creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { executeCreativeCandidateKeepV1 } from '@/lib/automation/agent/creative/creativeCandidateKeepExecution';
 import { executeCreativeCorrectionKeepV1 } from '@/lib/automation/agent/creative/creativeCorrectionKeepExecution';
 import {
   createCreativeSessionCoordinatorV1, creativeDraftBindingsMatchV1,
@@ -65,12 +66,16 @@ export interface CreativeCanvasHostDependenciesV1 {
   readonly previewTransientResources: CanvasActions['previewTransientResources'];
   readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
   /** CC2 resolves its minted identity and binds it to this exact candidate. */
+  readonly wholePhotoEvidenceIsCurrent?: (input: CreativeShowCandidateInputV1, evidence: CreativeWholePhotoExactEvidenceV1) => boolean;
+  readonly compositionIsCurrent?: (input: CreativeShowCandidateInputV1, proof: CreativeTwoRegionCompositionHandleV1) => boolean;
   readonly preservationIsCurrent: (input: CreativeShowCandidateInputV1) => boolean;
   readonly presentation: TransientDocumentPreviewPresentation;
   readonly onRecovery: (reason: 'preview-cleanup-unproven') => void;
 }
 
 export interface CreativeCanvasHostV1 extends CreativeCandidateHostPortV1 {
+  bindWholePhotoEvidence(handle: CreativeDisplayedCandidateHandleV1, evidence: CreativeWholePhotoExactEvidenceV1): boolean;
+  bindCompositionProof(handle: CreativeDisplayedCandidateHandleV1, proof: CreativeTwoRegionCompositionHandleV1): boolean;
   bindPreservationProof(handle: CreativeDisplayedCandidateHandleV1, proof: CreativePreservationProofHandleV1): boolean;
   /** Cancels presentation only; no History or document mutation. */
   clear(): boolean;
@@ -86,6 +91,8 @@ interface SourceHead {
 }
 
 interface CandidateFrame {
+  wholePhotoEvidence: CreativeWholePhotoExactEvidenceV1 | null;
+  compositionProof: CreativeTwoRegionCompositionHandleV1 | null;
   input: CreativeShowCandidateInputV1;
   readonly source: SourceHead;
   readonly leaseToken: string;
@@ -150,7 +157,11 @@ export function createCreativeSessionCanvasHostV1(
     } catch { return false; }
   };
   const preservationCurrent = (candidate: CandidateFrame): boolean => {
-    try { return candidate.input.preservationProof !== null && ports.preservationIsCurrent(candidate.input); } catch { return false; }
+    try {
+      if (candidate.wholePhotoEvidence) return ports.wholePhotoEvidenceIsCurrent?.(candidate.input, candidate.wholePhotoEvidence) === true;
+      if (candidate.compositionProof) return ports.compositionIsCurrent?.(candidate.input, candidate.compositionProof) === true;
+      return candidate.input.preservationProof !== null && ports.preservationIsCurrent(candidate.input);
+    } catch { return false; }
   };
   const clearCandidate = (candidate: CandidateFrame): boolean => {
     // A later preview may legitimately reuse these now-released IDs. Never
@@ -248,7 +259,7 @@ export function createCreativeSessionCanvasHostV1(
           },
         });
         if (shown.code !== 'shown') return null;
-        candidate = { input, source, leaseToken: shown.leaseToken, resourceIds,
+        candidate = { input, source, wholePhotoEvidence: null, compositionProof: null, leaseToken: shown.leaseToken, resourceIds,
           version: requestedVersion, model: JSON.stringify(input.previewDocument), frame: null, cleanup: null, detachAbort: () => undefined };
         active = candidate;
         // Deliberately no await between model admission and resource installation.
@@ -287,12 +298,29 @@ export function createCreativeSessionCanvasHostV1(
       return candidate !== undefined && candidate.input.previewDocument === document
         && displayedCurrent(handle, candidate.input.head, candidate.input.candidateId, candidate.input.intentSequence);
     },
+    bindWholePhotoEvidence(handle, evidence) {
+      const candidate = frames.get(handle.token);
+      if (!candidate || candidate.resourceIds.length !== 0
+        || !displayedCurrent(handle, candidate.input.head, candidate.input.candidateId, candidate.input.intentSequence)) return false;
+      const owned = Object.freeze({ ...evidence, source: Object.freeze({ ...evidence.source }),
+        candidate: Object.freeze({ ...evidence.candidate, source: Object.freeze({ ...evidence.candidate.source }) }) });
+      try { if (ports.wholePhotoEvidenceIsCurrent?.(candidate.input, owned) !== true) return false; } catch { return false; }
+      candidate.wholePhotoEvidence = owned; candidate.compositionProof = null;
+      return true;
+    },
+    bindCompositionProof(handle, proof) {
+      const candidate = frames.get(handle.token);
+      if (!candidate || !displayedCurrent(handle, candidate.input.head, candidate.input.candidateId, candidate.input.intentSequence)) return false;
+      try { if (ports.compositionIsCurrent?.(candidate.input, proof) !== true) return false; } catch { return false; }
+      candidate.compositionProof = proof; candidate.wholePhotoEvidence = null;
+      return true;
+    },
     bindPreservationProof(handle, proof) {
       const candidate = frames.get(handle.token);
       if (!candidate || !displayedCurrent(handle, candidate.input.head, candidate.input.candidateId, candidate.input.intentSequence)) return false;
       const input = Object.freeze({ ...candidate.input, preservationProof: proof });
       try { if (!ports.preservationIsCurrent(input)) return false; } catch { return false; }
-      candidate.input = input;
+      candidate.input = input; candidate.wholePhotoEvidence = null; candidate.compositionProof = null;
       return true;
     },
     releaseForKeep(handle, head, id, sequence) {
@@ -399,6 +427,12 @@ export async function createCreativeCanvasSessionV1(
   const baseCurrent = () => ports.sourceResourceEnvironmentIsCurrent(environment)
     && renderer.layerResourceWitnessMatches(baseWitness);
   const host = createCreativeSessionCanvasHostV1({ ...ports, ownerToken: sessionId,
+    wholePhotoEvidenceIsCurrent: (request, evidence) => currentPrepared !== null
+      && currentPrepared.document === request.previewDocument && currentPrepared.candidate.identity.candidateId === request.candidateId
+      && currentPrepared.candidate.identity.sequence === request.intentSequence
+      && evidence.recipeDigest === currentPrepared.candidate.recipeDigest
+      && JSON.stringify(evidence.candidate) === JSON.stringify(currentPrepared.candidate.identity)
+      && evidence.rendererGeneration === environment.contextGeneration && baseCurrent(),
     runtimeIsCurrent: () => ports.sourceResourceEnvironmentIsCurrent(environment),
     captureSourceResources: (document) => renderer.captureDocumentResourceWitness(document),
     sourceResourcesAreCurrent: (witness) => renderer.documentResourceWitnessMatches(witness as DocumentResourceResidencyWitnessV1),
@@ -434,6 +468,7 @@ export async function createCreativeCanvasSessionV1(
           baseLayerId, baseEffectId, correctionLayerId: null, correctionEffectId: null, regionAcceptanceId: null,
           nodeFingerprint: await sha256Text(JSON.stringify(document.layers[0]!.effects)), status: 'candidate' };
       } else {
+        if (intent.kind !== 'correction') return 'unsupported-intent';
         if (!reference || !region || !regionHandle || !regions.regionIsCurrent(regionHandle, region.binding)) return 'stale-region';
         const pair = committedPair ?? previewPair;
         const derivation: CreativeCorrectionDocumentInputV1 = { referenceDocument: reference.document,
@@ -462,6 +497,11 @@ export async function createCreativeCanvasSessionV1(
       return prepared;
     },
     prove: async (prepared, frame, signal) => {
+      if (prepared.candidate.intent.kind === 'initial' || prepared.candidate.intent.kind === 'whole-photo') {
+        const evidence: CreativeWholePhotoExactEvidenceV1 = { kind: 'whole-photo-exact', candidate: prepared.candidate.identity,
+          recipeDigest: prepared.candidate.recipeDigest, source: prepared.candidate.identity.source, rendererGeneration: environment.contextGeneration };
+        return !signal.aborted && host.bindWholePhotoEvidence(frame, evidence) ? { evidence, handle: null } : null;
+      }
       if (!reference || !region || !currentDerivation || signal.aborted || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
       if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4).allowed) return null;
       const oracle = buildCreativeCorrectionOracleDocumentV1(currentDerivation);
@@ -486,10 +526,25 @@ export async function createCreativeCanvasSessionV1(
         if (signal.aborted || !handle || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
         const binding = preservation.resolvePreservationProof(handle);
         parentDocument = prepared.document;
-        return binding ? { handle, binding } : null;
+        return binding ? { handle, evidence: { kind: 'preserve-complement', proof: binding } } : null;
       } finally { renderer.invalidate(); ports.markDirty(); }
     },
-    publish: async (prepared, frame, proof, signal) => {
+    publish: async (prepared, frame, acceptance, signal) => {
+      if (prepared.candidate.intent.kind === 'initial' && acceptance.evidence.kind === 'whole-photo-exact') {
+        const result = await executeCreativeCandidateKeepV1({ kind: 'initial', head: prepared.head, frame, candidate: prepared.candidate,
+          previewDocument: prepared.document, actionDigest: prepared.candidate.recipeDigest, signal,
+          evidence: acceptance.evidence, derivation: { sourceDocument, sourceLayerId: baseLayerId, ownedEffectId: baseEffectId, intent: prepared.candidate.intent } }, {
+          host, admissionIsCurrent: () => !disposed && !recovery && baseCurrent() && currentPrepared === prepared,
+          onRecovery: () => { recovery = true; emit(); },
+        });
+        if (result.code !== 'committed') return result.code === 'uncertain' ? { code: 'uncertain' } : result;
+        parentDocument = result.publication.published;
+        if (result.recoveryRequired) return { code: 'uncertain' };
+        return { code: 'committed', source: sourceStamp(result.publication.published),
+          ownership: { ...prepared.candidate.ownership, status: 'committed' }, commandId: createId('creative-command') };
+      }
+      if (acceptance.evidence.kind !== 'preserve-complement' || acceptance.handle?.kind !== 'creative-preservation-proof-v1') return { code: 'refused', reason: 'unsupported-intent' };
+      const proof = acceptance.handle;
       if (!currentDerivation || !regionHandle || !region) return { code: 'refused', reason: 'stale-region' };
       const first = committedPair === null;
       const pair = committedPair ?? { baseLayerId, baseEffectId,
@@ -524,7 +579,7 @@ export async function createCreativeCanvasSessionV1(
     if (disposed || next.document === previous.document) return;
     // Exact publication is synchronous; accepting owns that transition. Every
     // manual edit or Undo invalidates the retained frame and region authority.
-    if (coordinator.getState().phase !== 'accepting') { regionController?.abort(); ports.previewRegion(null); coordinator.stop(); }
+    if (coordinator.getState().phase !== 'accepting') { regionController?.abort(); ports.previewRegion(null); if (next.document) coordinator.invalidateSource(sourceStamp(next.document)); else coordinator.stop(); }
   });
   const getView = () => {
     const original = coordinator.getView();
@@ -535,6 +590,7 @@ export async function createCreativeCanvasSessionV1(
   };
   return {
     getView,
+    selectLocalReference: async () => false,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async dispatch(intent) {
       if (disposed) return false;

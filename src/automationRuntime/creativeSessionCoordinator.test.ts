@@ -12,14 +12,16 @@ function fixture() {
   const frame: CreativeDisplayedCandidateHandleV1 = { kind: 'creative-displayed-candidate-v1', token: {} };
   const host: CreativeCoordinatorHostV1 = { sourceHeadIsCurrent: () => true,
     showCandidate: vi.fn(async () => frame), displayedCandidateIsCurrent: () => true,
-    bindPreservationProof: () => true, clear: vi.fn(() => true), recoveryRequired: () => false };
+    bindCompositionProof: () => true, bindPreservationProof: () => true, clear: vi.fn(() => true), recoveryRequired: () => false };
   const ports: CreativeSessionCoordinatorPortsV1 = { initialState, host,
     prepare: async (_state, identity, intent) => {
       const candidate = { ...initialCandidateFixture(), identity, intent,
         ownership: { ...initialCandidateFixture().ownership, referenceCandidateId: identity.referenceCandidateId } };
       return { candidate, head, document: createDocument({ id: source.documentId, name: 'Fixture', width: 2, height: 2 }), resources: [], affectedEffectNodeIds: [] };
     },
-    prove: vi.fn(async () => null), publish: vi.fn(async () => ({ code: 'uncertain' as const })),
+    prove: vi.fn(async (prepared) => prepared.candidate.intent.kind === 'initial' ? ({ handle: null,
+      evidence: { kind: 'whole-photo-exact' as const, candidate: prepared.candidate.identity,
+        recipeDigest: prepared.candidate.recipeDigest, source: prepared.candidate.identity.source, rendererGeneration: 1 } }) : null), publish: vi.fn(async () => ({ code: 'uncertain' as const })),
   };
   return { ports, host };
 }
@@ -29,9 +31,9 @@ describe('creative session coordinator', () => {
     const h = fixture(); const coordinator = createCreativeSessionCoordinatorV1(h.ports);
     expect(await coordinator.request({ kind: 'initial', templateId: 'cc-warm-evening-v1' }, 'Warm evening')).toBe(true);
     expect(coordinator.getState().phase).toBe('preview-ready');
-    expect(coordinator.getView().actions.keep.enabled).toBe(false);
+    expect(coordinator.getView().actions.keep.enabled).toBe(true);
     expect(coordinator.getView().actions['request-region'].enabled).toBe(true);
-    expect(h.ports.prove).not.toHaveBeenCalled();
+    expect(h.ports.prove).toHaveBeenCalledOnce();
     expect(h.ports.publish).not.toHaveBeenCalled();
   });
 
@@ -48,10 +50,10 @@ describe('creative session coordinator', () => {
     expect(h.ports.publish).not.toHaveBeenCalled();
   });
 
-  it('refuses Keep on a whole-photo audition and preserves source correlation', async () => {
+  it('requires matching explicit Keep on a whole-photo audition and preserves source correlation', async () => {
     const h = fixture(); const coordinator = createCreativeSessionCoordinatorV1(h.ports);
     await coordinator.request({ kind: 'initial', templateId: 'cc-warm-evening-v1' }, 'Warm evening');
-    expect(await coordinator.keep(coordinator.getView().displayedBinding!)).toBe(false);
+    expect(await coordinator.keep({ ...coordinator.getView().displayedBinding!, intentSequence: 999 })).toBe(false);
     expect(coordinator.getState().source).toEqual(sourceFixture());
     expect(h.ports.publish).not.toHaveBeenCalled();
   });
@@ -90,8 +92,8 @@ it('publishes only the proved displayed correction after an exact explicit Keep 
       return { ...prepared, candidate: { ...prepared.candidate, region: state.region,
         ownership: { ...prepared.candidate.ownership, correctionLayerId: 'correction-1', correctionEffectId: 'correction-effect-1', regionAcceptanceId: state.region!.acceptanceId } } };
     },
-    prove: async (prepared) => ({ handle: { kind: 'creative-preservation-proof-v1', token: {} },
-      binding: { ...proofFixture(prepared.candidate), referenceCandidateId: prepared.candidate.identity.referenceCandidateId } }),
+    prove: async (prepared, frame, signal) => prepared.candidate.intent.kind === 'initial' ? h.ports.prove(prepared, frame, signal) : ({ handle: { kind: 'creative-preservation-proof-v1', token: {} },
+      evidence: { kind: 'preserve-complement', proof: { ...proofFixture(prepared.candidate), referenceCandidateId: prepared.candidate.identity.referenceCandidateId } } }),
   });
   await coordinator.request({ kind: 'initial', templateId: 'cc-warm-evening-v1' }, 'Warm evening');
   const parent = coordinator.getState().currentCandidate!;
@@ -104,4 +106,17 @@ it('publishes only the proved displayed correction after an exact explicit Keep 
   expect(await coordinator.keep(binding)).toBe(false);
   expect(publish).toHaveBeenCalledOnce();
   expect(coordinator.getView().refusal).toBe('capacity-refused');
+});
+
+
+it('turns a real source replacement into stale state without publishing or losing source correlation', async () => {
+  const h = fixture(); const coordinator = createCreativeSessionCoordinatorV1(h.ports);
+  await coordinator.request({ kind: 'initial', templateId: 'cc-warm-evening-v1' }, 'Warm evening');
+  const changed = { ...sourceFixture(), revision: 2, generation: 2, snapshotId: 'next-source' };
+  coordinator.invalidateSource(changed);
+  expect(coordinator.getView().phase).toBe('stale');
+  expect(coordinator.getView().refusal).toBe('stale-document');
+  expect(coordinator.getView().actions.keep.enabled).toBe(false);
+  expect(coordinator.getState().source).toEqual(changed);
+  expect(h.ports.publish).not.toHaveBeenCalled();
 });
