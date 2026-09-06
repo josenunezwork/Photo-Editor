@@ -856,3 +856,13 @@ export interface CreativeCanvasSessionControllerV1 {
   selectLocalReference(blob: Blob): Promise<boolean>;
   dispose(): void;
 }
+
+/** Native two-region composition evaluation; outside samples are compared to the supplied outside recipe. */
+export interface CreativeTwoRegionCompositionReportV1 {
+  readonly code: 'proven' | 'failed' | 'unverifiable';
+  readonly comparedSamples: number;
+  readonly outsideSamples: number;
+  readonly outsideMismatches: number;
+  readonly maxError: number;
+  readonly bound: number;
+}
