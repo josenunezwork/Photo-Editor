@@ -331,7 +331,11 @@ export interface CreativeTemperatureParametersV1 {
   readonly tint: 0;
 }
 
-/** Capture when drafting begins; changing the displayed image never retargets text. */
+/**
+ * Capture when drafting begins; changing the displayed image never retargets text.
+ * Explicit region acceptance may fill a null region ID only while every other
+ * field still matches. A previous non-null region never rebinds automatically.
+ */
 export interface CreativeDraftBindingV1 {
   readonly candidateId: string;
   readonly referenceCandidateId: string;
@@ -413,6 +417,8 @@ export interface CreativePreservationProofPortV1 {
   provePreservation(input: CreativePreservationInputV1): CreativePreservationProofHandleV1 | null;
   resolvePreservationProof(handle: CreativePreservationProofHandleV1): CreativePreservationProofBindingV1 | null;
   preservationProofIsCurrent(handle: CreativePreservationProofHandleV1, binding: CreativePreservationProofBindingV1): boolean;
+  revokePreservationProof(handle: CreativePreservationProofHandleV1): void;
+  clear(): void;
 }
 export interface CreativeRegionRegistryPortV1 extends CreativeRegionResolverPortV1 {
   registerRegion(snapshot: CreativeAcceptedRegionSnapshotV1): CreativeRegionProofHandleV1 | null;
@@ -449,6 +455,7 @@ export interface CreativePlanningImagePartV1 {
 }
 export interface CreativePlanningRequestV1 {
   readonly version: 'creative-planning-request-v1';
+  readonly mode: 'initial' | 'correction';
   readonly requestId: string;
   readonly sessionId: string;
   readonly source: CreativeSourceStampV1;
@@ -533,6 +540,8 @@ export interface CreativeReferenceDecodeResultV1 {
   readonly release: () => void;
 }
 export interface CreativeReferenceAdmissionPortV1 {
+  /** Inspect bounded headers before decoding; decoded dimensions must agree. */
+  inspect(blob: Blob): Promise<Readonly<{ width: number; height: number }>>;
   decode(blob: Blob, signal: AbortSignal): Promise<CreativeReferenceDecodeResultV1>;
   digest(blob: Blob): Promise<string>;
 }
@@ -542,8 +551,10 @@ export type CreativeReferenceAdmissionResultV1 =
 export interface CreativeProjectExampleV1 {
   readonly version: 'creative-project-example-v1';
   readonly id: string;
+  /** Every saved example is an explicit project reference. */
   readonly projectId: string;
-  readonly assignmentId: string;
+  /** Null after Assignment deletion detaches a retained project example. */
+  readonly assignmentId: string | null;
   readonly sourceDigest: string;
   readonly sourceGeneration: number;
   readonly candidateId: string;
@@ -560,4 +571,11 @@ export interface CreativeMemoryEventV1 {
   readonly verdict: 'support' | 'contradiction' | 'revoked';
   readonly sourceDigest: string;
   readonly createdAt: number;
+}
+
+export interface CreativeMemoryProjectionV1 {
+  readonly property: CreativeReferenceFieldV1;
+  readonly supportingSources: number;
+  readonly contradictingSources: number;
+  readonly exampleIds: readonly string[];
 }
