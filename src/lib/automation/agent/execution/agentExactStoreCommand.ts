@@ -49,6 +49,10 @@ export interface ExecuteExactAgentDocumentCommandOptions<TReceipt extends object
   /** Canonical renderer work paired with the same native document command. */
   readonly resourceRedo?: () => void;
   readonly resourceUndo?: () => void;
+  /** CPU data retained only for this resource command's Undo/Redo lifetime. */
+  readonly resourceMemoryBytes?: number;
+  /** Releases retained data only; never dispose live document resources here. */
+  readonly resourceDisposeRetainedData?: () => void;
   /**
    * Trusted local-only notification. It runs synchronously only after the
    * exact document/history witness proves publication, before this command
@@ -201,6 +205,8 @@ export async function executeExactAgentDocumentCommand<TReceipt extends object, 
   options: ExecuteExactAgentDocumentCommandOptions<TReceipt, TRejection> & { readonly rejectionCodes?: readonly TRejection[] },
 ): Promise<ExactAgentDocumentCommandResult<TReceipt, TRejection>> {
   if (!active(options)) return result('cancelled');
+  if (options.resourceMemoryBytes !== undefined && (!Number.isSafeInteger(options.resourceMemoryBytes) || options.resourceMemoryBytes < 0)) return result('plan-rejected');
+  if ((options.resourceMemoryBytes !== undefined || options.resourceDisposeRetainedData !== undefined) && (!options.resourceRedo || !options.resourceUndo)) return result('plan-rejected');
   let observed: Document | null;
   try { observed = useEditorStore.getState().document; } catch { return result('commit-failed'); }
   if (!observed) return result('document-missing');
@@ -246,16 +252,17 @@ function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends object,
   if (!receipt) return result('plan-rejected');
   if (!active(options)) return result('cancelled');
   try {
-    const mutationOptions = options.isolationToken || options.historyRecipeMintWitness
+    const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.resourceDisposeRetainedData
       ? {
         ...(options.isolationToken ? { isolationToken: options.isolationToken } : {}),
+        ...(options.resourceDisposeRetainedData ? { disposeRetainedSnapshots: options.resourceDisposeRetainedData } : {}),
         ...(options.historyRecipeMintWitness ? {
           recipeMintWitness: options.historyRecipeMintWitness,
         } : {}),
       }
       : undefined;
     const witness = options.resourceRedo && options.resourceUndo
-      ? useEditorStore.getState().commitCompletedDocumentResourceCommand(options.label, before, plan.after, options.resourceRedo, options.resourceUndo, undefined, undefined, mutationOptions)
+      ? useEditorStore.getState().commitCompletedDocumentResourceCommand(options.label, before, plan.after, options.resourceRedo, options.resourceUndo, undefined, options.resourceMemoryBytes, mutationOptions)
       : useEditorStore.getState().commitDocumentChange(options.label, before, plan.after, mutationOptions);
     const state = useEditorStore.getState();
     if (!isExactAgentCommitWitnessV1({ witness, before, after: plan.after, published: state.document, historyBefore, historyAfter: state.history, label: options.label })) {
