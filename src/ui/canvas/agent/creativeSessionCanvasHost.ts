@@ -774,6 +774,7 @@ export async function createCreativeCanvasSessionV1(
       return { sessionId: state.identity.sessionId, intentRevision: state.intent?.revision ?? 0, sequence: state.sequence, source: state.source, assignmentId: state.identity.assignmentId, sourceDigest, candidate,
         reference: reference?.candidate ?? null, retainedCandidates: [...retainedCandidates.values()],
         lightBalance: displayedInstrumentIntent, comparing: comparisonShowingReference,
+        displayedCandidateAvailable: !disposed && !activeDirectionOwner && baseCurrent() && (state.phase === 'kept' || (state.phase === 'preview-ready' && !!currentPrepared && !!currentFrameHandle && host.displayedCandidateMatchesDocument(currentFrameHandle, currentPrepared.document))),
         lastSettlement: !activeDirectionOwner && state.phase === 'kept' && candidate && lastSettlement?.candidateId === candidate.identity.candidateId ? { candidate, outcome: lastSettlement.outcome, createdAt: lastSettlement.createdAt, sourceDigest } : null,
         treatment: temperature === null ? null : { templateId: 'temperature-v1', temperaturePermille: temperature },
         correctionContext: candidate && state.ownership && state.region ? { parent: candidate, ownership: state.ownership, region: state.region, source: state.source } : null };
