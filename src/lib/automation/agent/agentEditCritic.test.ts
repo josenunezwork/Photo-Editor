@@ -482,7 +482,7 @@ describe('agent edit critics — purity and authority isolation', () => {
     );
   });
 
-  it('is imported by nothing shipped: only its own lane files may name it', () => {
+  it('is named only by explicitly reviewed consumers and their tests', () => {
     // The mechanical form of the no-new-authority argument: until a wiring
     // lane extends this allowlist in an explicit, reviewable edit, no shipped
     // module — repair driver, milestone path, outcome grading, any keep/undo
@@ -510,6 +510,10 @@ describe('agent edit critics — purity and authority isolation', () => {
       // The next case classifies every one of them and holds the shape, so
       // this list widening does not weaken what the scan proves.
       ...CR8A_CRITIC_REFERENCES.map((entry) => entry.path),
+      // CC5 / ADR 0077: independently measured evidence is loaded on demand,
+      // separately from advisory model judgments and never as execution authority.
+      'src/lib/automation/agent/creativePlanner/creativePlannerCritique.ts',
+      'src/lib/automation/agent/creativePlanner/creativePlannerCritique.test.ts',
     ]);
     const srcRoot = join(process.cwd(), 'src');
     const files: string[] = [];
@@ -529,6 +533,16 @@ describe('agent edit critics — purity and authority isolation', () => {
         `unexpected critic reference in ${relativePath}`,
       ).toBe(false);
     }
+  });
+
+  it('loads the creative comparative evaluator only through a literal dynamic import', () => {
+    const source = readFileSync(
+      join(process.cwd(), 'src/lib/automation/agent/creativePlanner/creativePlannerCritique.ts'),
+      'utf8',
+    );
+    expect(/^import\s+(?!type\s)[^;]*from\s+'@\/lib\/automation\/agent\/agentEditCritic'/m.test(source)).toBe(false);
+    expect(/await import\('@\/lib\/automation\/agent\/agentEditCritic'\)/.test(source)).toBe(true);
+    expect(source).not.toMatch(/executeExactAgentDocumentCommand|keepReviewedResult|undoReviewedResult|dispatch/);
   });
 
   it('reaches the Jobs executor only through a literal dynamic import (cr8b)', () => {
