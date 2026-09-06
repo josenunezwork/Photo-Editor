@@ -15,7 +15,8 @@ import type { CreativeCandidateHostPortV1, CreativeCandidateRecordV1, CreativeDi
   CreativeInitialDocumentInputV1, CreativeRefusalCodeV1, CreativeSourceHeadHandleV1,
   CreativeTypedCandidateDocumentInputV1, CreativeWholePhotoContinuationDocumentInputV1, CreativeWholePhotoExactEvidenceV1, CreativeCorrectionDocumentInputV1,
   CreativeInstrumentDocumentInputV1, CreativeOwnedPairV1, CreativeLightBalanceOwnedEffectsV1, CreativeRegionProofHandleV1,
-  CreativeRegionResolverPortV1, CreativeTwoRegionCompositionHandleV1, CreativeTwoRegionCompositionPortV1 } from './creativeSessionTypes';
+  CreativeRegionResolverPortV1, CreativeTwoRegionCompositionHandleV1, CreativeTwoRegionCompositionPortV1,
+  CreativeProvisionalInstrumentParentHandleV1, CreativeProvisionalInstrumentParentPortV1 } from './creativeSessionTypes';
 import type { CreativeCorrectionKeepResultV1 } from './creativeCorrectionKeepExecution';
 import type { CreativeCorrectionRecoveryV1 } from './creativeCorrectionResources';
 
@@ -42,6 +43,7 @@ type InstrumentKeepInput = CreativeCandidateKeepCommonV1 & Readonly<{
 }> & (
   | Readonly<{ kind: 'light-balance'; derivation: CreativeInstrumentDocumentInputV1 }>
   | Readonly<{ kind: 'instrument-correction'; derivation: CreativeCorrectionDocumentInputV1 }>
+  | Readonly<{ kind: 'provisional-instrument-correction'; derivation: CreativeCorrectionDocumentInputV1; provisionalParent: CreativeProvisionalInstrumentParentHandleV1 }>
 );
 export type CreativeCandidateKeepInputV1 = WholePhotoKeepInput | InstrumentKeepInput;
 export interface CreativeCandidateKeepPortsV1 {
@@ -52,7 +54,8 @@ export interface CreativeCandidateKeepPortsV1 {
   readonly onPublication?: (publication: ExactAgentPublication) => void;
   readonly regional?: Readonly<{ regions: CreativeRegionResolverPortV1;
     composition: Pick<CreativeTwoRegionCompositionPortV1, 'resolveCompositionProof' | 'compositionProofIsCurrent'>;
-    resources: CreativeCorrectionResourcePortsV1 }> ;
+    resources: CreativeCorrectionResourcePortsV1;
+    provisionalParents?: CreativeProvisionalInstrumentParentPortV1 }>;
   readonly gate?: Pick<AutomationExecutionGate, 'runExclusive'>;
 }
 
@@ -183,6 +186,24 @@ async function executeCreativeInstrumentKeepV1(
       const evidence = evidenceData();
       const { candidate, derivation } = input;
       const pair = derivation.ownership;
+      const parents = regional.provisionalParents;
+      const parent = input.kind === 'provisional-instrument-correction'
+        ? parents?.resolveProvisionalInstrumentParent(input.provisionalParent) : null;
+      if (input.kind === 'provisional-instrument-correction' && (!parents || !parent
+        || !parents.provisionalInstrumentParentIsCurrent(input.provisionalParent, parent, input.head)
+        || !equal(parent, input.derivation.provisionalInstrument)
+        || parent.parentCandidate.candidateId !== candidate.identity.parentCandidateId
+        || parent.parentCandidate.referenceCandidateId !== candidate.identity.referenceCandidateId
+        || parent.parentCandidate.sessionId !== candidate.identity.sessionId
+        || parent.parentCandidate.sequence >= candidate.identity.sequence || parent.parentCandidate.intentRevision >= candidate.identity.intentRevision
+        || !equal(parent.parentCandidate.source, candidate.identity.source))) return refused('stale-candidate');
+      const parentEvidence = JSON.stringify(parent);
+      const parentCurrent = () => {
+        if (input.kind !== 'provisional-instrument-correction') return true;
+        const resolved = parents?.resolveProvisionalInstrumentParent(input.provisionalParent);
+        return !!parents && !!resolved && parents.provisionalInstrumentParentIsCurrent(input.provisionalParent, resolved, input.head)
+          && JSON.stringify(resolved) === parentEvidence;
+      };
       const accepted = regional.regions.resolveRegion(input.region);
       const proof = regional.composition.resolveCompositionProof(input.compositionProof);
       if (!accepted || !candidate.region || !regional.regions.regionIsCurrent(input.region, accepted.binding)
@@ -202,8 +223,12 @@ async function executeCreativeInstrumentKeepV1(
         || candidate.ownership.correctionEffectId !== input.previewOwnership.correctionEffectId) return refused('ownership-changed');
       if (input.kind === 'light-balance' ? candidate.intent.kind !== 'light-balance'
         || candidate.regionalTemperaturePermille !== input.derivation.temperaturePermille
-        : candidate.intent.kind !== 'correction' || !input.derivation.retainedInstrument || expected.layers.length !== 2) return refused('unsupported-intent');
-      const exposure = input.kind === 'light-balance' ? input.derivation : input.derivation.retainedInstrument!;
+        : candidate.intent.kind !== 'correction' || (input.kind === 'instrument-correction'
+          ? !input.derivation.retainedInstrument || expected.layers.length !== 2 || !!input.derivation.provisionalInstrument
+          : !input.derivation.provisionalInstrument || expected.layers.length !== 1 || !!input.derivation.retainedInstrument)) return refused('unsupported-intent');
+      const exposure = input.kind === 'light-balance' ? input.derivation
+        : input.kind === 'instrument-correction' ? input.derivation.retainedInstrument!
+          : input.derivation.provisionalInstrumentOutputEffects ?? input.derivation.provisionalInstrument!;
       const slots = candidate.ownership.ownedEffects;
       if (!slots || slots.filter(slot => slot.role === 'inside-exposure').length !== 1
         || slots.filter(slot => slot.role === 'outside-exposure').length !== 1
@@ -236,7 +261,7 @@ async function executeCreativeInstrumentKeepV1(
         return ports.admissionIsCurrent() && (!owner.value || owner.value.verifyInstalled())
           && regional.regions.regionIsCurrent(input.region, regionBinding) && liveProof !== null
           && regional.composition.compositionProofIsCurrent(input.compositionProof, liveProof)
-          && JSON.stringify(liveProof) === proofEvidence && matches() && sourceCurrent()
+          && JSON.stringify(liveProof) === proofEvidence && parentCurrent() && matches() && sourceCurrent()
           && evidenceData() === evidence && JSON.stringify(built.document) === afterEvidence;
       };
       if (first) {

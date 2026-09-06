@@ -10,7 +10,7 @@ import { buildCreativeCorrectionDocumentV1 } from './candidateCorrectionDocument
 import { buildCreativeInstrumentDocumentV1 } from './instrumentDerivationV1';
 import { executeCreativeCandidateKeepV1, type CreativeCandidateKeepInputV1, type CreativeCandidateKeepPortsV1 } from './creativeCandidateKeepExecution';
 import type { CreativeCandidateRecordV1, CreativeCorrectionDocumentInputV1, CreativeInstrumentDocumentInputV1,
-  CreativeTwoRegionCompositionBindingV1, CreativeTwoRegionCompositionHandleV1 } from './creativeSessionTypes';
+  CreativeTwoRegionCompositionBindingV1, CreativeTwoRegionCompositionHandleV1, CreativeProvisionalInstrumentV1, CreativeProvisionalInstrumentParentHandleV1 } from './creativeSessionTypes';
 
 beforeEach(() => { useEditorStore.getState().setDocument(null); });
 function fixture() {
@@ -33,7 +33,7 @@ function fixture() {
       [2, 3, 0, 1].forEach((index, dest) => { data[dest * 4] = mask[index]!; data[dest * 4 + 3] = 255; }); return { width: 2, height: 2, data }; }),
     disposeLayer: vi.fn((id: string) => { map.delete(id); }),
   };
-  let active: { input: Extract<CreativeCandidateKeepInputV1, { kind: 'light-balance' | 'instrument-correction' }>;
+  let active: { input: Extract<CreativeCandidateKeepInputV1, { kind: 'light-balance' | 'instrument-correction' | 'provisional-instrument-correction' }>;
     proof: CreativeTwoRegionCompositionBindingV1; history: ReturnType<typeof useEditorStore.getState>['history']; consumed: boolean };
   const proofs = new WeakMap<CreativeTwoRegionCompositionHandleV1, CreativeTwoRegionCompositionBindingV1>();
   const resourceProofs = new WeakMap<object, number>(); const recovery = vi.fn();
@@ -89,6 +89,11 @@ function fixture() {
     return input;
   };
   return { source, ports, request, bridge, map, regions, region, recovery,
+    installRequest: (input: typeof active.input) => {
+      const proof = { ...active.proof, candidate: input.candidate.identity, recipeDigest: input.candidate.recipeDigest,
+        parentCandidateId: input.candidate.identity.parentCandidateId!, insideRecipeDigest: 'new-inside', proofDigest: 'child-proof' };
+      active = { input, proof, history: useEditorStore.getState().history, consumed: false }; proofs.set(input.compositionProof, proof);
+    },
     revokeProof: () => { proofs.delete(active.input.compositionProof); } };
 }
 
@@ -151,5 +156,62 @@ describe('instrument final admission callback', () => {
       admissionIsCurrent: () => { if (++calls === 5) { if (drift === 'stop') controller.abort(); else sourceCurrent = false; } return true; },
     });
     expect(calls).toBe(5); expect(result.code).toBe('refused'); expect(useEditorStore.getState().history).toBe(history); expect(f.map.has('top')).toBe(false);
+  });
+});
+
+function provisionalFixture() {
+  const f = fixture(); const parent = f.request();
+  if (parent.kind !== 'light-balance') throw new Error('expected parent instrument');
+  const descriptor: CreativeProvisionalInstrumentV1 = {
+    parentCandidate: { ...parent.candidate.identity, sequence: 2, intentRevision: 2 }, parentRecipeDigest: parent.candidate.recipeDigest,
+    intent: parent.derivation.intent, temperaturePermille: parent.derivation.temperaturePermille,
+    ownership: parent.previewOwnership, ...parent.previewExposure, inheritedEffectIds: [],
+  };
+  const correctionIntent = { kind: 'correction' as const, target: 'region' as const, preservation: 'keep-complement' as const,
+    temperaturePermille: -100, tint: 0 as const, semanticEditId: 'edit', referenceCandidateId: 'reference', parentCandidateId: descriptor.parentCandidate.candidateId, regionAcceptanceId: 'region' };
+  const derivation: CreativeCorrectionDocumentInputV1 = { currentDocument: f.source, referenceDocument: parent.derivation.referenceDocument,
+    ownership: parent.derivation.ownership, region: parent.derivation.region, intent: correctionIntent,
+    provisionalInstrument: descriptor, provisionalInstrumentOutputEffects: { insideExposureEffectId: 'inside', outsideExposureEffectId: 'outside' } };
+  const preview = buildCreativeCorrectionDocumentV1({ ...derivation, ownership: parent.previewOwnership, provisionalInstrumentOutputEffects: parent.previewExposure });
+  if (!preview.ok) throw new Error('provisional preview failed:' + preview.code);
+  const candidate: CreativeCandidateRecordV1 = { ...parent.candidate, intent: correctionIntent, regionalTemperaturePermille: -100, recipeDigest: 'child-recipe',
+    identity: { ...parent.candidate.identity, candidateId: 'child', parentCandidateId: descriptor.parentCandidate.candidateId, sequence: 3, intentRevision: 3 } };
+  const handle: CreativeProvisionalInstrumentParentHandleV1 = { kind: 'creative-provisional-instrument-parent-v1', token: {} };
+  const registry = new WeakMap<object, CreativeProvisionalInstrumentV1>(); registry.set(handle, descriptor);
+  const input: Extract<CreativeCandidateKeepInputV1, { kind: 'provisional-instrument-correction' }> = { ...parent,
+    kind: 'provisional-instrument-correction', derivation, candidate, previewDocument: preview.document, provisionalParent: handle,
+    compositionProof: { kind: 'creative-two-region-composition-v1', token: {} } };
+  f.installRequest(input);
+  const ports: CreativeCandidateKeepPortsV1 = { ...f.ports, regional: { ...f.ports.regional!, provisionalParents: {
+    resolveProvisionalInstrumentParent: key => registry.get(key) ?? null,
+    provisionalInstrumentParentIsCurrent: (key, value, head) => registry.get(key) === value && f.ports.host.sourceHeadIsCurrent(head),
+  } } };
+  return { ...f, input, ports, descriptor, revokeParent: () => { registry.delete(handle); } };
+}
+
+describe('provisional instrument refinement before the first Keep', () => {
+  it('keeps refined warmth and both exposure treatments with one History entry from the actual source', async () => {
+    const f = provisionalFixture(); expect(useEditorStore.getState().document).toBe(f.source);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const result = await executeCreativeCandidateKeepV1(f.input, f.ports);
+    expect(result.code).toBe('committed'); expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().document!.layers.map(layer => layer.effects.map(effect => effect.params))).toEqual([
+      [{ temperature: .18, tint: 0 }, { exposure: -.1, blackLevel: 0 }], [{ temperature: -.1, tint: 0 }, { exposure: .3, blackLevel: 0 }],
+    ]);
+    expect(f.bridge.copyLayerChecked).toHaveBeenCalledTimes(1);
+    useEditorStore.getState().undo(); expect(useEditorStore.getState().document).toBe(f.source); expect(f.map.has('top')).toBe(false);
+    useEditorStore.getState().redo(); expect(useEditorStore.getState().document!.layers[1]!.effects[0]!.params.temperature).toBe(-.1);
+  });
+  it('refuses forged parent tokens or changed attested coordinates despite a valid child composition token', async () => {
+    const f = provisionalFixture();
+    expect((await executeCreativeCandidateKeepV1({ ...f.input, provisionalParent: { ...f.input.provisionalParent } }, f.ports)).code).toBe('refused');
+    const input = { ...f.input, derivation: { ...f.input.derivation, provisionalInstrument: { ...f.descriptor, temperaturePermille: 300 } } };
+    expect((await executeCreativeCandidateKeepV1(input, f.ports)).code).toBe('refused'); expect(f.bridge.copyLayerChecked).not.toHaveBeenCalled();
+  });
+  it('revocation during native copying cleans the resource and leaves zero History', async () => {
+    const f = provisionalFixture(); const copy = f.bridge.copyLayerChecked.getMockImplementation()!;
+    f.bridge.copyLayerChecked.mockImplementation((from, to) => { const result = copy(from, to); f.revokeParent(); return result; });
+    expect((await executeCreativeCandidateKeepV1(f.input, f.ports)).code).toBe('refused');
+    expect(useEditorStore.getState().document).toBe(f.source); expect(useEditorStore.getState().history.undoStack).toHaveLength(0); expect(f.map.has('top')).toBe(false);
   });
 });
