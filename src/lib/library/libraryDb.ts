@@ -1076,22 +1076,107 @@ export async function pushProjectDocumentVersionIfCapacityV1(
 }
 
 /**
+ * Reviewed restore preconditions. These are correlation identities, not an
+ * execution grant. Callers still own explicit user choice and open-editor
+ * exclusion. Every field is compared against the same transaction preimage.
+ */
+export interface RestoreProjectDocumentVersionExpectationV1 {
+  readonly expectedProjectUpdatedAt: number;
+  readonly expectedHeadTileDocumentId: string;
+  /** Undefined means the reviewed head had no legacy revision field. */
+  readonly expectedHeadRevisionAtAdd: number | undefined;
+  /** The version entry id remains the restore function's `versionId` argument. */
+  readonly expectedVersionTileDocumentId: string;
+  readonly expectedVersionRevisionAtSave: number;
+  readonly expectedVersionSavedAt: number;
+}
+
+export type RestoreProjectDocumentVersionConflictV1 =
+  | 'project-chain-moved'
+  | 'ref-missing'
+  | 'ref-not-snapshot'
+  | 'head-moved'
+  | 'version-missing'
+  | 'version-moved'
+  | 'archive-id-conflict';
+
+export type RestoreProjectDocumentVersionResultV1 = ProjectMutationResult
+  | { status: 'conflict'; reason: RestoreProjectDocumentVersionConflictV1 };
+
+/**
  * Atomically swaps one archived version into the snapshot head. The outgoing
  * head replaces that version in-place, preserving every referenced tile and
  * its captured metadata. This must use the tile-aware mutation path: generic
  * metadata mutations intentionally reject changed tile references.
  */
+export function restoreProjectDocumentVersion(
+  projectId: string,
+  refId: string,
+  versionId: string,
+  archivedHeadId: string,
+  savedAt: number,
+): Promise<ProjectMutationResult>;
+export function restoreProjectDocumentVersion(
+  projectId: string,
+  refId: string,
+  versionId: string,
+  archivedHeadId: string,
+  savedAt: number,
+  expected: RestoreProjectDocumentVersionExpectationV1,
+): Promise<RestoreProjectDocumentVersionResultV1>;
 export async function restoreProjectDocumentVersion(
   projectId: string,
   refId: string,
   versionId: string,
   archivedHeadId: string,
   savedAt: number,
-): Promise<ProjectMutationResult> {
-  return mutateProjectTileReferences(projectId, (project) => {
+  expected?: RestoreProjectDocumentVersionExpectationV1,
+): Promise<RestoreProjectDocumentVersionResultV1> {
+  // Snapshot primitive expectations before yielding. A caller changing its
+  // review object while the lock is pending must not change what was approved.
+  const expectation = expected === undefined ? undefined : { ...expected };
+  let conflict: RestoreProjectDocumentVersionConflictV1 | null = null;
+  const result = await mutateProjectTileReferences(projectId, (project) => {
     const ref = project.documents.find((document) => document.id === refId);
+    if (expectation) {
+      if (project.updatedAt !== expectation.expectedProjectUpdatedAt) {
+        conflict = 'project-chain-moved';
+        return null;
+      }
+      if (!ref) {
+        conflict = 'ref-missing';
+        return null;
+      }
+      if (ref.source.kind !== 'snapshot') {
+        conflict = 'ref-not-snapshot';
+        return null;
+      }
+      if (ref.source.tileDocumentId !== expectation.expectedHeadTileDocumentId
+        || ref.revisionAtAdd !== expectation.expectedHeadRevisionAtAdd) {
+        conflict = 'head-moved';
+        return null;
+      }
+    }
     if (!ref || ref.source.kind !== 'snapshot') return null;
     const target = (ref.versions ?? []).find((version) => version.id === versionId);
+    if (expectation) {
+      if (!target) {
+        conflict = 'version-missing';
+        return null;
+      }
+      if (target.tileDocumentId !== expectation.expectedVersionTileDocumentId
+        || target.revisionAtSave !== expectation.expectedVersionRevisionAtSave
+        || target.savedAt !== expectation.expectedVersionSavedAt) {
+        conflict = 'version-moved';
+        return null;
+      }
+      // A new archive identity must distinguish the outgoing head from the
+      // reviewed target and every retained version for later reconciliation.
+      if (!archivedHeadId || (ref.versions ?? []).some((version) => version.id === archivedHeadId)) {
+        conflict = 'archive-id-conflict';
+        return null;
+      }
+    }
     if (!target) return null;
     const archivedHead: LibraryDocumentVersion = {
       id: archivedHeadId,
@@ -1123,6 +1208,8 @@ export async function restoreProjectDocumentVersion(
       documents: project.documents.map((document) => document.id === refId ? updatedRef : document),
     };
   }, 'version-eviction', savedAt);
+  if (conflict !== null) return { status: 'conflict', reason: conflict };
+  return result;
 }
 
 /** Source read and duplicate insert are one transaction, preventing delete races. */
