@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
@@ -82,6 +83,11 @@ async function markAndAcceptRegion(page: Page, experience: Locator) {
 }
 
 test('CC shipped: local photo correction reaches proven Keep and exact visible Undo/Redo without provider traffic', async ({ page }, testInfo) => {
+  const persist = async (name: string, body: string | Uint8Array, contentType: string) => {
+    const path = testInfo.outputPath(name);
+    await writeFile(path, body);
+    await testInfo.attach(name, { path, contentType });
+  };
   const errors: string[] = [];
   const network: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -116,25 +122,43 @@ test('CC shipped: local photo correction reaches proven Keep and exact visible U
   expect((await status(page)).history).toEqual({ undoCount: 0, redoCount: 0 });
   expect((await status(page)).structure).toMatchObject({ layerCount: 1, maskCount: 0 });
 
-  // Screenshot only the visible photo interior, using one fixed clip throughout.
-  // Hide incidental pointer overlay canvases; never replace the rendered image.
-  const box = await page.locator('#canvas-workspace').boundingBox();
+  // Intersect photo coordinates with the visible canvas, rather than assuming
+  // the imported image fits after Agent Run opens. A larger clip includes the
+  // independently scrolling Agent panel and cannot establish image equality.
+  const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
+  const canvas = page.locator('#canvas-workspace > canvas[data-effect-comparison-active]');
+  const canvasBox = await canvas.boundingBox();
+  const panelBox = await workspace.boundingBox();
   const shown = await status(page);
-  if (!box || !shown.document) throw new Error('The proven photo viewport is missing.');
-  const clip = { x: Math.ceil(box.x + shown.viewport.panX + shown.document.width * .1 * shown.viewport.zoom),
-    y: Math.ceil(box.y + shown.viewport.panY + shown.document.height * .1 * shown.viewport.zoom),
-    width: Math.floor(shown.document.width * .8 * shown.viewport.zoom),
-    height: Math.floor(shown.document.height * .8 * shown.viewport.zoom) };
-  const capture = () => page.screenshot({ clip, animations: 'disabled', style: '#canvas-workspace > canvas.pointer-events-none { visibility: hidden }' });
+  if (!workspaceBox || !canvasBox || !panelBox || !shown.document) throw new Error('The proven photo viewport is missing.');
+  const photo = { x: workspaceBox.x + shown.viewport.panX, y: workspaceBox.y + shown.viewport.panY,
+    width: shown.document.width * shown.viewport.zoom, height: shown.document.height * shown.viewport.zoom };
+  const left = Math.ceil(Math.max(photo.x + photo.width * .1, canvasBox.x + 2));
+  const top = Math.ceil(Math.max(photo.y + photo.height * .1, canvasBox.y + 2));
+  const right = Math.floor(Math.min(photo.x + photo.width * .9, canvasBox.x + canvasBox.width - 2, panelBox.x - 2));
+  const bottom = Math.floor(Math.min(photo.y + photo.height * .9, canvasBox.y + canvasBox.height - 2));
+  const clip = { x: left, y: top, width: right - left, height: bottom - top };
+  expect(clip.width).toBeGreaterThan(100); expect(clip.height).toBeGreaterThan(100);
+  const capture = async () => {
+    // Revalidate fixed clip geometry at every capture; a moved panel/viewport
+    // must fail rather than silently compare UI or a different part of the photo.
+    for (const x of [clip.x + 1, clip.x + clip.width / 2, clip.x + clip.width - 1]) {
+      for (const y of [clip.y + 1, clip.y + clip.height / 2, clip.y + clip.height - 1]) {
+        expect(await canvas.evaluate((element, point) => document.elementFromPoint(point.x, point.y) === element, { x, y })).toBe(true);
+      }
+    }
+    return page.screenshot({ clip, animations: 'disabled', style: '#canvas-workspace > canvas.pointer-events-none { visibility: hidden }' });
+  };
   const hash = async () => createHash('sha256').update(await capture()).digest('hex');
   const preview = await capture();
   const previewHash = createHash('sha256').update(preview).digest('hex');
-  await testInfo.attach('cc-shipped-proven-photo.png', { body: preview, contentType: 'image/png' });
+  await persist('cc-shipped-proven-photo.png', preview, 'image/png');
   const keep = experience.getByRole('button', { name: COPY.keep, exact: true });
   await actionable(keep); await keep.dblclick();
   await expect(experience).toHaveAttribute('data-phase', 'kept');
   await expect.poll(async () => (await status(page)).history).toEqual({ undoCount: 1, redoCount: 0 });
   expect((await status(page)).structure).toMatchObject({ layerCount: 2, maskCount: 1 });
+  await persist('cc-shipped-kept-photo.png', await capture(), 'image/png');
   await expect.poll(hash).toBe(previewHash);
   const kept = await status(page);
   await experience.getByRole('heading').first().click();
@@ -149,17 +173,17 @@ test('CC shipped: local photo correction reaches proven Keep and exact visible U
   await expect.poll(async () => (await status(page)).history).toEqual({ undoCount: 1, redoCount: 0 });
   expect((await status(page)).structure).toMatchObject({ layerCount: 2, maskCount: 1 });
   await expect.poll(hash).toBe(previewHash);
-  await testInfo.attach('cc-shipped-redone-photo.png', { body: await capture(), contentType: 'image/png' });
+  await persist('cc-shipped-redone-photo.png', await capture(), 'image/png');
   const origin = new URL(page.url()).origin;
   const external = network.filter(url => /^https?:/.test(url) && new URL(url).origin !== origin);
   const sourceRequests = network.filter(url => /^https?:/.test(url) && new URL(url).pathname.startsWith('/src/'));
   expect(external, 'The on-device shipped journey must not send provider or other external requests.').toEqual([]);
   expect(sourceRequests, 'The shipped journey must not import development source modules.').toEqual([]);
   expect(errors).toEqual([]);
-  await testInfo.attach('cc-shipped-continuity-observation.json', { contentType: 'application/json', body: JSON.stringify({
+  await persist('cc-shipped-continuity-observation.json', JSON.stringify({
     previewHash, undoneHash, redoneHash: await hash(), kept, redone: await status(page), clip,
     externalRequests: external, sourceRequests, observedRequestCount: network.length,
     instrument: 'Shipped UI, public read-only status, DOM screenshots and network observation only',
     precisionOracleClaimed: false, liveProviderUsed: false,
-  }, null, 2) });
+  }, null, 2), 'application/json');
 });
