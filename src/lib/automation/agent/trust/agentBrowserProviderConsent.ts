@@ -216,3 +216,19 @@ export function agentBrowserProviderGrantRemainingV1(grant: object | null | unde
   const secret = grants.get(grant);
   return !secret || secret.revoked ? 0 : secret.remaining;
 }
+
+/**
+ * Read-only validity of an already admitted in-flight request. Exhaustion after
+ * its final dispatch is not revocation; this check never spends or grants a turn.
+ */
+export function agentBrowserProviderGrantIsCurrentV1(
+  grant: object | null | undefined,
+  context: AgentBrowserProviderConsumeContextV1,
+): boolean {
+  if (!isObject(grant)) return false;
+  const secret = grants.get(grant);
+  return !!secret && !secret.revoked
+    && secret.descriptor.runId === context.runId
+    && secret.descriptor.documentId === context.documentId
+    && secret.descriptor.provider === context.provider;
+}
