@@ -1092,6 +1092,7 @@ export interface RestoreProjectDocumentVersionExpectationV1 {
 }
 
 export type RestoreProjectDocumentVersionConflictV1 =
+  | 'open-in-editor'
   | 'project-chain-moved'
   | 'ref-missing'
   | 'ref-not-snapshot'
@@ -1123,6 +1124,7 @@ export function restoreProjectDocumentVersion(
   archivedHeadId: string,
   savedAt: number,
   expected: RestoreProjectDocumentVersionExpectationV1,
+  assertMayRestore?: () => boolean,
 ): Promise<RestoreProjectDocumentVersionResultV1>;
 export async function restoreProjectDocumentVersion(
   projectId: string,
@@ -1131,6 +1133,7 @@ export async function restoreProjectDocumentVersion(
   archivedHeadId: string,
   savedAt: number,
   expected?: RestoreProjectDocumentVersionExpectationV1,
+  assertMayRestore?: () => boolean,
 ): Promise<RestoreProjectDocumentVersionResultV1> {
   // Snapshot primitive expectations before yielding. A caller changing its
   // review object while the lock is pending must not change what was approved.
@@ -1139,6 +1142,10 @@ export async function restoreProjectDocumentVersion(
   const result = await mutateProjectTileReferences(projectId, (project) => {
     const ref = project.documents.find((document) => document.id === refId);
     if (expectation) {
+      if (assertMayRestore && !assertMayRestore()) {
+        conflict = 'open-in-editor';
+        return null;
+      }
       if (project.updatedAt !== expectation.expectedProjectUpdatedAt) {
         conflict = 'project-chain-moved';
         return null;

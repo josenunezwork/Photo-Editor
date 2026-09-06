@@ -171,6 +171,15 @@ describe('reviewed Library version restore transaction', () => {
     expect(await loadProjectStrict('project')).toEqual(projectFixture());
   });
 
+  it('checks the live editor exclusion inside the transaction after an awaited lock', async () => {
+    await saveProject(projectFixture());
+    let editing = false;
+    const pending = restoreProjectDocumentVersion('project', 'photo', 'before', 'out', 400, expectationFixture(), () => !editing);
+    editing = true;
+    expect(await pending).toEqual({ status: 'conflict', reason: 'open-in-editor' });
+    expect(await loadProjectStrict('project')).toEqual(projectFixture());
+  });
+
   it('rejects transaction aborts and rolls back the swap, never reporting a conflict or success', async () => {
     const before = projectFixture();
     await saveProject(before);
