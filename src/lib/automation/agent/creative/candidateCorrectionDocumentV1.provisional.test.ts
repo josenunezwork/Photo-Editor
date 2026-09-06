@@ -44,6 +44,39 @@ describe('creative provisional instrument correction', () => {
     }
     expect(args).toEqual(original);
   });
+  it('reconstructs shown B from kept plain or light-balance A before refining warmth', () => {
+    for (const withPriorInstrument of [false, true]) {
+      const args = input();
+      const plain = buildCreativeCorrectionDocumentV1({ ...args, provisionalInstrument: undefined });
+      if (!plain.ok) throw new Error('plain refused');
+      const a = withPriorInstrument ? buildCreativeInstrumentDocumentV1({ ...args, currentDocument: plain.document,
+        intent: { ...args.provisionalInstrument.intent, balanceMillistops: 200, liftMillistops: 100 }, temperaturePermille: 70,
+        insideExposureEffectId: 'inside', outsideExposureEffectId: 'outside' }) : plain;
+      if (!a.ok) throw new Error('A refused'); a.document.revision += 1;
+      const before = structuredClone(a.document);
+      const parent = { ...args.provisionalInstrument, parentCandidate: { ...args.provisionalInstrument.parentCandidate,
+        candidateId: 'shown-B', parentCandidateId: 'kept-A', sequence: 4, intentRevision: 4,
+        source: { ...args.provisionalInstrument.parentCandidate.source, revision: a.document.revision } } };
+      const request = { ...args, currentDocument: a.document, provisionalInstrument: parent,
+        intent: { ...args.intent, parentCandidateId: 'shown-B', temperaturePermille: -100 } };
+      // The old retained-only route cannot reproduce unkept B from actual A.
+      expect(buildCreativeCorrectionDocumentV1({ ...request, provisionalInstrument: undefined,
+        retainedInstrument: { intent: parent.intent, insideExposureEffectId: 'inside', outsideExposureEffectId: 'outside' } }).ok).toBe(false);
+      const result = buildCreativeCorrectionDocumentV1(request);
+      const fresh = buildCreativeInstrumentDocumentV1({ ...args, currentDocument: a.document, intent: parent.intent,
+        temperaturePermille: -100, insideExposureEffectId: 'inside', outsideExposureEffectId: 'outside' });
+      if (!result.ok || !fresh.ok) throw new Error('B refinement refused');
+      expect(result.document).toEqual(fresh.document);
+      expect(result.document.layers.map(layer => layer.id)).toEqual(a.document.layers.map(layer => layer.id));
+      expect(result.document.layers[1]!.effects[0]!.params.temperature).toBe(-.1);
+      expect(result.document.layers.map(layer => layer.effects[1]!.params.exposure)).toEqual([-.4, .6]);
+      expect(a.document).toEqual(before);
+      expect(buildCreativeCorrectionDocumentV1({ ...request, ownership: { ...request.ownership, correctionLayerId: 'new-top' } }))
+        .toEqual({ ok: false, code: 'ownership-changed' });
+      const foreign = structuredClone(a.document); foreign.layers[1]!.effects[0]!.id = 'foreign';
+      expect(buildCreativeCorrectionDocumentV1({ ...request, currentDocument: foreign })).toEqual({ ok: false, code: 'ownership-changed' });
+    }
+  });
   it('rekeys only output slots at first Keep while preserving the attested parent descriptor', () => {
     const args = input(); const parentBefore = structuredClone(args.provisionalInstrument);
     const preview = buildCreativeCorrectionDocumentV1(args);
@@ -57,7 +90,7 @@ describe('creative provisional instrument correction', () => {
     if (!outside.ok) throw new Error('oracle refused');
     expect(outside.document.layers[0]!.effects).toEqual(preview.document.layers[0]!.effects);
   });
-  it('refuses mismatched parent/source/slots, virtual current documents and ambiguous retained mode', () => {
+  it('refuses mismatched parent/source/slots, unrelated current documents and ambiguous retained mode', () => {
     const args = input();
     expect(buildCreativeCorrectionDocumentV1({ ...args, intent: { ...args.intent, parentCandidateId: 'other' } })).toEqual({ ok: false, code: 'stale-document' });
     expect(buildCreativeCorrectionDocumentV1({ ...args, currentDocument: { ...args.currentDocument, revision: args.currentDocument.revision + 1 } })).toEqual({ ok: false, code: 'stale-document' });
@@ -65,6 +98,7 @@ describe('creative provisional instrument correction', () => {
     expect(buildCreativeCorrectionDocumentV1({ ...args, provisionalInstrumentOutputEffects: { insideExposureEffectId: 'new-inside', outsideExposureEffectId: 'changed-outside' } }))
       .toEqual({ ok: false, code: 'ownership-changed' });
     const virtual = buildCreativeCorrectionDocumentV1(args); if (!virtual.ok) throw new Error('preview refused');
+    virtual.document.layers.push(structuredClone(virtual.document.layers[0]!));
     expect(buildCreativeCorrectionDocumentV1({ ...args, currentDocument: virtual.document })).toEqual({ ok: false, code: 'unsupported-target' });
     expect(buildCreativeCorrectionDocumentV1({ ...args, retainedInstrument: { intent: args.provisionalInstrument.intent,
       insideExposureEffectId: 'inside', outsideExposureEffectId: 'outside' } })).toEqual({ ok: false, code: 'invalid-input' });

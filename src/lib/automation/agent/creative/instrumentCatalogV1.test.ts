@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapCreativeTypedCandidateV1 } from './instrumentCatalogV1';
+import { creativeLightBalanceExposurePairMatchesCatalogV1, mapCreativeTypedCandidateV1 } from './instrumentCatalogV1';
 
 describe('creative closed instrument catalog', () => {
   it('maps independent light axes into two regional exposures with fixed black level', () => {
@@ -15,6 +15,14 @@ describe('creative closed instrument catalog', () => {
     expect(mapCreativeTypedCandidateV1({ templateId: 'warm-color' }, ['warm'])?.[0]?.params).toEqual({ temperature: .18, tint: 0 });
     expect(mapCreativeTypedCandidateV1({ templateId: 'tonal-contrast' }, ['tone'])?.[0]?.params).toEqual({ brightness: 0, contrast: .18 });
     expect(mapCreativeTypedCandidateV1({ templateId: 'soft-detail' }, ['detail'])?.[0]?.params).toEqual({ amount: -.18, radius: 42 });
+  });
+  it('recognizes only exact existing exposure pairs reproducible by the bounded catalog', () => {
+    const pair = mapCreativeTypedCandidateV1({ templateId: 'light-balance-v1', balanceMillistops: 550, liftMillistops: 150 }, ['inside', 'outside'])!;
+    expect(creativeLightBalanceExposurePairMatchesCatalogV1(pair[0], pair[1], 'inside', 'outside')).toBe(true);
+    expect(creativeLightBalanceExposurePairMatchesCatalogV1({ ...pair[0]!, params: { exposure: 2, blackLevel: 0 } },
+      { ...pair[1]!, params: { exposure: 2, blackLevel: 0 } }, 'inside', 'outside')).toBe(false);
+    expect(creativeLightBalanceExposurePairMatchesCatalogV1({ ...pair[0]!, params: { exposure: .7000000000001, blackLevel: 0 } }, pair[1], 'inside', 'outside')).toBe(false);
+    expect(creativeLightBalanceExposurePairMatchesCatalogV1({ ...pair[0]!, enabled: false }, pair[1], 'inside', 'outside')).toBe(false);
   });
   it('refuses noncanonical values and wrong effect identity cardinality', () => {
     expect(mapCreativeTypedCandidateV1({ templateId: 'light-balance-v1', balanceMillistops: 1001, liftMillistops: 0 }, ['a', 'b'])).toBeNull();

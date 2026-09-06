@@ -5,7 +5,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeCorrectionDocumentInputV1, CreativeDocumentBuildResultV1, CreativeOwnedPairV1 } from './creativeSessionTypes';
 import { creativePlainRasterSourceV1 } from './candidateInitialDocumentV1';
 import { mapCreativeTemperatureV1 } from './instrumentCorrectionMappingV1';
-import { mapCreativeTypedCandidateV1 } from './instrumentCatalogV1';
+import { creativeLightBalanceExposurePairMatchesCatalogV1, mapCreativeTypedCandidateV1 } from './instrumentCatalogV1';
 import { parseCreativeProvisionalInstrumentV1 } from './creativeProvisionalInstrument';
 
 function sameEffects(left: readonly AdjustmentNode[], right: readonly AdjustmentNode[]): boolean {
@@ -47,7 +47,7 @@ export function buildCreativeCorrectionDocumentV1(input: CreativeCorrectionDocum
     if (input.retainedInstrument) return { ok: false, code: 'invalid-input' };
     const parent = parseCreativeProvisionalInstrumentV1(input.provisionalInstrument);
     if (!parent) return { ok: false, code: 'invalid-input' };
-    if (current.layers.length !== 1) return { ok: false, code: 'unsupported-target' };
+    if (current.layers.length !== 1 && current.layers.length !== 2) return { ok: false, code: 'unsupported-target' };
     if (parent.parentCandidate.candidateId !== intent.parentCandidateId
       || parent.parentCandidate.referenceCandidateId !== intent.referenceCandidateId
       || parent.parentCandidate.source.documentId !== current.id || parent.parentCandidate.source.revision !== current.revision
@@ -63,9 +63,30 @@ export function buildCreativeCorrectionDocumentV1(input: CreativeCorrectionDocum
       balanceMillistops: parent.intent.balanceMillistops, liftMillistops: parent.intent.liftMillistops },
     [output.insideExposureEffectId, output.outsideExposureEffectId]);
     if (!exposures) return { ok: false, code: 'invalid-input' };
-    // The virtual parent is reconstructed here from the real head and the closed
-    // attested descriptor. No caller preview Document can become source authority.
-    const virtual = buildCreativeCorrectionDocumentV1({ ...input, provisionalInstrument: undefined, provisionalInstrumentOutputEffects: undefined,
+    let actualBase = current;
+    if (current.layers.length === 2) {
+      // Existing resources retain their IDs. The host/kernel separately fence
+      // this exact actual head; a model shape alone is never current authority.
+      if (ownership.baseLayerId !== parent.ownership.baseLayerId || ownership.baseEffectId !== parent.ownership.baseEffectId
+        || ownership.correctionLayerId !== parent.ownership.correctionLayerId || ownership.correctionEffectId !== parent.ownership.correctionEffectId
+        || JSON.stringify(input.correctionInheritedEffectIds ?? []) !== JSON.stringify(parent.inheritedEffectIds)
+        || output.insideExposureEffectId !== parent.insideExposureEffectId) return { ok: false, code: 'ownership-changed' };
+      const baseCount = reference.layers[0]?.effects.length ?? 0;
+      const topCount = parent.inheritedEffectIds.length + 1;
+      const [base, top] = current.layers;
+      const hasExposures = base!.effects.length !== baseCount || top!.effects.length !== topCount;
+      if (hasExposures) {
+        if (base!.effects.length !== baseCount + 1 || top!.effects.length !== topCount + 1
+          || !creativeLightBalanceExposurePairMatchesCatalogV1(top!.effects[topCount], base!.effects[baseCount],
+            parent.insideExposureEffectId, parent.outsideExposureEffectId)) return { ok: false, code: 'ownership-changed' };
+        actualBase = structuredClone(current);
+        actualBase.layers[0]!.effects = actualBase.layers[0]!.effects.slice(0, baseCount);
+        actualBase.layers[1]!.effects = actualBase.layers[1]!.effects.slice(0, topCount);
+      }
+    }
+    // Reconstruct parent B from the real owned head A and the closed attested
+    // descriptor. Only known A exposure nodes were stripped, never raster data.
+    const virtual = buildCreativeCorrectionDocumentV1({ ...input, currentDocument: actualBase, provisionalInstrument: undefined, provisionalInstrumentOutputEffects: undefined,
       intent: { ...intent, temperaturePermille: parent.temperaturePermille } });
     if (!virtual.ok) return virtual;
     if (exposures.some(effect => virtual.affectedEffectNodeIds.includes(effect.id))) return { ok: false, code: 'ownership-changed' };
