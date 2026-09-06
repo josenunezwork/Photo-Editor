@@ -194,4 +194,15 @@ describe('creative canvas source/frame/release proofs', () => {
     h.host.dispose();
     expect(await next).toBeNull();
   });
+
+  it('caller mutation cannot rename a displayed candidate or change its rendered model', async () => {
+    const h = harness();
+    const mutable = { ...h.input };
+    const shown = h.host.showCandidate(mutable); h.present();
+    const frame = (await shown)!;
+    mutable.candidateId = 'never-shown'; mutable.intentSequence = 99;
+    expect(h.host.releaseForKeep(frame, h.head, 'never-shown', 99)).toBeNull();
+    mutable.previewDocument.name = 'Changed model';
+    expect(h.host.releaseForKeep(frame, h.head, 'candidate-1', 1)).toBeNull();
+  });
 });

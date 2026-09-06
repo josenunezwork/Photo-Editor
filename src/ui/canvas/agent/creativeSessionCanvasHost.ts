@@ -4,6 +4,7 @@ import type {
   CreativeKeepFrameReleaseV1,
   CreativeShowCandidateInputV1,
   CreativeSourceHeadHandleV1,
+  CreativePreservationProofHandleV1,
 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import type { Document } from '@/model/Document';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
@@ -40,7 +41,7 @@ export interface CreativeCanvasHostDependenciesV1 {
 }
 
 export interface CreativeCanvasHostV1 extends CreativeCandidateHostPortV1 {
-  candidateDocumentIsCurrent(handle: CreativeDisplayedCandidateHandleV1, document: Document): boolean;
+  bindPreservationProof(handle: CreativeDisplayedCandidateHandleV1, proof: CreativePreservationProofHandleV1): boolean;
   /** Cancels presentation only; no History or document mutation. */
   clear(): boolean;
   dispose(): void;
@@ -51,14 +52,16 @@ interface SourceHead {
   readonly environment: CreativeCanvasEnvironmentV1;
   readonly revision: number;
   readonly sourceResources: object;
+  readonly model: string;
 }
 
 interface CandidateFrame {
-  readonly input: CreativeShowCandidateInputV1;
+  input: CreativeShowCandidateInputV1;
   readonly source: SourceHead;
   readonly leaseToken: string;
   readonly resourceIds: readonly string[];
   readonly version: number;
+  readonly model: string;
   frame: DisplayedTransientFrameV1 | null;
   cleanup: boolean | null;
   detachAbort: () => void;
@@ -107,7 +110,7 @@ export function createCreativeSessionCanvasHostV1(
       || live.document.revision !== source.revision
       || live.history !== source.environment.history
       || live.documentEpoch !== source.environment.documentEpoch) return false;
-    try { return ports.sourceResourcesAreCurrent(source.sourceResources); } catch { return false; }
+    try { return JSON.stringify(live.document) === source.model && ports.sourceResourcesAreCurrent(source.sourceResources); } catch { return false; }
   };
   const cleanResources = (candidate: CandidateFrame): boolean => {
     try {
@@ -152,7 +155,8 @@ export function createCreativeSessionCanvasHostV1(
     if (!matching(candidate, head, id, sequence) || active !== candidate
       || candidate.version !== version || candidate.input.signal.aborted
       || !sourceCurrent(candidate.source)) return false;
-    try { return displayedTransientFrameIsLiveV1(candidate.frame, ports.liveFrame()); } catch { return false; }
+    try { return JSON.stringify(candidate.input.previewDocument) === candidate.model
+      && displayedTransientFrameIsLiveV1(candidate.frame, ports.liveFrame()); } catch { return false; }
   };
 
   return {
@@ -162,7 +166,8 @@ export function createCreativeSessionCanvasHostV1(
       try {
         const witness = ports.captureSourceResources(expectedDocument);
         if (!witness) return null;
-        const source = { environment, revision: expectedDocument.revision, sourceResources: witness };
+        const source = { environment: Object.freeze({ ...environment }), revision: expectedDocument.revision,
+          sourceResources: witness, model: JSON.stringify(expectedDocument) };
         if (!sourceCurrent(source)) return null;
         const handle: CreativeSourceHeadHandleV1 = Object.freeze({ kind: 'creative-source-head-v1', token: Object.freeze({}) });
         heads.set(handle.token, source);
@@ -173,7 +178,15 @@ export function createCreativeSessionCanvasHostV1(
       const source = heads.get(head.token);
       return source !== undefined && sourceCurrent(source);
     },
-    async showCandidate(input) {
+    async showCandidate(request) {
+      // Own correlation and resource bytes before any callback/await. A caller
+      // editing its request object cannot rename an already displayed candidate.
+      const input: CreativeShowCandidateInputV1 = Object.freeze({
+        ...request,
+        affectedEffectNodeIds: Object.freeze([...request.affectedEffectNodeIds]),
+        resources: Object.freeze(request.resources.map((entry) => Object.freeze(entry.kind === 'mask'
+          ? { ...entry, data: entry.data.slice() } : { ...entry }))),
+      });
       const source = heads.get(input.head.token);
       if (!source || !sourceCurrent(source) || input.signal.aborted
         || !Number.isSafeInteger(input.intentSequence) || input.intentSequence < 0
@@ -205,7 +218,7 @@ export function createCreativeSessionCanvasHostV1(
         });
         if (shown.code !== 'shown') return null;
         candidate = { input, source, leaseToken: shown.leaseToken, resourceIds,
-          version: requestedVersion, frame: null, cleanup: null, detachAbort: () => undefined };
+          version: requestedVersion, model: JSON.stringify(input.previewDocument), frame: null, cleanup: null, detachAbort: () => undefined };
         active = candidate;
         // Deliberately no await between model admission and resource installation.
         if (input.resources.length > 0) {
@@ -238,10 +251,18 @@ export function createCreativeSessionCanvasHostV1(
       }
     },
     displayedCandidateIsCurrent: displayedCurrent,
-    candidateDocumentIsCurrent(handle, document) {
+    displayedCandidateMatchesDocument(handle, document) {
       const candidate = frames.get(handle.token);
       return candidate !== undefined && candidate.input.previewDocument === document
         && displayedCurrent(handle, candidate.input.head, candidate.input.candidateId, candidate.input.intentSequence);
+    },
+    bindPreservationProof(handle, proof) {
+      const candidate = frames.get(handle.token);
+      if (!candidate || !displayedCurrent(handle, candidate.input.head, candidate.input.candidateId, candidate.input.intentSequence)) return false;
+      const input = Object.freeze({ ...candidate.input, preservationProof: proof });
+      try { if (!ports.preservationIsCurrent(input)) return false; } catch { return false; }
+      candidate.input = input;
+      return true;
     },
     releaseForKeep(handle, head, id, sequence) {
       if (!displayedCurrent(handle, head, id, sequence)) return null;
