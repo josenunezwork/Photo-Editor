@@ -1,0 +1,68 @@
+# CC3 — Continuous Canvas Experience
+
+Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
+
+Status: implementation handoff draft; no product implementation. Baseline: `f69f12b6`, clean planning checkout `/private/tmp/creative-session-plans`, inspected 2026-09-06.
+
+## READ FIRST and merge order
+
+Read `AGENTS.md`, `PLAN.md`, `docs/agents/spec-authoring.md`, and `docs/agents/e2e-discipline.md`. Read the CC0 CC-A adjudication, CC1 shared-type contract, CC2 region/proof contract, and CC9 integration plan before implementation. Falsify the source claims below against the implementation base. Record discrepancies in this spec; never silently implement a disproven premise.
+
+CC1 types merge first. CC0 CC-A must settle consent and action terminology before behavior depending on either is exposed. CC3-A and CC3-B can then run concurrently in separate worktrees against frozen contracts; CC3-B additionally requires CC2's region view/intent contract. Merge and verify those packets serially. CC3-C follows both. CC9 alone connects the verified package to existing hosts after the runtime dependencies are ready. Unreachable production UI must remain on an on-demand boundary or wait to land with CC9; it cannot increase boot/install cost merely because the integration is scheduled later.
+
+## Why this lane exists
+
+These are source observations, not measured user timings:
+
+- `src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx:466` dispatches different operations from the same submit gesture; `:581` displays Prepare Exact Preview. `run/AgentRunStreamRegion.tsx:325–375` retains an explicit checkbox in ordinary local Ask. The first interaction spans capture, consent, and run presentation.
+- `run/AgentRunDecisionRegion.tsx:812` omits free-text proposal feedback for local planning. `AgentRunWorkspace.tsx:5987` clears the reviewed segment on Revise. Correction cannot simply be assumed to be a continuous local conversation.
+- `AgentRunWorkspace.tsx:9969` restricts Canvas Reply to local planning. `workspace/AgentWorkspaceShell.tsx:581–584` already has one effective sheet/peek owner; `:859–899` controls modal semantics and the peek host.
+- `workspace/copy.ts:1093`, `:1120`, `:1706` distinguishes Keep as a post-commit verdict from Approve. CC3 cannot casually relabel pre-commit mutation as Keep.
+- `PLAN.md` lists selection-mask resources as open work. Region presentation is not proof that the matching pixel resource exists.
+
+## Goal and boundary
+
+Deliver an inspectable presentation package for one photo: ask → first visual audition → correction bound to the displayed revision → approved final Keep flow. Support only CC1's admitted local tone operations, one accepted region, and its complementary preserved background. Achieve continuity as far as those contracts honestly permit; report unsupported branches explicitly.
+
+The first usable image must not require a preliminary mask-setup workflow. A whole-photo request can receive a whole-photo audition. A regional request may show a clearly provisional candidate outline/audition only where CC2 permits zero-authority presentation; otherwise show the whole-photo baseline and request one in-context region acceptance. Never claim an unaccepted candidate is an executable region. Do not fabricate semantic understanding or promise preservation before CC2's actual proof passes.
+
+## Constraints
+
+1. CC3 owns presentation only: no direct editor-store mutations, canvas-port execution, capability minting, document capture, provider selection, or grant creation. Render runtime facts; emit typed user intents.
+2. CC1 alone owns NEW `src/lib/automation/agent/creative/creativeSessionTypes.ts`. Request additions there; do not create a second domain state machine. CC2 owns region membership/resources, complement rules, and preservation proof.
+3. CC9 alone owns edits to EXISTING `AgentRunWorkspace.tsx`, Intake/Stream/Decision regions, `CanvasView.tsx`, `CanvasActionsContext.tsx`, `AppShell.tsx`, workspace shell/peek hosting, and related integration wiring. Submit requested deltas in the report, never edit these files.
+4. Retain the ordinary default path until the entire new route is verified. Before CC-A approval, expose required existing consent via CC9's existing review host; no auto-check, hidden consent, or assumed local authorization. Keep must not cross the current pre/post-commit distinction until CC-A explicitly resolves it.
+5. No second permanent modal, settings dashboard, or safety-configuration panel. Reuse existing Canvas Reply comparison/peek ownership through CC9. Controls use theme tokens, shared primitives, copy modules, and at least 44px touch targets.
+6. Every correction refers to an opaque displayed-audition binding supplied by CC1, including document/revision/frame/region identity as its contract requires. Submission from a stale binding is visibly rejected; never retarget it to whichever photo is current. Typed text survives rejection and cancellation where safe.
+7. Cancel dismisses a provisional audition through the runtime's restore path. Stop requests termination of ongoing work and reports actual committed state; neither promises rollback. Keep remains pending until acknowledgment. Hover, focus, comparison, and region outline inspection cannot Keep or accept a region.
+8. No new editor command IDs or parity-tier changes in this UI lane. Any needed execution capability returns to its runtime owner for explicit parity and ADR decisions.
+
+## Suggested design — deviate with evidence
+
+Use a controlled root receiving CC1's discriminated view state and a typed intent callback. Suggested view facts: current phase; request/correction draft; displayed binding; accepted region summary; comparison availability; permitted actions with disabled reasons; terminal result. Suggested intents: submit request, submit bound correction, request/accept/remove region, compare, cancel, stop, and the adjudicated acceptance action. Names are proposals for CC1, not permission to duplicate its vocabulary.
+
+Before an audition, show one outcome input and the currently authorized next action. Under CC-A, submitting a correction against the exact displayed whole-photo audition can also be the explicit choice of its reference; do not add a redundant reference-confirmation step. Region coverage still receives its actual required review. During work, keep the photo visible and show one cancellable status. On success, replace setup copy with the result sentence and correction input beside the actual displayed photo. Two or three admitted correction suggestions may seed text; selection must not immediately mutate. Preserve previous draft and focus across pending states. After final acknowledgment, retain a clear result/Undo affordance supplied by the host and enable a newly bound next correction.
+
+When the person marks or accepts one region after seeing the result, show an inline region summary and complementary preservation status. Display “Background preserved” only on a witnessed success; use pending/unverified language otherwise. No numeric mask settings or segmentation ceremony before the first image. An unavailable region operation offers whole-photo tone correction or existing editor handoff without silently applying globally.
+
+## Three implementation packets and exact ownership
+
+**CC3-A: composer and correction.** Own NEW files only under `src/ui/automation/agentRun/creative/`: `CreativeSessionExperience.tsx`, `CreativeSessionComposer.tsx`, `CreativeSessionCorrection.tsx`, `creativeSessionCopy.ts`, and corresponding `<module>.test.tsx`/`.test.ts` files. Build controlled presentational states, preserved drafts, bound correction dispatch, disabled explanations, and acknowledged-result behavior. Root accepts a region-actions slot so CC3-B never edits A's files. Expose a focus-registration prop so C never patches A's components. Dependencies: CC1; CC-A before final consent/action copy. Test fixtures may model states; label them fixtures, not an operational route.
+
+**CC3-B: region actions.** Own NEW `creative/CreativeRegionActions.tsx`, `creative/creativeRegionCopy.ts`, and co-located tests. Render candidate, accepted, stale, unavailable, and preservation-proof states from CC2; emit explicit acceptance/removal requests bound to the displayed frame. No mask computation or proof inference. Dependency: CC1 and CC2 frozen contracts; independent of A via the slot contract. Present an accessible named-region summary and explicit canvas-marking entry intent; actual canvas overlay belongs to CC9/CC2.
+
+**CC3-C: touch and accessibility.** Own NEW `creative/CreativeSessionAccessibleHost.tsx`, `creative/creativeSessionFocus.ts`, their tests, and `tests/e2e/creative-session.agent-run.browser.spec.ts`. Compose A and B; supply focus registration, region slot, deduplicated announcements, and mode-change intentions to CC9. No independent modal/focus trap or viewport-inset owner. Dependencies: verified A+B; live tests await CC9's real route. Defects in A/B go back to their owners; C does not alter their file sets.
+
+## Acceptance and commands
+
+Packet checks: `npx vitest run src/ui/automation/agentRun/creative --no-file-parallelism`; `npm run typecheck`; `npm run lint`; `npm run ui:contract:check`; `git diff --check`. Require zero new warnings. Verify stale-binding rejection, no double dispatch, Cancel versus Stop, retained draft, pending Keep, region acceptance, and preservation-copy truth with meaningful interaction tests.
+
+After CC9 integration, run `npm run test:e2e:agent-run -- tests/e2e/creative-session.agent-run.browser.spec.ts` against real Chromium. Use actual UI gestures and real canvas state, not DOM-evaluated click substitutes. At desktop and 390px phone width: ask, obtain a real audition, type a correction, accept a region, compare, Keep, Undo. Also rotate/resize while auditioning, open the software keyboard where available, verify controls remain reachable and the photo visible, tab through every action, use Escape, interrupt work with Stop, and change document mid-correction. Neither peek transitions nor repeated taps may mint duplicate actions. Verify actual outside-region pixels/proof through CC2's established oracle; screenshot appearance alone is insufficient. Record unavailable physical-touch evidence separately from Chromium emulation.
+
+The orchestrator/CC9 runs the central `npm run verify:full` gate once on quiet integrated source, plus affected artifact checks assigned by CC8. Full serial coverage replaces a redundant ordinary unit sweep. New and retained default routes must both pass; record all bundle budgets without changing fences.
+
+## Report and deviations
+
+Return changed paths, exact base/head, contracts consumed, commands/results, live gesture evidence, measured request-to-first-audition and correction-to-audition timings, action count before the first image, mobile focus/visibility evidence, preserved-background proof, bundle deltas, and remaining unsupported states. Do not claim whole-route completion from component tests. Orchestrator owns PLAN/CHANGELOG/spec indexing; request these updates in the handoff.
+
+Use a dated block: `> **DEVIATION (implementation, YYYY-MM-DD):** assumed …; observed … [file:line]; built …; consequence …`. Explicitly report any unresolved CC-A decision, missing resource, or absent runtime port. Leave the established route usable rather than substituting unsafe behavior.

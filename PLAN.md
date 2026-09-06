@@ -58,6 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
+- ⬜ **Creative Continuity — CC0–CC9 (2026-09-06)** — Implementation plans drafted for a continuous single-photo request/correction/Keep/Undo experience, followed by instruments, retained directions, visual planning, references and series adaptation. Parallel packets, shared-file ownership, authority decisions and wave gates are specified; no implementation or new authority is claimed. [Program and execution order](.codex/north-star-creative-continuity.md).
 - 🔵 **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. GPU/workflow gates are complete and published; fresh-worker qualification and isolated browser scheduling remain active. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
@@ -2335,3 +2336,37 @@ statement coordinates/denominator and 28 floors remain. V8 function/branch maps 
 counts differ; source review found no weakened assertion. Build/static, Node 24/26 qualification,
 privacy and bundle gates pass. This improvement is ready for the requested direct-main push;
 two-worker scheduling and independent Agent/default browser lanes continue separately.
+
+## Creative Continuity — implementation planning (2026-09-06)  ⬜
+
+The owner requested plans that Codex can execute with many agents in parallel or in waves. The
+Creative Continuity program defines ten owned specifications and a five-wave implementation
+schedule plus the initial contract/evidence checkpoint. Planning used a stable isolated checkout
+at `f69f12b6`; product code and the active test-performance work were unchanged.
+
+The first release is one source photo, a useful whole-photo tone audition, a detached reviewed
+region, a correction that preserves the chosen outside treatment, and exact final acceptance with
+coherent native Undo. Source review identified the existing
+`executeExactAgentDocumentCommand`/`commitCompletedDocumentResourceCommand` seam for one history
+publication, avoiding a general history rewrite. The generic mask-resource defect remains a
+separate open issue until the mandatory diagnosis records a repair or a reviewed-path disposition.
+
+Later waves add bounded instruments and retained directions, actual-recipe project rehearsal,
+visual model planning, explicit reference borrowing, project examples and per-target exposure/white
+balance decisions. Existing `AgentAssignmentRecordV1` supplies identity; new creative state does
+not become a second task system. Shared types have one owner; numerical/candidate derivation has
+one owner; existing Workspace/Canvas/store integration has one writer at a time. Independent
+packets run in separate worktrees and the integrated release receives one quiet full gate.
+
+The [program](.codex/north-star-creative-continuity.md) is the dependency and ownership authority;
+[CC0](.codex/cc0-contracts-and-authority.md) contains symbolic draft decisions with unassigned ADR
+numbers. Planning approval does not silently accept new mutation, provider, persistence or adaptive
+batch authority. No implementation has started, and no runtime or human-experience proof is claimed
+by this documentation round. Status remains todo for implementation.
+
+**Planning verification (2026-09-06):** all eleven program/lane documents are indexed; local links,
+source-reference bounds, dependency/ownership checks and independent contradiction review pass.
+`npm run docs:check` passes, and `git diff --check` is clean. The docs gate first reproduced a
+pre-existing baseline failure: `test:parallel` and `test:coverage:parallel` were absent from the
+script index. This planning branch adds those two alias entries without changing either command.
+No product tests, provider calls or human experience study ran for this documentation-only change.

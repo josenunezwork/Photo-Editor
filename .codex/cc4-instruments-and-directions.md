@@ -1,0 +1,111 @@
+# CC4 — Instruments and Retained Directions
+
+Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
+
+## Read First / Baseline
+
+Read `AGENTS.md`, `PLAN.md`, `docs/agents/spec-authoring.md`, and the accepted CC0/CC1 contracts before implementation. Planning checkout: `/private/tmp/creative-session-plans`, clean at `f69f12b6` on 2026-09-06. Rebase each packet onto its accepted dependencies; falsify the source assumptions before coding. Record a dated **DEVIATION** here when evidence changes the design. The orchestrator owns spec indexing and PLAN/CHANGELOG entries.
+
+Source evidence at that baseline:
+
+- `src/automationRuntime/proposalPreviewCoordinator.ts:414–475`: the current strength transform is registry-neutral scalar interpolation; V2 accepts at most three requested positions (`:264–268`).
+- `src/ui/automation/agentRun/plan/agentPlanCanvasStaging.ts:58–73`: the plan rail requires exactly one mutating step.
+- `src/lib/automation/agent/local/agentFanCandidates.ts:5–26,79–80`: current alternatives are a presentation wrapper of shipped Look ids, capped at four, carrying no execution authority.
+- `src/lib/automation/agent/plan/agentPlanEdit.ts:4–29`: existing plan editing retains a prefix; it cannot splice or substitute steps. `src/lib/automation/agent/run/agentRunRollback.ts:10–20` rewinds a suffix through native Undo.
+- `src/lib/automation/agent/ghost/agentSpeculativeRenderLimits.ts:16–29`: existing eligibility limits are 24 MP and 4,000 ms. These are inherited protection thresholds, not measurements of responsiveness.
+
+These are structural observations, not a measured performance baseline. CC0 must supply device/GPU and interaction measurements before responsiveness claims or performance gates are finalized.
+
+## Outcome and Constraints
+
+Ship useful less/more correction first. Subsequently offer one honest relational instrument, then two or three distinct typed effect directions retained within the same session. Report a narrower supported set if pixel, preservation, authority, or latency proof fails; do not disguise scalar variants as new directions.
+
+1. CC4 owns only the new files below and is the sole owner of numerical mapping and pure candidate-document derivation. It is not alone: preserve siblings' changes and use isolated worktrees. CC1 owns shared candidate/intent/session types, reducers, identity, lineage and caps; it parses phrases into closed intent and verifies ownership, but computes no alternative numeric mapping or candidate document. Request shared contract changes there.
+2. CC2 owns region bindings, preservation references and region/candidate validation, never an alternate candidate builder. CC3 owns the initial correction composer and less/more controls. CC9 owns all existing-file edits, host wiring, render scheduling, capability/release integration, resource binding, and core execution changes.
+3. Derivations return inert, typed candidates through CC1 interfaces. Rendering/choosing a candidate does not commit it. No provider calls on a local gesture; no new command ids or new execution vocabulary are planned. Any discovered authority change goes through CC0's assigned ADR process and CC9 integration before shipping.
+4. Freeze the initial whole-photo audition as the rendering/preservation reference. All previews derive from it plus a candidate description, never the last displayed raster or a previously feathered pair. A changed lineage parent or first Keep does not rebase that reference. Protect its identity/revision, accepted preservation bindings, and unrelated effect fields. Retaining an alternative changes neither document nor reference.
+5. No arbitrary raster branches, history rewrites, cross-document continuation, durable candidate store, or automatic taste-based ranking. Optional surfaces remain in the existing lazy Agent graph; no eager import or budget increase.
+
+## Three Nonoverlapping Packets
+
+### CC4.1 — Correct One Owned Effect
+
+**Dependency wave:** CC0 baseline/authority decisions and CC1 shared contracts merge first. Implement alongside CC2/CC3 where contracts permit. Ship only after CC3's mounted correction flow and CC9's checked preview/commit adapter pass. This shipped slice is a prerequisite for CC4.2 and CC4.3 release.
+
+**Owned NEW files**, all under `src/lib/automation/agent/creative/`:
+
+- `candidateInitialDocumentV1.ts` and its co-located unit/GPU parity tests
+- `instrumentCorrectionMappingV1.ts`
+- `instrumentCorrectionMappingV1.test.ts`
+- `instrumentCorrectionMappingV1.parity.browser.test.ts`
+- `candidateCorrectionDocumentV1.ts`
+- `candidateCorrectionDocumentV1.test.ts`
+- `candidateCorrectionDocumentV1.parity.browser.test.ts`
+
+**Initial audition producer:** consume CC1’s admitted initial warmth intent and plain eligible source; derive one layer with the CC-A-approved `cc-warm-evening-v1` temperature 0.18/tint 0 template, without a region mask. CC0 freezes the exact constant; do not silently borrow `warm-subtle`, which has a different tint. CC9 displays/witnesses this candidate, and the user’s explicit selection freezes its reference ID. Unsupported initial intents return a typed fallback; no composite default plan is auto-adopted. This initial builder and `candidateCorrectionDocumentV1` are both solely CC4-owned.
+
+**Fixed first operation:** color-temperature only; exposure is not an interchangeable first-slice choice. Consume CC1's closed correction intent and ownership identity. CC4 alone resolves less/more into exact replacement temperature parameters; preserve tint and unrelated fields unless the accepted contract explicitly binds them. Compute from the frozen initial effect plus the current correction coordinate, with explicit registry endpoints and unavailable movement at a clamp. Neutral or ambiguous ownership refuses. This is explicitly scalar correction, not general semantic synthesis.
+
+`candidateCorrectionDocumentV1.ts` is the sole pure model builder. Given the admitted opaque source, frozen initial whole-photo audition, exact mapped parameters and CC2's validated mask binding, construct an opaque full base with the initial global color-temperature effect plus a source-identical top with its inherited color-temperature effect **replaced**, not appended. Bind the top mask from CC2. Preserve source resources and unaffected model fields; CC9 binds resources without re-deriving this graph. Refuse unsupported transparency, shape, ownership or stale-reference conditions rather than flattening or approximating them.
+
+The first corrected candidate establishes this known two-layer shape. Every later correction, including after first Keep, updates the same identified top effect/node through a model-only candidate and the same CC9 exact publication path. It does not duplicate either layer, stack another adjustment, bake a raster, or render from the feathered result. The lineage parent can advance while the whole-photo reference remains frozen.
+
+Acceptance: correct only the bound temperature; opposite directions differ until a proven clamp; stale ownership/reference refuses. GPU oracle comparison against direct execution of the specified two-layer graph must pass existing tolerances, including feathered edges and CC2's preservation checks. Exercise two successive corrections with a Keep between them: layer count stays two, top node/effect identities stay bound, exactly one temperature effect remains on each layer, and pixels match a fresh derivation from the original reference. Prove no accumulation after reversals/repeated preview gestures. Cancellation restores the current committed view; both initial and later commits publish exactly the displayed candidate through CC9. CC3 owns UI tests; CC4 supplies expected graph/pixel cases.
+
+### CC4.2 — One Two-effect Relational Instrument
+
+**Dependency wave:** post-CC4.1 shipment, accepted CC2 complementary-region/preservation proof, and CC9's two-effect atomic candidate preview/commit contract. A missing composite capability blocks this packet, not CC4.1.
+
+**Owned NEW files** under `src/lib/automation/agent/creative/`:
+
+- `instrumentCatalogV1.ts`
+- `instrumentCatalogV1.test.ts`
+- `instrumentDerivationV1.ts`
+- `instrumentDerivationV1.test.ts`
+- `instrumentDerivationV1.parity.browser.test.ts`
+
+**Owned NEW files** under `src/ui/automation/agentRun/creative/instruments/`:
+
+- `InstrumentDeck.tsx`
+- `InstrumentDeck.test.tsx`
+- `instrumentCopy.ts`
+
+Suggested first instrument: **Light Balance**, with **Subject ↔ Surroundings** and **Overall Lift**. It binds exactly two owned exposure effects to CC2-approved complementary regions. Relative to immutable reference values, balance moves the two exposures oppositely, while lift moves both together. Registry bounds and preservation constraints determine eligible coordinates; report coupled clamps instead of moving the thumb beyond attainable values. The two independent directions must be demonstrable in parameters and pixels. Do not label global strength as “subject presence.” Do not claim constant perceived brightness, skin naturalness, or exact complement preservation without matching CC2 proof.
+
+This is a closed catalog instrument selected for an eligible request, not provider-generated code. Each catalog row names supported effects, scope requirements, parameter bindings, response meaning and unavailable conditions. Two accessible sliders are the primary controls; an optional visual plane cannot be the only way to operate it. The deck consumes settled-frame state and callbacks; CC9 owns latest-request-wins rendering and exact release witnesses.
+
+Acceptance: four axis probes show independently controllable regional changes; midpoint reproduces reference-owned effect settings; forbidden regions remain within CC2's declared preservation contract. Test feathered boundaries, alpha, overlapping/invalid bindings, asymmetric clamps, stale revisions, rapid reversal and cancellation. With the same coordinates, preview and committed WebGL result agree. No document/history mutation occurs during dragging; no late frame replaces a newer frame or authorizes a stale commit.
+
+### CC4.3 — Distinct Directions and Small Retained Alternatives
+
+**Dependency wave:** post-CC4.1 shipment, CC1 bounded lineage/retention contract, CC2 preservation checks, and CC9 candidate switching/release proof. Land after CC4.2; do not widen its instrument catalog in this packet.
+
+**Owned NEW files** under `src/lib/automation/agent/creative/`:
+
+- `candidateDerivationDirectionsV1.ts`
+- `candidateDerivationDirectionsV1.test.ts`
+- `candidateDerivationDirectionsV1.parity.browser.test.ts`
+
+**Owned NEW files** under `src/ui/automation/agentRun/creative/instruments/`:
+
+- `RetainedDirectionDeck.tsx`
+- `RetainedDirectionDeck.test.tsx`
+- `retainedDirectionCopy.ts`
+
+Suggested design: derive two or three eligible typed effect recipes from one CC1 reference, for example warmer color, stronger tonal contrast, and reduced local contrast. Resolve supported ops through the existing registry; these are illustrative directions until CC0 corpus evidence validates the labels. Each carries exact ops/params, preservation reference and CC1 lineage. Exclude neutral, equivalent, clipped-away and preservation-failing candidates; show fewer rather than pad the deck. Different names or different strengths of one recipe do not satisfy variety.
+
+Request CC1's cap of one immutable reference plus at most three retained alternatives. Retain descriptors and bounded host-managed preview assets; CC4 never stores GPU resources or raster snapshots. Switching auditions the selected descriptor against its original reference. The current applied document remains separately identifiable. Parent/child correction links are informational lineage, not executable undo branches.
+
+Acceptance: on the CC0 corpus, each offered pair has different typed transformations and meaningful visible differences in the regions/dimensions its labels describe. Use numeric regional evidence plus blinded human comparison; freeze thresholds from baseline/calibration before final evaluation. An algebraically non-collinear but visually identical pair fails. Removing/evicting an alternative releases only its preview assets; the reference remains inspectable. Repeated retain/switch/remove cycles plateau in tracked live GPU allocations after settling.
+
+**Mixing is deferred:** beyond these first retained alternatives, no mixing UI ships until same-reference compatibility, field ownership, dependency ordering, CC2 preservation and CC9 exact composite publication are proved. No averaging of rendered images or silent reference substitution.
+
+## Integration, Performance, and Closure
+
+**Not owned:** every existing file, including `AgentRunWorkspace.tsx`, `GoalComposer.tsx`, `AgentCanvasReplyControls.tsx`, `proposalPreviewCoordinator.ts`, `agentPlanCanvasStaging.ts`, `agentFanCandidates.ts`, operation registries, manifests, state/history, Vite configs, package scripts and existing tests. CC9 applies integration changes. CC4 supplies signatures, scenarios and failure codes; CC1 finalizes shared types. No packet edits another packet's owned files; changes to a landed dependency go back through its owner.
+
+CC0 records device, OS, browser, actual GPU backend, image sizes, cold/warm state, p50/p95 gesture-to-correct-settled-frame, cancellation recovery, and live GPU resources. **Proposed UX targets, not measured budgets:** warm local correction/instrument p95 at most 150 ms and first bounded direction deck at most 1 s on agreed reference devices/images. Qualify or revise them with recorded evidence before adoption. Existing 24 MP/4 s protections remain unchanged. Test representative sizes through the supported boundary; throttle/coalesce speculative work and degrade honestly on slower devices. Do not hide intermediate queues behind a fast pointer animation.
+
+Each packet runs its named new tests via `npx vitest run --no-file-parallelism <owned-test-paths>`, then `npm run typecheck` and `npm run lint`; all must pass. CC9/CC0 run real mounted desktop/phone/keyboard scenarios and integrated `npm run verify:full` (static/build/contracts, full coverage corpus, both Playwright suites, privacy and bundle checks). Coverage satisfies the full unit gate; do not repeat ordinary Vitest solely for acceptance. Baseline-reproduce failures; never weaken pixel, authority, coverage or isolation assertions.
+
+Closure reports: accepted dependency SHAs, files changed, commands/results, actual timings/device conditions, GPU allocation evidence, pixel oracle results, corpus/variety judgments, supported and refused cases, mounted user journey, lazy-bundle impact, deviations and deferred mixing. No measured responsiveness or completion claim without those artifacts.
