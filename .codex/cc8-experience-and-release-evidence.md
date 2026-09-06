@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: proposed implementation handoff; no implementation, browser run, timing result, or human study claimed. Planning snapshot: clean `/private/tmp/creative-session-plans`, `f69f12b6` (2026-09-06). Revalidate source claims at implementation time and record dated deviations here.
+Status: the mounted local first-result/first-correction path has targeted Chromium evidence recorded below; advanced-wave browser coverage and the central release gate remain pending. No human study, live-model quality result, or latency target is claimed. Original planning snapshot: `/private/tmp/creative-session-plans`, `f69f12b6` (2026-09-06).
 
 ## Read first and order
 
@@ -19,8 +19,8 @@ Goal: prove the continuous first-result/first-correction path preserves the deci
 | Owner | Exclusive responsibility |
 |---|---|
 | Packet implementer | Co-located module/component/parser/numerical tests beside its owned production files; exact parameter and mutation semantics. |
-| CC8 | Proposed `tests/e2e/cc-first-correction.agent-run.browser.spec.ts`, `cc-instruments.agent-run.browser.spec.ts`, `cc-visual-planner.agent-run.browser.spec.ts`, `cc-series.agent-run.browser.spec.ts`; proposed `tests/creative-session-lab/` study protocol, render manifests, and scoring/report apparatus. No production edits. |
-| CC9/root | Shared fixtures, `tests/e2e/helpers.ts`, new shared `tests/e2e/cc-fixtures.ts`, existing shared specs, Playwright/Vitest configs, package scripts, all chunk registration files/tests, PLAN/CHANGELOG/spec index, integration checkout and release report. CC8 submits concrete patches/requirements; CC9 alone applies them. |
+| CC8 | Implemented `tests/e2e/cc-first-correction.agent-run.browser.spec.ts` and shared `tests/e2e/cc-fixtures.ts` (ownership explicitly transferred by root); proposed `cc-instruments.agent-run.browser.spec.ts`, `cc-visual-planner.agent-run.browser.spec.ts`, `cc-series.agent-run.browser.spec.ts`; proposed `tests/creative-session-lab/` study protocol, render manifests, and scoring/report apparatus. No production edits. |
+| CC9/root | Shared fixtures, `tests/e2e/helpers.ts`, existing shared specs, Playwright/Vitest configs, package scripts, all chunk registration files/tests, PLAN/CHANGELOG/spec index, integration checkout and release report. CC8 submits concrete patches/requirements; CC9 alone applies them. |
 
 You are not alone: preserve sibling edits, reuse agreed seams, and request ownership transfer before editing outside this table. Do not create a second taste ledger or change existing benchmark scores. Lab files needing automated tests require CC9 discovery registration. Proposed browser filenames deliberately end `agent-run.browser.spec.ts`; a bare `cc*.browser.spec.ts` is silently uncollected by current configs.
 
@@ -83,3 +83,60 @@ Three independent relevant practitioners review anonymous real final renders aga
 ## Release report
 
 Report separately: **code complete** (scoped path implemented); **automated verified** (exact commit, collected cases, gate/artifact coverage, backend and gaps); **experience evaluated** (actual participant/reviewer counts, protocol, task outcomes and limitations). Also state publication status independently. Include files changed, commands, mutation result, byte deltas, remaining work and deviations. Missing human evidence does not falsify functional delivery; it does prohibit claiming proven creative quality or a magical user experience.
+
+
+## Execution evidence — 2026-09-06
+
+CC8 worked in `/private/tmp/cc-evidence`, branch `codex/cc-evidence`, with independent dependencies and one reserved localhost server. It changed only its new acceptance spec/shared fixture and this owned specification. Product fixes were supplied by their owners and cherry-picked or rebased before each frozen run. The current documentation/discovery baseline is root `973d4d18`; all 13 scenarios are collected there. **The table is evidence across named development stages, not a 13/13 run or a final gate at that latest integration commit.**
+
+### Actual mounted journeys
+
+| Cases | Frozen source dependency and actual result |
+|---|---|
+| First visible audition, Cancel, 375/390 keyboard Enter/Escape (4) | `1376911a`: 4 passed, 22.1s total. Ordinary local GoalComposer mounts the same session; the visible frame changes before region setup without publishing. Cancel restores the source frame and document/history. Normal Enter adds a newline; no region means no correction submission. |
+| Three regional corrections, repeated Keep, native proof, Undo/Redo (1) | `7765e8fe`: passed, initially 35.3s command; later artifact-producing case 28.0s. Real ring → sole explicit acceptance → three corrections. First Keep double-click yields one checkpoint, later Keeps reuse owned layer/effect IDs, and Undo/Redo restores exact prior layer states. Original source bytes and live selection remain unchanged. |
+| Proven regional Cancel; transparent source; existing live selection (3) | `7765e8fe`: passed in 5.5s, 3.1s, 4.4s respectively. Cancel returns to the exact source/frame and unmounts the session. Unsupported sources fall back to ordinary reviewed Agent Run with an unchecked approval; they do not silently publish or gain Creative Keep. The live selection is created with a real editor shortcut and stays intact. |
+| Actual graphics context loss (1) | `7765e8fe` plus cleanup fix `fae59893` and event invalidation `969ed68f`: 1 passed, 9.5s command (8.3s case). Real `WEBGL_lose_context` emits `webglcontextlost`, `isContextLost()` is true, phase becomes recovery-required, Keep disables, model/history remain unchanged after a keyboard attempt, and console/page diagnostics are empty. |
+| First whole-photo Keep → regional Keep → two Undo/two Redo (1) | `c3423c43`, containing whole-photo host `3a39b76e` and final executor fences: 1 passed, 18.6s command (17.2s case). Initial double-click adds one effect/checkpoint on the existing source. Its committed frame matches the audition. Regional correction continues in the same session. Undo/Redo reproduces both states and the original source exactly. Test commit `9d2b4f3e`. |
+| 375/390 touch correction, Keep and keyboard focus (2) | `c3423c43` plus compact component `c99db302` and host wiring `ccdb91b5`, retaining phone fit `203cde50`: both passed. Latest strengthened run: 23.8s total (13.0s, 9.2s). Real touch ring, acceptance, correction and center-hit Keep produce one checkpoint. Deliberate composer tap/fill, Tab → Show Correction and Shift+Tab → same composer preserve draft/document; there is no horizontal page overflow. This proves reacquired focus, **not automatic focus after Keep**. Test commits `37716700`, `9c80c7e5`. |
+| External edit makes the candidate stale (1) | Same `c3423c43` stage: strict canonical stale assertion passed in 6.8s. Real Select All invalidates the displayed proof, retains the draft, disables Keep/submission and adds no CC command. The earlier implementation reported recovery-required; the exact source-invalidation fix is now exercised. Original assertion commit `5b41d9d8` is replayed on the latest evidence branch. |
+
+The active browser was Chromium with WebGL2 enabled, one worker and zero retries. Functional run durations above were observed under development/fleet load and are **not latency measurements**. The native format actually observed was `rgba16f-float32` (RGBA16F render storage read back into Float32). GPU vendor/driver was not captured; no hardware-backend comparison or RGBA8 fallback proof is claimed.
+
+### Independent pixel evidence and supported bounds
+
+The positive fixture is CC2's canonical asymmetric 8×4 source pattern, replicated by nearest-neighbor to 384×240, encoded as PNG and imported through the normal mounted decoder/upload path. Positive source-byte hashes match actual resource readback. The alpha fixture is a deliberate negative input. No duplicate numeric source pattern or fabricated controller/fixture route was introduced. The normal drawing gesture supplies the accepted mask; its actual committed bytes, dimensions, center and far-corner orientation are inspected.
+
+A test-only pass-through recorder observes the existing `Compositor.captureCreativeNativeSnapshot` method. It preserves its original `this`, call, return and exceptions, clones at most 100,000 pixels per capture, caps total captures, and restores the wrapper in `finally`. It neither substitutes a proof nor drives an extra hidden renderer. The oracle evaluates `C + m(R − C)` independently from the candidate builder using the production-captured reference/parent/revised/candidate frames. Zero-mask channels are compared byte-for-byte against both parent and candidate.
+
+All three corrections observed 79,702 protected, 12,197 fully selected and 261 fractional pixels. Protected-byte mismatches were zero. The largest blend error was 0.0001866958 against the recorded half-float bound 0.00048828125; the chosen reference hash stayed fixed. This is evidence for that bounded fixture and temperature sequence, not arbitrary HDR graphs, 3-megapixel capacity, every mask topology, or aesthetic success. The larger source helper has not supplied those missing proofs.
+
+Persisted execution artifacts live under `/private/tmp/cc-execution/`:
+
+- `cc8-native-negative-7765e8fe`: three native JSON reports with counts, errors, hashes and layer treatments.
+- `cc8-gpu-loss-969ed68f`: actual loss-event/phase/model/diagnostic JSON.
+- `cc8-phone-keyboard-c99-ccdb`: 375/390 proven-before-Keep and post-Keep composer screenshots plus focus/width JSON. Case folders end `b9f73-n-and-Keep-remain-reachable-chromium-agent-run` and `f8383-n-and-Keep-remain-reachable-chromium-agent-run` respectively, prefixed `cc-first-correction.agent--`.
+- `cc8-browser-evidence-ledger.md`: chronological source-attributed evidence. Earlier failures remain in `cc8-browser-0858795c-rejected-phrase`, `cc8-touch-refusal-7765e8fe`, `cc8-phone-203cde50`, and `cc8-gpu-loss-7765e8fe`; none was overwritten to imply an initial pass.
+
+Those failures identified a compiler/placeholder mismatch, photo occlusion during ring marking, unreachable phone Keep, and a missing context-loss UI notification. A separate cancellation/fallback expectation error was corrected in the test. Screenshot review still flags excessive photo shrink at phone width (27%, roughly 104×65 for this source); controls are functional, but phone visual polish is not declared complete from these results.
+
+### Commands, remaining evidence and release state
+
+Executed focused commands use the existing runner:
+
+```sh
+npx eslint tests/e2e/cc-fixtures.ts tests/e2e/cc-first-correction.agent-run.browser.spec.ts
+npm run test:e2e:agent-run -- tests/e2e/cc-first-correction.agent-run.browser.spec.ts --list
+npm run test:e2e:agent-run -- tests/e2e/cc-first-correction.agent-run.browser.spec.ts --grep 'CC-F2:'
+npm run test:e2e:agent-run -- tests/e2e/cc-first-correction.agent-run.browser.spec.ts --grep 'CC-F2 initial Keep:'
+npm run test:e2e:agent-run -- tests/e2e/cc-first-correction.agent-run.browser.spec.ts --grep 'CC-F2:|CC-F3|CC-F4'
+npm run test:e2e:agent-run -- tests/e2e/cc-first-correction.agent-run.browser.spec.ts --grep 'CC-F5 touch:'
+```
+
+Scoped lint passes. Latest discovery reports 13 tests in one file. Earlier scripts typechecks exposed sibling test diagnostics that were reported to their owners; no latest full typecheck or full-suite pass is inferred from discovery. Port 4193 leases are coordinated directly with CC7 and released when the focused command stops; no shared-checkout HMR edits or duplicate servers are used.
+
+Still owed after the relevant mounts freeze: instrument pointer/numeric/keyboard continuity and exact Keep values; actual-render distinct alternatives and retained/new-reference invalidation; reviewed provider request/late-response parser-to-canvas integration; reference save/reload/remove and later-photo application; counted series grant, partial targets, stop/resume and restore boundaries. CC6/CC7 own their deeper feature scenarios; CC8 verifies cross-feature handoffs without claiming their source tests are browser evidence. Pending negative evidence also includes forced partial publication, the isolated mutation-test sensitivity check, RGBA8 fallback, and broader full-resolution/GPU resource behavior.
+
+The root retains one quiet final `npm run verify:full` gate, whose current expansion still includes `verify`, serial coverage, both browser suites, privacy inspection and bundle inspection. It has **not** been run for this integrated program. Shipped-artifact and affected agentic checks remain separate as specified above; no redundant full sweeps were launched by CC8.
+
+Report states separately: the bounded local path is implemented; targeted automation at the recorded stages is verified; current all-wave/full-gate readiness is pending. Human participants/reviewer ratings, live-model creative quality and a quiet gesture-to-settled-frame latency distribution are all pending. Synthetic source fixtures prove mechanics, not preference or “magic.” The proposed 150ms/1s latency targets have not been demonstrated; future timing must record actual machine/backend and cold/warm samples at both the supported compact fixture and near the admitted photo-size cap. Absence of human/provider evidence does not defer authorized implementation, and does not authorize fabricated experience claims.
