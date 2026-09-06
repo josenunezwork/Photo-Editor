@@ -330,3 +330,13 @@ fixtures and exact 1079-file discovery pass. Root adds the documented `test:runn
 entrypoint and `.process` naming convention. Complete actual-npm coverage and verify/build now
 run on these production inputs before publication. Coverage remains defined once in the original
 root configuration; no coverage include, exclusion, denominator policy or floor was changed.
+
+Integrated acceptance attempt 1 passes full verify/build (36.91 s) but the maintained qualifier
+fails its environment-setup negative case in the actual `Photo Editor` checkout. Its embedded
+fixture used URL.pathname, retaining `%20`; require then catches MODULE_NOT_FOUND before reaching
+the native extension loader. The temporary lane path had no space. Independent review confirms
+the cause. Using fileURLToPath for environment and direct-dlopen fixture references makes the exact
+`npm run test:runner:qualify` command pass all seven checks at the same root path. Production
+routing and native guard code are unchanged. Preserve `/private/tmp/tsp5-runner-final-1.json`
+and the failed qualification artifact directory `vitest-runner-qualification-KUlUKm` under the
+system temporary directory. Full coverage had not started when qualification correctly stopped.
