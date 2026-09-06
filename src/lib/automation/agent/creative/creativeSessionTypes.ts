@@ -265,6 +265,7 @@ export interface CreativeShowCandidateInputV1 {
 export interface CreativeCandidateHostPortV1 {
   captureSourceHead(expectedDocument: Document): CreativeSourceHeadHandleV1 | null;
   sourceHeadIsCurrent(head: CreativeSourceHeadHandleV1): boolean;
+  displayedCandidateMatchesDocument(handle: CreativeDisplayedCandidateHandleV1, previewDocument: Document): boolean;
   showCandidate(input: CreativeShowCandidateInputV1): Promise<CreativeDisplayedCandidateHandleV1 | null>;
   displayedCandidateIsCurrent(
     handle: CreativeDisplayedCandidateHandleV1,
@@ -578,4 +579,102 @@ export interface CreativeMemoryProjectionV1 {
   readonly supportingSources: number;
   readonly contradictingSources: number;
   readonly exampleIds: readonly string[];
+}
+
+export type CreativePlanningFailureCodeV1 = 'invalid-request' | 'invalid-response' | 'stale-request' | 'cancelled' | 'provider-unavailable' | 'insufficient-alternatives';
+export type CreativePlanningResultV1 =
+  | Readonly<{ code: 'proposed'; proposal: CreativeCandidateProposalV1 }>
+  | Readonly<{ code: 'refused'; reason: CreativePlanningFailureCodeV1 }>;
+export type CreativeCritiqueResultV1 =
+  | Readonly<{ code: 'reviewed'; reply: CreativeCritiqueReplyV1 }>
+  | Readonly<{ code: 'refused'; reason: CreativePlanningFailureCodeV1 }>;
+/** Host attests current owned-pair lineage; stale source stamps alone cannot. */
+export interface CreativeReferenceBorrowPortV1 {
+  resolveBorrowSource(candidateId: string, context: CreativeCorrectionCompileContextV1): CreativeCandidateRecordV1 | null;
+  readTemperature(candidate: CreativeCandidateRecordV1): number | null;
+}
+
+export interface CreativeInstrumentDocumentInputV1 {
+  readonly referenceDocument: Document;
+  readonly currentDocument: Document;
+  readonly intent: CreativeLightBalanceIntentV1;
+  readonly ownership: CreativeOwnedPairV1;
+  readonly region: CreativeRegionBindingRefV1;
+  readonly insideExposureEffectId: string;
+  readonly outsideExposureEffectId: string;
+  /** Preserve the current accepted regional temperature while changing light. */
+  readonly temperaturePermille: number;
+}
+export interface CreativeDirectionDocumentInputV1 {
+  readonly sourceDocument: Document;
+  readonly directionId: CreativeDirectionIdV1;
+  readonly sourceLayerId: string;
+  readonly ownedEffectId: string;
+}
+export interface CreativeTypedCandidateDocumentInputV1 {
+  readonly sourceDocument: Document;
+  readonly treatment: CreativeTypedCandidateV1;
+  readonly sourceLayerId: string;
+  readonly ownedEffectIds: readonly string[];
+}
+
+/** ADR 0079: finite, enumerated reviewed series; no selectors or future files. */
+export interface CreativeSeriesNeutralPatchV1 {
+  readonly documentRefId: string;
+  readonly headTileId: string;
+  readonly rect: Readonly<{ x: number; y: number; width: number; height: number }>;
+}
+export interface CreativeSeriesGroupV1 {
+  readonly id: string;
+  readonly anchorRefId: string;
+  readonly targetRefIds: readonly string[];
+}
+export interface CreativeSeriesIntentV1 {
+  readonly version: 'creative-series-intent-v1';
+  readonly id: string;
+  readonly projectId: string;
+  readonly revision: number;
+  readonly canaryRefId: string;
+  readonly groups: readonly CreativeSeriesGroupV1[];
+  readonly excludedRefIds: readonly string[];
+  readonly preserveMoodRefIds: readonly string[];
+  readonly neutralPatches: readonly CreativeSeriesNeutralPatchV1[];
+}
+export interface CreativeSeriesTargetHeadV1 {
+  readonly documentRefId: string;
+  readonly headTileId: string;
+  readonly snapshotRevision: number;
+  readonly groupId: string;
+  readonly anchorRefId: string;
+}
+export type CreativeSeriesExceptionCodeV1 =
+  | 'insufficient-samples' | 'exposure-out-of-range' | 'neutral-patch-unavailable'
+  | 'neutral-candidate-unavailable' | 'clipping-increased' | 'source-drift'
+  | 'unsupported-source' | 'preservation-unverifiable';
+export type CreativeSeriesTargetDecisionV1 =
+  | Readonly<CreativeSeriesTargetHeadV1 & {
+      disposition: 'candidate'; exposureMilliEv: number; temperatureOffsetPermille: number;
+      candidateDigest: string; proofDigest: string; previewDigest: string;
+    }>
+  | Readonly<CreativeSeriesTargetHeadV1 & { disposition: 'no-op' | 'excluded' }>
+  | Readonly<CreativeSeriesTargetHeadV1 & { disposition: 'exception'; reason: CreativeSeriesExceptionCodeV1 }>;
+export interface CreativeSeriesManifestV1 {
+  readonly version: 'creative-series-manifest-v1';
+  readonly id: string;
+  readonly assignmentId: string;
+  readonly assignmentDigest: string;
+  readonly projectId: string;
+  readonly projectUpdatedAt: number;
+  readonly intentDigest: string;
+  readonly canaryRefId: string;
+  readonly targets: readonly CreativeSeriesTargetDecisionV1[];
+}
+export interface CreativeSeriesAcceptanceV1 {
+  readonly manifestDigest: string;
+  readonly selectedTargetIds: readonly string[];
+  readonly selectedCount: number;
+}
+export interface CreativeSeriesExecutionPortV1 {
+  /** This descriptor is inert; CC9 requires its separate one-use local grant. */
+  executeManifest(manifest: CreativeSeriesManifestV1, acceptance: CreativeSeriesAcceptanceV1, signal: AbortSignal): Promise<void>;
 }
