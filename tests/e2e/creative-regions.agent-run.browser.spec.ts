@@ -221,3 +221,95 @@ test('creative two-region HDR composition proves both branches and retained corr
   if (!result.fallback && result.outsideEV === 2) expect(result.maximumOutside).toBe(16);
  }
 });
+
+/** Exposure-bearing original stays frozen through three corrections without Light Balance. */
+test('creative catalog HDR preservation keeps original outside through repeated corrections', async ({ page }, testInfo) => {
+  await page.goto('/');
+  const results = await page.evaluate(async () => {
+    const { Compositor } = await import('/src/engine/Compositor.ts');
+    const { createRasterLayer } = await import('/src/model/Layer.ts');
+    const { createDocument } = await import('/src/model/Document.ts');
+    const { captureRawTextureSnapshot } = await import('/src/engine/gl/rawTextureSnapshot.ts');
+    const { buildCreativeRegionMaskResourceV1 } = await import('/src/lib/automation/agent/creative/regions/regionalMaskResources.ts');
+    const { reviewedSelectionAlpha8DigestV1 } = await import('/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts');
+    const { evaluateCreativeCatalogHdrPreservationV1, createCreativeCatalogHdrPreservationProofRegistryV1 } = await import('/src/lib/automation/agent/creative/regions/regionalCatalogHdrPreservationProof.ts');
+    const { evaluateCreativePreservationV1 } = await import('/src/lib/automation/agent/creative/regions/regionalPreservationProof.ts');
+    const fixtureModuleUrl = '/tests/e2e/creative-region-fixtures.ts';
+    const { creativeRegionPixelFixtureV1 } = await import(fixtureModuleUrl) as typeof import('./creative-region-fixtures');
+    const { width, height, approvedAlpha8, opaqueRgba8 } = creativeRegionPixelFixtureV1();
+    for (const pixel of [0, 2, 3, 4, 5, 6, 7]) opaqueRgba8.set([255, 255, 255, 255], pixel * 4);
+    const frozenSource = { documentId: 'doc', revision: 1, generation: 1, resourceGeneration: 1, snapshotId: 'source' };
+    const region: CreativeAcceptedRegionSnapshotV1 = { binding: { acceptanceId: 'region', referenceCandidateId: 'reference', source: frozenSource, width, height, maskDigest: reviewedSelectionAlpha8DigestV1(width, height, approvedAlpha8)!, sourceGridMapping: 'identity-v1' }, approvedAlpha8, resourceGeneration: 1 };
+    const results = [];
+    for (const fallback of [false, true]) {
+      const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+      const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
+      if (!gl) throw Error('WebGL2 unavailable');
+      if (fallback) {
+        const get = gl.getExtension.bind(gl);
+        Object.defineProperty(gl, 'getExtension', { value: (name: string) => name === 'EXT_color_buffer_float' ? null : get(name) });
+      }
+      const compositor = new Compositor(canvas);
+      const base = createRasterLayer({ name: 'Frozen exposure reference', width, height });
+      const top = createRasterLayer({ name: 'Owned correction', width, height });
+      base.effects = [{ id: 'frozen-exposure', type: 'exposure', enabled: true, params: { exposure: 2, blackLevel: 0 } }];
+      compositor.uploadPixelsToLayer(base.id, width, height, opaqueRgba8);
+      compositor.duplicateLayerTexture(base.id, top);
+      const mask = buildCreativeRegionMaskResourceV1(region, top.id);
+      if (!mask) throw Error('Mask admission failed');
+      compositor.resources.uploadMaskData(top.id, width, height, mask.data);
+      let revision = 0;
+      const raw = (layers: Layer[]) => captureRawTextureSnapshot(gl, compositor.composite({ ...createDocument({ name: 'HDR preservation', width, height, layers }), revision: ++revision }).texture, 'resource-color');
+      const reference = raw([base]);
+      let parent = reference;
+      let parentCandidateId = 'reference';
+      let parentRecipe = 'reference-recipe';
+      const registry = createCreativeCatalogHdrPreservationProofRegistryV1();
+      for (const [sequence, temperature] of [.2, -.2, .05].entries()) {
+        const candidateId = `candidate-${sequence}`;
+        const recipeDigest = `recipe-${sequence}`;
+        const currentSource = { ...frozenSource, revision: sequence + 1 };
+        top.effects = [...base.effects, { id: 'owned-temperature', type: 'color-temperature', enabled: true, params: { temperature, tint: 0 } }];
+        const revised = raw([top]);
+        const candidate = raw([base, { ...top, hasMask: true, maskEnabled: true }]);
+        const input: import('@/lib/automation/agent/creative/creativeSessionTypes').CreativePreservationInputV1 = {
+          region,
+          reference: { role: 'reference', candidateId: 'reference', recipeDigest: 'reference-recipe', source: frozenSource, rendererGeneration: 1, pixels: reference },
+          parent: { role: 'parent', candidateId: parentCandidateId, recipeDigest: parentRecipe, source: currentSource, rendererGeneration: 1, pixels: parent },
+          revised: { role: 'revised', candidateId, recipeDigest, source: currentSource, rendererGeneration: 1, pixels: revised },
+          candidate: { role: 'candidate', candidateId, recipeDigest, source: currentSource, rendererGeneration: 1, pixels: candidate },
+          binding: { candidate: { sessionId: 'session', candidateId, parentCandidateId, referenceCandidateId: 'reference', source: currentSource, intentRevision: sequence + 1, sequence }, recipeDigest, referenceRecipeDigest: 'reference-recipe', referenceCandidateId: 'reference', parentCandidateId, regionAcceptanceId: 'region', maskDigest: region.binding.maskDigest, rendererGeneration: 1, proofDigest: 'untrusted' },
+        };
+        const report = evaluateCreativeCatalogHdrPreservationV1(input);
+        const handle = registry.provePreservation(input);
+        const unitProfile = evaluateCreativePreservationV1(input).code;
+        // Independent exact native outside witness covers both prior and current candidates.
+        let outsidePixelMismatches = 0;
+        for (let pixel = 0; pixel < width * height; pixel += 1) {
+          const coverage = approvedAlpha8[(height - 1 - Math.floor(pixel / width)) * width + pixel % width];
+          if (coverage === 0 && [0, 1, 2, 3].some(channel => candidate.data[pixel * 4 + channel] !== reference.data[pixel * 4 + channel] || parent.data[pixel * 4 + channel] !== reference.data[pixel * 4 + channel])) outsidePixelMismatches += 1;
+        }
+        results.push({ fallback, sequence, temperature, storage: candidate.storage, report, unitProfile, outsidePixelMismatches, minted: handle !== null, referenceMax: Math.max(...Array.from(reference.data, value => reference.storage === 'rgba8' ? value / 255 : value)), candidate: Array.from(candidate.data), parent: Array.from(parent.data), reference: Array.from(reference.data), revised: Array.from(revised.data), mask: Array.from(approvedAlpha8) });
+        if (handle) registry.revokePreservationProof(handle);
+        parent = candidate; parentCandidateId = candidateId; parentRecipe = recipeDigest;
+      }
+      registry.clear(); compositor.dispose();
+    }
+    return results;
+  });
+  const evidencePath = testInfo.outputPath('creative-native-hdr-preservation.json');
+  await writeFile(evidencePath, JSON.stringify(results, null, 2));
+  await testInfo.attach('creative-native-hdr-preservation', { path: evidencePath, contentType: 'application/json' });
+  expect(results).toHaveLength(6);
+  for (const result of results) {
+    expect(result.report.code, JSON.stringify(result)).toBe('proven');
+    expect(result.report.protectedMismatches).toBe(0);
+    expect(result.report.protectedSamples).toBe(32);
+    expect(result.outsidePixelMismatches).toBe(0);
+    expect(result.minted).toBe(true);
+    if (!result.fallback) {
+      expect(result.referenceMax).toBe(4);
+      expect(result.unitProfile).toBe('unverifiable');
+    }
+  }
+});

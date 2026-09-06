@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CreativePreservationInputV1, CreativePreservationFrameV1, CreativeSourceStampV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { createCreativeCatalogHdrPreservationProofRegistryV1, evaluateCreativeCatalogHdrPreservationV1 } from './regionalCatalogHdrPreservationProof';
 import { createCreativePreservationProofRegistryV1, evaluateCreativePreservationV1 } from './regionalPreservationProof';
 
 function fixture(): CreativePreservationInputV1 {
@@ -73,5 +74,75 @@ describe('preservation proof identity', () => {
     const next = registry.provePreservation(fixture())!;
     registry.clear();
     expect(registry.resolvePreservationProof(next)).toBeNull();
+  });
+});
+
+function hdrFixture(): CreativePreservationInputV1 {
+  const input = fixture();
+  for (let pixel = 0; pixel < 4; pixel += 1) {
+    const coverage = input.region.approvedAlpha8[(1 - Math.floor(pixel / 2)) * 2 + pixel % 2]! / 255;
+    for (let channel = 0; channel < 3; channel += 1) {
+      const index = pixel * 4 + channel;
+      input.reference.pixels.data[index] = 4;
+      input.parent.pixels.data[index] = 4;
+      input.revised.pixels.data[index] = .5;
+      input.candidate.pixels.data[index] = 4 + coverage * (.5 - 4);
+    }
+  }
+  return input;
+}
+
+describe('explicit catalog HDR preservation profile', () => {
+  it('supports exposure-bearing reference while the original profile still refuses HDR', () => {
+    const input = hdrFixture();
+    expect(evaluateCreativeCatalogHdrPreservationV1(input).code).toBe('proven');
+    expect(evaluateCreativePreservationV1(input).code).toBe('unverifiable');
+    expect(createCreativePreservationProofRegistryV1().provePreservation(input)).toBeNull();
+    expect(evaluateCreativePreservationV1(fixture()).bound).toBe(2 ** -11);
+  });
+  it('compares both candidate and advancing parent exactly to frozen C at q=0', () => {
+    for (const key of ['candidate', 'parent'] as const) {
+      const input = hdrFixture(); input[key].pixels.data[0] = 4.000001;
+      const result = evaluateCreativeCatalogHdrPreservationV1(input);
+      expect(result.code).toBe('failed');
+      expect(result.protectedMismatches).toBe(1);
+    }
+    const input = hdrFixture(); input.parent.pixels.data[4] = 3;
+    expect(evaluateCreativeCatalogHdrPreservationV1(input).code).toBe('proven');
+  });
+  it('keeps the HDR bound per sample without relaxing an unrelated dark feather', () => {
+    const input = hdrFixture();
+    input.reference.pixels.data[4] = .25;
+    input.revised.pixels.data[4] = .5;
+    input.candidate.pixels.data[4] = .25 + 64 / 255 * .25 + .001;
+    expect(evaluateCreativeCatalogHdrPreservationV1(input).code).toBe('failed');
+  });
+  it('refuses invalid HDR carriers and stale bindings without a proof', () => {
+    for (const value of [NaN, Infinity, -.001, 16.01]) {
+      const input = hdrFixture(); input.reference.pixels.data[4] = value;
+      expect(evaluateCreativeCatalogHdrPreservationV1(input).code).toBe('unverifiable');
+    }
+    const input = hdrFixture();
+    const stale = { ...input, parent: { ...input.parent, source: { ...input.parent.source, revision: 9 } } };
+    expect(createCreativeCatalogHdrPreservationProofRegistryV1().provePreservation(stale)).toBeNull();
+  });
+  it('keeps opaque handle authority private to the selected profile registry', () => {
+    const hdr = createCreativeCatalogHdrPreservationProofRegistryV1();
+    const unit = createCreativePreservationProofRegistryV1();
+    const input = hdrFixture();
+    const handle = hdr.provePreservation(input)!;
+    expect(handle).not.toBeNull();
+    const binding = hdr.resolvePreservationProof(handle)!;
+    expect(binding.proofDigest).toMatch(/^cc-catalog-hdr-preservation-v1:/);
+    expect(unit.resolvePreservationProof(handle)).toBeNull();
+    expect(hdr.resolvePreservationProof(unit.provePreservation(fixture())!)).toBeNull();
+    expect(hdr.resolvePreservationProof({ ...handle })).toBeNull();
+    input.candidate.pixels.data[0] = 8;
+    expect(hdr.resolvePreservationProof(handle)).toEqual(binding);
+    hdr.revokePreservationProof(handle);
+    expect(hdr.resolvePreservationProof(handle)).toBeNull();
+    const next = hdr.provePreservation(hdrFixture())!;
+    hdr.clear();
+    expect(hdr.resolvePreservationProof(next)).toBeNull();
   });
 });

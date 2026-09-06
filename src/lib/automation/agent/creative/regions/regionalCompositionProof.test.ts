@@ -51,13 +51,12 @@ describe('native two-region composition', () => {
     const input = fixture();
     input.region.approvedAlpha8[3] = 4;
     const maskDigest = reviewedSelectionAlpha8DigestV1(2, 2, input.region.approvedAlpha8)!;
-    input.region.binding = { ...input.region.binding, maskDigest };
-    input.binding = { ...input.binding, maskDigest };
+    const boundInput = { ...input, region: { ...input.region, binding: { ...input.region.binding, maskDigest } }, binding: { ...input.binding, maskDigest } };
     input.outside.pixels.data[4] = 3.69140625;
     input.inside.pixels.data[4] = 3.689453125;
     input.candidate.pixels.data[4] = 3.689453125;
     for (const channel of [5, 6]) input.candidate.pixels.data[channel] = .25 + 4 / 255 * .25;
-    const result = evaluateCreativeTwoRegionCompositionV1(input);
+    const result = evaluateCreativeTwoRegionCompositionV1(boundInput);
     expect(result.code).toBe('proven');
     expect(result.maxError).toBeCloseTo(.001922487745098067, 14);
     expect(result.bound).toBe(2 ** -9);
