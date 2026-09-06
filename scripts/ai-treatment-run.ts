@@ -81,7 +81,10 @@ export interface AiTreatmentRunnerArgs {
 }
 type Args = AiTreatmentRunnerArgs;
 type AiTreatmentAutomationWindow = Window & {
-  gimpshopAutomation?: { getStatus: () => unknown };
+  gimpshopAutomation?: {
+    getStatus: () => unknown;
+    readonly readiness?: { readonly state: 'detached' | 'awaiting-canvas-actions' | 'ready' };
+  };
 };
 interface Progress { afterDataUrl?: string; beforeDataUrl?: string; goal: string; message: string; runId: string; stage: AiTreatmentStage; targetCount: number; targetIndex: number; targetName: string; version: 1; }
 export interface PreparedAiTreatmentAsset {
@@ -955,7 +958,7 @@ async function replayAiTreatmentArtifactTarget(input: {
   }
 }
 
-async function openTrustedEditorPage(browser: Browser, appUrl: string): Promise<Page> {
+export async function openTrustedEditorPage(browser: Pick<Browser, 'newPage'>, appUrl: string): Promise<Page> {
   const page = await browser.newPage();
   // The first navigation drives Vite's on-demand transform of the whole app.
   // Playwright's 30 s default is a quiet-machine number for that work; see
@@ -963,12 +966,14 @@ async function openTrustedEditorPage(browser: Browser, appUrl: string): Promise<
   const startupBudgetMs = runnerStartupBudgetMs();
   const guard = await installRunnerPageTrustGuard(page, appUrl);
   try {
-    await page.goto(appUrl, { timeout: startupBudgetMs, waitUntil: 'networkidle' });
+    // The bridge may be installed before CanvasView registers its actions. Wait
+    // on its live readiness contract, not an unrelated network-quiet interval.
+    await page.goto(appUrl, { timeout: startupBudgetMs, waitUntil: 'domcontentloaded' });
     guard.assertTrusted();
-    await page.waitForFunction(() => Boolean((window as AiTreatmentAutomationWindow).gimpshopAutomation), undefined, { timeout: startupBudgetMs });
+    await page.waitForFunction(() => (window as AiTreatmentAutomationWindow).gimpshopAutomation?.readiness?.state === 'ready', undefined, { timeout: startupBudgetMs });
     guard.assertTrusted();
     const expectedApp = await page.evaluate(() => (
-      Boolean((window as AiTreatmentAutomationWindow).gimpshopAutomation)
+      (window as AiTreatmentAutomationWindow).gimpshopAutomation?.readiness?.state === 'ready'
       && document.title.includes('GIMPshop')
     ));
     guard.assertTrusted();

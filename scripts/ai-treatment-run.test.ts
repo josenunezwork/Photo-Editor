@@ -25,6 +25,7 @@ import {
   executeAiTreatmentToolCall,
   installRunnerPageTrustGuard,
   mockApprovedRolloutResponder,
+  openTrustedEditorPage,
   parseAiTreatmentRunnerArgs,
   planExternalAiTreatmentArtifact,
   preflightAiTreatmentAssets,
@@ -992,6 +993,52 @@ describe('AI treatment external runner guards', () => {
     expect(() => assertRunnerStayedOnAppUrl('http://127.0.0.1:5179/', 'https://example.com/')).toThrow('redirected away');
     expect(() => assertRunnerStayedOnAppUrl('http://127.0.0.1:5179/', 'http://127.0.0.1:5179/spoof')).toThrow('redirected away');
     expect(() => assertRunnerStayedOnAppUrl('http://127.0.0.1:5179/', 'http://127.0.0.1:5179/')).not.toThrow();
+  });
+
+  it('waits for canvas actions after DOM readiness and rechecks the bridge before returning a trusted page', async () => {
+    const appUrl = 'http://127.0.0.1:5179/';
+    const bridge = { readiness: { state: 'awaiting-canvas-actions' } };
+    const navigation = vi.fn(async () => undefined);
+    const close = vi.fn(async () => undefined);
+    const unroute = vi.fn(async () => undefined);
+    const waitForFunction = vi.fn(async (predicate: () => boolean) => {
+      expect(predicate()).toBe(false);
+      bridge.readiness.state = 'ready';
+      expect(predicate()).toBe(true);
+    });
+    const page = {
+      close,
+      evaluate: async (predicate: () => boolean) => predicate(),
+      goto: navigation,
+      off: vi.fn(),
+      on: vi.fn(),
+      route: async () => undefined,
+      unroute,
+      url: () => appUrl,
+      waitForFunction,
+    } as unknown as Page;
+    vi.stubGlobal('window', { gimpshopAutomation: bridge });
+    vi.stubGlobal('document', { title: 'GIMPshop Web' });
+    try {
+      expect(await openTrustedEditorPage({ newPage: async () => page }, appUrl)).toBe(page);
+      expect(navigation).toHaveBeenCalledWith(appUrl, { timeout: runnerStartupBudgetMs(), waitUntil: 'domcontentloaded' });
+      expect(waitForFunction).toHaveBeenCalledOnce();
+      expect(close).not.toHaveBeenCalled();
+
+      // A live facade can detach after a successful poll. The final check must
+      // reject it and dispose the page rather than trusting the earlier state.
+      bridge.readiness.state = 'awaiting-canvas-actions';
+      waitForFunction.mockImplementationOnce(async (predicate: () => boolean) => {
+        bridge.readiness.state = 'ready';
+        expect(predicate()).toBe(true);
+        bridge.readiness.state = 'detached';
+      });
+      await expect(openTrustedEditorPage({ newPage: async () => page }, appUrl)).rejects.toThrow('automation marker');
+      expect(close).toHaveBeenCalledOnce();
+      expect(unroute).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('poisons a pixel-bearing page after a delayed redirect attempt', async () => {
