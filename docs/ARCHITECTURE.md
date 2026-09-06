@@ -458,6 +458,8 @@ src/ui/automation/agentRun/reviewed/           procedure mounts, recovery, proce
 src/ui/automation/agentRun/provider/           browser-provider controls and transports
 src/ui/automation/agentRun/ghost/              first-use on-device Ghost storyboard
 src/ui/automation/agentRun/creative/           continuous asking and reviewed correction UI
+src/ui/automation/agentRun/creative/instruments/ bounded treatment controls and retained directions
+src/ui/automation/agentRun/creative/references/ local reference and project-example presentation
 src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review

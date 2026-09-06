@@ -120,6 +120,8 @@ src/
         provider/     # browser-provider controls and bounded transport selection
         ghost/        # first-use on-device Ghost storyboard surface
         creative/     # continuous asking, regional correction, and explicit candidate review
+          instruments/ # bounded live treatment controls and retained directions
+          references/ # explicit local references and inspectable project examples
         hooks/        # Agent Run policy, keyboard, receipt, rewind, and candidate hooks
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review
