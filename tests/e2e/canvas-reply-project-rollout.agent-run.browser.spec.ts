@@ -42,6 +42,12 @@ function primaryAgentAction(workspace: ReturnType<Page['getByRole']>) {
   return workspace.locator('[data-agent-run-primary-action]');
 }
 
+async function projectSummary(page: Page, projectId: string) {
+  const project = (await libraryApi(page).listProjects()).find((candidate) => candidate.id === projectId);
+  if (!project) throw new Error('The project summary is unavailable.');
+  return project;
+}
+
 /**
  * A project holding three snapshot-backed photos, whose CANARY — the live,
  * linked one — is the layered sample.
@@ -77,25 +83,38 @@ async function openProjectWithThreePhotos(
   // flight, and a click onto a disabled button is silent.
   await expect(add).toBeEnabled();
   await add.click();
-  await expect
-    .poll(async () => (await api.getProjectAnalytics(project.id)).documentCount)
-    .toBe(1);
+  await expect.poll(async () => (await projectSummary(page, project.id)).documents).toHaveLength(1);
+  const first = (await projectSummary(page, project.id)).documents[0];
+  if (!first) throw new Error('The first project document summary is unavailable.');
 
   await api.createBlankDocument(320, 200, 'Second photo');
   await expect(add).toBeEnabled();
   await add.click();
-  await expect
-    .poll(async () => (await api.getProjectAnalytics(project.id)).documentCount)
-    .toBe(2);
+  await expect.poll(async () => (await projectSummary(page, project.id)).documents).toHaveLength(2);
+  const secondSummary = await projectSummary(page, project.id);
+  expect(secondSummary.documents[0]?.id).toBe(first.id);
+  const second = secondSummary.documents[1];
+  if (!second) throw new Error('The second project document summary is unavailable.');
 
   await page.getByRole('button', { name: 'Open the Project Hub' }).click();
   await page.locator('[data-hub-nav="start"]').click();
   await openLayeredSample(page);
   await expect(add).toBeEnabled();
   await add.click();
-  await expect
-    .poll(async () => (await api.getProjectAnalytics(project.id)).documentCount)
-    .toBe(3);
+  await expect.poll(async () => (await projectSummary(page, project.id)).documents).toHaveLength(3);
+  const finalSummary = await projectSummary(page, project.id);
+  const third = finalSummary.documents[2];
+  if (!third) throw new Error('The canary project document summary is unavailable.');
+  expect(finalSummary.documents.map((document) => document.id)).toEqual([
+    first.id,
+    second.id,
+    third.id,
+  ]);
+  expect(finalSummary.documents.map((document) => document.sourceKind)).toEqual([
+    'snapshot',
+    'snapshot',
+    'snapshot',
+  ]);
 
   await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
   await expect(agentRunWorkspace(page)).toBeVisible();
@@ -201,20 +220,21 @@ async function runAndKeepExposureLook(
   await keep.click();
 }
 
-/** Every durable job this device holds, with the two facts CR9 promises about. */
-async function durableJobs(page: Page): Promise<
-  { kind: string; authority: unknown; targets: string[] }[]
+/** Read every durable rollout record so cardinality stays part of the proof. */
+async function durableProjectLookRollouts(page: Page): Promise<
+  { authority: unknown; targets: string[] }[]
 > {
   return page.evaluate(async () => {
-    const store = await import('/src/state/automationJobsStore.ts');
-    await store.useAutomationJobsStore.getState().hydrate();
-    return store.useAutomationJobsStore.getState().jobs.map((job) => ({
-      kind: job.plan.kind,
-      authority: job.plan.executionAuthority,
-      targets: (job.plan.projectLookRollout?.targetWitnesses ?? []).map(
-        (target) => target.documentRefId,
-      ),
-    }));
+    const database = await import('/src/lib/automation/project/jobs/database.ts');
+    const { jobs } = await database.automationJobsDatabase.list();
+    return jobs
+      .filter((job) => job.plan.kind === 'project-look-rollout-v1')
+      .map((job) => ({
+        authority: job.plan.executionAuthority,
+        targets: (job.plan.projectLookRollout?.targetWitnesses ?? []).map(
+          (target) => target.documentRefId,
+        ),
+      }));
   });
 }
 
@@ -259,18 +279,10 @@ test('counts only the photo that can actually run, and queues one authority-none
   await expect(
     workspace.getByTestId('agent-run-project-look-rollout-queued'),
   ).toContainText('1 photo queued locally.');
-  await expect
-    .poll(async () =>
-      (await durableJobs(page)).filter(
-        (job) => job.kind === 'project-look-rollout-v1',
-      ).length,
-    )
-    .toBe(1);
-  const rollout = (await durableJobs(page)).find(
-    (job) => job.kind === 'project-look-rollout-v1',
-  );
-  expect(rollout?.authority).toBe('none');
-  expect(rollout?.targets).toHaveLength(1);
+  const rollouts = await durableProjectLookRollouts(page);
+  expect(rollouts).toHaveLength(1);
+  expect(rollouts[0]?.authority).toBe('none');
+  expect(rollouts[0]?.targets).toHaveLength(1);
   browserErrors.assertClean();
 });
 
@@ -292,8 +304,6 @@ test('keeps the ADR 0028 bridge, verbatim, for a kept run bound to no Assignment
   await expect(
     workspace.getByTestId('agent-run-project-look-rollout'),
   ).toHaveCount(0);
-  expect(
-    (await durableJobs(page)).some((job) => job.kind === 'project-look-rollout-v1'),
-  ).toBe(false);
+  expect(await durableProjectLookRollouts(page)).toHaveLength(0);
   browserErrors.assertClean();
 });

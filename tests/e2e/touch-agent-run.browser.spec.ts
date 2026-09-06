@@ -194,6 +194,114 @@ async function openAgentRunOnLayeredSample(page: Page): Promise<Locator> {
   return workspace;
 }
 
+/**
+ * A small but real imported image for phone-only interaction cases.
+ *
+ * The source stays binary at its alpha boundary (a fully transparent frame and
+ * fully opaque center) so the import and provenance paths still have an alpha
+ * edge to inspect. The center is a deterministic two-axis gradient, rather
+ * than a flat swatch, so the Agent Run measurement and exact-preview paths
+ * retain actual image content. The decode-side check rejects a browser PNG
+ * encode that would weaken either fixture invariant before the file is dropped.
+ */
+async function openAgentRunOnTouchRasterFixture(page: Page): Promise<Locator> {
+  await openFreshEditor(page);
+  const canvas = page.locator('#canvas-workspace');
+  await expect(canvas).toBeVisible();
+  const dataTransfer = await page.evaluateHandle(async () => {
+    const width = 384;
+    const height = 240;
+    const border = 16;
+    const source = document.createElement('canvas');
+    source.width = width;
+    source.height = height;
+    const context = source.getContext('2d');
+    if (!context) throw new Error('No 2D context for the phone raster fixture.');
+    const image = context.createImageData(width, height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 4;
+        const transparent = x < border || x >= width - border || y < border || y >= height - border;
+        if (transparent) continue;
+        const xRatio = (x - border) / (width - border * 2 - 1);
+        const yRatio = (y - border) / (height - border * 2 - 1);
+        image.data[offset] = Math.round(36 + 184 * xRatio);
+        image.data[offset + 1] = Math.round(48 + 152 * yRatio);
+        image.data[offset + 2] = Math.round(222 - 126 * xRatio);
+        image.data[offset + 3] = 255;
+      }
+    }
+    context.putImageData(image, 0, 0);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      source.toBlob((result) => resolve(result), 'image/png');
+    });
+    if (!blob) throw new Error('The phone raster fixture PNG did not encode.');
+    const bitmap = await createImageBitmap(blob);
+    const decoded = document.createElement('canvas');
+    decoded.width = width;
+    decoded.height = height;
+    const decodedContext = decoded.getContext('2d');
+    if (!decodedContext) throw new Error('No decode context for the phone raster fixture.');
+    decodedContext.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const decodedPixels = decodedContext.getImageData(0, 0, width, height).data;
+    const alphaAt = (x: number, y: number) => decodedPixels[(y * width + x) * 4 + 3];
+    const redAt = (x: number, y: number) => decodedPixels[(y * width + x) * 4];
+    if (
+      alphaAt(0, 0) !== 0
+      || alphaAt(border, border) !== 255
+      || alphaAt(Math.floor(width / 2), Math.floor(height / 2)) !== 255
+      || redAt(border, Math.floor(height / 2)) >= redAt(width - border - 1, Math.floor(height / 2))
+    ) {
+      throw new Error('The phone raster fixture lost its binary alpha border or gradient center.');
+    }
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], 'phone-agent-run-gradient.png', { type: 'image/png' }));
+    return transfer;
+  });
+  await canvas.dispatchEvent('dragover', { dataTransfer });
+  await canvas.dispatchEvent('drop', { dataTransfer });
+  await dataTransfer.dispose();
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().setExperienceMode('pro');
+  });
+  await expect.poll(async () => page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const document = state.document;
+    const active = document?.layers.find((layer) => layer.id === document.activeLayerId);
+    const raster = active?.type === 'raster'
+      ? active
+      : document?.layers.find((layer) => layer.type === 'raster');
+    const pixels = raster ? state.resourceBridge?.readLayerPixels?.(raster) : null;
+    if (!document || !raster || !pixels) return null;
+    const alphaAt = (x: number, y: number) => pixels.data[(y * pixels.width + x) * 4 + 3];
+    const redAt = (x: number, y: number) => pixels.data[(y * pixels.width + x) * 4];
+    return {
+      dimensions: [document.width, document.height, pixels.width, pixels.height],
+      gradient: redAt(16, 120) < redAt(367, 120),
+      sourceName: raster.sourceProvenance?.original.name ?? null,
+      transparentBorder: alphaAt(0, 0) === 0,
+      opaqueCenter: alphaAt(192, 120) === 255,
+    };
+  })).toEqual({
+    dimensions: [384, 240, 384, 240],
+    gradient: true,
+    sourceName: 'phone-agent-run-gradient.png',
+    transparentBorder: true,
+    opaqueCenter: true,
+  });
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  await expect(workspace).toHaveCount(1);
+  await expect(workspace).toBeVisible();
+  return workspace;
+}
+
 async function activeAgentLayerHandle(page: Page): Promise<string> {
   return page.evaluate(async () => {
     const graphModule = await import(
@@ -1206,9 +1314,12 @@ async function stageReviewedRegion(page: Page): Promise<void> {
     const state = editor.useEditorStore.getState();
     const document = state.document;
     if (!document) throw new Error('No document is open.');
-    const base = document.layers.find((layer) => layer.name === 'Base gradient plate');
-    if (!base) throw new Error('The sample base layer is missing.');
-    state.setActiveLayer(base.id);
+    const active = document.layers.find((layer) => layer.id === document.activeLayerId);
+    const raster = active?.type === 'raster'
+      ? active
+      : document.layers.find((layer) => layer.type === 'raster');
+    if (!raster) throw new Error('The document has no active raster layer.');
+    state.setActiveLayer(raster.id);
     const data = new Float32Array(document.width * document.height);
     for (let y = Math.floor(document.height * 0.3); y < Math.floor(document.height * 0.6); y += 1) {
       for (let x = Math.floor(document.width * 0.3); x < Math.floor(document.width * 0.6); x += 1) {
@@ -1226,7 +1337,7 @@ test('Circle It on a phone: the review takes the non-modal peek, and only the la
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  const workspace = await openAgentRunOnLayeredSample(page);
+  const workspace = await openAgentRunOnTouchRasterFixture(page);
   const canvas = page.locator('#canvas-workspace');
   const modalSheet = page.locator('[data-agent-workspace-sheet="open"]');
   const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
@@ -1354,15 +1465,12 @@ test('Circle It on a phone: the review takes the non-modal peek, and only the la
  * How long the shipped human-only Pixel Provenance reading may take to appear.
  *
  * `inspectPixelProvenance` is a synchronous walk of up to 64 compositor stages
- * and the spatial ones re-render the whole document, so on the 1600 x 1000
- * layered sample it blocks the main thread for about twenty seconds. Measured
- * in Chromium on 2026-09-04 from the desktop scenario's own pin: 19,861 ms WITH
- * CR6b's display-only sidecar and 20,447 ms WITHOUT it — the sidecar is not the
- * cost, the shipped reading is, and `docs-screenshots.spec.ts` has budgeted
- * 30 s for the same dialog on the same document since 2026-08-31. North-star
- * § 11.32 recorded shrinking it as a `pixelProvenance.ts` task for the owner,
- * outside this program. The wait below still rides the dialog itself; only its
- * budget is honest about what the product does.
+ * and the spatial ones re-render the whole document. Desktop provenance keeps
+ * its full-size layered fixture and its independently measured budget. This
+ * phone interaction case imports the guarded 384 × 240 raster above instead:
+ * it still exercises the same inspector route twice, but its binary alpha edge
+ * and opaque gradient center are verified before Agent Run opens. The wait
+ * remains on the dialog itself rather than a guessed delay.
  */
 const PIXEL_PROVENANCE_READING_TIMEOUT_MS = 45_000;
 
@@ -1372,11 +1480,11 @@ const PROVENANCE_CLOSE_LABEL = 'Close Pixel Provenance Inspector dialog';
 test('post-edit change marks take the non-modal seat on a phone, and Keep settles them', async ({
   page,
 }) => {
-  // Two readings of the shipped 64-stage provenance walk, at ~20 s each, plus
-  // the run. The budget is named rather than guessed; see the constant above.
+  // Two readings of the shipped provenance route, plus the run. The budget is
+  // named rather than guessed; see the constant above.
   test.setTimeout(180_000);
   const browserErrors = collectBrowserErrors(page);
-  const workspace = await openAgentRunOnLayeredSample(page);
+  const workspace = await openAgentRunOnTouchRasterFixture(page);
   const canvas = page.locator('#canvas-workspace');
   const modalSheet = page.locator('[data-agent-workspace-sheet="open"]');
   const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
