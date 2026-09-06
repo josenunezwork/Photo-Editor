@@ -122,7 +122,9 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       await expectInViewport(page, detail.locator('[data-project-ingest-add-files]'), 'add files action');
       await expectInViewport(page, detail.locator('[data-project-export-archive]'), 'export project action');
 
-      const tile = detail.locator('[data-project-doc-tile]').first();
+      const tileId = await detail.locator('[data-project-doc-tile]').first().getAttribute('data-project-doc-tile');
+      if (!tileId) throw new Error('The grid document has no stable Library identity.');
+      const tile = detail.locator(`[data-project-doc-tile="${tileId}"]`);
       const ratingStar = tile.locator('[data-project-doc-rating-star="4"]');
       const flagToggle = tile.locator('[data-project-doc-flag-toggle]').first();
       await expectInViewport(page, ratingStar, 'document rating control');
@@ -158,8 +160,15 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       await filmstrip.locator('[data-cull-film-item]').nth(1).focus();
       await expect(filmstrip.locator('[data-cull-film-item]').nth(1)).toBeFocused();
       if (width === PHONE_WIDTHS[0]) {
-        await cull.locator('[data-cull-rating-star="2"]').click();
+        // The grid sorts newest first; Cull retains project insertion order.
+        // Select the exact document picked above instead of assuming index zero
+        // identifies the same photo in both surfaces. Focus alone does not select.
+        const pickedFilmItem = filmstrip.locator(`[data-cull-film-item="${tileId}"]`);
+        await pickedFilmItem.click();
+        await expect(filmstrip.locator('[data-cull-film-current="true"]')).toHaveAttribute('data-cull-film-item', tileId);
         const cullPick = cull.locator('[data-cull-flag-pick]');
+        await expect(cullPick).toHaveAttribute('aria-pressed', 'true');
+        await cull.locator('[data-cull-rating-star="2"]').click();
         await cullPick.click();
         // The grid set this document to Pick immediately before opening Cull, so
         // clicking the pressed Pick button clears it. Wait for the durable store
