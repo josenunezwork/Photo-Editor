@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('creative provisional instrument WebGL continuity', () => {
-  it('renders three warmth refinements like fresh pairs without changing the pristine or owned-base head', async () => {
+  it('renders three warmth refinements without changing pristine, owned-base, plain-pair or instrument-pair heads', async () => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
@@ -28,13 +28,14 @@ describe('creative provisional instrument WebGL continuity', () => {
           compositor.resources.uploadMaskData('top', width, height, mask);
           const read = (doc: import('@/model/Document').Document) => { compositor.invalidate(); return [...compositor.readCompositePixelsSrgb(doc).data]; };
           const treatments: import('./creativeSessionTypes').CreativeWholePhotoTreatmentV1[] = [
+            { templateId: 'warm-color' }, { templateId: 'exposure-temperature-v1', exposureMilliEv: 250, temperaturePermille: -100 },
             { templateId: 'warm-color' }, { templateId: 'exposure-temperature-v1', exposureMilliEv: 250, temperaturePermille: -100 }];
           return treatments.map((treatment, mode) => {
-            const referenceIds = mode === 0 ? ['primary'] : ['primary', 'reference-temperature'];
-            const inherited = mode === 0 ? [] : ['inherited-exposure'];
+            const referenceIds = treatment.templateId === 'exposure-temperature-v1' ? ['primary', 'reference-temperature'] : ['primary'];
+            const inherited = treatment.templateId === 'exposure-temperature-v1' ? ['inherited-exposure'] : [];
             const reference = directions.buildCreativeTypedCandidateDocumentV1({ sourceDocument: source, sourceLayerId: 'base', treatment, ownedEffectIds: referenceIds });
             if (!reference.ok) throw new Error(reference.code);
-            const current = structuredClone(mode === 0 ? source : reference.document); current.revision += mode;
+            let current = structuredClone(mode === 0 ? source : reference.document); current.revision += mode;
             const stamp = { documentId: 'doc', revision: current.revision, generation: 1, resourceGeneration: 1, snapshotId: 'current' };
             const pair = { baseLayerId: 'base', baseEffectId: 'primary', correctionLayerId: 'top', correctionEffectId: 'regional-temperature' };
             let parent: import('./creativeSessionTypes').CreativeProvisionalInstrumentV1 = {
@@ -44,7 +45,7 @@ describe('creative provisional instrument WebGL continuity', () => {
                 semanticEditId: 'edit', regionAcceptanceId: 'region', parentCandidateId: 'reference', referenceCandidateId: 'reference' },
               ownership: pair, insideExposureEffectId: 'inside', outsideExposureEffectId: 'outside', inheritedEffectIds: inherited,
             };
-            const base: import('./creativeSessionTypes').CreativeCorrectionDocumentInputV1 = {
+            let base: import('./creativeSessionTypes').CreativeCorrectionDocumentInputV1 = {
               currentDocument: current, referenceDocument: reference.document, referenceTreatment: treatment,
               referenceOwnedEffectIds: referenceIds, correctionInheritedEffectIds: inherited, ownership: pair,
               intent: { kind: 'correction', target: 'region', preservation: 'keep-complement', tint: 0, temperaturePermille: 80,
@@ -52,6 +53,19 @@ describe('creative provisional instrument WebGL continuity', () => {
               region: { acceptanceId: 'region', referenceCandidateId: 'reference', width, height, maskDigest: 'a'.repeat(64), sourceGridMapping: 'identity-v1',
                 source: { ...stamp, revision: reference.document.revision, snapshotId: 'reference-source' } },
             };
+            if (mode >= 2) {
+              const plain = corrections.buildCreativeCorrectionDocumentV1(base);
+              if (!plain.ok) throw new Error(plain.code);
+              const old = mode === 2 ? plain : instruments.buildCreativeInstrumentDocumentV1({ ...base, currentDocument: plain.document,
+                intent: { ...parent.intent, balanceMillistops: 200, liftMillistops: 100 }, temperaturePermille: 80,
+                insideExposureEffectId: 'inside', outsideExposureEffectId: 'outside' });
+              if (!old.ok) throw new Error(old.code);
+              current = old.document; current.revision += 1;
+              base = { ...base, currentDocument: current };
+              parent = { ...parent, parentCandidate: { ...parent.parentCandidate,
+                source: { ...parent.parentCandidate.source, revision: current.revision } } };
+            }
+            const actualBefore = read(current);
             state.useEditorStore.setState({ document: current });
             const initialStore = state.useEditorStore.getState();
             const initialUndoCount = initialStore.history.undoStack.length;
@@ -74,16 +88,18 @@ describe('creative provisional instrument WebGL continuity', () => {
                 sequence: parent.parentCandidate.sequence + 1, intentRevision: parent.parentCandidate.intentRevision + 1 } };
               return frame;
             });
-            return { firstFrame, frames, currentRevision: current.revision, unchangedHead: JSON.stringify(base) === original,
+            return { firstFrame, frames, actualBefore, actualAfter: read(current), expectedActualLayerCount: mode >= 2 ? 2 : 1, currentRevision: current.revision, unchangedHead: JSON.stringify(base) === original,
               noHistory: state.useEditorStore.getState().history === initialStore.history
                 && initialStore.history.undoStack.length === initialUndoCount && initialStore.history.redoStack.length === initialRedoCount,
               actualHeadIdentityUnchanged: state.useEditorStore.getState().document === current,
-              actualLayerCount: current.layers.length, expectedEffectsPerLayer: mode === 0 ? 2 : 3 };
+              actualLayerCount: current.layers.length, expectedEffectsPerLayer: inherited.length + 2 };
           });
         } finally { compositor.dispose(); }
       });
       for (const result of results) {
-        expect(result.unchangedHead).toBe(true); expect(result.noHistory).toBe(true); expect(result.actualHeadIdentityUnchanged).toBe(true); expect(result.actualLayerCount).toBe(1);
+        expect(result.unchangedHead).toBe(true); expect(result.noHistory).toBe(true); expect(result.actualHeadIdentityUnchanged).toBe(true); expect(result.actualLayerCount).toBe(result.expectedActualLayerCount);
+        expect(result.actualAfter).toEqual(result.actualBefore);
+        if (result.expectedActualLayerCount === 2) expect(result.firstFrame).not.toEqual(result.actualBefore);
         let previous = result.firstFrame;
         for (const frame of result.frames) {
           expect(frame.actual).toEqual(frame.fresh); expect(frame.actual).not.toEqual(previous);
