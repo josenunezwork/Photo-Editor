@@ -38,6 +38,12 @@ The delegated implementing agent resolves durable source availability as follows
 
 A missing, corrupt or deleted example Blob, removed project membership, or revoked supporting event invalidates the corresponding future influence. No substituted image can repair that identity. Same-document borrowing still requires a live exact candidate/lineage witness and is not weakened by this saved-asset rule. An operation on the current photograph must independently resolve its current full-resolution source, candidate and publication proofs. This clarification makes the earlier missing-source rule concrete for the deliberately retained example asset without claiming that a 512 px preview proves full-resolution fidelity.
 
+## Explicit preference provenance — 2026-09-06
+
+An explicit Save Preferences action may identify the live creative session's existing Assignment even when that Assignment is ephemeral. The saved project owns the bounded event; the Assignment identifier records provenance and does not cause a new task, Assignment record, conversation or prompt to be persisted. A preference requires an actually inspected example and the exact kept settlement, command and source identities. Ordinary Keep still writes no positive preference event. Undo records its negative settlement identity even when Save is pending, so a delayed write cannot restore the revoked influence. Cleanup of an existing persisted Assignment retains its normal deletion fences.
+
+Saved-temperature reuse borrows only the catalog-admitted recorded temperature. It does not promise to reproduce a regional composite, exposure treatment or complete photographic look. Its action and explanation must identify that property; the current photograph still goes through a fresh displayed preview and checked Keep.
+
 
 ## Durable Undo at capacity — 2026-09-06
 
