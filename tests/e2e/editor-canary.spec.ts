@@ -1,3 +1,4 @@
+import { openCompactLayerPanelDocument } from './compact-editor-fixtures';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
@@ -1057,7 +1058,7 @@ test('sample, comparison, mode toggle, and project roundtrip preserve the render
 test('layer panel multi-select uses real modifiers, keyboard extension, and one native batch drag', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await openLayeredSample(page);
+  await openCompactLayerPanelDocument(page);
 
   const list = page.getByRole('treegrid', { name: 'Layers' });
   const headline = list.getByRole('row', { name: 'Editable headline text', exact: true });
@@ -2025,7 +2026,7 @@ test('never mounts the editor Guard for a session that made no keyless choice', 
   });
 
   await openFreshEditor(page);
-  await openLayeredSample(page);
+  await openCompactLayerPanelDocument(page);
   await page
     .getByRole('treegrid', { name: 'Layers' })
     .getByRole('row', { exact: true, name: 'Base gradient plate' })
