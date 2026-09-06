@@ -1,3 +1,6 @@
+import { createCreativeReferenceHostV1 } from '@/ui/automation/agentRun/creative/references/creativeReferenceHost';
+import { CreativeReferencesPanel } from '@/ui/automation/agentRun/creative/references/CreativeReferencesPanel';
+import { getCreativeCandidateTemperaturePermilleV1 } from '@/lib/automation/agent/creative/instrumentCorrectionMappingV1';
 import { CreativeSessionExperience } from '@/ui/automation/agentRun/creative/CreativeSessionExperience';
 import { compileCreativeInitialIntentV1 } from '@/lib/automation/agent/creative/creativeCorrectionCompiler';
 import { creativeDraftBindingsMatchV1, type CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
@@ -10003,12 +10006,38 @@ export function AgentRunWorkspace({
         if (after && creativeDraftBinding?.regionAcceptanceId === null && creativeDraftBindingsMatchV1(creativeDraftBinding, before)) setCreativeDraftBinding(after);
       }
       refreshCreativeView(value => value + 1);
+      if (accepted && (intent.type === 'accept-region' || intent.type === 'keep')) requestAnimationFrame(() => creativeComposerRef.current?.focus({ preventScroll: true }));
     });
   };
+  const creativeReferences = useMemo(() => creativeSession ? createCreativeReferenceHostV1({
+    getSaveContext: () => {
+      const context = creativeSession.getContext();
+      if (!handoffProjectId || !context.candidate || !context.treatment || !['preview-ready', 'kept'].includes(creativeSession.getView().phase)) return null;
+      return { projectId: handoffProjectId, assignmentId: null, sourceDigest: context.sourceDigest, sourceGeneration: context.source.generation,
+        candidateId: context.candidate.identity.candidateId, treatment: context.treatment };
+    },
+    captureCurrentPreview: async () => (await creativeSession.captureImage('candidate'))?.blob ?? null,
+    onPropose: async treatment => { if (!await creativeSession.previewTreatment(treatment)) throw new Error('Creative preview refused'); },
+    getBorrowContext: () => creativeSession.getContext().correctionContext,
+    borrowPort: {
+      resolveBorrowSource: (id, context) => {
+        const current = creativeSession.getContext();
+        if (!['preview-ready', 'kept'].includes(creativeSession.getView().phase) || current.correctionContext?.parent !== context.parent
+          || current.correctionContext.ownership !== context.ownership || current.correctionContext.region !== context.region) return null;
+        return current.retainedCandidates.find(candidate => candidate.identity.candidateId === id) ?? null;
+      },
+      readTemperature: getCreativeCandidateTemperaturePermilleV1,
+    },
+    onBorrow: async intent => { if (!await creativeSession.previewCorrection(intent)) throw new Error('Creative borrow refused'); },
+  }) : null, [creativeSession, handoffProjectId]);
+  useEffect(() => () => creativeReferences?.dispose(), [creativeReferences]);
+  const creativeBorrowChoices = creativeSession?.getContext().retainedCandidates.filter(candidate => getCreativeCandidateTemperaturePermilleV1(candidate) !== null)
+    .map(candidate => ({ candidateId: candidate.identity.candidateId, label: candidate.identity.candidateId })) ?? [];
   const creativeExperience = creativeSession && creativeView ? (
     <CreativeSessionExperience compact={canvasReplyPeek.effectiveSheetMode === 'peek'} view={{ ...creativeView, draftBinding: creativeDraftBinding }} draft={creativeDraft}
       onDraftChange={(text, binding) => { setCreativeDraft(text); setCreativeDraftBinding(binding); }}
-      onIntent={dispatchCreativeIntent} composerRef={creativeComposerRef} />
+      onIntent={dispatchCreativeIntent} composerRef={creativeComposerRef}
+      fallback={creativeReferences ? <CreativeReferencesPanel host={creativeReferences} projectId={handoffProjectId || null} borrowChoices={creativeView.regionStatus === 'accepted' ? creativeBorrowChoices : []} /> : null} />
   ) : null;
 
   const [canvasReplyAttempt, setCanvasReplyAttempt] = useState(0);
