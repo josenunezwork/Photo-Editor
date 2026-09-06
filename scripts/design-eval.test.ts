@@ -1,12 +1,20 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   DESIGN_LAB_BASELINE_V1, parseLabBaselineV1, serializeLabBaselineV1,
   type LabBaselineV1,
 } from '@/lib/automation/studio/lab/labBaseline';
+import type { LabScorecardV1 } from '@/lib/automation/studio/lab/labScorecard';
+
+const { runDesignLabV1 } = vi.hoisted(() => ({ runDesignLabV1: vi.fn() }));
+
+vi.mock('@/lib/automation/studio/lab/labScorecard', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/automation/studio/lab/labScorecard')>(),
+  runDesignLabV1,
+}));
 
 // The script runs its own gate on import unless this is set. Same shape as
 // `check-bundle-budget.ts`'s boundary imports.
@@ -67,15 +75,39 @@ function memoryIo(files: ReadonlyMap<string, string>): Recorded & {
 
 const committed = parseLabBaselineV1(JSON.parse(readFileSync(BASELINE_PATH, 'utf8')));
 
+let reusableComparisonScorecard: Promise<LabScorecardV1> | null = null;
+let realRunDesignLabV1: ((options?: { readonly keepSamples?: boolean }) => Promise<LabScorecardV1>) | null = null;
+
 function options(overrides: Partial<ReturnType<typeof parseDesignEvalArgsV1>> = {}) {
   return { ...parseDesignEvalArgsV1([]), ...overrides };
 }
 
 describe('design:eval CLI', () => {
-  beforeAll(() => {
+  beforeAll(async () => {
     // The committed baseline is the thing every other assertion here is relative
     // to. If it will not parse, nothing below means anything.
     expect(committed, `${BASELINE_PATH} is not a readable design-eval baseline`).not.toBeNull();
+
+    // Baseline/error tests exercise the CLI comparison branches only. Their
+    // first no-sample invocation lazily creates one real scorecard, avoiding a
+    // corpus run for parser-only filtered tests and re-rasterization for each
+    // comparison fixture. Review-pack and byte-proof tests keep independent
+    // full executions below.
+    const scorecard = await vi.importActual<typeof import('@/lib/automation/studio/lab/labScorecard')>(
+      '@/lib/automation/studio/lab/labScorecard',
+    );
+    realRunDesignLabV1 = scorecard.runDesignLabV1;
+    runDesignLabV1.mockImplementation(async (options?: { readonly keepSamples?: boolean }) => {
+      if (options?.keepSamples) return realRunDesignLabV1!({ keepSamples: true });
+      reusableComparisonScorecard ??= realRunDesignLabV1!();
+      return reusableComparisonScorecard;
+    });
+  });
+
+  afterAll(() => {
+    runDesignLabV1.mockReset();
+    reusableComparisonScorecard = null;
+    realRunDesignLabV1 = null;
   });
 
   it('exits zero against the committed baseline', async () => {

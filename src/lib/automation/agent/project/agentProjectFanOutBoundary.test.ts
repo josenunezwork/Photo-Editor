@@ -55,10 +55,25 @@ function productionSourceFiles(directory: string): string[] {
   return files;
 }
 
+interface ProductionSourceImportIndexEntry {
+  readonly path: string;
+  readonly specifiers: readonly string[];
+}
+
+// This test's importer checks inspect a fixed production tree. Snapshot its raw
+// source and regex-derived specifiers once so each target still uses the exact
+// same matcher without repeatedly walking and reading all of `src`.
+const PRODUCTION_SOURCE_IMPORT_INDEX: readonly ProductionSourceImportIndexEntry[] = Object.freeze(
+  productionSourceFiles('src').map((path) => Object.freeze({
+    path: relative(ROOT, resolve(ROOT, path)),
+    specifiers: Object.freeze(importSpecifiers(moduleSource(path))),
+  })),
+);
+
 function productionImporters(moduleFragment: string): readonly string[] {
-  return productionSourceFiles('src')
-    .filter((path) => importSpecifiers(moduleSource(path)).some((specifier) => specifier.includes(moduleFragment)))
-    .map((path) => relative(ROOT, resolve(ROOT, path)))
+  return PRODUCTION_SOURCE_IMPORT_INDEX
+    .filter(({ specifiers }) => specifiers.some((specifier) => specifier.includes(moduleFragment)))
+    .map(({ path }) => path)
     .sort();
 }
 
