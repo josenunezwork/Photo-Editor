@@ -3,12 +3,13 @@ import { CREATIVE_MAX_CANDIDATES_V1 } from '@/lib/automation/agent/creative/crea
 import { CREATIVE_DIRECTION_LABELS as labels, CREATIVE_RETAINED_DIRECTION_COPY as copy } from './retainedDirectionCopy';
 
 /** Host supplies actual screened directions and owns every resource/lineage event. */
-export function RetainedDirectionDeck({ offers, state, previewReadyCandidateId, disabled = false,
+export function RetainedDirectionDeck({ offers, state, previewReadyCandidateId, disabled = false, showingReference = false,
   onAudition, onEvent, onShowReference, onUseAsReference }: {
   readonly offers: readonly CreativeRetainedDirectionV1[];
   readonly state: CreativeRetainedDirectionsStateV1;
   readonly previewReadyCandidateId: string | null;
   readonly disabled?: boolean;
+  readonly showingReference?: boolean;
   readonly onAudition: (direction: CreativeRetainedDirectionV1) => void;
   readonly onEvent: (event: CreativeRetainedDirectionsEventV1) => void;
   readonly onShowReference: () => void;
@@ -26,7 +27,7 @@ export function RetainedDirectionDeck({ offers, state, previewReadyCandidateId, 
   return <section aria-label={copy.title} className="space-y-3 rounded border border-border bg-panel p-3 text-[12px] text-primary">
     <h3 className="font-medium">{copy.title}</h3>
     <p className="text-secondary">{copy.scope}</p>
-    <button type="button" className={button} disabled={disabled} onClick={() => { if (!disabled) onShowReference(); }}>{copy.reference}</button>
+    <button type="button" className={button} disabled={disabled} aria-pressed={showingReference} onClick={() => { if (!disabled) onShowReference(); }}>{showingReference ? copy.returnToPreview : copy.reference}</button>
     <div className="flex flex-wrap gap-2">
       {choices.map(direction => <button key={direction.candidateId} type="button" className={button}
         aria-pressed={previewReadyCandidateId === direction.candidateId} disabled={disabled}
