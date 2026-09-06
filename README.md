@@ -521,6 +521,7 @@ separate evidence.
 | `npm run dev` | Vite dev server with HMR |
 | `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
+| `npm run verify:full` | Run static/build gates, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | Type-check `src/` and `vite.config.ts` |
 | `npm run typecheck:scripts` | Type-check `scripts/`, `tests/`, and the Playwright/Vitest configs |
@@ -566,6 +567,15 @@ Layer-style presets            11
 ```
 
 ## Testing & quality
+
+Use `npm run verify:full` for integrated local acceptance. It runs `verify`, the full Vitest
+suite with coverage, both default and Agent Run browser suites, then standalone privacy and bundle
+checks in sequence, stopping at the first failing command. The coverage run supplies full unit
+acceptance and enforces the existing coverage floors, so a second ordinary full-suite run is
+unnecessary for this gate. Keep `npm test` for focused diagnosis and uninstrumented performance
+comparisons. This avoids duplicated local execution; CI already runs the unit suite once with
+coverage. Artifact-specific, live-provider, Edge Function and database gates remain separate and
+must still run when required by the changed boundary.
 
 - `npm run typecheck` covers `src/` and `vite.config.ts`; `npm run typecheck:scripts` covers `scripts/`, `tests/`, and the Playwright/Vitest configs; `npm run verify` runs both plus every other static/build gate, while Vitest and Playwright remain separate runs.
 - **989 Vitest files / 12,574 tests** (last full run, 2026-09-02) cover the pure-function core and integration
