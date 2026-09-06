@@ -209,14 +209,10 @@ async function openV3Document(
       });
     }, name);
   }
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  await restore
-    .waitFor({ state: 'visible', timeout: 2_000 })
-    .catch(() => undefined);
-  if (await restore.isVisible()) {
-    await restore.getByRole('button', { name: 'Discard' }).click();
-    await expect(restore).toBeHidden();
-  }
+  // The standard browser fixture gives each test a fresh context with empty
+  // IndexedDB, and this helper opens the explicit document immediately. That
+  // leaves no previous-tab recovery state to offer, the same invariant the V2
+  // helper documents rather than probing for an optional Restore dialog.
   if (!layered) await page.getByText(name, { exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
 }

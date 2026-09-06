@@ -197,20 +197,15 @@ test("delivers an external MCP command to the visible inbox and executes it only
   const errors = collectBrowserErrors(page);
 
   await openProEditorWithBlankDocument(page, 'MCP inbox arrival proof');
-  await expandAutomationPanelIntegrations(page);
 
-  // Deterministic baseline on quiet ground BEFORE anything is enqueued:
-  // zoom exactly 1, so fit-on-screen (>1 for 128×96 in a 1440×1000 window)
-  // is an unambiguous execution signal. The Agent Command textarea ships with
-  // a default example command; capture it so "the arrival changed nothing"
-  // is asserted against the real default rather than an assumed empty string.
+  // Deterministic document baseline on quiet ground BEFORE anything is
+  // enqueued. The panel remains closed so its immediate mount poll, rather
+  // than a later periodic poll, delivers the parked command below.
+  // Zoom is exactly 1, so fit-on-screen (>1 for a 128×96 document in a
+  // 1440×1000 window) is an unambiguous execution signal.
   await libraryApi(page).runEditorCommand(ACTUAL_SIZE_COMMAND_ID);
   await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(1);
   const before = await getStatus(page);
-  const defaultCommandText = await page
-    .getByLabel('Automation agent command', { exact: true })
-    .inputValue();
-  expect(defaultCommandText).not.toContain(FIT_COMMAND_ID);
 
   const sessionId = await mcpInitialize(request);
   const parked = await mcpEnqueue(request, sessionId, 'run-editor-command', {
@@ -218,7 +213,16 @@ test("delivers an external MCP command to the visible inbox and executes it only
   });
   expect(parked.expiresAt).toBeGreaterThan(Date.now());
 
-  // (1) ARRIVAL — the mounted panel polls every 3 s; the card must appear,
+  await expandAutomationPanelIntegrations(page);
+  // The Agent Command textarea ships with a default example command; capture
+  // it so "the arrival changed nothing" is asserted against the real default
+  // rather than an assumed empty string.
+  const defaultCommandText = await page
+    .getByLabel('Automation agent command', { exact: true })
+    .inputValue();
+  expect(defaultCommandText).not.toContain(FIT_COMMAND_ID);
+
+  // (1) ARRIVAL — the mounted panel's immediate poll delivers the card,
   // labeled external, showing the manifest command name and its expiry.
   const inbox = page.locator(INBOX_CARD);
   await expect(inbox).toBeVisible();
@@ -311,17 +315,17 @@ test('never fetches externally parked commands while the AI & Automation panel i
   // `queued`.
   expect(await mcpStatus(request, sessionId, parked.requestId)).toBe('queued');
 
-  // Withdraw it while still unseen (always-safe direction), then open the
-  // panel: cancelled work must never surface, while a fresh sentinel proves
-  // polling resumed the moment the panel mounted.
+  // Withdraw it while still unseen (always-safe direction), then enqueue a
+  // fresh sentinel before mounting the panel. Its arrival therefore proves
+  // the mount's immediate poll; cancelled work must never surface.
   const cancelled = await mcpToolCall(request, sessionId, MCP_REQUEST_CANCEL_TOOL_NAME, {
     requestId: parked.requestId,
   });
   expect(cancelled.isError, JSON.stringify(cancelled.structured)).toBe(false);
   expect(cancelled.structured.status).toBe('cancelled');
 
-  await expandAutomationPanelIntegrations(page);
   const sentinel = await mcpEnqueue(request, sessionId, 'get-status');
+  await expandAutomationPanelIntegrations(page);
 
   const inbox = page.locator(INBOX_CARD);
   await expect(inbox).toBeVisible();

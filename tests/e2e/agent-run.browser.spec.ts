@@ -71,6 +71,11 @@ const PLANNING_STATUS_PATH = '/__gimpshop/local-ai/status';
 const TURN_PATH = '/__gimpshop/local-ai/agent/turn';
 const companionProposalActionIdByPage = new WeakMap<Page, string>();
 interface AgentRequest {
+  budget: {
+    maxMutations: number;
+    maxTurns: number;
+    maxVisualObservations: number;
+  };
   observation: {
     documentGraph?: {
       activeHandle: string | null;
@@ -125,6 +130,12 @@ async function installReadyCompanion(
   ) => Record<string, unknown> | Promise<Record<string, unknown>>,
   options: {
     readonly failOnTurn?: number;
+    readonly onResponse?: (response: {
+      actionId: string;
+      proposal: Readonly<Record<string, unknown>>;
+      request: AgentRequest;
+    }) => void;
+    readonly uniqueActionIdsByRequestOrdinal?: boolean;
   } = {},
 ): Promise<() => number> {
   let turnRequests = 0;
@@ -213,8 +224,11 @@ async function installReadyCompanion(
             narration,
           )
         : await fingerprintAgentProposalV1(parsedProposal);
-    const actionId = 'browser-action-' + request.turn.toString();
+    const actionId = 'browser-action-' + (
+      options.uniqueActionIdsByRequestOrdinal ? turnRequests : request.turn
+    ).toString();
     companionProposalActionIdByPage.set(page, actionId);
+    options.onResponse?.({ actionId, proposal, request });
     await route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
@@ -526,6 +540,57 @@ async function agentRunDocumentFacts(page: Page): Promise<{
       selectionActive: document?.selection !== null && document?.selection !== undefined,
     };
   });
+}
+
+type AgentRunLayerStoreFacts = {
+  activeLayerId: string | null;
+  documentId: string | null;
+  layers: Array<{
+    effects: string[];
+    id: string;
+    name: string;
+    type: string;
+  }>;
+  redo: number;
+  revision: number | null;
+  undo: number;
+};
+
+async function agentRunLayerStoreFacts(page: Page): Promise<AgentRunLayerStoreFacts> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    return {
+      activeLayerId: state.document?.activeLayerId ?? null,
+      documentId: state.document?.id ?? null,
+      layers: (state.document?.layers ?? []).map((layer) => ({
+        effects: layer.effects.map((effect) => effect.type),
+        id: layer.id,
+        name: layer.name,
+        type: layer.type,
+      })),
+      redo: state.history.redoStack.length,
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+    };
+  });
+}
+
+async function closeAgentWorkspaceAndAssertAdjustmentLayer(
+  page: Page,
+): Promise<void> {
+  const close = page.getByRole('button', { name: 'Close the Agent workspace' });
+  await expect(close).toBeVisible();
+  await expect(close).toBeEnabled();
+  await close.click();
+  await expect(
+    page.getByRole('button', { exact: true, name: 'Open Agent Run' }),
+  ).toBeVisible();
+  const adjustmentLayer = page.locator(
+    '[role="row"][data-layer-name="Brightness-Contrast"]',
+  );
+  await expect(adjustmentLayer).toHaveCount(1);
+  await expect(adjustmentLayer).toBeVisible();
 }
 
 function reviewedProcedureJson(
@@ -5692,9 +5757,10 @@ test('authors an adjustment layer, applies clarity-pop, and renders a closed ref
   // the layer appears in the Layers panel, and the run then stops itself with
   // "document-changed-during-action" before turn 2 can be consented — the
   // first browser exercise of IMP21-A's authoring path tripping the run's
-  // document-identity guard after its own committed mutation. Expected-fail
-  // until the runtime owner reconciles the authoring commit with the guard.
-  test.fail();
+  // document-identity guard after its own committed mutation. The terminal
+  // banner is `run-stopped`; the specific document-change cause is retained in
+  // the exact receipt below. Setup and unrelated UI failures remain strict
+  // until the runtime owner reconciles the authoring commit.
   const browserErrors = collectBrowserErrors(page);
   let targetHandle = '';
   const requestCount = await installReadyCompanion(page, (turn) => {
@@ -5715,7 +5781,7 @@ test('authors an adjustment layer, applies clarity-pop, and renders a closed ref
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   const ledger = await openAgentRunLedger(page);
   const consent = workspace.getByRole('checkbox', { name: AGENT_CONSENT });
-  const before = await agentRunDocumentFacts(page);
+  const before = await agentRunLayerStoreFacts(page);
 
   await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(
     'Add a brightness contrast adjustment layer, then apply the clarity pop look to the active layer.',
@@ -5724,12 +5790,72 @@ test('authors an adjustment layer, applies clarity-pop, and renders a closed ref
   await consent.check();
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
-  await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ adjustmentLayerCount: before.adjustmentLayerCount + 1 });
-  await expect(page.getByRole('treegrid', { name: 'Layers' })).toContainText('Brightness-Contrast');
 
-  // Fail by assertion, not timeout, so test.fail() can absorb it: the defect
-  // leaves the workspace stopped, with no fresh consent control on offer.
-  await expect(consent).toBeVisible({ timeout: 15_000 });
+  const runStopped = workspace.locator(
+    '[data-agent-run-stage="stopped"][data-agent-run-status-code="run-stopped"]',
+  );
+  const documentChangedDuringActionReceipt = ledger
+    .getByRole('list', { name: 'Agent Run receipts' })
+    .getByText(STATUS_COPY['document-changed-during-action'], { exact: true });
+  let outcome: 'document-changed-during-action' | 'turn-two-consent' | null = null;
+  await expect
+    .poll(
+      async () => {
+        if (
+          (await runStopped.isVisible()) &&
+          (await documentChangedDuringActionReceipt.isVisible())
+        ) {
+          outcome = 'document-changed-during-action';
+        } else if (await consent.isVisible()) {
+          outcome = 'turn-two-consent';
+        }
+        return outcome;
+      },
+      {
+        message:
+          'Expected the stopped terminal banner with its exact document-change receipt or a visible turn-two consent.',
+      },
+    )
+    .not.toBeNull();
+  if (outcome === null) throw new Error('Agent Run outcome did not settle.');
+  // Whether the runtime stops or correctly requests turn-two consent, the
+  // first authoring step has one identical, durable document contract.
+  const after = await agentRunLayerStoreFacts(page);
+  const beforeLayerIds = new Set(before.layers.map((layer) => layer.id));
+  const retainedLayers = after.layers.filter((layer) => beforeLayerIds.has(layer.id));
+  const addedLayers = after.layers.filter((layer) => !beforeLayerIds.has(layer.id));
+  expect(after.documentId).toBe(before.documentId);
+  expect(after.revision).toBe((before.revision ?? 0) + 1);
+  expect(after.undo).toBe(before.undo + 1);
+  expect(after.redo).toBe(before.redo);
+  expect(retainedLayers).toEqual(before.layers);
+  expect(addedLayers).toEqual([
+    {
+      effects: ['brightness-contrast'],
+      id: expect.any(String),
+      name: 'Brightness-Contrast',
+      type: 'adjustment',
+    },
+  ]);
+  expect(addedLayers.flatMap((layer) => layer.effects)).not.toContain('clarity');
+  expect(addedLayers.flatMap((layer) => layer.effects)).not.toContain('vibrance');
+  if (outcome === 'document-changed-during-action') {
+    await expect(runStopped).toBeVisible();
+    await expect(documentChangedDuringActionReceipt).toBeVisible();
+    expect(requestCount()).toBe(1);
+    browserErrors.assertClean();
+    await closeAgentWorkspaceAndAssertAdjustmentLayer(page);
+    browserErrors.assertClean();
+    test.fail(
+      true,
+      'Known defect: authoring stops before the required turn-two consent.',
+    );
+    expect(outcome).toBe('turn-two-consent');
+  }
+
+  // A repaired runtime keeps the original strict authoring tail: turn two has
+  // a fresh consent boundary and the portable look remains fully reviewed.
+  await expect(consent).toBeVisible();
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ effectTypes: expect.arrayContaining(['clarity', 'vibrance']) });
@@ -5740,6 +5866,8 @@ test('authors an adjustment layer, applies clarity-pop, and renders a closed ref
   await expect(workspace).toContainText(/could not safely complete|unsupported/i);
   await expect(ledger.getByRole('list', { name: 'Full bounded Agent Run journal' })).toContainText('unsupported-command');
   expect(requestCount()).toBe(3);
+  browserErrors.assertClean();
+  await closeAgentWorkspaceAndAssertAdjustmentLayer(page);
   browserErrors.assertClean();
 });
 
@@ -6272,16 +6400,18 @@ test('revoking standing preview consent restores the next generation acknowledge
 test('tears down an operation-drifting plan before that operation executes', async ({
   page,
 }) => {
-  // RECORDED GAP (IMP23): the scripted-companion harness fails the run's
-  // post-approval local preflight before the off-plan turn can dispatch, so
-  // browser-level drift teardown remains unproven end-to-end. Drift teardown
-  // itself is unit-covered (agentRunPlan operation-drift tests). Fails by
-  // assertion until the companion fixture can continue a plan-approved run.
-  test.fail();
+  const browserErrors = collectBrowserErrors(page);
   // The local planner follows its own plan by design, so drift needs the
-  // scripted companion: propose a two-step effect plan, then depart from it.
-  await installReadyCompanion(page, (turn) => {
-    if (turn === 1) {
+  // scripted companion: the request ordinal distinguishes the initial plan
+  // from its approved-plan continuation, because both protocol turns are 1.
+  const providerRequests: AgentRequest[] = [];
+  const providerResponses: Array<{
+    actionId: string;
+    proposal: Readonly<Record<string, unknown>>;
+  }> = [];
+  const requestCount = await installReadyCompanion(page, (_turn, request) => {
+    providerRequests.push(request);
+    if (providerRequests.length === 1) {
       return {
         kind: 'plan-proposal',
         steps: [
@@ -6296,12 +6426,18 @@ test('tears down an operation-drifting plan before that operation executes', asy
       kind: 'tool-call',
       tool: 'gimpshop.manage_effect',
     };
+  }, {
+    onResponse: ({ actionId, proposal }) => {
+      providerResponses.push({ actionId, proposal });
+    },
+    uniqueActionIdsByRequestOrdinal: true,
   });
   await openAgentRun(page, 'IMP23 operation drift teardown proof');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
   });
+  const ledger = await openAgentRunLedger(page);
   const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
   await expect(planMode).toBeEnabled();
   await planMode.check();
@@ -6315,6 +6451,7 @@ test('tears down an operation-drifting plan before that operation executes', asy
   const card = await expectCompanionPlanCard(workspace);
   // The rendered card (asserted above) is the quiet ground for this click;
   // the primary action is legitimately disabled while the plan pauses the run.
+  const beforeDrift = await agentRunLayerStoreFacts(page);
   await card.getByRole('button', { name: 'Approve Plan' }).click();
   // The departure (exposure while vignette is pending) tears the plan down
   // BEFORE executing; the step then pauses for its ordinary review.
@@ -6322,6 +6459,52 @@ test('tears down an operation-drifting plan before that operation executes', asy
     .poll(async () => workspace.textContent())
     .toMatch(/plan.*drift|drift|departed|dropped/i);
   await expect(workspace.getByRole('button', { exact: true, name: 'Approve' })).toHaveCount(1);
+  expect(requestCount()).toBe(2);
+  expect(providerRequests).toHaveLength(2);
+  expect(providerResponses).toEqual([
+    expect.objectContaining({
+      actionId: 'browser-action-1',
+      proposal: expect.objectContaining({ kind: 'plan-proposal' }),
+    }),
+    expect.objectContaining({
+      actionId: 'browser-action-2',
+      proposal: expect.objectContaining({
+        args: expect.objectContaining({ op: 'exposure' }),
+        kind: 'tool-call',
+        tool: 'gimpshop.manage_effect',
+      }),
+    }),
+  ]);
+  expect(providerRequests.map((request) => request.turn)).toEqual([1, 1]);
+  expect(providerRequests[0]).toMatchObject({
+    budget: { maxMutations: 4, maxTurns: 20, maxVisualObservations: 12 },
+    journal: [],
+  });
+  expect(providerRequests[1]).toMatchObject({
+    budget: { maxMutations: 2, maxTurns: 6, maxVisualObservations: 3 },
+    journal: [
+      {
+        actionId: 'browser-action-1',
+        errorCode: null,
+        kind: 'proposal',
+        outcome: 'ok',
+        revisionAfter: 1,
+        revisionBefore: 1,
+        sideEffect: 'none',
+        summaryCode: 'proposed',
+        tool: 'none',
+        turn: 0,
+      },
+    ],
+  });
+  await expect(
+    ledger.getByRole('list', { name: 'Agent Run receipts' }).getByText(
+      STATUS_COPY['agent-plan-drift'],
+      { exact: true },
+    ),
+  ).toBeVisible();
+  expect(await agentRunLayerStoreFacts(page)).toEqual(beforeDrift);
+  browserErrors.assertClean();
 });
 
 async function expectCompanionPlanCard(
@@ -7092,21 +7275,23 @@ test('releases one exact strength on the plan card, and Approve Plan applies it'
   await expect(thumb).toHaveAttribute('aria-valuetext', /^100% strength\./);
   await expect(thumb).toHaveAttribute('aria-valuetext', /Not applied\.$/);
 
-  // A drag over ten positions. The canvas follows; the document does not.
+  // Gate the real pointer capture on the live rail before the press, then make
+  // one captured move to a changed destination. Interpolation samples do not
+  // add coverage: the preview, no-store-write, release, and exact-apply
+  // assertions below are the contract.
   const lane = page
     .locator('[data-agent-proposal-strength-rail="true"] [style*="touch-action"]')
     .first();
+  await lane.hover();
   const box = await lane.boundingBox();
   expect(box, 'the rail has a measured band').not.toBeNull();
   expect(box!.width).toBeGreaterThanOrEqual(44);
   await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
   await page.mouse.down();
-  for (let step = 0; step < 10; step += 1) {
-    await page.mouse.move(
-      box!.x + box!.width / 2,
-      box!.y + box!.height / 2 - step * (box!.height / 40),
-    );
-  }
+  await page.mouse.move(
+    box!.x + box!.width / 2,
+    box!.y + box!.height / 4,
+  );
   await expect
     .poll(async () => (await thumb.getAttribute('aria-valuenow')) !== '1')
     .toBe(true);
