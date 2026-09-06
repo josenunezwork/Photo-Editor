@@ -1,6 +1,7 @@
 import {
   DEFAULT_AUTOMATION_JOBS_POLICY,
   assertDurableAutomationMetadataSafe,
+  automationJobAllowsSeriesReviewV1,
   decodeAutomationJobArtifact,
   decodeAutomationJobEvent,
   decodeAutomationJobItem,
@@ -1397,7 +1398,7 @@ export class AutomationJobsDatabase {
   }
 
   /**
-   * CR9 — the Morning Review verdict, recorded after the job is terminal.
+   * CR9 — the Morning Review verdict, recorded after terminal or interrupted-series settlement.
    *
    * This is the one item write with no lease fence, because the work it
    * annotates is finished and no attempt owns the job any more. It is narrowed
@@ -1424,10 +1425,9 @@ export class AutomationJobsDatabase {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
-      if ((record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND && record.plan.kind !== CREATIVE_SERIES_JOB_KIND)) return { status: 'invalid-transition' };
       // A review happens after the run. A job still holding a live lease is
       // still writing heads, and a verdict on a moving target is not a verdict.
-      if (!isTerminalAutomationJob(record.status)) return { status: 'invalid-transition' };
+      if (!automationJobAllowsSeriesReviewV1(record)) return { status: 'invalid-transition' };
       const itemStore = store(AUTOMATION_JOB_ITEMS_STORE);
       const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
       if (!item || item.status !== 'succeeded') return { status: 'invalid-transition' };
@@ -1455,7 +1455,7 @@ export class AutomationJobsDatabase {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw);
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
-      if (!isTerminalAutomationJob(record.status) || (record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND && record.plan.kind !== CREATIVE_SERIES_JOB_KIND)) return { status: 'invalid-transition' };
+      if (!automationJobAllowsSeriesReviewV1(record)) return { status: 'invalid-transition' };
       const items = store(AUTOMATION_JOB_ITEMS_STORE);
       const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
       if (!item || item.status !== 'succeeded' || !item.libraryVersion || !libraryReviewReceiptMatches(item.libraryVersion, checked.expectedReceipt)) return { status: 'invalid-transition' };
@@ -1474,7 +1474,7 @@ export class AutomationJobsDatabase {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw);
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
-      if (!isTerminalAutomationJob(record.status) || (record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND && record.plan.kind !== CREATIVE_SERIES_JOB_KIND)) return { status: 'invalid-transition' };
+      if (!automationJobAllowsSeriesReviewV1(record)) return { status: 'invalid-transition' };
       const items = store(AUTOMATION_JOB_ITEMS_STORE);
       const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
       const journal = item?.libraryReviewJournal;

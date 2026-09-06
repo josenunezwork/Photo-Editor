@@ -2,6 +2,7 @@ import type { ProjectSeriesReviewDecisionRequestV1, ProjectSeriesReviewDecisionR
 import type { LibraryProject } from '@/lib/library/types';
 import type { RestoreProjectDocumentVersionExpectationV1, RestoreProjectDocumentVersionResultV1 } from '@/lib/library/libraryDb';
 import type { AutomationJobsDatabase } from './database';
+import { automationJobAllowsSeriesReviewV1 } from './types';
 import type { AutomationJobItem, AutomationJobLibraryReviewJournalV1, AutomationJobLibraryVersionReceiptV1 } from './types';
 
 export interface ProjectSeriesRestorePortsV1 {
@@ -42,7 +43,7 @@ export async function reconcileProjectSeriesRestoreV1(jobId: string, ordinal: nu
   try {
     const loaded = await ports.database.load(jobId);
     const scope = loaded.job?.plan.projectLookRollout;
-    if (!scope) return { status: 'unavailable' };
+    if (!scope || !loaded.job || !automationJobAllowsSeriesReviewV1(loaded.job)) return { status: 'unavailable' };
     const item = (await ports.database.listItems(jobId)).items.find((row) => row.ordinal === ordinal);
     if (!item?.libraryReviewJournal) return { status: 'unavailable' };
     if (item.libraryReviewJournal.state === 'settled') return { status: 'updated' };
@@ -63,7 +64,7 @@ export async function decideProjectSeriesReviewV1(request: ProjectSeriesReviewDe
   try {
     const loaded = await ports.database.load(accepted.jobId);
     const job = loaded.job; const scope = job?.plan.projectLookRollout;
-    if (!job || !scope || !['succeeded', 'failed', 'cancelled'].includes(job.status)) return { status: 'unavailable' };
+    if (!job || !scope || !automationJobAllowsSeriesReviewV1(job)) return { status: 'unavailable' };
     const item = (await ports.database.listItems(accepted.jobId)).items.find((row) => row.ordinal === accepted.ordinal);
     if (!item || item.status !== 'succeeded' || !sameReceipt(item.libraryVersion, accepted.expectedReceipt)
       || accepted.expectedReceipt.state !== 'committed' || !accepted.expectedReceipt.currentTileId) return { status: 'conflict' };

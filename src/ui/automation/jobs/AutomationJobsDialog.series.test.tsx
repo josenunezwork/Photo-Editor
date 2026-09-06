@@ -22,7 +22,7 @@ vi.mock('@/ui/automation/agentRun/project/ProjectSeriesReview', () => ({
 
 const initialJobs = useAutomationJobsStore.getState();
 const initialLibrary = useLibraryStore.getState();
-function job(status: 'queued' | 'succeeded'): AutomationJobRecord {
+function job(status: 'queued' | 'succeeded' | 'interrupted' | 'paused'): AutomationJobRecord {
   const base = {
     schemaVersion: 1 as const, id: 'series-job', dedupeKey: 'series-job', createdAt: 1, updatedAt: 2, pinned: false,
     plan: { schemaVersion: 1 as const, kind: 'project-look-rollout-v1' as const,
@@ -31,7 +31,7 @@ function job(status: 'queued' | 'succeeded'): AutomationJobRecord {
       projectLookRollout: { kind: 'project-look-rollout-v1' as const, executionAuthority: 'none' as const, assignmentId: 'assignment', assignmentRecordDigest: 'digest', projectId: 'project', projectUpdatedAt: 1, canaryDocumentRefId: 'canary', targetWitnesses: [{ documentRefId: 'photo', ordinal: 0, headTileDocumentId: 'before', versionCount: 0 }], recipeDigest: 'digest', excluded: [] },
     }, attempts: [], steps: [], artifacts: [], control: { kind: 'none' as const }, nextEventSequence: 1, fencingEpoch: 0,
   };
-  return status === 'queued' ? { ...base, status, lease: null, outcome: null } : { ...base, status, lease: null, outcome: { kind: 'succeeded', completedAt: 2 } };
+  return status !== 'succeeded' ? { ...base, status, lease: null, outcome: null } : { ...base, status, lease: null, outcome: { kind: 'succeeded', completedAt: 2 } };
 }
 beforeEach(() => {
   useAutomationJobsStore.setState({ ...initialJobs, hydrationState: 'ready', jobs: [], hydrate: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined) });
@@ -58,4 +58,19 @@ it('does not expose terminal decisions while the series is queued', () => {
   render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
   expect(screen.queryByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review })).toBeNull();
   expect(automationJobsDatabase.listItems).not.toHaveBeenCalled();
+});
+
+
+it('opens interrupted creative series review while retaining ordinary interrupted and paused gates', async () => {
+  for (const status of ['interrupted', 'paused'] as const) {
+    const ordinary = job(status); useAutomationJobsStore.setState({ jobs: [ordinary] });
+    const view = render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+    expect(screen.queryByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review })).toBeNull(); view.unmount();
+  }
+  const stopped = job('interrupted'); stopped.plan = { ...stopped.plan, kind: 'creative-series-adaptation-v1', creativeSeries: { intentJson: '{}', manifestJson: '{}', acceptanceJson: '{}', manifestDigest: 'a'.repeat(64) } };
+  useAutomationJobsStore.setState({ jobs: [stopped] });
+  render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review })); });
+  await waitFor(() => expect(screen.getByTestId('injected-series-review').textContent).toBe('series-job'));
+  expect(automationJobsDatabase.listItems).toHaveBeenCalledWith('series-job');
 });

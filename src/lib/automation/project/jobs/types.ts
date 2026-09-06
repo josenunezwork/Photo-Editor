@@ -1292,6 +1292,13 @@ export function isTerminalAutomationJob(status: AutomationJobStatus): status is 
   return TERMINAL_VALUES.has(status as AutomationTerminalStatus);
 }
 
+/** Review completed receipts after settlement; interrupted series retain stopped partial results. */
+export function automationJobAllowsSeriesReviewV1(job: Pick<AutomationJobRecord, 'status' | 'lease' | 'plan'>): boolean {
+  if (job.lease !== null || !job.plan.projectLookRollout) return false;
+  if (job.plan.kind === CREATIVE_SERIES_JOB_KIND) return isTerminalAutomationJob(job.status) || job.status === 'interrupted';
+  return job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND && isTerminalAutomationJob(job.status);
+}
+
 /** The durable attention matrix; uncertainty remains in its original forensic fields. */
 export function hasAutomationJobAttentionCondition(job: AutomationJobRecord): boolean {
   return job.status === 'paused'

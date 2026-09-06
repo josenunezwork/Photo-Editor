@@ -8,7 +8,7 @@ import { buildProjectLookRolloutSubmissionV1 } from './projectLookRolloutPlan';
 import { decideProjectSeriesReviewV1, reconcileProjectSeriesRestoreV1, type ProjectSeriesRestorePortsV1 } from './projectSeriesRestore';
 import { decodeAutomationJobItem, type AutomationJobLibraryVersionReceiptV1 } from './types';
 
-async function fixture(series = false) {
+async function fixture(series = false, finalStatus: 'succeeded' | 'interrupted' | 'paused' = 'succeeded') {
   const indexedDb = new IDBFactory();
   const reopen = () => new AutomationJobsDatabase({ databaseName: 'restore-test', indexedDb, now: () => 100 });
   const database = reopen();
@@ -33,7 +33,8 @@ async function fixture(series = false) {
     await database.updateStep('job', claimed.fence, step, { status: 'running' });
     await database.updateStep('job', claimed.fence, step, { status: 'succeeded' });
   }
-  expect((await database.transition('job', claimed.fence, { status: 'succeeded' })).status).toBe('updated');
+  if (finalStatus === 'paused') await database.requestControl('job', 'pause', 'test');
+  expect((await database.transition('job', claimed.fence, finalStatus === 'succeeded' ? { status: 'succeeded' } : finalStatus === 'paused' ? { status: 'paused' } : { status: 'interrupted', error: 'Stopped.' })).status).toBe('updated');
   const request = { jobId: 'job', ordinal: 0, decision: 'put-back' as const, expectedReceipt: receipt,
     expectedLibrary: { expectedProjectUpdatedAt: 10, expectedHeadTileDocumentId: 'after', expectedHeadRevisionAtAdd: 4,
       expectedVersionTileDocumentId: 'before', expectedVersionRevisionAtSave: 3, expectedVersionSavedAt: 8 } };
@@ -54,6 +55,21 @@ describe('project series cross-store restore journal', () => {
     expect(await decideProjectSeriesReviewV1(f.request, f.ports)).toEqual({ status: 'updated' });
     expect(await f.item()).toMatchObject({ reviewDecision: 'put-back', libraryReviewJournal: { state: 'settled' }, libraryVersion: { currentTileId: 'before', alternateVersionId: 'restore-operation' } });
     expect(f.project().documents[0]?.versions?.[0]?.tileDocumentId).toBe('after');
+  });
+
+  it('reviews only completed receipts of an interrupted creative series without resuming the job', async () => {
+    const f = await fixture(true, 'interrupted');
+    expect(await decideProjectSeriesReviewV1(f.request, f.ports)).toEqual({ status: 'updated' });
+    expect((await f.database.load('job')).job?.status).toBe('interrupted');
+    expect(await f.item()).toMatchObject({ status: 'succeeded', reviewDecision: 'put-back', libraryReviewJournal: { state: 'settled' } });
+    const kept = await fixture(true, 'interrupted');
+    expect(await decideProjectSeriesReviewV1({ ...kept.request, decision: 'kept' }, kept.ports)).toEqual({ status: 'updated' });
+    expect(kept.restore).not.toHaveBeenCalled();
+    for (const [series, status] of [[false, 'interrupted'], [true, 'paused']] as const) {
+      const blocked = await fixture(series, status);
+      expect(await decideProjectSeriesReviewV1(blocked.request, blocked.ports)).toEqual({ status: 'unavailable' });
+      expect(blocked.restore).not.toHaveBeenCalled();
+    }
   });
 
   it('does not dispatch a swap when intent persistence fails', async () => {

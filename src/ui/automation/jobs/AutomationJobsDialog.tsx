@@ -44,6 +44,7 @@ import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
 import { enqueueInteractiveAgentRunRecovery } from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
+import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -1079,7 +1080,7 @@ function JobRow({
         job={job}
         onDigestLoaded={automationJobCriticDigestLoadedNotifier(job, displayName)}
       />
-      {seriesProjectId && ['succeeded', 'failed', 'cancelled'].includes(job.status) ? (
+      {seriesProjectId && automationJobAllowsSeriesReviewV1(job) ? (
         <div className="mt-3">
           <button type="button" className="focus-ring min-h-11 rounded border border-border px-3 py-2 text-[12px] text-primary hover:bg-hover"
             aria-expanded={seriesReviewOpen} onClick={() => setSeriesReviewOpen((open) => !open)}>
