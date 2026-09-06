@@ -23,13 +23,16 @@ export function hasMeasuredCanvas(canvasSize: CanvasSize): boolean {
   );
 }
 
-export function fitViewport(document: Document | null, canvasSize: CanvasSize): Viewport {
+export function fitViewport(document: Document | null, canvasSize: CanvasSize, padding = FIT_MARGIN): Viewport {
   if (!document || !hasMeasuredCanvas(canvasSize) || document.width <= 0 || document.height <= 0) {
     return { zoom: 1, panX: 0, panY: 0 };
   }
 
-  const availableWidth = Math.max(1, canvasSize.width - FIT_MARGIN * 2);
-  const availableHeight = Math.max(1, canvasSize.height - FIT_MARGIN * 2);
+  // Compact review surfaces already reserve their surrounding controls. The
+  // ordinary editor keeps its established margin when no override is supplied.
+  const margin = Number.isFinite(padding) ? Math.max(0, padding) : FIT_MARGIN;
+  const availableWidth = Math.max(1, canvasSize.width - margin * 2);
+  const availableHeight = Math.max(1, canvasSize.height - margin * 2);
   const zoom = clampZoom(Math.min(availableWidth / document.width, availableHeight / document.height));
 
   return {
