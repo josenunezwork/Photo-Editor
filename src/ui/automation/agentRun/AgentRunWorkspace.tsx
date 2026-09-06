@@ -1,4 +1,4 @@
-import { createCreativeReferenceHostV1 } from '@/ui/automation/agentRun/creative/references/creativeReferenceHost';
+import { createCreativeReferenceHostV1, CREATIVE_REFERENCE_HOST_COPY } from '@/ui/automation/agentRun/creative/references/creativeReferenceHost';
 import { CreativeReferencesPanel } from '@/ui/automation/agentRun/creative/references/CreativeReferencesPanel';
 import { getCreativeCandidateTemperaturePermilleV1 } from '@/lib/automation/agent/creative/instrumentCorrectionMappingV1';
 import { CreativeSessionExperience } from '@/ui/automation/agentRun/creative/CreativeSessionExperience';
@@ -10017,7 +10017,7 @@ export function AgentRunWorkspace({
         candidateId: context.candidate.identity.candidateId, treatment: context.treatment };
     },
     captureCurrentPreview: async () => (await creativeSession.captureImage('candidate'))?.blob ?? null,
-    onPropose: async treatment => { if (!await creativeSession.previewTreatment(treatment)) throw new Error('Creative preview refused'); },
+    onPropose: treatment => creativeSession.previewTreatment(treatment),
     getBorrowContext: () => creativeSession.getContext().correctionContext,
     borrowPort: {
       resolveBorrowSource: (id, context) => {
@@ -10028,11 +10028,11 @@ export function AgentRunWorkspace({
       },
       readTemperature: getCreativeCandidateTemperaturePermilleV1,
     },
-    onBorrow: async intent => { if (!await creativeSession.previewCorrection(intent)) throw new Error('Creative borrow refused'); },
+    onBorrow: intent => creativeSession.previewCorrection(intent),
   }) : null, [creativeSession, handoffProjectId]);
   useEffect(() => () => creativeReferences?.dispose(), [creativeReferences]);
   const creativeBorrowChoices = creativeSession?.getContext().retainedCandidates.filter(candidate => getCreativeCandidateTemperaturePermilleV1(candidate) !== null)
-    .map(candidate => ({ candidateId: candidate.identity.candidateId, label: candidate.identity.candidateId })) ?? [];
+    .map((candidate, index) => ({ candidateId: candidate.identity.candidateId, label: CREATIVE_REFERENCE_HOST_COPY.versionLabel(index + 1) })) ?? [];
   const creativeExperience = creativeSession && creativeView ? (
     <CreativeSessionExperience compact={canvasReplyPeek.effectiveSheetMode === 'peek'} view={{ ...creativeView, draftBinding: creativeDraftBinding }} draft={creativeDraft}
       onDraftChange={(text, binding) => { setCreativeDraft(text); setCreativeDraftBinding(binding); }}
