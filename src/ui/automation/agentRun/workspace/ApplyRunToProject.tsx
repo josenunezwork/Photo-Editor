@@ -9,6 +9,11 @@ import type { ProjectLookRehearsalHostV1, ProjectLookRehearsalStateV1 } from '@/
 import type { ProjectLookTargetWitnessV1 } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookExecutableRecipeV1 } from '@/lib/automation/recipe/libraryVersionOutput';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import type { CreativeSeriesIntentV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import type { ProjectSeriesPreparedViewV1 } from '@/lib/automation/agent/project/projectSeriesAdaptation';
+import type { ProjectSeriesIntentDraftV1, ProjectSeriesManifestProps } from '@/ui/automation/agentRun/project/ProjectSeriesManifest';
+import { PROJECT_SERIES_INTENT_COPY } from '@/ui/automation/agentRun/project/projectSeriesManifestCopy';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { LibraryProject } from '@/lib/library/types';
 import { listAgentAssignmentsV1 } from '@/lib/automation/agent/delegation/agentAssignmentStore';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
@@ -68,6 +73,13 @@ import {
  * ───────────────────────────────────────────────────────────────────────────*/
 
 const RehearsalSheet = lazy(async () => ({ default: (await import('@/ui/automation/agentRun/project/RehearsalSheet')).RehearsalSheet }));
+
+const ProjectSeriesManifest = lazy(async () => ({ default: (await import('@/ui/automation/agentRun/project/ProjectSeriesManifest')).ProjectSeriesManifest }));
+const ProjectSeriesIntentControls = lazy(async () => ({ default: (await import('@/ui/automation/agentRun/project/ProjectSeriesManifest')).ProjectSeriesIntentControls }));
+
+type SeriesUiState = { readonly kind: 'closed' | 'intent' | 'preparing' | 'failed' | 'stopped' | 'stoppedSubmitted' }
+  | { readonly kind: 'prepared'; readonly prepared: ProjectSeriesPreparedViewV1; readonly intent: CreativeSeriesIntentV1; readonly onAccept: ProjectSeriesManifestProps['onAccept'] };
+interface SeriesUiSession { readonly controller: AbortController; release(): void; isCurrent(): boolean }
 
 interface RolloutRehearsal {
   readonly offer: ProjectLookRolloutOfferV1;
@@ -359,6 +371,16 @@ export function ApplyRunToProject({
     readonly { text: string; reason: string }[] | null
   >;
 }) {
+  const actions = useOptionalCanvasActions();
+  const [series, setSeries] = useState<SeriesUiState>({ kind: 'closed' });
+  const [seriesDidSubmit, setSeriesDidSubmit] = useState(false);
+  const [seriesAccepting, setSeriesAccepting] = useState(false);
+  const seriesSessionRef = useRef<SeriesUiSession | null>(null);
+  const seriesSavingRef = useRef(false);
+  const seriesExecutingRef = useRef(false);
+  const seriesContextRef = useRef({ runId, runSource, keptCanaryWitness, readAssignmentIdentity, visible });
+  seriesContextRef.current = { runId, runSource, keptCanaryWitness, readAssignmentIdentity, visible };
+  const liveSeriesDocument = useEditorStore((state) => state.document);
   const [projectChoice, setProjectChoice] = useState('');
   const [applying, setApplying] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -512,22 +534,122 @@ export function ApplyRunToProject({
     return () => { alive = false; host?.release(); rehearsalRef.current = null; };
   }, [rehearsalOffer, runId, keptCanaryWitness]);
   useEffect(() => {
-    if (!rehearsalOffer) return;
+    if (!rehearsalOffer || seriesSavingRef.current || seriesExecutingRef.current) return;
     const project = liveProjects.find((candidate) => candidate.id === rehearsalOffer.project.id);
     const link = liveDocumentId ? getProjectDocumentLink(liveDocumentId) : null;
     if (project?.updatedAt !== rehearsalOffer.project.updatedAt || link?.projectId !== project?.id || link?.refId !== rehearsalOffer.canaryDocumentRefId) {
-      setRollout((current) => current.kind === 'offer' ? { kind: 'refused', copy: current.copy, sentence: current.copy.expired } : current);
+      // An external-store refresh can flush before React installs our proved saved offer.
+      // Only invalidate the exact offer inspected by this effect, never its queued successor.
+      setRollout((current) => current.kind === 'offer' && current.offer === rehearsalOffer ? { kind: 'refused', copy: current.copy, sentence: current.copy.expired } : current);
     }
-  }, [rehearsalOffer, liveProjects, liveDocumentId]);
+  }, [rehearsalOffer, liveProjects, liveDocumentId, series.kind]);
   const activeRehearsal = rehearsal?.offer === rehearsalOffer ? rehearsal : null;
   const includedCount = activeRehearsal?.state.total ?? rehearsalOffer?.targets.length ?? 0;
   const displayedOffer = rehearsalOffer ? { ...rehearsalOffer, ...rehearsalOffer.describeCount(includedCount) } : null;
+  useEffect(() => () => { seriesSessionRef.current?.release(); seriesSessionRef.current = null; }, []);
+  useEffect(() => {
+    const session = seriesSessionRef.current;
+    if (session && !session.isCurrent()) {
+      session.release(); seriesSessionRef.current = null; seriesSavingRef.current = false; seriesExecutingRef.current = false;
+      setSeries({ kind: 'failed' });
+    }
+  }, [liveSeriesDocument, liveProjects, runId, runSource, keptCanaryWitness, rolloutAssignmentId, visible]);
   // ── end CR9b gate ────────────────────────────────────────────────────────
   if (!visible) return null;
   // A run without committed edits has nothing to bridge; stay silent rather
   // than explaining an offer that could never have existed.
   if (mint.status === 'refused' && mint.reason === 'no-committed-mutations')
     return null;
+
+  const stopSeries = () => {
+    seriesSessionRef.current?.release(); seriesSessionRef.current = null;
+    const hadSubmission = seriesExecutingRef.current;
+    seriesSavingRef.current = false; seriesExecutingRef.current = false; setSeries({ kind: hadSubmission ? 'stoppedSubmitted' : 'stopped' });
+  };
+  const prepareSeries = async (draft: ProjectSeriesIntentDraftV1) => {
+    if (rollout.kind !== 'offer' || rollout.queueing || series.kind === 'preparing' || !actions || !runId || !keptCanaryWitness || !rolloutRecipe) return;
+    const sourceDocument = useEditorStore.getState().document;
+    if (!sourceDocument) return;
+    seriesSessionRef.current?.release();
+    let expectedOffer = rollout.offer;
+    let releaseOwned = () => undefined as void;
+    let isExecutingTarget = () => false;
+    const controller = new AbortController();
+    const capturedRunId = runId, capturedKeep = keptCanaryWitness, capturedRevision = sourceDocument.revision;
+    const session: SeriesUiSession = {
+      controller,
+      release: () => { controller.abort(); releaseOwned(); },
+      isCurrent: () => {
+        const context = seriesContextRef.current;
+        const editor = useEditorStore.getState();
+        const document = editor.document;
+        const managedTarget = seriesExecutingRef.current && isExecutingTarget() && editor.automationDocumentIsolationActive;
+        const link = document ? getProjectDocumentLink(document.id) : null;
+        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === expectedOffer.project.id);
+        return !controller.signal.aborted && context.visible && context.runSource === 'local-planner' && context.runId === capturedRunId && context.keptCanaryWitness === capturedKeep
+          && context.readAssignmentIdentity?.()?.assignmentId === expectedOffer.assignmentId
+          && (managedTarget || document === sourceDocument && document.revision === capturedRevision
+            && link?.projectId === expectedOffer.project.id && link.refId === expectedOffer.canaryDocumentRefId)
+          && (seriesExecutingRef.current || project?.updatedAt === expectedOffer.project.updatedAt);
+      },
+    };
+    seriesSessionRef.current = session; seriesSavingRef.current = true; seriesExecutingRef.current = false;
+    setSeriesDidSubmit(false); setSeries({ kind: 'preparing' });
+    try {
+      const [capture, intentModule, preparation, runtime] = await Promise.all([
+        import('@/ui/automation/agentRun/project/creativeSeriesCanaryCapture'),
+        import('@/lib/automation/agent/project/projectSeriesIntent'),
+        import('@/lib/automation/agent/project/projectSeriesAdaptation'),
+        import('@/ui/automation/agentRun/project/creativeSeriesRenderHost'),
+      ]);
+      const currentOffer = await resolveProjectLookRolloutOfferV1(rolloutRecipe, expectedOffer.assignmentId, planUnservedClausesRef?.current ?? null);
+      if (!session.isCurrent() || currentOffer.kind !== 'offer' || !projectLookRolloutOffersAgreeV1(expectedOffer, currentOffer.offer)) throw new Error('Series offer changed.');
+      const saved = await capture.saveCreativeSeriesCanaryV1({ project: expectedOffer.project, documentRefId: expectedOffer.canaryDocumentRefId,
+        document: sourceDocument, runId: capturedRunId, keptCanaryWitness: capturedKeep }, { capture: actions.captureLibrarySnapshot, isCurrent: session.isCurrent });
+      if (saved.status === 'refused') throw new Error('Kept example could not be saved.');
+      const prior = expectedOffer.project.documents.find((ref) => ref.id === expectedOffer.canaryDocumentRefId);
+      const next = saved.project.documents.find((ref) => ref.id === expectedOffer.canaryDocumentRefId);
+      const proved = saved.status === 'saved' && prior?.source.kind === 'snapshot' && prior.source.tileDocumentId === saved.oldHeadTileDocumentId
+        && next?.source.kind === 'snapshot' && next.source.tileDocumentId === saved.newHeadTileDocumentId && next.revisionAtAdd === capturedRevision && saved.savedDocumentRevision === capturedRevision;
+      // Rebind the reviewed offer and cache together to this single expected save. Other Library changes remain stale.
+      const oldProjectUpdatedAt = expectedOffer.project.updatedAt;
+      expectedOffer = { ...expectedOffer, project: saved.project };
+      setRollout((current) => current.kind === 'offer' ? { ...current, offer: expectedOffer } : current);
+      useLibraryStore.setState((state) => ({ projects: state.projects.map((project) => project.id === saved.project.id && project.updatedAt === oldProjectUpdatedAt ? saved.project : project) }));
+      seriesSavingRef.current = false;
+      if (!proved || !session.isCurrent() || seriesSessionRef.current !== session) throw new Error('Saved example identity changed.');
+      const input = intentModule.createProjectSeriesPreparationInputV1(saved.project, expectedOffer.assignmentId, expectedOffer.assignmentRecordDigest, {
+        ...draft, intentId: `series-intent:${crypto.randomUUID()}`, manifestId: `series-manifest:${crypto.randomUUID()}`, revision: 1,
+        canaryDocumentRefId: expectedOffer.canaryDocumentRefId, orderedOtherTargetIds: expectedOffer.targets.map((target) => target.documentRefId),
+      });
+      if (!input) throw new Error('Series intent refused.');
+      const renderHost = runtime.createCreativeSeriesRenderHostV1();
+      const submissionHost = runtime.createCreativeSeriesSubmissionHostV1(renderHost.registry);
+      isExecutingTarget = submissionHost.isExecutingTarget;
+      let prepared: ProjectSeriesPreparedViewV1 | null = null;
+      releaseOwned = () => { prepared?.release(); renderHost.port.dispose(); submissionHost.dispose(); };
+      prepared = await preparation.prepareProjectSeriesV1(input, renderHost.port, controller.signal);
+      if (!prepared || !session.isCurrent() || seriesSessionRef.current !== session) throw new Error('Series preparation refused.');
+      const displayed = prepared;
+      setSeries({ kind: 'prepared', prepared: displayed, intent: input.intent, onAccept: async (acceptance, signal) => {
+        if (signal.aborted || !session.isCurrent()) return 'refused';
+        setSeriesAccepting(true);
+        try {
+        const rechecked = await resolveProjectLookRolloutOfferV1(rolloutRecipe, expectedOffer.assignmentId, planUnservedClausesRef?.current ?? null);
+        if (signal.aborted || !session.isCurrent() || rechecked.kind !== 'offer' || !projectLookRolloutOffersAgreeV1(expectedOffer, rechecked.offer)) return 'refused';
+        seriesExecutingRef.current = true;
+        const result = await submissionHost.submit({ intent: input.intent, manifest: displayed.manifest, acceptance, artifacts: displayed.artifacts }, signal);
+        if (result.status !== 'submitted') seriesExecutingRef.current = false;
+        else setSeriesDidSubmit(true);
+        return result.status;
+        } finally { setSeriesAccepting(false); }
+      } });
+    } catch {
+      const stopped = controller.signal.aborted;
+      session.release();
+      if (seriesSessionRef.current === session) { seriesSessionRef.current = null; setSeries({ kind: stopped ? 'stopped' : 'failed' }); }
+    } finally { if (seriesSessionRef.current === session || seriesSessionRef.current === null) seriesSavingRef.current = false; }
+  };
 
   /**
    * CR9 § 3B — the press.
@@ -736,7 +858,7 @@ export function ApplyRunToProject({
             </p>
             {activeRehearsal ? (
               <Suspense fallback={<p className="mt-2 text-[12px] text-secondary">{rollout.copy.rehearsalLoading}</p>}>
-                <RehearsalSheet host={activeRehearsal.host} beforeThumbnails={{}} disabled={busy || rollout.queueing} />
+                <RehearsalSheet host={activeRehearsal.host} beforeThumbnails={{}} disabled={busy || rollout.queueing || series.kind !== 'closed'} />
               </Suspense>
             ) : <p className="mt-2 text-[12px] text-secondary">{rollout.copy.rehearsalLoading}</p>}
             {activeRehearsal && includedCount === 0 ? <p className="mt-2 text-[12px] text-secondary">{rollout.copy.selectionEmpty}</p> : null}
@@ -744,7 +866,7 @@ export function ApplyRunToProject({
               aria-describedby="agent-run-project-look-rollout-description"
               className="focus-ring mt-2 min-h-11 w-full rounded border border-action-border bg-action px-2 text-[12px] text-white hover:bg-action-hover disabled:opacity-45"
               data-testid="agent-run-project-look-rollout-offer"
-              disabled={busy || rollout.queueing || !activeRehearsal?.digest || includedCount === 0 || activeRehearsal.state.status === 'running'}
+              disabled={busy || rollout.queueing || series.kind !== 'closed' || !activeRehearsal?.digest || includedCount === 0 || activeRehearsal.state.status === 'running'}
               onClick={() => void queueRollout()}
               type="button"
             >
@@ -752,6 +874,19 @@ export function ApplyRunToProject({
                 ? displayedOffer?.pendingLabel
                 : displayedOffer?.primaryLabel}
             </button>
+            {series.kind === 'closed' ? <button className="focus-ring mt-2 min-h-11 w-full rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45" disabled={busy || rollout.queueing || !actions} onClick={() => setSeries({ kind: 'intent' })} type="button">{PROJECT_SERIES_INTENT_COPY.choose}</button> : null}
+            {series.kind !== 'closed' ? <button className="focus-ring mt-2 min-h-11 w-full rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45" disabled={series.kind === 'preparing' || seriesAccepting || seriesDidSubmit} onClick={() => { stopSeries(); setSeries({ kind: 'closed' }); }} type="button">{PROJECT_SERIES_INTENT_COPY.back}</button> : null}
+            {series.kind !== 'closed' && series.kind !== 'prepared' ? <Suspense fallback={<p className="mt-2 text-[12px] text-secondary">{rollout.copy.rehearsalLoading}</p>}>
+              <ProjectSeriesIntentControls project={rollout.offer.project} canaryDocumentRefId={rollout.offer.canaryDocumentRefId}
+                orderedOtherTargetIds={rollout.offer.targets.map((target) => target.documentRefId)} busy={series.kind === 'preparing'}
+                previewUrls={new Map(activeRehearsal?.state.tiles.flatMap((tile) => tile.beforeUrl ? [[tile.documentRefId, tile.beforeUrl] as const] : []) ?? [])}
+                onPrepare={(draft) => void prepareSeries(draft)} onStop={stopSeries} />
+            </Suspense> : null}
+            {series.kind === 'failed' || series.kind === 'stopped' || series.kind === 'stoppedSubmitted' ? <p className="mt-2 text-[12px] text-secondary" role="status">{PROJECT_SERIES_INTENT_COPY[series.kind]}</p> : null}
+            {series.kind === 'prepared' ? <Suspense fallback={<p className="mt-2 text-[12px] text-secondary">{rollout.copy.rehearsalLoading}</p>}>
+              <ProjectSeriesManifest prepared={series.prepared} intent={series.intent} titles={new Map(rollout.offer.project.documents.map((ref) => [ref.id, ref.title]))} onAccept={series.onAccept} />
+              <button className="focus-ring mt-2 min-h-11 w-full rounded border border-border px-3 text-[12px] text-primary hover:bg-hover" disabled={seriesAccepting} onClick={() => { stopSeries(); if (!seriesDidSubmit) setSeries({ kind: 'intent' }); }} type="button">{seriesDidSubmit ? PROJECT_SERIES_INTENT_COPY.stopRemaining : PROJECT_SERIES_INTENT_COPY.change}</button>
+            </Suspense> : null}
           </>
         ) : null}
       </section>

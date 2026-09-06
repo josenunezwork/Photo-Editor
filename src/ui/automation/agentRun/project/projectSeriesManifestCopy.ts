@@ -39,3 +39,27 @@ export const PROJECT_SERIES_EXCEPTION_COPY = Object.freeze({
   'unsupported-source': 'This saved source does not support this bounded series adjustment.',
   'preservation-unverifiable': 'The full-size output could not prove the required preservation checks.',
 });
+
+export const PROJECT_SERIES_INTENT_COPY = Object.freeze({
+  heading: 'Prepare Per-Photo Plans',
+  introduction: 'Match exposure within one lighting group. Color balance stays as it is unless you confirm a neutral patch for a photo.',
+  choose: 'Choose Series Intent',
+  back: 'Return to Same-Treatment Preview',
+  saveAndPrepare: 'Save Kept Example and Prepare Plans',
+  preparing: 'Saving the Example and Preparing Plans…',
+  saveBoundary: 'This saves the kept example as a new Library version and prepares previews. Other photos change only after you accept their displayed plans.',
+  failed: 'The kept example or series plan could not be confirmed. Review the saved versions and Jobs before preparing again.',
+  stopped: 'Preparation stopped. Any saved example version remains in the Library; no other photo was changed.',
+  stop: 'Stop Preparing',
+  change: 'Change Series Intent',
+  stopRemaining: 'Stop Remaining Series Work',
+  stoppedSubmitted: 'Remaining series work was stopped. Completed changes remain in the Library; review their results in Jobs.',
+  patch: 'Confirmed Neutral Patch',
+  patchHelp: 'Use a patch you know should be neutral. Coordinates are native image pixels; the patch needs at least 256 reliable opaque samples.',
+  x: 'Left', y: 'Top', width: 'Width', height: 'Height',
+  group: (name: string) => `I confirm these photos have comparable lighting and use “${name}” as their saved example`,
+  exclude: (name: string) => `Exclude “${name}” from changes`,
+  mood: (name: string) => `Preserve the intentional warm or cool mood in “${name}”`,
+  neutral: (name: string) => `I confirm a neutral patch in “${name}”`,
+  coordinate: (field: string, name: string) => `${field} of the neutral patch in “${name}”`,
+});

@@ -11,7 +11,7 @@ test('actual-recipe rehearsal renders both saved sources through GL and releases
     const { createProjectSeriesRehearsalHostV1 } = await import('/src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts');
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const beforeDocument = useEditorStore.getState().document;
-    const targets = [];
+    const targets: { documentRefId: string; title: string; tileDocumentId: string }[] = [];
     for (const value of [64, 96]) {
       const document = createBlankDocument(320, 160, `Neutral ${value}`);
       const data = new Uint8Array(320 * 160 * 4);
