@@ -13,6 +13,8 @@ import {
 import type { LibraryProject } from '@/lib/library/types';
 
 import {
+  isCreativeSeriesOwnedTransientV1,
+  registerCreativeSeriesExecutionV1,
   createProjectLookRolloutGateV1,
   submitAgentProjectLookRolloutV1,
   projectLookCommitSentenceV1,
@@ -312,5 +314,36 @@ describe('rehearsal approval admission', () => {
     expect(await submitAgentProjectLookRolloutV1(changed, grant, { submit, pump: null }))
       .toEqual({ status: 'refused', reason: 'grant-refused' });
     expect(submit).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('exact series transient run preservation', () => {
+  it('attests only the same run and original object during its native invocation and cleanup', async () => {
+    const source = createBlankDocument(10, 10, 'Kept'); const transient = createBlankDocument(10, 10, 'Target');
+    let current = source; let executing = false; let revoked = false;
+    const gate = createProjectLookRolloutGateV1(deps({ readDocument: () => current }));
+    const compiled = await createProjectLookExecutableRecipeV1({ id: 'series-fixture', name: 'Fixture', description: 'Fixture.', loop: 'product-cleanup', tags: [AUTOMATION_MINTED_RECIPE_TAG], steps: [{ type: 'minted-adjustment-add', op: 'exposure', scope: 'document', params: { exposure: .1 } }] });
+    if (compiled.status !== 'accepted') throw new Error('fixture recipe');
+    const submission = buildProjectLookRolloutSubmissionV1({ dedupeKey: 'owned-lease', assignmentId: 'assignment', assignmentRecordDigest: 'digest', project: project(), canaryDocumentRefId: 'canary', executable: compiled.executable, targets: [{ documentRefId: 'doc-a', ordinal: 0, headTileDocumentId: 'library/head-a', versionCount: 0 }], excluded: [] });
+    expect(registerCreativeSeriesExecutionV1('owned-lease', {
+      hasLiveGrant: () => !revoked, isExecutingTarget: () => executing && !revoked, revoke: () => { revoked = true; },
+      prepareTarget: async (_plan, _project, _items, _ref, port) => { executing = true; return { executable: compiled.executable, port, finish: () => { executing = false; } }; },
+    }, { runId: 'run-kept', sourceDocument: source })).toBe(true);
+    const reader = () => isCreativeSeriesOwnedTransientV1({ runId: 'run-kept', sourceDocument: source, currentDocument: current });
+    current = transient; expect(reader()).toBe(false); current = source;
+    const ready = await gate.prepareSeriesTarget!('owned-lease', submission.plan, project(), [], 'doc-a', gate.createTargetPort('owned-lease')!);
+    // Consuming the target alone cannot suppress an operator switch.
+    current = transient; expect(reader()).toBe(false); current = source;
+    await ready!.duringTransient!(async () => {
+      current = transient; expect(reader()).toBe(true);
+      expect(isCreativeSeriesOwnedTransientV1({ runId: 'other-run', sourceDocument: source, currentDocument: transient })).toBe(false);
+      expect(isCreativeSeriesOwnedTransientV1({ runId: 'run-kept', sourceDocument: { ...source }, currentDocument: transient })).toBe(false);
+      await Promise.resolve(); expect(reader()).toBe(true);
+      current = source; expect(reader()).toBe(false);
+    });
+    current = transient; expect(reader()).toBe(false);
+    current = { ...source }; await expect(ready!.duringTransient!(async () => undefined)).rejects.toThrow(); expect(revoked).toBe(true);
+    ready!.finish(); gate.revoke('owned-lease', 'stopped');
   });
 });

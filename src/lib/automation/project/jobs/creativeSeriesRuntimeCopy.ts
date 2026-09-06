@@ -1,4 +1,5 @@
 export const CREATIVE_SERIES_RUNTIME_COPY = Object.freeze({
+  sourceChanged: 'The original series document changed.',
   name: 'Reviewed Series Plans',
   description: 'Exact reviewed local exposure and temperature plans.',
   approvalEnded: 'This series approval ended.',

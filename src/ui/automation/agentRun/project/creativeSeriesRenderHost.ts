@@ -135,8 +135,9 @@ export function createCreativeSeriesRenderHostV1(overrides: Partial<CreativeSeri
 }
 
 /** First-use production adapter. The UI receives only this closure, never a durable grant. */
-export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArtifactRegistryV1) {
+export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArtifactRegistryV1, origin?: import('@/automationRuntime/agentProjectLookRolloutController').CreativeSeriesSourceBindingV1) {
   let disposed = false;
+  let ownsTransient = () => false;
   type Core = ReturnType<typeof import('@/lib/automation/project/jobs/creativeSeriesJobPort').createCreativeSeriesSubmissionCoreV1>;
   let core: Core | null = null;
   let starting: Promise<Core> | null = null;
@@ -146,6 +147,7 @@ export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArt
       import('@/lib/automation/agent/delegation/agentAssignmentStore'), import('@/state/documentTabsStore'), import('@/ui/projects/projectDocumentLinkage'),
       import('@/state/editorStore'), import('@/lib/library/projectDocuments'), import('@/state/automationJobsStore'),
     ]);
+    ownsTransient = () => !!origin && controller.isCreativeSeriesOwnedTransientV1({ runId: origin.runId, sourceDocument: origin.sourceDocument, currentDocument: editor.useEditorStore.getState().document });
     core = jobs.createCreativeSeriesSubmissionCoreV1(registry, {
       readProject: loadProjectStrict,
       assignmentCurrent: async (id, digest, projectId) => {
@@ -156,7 +158,7 @@ export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArt
         const open = (document: Document | null | undefined) => { const link = document && links.getProjectDocumentLink(document.id); return link?.projectId === projectId && link.refId === refId; };
         return open(editor.useEditorStore.getState().document) || tabs.useDocumentTabsStore.getState().tabs.some(tab => open(tab.session?.document));
       },
-      submit: value => store.useAutomationJobsStore.getState().submit(value), register: controller.registerCreativeSeriesExecutionV1,
+      submit: value => store.useAutomationJobsStore.getState().submit(value), register: (jobId, execution) => controller.registerCreativeSeriesExecutionV1(jobId, execution, origin),
       readComposite: snapshots.loadProjectDocumentComposite, deleteSnapshot: snapshots.deleteProjectDocumentSnapshotStrict, now: () => Date.now(),
     });
     if (disposed) core.dispose();
@@ -168,6 +170,7 @@ export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArt
       try { return await (await getCore()).submit(input, signal); } catch { return { status: 'refused' }; }
     },
     isExecutingTarget: () => core?.isExecutingTarget() ?? false,
+    isOwnedTransient: () => ownsTransient(),
     dispose: () => { disposed = true; core?.dispose(); },
   };
 }

@@ -120,7 +120,7 @@ export interface CreativeSeriesLiveExecutionV1 {
   revoke(): void;
   prepareTarget(plan: import('./types').AutomationJobPlan, project: import('@/lib/library/types').LibraryProject | null,
     items: readonly import('./types').AutomationJobItem[], documentRefId: string, port: import('./projectLookRolloutPlan').ProjectLookRolloutTargetPortV1):
-    Promise<Readonly<{ executable: import('@/lib/automation/recipe/libraryVersionOutput').ProjectLookExecutableRecipeV1; port: import('./projectLookRolloutPlan').ProjectLookRolloutTargetPortV1; finish: () => void }> | null>;
+    Promise<Readonly<{ executable: import('@/lib/automation/recipe/libraryVersionOutput').ProjectLookExecutableRecipeV1; port: import('./projectLookRolloutPlan').ProjectLookRolloutTargetPortV1; finish: () => void; duringTransient?: <T>(run: () => Promise<T>) => Promise<T> }> | null>;
 }
 export interface CreativeSeriesSubmissionDepsV1 {
   readonly readProject: (id: string) => Promise<import('@/lib/library/types').LibraryProject | null>;
@@ -195,7 +195,7 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
       const active = () => !disposed && !revoked && !signal.aborted && deps.now() < expiresAt;
       const allArtifactsLive = () => [...approved.values()].every(({ token, artifact }) => registry.read(token) === artifact);
       const execution: CreativeSeriesLiveExecutionV1 = {
-        isExecutingTarget: () => executingTarget,
+        isExecutingTarget: () => executingTarget && active(),
         hasLiveGrant: () => active() && remaining.length > 0 && allArtifactsLive(),
         revoke: () => { revoked = true; remaining.length = 0; },
         async prepareTarget(plan, liveProject, items, refId, basePort) {

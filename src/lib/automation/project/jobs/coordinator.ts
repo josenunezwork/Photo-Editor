@@ -891,6 +891,11 @@ export class AutomationJobCoordinator {
                   throw new Error(CREATIVE_SERIES_RUNTIME_COPY.evidenceChanged);
                 }
                 let result: Awaited<ReturnType<NonNullable<typeof rolloutModule>['executeProjectLookRolloutTargetV1']>>;
+                const runtimeActions = runtime.actions;
+                const nativeTransient = runtimeActions?.withTransientLibrarySnapshotDocument;
+                const seriesRuntime = series?.duringTransient && nativeTransient && runtimeActions ? { ...runtime, actions: { ...runtimeActions,
+                  withTransientLibrarySnapshotDocument: ((request, callback, options) => series.duringTransient!(() => nativeTransient(request, callback, options))) as typeof nativeTransient,
+                } } : runtime;
                 try { result = await rolloutModule!.executeProjectLookRolloutTargetV1({
                   executable: series?.executable ?? rollout.executable,
                   binding: { jobId: job.id, ordinal: item.ordinal, projectId: rollout.scope.projectId, documentRefId: item.documentRefId },
@@ -903,7 +908,7 @@ export class AutomationJobCoordinator {
                   recordPrepared: async (receipt) => {
                     requireMutation(await this.options.database.recordItemLibraryVersion(job.id, fence, item.ordinal, receipt), 'record the prepared Library version');
                   },
-                }, series?.port ?? rolloutPort, executorDeps, guard); } finally { series?.finish(); }
+                }, series?.port ?? rolloutPort, { ...executorDeps, runtime: seriesRuntime }, guard); } finally { series?.finish(); }
                 await renewAndObserve('target-boundary');
                 if (result.status === 'skipped') {
                   requireMutation(

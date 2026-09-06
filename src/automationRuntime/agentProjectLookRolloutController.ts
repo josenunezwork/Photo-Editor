@@ -18,6 +18,7 @@
  */
 
 import type { CreativeSeriesLiveExecutionV1 } from '@/lib/automation/project/jobs/creativeSeriesJobPort';
+import { CREATIVE_SERIES_RUNTIME_COPY } from '@/lib/automation/project/jobs/creativeSeriesRuntimeCopy';
 import { createId } from '@/model/Layer';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
@@ -45,9 +46,23 @@ export const agentProjectLookGrantRegistry: AgentProjectLookGrantRegistryV1 =
   createAgentProjectLookGrantRegistryV1();
 
 const creativeSeriesExecutions = new Map<string, CreativeSeriesLiveExecutionV1>();
-export function registerCreativeSeriesExecutionV1(jobId: string, execution: CreativeSeriesLiveExecutionV1): boolean {
+export interface CreativeSeriesSourceBindingV1 { readonly runId: string; readonly sourceDocument: EditorDocument }
+const creativeSeriesOrigins = new Map<string, { binding: CreativeSeriesSourceBindingV1; revision: number; transientActive: boolean }>();
+
+/** Read-only preservation witness; it grants no document or execution authority. */
+export function isCreativeSeriesOwnedTransientV1(input: Readonly<{ runId: string | null; sourceDocument: EditorDocument | null; currentDocument: EditorDocument | null }>): boolean {
+  if (!input.runId || !input.sourceDocument || input.currentDocument === input.sourceDocument) return false;
+  for (const [jobId, witness] of creativeSeriesOrigins) {
+    if (witness.transientActive && witness.binding.runId === input.runId && witness.binding.sourceDocument === input.sourceDocument
+      && input.sourceDocument.revision === witness.revision && creativeSeriesExecutions.get(jobId)?.isExecutingTarget() === true) return true;
+  }
+  return false;
+}
+export function registerCreativeSeriesExecutionV1(jobId: string, execution: CreativeSeriesLiveExecutionV1, origin?: CreativeSeriesSourceBindingV1): boolean {
   if (creativeSeriesExecutions.has(jobId) || !execution.hasLiveGrant()) return false;
-  creativeSeriesExecutions.set(jobId, execution); projectLookRolloutPump?.(); return true;
+  creativeSeriesExecutions.set(jobId, execution);
+  if (origin) creativeSeriesOrigins.set(jobId, { binding: Object.freeze({ ...origin }), revision: origin.sourceDocument.revision, transientActive: false });
+  projectLookRolloutPump?.(); return true;
 }
 
 export interface ProjectLookRolloutPortDepsV1 {
@@ -89,7 +104,22 @@ export function createProjectLookRolloutGateV1(
 
   return {
     hasLiveGrant: (jobId) => registry.hasLiveGrant(jobId, now()) || creativeSeriesExecutions.get(jobId)?.hasLiveGrant() === true,
-    prepareSeriesTarget: (jobId, plan, project, items, refId, port) => creativeSeriesExecutions.get(jobId)?.prepareTarget(plan, project, items, refId, port) ?? Promise.resolve(null),
+    prepareSeriesTarget: async (jobId, plan, project, items, refId, port) => {
+      const execution = creativeSeriesExecutions.get(jobId);
+      const prepared = await execution?.prepareTarget(plan, project, items, refId, port);
+      if (!execution || !prepared) return null;
+      return { ...prepared, duringTransient: async <T>(run: () => Promise<T>): Promise<T> => {
+        const witness = creativeSeriesOrigins.get(jobId);
+        // Enter only around the real native transient call. That call acquires
+        // the existing exclusive document-transition capability synchronously,
+        // before the first await or observable replacement of the active doc.
+        if (witness && (deps.readDocument() !== witness.binding.sourceDocument || witness.binding.sourceDocument.revision !== witness.revision)) {
+          execution.revoke(); throw new Error(CREATIVE_SERIES_RUNTIME_COPY.sourceChanged);
+        }
+        if (witness) witness.transientActive = true;
+        try { return await run(); } finally { if (witness) witness.transientActive = false; }
+      } };
+    },
     claimTarget: (jobId, documentRefId, rehearsalDigest, scope) => {
       try {
         return registry.claimTarget(jobId, documentRefId, now(), rehearsalDigest,
@@ -100,7 +130,7 @@ export function createProjectLookRolloutGateV1(
       }
     },
     revoke: (jobId, reason) => {
-      creativeSeriesExecutions.get(jobId)?.revoke(); creativeSeriesExecutions.delete(jobId);
+      creativeSeriesExecutions.get(jobId)?.revoke(); creativeSeriesExecutions.delete(jobId); creativeSeriesOrigins.delete(jobId);
       // Any reason the coordinator gives is a real revocation: it saw drift,
       // a missing target, or an uncertain mutation. The registry keeps the
       // specific one so the sentence a person reads can be specific too.
