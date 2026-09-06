@@ -1,4 +1,4 @@
-# Isolated serial Vitest workers
+# Isolated Vitest workers
 
 Qualified serial CLI runs use a new worker thread for each normal source test file. Script, browser, lint, provider/security, local-segmentation and the two real build-tool tests remain fresh forked processes. Project groups run sequentially. File isolation is always enabled; no worker reuse or shared mutable test state is admitted.
 
@@ -19,3 +19,21 @@ It runs restricted temporary Node/DOM fixtures in both pools, checks actual proc
 After a dependency/runtime change, review native and optional dependency changes, run qualification on each admitted runtime/platform, prove unchanged full discovery, and run complete ordinary and V8 coverage gates with zero errors and existing coverage floors. Only then update the reviewed lock/runtime qualification. Source edits need no content-hash manifest; new process-sensitive tests must follow the process suffix contract.
 
 The accepted experiment threshold is at least 60 seconds of full serial command wall savings with reduced CPU and all cases present. Report peak RSS as well: `/usr/bin/time -l` maximum RSS is not summed whole-process-tree memory or an energy measurement. Increased RAM matters when deciding whether to qualify additional concurrency.
+
+## Explicit two-source-worker mode
+
+`npm run test:parallel` runs two fresh source workers at a time, followed by one fresh process-boundary worker at a time. `npm run test:coverage:parallel` applies the same reports, source coverage and floors as the canonical coverage command. Both are additive; existing commands keep their behavior. This mode trades additional memory and some CPU for elapsed time.
+
+The alternate configuration requires its explicit `--file-parallelism` option and refuses unsupported runtimes, dependency locks, launch options and worker overrides. It also refuses the three source-pin regeneration modes. Use the canonical serial command on an unqualified platform. Filters, output reporters and coverage options remain available; arbitrary concurrency overrides do not.
+
+Two panel mounts use a real fixed-name Node BroadcastChannel and therefore join the exclusive process group in this mode. The remaining source files retain fresh worker isolation and the native-addon guard. Project groups do not overlap assigned test workers; idle replacement threads may still be alive during the process group. This is a scheduling contract, not a claim that worker threads are OS processes.
+
+Qualify concurrent isolation on every admitted Node runtime with:
+
+```sh
+node tests/runner/qualify.mjs --two-source-workers
+```
+
+This additionally requires two simultaneous source fixtures to exchange private peer acknowledgements while proving independent JavaScript module caches, environments and identities. It retains all negative native-load checks. Full discovery, complete ordinary outcomes and complete coverage must also pass before accepting a runtime or dependency change.
+
+The matched original-corpus experiment on Node 26.3.0 saved 100.44 seconds: 265.30 → 164.86 s across all 1079 files / 14290 cases. CPU rose 1.44% and the command's reported maximum RSS rose 22.73%. Production integration and full coverage qualification are tracked in the performance spec; this experiment alone does not establish those gates.

@@ -372,3 +372,41 @@ This production coverage result independently clears the minutes threshold. The 
 result (94.36 s saved) remains separate, as does the earlier 347-second duplicate-gate workflow
 saving. Default parallel `npm test` still uses original forks. Production runner publication is
 authorized; two-worker scheduling and independent browser lanes remain separate experiments.
+
+
+## Final stopping point: explicit two-worker units (2026-09-06)
+
+The owner requested stopping soon and pushing accepted improvements. All browser scheduling,
+plan-recovery and browser-fixture work is preserved on `codex/tsp5-browser-candidates` and its
+original isolated worktrees. It is excluded from this publication. The final corrected Agent
+candidate passes all 144 expected outcomes but takes 315.88 s without a matched final control;
+that does not meet the minute-scale evidence bar. Receipt:
+`/private/tmp/tsp5-agent-final-corrected-receipt.json`. Default/four-lane scheduling remains unqualified.
+
+The independent two-source-worker experiment passes the exact original 1079-file / 14290-case
+outcome multiset: serial 265.30 → 164.86 s, saving 100.44 s (37.86%). CPU changes
+337.42 → 342.29 s (+1.44%). Reported maximum RSS changes 1,492,123,648 → 1,831,239,680 bytes
+(+22.73%); these are command maxima, not summed process-tree memory. Both clocks are valid and
+both report zero swaps. Evidence: `/private/tmp/tsp5-two-screen.json`,
+`tsp5-two-full-candidate.json`, and `tsp5-two-full-matched-serial.json`.
+
+> **DEVIATION (explicit concurrency):** the owner prioritizes minutes off elapsed time. The
+> original serial-worker change required reduced CPU. This separately selected mode is justified
+> by a matched 100-second saving with a disclosed 1.44% CPU increase and memory cost. Canonical
+> commands keep their behavior. This is scheduling, not a claim of reduced compute or Linux speed.
+
+Prototype lifecycle observation accounts for 989 assigned fresh source threads and 90 fresh forks,
+with concurrency two and one respectively and no assigned group overlap. Three idle replacement
+threads also start and exit; they may survive into the process group, so this is not an all-thread
+existence barrier. Two real fixed-name BroadcastChannel mounts join the exclusive group. Pin
+regeneration, unsupported runtime/dependency/launch inputs and worker overrides are refused by the
+strict alternate configuration. Coverage remains defined only in the canonical configuration;
+fresh isolation, native guards and independent defines remain unchanged. The shared private builder
+retains the original serial admission and fallback behavior. Independent source review approves.
+
+Production source `dcd56829` is integrated as `676c17cb`; only runner configuration, qualification
+and documentation are included. The additive `test:parallel` and `test:coverage:parallel` commands
+select this mode. Maintained qualification on Node 24/26, exact production discovery/scheduling,
+full actual npm coverage and verify/build remain required before the requested direct-main push.
+Browser proof may carry from the published checkpoint only after confirming the entire product,
+selected specs and canonical browser configuration are unchanged.
