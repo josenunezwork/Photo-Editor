@@ -419,3 +419,145 @@ export interface CreativeRegionRegistryPortV1 extends CreativeRegionResolverPort
   revokeRegion(handle: CreativeRegionProofHandleV1): void;
   clear(): void;
 }
+
+/** ADR 0076/0077 catalog. Local mapping belongs exclusively to CC4. */
+export type CreativeDirectionIdV1 = 'warm-color' | 'tonal-contrast' | 'soft-detail';
+export type CreativeCandidateTemplateIdV1 =
+  | 'temperature-v1' | 'exposure-v1' | 'exposure-temperature-v1' | 'light-balance-v1'
+  | CreativeDirectionIdV1;
+export type CreativeTypedCandidateV1 =
+  | Readonly<{ templateId: 'temperature-v1'; temperaturePermille: number }>
+  | Readonly<{ templateId: 'exposure-v1'; exposureMilliEv: number }>
+  | Readonly<{ templateId: 'exposure-temperature-v1'; exposureMilliEv: number; temperaturePermille: number }>
+  | Readonly<{ templateId: 'light-balance-v1'; balanceMillistops: number; liftMillistops: number }>
+  | Readonly<{ templateId: CreativeDirectionIdV1 }>;
+export interface CreativeLightBalanceIntentV1 extends CreativeCorrectionBindingV1 {
+  readonly kind: 'light-balance';
+  readonly target: 'both-regions';
+  readonly balanceMillistops: number;
+  readonly liftMillistops: number;
+}
+
+/** Named image parts describe an admission; possession does not grant egress. */
+export interface CreativePlanningImagePartV1 {
+  readonly partId: string;
+  readonly role: 'current' | 'reference' | 'candidate';
+  readonly candidateId: string | null;
+  readonly digest: string;
+  readonly width: number;
+  readonly height: number;
+}
+export interface CreativePlanningRequestV1 {
+  readonly version: 'creative-planning-request-v1';
+  readonly requestId: string;
+  readonly sessionId: string;
+  readonly source: CreativeSourceStampV1;
+  readonly referenceCandidateId: string | null;
+  readonly parentCandidateId: string | null;
+  readonly regionAcceptanceId: string | null;
+  readonly intentRevision: number;
+  readonly sequence: number;
+  readonly admissionDigest: string;
+  readonly goal: string;
+  readonly allowedTemplates: readonly CreativeCandidateTemplateIdV1[];
+  readonly maxCandidates: 1 | 2 | 3;
+  readonly scope: 'whole-photo' | 'region' | 'both-regions';
+  readonly images: readonly CreativePlanningImagePartV1[];
+}
+export interface CreativeCandidateProposalV1 {
+  readonly version: 'creative-candidates-v1';
+  readonly requestId: string;
+  readonly candidates: readonly CreativeTypedCandidateV1[];
+}
+export interface CreativePlanningPortV1 {
+  /** Exactly one explicitly admitted outbound request; response remains untrusted. */
+  requestCandidates(request: CreativePlanningRequestV1, signal: AbortSignal): Promise<unknown>;
+}
+export interface CreativeCritiqueClauseV1 {
+  readonly clauseId: string;
+  readonly text: string;
+}
+export interface CreativeCritiqueRequestV1 {
+  readonly version: 'creative-critique-request-v1';
+  readonly requestId: string;
+  readonly sessionId: string;
+  readonly source: CreativeSourceStampV1;
+  readonly referenceCandidateId: string;
+  readonly candidateId: string;
+  readonly intentRevision: number;
+  readonly sequence: number;
+  readonly admissionDigest: string;
+  readonly clauses: readonly CreativeCritiqueClauseV1[];
+  readonly images: readonly CreativePlanningImagePartV1[];
+}
+export interface CreativeCritiqueJudgmentV1 {
+  readonly clauseId: string;
+  readonly verdict: 'supports' | 'tradeoff' | 'uncertain';
+  readonly observation: string;
+}
+export interface CreativeCritiqueReplyV1 {
+  readonly version: 'creative-critique-v1';
+  readonly requestId: string;
+  readonly judgments: readonly CreativeCritiqueJudgmentV1[];
+}
+export interface CreativeCritiquePortV1 {
+  /** Separate explicit comparative review; never an automatic planning follow-up. */
+  requestCritique(request: CreativeCritiqueRequestV1, signal: AbortSignal): Promise<unknown>;
+}
+
+/** ADR 0078 local reference admission. Blob/decoder handles are ephemeral only. */
+export type CreativeReferenceFieldV1 = 'temperature';
+export type CreativeReferenceProvenanceV1 =
+  | Readonly<{ kind: 'same-document-candidate'; candidateId: string; source: CreativeSourceStampV1; field: CreativeReferenceFieldV1 }>
+  | Readonly<{ kind: 'local-image'; referenceId: string; digest: string }>;
+export interface CreativeLocalReferenceV1 {
+  readonly id: string;
+  readonly generation: number;
+  readonly sha256: string;
+  readonly width: number;
+  readonly height: number;
+  readonly byteLength: number;
+  readonly decodedByteLength: number;
+  readonly mime: 'image/png' | 'image/jpeg' | 'image/webp';
+}
+export interface CreativeReferenceAdmissionInputV1 {
+  readonly referenceId: string;
+  readonly generation: number;
+  readonly blob: Blob;
+  readonly signal: AbortSignal;
+  readonly isCurrent: () => boolean;
+}
+export interface CreativeReferenceDecodeResultV1 {
+  readonly width: number;
+  readonly height: number;
+  readonly release: () => void;
+}
+export interface CreativeReferenceAdmissionPortV1 {
+  decode(blob: Blob, signal: AbortSignal): Promise<CreativeReferenceDecodeResultV1>;
+  digest(blob: Blob): Promise<string>;
+}
+export type CreativeReferenceAdmissionResultV1 =
+  | Readonly<{ code: 'admitted'; reference: CreativeLocalReferenceV1; release: () => void }>
+  | Readonly<{ code: 'refused'; reason: CreativeRefusalCodeV1 }>;
+export interface CreativeProjectExampleV1 {
+  readonly version: 'creative-project-example-v1';
+  readonly id: string;
+  readonly projectId: string;
+  readonly assignmentId: string;
+  readonly sourceDigest: string;
+  readonly sourceGeneration: number;
+  readonly candidateId: string;
+  readonly treatment: CreativeTypedCandidateV1;
+  readonly previewDigest: string;
+  readonly createdAt: number;
+}
+export interface CreativeMemoryEventV1 {
+  readonly version: 'creative-memory-event-v1';
+  readonly eventId: string;
+  readonly exampleId: string;
+  readonly settlementId: string;
+  readonly comparedProperty: CreativeReferenceFieldV1;
+  readonly verdict: 'support' | 'contradiction' | 'revoked';
+  readonly sourceDigest: string;
+  readonly createdAt: number;
+}
