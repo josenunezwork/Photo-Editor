@@ -90,6 +90,7 @@ const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8'
 const actionsSource = readFileSync(new URL('./CanvasActionsContext.tsx', import.meta.url), 'utf8');
 const notificationCenterSource = readFileSync(new URL('./overlay/NotificationCenter.tsx', import.meta.url), 'utf8');
 const circleItHostSource = readFileSync(new URL('./segmentation-lazy/CircleItCandidateHost.tsx', import.meta.url), 'utf8');
+const marksOverlaySource = readFileSync(new URL('./overlay/TransientCanvasMarksOverlay.tsx', import.meta.url), 'utf8');
 
 const importSpecifiers = [
   ...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/gu),
@@ -248,6 +249,21 @@ describe('CanvasView transient-document preview wiring', () => {
     // The separately-owned notification trigger reads the same variable, so a
     // rename here cannot silently leave the bell under the strip.
     expect(notificationCenterSource).toContain('--agent-canvas-reply-peek-inset');
+    /*
+      CR8-evidence — the marks overlay is the third consumer and the only one
+      that needs the value as a NUMBER: a pin is placed by the fan, not by a
+      CSS box, so `calc()` cannot lift it and a rename would silently leave the
+      phone's only finding targets under the strip with nothing to fail.
+
+      The band it clears is the strip PLUS the bottom controls the strip lifts,
+      found by the marker below — a `querySelector` that stops matching would
+      quietly degrade to the strip alone, which is exactly the state Chromium
+      measured on 2026-09-05 with both pins inside the wrapped zoom controls.
+    */
+    expect(source).toContain('bottomInsetPx={transientCanvasMarksBottomInsetPx}');
+    expect(source).toContain(`data-canvas-bottom-controls="true"`);
+    expect(source).toContain(`node.querySelector<HTMLElement>('[data-canvas-bottom-controls="true"]')`);
+    expect(marksOverlaySource).toContain('bottomInsetPx = 0');
   });
 });
 
