@@ -4,6 +4,7 @@ import {
   decodeAutomationJobArtifact,
   decodeAutomationJobEvent,
   decodeAutomationJobItem,
+  decodeAutomationJobLibraryReviewJournalV1,
   decodeAutomationJobPlan,
   decodeAutomationJobRecord,
   createInteractiveAgentRunJobPlan,
@@ -24,6 +25,7 @@ import {
   type AutomationJobCriticReceipt,
   type AutomationJobLibraryVersionReceiptV1,
   type AutomationJobReviewDecisionV1,
+  type AutomationJobLibraryReviewJournalV1,
   type AutomationJobsPolicy,
   type AutomationJobStatus,
   type AutomationJobSubmission,
@@ -77,6 +79,12 @@ async function parseInteractiveRunCheckpointV1(
   interactiveRunCheckpointModule ??= import('./interactiveRunCheckpoint');
   const module = await interactiveRunCheckpointModule;
   return module.parseInteractiveRunCheckpointV1(value);
+}
+
+function libraryReviewReceiptMatches(a: AutomationJobLibraryVersionReceiptV1, b: AutomationJobLibraryVersionReceiptV1): boolean {
+  return a.version === b.version && a.state === b.state && a.versionId === b.versionId
+    && a.priorTileId === b.priorTileId && a.currentTileId === b.currentTileId
+    && a.alternateVersionId === b.alternateVersionId && a.projectUpdatedAt === b.projectUpdatedAt && a.at === b.at;
 }
 
 const RUNNING_LEASE_CLOCK_AHEAD_TOLERANCE_MS = 1_000;
@@ -1417,10 +1425,11 @@ export class AutomationJobsDatabase {
       if (record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND) return { status: 'invalid-transition' };
       // A review happens after the run. A job still holding a live lease is
       // still writing heads, and a verdict on a moving target is not a verdict.
-      if (record.status === 'running') return { status: 'invalid-transition' };
+      if (!isTerminalAutomationJob(record.status)) return { status: 'invalid-transition' };
       const itemStore = store(AUTOMATION_JOB_ITEMS_STORE);
       const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
       if (!item || item.status !== 'succeeded') return { status: 'invalid-transition' };
+      if (item.libraryReviewJournal && item.libraryReviewJournal.state !== 'settled') return { status: 'invalid-transition' };
       const existing = item.libraryVersion;
       if (!existing || existing.state !== input.expectedState || existing.currentTileId !== input.expectedCurrentTileId) {
         return { status: 'invalid-transition' };
@@ -1433,6 +1442,51 @@ export class AutomationJobsDatabase {
       const nextItem: AutomationJobItem = { ...item, libraryVersion: input.receipt, reviewDecision: input.decision };
       const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now) }, this.policy);
       await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  /** Persist the exact user-reviewed restore before calling the Library store. */
+  async beginItemLibraryReviewV1(jobId: string, ordinal: number, journal: AutomationJobLibraryReviewJournalV1): Promise<AutomationJobMutationResult> {
+    const checked = decodeAutomationJobLibraryReviewJournalV1(journal);
+    if (!checked || checked.state !== 'intent') throw new Error('Automation library review intent is invalid.');
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw);
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (!isTerminalAutomationJob(record.status) || record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND) return { status: 'invalid-transition' };
+      const items = store(AUTOMATION_JOB_ITEMS_STORE);
+      const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+      if (!item || item.status !== 'succeeded' || !item.libraryVersion || !libraryReviewReceiptMatches(item.libraryVersion, checked.expectedReceipt)) return { status: 'invalid-transition' };
+      // Even an identical second press cannot replace a pending operation's id.
+      if (item.libraryReviewJournal) return { status: 'invalid-transition' };
+      if (checked.operationId === checked.expectedReceipt.versionId) return { status: 'invalid-transition' };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, this.now) }, this.policy);
+      await requestResult(items.put({ ...item, libraryReviewJournal: checked }));
+      await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  /** Metadata reconciliation only: this method never changes a Library head. */
+  async settleItemLibraryReviewV1(jobId: string, ordinal: number, operationId: string, outcome: 'settled' | 'conflict' | 'uncertain', projectUpdatedAt?: number): Promise<AutomationJobMutationResult> {
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw);
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (!isTerminalAutomationJob(record.status) || record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND) return { status: 'invalid-transition' };
+      const items = store(AUTOMATION_JOB_ITEMS_STORE);
+      const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+      const journal = item?.libraryReviewJournal;
+      if (!item || !journal || journal.operationId !== operationId) return { status: 'invalid-transition' };
+      if (journal.state === 'settled') return outcome === 'settled' ? { status: 'updated', job: record } : { status: 'invalid-transition' };
+      if (!item.libraryVersion || !libraryReviewReceiptMatches(item.libraryVersion, journal.expectedReceipt)) return { status: 'invalid-transition' };
+      if (outcome === 'settled' && (projectUpdatedAt === undefined || !Number.isFinite(projectUpdatedAt))) return { status: 'invalid-transition' };
+      const nextItem: AutomationJobItem = { ...item, libraryReviewJournal: { ...journal, state: outcome },
+        ...(outcome === 'settled' ? { libraryVersion: { ...journal.expectedReceipt, state: 'put-back' as const,
+          currentTileId: journal.expectedReceipt.priorTileId, alternateVersionId: operationId,
+          projectUpdatedAt: projectUpdatedAt!, at: journal.savedAt }, reviewDecision: 'put-back' as const } : {}) };
+      if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, this.now) }, this.policy);
+      await requestResult(items.put(nextItem)); await requestResult(jobs.put(next));
       return { status: 'updated', job: next };
     });
   }

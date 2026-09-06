@@ -257,6 +257,8 @@ export interface AutomationJobItem {
   libraryVersion?: AutomationJobLibraryVersionReceiptV1;
   /** CR9 — the human verdict recorded in Morning Review. */
   reviewDecision?: AutomationJobReviewDecisionV1;
+  /** Crash journal for a user-requested cross-store version restore. */
+  libraryReviewJournal?: AutomationJobLibraryReviewJournalV1;
 }
 
 /**
@@ -382,6 +384,19 @@ export interface AutomationJobLibraryVersionReceiptV1 {
   readonly alternateVersionId: string | null;
   readonly projectUpdatedAt: number;
   readonly at: number;
+}
+
+/** Durable intent is reconciliation evidence, never permission to repeat a swap. */
+export interface AutomationJobLibraryReviewJournalV1 {
+  readonly version: 1;
+  readonly operationId: string;
+  readonly state: 'intent' | 'settled' | 'conflict' | 'uncertain';
+  readonly expectedReceipt: AutomationJobLibraryVersionReceiptV1;
+  readonly expectedProjectUpdatedAt: number;
+  readonly expectedHeadRevisionAtAdd: number | null;
+  readonly expectedVersionRevisionAtSave: number;
+  readonly expectedVersionSavedAt: number;
+  readonly savedAt: number;
 }
 
 /** A human verdict in Morning Review. Metadata only; it grants nothing. */
@@ -1130,7 +1145,7 @@ function decodeOutcome(value: unknown): AutomationJobOutcome | null {
 }
 
 export function decodeAutomationJobItem(value: unknown): AutomationJobItem | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'reviewDecision'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'reviewDecision', 'libraryReviewJournal'])
     || !isNonEmptyString(value.jobId) || !isNonNegativeInteger(value.ordinal) || !isNonEmptyString(value.attachmentId)
     || !isNonEmptyString(value.documentRefId) || !['pending', 'running', 'succeeded', 'skipped', 'uncertain'].includes(String(value.status))
     || !isNonNegativeInteger(value.exportCount) || !(value.skipReason === null || isSafeDisplayText(value.skipReason, 2_000))) return null;
@@ -1168,7 +1183,17 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
     if (value.reviewDecision !== 'kept' && value.reviewDecision !== 'put-back') return null;
   }
   if (libraryVersion?.state === 'put-back' && value.reviewDecision !== 'put-back') return null;
-  const receipts = { ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}), ...(criticReceipt ? { criticReceipt } : {}), ...(libraryVersion ? { libraryVersion } : {}), ...(value.reviewDecision !== undefined ? { reviewDecision: value.reviewDecision as AutomationJobReviewDecisionV1 } : {}) };
+  const libraryReviewJournal = value.libraryReviewJournal === undefined ? undefined : decodeAutomationJobLibraryReviewJournalV1(value.libraryReviewJournal);
+  if (value.libraryReviewJournal !== undefined && (!libraryReviewJournal || value.status !== 'succeeded' || !libraryVersion)) return null;
+  if (libraryReviewJournal && ((libraryReviewJournal.state === 'settled') !== (libraryVersion?.state === 'put-back'))) return null;
+  if (libraryReviewJournal && libraryVersion) {
+    const expected = libraryReviewJournal.expectedReceipt;
+    if (expected.versionId !== libraryVersion.versionId || expected.priorTileId !== libraryVersion.priorTileId) return null;
+    if (libraryReviewJournal.state === 'settled') {
+      if (libraryVersion.currentTileId !== expected.priorTileId || libraryVersion.alternateVersionId !== libraryReviewJournal.operationId) return null;
+    } else if (libraryVersion.state !== 'committed' || libraryVersion.currentTileId !== expected.currentTileId) return null;
+  }
+  const receipts = { ...(libraryReviewJournal ? { libraryReviewJournal } : {}), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}), ...(criticReceipt ? { criticReceipt } : {}), ...(libraryVersion ? { libraryVersion } : {}), ...(value.reviewDecision !== undefined ? { reviewDecision: value.reviewDecision as AutomationJobReviewDecisionV1 } : {}) };
   if (value.status === 'pending') return value.startedAt === null && value.endedAt === null && value.exportCount === 0 && value.skipReason === null && resolvedDecision === undefined && adaptiveVerification === undefined ? value as unknown as AutomationJobItem : null;
   if (value.status === 'running') return isFiniteNumber(value.startedAt) && value.endedAt === null && value.skipReason === null ? { ...(value as unknown as AutomationJobItem), ...receipts } : null;
   if (!isFiniteNumber(value.endedAt) || !(value.startedAt === null || isFiniteNumber(value.startedAt))) return null;
@@ -1269,4 +1294,18 @@ export function hasAutomationJobAttentionCondition(job: AutomationJobRecord): bo
 /** An attention condition that has not yet received an explicit operator acknowledgement. */
 export function automationJobNeedsAttention(job: AutomationJobRecord): boolean {
   return hasAutomationJobAttentionCondition(job) && job.attentionReviewedAt === undefined;
+}
+
+/** Kept separate from Library parsing so ordinary Jobs hydration stays bounded. */
+export function decodeAutomationJobLibraryReviewJournalV1(value: unknown): AutomationJobLibraryReviewJournalV1 | null {
+  if (!isObject(value) || !hasOnlyKeys(value, ['version', 'operationId', 'state', 'expectedReceipt', 'expectedProjectUpdatedAt', 'expectedHeadRevisionAtAdd', 'expectedVersionRevisionAtSave', 'expectedVersionSavedAt', 'savedAt'])) return null;
+  if (value.version !== 1 || !isNonEmptyString(value.operationId, 256)
+    || !['intent', 'settled', 'conflict', 'uncertain'].includes(String(value.state))
+    || !isFiniteNumber(value.expectedProjectUpdatedAt) || !isFiniteNumber(value.expectedVersionSavedAt) || !isFiniteNumber(value.savedAt)
+    || !isNonNegativeInteger(value.expectedVersionRevisionAtSave)
+    || !(value.expectedHeadRevisionAtAdd === null || isNonNegativeInteger(value.expectedHeadRevisionAtAdd))) return null;
+  const expectedReceipt = decodeAutomationJobLibraryVersionReceipt(value.expectedReceipt);
+  if (!expectedReceipt || expectedReceipt.state !== 'committed' || !expectedReceipt.currentTileId) return null;
+  try { assertDurableAutomationMetadataSafe(value); } catch { return null; }
+  return { ...(value as unknown as AutomationJobLibraryReviewJournalV1), expectedReceipt };
 }
