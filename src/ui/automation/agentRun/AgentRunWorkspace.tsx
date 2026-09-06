@@ -1,3 +1,4 @@
+import { RetainedDirectionsWorkspacePanel } from '@/ui/automation/agentRun/creative/instruments/RetainedDirectionsWorkspacePanel';
 import { isCreativeSeriesOwnedTransientV1 } from '@/automationRuntime/agentProjectLookRolloutController';
 import { createCreativePreferenceChoicesV1 } from '@/ui/automation/agentRun/creative/references/creativePreferenceChoices';
 import { InstrumentDeck } from '@/ui/automation/agentRun/creative/instruments/InstrumentDeck';
@@ -10,6 +11,8 @@ import { creativeDraftBindingsMatchV1, type CreativeWorkspaceSessionControllerV1
 import type { CreativeDraftBindingV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import {
   type KeyboardEvent,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -22,6 +25,8 @@ import { createPortal } from 'react-dom';
 
 /** Supplied by the IMP24 build flag split (lane A). */
 declare const __LOCAL_AI_COMPANION__: boolean;
+const CreativePlannerWorkspace = typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__
+  ? lazy(() => import('@/ui/automation/agentRun/creative/planner/CreativePlannerWorkspacePanel').then(module => ({ default: module.CreativePlannerWorkspacePanel }))) : null;
 
 // Vite replaces the symbol in artifacts. Vitest does not apply Vite defines,
 // so its existing dev-workspace fixtures retain the companion presentation.
@@ -10052,6 +10057,9 @@ export function AgentRunWorkspace({
   const creativeBorrowChoices = creativeSession?.getContext().retainedCandidates.filter(candidate => getCreativeCandidateTemperaturePermilleV1(candidate) !== null)
     .map((candidate, index) => ({ candidateId: candidate.identity.candidateId, label: CREATIVE_REFERENCE_HOST_COPY.versionLabel(index + 1) })) ?? [];
   const creativeContext = creativeSession?.getContext() ?? null;
+  const creativeDirectionReferenceId = creativeContext?.reference?.identity.candidateId;
+  const creativeDirectionSourceId = creativeContext?.source.snapshotId;
+  const creativeDirections = useMemo(() => creativeDirectionReferenceId && creativeDirectionSourceId ? creativeSession?.createDirectionsHost() ?? null : null, [creativeSession, creativeDirectionReferenceId, creativeDirectionSourceId]);
   const creativeReferenceSnapshot = creativeReferences?.getSnapshot();
   const creativeInspectedExample = creativeReferenceSnapshot?.examples.find(example => example.id === creativeReferenceSnapshot.inspectedExampleId && example.projectId === handoffProjectId);
   const creativePreference = creativeContext?.lastSettlement && creativeInspectedExample ? createCreativePreferenceChoicesV1({ ...creativeContext.lastSettlement,
@@ -10064,7 +10072,7 @@ export function AgentRunWorkspace({
     <CreativeSessionExperience compact={canvasReplyPeek.effectiveSheetMode === 'peek'} view={{ ...creativeView, draftBinding: creativeDraftBinding }} draft={creativeDraft}
       onDraftChange={(text, binding) => { setCreativeDraft(text); setCreativeDraftBinding(binding); }}
       onIntent={dispatchCreativeIntent} composerRef={creativeComposerRef}
-      fallback={<>{creativeInstrument && <InstrumentDeck value={creativeInstrument} disabled={!creativeView.actions['submit-correction'].enabled} pending={creativeView.phase === 'computing'} onChange={value => { if (creativeView.displayedBinding) void dispatchCreativeIntent({ type: 'change-light-balance', binding: creativeView.displayedBinding, balanceMillistops: value.balanceMillistops, liftMillistops: value.liftMillistops }); }} />}{creativeReferences && <CreativeReferencesPanel host={creativeReferences} projectId={handoffProjectId || null} borrowChoices={creativeView.regionStatus === 'accepted' ? creativeBorrowChoices : []} preferenceChoices={creativePreference?.choices ?? []} />}</>} />
+      fallback={<>{CreativePlannerWorkspace && <Suspense fallback={null}><CreativePlannerWorkspace controller={creativeSession} goal={creativeDraft.trim() || goal} /></Suspense>}{creativeDirections && <RetainedDirectionsWorkspacePanel host={creativeDirections} disabled={creativeView.phase === 'computing' || creativeView.phase === 'accepting'} />}{creativeInstrument && <InstrumentDeck value={creativeInstrument} disabled={!creativeView.actions['submit-correction'].enabled} pending={creativeView.phase === 'computing'} onChange={value => { if (creativeView.displayedBinding) void dispatchCreativeIntent({ type: 'change-light-balance', binding: creativeView.displayedBinding, balanceMillistops: value.balanceMillistops, liftMillistops: value.liftMillistops }); }} />}{creativeReferences && <CreativeReferencesPanel host={creativeReferences} projectId={handoffProjectId || null} borrowChoices={creativeView.regionStatus === 'accepted' ? creativeBorrowChoices : []} preferenceChoices={creativePreference?.choices ?? []} />}</>} />
   ) : null;
 
   const [canvasReplyAttempt, setCanvasReplyAttempt] = useState(0);

@@ -426,16 +426,18 @@ export async function createCreativeCanvasSessionV1(
   let parentDocument = sourceDocument;
   let currentPrepared: CreativePreparedCandidateV1 | null = null;
   let currentFrameHandle: CreativeDisplayedCandidateHandleV1 | null = null;
+  let activeDirectionOwner: string | null = null;
+  let comparisonShowingReference = false;
   const retainedCandidates = new Map<string, CreativeCandidateRecordV1>();
   const retainCandidate = (candidate: CreativeCandidateRecordV1) => {
-    retainedCandidates.set(candidate.identity.candidateId, candidate);
-    // One frozen reference plus at most three inspected alternatives. These
-    // records own no full-resolution buffers or compositor resources.
-    while (retainedCandidates.size > 4) {
+    // One frozen reference plus at most three inspected alternatives. Evict
+    // before insertion so even the transient record count respects the cap.
+    while (!retainedCandidates.has(candidate.identity.candidateId) && retainedCandidates.size >= 4) {
       const oldest = [...retainedCandidates.keys()].find(id => id !== reference?.candidate.identity.candidateId);
       if (!oldest) break;
       retainedCandidates.delete(oldest);
     }
+    retainedCandidates.set(candidate.identity.candidateId, candidate);
   };
 
 
@@ -503,7 +505,11 @@ export async function createCreativeCanvasSessionV1(
     renderer.invalidate();
     return renderer.captureCreativeNativeSnapshot(document);
   };
-  const coordinatorPorts: CreativeSessionCoordinatorPortsV1 = { initialState: state, host,
+  const coordinatorPorts: CreativeSessionCoordinatorPortsV1 = { initialState: state, host: { ...host, showCandidate: async request => {
+    const shown = await host.showCandidate(request);
+    if (shown && request.candidateId === currentPrepared?.candidate.identity.candidateId && request.previewDocument === currentPrepared.document) currentFrameHandle = shown;
+    return shown;
+  } },
     prepare: async (session, identity, intent, signal) => {
       let currentDerivation: CreativeCorrectionDocumentInputV1 | null = null;
       let instrumentDerivation: CreativeInstrumentDocumentInputV1 | null = null;
@@ -750,12 +756,15 @@ export async function createCreativeCanvasSessionV1(
   });
   const getView = () => {
     const original = coordinator.getView();
-    const view = localRefusal ? { ...original, refusal: localRefusal } : original;
+    const liveView = { ...original, actions: { ...original.actions, compare: { enabled: !disposed && !recovery && baseCurrent() && !!reference && ['preview-ready', 'kept'].includes(original.phase), reason: null } } };
+    const view = localRefusal ? { ...liveView, refusal: localRefusal } : liveView;
     if (recovery) return { ...view, phase: 'recovery-required' as const, refusal: 'commit-uncertain' as const,
       actions: Object.fromEntries(Object.entries(view.actions).map(([key, value]) => [key, { ...value, enabled: false }])) as typeof view.actions };
+    if (activeDirectionOwner) return { ...view, proofKind: null, preservationStatus: 'not-requested' as const,
+      actions: Object.fromEntries(Object.entries(view.actions).map(([key, value]) => [key, ['compare', 'cancel', 'stop'].includes(key) ? value : { ...value, enabled: false }])) as typeof view.actions };
     return regionCandidate ? { ...view, regionStatus: 'candidate' as const } : view;
   };
-  return {
+  const controller: CreativeWorkspaceSessionControllerV1 = {
     getView,
     getContext() {
       const state = coordinator.getState();
@@ -768,9 +777,72 @@ export async function createCreativeCanvasSessionV1(
         treatment: temperature === null ? null : { templateId: 'temperature-v1', temperaturePermille: temperature },
         correctionContext: candidate && state.ownership && state.region ? { parent: candidate, ownership: state.ownership, region: state.region, source: state.source } : null };
     },
+    createDirectionsHost() {
+      if (!reference || committedPair || disposed || recovery) return null;
+      const boundReference = reference;
+      const source = coordinator.getState().source;
+      const owner = createId('creative-direction-owner');
+      const isCurrent = () => !disposed && !recovery && baseCurrent() && !committedPair && reference === boundReference
+        && coordinator.getState().source === source && !['stale', 'stopped', 'recovery-required'].includes(coordinator.getState().phase);
+      const build = (treatment: CreativeWholePhotoTreatmentV1) => {
+        const live = ports.readEnvironment();
+        if (!live || !isCurrent()) return null;
+        const ownedEffectIds = [createId('creative-direction-effect'), ...(treatment.templateId === 'exposure-temperature-v1' ? [createId('creative-direction-effect')] : [])];
+        return priorWhole ? buildCreativeWholePhotoContinuationDocumentV1({ sourceDocument, currentDocument: live.document, expectedCurrentDocument: priorWhole.document,
+          priorTreatment: priorWhole.treatment, priorOwnedEffectIds: priorWhole.ids, treatment, sourceLayerId: baseLayerId, ownedEffectIds })
+          : buildCreativeTypedCandidateDocumentV1({ sourceDocument, sourceLayerId: baseLayerId, treatment, ownedEffectIds });
+      };
+      const show = async (document: Document, candidateId: string, signal: AbortSignal) => {
+        const live = ports.readEnvironment();
+        if (!live || !isCurrent() || signal.aborted || !['preview-ready', 'kept'].includes(coordinator.getState().phase)) return false;
+        const head = host.captureSourceHead(live.document);
+        if (!head) return false;
+        activeDirectionOwner = owner; emit();
+        const shown = await host.showCandidate({ head, candidateId, intentSequence: 1, previewDocument: document, resources: [], affectedEffectNodeIds: document.layers.flatMap(layer => layer.effects.map(effect => effect.id)), preservationProof: null, signal });
+        if (!shown || !isCurrent() || signal.aborted || activeDirectionOwner !== owner) return false;
+        emit(); return true;
+      };
+      return { contextKey: `${source.snapshotId}:${boundReference.candidate.identity.candidateId}`, referenceCandidateId: boundReference.candidate.identity.candidateId, isCurrent,
+        async captureDirectionFrame(treatment, signal, retainedBytes) {
+          if (!isCurrent() || signal.aborted || !Number.isSafeInteger(retainedBytes) || retainedBytes < 0
+            || !creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024 + retainedBytes).allowed) return null;
+          const result = treatment ? build(treatment) : null;
+          const document = treatment ? result?.ok ? result.document : null : boundReference.document;
+          if (!document) return null;
+          try { renderer.invalidate(); const pixels = renderer.captureCompositeSample(document, Math.max(document.width, document.height)); return isCurrent() && !signal.aborted ? pixels : null; }
+          finally { renderer.invalidate(); ports.markDirty(); }
+        },
+        async auditionDirection(direction, signal) {
+          if (direction.referenceCandidateId !== boundReference.candidate.identity.candidateId || direction.parentCandidateId !== direction.referenceCandidateId) return false;
+          const built = build({ templateId: direction.directionId });
+          comparisonShowingReference = false;
+          return built?.ok ? show(built.document, direction.candidateId, signal) : false;
+        },
+        async compare(showReference, signal) {
+          if (!isCurrent() || signal.aborted) return false;
+          if (showReference) { comparisonShowingReference = true; return show(boundReference.document, createId('creative-reference-view'), signal); }
+          if (activeDirectionOwner !== owner) return false;
+          activeDirectionOwner = null; comparisonShowingReference = false;
+          if (coordinator.getState().phase === 'kept') { const cleared = host.clear(); renderer.invalidate(); ports.markDirty(); emit(); return cleared; }
+          const restored = await coordinator.redisplay(); emit(); return restored;
+        },
+        async useDirectionAsReference(direction, signal) {
+          if (!isCurrent() || signal.aborted || direction.referenceCandidateId !== boundReference.candidate.identity.candidateId || activeDirectionOwner !== owner) return false;
+          activeDirectionOwner = null; comparisonShowingReference = false;
+          return controller.previewTreatment({ templateId: direction.directionId });
+        },
+        release() {
+          if (activeDirectionOwner !== owner) return;
+          activeDirectionOwner = null; comparisonShowingReference = false;
+          if (!isCurrent()) { host.clear(); return; }
+          if (coordinator.getState().phase === 'kept') { host.clear(); renderer.invalidate(); ports.markDirty(); emit(); }
+          else void coordinator.redisplay();
+        },
+      };
+    },
     async captureImage(role) {
       const state = coordinator.getState();
-      if (disposed || !baseCurrent() || !['preview-ready', 'kept'].includes(state.phase) || !currentPrepared || !reference) return null;
+      if (disposed || activeDirectionOwner || !baseCurrent() || !['preview-ready', 'kept'].includes(state.phase) || !currentPrepared || !reference) return null;
       if (state.phase === 'preview-ready' && (!currentFrameHandle || !host.displayedCandidateMatchesDocument(currentFrameHandle, currentPrepared.document))) return null;
       const capturedCandidate = state.currentCandidate;
       const document = role === 'current' ? ports.readEnvironment()?.document : role === 'reference' ? reference.document : state.phase === 'kept' ? parentDocument : currentPrepared.document;
@@ -809,7 +881,7 @@ export async function createCreativeCanvasSessionV1(
       if (!treatment || treatment.templateId === 'light-balance-v1' || disposed || recovery || !live || !baseCurrent() || committedPair || !['preview-ready', 'kept'].includes(previous.phase)) return false;
       const next = createCreativeSessionV1({ ...previous.identity, sessionId: createId('creative-session') }, previous.source);
       if (!next) return false;
-      coordinator.dispose(); regions.clear(); preservation.clear(); region = null; regionHandle = null; regionCandidate = null; reference = null; currentPrepared = null; currentFrameHandle = null; wholeDerivation = null; retainedCandidates.clear(); composition.clear(); provisionalParents = new WeakMap(); latestProvisional = null; displayedInstrumentIntent = null; exposureIds = { insideExposureEffectId: createId('creative-inside-exposure'), outsideExposureEffectId: createId('creative-outside-exposure') };
+      activeDirectionOwner = null; comparisonShowingReference = false; coordinator.dispose(); regions.clear(); preservation.clear(); region = null; regionHandle = null; regionCandidate = null; reference = null; currentPrepared = null; currentFrameHandle = null; wholeDerivation = null; retainedCandidates.clear(); composition.clear(); provisionalParents = new WeakMap(); latestProvisional = null; displayedInstrumentIntent = null; exposureIds = { insideExposureEffectId: createId('creative-inside-exposure'), outsideExposureEffectId: createId('creative-outside-exposure') };
       semanticEditId = createId('creative-edit'); ports.previewRegion(null);
       coordinator = createCreativeSessionCoordinatorV1({ ...coordinatorPorts, initialState: next }); coordinator.subscribe(emit);
       return coordinator.request({ kind: 'whole-photo', treatment }, CREATIVE_SESSION_COPY.title);
@@ -851,7 +923,16 @@ export async function createCreativeCanvasSessionV1(
       }
       if (intent.type === 'remove-region') { if (regionHandle) regions.revokeRegion(regionHandle); region = null; regionHandle = null; coordinator.removeRegion(); return true; }
       if (intent.type === 'keep') return coordinator.keep(intent.binding);
-      if (intent.type === 'compare') return false;
+      if (intent.type === 'compare') {
+        if (!reference) return false;
+        if (comparisonShowingReference) { activeDirectionOwner = null; comparisonShowingReference = false; if (coordinator.getState().phase === 'kept') { const cleared = host.clear(); renderer.invalidate(); ports.markDirty(); emit(); return cleared; } return coordinator.redisplay(); }
+        const live = ports.readEnvironment();
+        const head = live && host.captureSourceHead(live.document);
+        if (!head || !baseCurrent()) return false;
+        activeDirectionOwner = createId('creative-compare-owner'); comparisonShowingReference = true; emit();
+        const shown = await host.showCandidate({ head, candidateId: createId('creative-reference-view'), intentSequence: 1, previewDocument: reference.document, resources: [], affectedEffectNodeIds: reference.document.layers.flatMap(layer => layer.effects.map(effect => effect.id)), preservationProof: null, signal: new AbortController().signal });
+        emit(); return shown !== null;
+      }
       const state = coordinator.getState();
       if (!state.currentCandidate || !state.ownership || !state.region) return false;
       if (intent.type === 'change-light-balance') return coordinator.request({ kind: 'light-balance', target: 'both-regions', balanceMillistops: intent.balanceMillistops, liftMillistops: intent.liftMillistops,
@@ -868,4 +949,5 @@ export async function createCreativeCanvasSessionV1(
     },
     dispose() { disposed = true; unsubscribeRuntime(); unsubscribeStore(); regionController?.abort(); ports.previewRegion(null); coordinator.dispose(); host.dispose(); regions.clear(); preservation.clear(); composition.clear(); provisionalParents = new WeakMap(); listeners.clear(); },
   };
+  return controller;
 }

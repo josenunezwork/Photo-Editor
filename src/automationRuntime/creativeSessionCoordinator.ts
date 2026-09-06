@@ -1,3 +1,4 @@
+import type { RetainedDirectionsWorkspaceHostV1 } from '@/ui/automation/agentRun/creative/instruments/retainedDirectionsWorkspaceController';
 import { createId } from '@/model/Layer';
 import type {
   CreativeCandidateIdentityV1, CreativeDisplayedCandidateHandleV1,
@@ -30,6 +31,7 @@ export interface CreativeWorkspaceSessionContextV1 {
 }
 export interface CreativeWorkspaceSessionControllerV1 extends CreativeCanvasSessionControllerV1 {
   getContext(): CreativeWorkspaceSessionContextV1;
+  createDirectionsHost(): RetainedDirectionsWorkspaceHostV1 | null;
   captureImage(role: CreativePlanningImagePartV1['role']): Promise<Readonly<{ blob: Blob; part: CreativePlanningImagePartV1 }> | null>;
   observeSettlementUndo(commandId: string, onUndo: () => void): boolean;
   previewTreatment(treatment: CreativeTypedCandidateV1): Promise<boolean>;
@@ -57,6 +59,7 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
   let frame: CreativeDisplayedCandidateHandleV1 | null = null;
   let proof: CreativePreparedAcceptanceV1 | null = null;
   let disposed = false;
+  let restoring = false;
   const listeners = new Set<() => void>();
   const emit = (): void => { for (const listener of listeners) { try { listener(); } catch { /* Observers cannot authorize a transition. */ } } };
   const event = (next: Parameters<typeof reduceCreativeSessionV1>[1]): void => { state = reduceCreativeSessionV1(state, next); emit(); };
@@ -70,7 +73,7 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
   const currentFrame = (): boolean => prepared !== null && frame !== null
     && ports.host.displayedCandidateIsCurrent(frame, prepared.head, prepared.candidate.identity.candidateId, prepared.candidate.identity.sequence);
   const getView = (): CreativeSessionViewV1 => {
-    const busy = state.phase === 'computing' || state.phase === 'accepting';
+    const busy = restoring || state.phase === 'computing' || state.phase === 'accepting';
     const blocked = disposed || state.phase === 'stopped' || state.phase === 'stale' || state.phase === 'recovery-required' || ports.host.recoveryRequired();
     const visible = !blocked && (currentFrame() || state.phase === 'kept');
     const action = (enabled: boolean) => Object.freeze({ enabled, reason: enabled ? null : state.refusal });
@@ -92,7 +95,7 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
     });
   };
   const stop = (): void => {
-    controller?.abort();
+    controller?.abort(); restoring = false;
     ports.host.clear();
     event({ type: 'stop' });
   };
@@ -101,7 +104,7 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
     getView,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async request(intent, text) {
-      if (disposed || state.phase === 'accepting' || state.phase === 'recovery-required' || state.phase === 'stopped') return false;
+      if (disposed || restoring || state.phase === 'accepting' || state.phase === 'recovery-required' || state.phase === 'stopped') return false;
       controller?.abort();
       const requestController = new AbortController();
       controller = requestController;
@@ -159,8 +162,26 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
         proof = null; event({ type: 'region-invalidated', acceptanceId });
       }
     },
+    async redisplay() {
+      if (disposed || restoring || state.phase !== 'preview-ready' || !prepared || !proof || !ports.host.sourceHeadIsCurrent(prepared.head)) return false;
+      const retained = prepared, evidence = proof;
+      controller?.abort(); const local = new AbortController(); controller = local;
+      const current = () => !disposed && controller === local && !local.signal.aborted && prepared === retained && state.phase === 'preview-ready' && ports.host.sourceHeadIsCurrent(retained.head);
+      restoring = true; frame = null; emit();
+      try {
+        const shown = await ports.host.showCandidate({ head: retained.head, candidateId: retained.candidate.identity.candidateId, intentSequence: retained.candidate.identity.sequence,
+          previewDocument: retained.document, resources: retained.resources, affectedEffectNodeIds: retained.affectedEffectNodeIds, preservationProof: null, signal: local.signal });
+        if (!shown || !current()) return false;
+        const bound = evidence.evidence.kind === 'whole-photo-exact' ? ports.host.bindWholePhotoEvidence(shown, evidence.evidence)
+          : evidence.evidence.kind === 'preserve-complement' && evidence.handle?.kind === 'creative-preservation-proof-v1' ? ports.host.bindPreservationProof(shown, evidence.handle)
+            : evidence.evidence.kind === 'two-region-composition' && evidence.handle?.kind === 'creative-two-region-composition-v1' ? ports.host.bindCompositionProof(shown, evidence.handle) : false;
+        if (!bound || !current()) { if (controller === local) ports.host.clear(); return false; }
+        frame = shown; return true;
+      } catch { if (controller === local) ports.host.clear(); return false; }
+      finally { if (controller === local) { restoring = false; emit(); } }
+    },
     async keep(binding) {
-      if (disposed || state.phase !== 'preview-ready' || !creativeDraftBindingsMatchV1(binding, displayedBinding())
+      if (disposed || restoring || state.phase !== 'preview-ready' || !creativeDraftBindingsMatchV1(binding, displayedBinding())
         || !prepared || !frame || !proof || !currentFrame() || !controller) return false;
       const accepted = prepared; const acceptedFrame = frame; const acceptedProof = proof;
       const signal = controller.signal;

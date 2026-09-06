@@ -12,7 +12,7 @@ function fixture() {
   const frame: CreativeDisplayedCandidateHandleV1 = { kind: 'creative-displayed-candidate-v1', token: {} };
   const host: CreativeCoordinatorHostV1 = { sourceHeadIsCurrent: () => true,
     showCandidate: vi.fn(async () => frame), displayedCandidateIsCurrent: () => true,
-    bindCompositionProof: () => true, bindPreservationProof: () => true, clear: vi.fn(() => true), recoveryRequired: () => false };
+    bindWholePhotoEvidence: () => true, bindCompositionProof: () => true, bindPreservationProof: () => true, clear: vi.fn(() => true), recoveryRequired: () => false };
   const ports: CreativeSessionCoordinatorPortsV1 = { initialState, host,
     prepare: async (_state, identity, intent) => {
       const candidate = { ...initialCandidateFixture(), identity, intent,
@@ -139,4 +139,17 @@ it('clears an actually shown candidate rejected by the owned graph guard instead
   expect(coordinator.getView().actions.keep.enabled).toBe(false);
   expect(h.host.clear).toHaveBeenCalled();
   expect(h.ports.publish).not.toHaveBeenCalled();
+});
+
+
+it('redisplays the exact same candidate with a fresh frame binding and no new command', async () => {
+  const h = fixture(); const coordinator = createCreativeSessionCoordinatorV1(h.ports);
+  await coordinator.request({ kind: 'initial', templateId: 'cc-warm-evening-v1' }, 'Warm evening');
+  const candidate = coordinator.getState().currentCandidate;
+  expect(await coordinator.redisplay()).toBe(true);
+  expect(coordinator.getState().currentCandidate).toBe(candidate);
+  expect(h.host.showCandidate).toHaveBeenCalledTimes(2);
+  expect(h.ports.prove).toHaveBeenCalledOnce();
+  expect(h.ports.publish).not.toHaveBeenCalled();
+  expect(coordinator.getView().actions.keep.enabled).toBe(true);
 });
