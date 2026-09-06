@@ -9983,12 +9983,13 @@ export function AgentRunWorkspace({
     creativeStartingRef.current = true;
     const initialText = goal;
     void actions.createCreativeSession({ expectedDocument: currentDocument, initialText }).then(async (session) => {
+      if (!mountedRef.current) { session?.dispose(); return; }
       if (!session) { prepareFromButton(); return; }
       setCreativeSession(session); setCreativeDraft(''); setCreativeDraftBinding(null);
       await session.dispatch({ type: 'submit-initial', text: initialText });
       refreshCreativeView(value => value + 1);
       creativeComposerRef.current?.focus({ preventScroll: true });
-    }).finally(() => { creativeStartingRef.current = false; });
+    }).catch(() => { if (mountedRef.current) prepareFromButton(); }).finally(() => { creativeStartingRef.current = false; });
     return true;
   };
   const dispatchCreativeIntent = (intent: CreativePresentationIntentV1): void => {

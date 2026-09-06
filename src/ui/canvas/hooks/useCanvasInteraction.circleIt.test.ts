@@ -155,3 +155,18 @@ describe('Circle It ring assist — the port', () => {
     expect(port).not.toContain('accept');
   });
 });
+
+
+describe('Creative Session detached ring cancellation', () => {
+  it('distinguishes starting a ring from abandoning it without adding a publish path', () => {
+    expect(ringPointerDownBranch()).not.toContain('onRingCancelled');
+    const cancelled = sliceRequired(source, 'if (cancelled && interaction)', '} else if (interaction?.type');
+    expect(cancelled).toContain('onRingCancelled?.()');
+    expect(ringPointerUpBranch()).toContain('onRingCancelled?.()');
+    const escape = sliceRequired(source, "if (event.key === 'Escape' && (interaction?.type === 'crop'", "if (interaction.type === 'transform' && interaction.mode !== 'scale')");
+    expect(escape).toContain('onRingCancelled?.()');
+    const staged = sliceRequired(ringPointerUpBranch(), 'if (staged.length >= 3)', '} else {');
+    expect(staged).not.toContain('onRingCancelled');
+    expect(staged).not.toMatch(/setSelection|applySelection|pushHistory|commitDocument/);
+  });
+});

@@ -7362,8 +7362,20 @@ export function CanvasView() {
     const document = useEditorStore.getState().document;
     if (!document || signal.aborted || circleItPendingRef.current) return Promise.resolve(null);
     creativeRegionPendingRef.current?.resolve(null);
+    const editor = useEditorStore.getState();
+    const previousTool = editor.activeTool;
+    const previousLassoMode = editor.toolOptions.lassoMode;
+    editor.setActiveTool('lasso');
+    editor.updateToolOptions({ lassoMode: 'freehand' });
     return new Promise((resolve) => {
-      const pending = { document, resolve: (points: readonly PointShape[] | null) => { signal.removeEventListener('abort', abort); resolve(points); } };
+      const pending = { document, resolve: (points: readonly PointShape[] | null) => {
+        signal.removeEventListener('abort', abort);
+        const live = useEditorStore.getState();
+        if (live.activeTool === 'lasso' && live.toolOptions.lassoMode === 'freehand') {
+          live.updateToolOptions({ lassoMode: previousLassoMode }); live.setActiveTool(previousTool);
+        }
+        resolve(points);
+      } };
       const abort = () => { if (creativeRegionPendingRef.current === pending) { creativeRegionPendingRef.current = null; setCircleItArmed(false); pending.resolve(null); } };
       creativeRegionPendingRef.current = pending;
       signal.addEventListener('abort', abort, { once: true });
@@ -7446,6 +7458,11 @@ export function CanvasView() {
       });
     },
     onRingCleared: clearCircleItRegion,
+    onRingCancelled: () => {
+      const pending = creativeRegionPendingRef.current;
+      creativeRegionPendingRef.current = null;
+      if (pending) { setCircleItArmed(false); pending.resolve(null); }
+    },
   }), [circleItArmed, circleItToolMode, clearCircleItRegion]);
 
   /**

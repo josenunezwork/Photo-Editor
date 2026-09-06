@@ -1307,6 +1307,8 @@ export interface CircleItRingPortV1 {
   readonly armed: boolean;
   readonly onRingStaged: (points: readonly PointShape[]) => void;
   readonly onRingCleared: () => void;
+  /** A cancelled or empty gesture; unlike clearing, never fires on pointer-down. */
+  readonly onRingCancelled?: () => void;
 }
 
 /**
@@ -5287,6 +5289,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // gesture from leaving a staged ring behind for the next press to
         // "accept" (cr7 § 3.4: cancel clears the transient candidate).
         circleItRingRef.current?.onRingCleared();
+        circleItRingRef.current?.onRingCancelled?.();
       }
       setInteraction(null);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
@@ -5329,6 +5332,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       } else {
         // A tap is not a ring: fewer than three points cannot enclose an area.
         circleItRingRef.current?.onRingCleared();
+        circleItRingRef.current?.onRingCancelled?.();
       }
     } else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {
       if (interaction.points.length >= 3) {
@@ -5518,6 +5522,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
         if (interaction.type === 'lasso' && interaction.mode === 'ring-assist') {
           circleItRingRef.current?.onRingCleared();
+          circleItRingRef.current?.onRingCancelled?.();
         }
         if (interaction.type === 'transform' && interaction.mode !== 'scale') {
           // Rotate and every quad drag preview live, so cancelling must replay the

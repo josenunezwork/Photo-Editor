@@ -39,7 +39,7 @@ import {
 import type {
   CreativeAcceptedRegionSnapshotV1, CreativeCandidateRecordV1, CreativeCorrectionDocumentInputV1,
   CreativeOwnedPairV1, CreativeRegionProofHandleV1, CreativeSourceStampV1,
-  CreativePreservationFrameV1, CreativeSemanticEditOwnershipV1,
+  CreativePreservationFrameV1, CreativeSemanticEditOwnershipV1, CreativeRefusalCodeV1,
 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { CREATIVE_SESSION_COPY } from '@/ui/automation/agentRun/creative/creativeSessionCopy';
 
@@ -387,6 +387,7 @@ export async function createCreativeCanvasSessionV1(
     correctionLayerId: createId('creative-preview-layer'), correctionEffectId: createId('creative-preview-effect') });
   const semanticEditId = createId('creative-edit');
   let recovery = false;
+  let localRefusal: CreativeRefusalCodeV1 | null = null;
   let disposed = false;
   const listeners = new Set<() => void>();
   const emit = () => { for (const listener of listeners) { try { listener(); } catch { /* UI observer only. */ } } };
@@ -521,7 +522,8 @@ export async function createCreativeCanvasSessionV1(
     if (coordinator.getState().phase !== 'accepting') { regionController?.abort(); ports.previewRegion(null); coordinator.stop(); }
   });
   const getView = () => {
-    const view = coordinator.getView();
+    const original = coordinator.getView();
+    const view = localRefusal ? { ...original, refusal: localRefusal } : original;
     if (recovery) return { ...view, phase: 'recovery-required' as const, refusal: 'commit-uncertain' as const,
       actions: Object.fromEntries(Object.entries(view.actions).map(([key, value]) => [key, { ...value, enabled: false }])) as typeof view.actions };
     return regionCandidate ? { ...view, regionStatus: 'candidate' as const } : view;
@@ -531,6 +533,7 @@ export async function createCreativeCanvasSessionV1(
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async dispatch(intent) {
       if (disposed) return false;
+      localRefusal = null;
       if (intent.type === 'cancel' || intent.type === 'stop') { regionController?.abort(); ports.previewRegion(null); coordinator.stop(); return true; }
       if (intent.type === 'submit-initial') {
         const parsed = compileCreativeInitialIntentV1(intent.text);
@@ -540,7 +543,7 @@ export async function createCreativeCanvasSessionV1(
       if (intent.type === 'request-region') {
         regionController?.abort(); const controller = new AbortController(); regionController = controller;
         const points = await ports.requestRegion(controller.signal);
-        if (!points || controller.signal.aborted || !reference || !creativeDraftBindingsMatchV1(intent.binding, coordinator.getView().displayedBinding)) return false;
+        if (!points || controller.signal.aborted || !reference || !creativeDraftBindingsMatchV1(intent.binding, coordinator.getView().displayedBinding)) { localRefusal = 'cancelled'; emit(); return false; }
         const selection = rasterizePolygon([...points], { width: sourceDocument.width, height: sourceDocument.height, antialias: true });
         const approvedAlpha8 = Uint8Array.from(selection.data, value => Math.round(Math.max(0, Math.min(1, value)) * 255));
         const maskDigest = reviewedSelectionAlpha8DigestV1(selection.width, selection.height, approvedAlpha8);
@@ -569,7 +572,8 @@ export async function createCreativeCanvasSessionV1(
         if (value === null) return false;
         compiled = resolveCreativeCorrectionPhraseV1(compiled.request, value);
       }
-      return compiled.code === 'compiled' && compiled.request.kind === 'correction' ? coordinator.request(compiled.request, text) : false;
+      if (compiled.code === 'refused') { localRefusal = compiled.reason; emit(); return false; }
+      return compiled.request.kind === 'correction' ? coordinator.request(compiled.request, text) : false;
     },
     dispose() { disposed = true; unsubscribeStore(); regionController?.abort(); ports.previewRegion(null); coordinator.dispose(); host.dispose(); regions.clear(); preservation.clear(); listeners.clear(); },
   };
