@@ -274,8 +274,18 @@ export async function deleteAgentAssignmentV1(
   if (!target) return unavailable('storage-unavailable');
   const loaded = await loadAssignments(target);
   if (loaded.status !== 'ready') return loaded;
-  const retained = loaded.assignments.filter((existing) => existing.id !== id);
-  if (retained.length === loaded.assignments.length) return freeze({ status: 'not-found' as const });
+  try {
+    const { deleteCreativeAssignmentDataV1 } = await import('@/lib/library/creativeExampleDb');
+    await deleteCreativeAssignmentDataV1(id);
+  } catch {
+    return freeze({ status: 'write-failed' as const });
+  }
+  // Cleanup can await IndexedDB. Preserve unrelated Assignments written while
+  // it was pending instead of replacing storage with the old preimage.
+  const current = await loadAssignments(target);
+  if (current.status !== 'ready') return current;
+  const retained = current.assignments.filter((existing) => existing.id !== id);
+  if (retained.length === current.assignments.length) return freeze({ status: 'not-found' as const });
   if (writeAssignments(target, retained) !== 'ok') return freeze({ status: 'write-failed' as const });
   return freeze({ status: 'deleted' as const });
 }
@@ -285,10 +295,12 @@ export async function deleteAgentAssignmentV1(
  * gesture that removes the key outright, so "no Assignments" stays literally
  * absent.
  */
-export function clearAllAgentAssignmentsV1(storage?: Storage | null): AgentAssignmentClearResultV1 {
+export async function clearAllAgentAssignmentsV1(storage?: Storage | null): Promise<AgentAssignmentClearResultV1> {
   const target = resolveStorage(storage);
   if (!target) return freeze({ ok: false as const, code: 'storage-unavailable' as const });
   try {
+    const { clearCreativeAssignmentDataV1 } = await import('@/lib/library/creativeExampleDb');
+    await clearCreativeAssignmentDataV1();
     target.removeItem(AGENT_ASSIGNMENT_STORAGE_KEY);
   } catch {
     return freeze({ ok: false as const, code: 'storage-write-failed' as const });

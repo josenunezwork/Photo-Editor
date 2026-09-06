@@ -92,11 +92,11 @@ function makeDecision(overrides: Partial<LibraryProjectDecisionV1> = {}): Librar
 
 /**
  * Inserts a raw (unvalidated) record straight into a store to exercise load
- * tolerance. Defaults to the current DB version (3); pass an older `version` to
+ * tolerance. Opens the installed DB version; pass an explicit `version` to
  * simulate a database created before one of the additive upgrades — v1 predates
  * the IMP7 optional fields, v2 predates the FA1 `providerKeys` store.
  */
-function putRaw(store: string, value: unknown, version = 3): Promise<void> {
+function putRaw(store: string, value: unknown, version?: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('gimpshop-library', version);
     // Create the stores when this is the first open (e.g. the v1-migration test
@@ -109,7 +109,7 @@ function putRaw(store: string, value: unknown, version = 3): Promise<void> {
       if (!db.objectStoreNames.contains('recentAssets')) {
         db.createObjectStore('recentAssets', { keyPath: 'id' });
       }
-      if (version >= 3 && !db.objectStoreNames.contains('providerKeys')) {
+      if ((version ?? 1) >= 3 && !db.objectStoreNames.contains('providerKeys')) {
         db.createObjectStore('providerKeys', { keyPath: 'id' });
       }
     };
@@ -696,8 +696,8 @@ describe('libraryDb projects', () => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    expect(db.version).toBe(3);
-    expect([...db.objectStoreNames].sort()).toEqual(['projects', 'providerKeys', 'recentAssets']);
+    expect(db.version).toBe(4);
+    expect([...db.objectStoreNames].sort()).toEqual(['creativeExamples', 'projects', 'providerKeys', 'recentAssets']);
     db.close();
   });
 });

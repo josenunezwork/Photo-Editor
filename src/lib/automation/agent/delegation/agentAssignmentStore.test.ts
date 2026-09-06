@@ -27,9 +27,15 @@ import {
 // erase-path test below run without standing up the Library database.
 vi.mock('@/lib/library/libraryDb', () => ({
   clearRecentAssets: vi.fn(async () => true),
+  clearCreativeExampleDataV1: vi.fn(async () => true),
 }));
 vi.mock('@/lib/library/providerKeyStore', () => ({
   clearProviderKeys: vi.fn(async () => true),
+}));
+const creativeCleanup = vi.hoisted(() => ({ delete: vi.fn(async () => undefined), clear: vi.fn(async () => undefined) }));
+vi.mock('@/lib/library/creativeExampleDb', () => ({
+  deleteCreativeAssignmentDataV1: creativeCleanup.delete,
+  clearCreativeAssignmentDataV1: creativeCleanup.clear,
 }));
 
 const NOW = 1_756_300_000_000;
@@ -305,8 +311,24 @@ describe('deleteAgentAssignmentV1 / clearAllAgentAssignmentsV1', () => {
 
   it('clearAll removes the key outright, including a malformed value', async () => {
     const storage = memoryStorage({ [AGENT_ASSIGNMENT_STORAGE_KEY]: 'not json{' });
-    expect(clearAllAgentAssignmentsV1(storage)).toEqual({ ok: true });
+    await expect(clearAllAgentAssignmentsV1(storage)).resolves.toEqual({ ok: true });
     expect(storage.getItem(AGENT_ASSIGNMENT_STORAGE_KEY)).toBeNull();
+  });
+  it('keeps the Assignment when companion cleanup fails and permits an explicit retry', async () => {
+    const storage = memoryStorage();
+    const record = await storedRecord(storage);
+    creativeCleanup.delete.mockRejectedValueOnce(new Error('storage unavailable'));
+    await expect(deleteAgentAssignmentV1(record.id, storage)).resolves.toEqual({ status: 'write-failed' });
+    expect((await listAgentAssignmentsV1(storage)).status).toBe('ready');
+    expect(storage.getItem(AGENT_ASSIGNMENT_STORAGE_KEY)).toContain(record.id);
+    await expect(deleteAgentAssignmentV1(record.id, storage)).resolves.toEqual({ status: 'deleted' });
+    expect(creativeCleanup.delete).toHaveBeenCalledWith(record.id);
+  });
+  it('does not report cleared when companion cleanup fails', async () => {
+    const storage = memoryStorage({ [AGENT_ASSIGNMENT_STORAGE_KEY]: 'malformed' });
+    creativeCleanup.clear.mockRejectedValueOnce(new Error('storage unavailable'));
+    await expect(clearAllAgentAssignmentsV1(storage)).resolves.toEqual({ ok: false, code: 'storage-write-failed' });
+    expect(storage.getItem(AGENT_ASSIGNMENT_STORAGE_KEY)).toBe('malformed');
   });
 });
 

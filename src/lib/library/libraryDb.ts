@@ -1,5 +1,5 @@
 /**
- * `gimpshop-library` — the client-side Home & Library database (IMP6). Three
+ * `gimpshop-library` — the client-side Home & Library database (IMP6). Four
  * in-line-keyed object stores back the durable local-first library:
  *
  *   - `projects`      persistent, unbounded {@link LibraryProject} collections.
@@ -7,6 +7,8 @@
  *   - `providerKeys`  the ADR 0046 BYO-key side-table. Record shape, validation,
  *                     and access live in `providerKeyStore.ts`; this module owns
  *                     only the store's existence and its connection plumbing.
+ *   - `creativeExamples` explicit project examples and suggestion events (ADR
+ *                     0078); the on-demand creativeExampleDb adapter owns data.
  *
  * This is the third hand-rolled IndexedDB database in the app. It deliberately
  * copies `sessionRecovery.ts`'s open-with-timeout / `onblocked` race handling
@@ -70,8 +72,11 @@ const DB_NAME = 'gimpshop-library';
 // and no record rewrite — so the object stores are byte-identical to v1.
 // Version 3 (FA1, ADR 0046) adds the empty `providerKeys` store and rewrites no
 // record, so a v1/v2 `projects` or `recentAssets` row is already a valid v3 one.
-const DB_VERSION = 3;
+// Version 4 (ADR 0078) adds the client-only creative example companion store.
+// Rollback disables its readers/writers; never downgrade or rewrite old rows.
+const DB_VERSION = 4;
 const PROJECTS_STORE = 'projects';
+const CREATIVE_EXAMPLES_STORE = 'creativeExamples';
 const RECENT_ASSETS_STORE = 'recentAssets';
 const PROVIDER_KEYS_STORE = 'providerKeys';
 const KEY_PATH = 'id';
@@ -157,11 +162,11 @@ function openDb(): Promise<IDBDatabase> {
       const db = request.result;
 
       // Every upgrade this database has ever needed is additive: v2 only added
-      // *optional* fields to existing records and v3 only adds an empty store,
-      // so there is nothing to migrate — a v1 record is already a valid v3
+      // *optional* fields to existing records; v3 and v4 add empty stores,
+      // so there is nothing to migrate — a v1 record is already a valid v4
       // record. We therefore run the same idempotent, oldVersion-agnostic
       // store-creation as the initial install (guarded by `contains`), which
-      // covers a fresh v3 install and an in-place open from either older
+      // covers a fresh v4 install and an in-place open from any older
       // version with one code path.
       if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
         db.createObjectStore(PROJECTS_STORE, { keyPath: KEY_PATH });
@@ -173,6 +178,11 @@ function openDb(): Promise<IDBDatabase> {
 
       if (!db.objectStoreNames.contains(PROVIDER_KEYS_STORE)) {
         db.createObjectStore(PROVIDER_KEYS_STORE, { keyPath: KEY_PATH });
+      }
+      if (!db.objectStoreNames.contains(CREATIVE_EXAMPLES_STORE)) {
+        const store = db.createObjectStore(CREATIVE_EXAMPLES_STORE, { keyPath: KEY_PATH });
+        store.createIndex('projectId', 'projectId');
+        store.createIndex('assignmentId', 'assignmentId');
       }
     };
 
@@ -219,7 +229,17 @@ function runStore<T>(
     (db) =>
       new Promise<T>((resolve, reject) => {
         const tx = db.transaction(storeName, mode);
-        const request = work(tx.objectStore(storeName));
+        let request: IDBRequest<T>;
+        try {
+          request = work(tx.objectStore(storeName));
+        } catch (error) {
+          // A multi-request erase must not commit its clear if the following
+          // lifecycle-fence write throws synchronously.
+          tx.abort();
+          db.close();
+          reject(error);
+          return;
+        }
         let result: T;
         let settled = false;
 
@@ -371,11 +391,13 @@ function requireIdb(operation: string): void {
 /** Runs one authoritative read-all/write transaction against the v2 projects store. */
 async function transactProjectRows<T>(
   work: (rows: ProjectRows, store: IDBObjectStore) => T,
+  deleteCreativeProjectId?: string,
 ): Promise<T> {
   requireIdb('maintain Library projects');
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
-    const tx = db.transaction(PROJECTS_STORE, 'readwrite');
+    const tx = db.transaction(deleteCreativeProjectId === undefined
+      ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE], 'readwrite');
     const store = tx.objectStore(PROJECTS_STORE);
     const request = store.getAll();
     let result: T | undefined;
@@ -384,6 +406,16 @@ async function transactProjectRows<T>(
     request.onsuccess = () => {
       try {
         result = work(classifyProjectRows(request.result as unknown[]), store);
+        if (deleteCreativeProjectId !== undefined) {
+          tx.objectStore(CREATIVE_EXAMPLES_STORE).put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() });
+          const cursor = tx.objectStore(CREATIVE_EXAMPLES_STORE).index('projectId').openKeyCursor(deleteCreativeProjectId);
+          cursor.onsuccess = () => {
+            const entry = cursor.result;
+            if (!entry) return;
+            tx.objectStore(CREATIVE_EXAMPLES_STORE).delete(entry.primaryKey);
+            entry.continue();
+          };
+        }
         hasResult = true;
       } catch (error) {
         operationError = error;
@@ -409,6 +441,25 @@ async function transactProjectRows<T>(
       operationError ??= tx.error ?? new Error('Library project transaction failed.');
     };
   });
+}
+
+/** The on-demand creative adapter shares this database's versioned opener. */
+export function openCreativeExampleDatabaseV1(): Promise<IDBDatabase> { return openDb(); }
+
+/** Erase only ADR 0078's side table; durable Library projects remain intact. */
+export async function clearCreativeExampleDataV1(): Promise<boolean> {
+  if (!idbAvailable()) return true;
+  try {
+    await runStore(CREATIVE_EXAMPLES_STORE, 'readwrite', (store) => {
+      store.clear();
+      // No user content survives. This opaque fence prevents a decode that
+      // started before Erase from restoring its private bytes afterward.
+      return store.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() });
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ── 4. Tile Integrity Primitives ──────────────────────────────────────────────
@@ -1329,7 +1380,7 @@ async function commitProjectDeletionWithClaims(
       now,
     );
     return { project, claims };
-  }));
+  }, id));
 }
 
 async function commitProjectDeletionWithJournal(
@@ -1350,7 +1401,7 @@ async function commitProjectDeletionWithJournal(
       now,
     );
     return project;
-  }));
+  }, id));
 }
 
 /** Deletes metadata, journals dropped heads/versions, then eagerly drains their physical tiles. */
@@ -2009,7 +2060,7 @@ function projectDecisionsStorageError(value: unknown): string | null {
   return null;
 }
 
-function isLibraryProject(value: unknown): value is LibraryProject {
+export function isLibraryProject(value: unknown): value is LibraryProject {
   if (!value || typeof value !== 'object') {
     return false;
   }

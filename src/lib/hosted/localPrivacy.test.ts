@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { eraseLocalWorkspaceData } from '@/lib/hosted/localPrivacy';
-import { clearRecentAssets } from '@/lib/library/libraryDb';
+import { clearCreativeExampleDataV1, clearRecentAssets } from '@/lib/library/libraryDb';
 import { clearProviderKeys } from '@/lib/library/providerKeyStore';
 
 // The recents side table lives inside `gimpshop-library`, which the erase must
@@ -9,6 +9,7 @@ import { clearProviderKeys } from '@/lib/library/providerKeyStore';
 // split without standing up the whole Library database.
 vi.mock('@/lib/library/libraryDb', () => ({
   clearRecentAssets: vi.fn(async () => true),
+  clearCreativeExampleDataV1: vi.fn(async () => true),
 }));
 
 // The ADR 0046 BYO-key side table lives in that same kept database, and is
@@ -25,6 +26,8 @@ beforeEach(() => {
   clearRecentAssetsMock.mockResolvedValue(true);
   clearProviderKeysMock.mockReset();
   clearProviderKeysMock.mockResolvedValue(true);
+  vi.mocked(clearCreativeExampleDataV1).mockReset();
+  vi.mocked(clearCreativeExampleDataV1).mockResolvedValue(true);
 });
 
 function memoryStorage(entries: Record<string, string>): Storage {
@@ -44,6 +47,11 @@ afterEach(() => {
 });
 
 describe('hosted local privacy cleanup', () => {
+  it('reports incomplete cleanup when creative companion bytes cannot be erased', async () => {
+    vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
+    vi.mocked(clearCreativeExampleDataV1).mockResolvedValue(false);
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false });
+  });
   it('removes only GIMPshop-owned browser keys', async () => {
     const local = memoryStorage({
       'gimpshop:appearance': '{}',

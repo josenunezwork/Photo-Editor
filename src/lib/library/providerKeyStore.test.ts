@@ -23,7 +23,7 @@ const OTHER_KEY = 'yyyy9999-8888-7777-6666-555544443333';
 /** Reads one raw row, to prove what the durable record actually holds. */
 function readRaw(id: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('gimpshop-library', 3);
+    const request = indexedDB.open('gimpshop-library');
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains('providerKeys')) {
@@ -47,7 +47,7 @@ function readRaw(id: string): Promise<unknown> {
 }
 
 /** Writes a raw (unvalidated) row, to exercise corrupt-record tolerance. */
-function putRaw(value: unknown, version = 3): Promise<void> {
+function putRaw(value: unknown, version?: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('gimpshop-library', version);
     request.onupgradeneeded = () => {
