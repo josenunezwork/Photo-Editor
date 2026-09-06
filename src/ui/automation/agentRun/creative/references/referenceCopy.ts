@@ -4,7 +4,7 @@ export const CREATIVE_REFERENCE_COPY = Object.freeze({
   replace: 'Replace Local Reference',
   remove: 'Remove Reference',
   save: 'Save Example',
-  sessionOnly: 'Available in this session. Save an example to use it in this project later.',
+  sessionOnly: 'Available for comparison in this session.',
   empty: 'Choose a local image to compare with this photograph.',
   localSource: 'Local image selected by you',
   versionSource: 'Selected version for temperature',
