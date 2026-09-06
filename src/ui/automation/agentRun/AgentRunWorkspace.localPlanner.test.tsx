@@ -5,7 +5,7 @@
  * pipeline, honest consent copy, provenance separation from "Agent says",
  * zero provider traffic, and the local model id on receipts/history.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -1755,13 +1755,23 @@ describe('local-planner canvas route wiring', () => {
   });
 
   it('refuses a partial plan frame rather than staging only the steps that resolve', () => {
-    const start = workspaceSource.indexOf('function agentPlanCanvasStagingV1(');
-    const end = workspaceSource.indexOf(
-      '/**\n * IMP35 (ux lens #7): whether this tab has already prepared',
+    // APS1: follow the explicit plan-module import before moving the pure
+    // builder. The workspace call-site gate below remains local to its owner.
+    const extracted = workspaceSource.includes(
+      "from '@/ui/automation/agentRun/plan/agentPlanCanvasStaging'",
     );
+    const stagingPath = join(process.cwd(), 'src/ui/automation/agentRun/plan/agentPlanCanvasStaging.ts');
+    const moduleSource = existsSync(stagingPath) ? readFileSync(stagingPath, 'utf8') : '';
+    const stagingSource = extracted ? moduleSource : workspaceSource;
+    const declaration = 'export function agentPlanCanvasStagingV1(';
+    expect(workspaceSource.includes(declaration), 'only one module owns the builder').toBe(!extracted);
+    expect((workspaceSource + moduleSource).split(declaration)).toHaveLength(2);
+    expect(stagingSource.split(declaration)).toHaveLength(2);
+    const start = stagingSource.indexOf(declaration);
+    const end = stagingSource.indexOf('\n}\n', start);
     expect(start, 'the staging builder must be found').toBeGreaterThan(-1);
-    expect(end, 'the slice must end at the next module member').toBeGreaterThan(start);
-    const staging = workspaceSource.slice(start, end);
+    expect(end, 'the module-level function must have a closing brace').toBeGreaterThan(start);
+    const staging = stagingSource.slice(start, end + 3);
     // One mutating step with no reviewable act refuses the whole frame: a
     // partial frame would show fewer edits than `Approve Plan` grants.
     expect(staging).toContain('if (!resolution || resolution.actArgsNeedActiveLayer) return null;');
