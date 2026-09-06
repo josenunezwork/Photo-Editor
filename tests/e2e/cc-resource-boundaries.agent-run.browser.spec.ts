@@ -297,8 +297,10 @@ test('CC-R3 fallback: forced RGBA8 uses real native regional renders and preserv
 
 /** Faults wrap the existing bridge/native witnesses after normal allocation has happened. */
 async function installResourceFailure(page: Page, mode: 'after-copy' | 'after-prepare') {
-  await page.evaluate(async faultMode => {
+  await mainCanvas(page).evaluate(async (element, faultMode) => {
     const target = window as ResourceEvidenceWindow;
+    const gl = (element as HTMLCanvasElement).getContext('webgl2');
+    if (!gl) throw new Error('The mounted canvas has no native WebGL2 context.');
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const { Compositor } = await import('/src/engine/Compositor.ts');
     const bridge = useEditorStore.getState().resourceBridge;
@@ -312,7 +314,6 @@ async function installResourceFailure(page: Page, mode: 'after-copy' | 'after-pr
     let installedChecks = 0;
     let targetId: string | null = null;
     let readResources: ((id: string) => { color: boolean; mask: boolean }) | null = null;
-    let textureIsLive: ((texture: WebGLTexture) => boolean) | null = null;
     const textureHandles = new Set<WebGLTexture>();
     const observeResources = (renderer: InstanceType<typeof Compositor>, id: string) => {
       const color = renderer.resources.getTexture(id);
@@ -336,14 +337,12 @@ async function installResourceFailure(page: Page, mode: 'after-copy' | 'after-pr
     Compositor.prototype.captureLayerResourceWitness = function (...args) {
       const result = originalCapture.apply(this, args);
       readResources = id => observeResources(this, id);
-      textureIsLive = texture => this.gl.isTexture(texture);
       if (args[0] === targetId) { witness = result; readResources(targetId); }
       return result;
     };
     Compositor.prototype.layerResourceWitnessMatches = function (value) {
       const result = originalMatches.call(this, value);
       readResources = id => observeResources(this, id);
-      textureIsLive = texture => this.gl.isTexture(texture);
       if (value === witness && witness !== null) {
         installedChecks += 1;
         if (targetId) readResources(targetId);
@@ -356,7 +355,7 @@ async function installResourceFailure(page: Page, mode: 'after-copy' | 'after-pr
       return { mode: faultMode, copies, copyResults, allocatedAtCopy, installedChecks, targetId,
         targetAbsent: resources ? !resources.color && !resources.mask : null,
         observedTextureHandles: textureHandles.size,
-        driverTexturesStillLive: [...textureHandles].filter(handle => textureIsLive?.(handle) !== false).length };
+        driverTexturesStillLive: [...textureHandles].filter(handle => gl.isTexture(handle)).length };
     }, restore: () => {
       bridge.copyLayerChecked = originalCopy;
       Compositor.prototype.captureLayerResourceWitness = originalCapture;
@@ -422,7 +421,7 @@ test('CC-R5 source fence: a real external edit prevents every native Keep public
     const state = useEditorStore.getState();
     const original = state.commitDocumentChange;
     const entries: string[] = [];
-    const observe: typeof original = function (...args) {
+    const observe: typeof original = function (this: ReturnType<typeof useEditorStore.getState>, ...args) {
       entries.push(args[0]);
       return original.apply(this, args);
     };
