@@ -225,7 +225,7 @@ async function executeCreativeInstrumentKeepV1(
         || candidate.regionalTemperaturePermille !== input.derivation.temperaturePermille
         : candidate.intent.kind !== 'correction' || (input.kind === 'instrument-correction'
           ? !input.derivation.retainedInstrument || expected.layers.length !== 2 || !!input.derivation.provisionalInstrument
-          : !input.derivation.provisionalInstrument || expected.layers.length !== 1 || !!input.derivation.retainedInstrument)) return refused('unsupported-intent');
+          : !input.derivation.provisionalInstrument || (expected.layers.length !== 1 && expected.layers.length !== 2) || !!input.derivation.retainedInstrument)) return refused('unsupported-intent');
       const exposure = input.kind === 'light-balance' ? input.derivation
         : input.kind === 'instrument-correction' ? input.derivation.retainedInstrument!
           : input.derivation.provisionalInstrumentOutputEffects ?? input.derivation.provisionalInstrument!;

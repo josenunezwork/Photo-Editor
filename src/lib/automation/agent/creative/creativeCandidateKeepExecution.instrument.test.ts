@@ -159,8 +159,7 @@ describe('instrument final admission callback', () => {
   });
 });
 
-function provisionalFixture() {
-  const f = fixture(); const parent = f.request();
+function provisionalFixture(f = fixture(), parent = f.request()) {
   if (parent.kind !== 'light-balance') throw new Error('expected parent instrument');
   const descriptor: CreativeProvisionalInstrumentV1 = {
     parentCandidate: { ...parent.candidate.identity, sequence: 2, intentRevision: 2 }, parentRecipeDigest: parent.candidate.recipeDigest,
@@ -169,7 +168,7 @@ function provisionalFixture() {
   };
   const correctionIntent = { kind: 'correction' as const, target: 'region' as const, preservation: 'keep-complement' as const,
     temperaturePermille: -100, tint: 0 as const, semanticEditId: 'edit', referenceCandidateId: 'reference', parentCandidateId: descriptor.parentCandidate.candidateId, regionAcceptanceId: 'region' };
-  const derivation: CreativeCorrectionDocumentInputV1 = { currentDocument: f.source, referenceDocument: parent.derivation.referenceDocument,
+  const derivation: CreativeCorrectionDocumentInputV1 = { currentDocument: parent.derivation.currentDocument, referenceDocument: parent.derivation.referenceDocument,
     ownership: parent.derivation.ownership, region: parent.derivation.region, intent: correctionIntent,
     provisionalInstrument: descriptor, provisionalInstrumentOutputEffects: { insideExposureEffectId: 'inside', outsideExposureEffectId: 'outside' } };
   const preview = buildCreativeCorrectionDocumentV1({ ...derivation, ownership: parent.previewOwnership, provisionalInstrumentOutputEffects: parent.previewExposure });
@@ -213,5 +212,47 @@ describe('provisional instrument refinement before the first Keep', () => {
     f.bridge.copyLayerChecked.mockImplementation((from, to) => { const result = copy(from, to); f.revokeParent(); return result; });
     expect((await executeCreativeCandidateKeepV1(f.input, f.ports)).code).toBe('refused');
     expect(useEditorStore.getState().document).toBe(f.source); expect(useEditorStore.getState().history.undoStack).toHaveLength(0); expect(f.map.has('top')).toBe(false);
+  });
+});
+
+async function keptProvisionalFixture() {
+  const f = fixture(); expect((await executeCreativeCandidateKeepV1(f.request(), f.ports)).code).toBe('committed');
+  const kept = useEditorStore.getState().document!; const history = useEditorStore.getState().history;
+  const previewB = f.request('light-balance', -300);
+  expect(useEditorStore.getState().document).toBe(kept); expect(useEditorStore.getState().history).toBe(history);
+  return { ...provisionalFixture(f, previewB), kept, history };
+}
+
+describe('refining a witnessed replacement audition above an already kept pair', () => {
+  it('keeps new Light Balance B and refined warmth over native A with one model command and no new resources', async () => {
+    const f = await keptProvisionalFixture();
+    expect(f.input.derivation.currentDocument).toBe(f.kept);
+    const result = await executeCreativeCandidateKeepV1(f.input, f.ports);
+    expect(result.code).toBe('committed'); expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    expect(useEditorStore.getState().document!.layers.map(layer => layer.effects.map(effect => effect.params))).toEqual([
+      [{ temperature: .18, tint: 0 }, { exposure: .4, blackLevel: 0 }], [{ temperature: -.1, tint: 0 }, { exposure: -.2, blackLevel: 0 }],
+    ]);
+    expect(f.bridge.copyLayerChecked).toHaveBeenCalledTimes(1); expect(f.bridge.uploadMask).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().document!.layers.map(layer => [layer.id, ...layer.effects.map(effect => effect.id)]))
+      .toEqual(f.kept.layers.map(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
+    useEditorStore.getState().undo(); expect(useEditorStore.getState().document).toBe(f.kept); expect(f.map.has('top')).toBe(true);
+    useEditorStore.getState().redo(); expect(useEditorStore.getState().document!.layers[1]!.effects[1]!.params.exposure).toBe(-.2);
+  });
+  it('refuses parent revocation in final admission without changing native A or its resources', async () => {
+    const f = await keptProvisionalFixture(); let calls = 0;
+    const result = await executeCreativeCandidateKeepV1(f.input, { ...f.ports,
+      admissionIsCurrent: () => { if (++calls === 5) f.revokeParent(); return true; },
+    });
+    expect(calls).toBe(5); expect(result.code).toBe('refused'); expect(useEditorStore.getState().document).toBe(f.kept);
+    expect(useEditorStore.getState().history).toBe(f.history); expect(f.bridge.copyLayerChecked).toHaveBeenCalledTimes(1); expect(f.bridge.disposeLayer).not.toHaveBeenCalled();
+  });
+  it('rejects output ID remapping on an existing pair with no new allocation', async () => {
+    const f = await keptProvisionalFixture();
+    const input = { ...f.input, derivation: { ...f.input.derivation,
+      ownership: { ...f.input.derivation.ownership, correctionLayerId: 'unowned-top' },
+    } };
+    expect((await executeCreativeCandidateKeepV1(input, f.ports)).code).toBe('refused');
+    expect(useEditorStore.getState().document).toBe(f.kept); expect(useEditorStore.getState().history).toBe(f.history);
+    expect(f.bridge.copyLayerChecked).toHaveBeenCalledTimes(1);
   });
 });
