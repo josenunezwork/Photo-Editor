@@ -241,7 +241,7 @@ not here.
 | [`cr8-the-critics-speak.md`](cr8-the-critics-speak.md) | CR8 — The critics speak: measured dissent on frames, Guard, and Jobs |
 | [`cr9-do-this-to-the-rest.md`](cr9-do-this-to-the-rest.md) | CR9 — Do this to the rest: one kept look, safely across the set |
 
-## CC — Creative Continuity (10)
+## CC — Creative Continuity (11)
 
 `cc<N>-<slug>.md` — implementation plans opened 2026-09-06 after the owner's creative direction and parallel-planning request. Read [`north-star-creative-continuity.md`](north-star-creative-continuity.md) for the shared contract, ownership and wave schedule. These are plans; implementation and authority acceptance are recorded separately in `PLAN.md` and the assigned decisions.
 
@@ -257,6 +257,7 @@ not here.
 | [`cc7-project-rehearsal-and-adaptation.md`](cc7-project-rehearsal-and-adaptation.md) | CC7 — Project rehearsal, exception review and bounded adaptation |
 | [`cc8-experience-and-release-evidence.md`](cc8-experience-and-release-evidence.md) | CC8 — Experience and release evidence |
 | [`cc9-integration-and-wave-execution.md`](cc9-integration-and-wave-execution.md) | CC9 — Integration and wave execution |
+| [`cc-resource-evidence.md`](cc-resource-evidence.md) | CC8 — Native resource, fallback and mutation evidence |
 
 ## DT — Designer Team (10)
 
