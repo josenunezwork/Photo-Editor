@@ -20,6 +20,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | Script | Alias | Purpose |
 |---|---|---|
 | *(aggregate)* | `verify` | Runs the ordered type, lint, documentation, UI, automation, hosted, and build gates; the orchestrator runs test suites separately. |
+| *(full acceptance)* | `verify:full` | Runs `verify`, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks; stops at the first failure. |
 | *(Vite)* | `dev`, `build`, `preview` | Starts Vite, creates the production artifact, or previews that artifact. |
 | *(TypeScript)* | `typecheck`, `typecheck:scripts` | Checks the application project or the strict scripts-and-tests companion project. |
 | *(ESLint)* | `lint`, `lint:fix` | Reports repository lint findings or applies the configured safe fixes. |

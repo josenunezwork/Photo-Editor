@@ -238,3 +238,10 @@ performance branch is 37 commits ahead before this note. Its historical staging 
 TSP1–TSP3 work are within the earlier authorized scope and passed the recorded successor gates.
 Existing dirty exploratory worktrees remain preserved. The root checkout is the sole publishing
 checkout; no force push, branch deletion or unrelated worktree merge is planned.
+
+
+Final acceptance attempt 1 stopped at documentation indexing: the new verify:full alias was
+documented in the project README but missing from the scripts/README.md Alias table. The exact
+docs command passes on the clean GPU baseline 8fe594a7 and fails on the integration until that
+single index row is added. No product or browser input changes are required. The failed attempt
+log is retained; final acceptance restarts with a unique attempt number after the index correction.
