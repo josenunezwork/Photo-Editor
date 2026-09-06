@@ -167,3 +167,29 @@ npx eslint tests/e2e/cc-instruments.agent-run.browser.spec.ts
 ```
 
 Root-reported `npm run verify` passed at `973d4d18`; that is distinct from CC8's direct browser observations and from the still-pending frozen final `verify:full`/artifact gates. CC6 separately owns actual reference/preferences depth, CC7 series execution depth, and the independent resource-evidence lane owns new resource-boundary/fault specs and larger/RGBA8/mutation sensitivity evidence. Their reports must retain their own source/backend bounds. CC8 still owes mounted direction/reference handoffs and any reviewed-provider cross-feature path once available. Human preference, live-model aesthetic quality, quiet machine/backend latency distributions, final all-suite readiness and publication remain separate evidence states; these synthetic fixtures establish none of those claims.
+
+### Quiet latency sample — frozen `a748b899`
+
+CC8 completed one bounded quiet measurement after root stopped the other repository build/browser/heavy-test lanes. It used an untracked standalone harness with the existing Agent Run Playwright configuration on 4193; the harness was archived outside the repository and removed afterward. No normal-suite, product, package or configuration edits were made, and no build/full suite or optimization ran.
+
+| Actual imported source | First session request, n=1 | Warm regional median, n=10 | Nearest-rank p95 | Warm range |
+|---|---:|---:|---:|---:|
+| 384×240 | 82.2 ms | 86.35 ms | 133.0 ms | 69.8–133.0 ms |
+| 2000×1500, exact admitted 3 MP cap | 156.0 ms | 1496.6 ms | 3388.1 ms | 1460.5–3388.1 ms |
+
+All 22 actual trusted UI actions reached the proven preview endpoint, with no refusals, zero history publication and no browser diagnostic failures. **The 3 MP regional path missed both the proposed 150 ms and 1-second targets in every warm sample.** Compact samples were all under 150 ms in this run; that does not establish a general latency guarantee. The two approximately 3.38-second larger-source samples are retained without trimming or unsupported attribution. With only ten samples, nearest-rank p95 equals the maximum and is not a reliable population-tail estimate.
+
+The machine was an Apple M5 Pro with 64 GiB RAM and 18 logical CPUs, Darwin 27.0.0 arm64. Chromium 149.0.7827.55 was headless with WebGL2; the actual unmasked backend was `ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)`. Float-renderable capability was available; native storage format and RGBA8 fallback latency were not instrumented by this harness. A pre-run process inventory found no other Playwright, Vitest or build process. An unrelated project's Vite dev server remained on 5183. OS background activity, power/thermal state and other applications were not controlled.
+
+The first request is **session-cold after editor boot, PNG import and ordinary local Agent workspace setup**, not cold application/OS/browser startup. Each dimension used a fresh browser context, sharing one Chromium process and Vite server. Source pixels reused the CC2 pattern at exact dimensions, passed through the normal mounted decoder, and matched an in-browser source hash before timing. Ordinary GoalComposer Control/Meta+Enter initiated the first whole-photo result. Actual ring drawing and explicit region acceptance preceded ten real Less Warmth clicks (.18 → .08), with no Keep. Drawing/import/setup are excluded from timed intervals. Whole-photo and regional operations differ; this is not a pure cold-versus-cache comparison of one operation.
+
+Browser `performance.now()` starts at the trusted keydown/click capture event and ends when a read-only MutationObserver sees `preview-ready` and a proven proof after pending work; the production path acknowledges the displayed frame before this state. All warm samples observed computing → preview-ready with `preserve-complement`; first requests ended with `whole-photo-exact`. Playwright retrieves browser timestamps rather than determining elapsed time through polling. There are no fixed settling delays, mocked timers, controller bypasses, pixel-copy recorders or extra render operations. This endpoint is the application's displayed/proven DOM state, not optical screen presentation or physical-device input latency.
+
+Raw warm milliseconds:
+
+- 384×240: 91.8, 77.5, 80.9, 132.5, 131.5, 78.4, 80.5, 69.8, 133.0, 131.5.
+- 2000×1500: 1563.4, 1533.3, 1501.3, 3383.1, 1488.0, 1474.8, 3388.1, 1460.5, 1491.9, 1463.2.
+
+Actual command: `npm run test:e2e:agent-run -- tests/e2e/cc-quiet-timing.agent-run.browser.spec.ts`; 2 scenarios passed in 32.3s, including setup (scenario durations 8.2s/22.3s are not latency metrics). Scoped harness ESLint passed. The temporary file is not part of the normal suite. Durable report, exact raw JSON, summary JSON, archived harness and runner artifacts are under `/private/tmp/cc-execution/`, prefixed `cc8-quiet-timing-` and suffixed with source `a748b899`; the main report is `cc8-quiet-timing-a748b899-report.md`.
+
+This bounded result replaces the blanket “quiet latency pending” statement only for the stated source sizes, synthetic pattern, one region topology, desktop backend and endpoint. Mobile/other-device latency, production-artifact latency, provider latency, human preference, aesthetic quality and final release gates remain separate evidence. The root's later Compare guard at `a65b4cf4` was not part of this measured frozen source. No further measurement was requested; 4193 and the quiet slot were released.
