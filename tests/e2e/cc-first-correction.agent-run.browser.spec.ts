@@ -192,6 +192,25 @@ test.describe('CC touch region controls', () => {
       expect(kept!.undo).toBe(1);
       expect(kept!.selection).toBe(false);
       expect(kept!.layers).toHaveLength(2);
+      await expectCcHitTarget(input);
+      await input.tap();
+      await expect(input).toBeFocused();
+      await input.fill('Less warmth here');
+      await expect(submit).toBeEnabled();
+      expect(await readCcDocument(page)).toEqual(kept);
+      const focusedScreenshot = testInfo.outputPath(`cc-${width}px-kept-composer-focused.png`);
+      await page.screenshot({ path: focusedScreenshot, animations: 'disabled' });
+      await testInfo.attach(`cc-${width}px-kept-composer-focused.png`, { path: focusedScreenshot, contentType: 'image/png' });
+      const focusEvidence = await input.evaluate(element => ({
+        focused: document.activeElement === element,
+        textareaHeight: element.getBoundingClientRect().height,
+        viewportWidth: window.innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+      }));
+      expect(focusEvidence.documentWidth).toBeLessThanOrEqual(focusEvidence.viewportWidth);
+      const focusArtifact = testInfo.outputPath(`cc-${width}px-focus-evidence.json`);
+      await writeFile(focusArtifact, JSON.stringify(focusEvidence, null, 2));
+      await testInfo.attach(`cc-${width}px-focus-evidence.json`, { path: focusArtifact, contentType: 'application/json' });
       errors.assertClean();
     });
   }
