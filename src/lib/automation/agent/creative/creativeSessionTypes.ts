@@ -1,3 +1,4 @@
+import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
 import type { TransientLayerResourceRequestV1 } from '@/lib/shell/transientResourcePlane';
 
@@ -18,6 +19,7 @@ export const CREATIVE_MAX_INTENT_CHARACTERS_V1 = 2000;
 export const CREATIVE_MAX_CORRECTIONS_V1 = 32;
 
 export interface CreativeSessionIdentityV1 {
+  /** Fresh local ID on every start/reload; never reused across runtime generations. */
   readonly sessionId: string;
   readonly assignmentId: string;
   readonly documentId: string;
@@ -73,6 +75,7 @@ export interface CreativeIntentRevisionV1 {
   readonly intent: CreativeIntentV1;
 }
 
+/** source is the frozen reference-source stamp, not the advancing applied head. */
 export interface CreativeRegionBindingRefV1 {
   readonly acceptanceId: string;
   readonly referenceCandidateId: string;
@@ -214,7 +217,7 @@ export type CreativeSessionEventV1 =
   | Readonly<{ type: 'candidate-refused'; candidate: CreativeCandidateIdentityV1; reason: CreativeRefusalCodeV1 }>
   | Readonly<{ type: 'region-accepted'; binding: CreativeRegionBindingRefV1 }>
   | Readonly<{ type: 'region-invalidated'; acceptanceId: string }>
-  | Readonly<{ type: 'accept-started'; candidate: CreativeCandidateIdentityV1 }>
+  | Readonly<{ type: 'accept-started'; candidate: CreativeCandidateIdentityV1; proof: CreativePreservationProofBindingV1 }>
   | Readonly<{
       type: 'accept-finished';
       candidate: CreativeCandidateIdentityV1;
@@ -247,6 +250,8 @@ export interface CreativeKeepFrameReleaseV1 {
   readonly token: object;
 }
 export interface CreativeShowCandidateInputV1 {
+  /** Null for a whole-photo audition; regional Keep requires the CC2 minted proof. */
+  readonly preservationProof: CreativePreservationProofHandleV1 | null;
   readonly head: CreativeSourceHeadHandleV1;
   readonly candidateId: string;
   readonly intentSequence: number;
@@ -364,3 +369,53 @@ export type CreativePresentationIntentV1 =
   | Readonly<{ type: 'submit-correction'; text: string; binding: CreativeDraftBindingV1 }>
   | Readonly<{ type: 'less' | 'more' | 'request-region' | 'accept-region' | 'remove-region' | 'compare' | 'keep'; binding: CreativeDraftBindingV1 }>
   | Readonly<{ type: 'cancel' | 'stop' }>;
+
+/** CC2 native pixel evidence; these snapshots never enter session records. */
+export interface CreativePreservationFrameV1 {
+  readonly role: 'reference' | 'parent' | 'revised' | 'candidate';
+  readonly candidateId: string;
+  readonly recipeDigest: string;
+  readonly source: CreativeSourceStampV1;
+  readonly rendererGeneration: number;
+  readonly pixels: RawTextureSnapshot;
+}
+export interface CreativePreservationProofBindingV1 {
+  readonly candidate: CreativeCandidateIdentityV1;
+  readonly recipeDigest: string;
+  readonly referenceRecipeDigest: string;
+  readonly referenceCandidateId: string;
+  readonly parentCandidateId: string;
+  readonly regionAcceptanceId: string;
+  readonly maskDigest: string;
+  readonly rendererGeneration: number;
+  readonly proofDigest: string;
+}
+export interface CreativePreservationInputV1 {
+  readonly reference: CreativePreservationFrameV1;
+  readonly parent: CreativePreservationFrameV1;
+  readonly revised: CreativePreservationFrameV1;
+  readonly candidate: CreativePreservationFrameV1;
+  readonly region: CreativeAcceptedRegionSnapshotV1;
+  readonly binding: CreativePreservationProofBindingV1;
+}
+export interface CreativePreservationReportV1 {
+  readonly code: 'proven' | 'failed' | 'unverifiable';
+  readonly protectedSamples: number;
+  readonly protectedMismatches: number;
+  readonly maxFractionalError: number;
+  readonly bound: number;
+}
+export interface CreativePreservationProofHandleV1 {
+  readonly kind: 'creative-preservation-proof-v1';
+  readonly token: object;
+}
+export interface CreativePreservationProofPortV1 {
+  provePreservation(input: CreativePreservationInputV1): CreativePreservationProofHandleV1 | null;
+  resolvePreservationProof(handle: CreativePreservationProofHandleV1): CreativePreservationProofBindingV1 | null;
+  preservationProofIsCurrent(handle: CreativePreservationProofHandleV1, binding: CreativePreservationProofBindingV1): boolean;
+}
+export interface CreativeRegionRegistryPortV1 extends CreativeRegionResolverPortV1 {
+  registerRegion(snapshot: CreativeAcceptedRegionSnapshotV1): CreativeRegionProofHandleV1 | null;
+  revokeRegion(handle: CreativeRegionProofHandleV1): void;
+  clear(): void;
+}
