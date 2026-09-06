@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createCreativeSessionV1 } from '@/lib/automation/agent/creative/creativeSessionReducer';
-import { initialCandidateFixture, sourceFixture } from '@/lib/automation/agent/creative/creativeSessionTestFixtures';
+import { initialCandidateFixture, sourceFixture, regionFixture, correctionIntentFixture, proofFixture } from '@/lib/automation/agent/creative/creativeSessionTestFixtures';
 import type { CreativeDisplayedCandidateHandleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { createCreativeSessionCoordinatorV1, type CreativeCoordinatorHostV1, type CreativePreparedCandidateV1, type CreativeSessionCoordinatorPortsV1 } from './creativeSessionCoordinator';
 
@@ -55,4 +55,53 @@ describe('creative session coordinator', () => {
     expect(coordinator.getState().source).toEqual(sourceFixture());
     expect(h.ports.publish).not.toHaveBeenCalled();
   });
+});
+
+
+it('withholds Keep and releases a shown correction when native preservation cannot be proved', async () => {
+  const h = fixture();
+  const prepareInitial = h.ports.prepare;
+  const coordinator = createCreativeSessionCoordinatorV1({ ...h.ports, prepare: async (state, identity, intent, signal) => {
+    const prepared = await prepareInitial(state, identity, intent, signal);
+    if (typeof prepared === 'string' || intent.kind !== 'correction') return prepared;
+    return { ...prepared, candidate: { ...prepared.candidate, region: state.region,
+      ownership: { ...prepared.candidate.ownership, correctionLayerId: 'correction-1', correctionEffectId: 'correction-effect-1', regionAcceptanceId: state.region!.acceptanceId } } };
+  } });
+  await coordinator.request({ kind: 'initial', templateId: 'cc-warm-evening-v1' }, 'Warm evening');
+  const parent = coordinator.getState().currentCandidate!;
+  const region = { ...regionFixture(), referenceCandidateId: parent.identity.referenceCandidateId };
+  expect(coordinator.acceptRegion(region)).toBe(true);
+  const intent = { ...correctionIntentFixture(), referenceCandidateId: parent.identity.referenceCandidateId, parentCandidateId: parent.identity.candidateId };
+  expect(await coordinator.request(intent, 'Less warmth here')).toBe(false);
+  expect(coordinator.getView().refusal).toBe('preservation-unverifiable');
+  expect(coordinator.getView().actions.keep.enabled).toBe(false);
+  expect(h.host.clear).toHaveBeenCalled();
+  expect(h.ports.publish).not.toHaveBeenCalled();
+});
+
+it('publishes only the proved displayed correction after an exact explicit Keep binding', async () => {
+  const h = fixture();
+  const prepareInitial = h.ports.prepare;
+  const publish = vi.fn(async () => ({ code: 'refused' as const, reason: 'capacity-refused' as const }));
+  const coordinator = createCreativeSessionCoordinatorV1({ ...h.ports, publish,
+    prepare: async (state, identity, intent, signal) => {
+      const prepared = await prepareInitial(state, identity, intent, signal);
+      if (typeof prepared === 'string' || intent.kind !== 'correction') return prepared;
+      return { ...prepared, candidate: { ...prepared.candidate, region: state.region,
+        ownership: { ...prepared.candidate.ownership, correctionLayerId: 'correction-1', correctionEffectId: 'correction-effect-1', regionAcceptanceId: state.region!.acceptanceId } } };
+    },
+    prove: async (prepared) => ({ handle: { kind: 'creative-preservation-proof-v1', token: {} },
+      binding: { ...proofFixture(prepared.candidate), referenceCandidateId: prepared.candidate.identity.referenceCandidateId } }),
+  });
+  await coordinator.request({ kind: 'initial', templateId: 'cc-warm-evening-v1' }, 'Warm evening');
+  const parent = coordinator.getState().currentCandidate!;
+  coordinator.acceptRegion({ ...regionFixture(), referenceCandidateId: parent.identity.referenceCandidateId });
+  await coordinator.request({ ...correctionIntentFixture(), referenceCandidateId: parent.identity.referenceCandidateId, parentCandidateId: parent.identity.candidateId }, 'Less warmth here');
+  expect(coordinator.getView().actions.keep.enabled).toBe(true);
+  const binding = coordinator.getView().displayedBinding!;
+  expect(await coordinator.keep({ ...binding, intentSequence: binding.intentSequence + 1 })).toBe(false);
+  expect(publish).not.toHaveBeenCalled();
+  expect(await coordinator.keep(binding)).toBe(false);
+  expect(publish).toHaveBeenCalledOnce();
+  expect(coordinator.getView().refusal).toBe('capacity-refused');
 });
