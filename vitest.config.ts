@@ -1,8 +1,9 @@
 import { configDefaults, defineConfig } from 'vitest/config';
+import { withIsolatedSerialProjects } from './tests/runner/isolated-projects';
 
 // Unit tests target the pure-function core (color/tone math, registry/model integrity,
 // auto-enhance, encode, validation). These run in a Node environment — no DOM required.
-export default defineConfig({
+export default defineConfig(withIsolatedSerialProjects({
   // Mirror the build-identity defines from vite.config.ts so any module that
   // references these globals resolves under the test runner. Tests get inert
   // 'test' sentinels rather than a real git sha.
@@ -244,4 +245,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

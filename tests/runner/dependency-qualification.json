@@ -1,0 +1,11 @@
+{
+  "packageLockSha256": "930e7af12c7a21a50690a9559da9ee6574ef44b9640e546c99c37f101d5f6404",
+  "candidateNodeMajors": [
+    24,
+    26
+  ],
+  "candidatePlatforms": [
+    "darwin"
+  ],
+  "status": "Darwin Node24/26 native and DOM qualification; full serial ordinary suite measured on Node26. Coverage qualification is a separate acceptance gate."
+}
