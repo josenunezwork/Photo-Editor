@@ -58,6 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
+- 🔵 **TSP3 — Seven further performance rounds (2026-09-06)** — Seven measured rounds target remaining rendering, runner, browser startup, source scans and integration costs. [Spec](.codex/tsp3-seven-performance-rounds.md).
 - 🔵 **TSP2 — Largest test-system reductions (2026-09-05)** — Implementation committed; final default browser verification waits for a normally awake Mac. [Spec](.codex/tsp2-test-system-big-reductions.md).
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
@@ -2258,3 +2259,11 @@ timeouts. It is invalid for timing and is not a green gate. TSP2 remains open fo
 full default run when the Mac is awake; source/input equivalence and preserved traces are recorded
 in the spec. The separate selection-mask resource issue is tracked in Open work. No product code
 changed and no publishing action was taken.
+
+
+## TSP3 — Seven further measured performance rounds (2026-09-06) 🔵
+
+The owner requested seven more creative optimization rounds. Parallel Astra analysis selects
+mechanisms from the remaining measured costs; implementation and benchmarks retain isolated
+worktrees and one serial test slot. The [spec](.codex/tsp3-seven-performance-rounds.md) records
+round ownership, proof preservation, rejection criteria and the final integration gates.
