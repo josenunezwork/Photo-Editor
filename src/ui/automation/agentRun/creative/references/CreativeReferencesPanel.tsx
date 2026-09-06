@@ -1,12 +1,16 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import type { CreativeMemoryEventV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { ReferenceTray } from './ReferenceTray';
 import { SeriesMemoryPanel } from './SeriesMemoryPanel';
 import { CREATIVE_REFERENCE_HOST_COPY as copy, type CreativeReferenceHostV1 } from './creativeReferenceHost';
 
 /** Mount beside the creative session; the caller alone routes inert proposals. */
-export function CreativeReferencesPanel({ host, projectId }: {
+export function CreativeReferencesPanel({ host, projectId, borrowChoices = [], preferenceChoices = [] }: {
   readonly host: CreativeReferenceHostV1;
   readonly projectId: string | null;
+  readonly borrowChoices?: readonly { readonly candidateId: string; readonly label: string }[];
+  /** The canvas host supplies only choices witnessed by the current comparison. */
+  readonly preferenceChoices?: readonly { readonly label: string; readonly event: CreativeMemoryEventV1 }[];
 }) {
   const state = useSyncExternalStore(host.subscribe, host.getSnapshot, host.getSnapshot);
   useEffect(() => {
@@ -18,12 +22,28 @@ export function CreativeReferencesPanel({ host, projectId }: {
   return <div className="space-y-3" data-creative-references-panel="true">
     <ReferenceTray reference={state.local} provenance={state.local ? { kind: 'local-image', referenceId: state.local.id, digest: state.local.sha256 } : null}
       previewUrl={state.localPreviewUrl} busy={state.busy} onSelect={(file) => { void host.selectLocal(file); }} onRemove={host.removeLocal} />
+    {borrowChoices.length > 0 && <section aria-label={copy.borrowTitle} className="space-y-2 rounded border border-control p-3">
+      <h3 className="text-xs font-semibold text-primary">{copy.borrowTitle}</h3>
+      <p className="text-xs text-secondary">{copy.borrowDescription}</p>
+      <div className="flex flex-wrap gap-2">{borrowChoices.map((choice) => <button key={choice.candidateId} type="button" disabled={state.busy}
+        className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50"
+        onClick={() => { void host.borrow(choice.candidateId); }}>{copy.borrowAction(choice.label)}</button>)}</div>
+    </section>}
     <p role="status" className="text-xs text-secondary">{copy[state.status]}</p>
     {projectId ? <>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={state.busy} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50" onClick={() => { void host.saveCurrent(); }}>{copy.save}</button>
         <button type="button" disabled={state.busy} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50" onClick={() => { void host.load(projectId); }}>{copy.refresh}</button>
       </div>
+      {preferenceChoices.some((choice) => choice.event.verdict !== 'revoked') && <section aria-label={copy.preferenceTitle} className="space-y-2 rounded border border-control p-3">
+        <h3 className="text-xs font-semibold text-primary">{copy.preferenceTitle}</h3>
+        <p className="text-xs text-secondary">{copy.preferenceDescription}</p>
+        {preferenceChoices.filter((choice) => choice.event.verdict !== 'revoked').map((choice) => <div key={choice.event.eventId} className="space-y-1">
+          <p className="text-xs text-secondary">{copy.preferenceProvenance(choice.event.exampleId, choice.event.verdict)}</p>
+          <button type="button" disabled={state.busy} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50"
+            onClick={() => { void host.savePreference(choice.event); }}>{copy.preferenceAction(choice.label)}</button>
+        </div>)}
+      </section>}
       <SeriesMemoryPanel projectId={projectId} examples={state.examples} projection={state.projection} previewUrls={state.previewUrls} busy={state.busy}
         onUse={(id) => { void host.use(id); }} onDelete={(id) => { void host.delete(id); }} />
     </> : <p className="text-xs text-secondary">{copy.projectRequired}</p>}

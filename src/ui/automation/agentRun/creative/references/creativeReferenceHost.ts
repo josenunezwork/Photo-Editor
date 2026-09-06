@@ -12,6 +12,16 @@ import { appendCreativeMemoryEventV1, CREATIVE_EXAMPLE_LIMITS_V1, deleteCreative
 
 export const CREATIVE_REFERENCE_HOST_COPY = Object.freeze({
   save: 'Save Current Result as Example',
+  borrowTitle: 'Borrow From a Session Version',
+  borrowDescription: 'Borrow only temperature from a retained version of this photograph. The proposed change stays in review.',
+  borrowAction: (label: string) => `Borrow Temperature from “${label}”`,
+  preferenceTitle: 'Save a Compared Preference',
+  preferenceDescription: 'Record only the temperature choice you compared. Undo withdraws its evidence.',
+  preferenceAction: (label: string) => `Save Preference: ${label}`,
+  preferenceProvenance: (exampleId: string, verdict: string) => `Temperature · Example ${exampleId} · ${verdict}`,
+  preferenceSaved: 'The compared preference was saved in this project.',
+  borrowed: 'The selected version’s temperature was proposed for review.',
+  borrowRefused: 'This version no longer belongs to the current review, or its temperature cannot be borrowed.',
   refresh: 'Refresh Examples',
   projectRequired: 'Select a Library project to save or reuse examples.',
   idle: 'Local references are for comparison. Saved examples contain only the displayed preview and its supported treatment.',
@@ -78,7 +88,7 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
     previewUrls: Object.freeze({}) as Readonly<Record<string, string>>,
     projection: null as CreativeMemoryProjectionV1 | null,
     busy: false as boolean,
-    status: 'idle' as keyof Omit<typeof CREATIVE_REFERENCE_HOST_COPY, 'save' | 'refresh' | 'projectRequired'>,
+    status: 'idle' as 'idle' | 'busy' | 'selected' | 'saved' | 'loaded' | 'proposed' | 'deleted' | 'revoked' | 'failed' | 'stale' | 'preferenceSaved' | 'borrowed' | 'borrowRefused',
   });
   const update = (patch: Partial<typeof snapshot>) => {
     if (disposed) return;
@@ -242,8 +252,11 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
       update({ busy: true });
       try {
         const result = await appendCreativeMemoryEventV1(active.projectId, active.assignmentId, event);
-        if (!current(epoch) || result.code === 'refused') return false;
-        return load(active.projectId);
+        if (!current(epoch)) return false;
+        if (result.code === 'refused') { update({ status: 'failed' }); return false; }
+        const loaded = await load(active.projectId);
+        if (loaded && !disposed && projectId === active.projectId) update({ status: 'preferenceSaved' });
+        return loaded;
       } catch { if (current(epoch)) update({ status: 'failed' }); return false; }
       finally { if (current(epoch)) update({ busy: false }); }
     },
@@ -264,13 +277,19 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
       finally { if (current(epoch)) update({ busy: false }); }
     },
     async borrow(candidateId: string): Promise<boolean> {
-      if (disposed || snapshot.busy || !options.borrowPort || !options.onBorrow) return false;
+      if (disposed || snapshot.busy) return false;
       const borrowing = options.getBorrowContext?.();
-      if (!borrowing) return false;
+      if (!borrowing || !options.borrowPort || !options.onBorrow) { update({ status: 'borrowRefused' }); return false; }
       const result = borrowCreativeReferenceTemperatureV1(candidateId, borrowing, options.borrowPort);
-      if (result.code !== 'compiled' || result.request.kind !== 'correction') return false;
-      await options.onBorrow(result.request);
-      return true;
+      if (result.code !== 'compiled' || result.request.kind !== 'correction') { update({ status: 'borrowRefused' }); return false; }
+      const epoch = generation;
+      update({ busy: true });
+      try {
+        await options.onBorrow(result.request);
+        if (current(epoch)) update({ status: 'borrowed' });
+        return current(epoch);
+      } catch { if (current(epoch)) update({ status: 'borrowRefused' }); return false; }
+      finally { if (current(epoch)) update({ busy: false }); }
     },
     dispose() {
       if (disposed) return;

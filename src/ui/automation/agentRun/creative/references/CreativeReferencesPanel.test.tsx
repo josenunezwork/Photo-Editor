@@ -3,6 +3,8 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { IDBFactory } from 'fake-indexeddb';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { correctionCandidateFixture } from '@/lib/automation/agent/creative/creativeSessionTestFixtures';
+import type { CreativeMemoryEventV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { saveProject } from '@/lib/library/libraryDb';
 import { loadCreativeExamplesV1 } from '@/lib/library/creativeExampleDb';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
@@ -46,5 +48,35 @@ it('connects explicit Save, reviewed Use and actual Delete controls to the real 
   fireEvent.click(screen.getByRole('button', { name: referenceCopy.deleteExample }));
   await waitFor(() => expect(screen.queryByRole('button', { name: referenceCopy.useExample })).toBeNull());
   expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [], events: [] });
+  view.unmount(); host.dispose();
+});
+
+it('borrows a named trusted version and persists a witnessed preference only through its explicit control', async () => {
+  const candidate = correctionCandidateFixture();
+  const context = { source: candidate.identity.source, parent: candidate, ownership: candidate.ownership, region: candidate.region! };
+  let trusted = true;
+  const onBorrow = vi.fn();
+  const host = createCreativeReferenceHostV1({
+    getSaveContext: () => ({ projectId: 'project', assignmentId: 'assignment', sourceDigest: 'a'.repeat(64), sourceGeneration: 1, candidateId: 'candidate', treatment: { templateId: 'temperature-v1', temperaturePermille: 180 } }),
+    captureCurrentPreview: async () => new Blob([new Uint8Array(encodeRgba8Png({ width: 2, height: 2, data: new Uint8Array(16).fill(255) }))], { type: 'image/png' }),
+    onPropose: vi.fn(), getBorrowContext: () => context,
+    borrowPort: { resolveBorrowSource: () => trusted ? candidate : null, readTemperature: () => 80 }, onBorrow,
+  });
+  await host.load('project'); await host.saveCurrent();
+  const event: CreativeMemoryEventV1 = { version: 'creative-memory-event-v1', eventId: 'choice', exampleId: host.getSnapshot().examples[0]!.id, settlementId: 'settlement', comparedProperty: 'temperature', verdict: 'support', sourceDigest: 'b'.repeat(64), createdAt: 100 };
+  const view = render(<CreativeReferencesPanel host={host} projectId="project" borrowChoices={[{ candidateId: candidate.identity.candidateId, label: 'Earlier Warmth' }]} preferenceChoices={[{ label: 'Use This Warmth', event }]} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: copy.save }).hasAttribute('disabled')).toBe(false));
+  expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', events: [] });
+  expect(onBorrow).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: copy.borrowAction('Earlier Warmth') }));
+  await screen.findByText(copy.borrowed);
+  expect(onBorrow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ temperaturePermille: 80, parentCandidateId: candidate.identity.candidateId, referenceCandidateId: candidate.identity.referenceCandidateId }));
+  trusted = false;
+  fireEvent.click(screen.getByRole('button', { name: copy.borrowAction('Earlier Warmth') }));
+  await screen.findByText(copy.borrowRefused);
+  expect(onBorrow).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: copy.preferenceAction('Use This Warmth') }));
+  await screen.findByText(copy.preferenceSaved);
+  expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', events: [event] });
   view.unmount(); host.dispose();
 });
