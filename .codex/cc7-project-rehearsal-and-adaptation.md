@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: proposed implementation plan; source baseline `f69f12b6` in `/private/tmp/creative-session-plans`. No product changes or verification runs are implied by this document.
+Status: CC7 A/B/C and fresh saved-anchor remaining review are implemented with focused evidence below. Original planning baseline: `f69f12b6`. The shared full-wave gate and release decision remain root-owned.
 
 ## READ FIRST and merge order
 
@@ -134,3 +134,12 @@ With the shared interrupted-series gate, the actual Stop case now opens Jobs and
 Root explicitly requires a fresh remaining review. `ProjectSeriesContinuationPanel` and its helper now provide the separately labelled Use Saved Example and Review Remaining action, zero execution during source inspection/preparation, fresh full manifest display and a separate exact subset acceptance. The injected shared classifier must prove the original saved anchor is still current, the original assignment is still current, and the set contains only eligible originally selected unfinished photos. Unresolved publication refuses the entire continuation. Completed, put-back, nonselected and excluded photos are never reintroduced. The previous job and grant are never resumed, and no ephemeral Keep witness is reconstructed. Runtime mount/classifier and real continuation execution are pending this UI packet's integration.
 
 The continuation helper/panel and interrupted review passed 20 focused tests; fresh source TypeScript and targeted lint passed. Tests cover no automatic source read or submission, currentness before preparation and acceptance, retained artifacts after explicit submission, and cancellation releasing late preparation. Root owns the authority clarification, shared mount and full-wave gate.
+
+
+### Final owned CC7 browser verification (2026-09-06)
+
+The two owned browser specs passed together: **8 cases, 38.4 seconds**, using the temporary canonical-config copy on 4197. This retains all A/B regressions and adds real three-photo execution, six-photo heterogeneous decisions/exception preservation and real Put Back, actual Stop with every uncommitted head preserved, new saved-anchor remaining preparation and separate acceptance creating a new succeeded job, and changed-saved-anchor refusal without a new job. The continuation manifest has a new ID and intent digest, enumerates only the original eligible unfinished set plus the unchanged anchor, and changes only the newly chosen target. The old job remains interrupted. No completed adaptive job or receipt is fabricated.
+
+A post-Stop display race was fixed in the narrow mount: already-submitted series retain their stopped state despite their own changed Library heads, old Save Again controls disappear, and a new run/Keep/assignment resets the local series state. The original same-treatment currentness check remains active before submission; actual target authority and fresh remaining scope still use the checked runtime.
+
+Focused UI/helper verification passed **31 tests across 4 files**. Fresh source and scripts TypeScript checks and targeted ESLint passed. The temporary config changes only port and output location; it is removed from the checkout after verification. Root still owns the complete wave gate, bundle/privacy checks, changelog and release. A separately reported runtime edge remains under shared-owner assessment: disposing an approved series before coordinator claim can leave a grantless queued record, so queued Stop bookkeeping must not be inferred from the proved active-job Stop path.

@@ -534,7 +534,7 @@ export function ApplyRunToProject({
     return () => { alive = false; host?.release(); rehearsalRef.current = null; };
   }, [rehearsalOffer, runId, keptCanaryWitness]);
   useEffect(() => {
-    if (!rehearsalOffer || seriesSavingRef.current || seriesExecutingRef.current) return;
+    if (!rehearsalOffer || seriesSavingRef.current || seriesExecutingRef.current || seriesDidSubmit) return;
     const project = liveProjects.find((candidate) => candidate.id === rehearsalOffer.project.id);
     const link = liveDocumentId ? getProjectDocumentLink(liveDocumentId) : null;
     if (project?.updatedAt !== rehearsalOffer.project.updatedAt || link?.projectId !== project?.id || link?.refId !== rehearsalOffer.canaryDocumentRefId) {
@@ -542,11 +542,17 @@ export function ApplyRunToProject({
       // Only invalidate the exact offer inspected by this effect, never its queued successor.
       setRollout((current) => current.kind === 'offer' && current.offer === rehearsalOffer ? { kind: 'refused', copy: current.copy, sentence: current.copy.expired } : current);
     }
-  }, [rehearsalOffer, liveProjects, liveDocumentId, series.kind]);
+  }, [rehearsalOffer, liveProjects, liveDocumentId, series.kind, seriesDidSubmit]);
   const activeRehearsal = rehearsal?.offer === rehearsalOffer ? rehearsal : null;
   const includedCount = activeRehearsal?.state.total ?? rehearsalOffer?.targets.length ?? 0;
   const displayedOffer = rehearsalOffer ? { ...rehearsalOffer, ...rehearsalOffer.describeCount(includedCount) } : null;
-  useEffect(() => () => { seriesSessionRef.current?.release(); seriesSessionRef.current = null; }, []);
+  useEffect(() => {
+    setSeries({ kind: 'closed' }); setSeriesDidSubmit(false); setSeriesAccepting(false);
+    return () => {
+      seriesSessionRef.current?.release(); seriesSessionRef.current = null;
+      seriesSavingRef.current = false; seriesExecutingRef.current = false;
+    };
+  }, [runId, keptCanaryWitness, rolloutAssignmentId]);
   useEffect(() => {
     const session = seriesSessionRef.current;
     if (session && !session.isCurrent()) {
@@ -876,7 +882,7 @@ export function ApplyRunToProject({
             </button>
             {series.kind === 'closed' ? <button className="focus-ring mt-2 min-h-11 w-full rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45" disabled={busy || rollout.queueing || !actions} onClick={() => setSeries({ kind: 'intent' })} type="button">{PROJECT_SERIES_INTENT_COPY.choose}</button> : null}
             {series.kind !== 'closed' ? <button className="focus-ring mt-2 min-h-11 w-full rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45" disabled={series.kind === 'preparing' || seriesAccepting || seriesDidSubmit} onClick={() => { stopSeries(); setSeries({ kind: 'closed' }); }} type="button">{PROJECT_SERIES_INTENT_COPY.back}</button> : null}
-            {series.kind !== 'closed' && series.kind !== 'prepared' ? <Suspense fallback={<p className="mt-2 text-[12px] text-secondary">{rollout.copy.rehearsalLoading}</p>}>
+            {series.kind !== 'closed' && series.kind !== 'prepared' && series.kind !== 'stoppedSubmitted' ? <Suspense fallback={<p className="mt-2 text-[12px] text-secondary">{rollout.copy.rehearsalLoading}</p>}>
               <ProjectSeriesIntentControls project={rollout.offer.project} canaryDocumentRefId={rollout.offer.canaryDocumentRefId}
                 orderedOtherTargetIds={rollout.offer.targets.map((target) => target.documentRefId)} busy={series.kind === 'preparing'}
                 previewUrls={new Map(activeRehearsal?.state.tiles.flatMap((tile) => tile.beforeUrl ? [[tile.documentRefId, tile.beforeUrl] as const] : []) ?? [])}

@@ -333,10 +333,10 @@ test('keeps the ADR 0028 bridge, verbatim, for a kept run bound to no Assignment
   browserErrors.assertClean();
 });
 
-for (const story of ['three', 'six', 'stop'] as const) {
+for (const story of ['three', 'six', 'stop', 'changed-anchor'] as const) {
 const sixPhotoStory = story !== 'three';
-const stopRemaining = story === 'stop';
-test(stopRemaining ? 'stops an accepted six-photo series and preserves every uncommitted source' : sixPhotoStory ? 'reviews six mixed-light photos with sunset and monochrome exceptions then restores the real selected result' : 'saves the kept example and executes only the explicitly selected per-photo plan', async ({ page }) => {
+const stopRemaining = story === 'stop' || story === 'changed-anchor';
+test(story === 'changed-anchor' ? 'refuses fresh remaining acceptance when the explicitly saved example changes' : stopRemaining ? 'stops an accepted six-photo series and preserves every uncommitted source' : sixPhotoStory ? 'reviews six mixed-light photos with sunset and monochrome exceptions then restores the real selected result' : 'saves the kept example and executes only the explicitly selected per-photo plan', async ({ page }) => {
   const otherCount = sixPhotoStory ? 5 : 2;
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
@@ -443,7 +443,7 @@ test(stopRemaining ? 'stops an accepted six-photo series and preserves every unc
       const { loadProjectStrict } = await import('/src/lib/library/libraryDb.ts');
       const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
       const job = (await automationJobsDatabase.list()).jobs.find((entry) => entry.plan.kind === 'creative-series-adaptation-v1');
-      return { project: await loadProjectStrict(id), items: job ? (await automationJobsDatabase.listItems(job.id)).items : [] };
+      return { project: await loadProjectStrict(id), job, items: job ? (await automationJobsDatabase.listItems(job.id)).items : [] };
     }, created.id);
     await test.info().attach('stopped-series-items', { body: JSON.stringify(stopped.items), contentType: 'application/json' });
     expect(stopped.items).toHaveLength(3);
@@ -465,6 +465,75 @@ test(stopRemaining ? 'stops an accepted six-photo series and preserves every unc
       await expect(remainingReview.getByRole('button', { name: REVIEW.putBack, exact: true })).toHaveCount(0);
       await expect(remainingReview.getByRole('group', { name: REVIEW.comparison, exact: true })).toHaveCount(0);
       await expect(remainingReview.getByText(REVIEW.laterWork, { exact: true })).toHaveCount(0);
+    }
+    const { PROJECT_SERIES_CONTINUATION_COPY: CONTINUE } = await import('@/ui/automation/agentRun/project/projectSeriesContinuationCopy');
+    const continuation = page.getByTestId('project-series-continuation');
+    await continuation.getByRole('button', { name: CONTINUE.prepare, exact: true }).click();
+    const freshManifest = continuation.getByTestId('project-series-manifest');
+    await expect(freshManifest).toBeVisible();
+    await expect(freshManifest.getByRole('listitem')).toHaveCount(unfinished.length + 1);
+    await expect(freshManifest.getByRole('checkbox')).toHaveCount(unfinished.length);
+    for (const id of [canary.id, ...unfinished.map((item) => item.documentRefId)]) {
+      const title = stopped.project!.documents.find((ref) => ref.id === id)!.title;
+      await freshManifest.getByRole('button', { name: MANIFEST.inspect(title), exact: true }).click();
+      await expect(freshManifest.getByRole('img')).toBeVisible();
+    }
+    expect(await page.evaluate(async () => {
+      const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
+      return (await automationJobsDatabase.list()).jobs.filter((job) => job.plan.kind === 'creative-series-adaptation-v1').length;
+    })).toBe(1);
+    if (story === 'changed-anchor') {
+      const manualHead = await page.evaluate(async ({ projectId, canaryId }) => {
+        const { createBlankDocument } = await import('/src/model/Document.ts');
+        const { saveProjectDocumentSnapshot } = await import('/src/lib/library/projectDocuments.ts');
+        const { pushProjectDocumentVersion } = await import('/src/lib/library/libraryDb.ts');
+        const document = createBlankDocument(64, 64, 'Later Saved Example'), data = new Uint8Array(64 * 64 * 4);
+        for (let index = 0; index < data.length; index += 4) { data[index] = 70; data[index + 1] = 70; data[index + 2] = 70; data[index + 3] = 255; }
+        const pixels = { width: 64, height: 64, data };
+        const tileDocumentId = await saveProjectDocumentSnapshot({ document, composite: pixels, readLayerPixels: () => pixels, readMaskPixels: () => null });
+        await pushProjectDocumentVersion(projectId, canaryId, { tileDocumentId, estimatedBytes: data.byteLength, revision: document.revision }, 'later-example-version', Date.now());
+        return tileDocumentId;
+      }, { projectId: created.id, canaryId: canary.id });
+      await freshManifest.getByRole('button', { name: MANIFEST.accept(unfinished.length), exact: true }).click();
+      await expect(freshManifest.getByText(MANIFEST.refused, { exact: true })).toBeVisible();
+      const refused = await page.evaluate(async (projectId) => {
+        const { loadProjectStrict } = await import('/src/lib/library/libraryDb.ts');
+        const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
+        return { project: await loadProjectStrict(projectId), jobs: (await automationJobsDatabase.list()).jobs.filter((job) => job.plan.kind === 'creative-series-adaptation-v1') };
+      }, created.id);
+      expect(refused.jobs).toHaveLength(1);
+      expect(refused.project?.documents.find((ref) => ref.id === canary.id)?.source).toEqual({ kind: 'snapshot', tileDocumentId: manualHead, fidelity: 'editable' });
+      for (const ref of stopped.project!.documents.filter((ref) => ref.id !== canary.id)) expect(refused.project?.documents.find((candidate) => candidate.id === ref.id)?.source).toEqual(ref.source);
+      errors.assertClean();
+      return;
+    }
+    const chosenId = unfinished[0].documentRefId;
+    for (const item of unfinished.slice(1)) {
+      const title = stopped.project!.documents.find((ref) => ref.id === item.documentRefId)!.title;
+      await freshManifest.getByRole('checkbox', { name: MANIFEST.choose(title), exact: true }).uncheck();
+    }
+    await freshManifest.getByRole('button', { name: MANIFEST.accept(1), exact: true }).click();
+    await expect(freshManifest.getByText(MANIFEST.submitted, { exact: true })).toBeVisible();
+    await expect.poll(async () => page.evaluate(async (oldId) => {
+      const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
+      return (await automationJobsDatabase.list()).jobs.find((job) => job.plan.kind === 'creative-series-adaptation-v1' && job.id !== oldId)?.status;
+    }, stopped.job!.id)).toBe('succeeded');
+    const continued = await page.evaluate(async ({ projectId, oldId }) => {
+      const { loadProjectStrict } = await import('/src/lib/library/libraryDb.ts');
+      const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
+      const jobs = (await automationJobsDatabase.list()).jobs.filter((job) => job.plan.kind === 'creative-series-adaptation-v1');
+      const next = jobs.find((job) => job.id !== oldId)!;
+      return { project: await loadProjectStrict(projectId), next, old: jobs.find((job) => job.id === oldId), items: (await automationJobsDatabase.listItems(next.id)).items };
+    }, { projectId: created.id, oldId: stopped.job!.id });
+    expect(continued.old?.status).toBe('interrupted');
+    expect(continued.items).toHaveLength(1); expect(continued.items[0]).toMatchObject({ documentRefId: chosenId, status: 'succeeded' });
+    const originalManifest = JSON.parse(stopped.job!.plan.creativeSeries!.manifestJson) as { id: string; intentDigest: string };
+    const nextManifest = JSON.parse(continued.next.plan.creativeSeries!.manifestJson) as { id: string; intentDigest: string; targets: { documentRefId: string }[] };
+    expect(nextManifest.id).not.toBe(originalManifest.id); expect(nextManifest.intentDigest).not.toBe(originalManifest.intentDigest);
+    expect(nextManifest.targets.map((target) => target.documentRefId).sort()).toEqual([canary.id, ...unfinished.map((item) => item.documentRefId)].sort());
+    for (const ref of stopped.project!.documents) {
+      const nextSource = continued.project!.documents.find((next) => next.id === ref.id)!.source;
+      if (ref.id === chosenId) expect(nextSource).not.toEqual(ref.source); else expect(nextSource).toEqual(ref.source);
     }
     errors.assertClean();
     return;
