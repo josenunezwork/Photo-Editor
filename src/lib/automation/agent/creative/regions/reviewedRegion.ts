@@ -1,9 +1,10 @@
 import type { CreativeAcceptedRegionSnapshotV1, CreativeRegionProofHandleV1, CreativeRegionRegistryPortV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from './regionalPreservationBudget';
 import { copyCreativeRegionBindingV1, creativeRegionBindingEqualsV1, creativeSourceStampIsValidV1 } from './regionReferenceBinding';
 
-/** ADR 0076 retains the existing 24 MP ceiling. */
-export const CREATIVE_REGION_MAX_PIXELS_V1 = 24_000_000;
+/** First-production CPU evidence admission is narrower than the outer 24 MP ceiling. */
+export const CREATIVE_REGION_MAX_PIXELS_V1 = CREATIVE_MAX_SOURCE_PIXELS_V1;
 
 export function creativeAcceptedRegionIsValidV1(snapshot: CreativeAcceptedRegionSnapshotV1): boolean {
   try {

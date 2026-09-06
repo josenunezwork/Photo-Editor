@@ -3,7 +3,7 @@ import { CREATIVE_REGION_MAX_PIXELS_V1 } from './reviewedRegion';
 
 /** Reads actual canonical native carriers. Layer.opacity never proves source alpha. */
 export function creativeNativeColorPixelsAreValidV1(snapshot: RawTextureSnapshot | null): boolean {
-  if (!snapshot || snapshot.role !== 'resource-color' || snapshot.origin !== 'webgl-lower-left') return false;
+  if (!snapshot || snapshot.version !== 1 || snapshot.role !== 'resource-color' || snapshot.origin !== 'webgl-lower-left') return false;
   if (![snapshot.width, snapshot.height].every(value => Number.isSafeInteger(value) && value > 0)) return false;
   if (snapshot.width * snapshot.height > CREATIVE_REGION_MAX_PIXELS_V1 || snapshot.data.length !== snapshot.width * snapshot.height * 4) return false;
   if (snapshot.storage === 'rgba8') return snapshot.data instanceof Uint8Array;
