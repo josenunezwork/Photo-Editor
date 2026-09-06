@@ -97,3 +97,88 @@ test('CC-I1: two numerical axes survive three warmth corrections before exact Ke
     await restoreCcNativeRecorder(page);
   }
 });
+
+test('CC-I2: a kept pair survives a new Light Balance audition and warmth before a second exact Keep', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'CC kept pair then new balance');
+  await openCcLocalWorkspace(page);
+  const experience = await requestCcAudition(page);
+  await acceptCcRegion(page);
+  const instrument = experience.getByRole('region', { name: INSTRUMENT.title, exact: true });
+  const balance = instrument.getByRole('slider', { name: INSTRUMENT.balance, exact: true });
+  const verified = experience.locator('[data-creative-proof-kind="two-region-composition"][data-creative-proof-status="proven"]');
+  const keep = experience.getByRole('button', { name: COPY.keep, exact: true });
+  await expectCcHitTarget(balance);
+  await balance.press('PageUp');
+  await expect(balance).toHaveAttribute('aria-valuenow', '100');
+  await expect(verified).toBeVisible();
+  await expectCcHitTarget(keep);
+  await keep.click();
+  await expect(experience).toHaveAttribute('data-phase', 'kept');
+  const firstKept = await readCcDocument(page);
+  expect(firstKept!.undo).toBe(1);
+  expect(firstKept!.layers).toHaveLength(2);
+  expect(firstKept!.layers.map(layer => layer.effects.map(effect => effect.params))).toEqual([
+    [{ temperature: 0.18, tint: 0 }, { exposure: -0.1, blackLevel: 0 }],
+    [{ temperature: 0.18, tint: 0 }, { exposure: 0.1, blackLevel: 0 }],
+  ]);
+
+  await installCcNativeRecorder(page);
+  try {
+    await expectCcHitTarget(balance);
+    await balance.press('PageUp');
+    await expect(balance).toHaveAttribute('aria-valuenow', '200');
+    await expect(verified).toBeVisible();
+    expect(await readCcDocument(page)).toEqual(firstKept);
+    const less = experience.getByRole('button', { name: COPY.less, exact: true });
+    await expectCcHitTarget(less);
+    await less.click();
+    await expect(experience).toHaveAttribute('data-phase', 'preview-ready');
+    await expect(verified).toBeVisible();
+    await expect(balance).toHaveAttribute('aria-valuenow', '200');
+    await expect(instrument.getByText(`${INSTRUMENT.insideValue(0.2)} · ${INSTRUMENT.outsideValue(-0.2)}`, { exact: true })).toBeVisible();
+    expect(await readCcDocument(page)).toEqual(firstKept);
+    await expectCcHitTarget(keep);
+    await keep.dblclick();
+    await expect(experience).toHaveAttribute('data-phase', 'kept');
+    const secondKept = await readCcDocument(page);
+    expect(secondKept!.undo).toBe(2);
+    expect(secondKept!.redo).toBe(0);
+    expect(secondKept!.selection).toBe(false);
+    expect(secondKept!.layers.map(layer => layer.id)).toEqual(firstKept!.layers.map(layer => layer.id));
+    expect(secondKept!.layers.map(layer => layer.sourceHash)).toEqual([source.layers[0]!.sourceHash, source.layers[0]!.sourceHash]);
+    expect(secondKept!.layers[1]!.mask).toEqual(firstKept!.layers[1]!.mask);
+    expect(secondKept!.layers.map(layer => layer.effects.map(effect => effect.params))).toEqual([
+      [{ temperature: 0.18, tint: 0 }, { exposure: -0.2, blackLevel: 0 }],
+      [{ temperature: 0.17, tint: 0 }, { exposure: 0.2, blackLevel: 0 }],
+    ]);
+    const proof = await readCcCompositionOracle(page, secondKept!.layers[1]!.mask!);
+    expect(proof.outsidePixels).toBeGreaterThan(0);
+    expect(proof.fullPixels).toBeGreaterThan(0);
+    expect(proof.fractionalPixels).toBeGreaterThan(0);
+    expect(proof.outsideByteMismatches).toBe(0);
+    expect(proof.sampleViolations).toBe(0);
+    // Keep advances the source head; only explicit reference replacement changes C.
+    expect(proof.frameLayers[0]!.map(layer => layer.exposures)).toEqual([[]]);
+    expect(proof.frameLayers[0]!.map(layer => layer.temperatures)).toEqual([[0.18]]);
+    expect(proof.frameLayers[3]!.map(layer => layer.exposures)).toEqual([[-0.2], [0.2]]);
+    expect(proof.frameLayers[3]!.map(layer => layer.temperatures)).toEqual([[0.18], [0.17]]);
+    const artifact = testInfo.outputPath('cc-kept-pair-balance-continuation-native.json');
+    await writeFile(artifact, JSON.stringify(proof, null, 2));
+    await testInfo.attach('cc-kept-pair-balance-continuation-native.json', { path: artifact, contentType: 'application/json' });
+    await ccNativeUndo(page, 1);
+    expect((await readCcDocument(page))!.layers).toEqual(firstKept!.layers);
+    await ccNativeUndo(page, 0);
+    expect((await readCcDocument(page))!.layers).toEqual(source.layers);
+    for (const [undo, layers] of [[1, firstKept!.layers], [2, secondKept!.layers]] as const) {
+      await experience.getByRole('heading').first().click();
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(undo);
+      expect((await readCcDocument(page))!.layers).toEqual(layers);
+    }
+    errors.assertClean();
+  } finally {
+    await restoreCcNativeRecorder(page);
+  }
+});
