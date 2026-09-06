@@ -86,6 +86,9 @@ export async function executeCreativeCorrectionKeepV1(
 ): Promise<CreativeCorrectionKeepResultV1> {
   const refuse = (reason: CreativeRefusalCodeV1): CreativeCorrectionKeepResultV1 => Object.freeze({ code: 'refused', reason });
   if (!/^[a-f0-9]{64}$/.test(input.actionDigest)) return refuse('invalid-input');
+  // Pin the caller's top-level envelope; nested inert model data is witnessed
+  // below and checked again after every re-entrant resource callback.
+  input = Object.freeze({ ...input });
   const expected = input.derivation.currentDocument;
   const candidate = input.candidate;
   const pair = input.derivation.ownership;
@@ -105,6 +108,9 @@ export async function executeCreativeCorrectionKeepV1(
   try {
     return await (ports.gate ?? automationExecutionGate).runExclusive(async () => {
       if (!current()) return refuse(input.signal?.aborted ? 'cancelled' : 'stale-document');
+      const admissionData = () => JSON.stringify({ candidate, derivation: input.derivation,
+        previewDocument: input.previewDocument, previewOwnership: input.previewOwnership });
+      const admissionEvidence = admissionData();
       const accepted = ports.regions.resolveRegion(input.region);
       const proof = ports.preservation.resolvePreservationProof(input.preservationProof);
       if (!accepted || !candidate.region || !ports.regions.regionIsCurrent(input.region, accepted.binding)
@@ -124,6 +130,23 @@ export async function executeCreativeCorrectionKeepV1(
       const built = ports.buildCorrectionDocument(input.derivation);
       if (!built.ok) return refuse(built.code);
       if (!ports.commitMatchesPreview(input.previewDocument, built.document, input.previewOwnership, pair)) return refuse('preview-mismatch');
+      const committedEvidence = JSON.stringify(built.document);
+      const proofEvidence = JSON.stringify(proof);
+      const regionEvidence = structuredClone(accepted.binding);
+      const finalAdmissionIsCurrent = (): boolean => {
+        try {
+          const liveProof = ports.preservation.resolvePreservationProof(input.preservationProof);
+          return current() && (!resources.owner || resources.owner.verifyInstalled())
+            && ports.regions.regionIsCurrent(input.region, regionEvidence)
+            && liveProof !== null && ports.preservation.preservationProofIsCurrent(input.preservationProof, liveProof)
+            && JSON.stringify(liveProof) === proofEvidence
+            // The displayed slot has been released. Its consumed one-use witness
+            // is retained by this invocation; verify that its exact model and the
+            // CC4-derived commit have not changed during resource preparation.
+            && ports.commitMatchesPreview(input.previewDocument, built.document, input.previewOwnership, pair)
+            && admissionData() === admissionEvidence && JSON.stringify(built.document) === committedEvidence;
+        } catch { return false; }
+      };
       const first = expected.layers.length === 1;
       if (!first && (input.previewOwnership.correctionLayerId !== pair.correctionLayerId
         || input.previewOwnership.correctionEffectId !== pair.correctionEffectId)) return refuse('ownership-changed');
@@ -158,7 +181,7 @@ export async function executeCreativeCorrectionKeepV1(
         expectedDocument: expected,
         label: KEEP_LABEL,
         executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
-        assertActive: () => current() && (!resources.owner || resources.owner.verifyInstalled()),
+        assertActive: finalAdmissionIsCurrent,
         build: () => ({ ok: true, after: built.document, receipt: { candidateId: candidate.identity.candidateId,
           revisionBefore: expected.revision, revisionAfter: expected.revision + 1, maskDigest: accepted.binding.maskDigest } }),
         ...(resources.owner ? { resourceRedo: resources.owner.redo, resourceUndo: resources.owner.undo,

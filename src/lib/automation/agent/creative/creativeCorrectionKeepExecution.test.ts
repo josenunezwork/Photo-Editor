@@ -161,6 +161,27 @@ describe('one exact creative correction Keep', () => {
     expect(f.bridge.copyLayerChecked).not.toHaveBeenCalled();
   });
 
+  it.each(['region', 'proof', 'after-model'])('refuses reentrant %s drift during resource allocation without publication', async drift => {
+    const f = fixture(); const input = f.request(); const history = useEditorStore.getState().history;
+    let built: ReturnType<typeof buildCreativeCorrectionDocumentV1> | null = null;
+    const originalCopy = f.bridge.copyLayerChecked.getMockImplementation()!;
+    let proofRevoked = false;
+    f.bridge.copyLayerChecked.mockImplementation((from, to) => {
+      const result = originalCopy(from, to);
+      if (drift === 'region') f.regions.revokeRegion(f.region);
+      if (drift === 'proof') proofRevoked = true;
+      if (drift === 'after-model' && built?.ok) built.document.layers[1]!.effects[0]!.params.temperature = .9;
+      return result;
+    });
+    const result = await executeCreativeCorrectionKeepV1(input, { ...f.ports,
+      preservation: { ...f.ports.preservation, resolvePreservationProof: handle => proofRevoked ? null : f.ports.preservation.resolvePreservationProof(handle) },
+      buildCorrectionDocument: derivation => { built = buildCreativeCorrectionDocumentV1(derivation); return built; },
+    });
+    expect(result.code).toBe('refused');
+    expect(useEditorStore.getState().document).toBe(f.source); expect(useEditorStore.getState().history).toBe(history);
+    expect(f.map.has('kept-top')).toBe(false); expect(f.recovery).not.toHaveBeenCalled();
+  });
+
   it('consumes one gesture once, including concurrent double activation', async () => {
     const f = fixture(); const input = f.request();
     const results = await Promise.all([executeCreativeCorrectionKeepV1(input, f.ports), executeCreativeCorrectionKeepV1(input, f.ports)]);
