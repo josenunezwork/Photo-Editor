@@ -295,7 +295,7 @@ test('CC-F3 stale: an external selection makes the displayed proof nonactionable
   await page.keyboard.press('ControlOrMeta+a');
   await expect.poll(async () => (await readCcDocument(page))?.selection).toBe(true);
   const external = await readCcDocument(page);
-  await expect(experience).toHaveAttribute('data-phase', /^(stale|recovery-required)$/);
+  await expect(experience).toHaveAttribute('data-phase', 'stale');
   await expect(input).toHaveValue('Keep this draft while I inspect the photo');
   await expect(experience.getByRole('button', { name: COPY.keep, exact: true })).toBeDisabled();
   await expect(experience.getByRole('button', { name: COPY.submitCorrection, exact: true })).toBeDisabled();
