@@ -6,8 +6,7 @@ import { sha256Blob } from '@/lib/automation/core/digest';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { validateEncodedImage } from '@/lib/referenceImages/encodedImage';
 
-import { runCreativeExampleTransactionV1 } from './libraryDb';
-import type { LibraryProject } from './types';
+import { creativeMemoryReservationBytesV1, runCreativeExampleTransactionV1 } from './libraryDb';
 
 export { runCreativeExampleTransactionV1, deleteCreativeAssignmentDataV1, clearCreativeAssignmentDataV1 } from './libraryDb';
 
@@ -28,7 +27,7 @@ interface EventRow {
 interface AssignmentTombstone { id: string; kind: 'assignment-deleted'; assignmentId: string }
 interface SettlementTombstone { id: string; kind: 'settlement-revoked'; projectId: string; assignmentId: string; settlementId: string }
 interface MemoryClosedRow { id: string; kind: 'memory-closed'; projectId: string }
-interface LifecycleRow { id: 'lifecycle'; kind: 'lifecycle'; epoch: string }
+interface LifecycleRow { id: 'lifecycle'; kind: 'lifecycle'; epoch: string; memoryClosed?: true }
 type StoredRow = ExampleRow | EventRow | AssignmentTombstone | SettlementTombstone | MemoryClosedRow | LifecycleRow;
 
 export interface CreativeExampleTotalsV1 {
@@ -55,8 +54,9 @@ const exactKeys = (value: Record<string, unknown>, keys: readonly string[]) =>
 function parseRow(value: unknown): StoredRow | null {
   if (!isExactDataRecord(value)) return null;
   if (value.kind === 'lifecycle') {
-    return exactKeys(value, ['id', 'kind', 'epoch']) && value.id === 'lifecycle' && typeof value.epoch === 'string'
-      ? { id: 'lifecycle', kind: 'lifecycle', epoch: value.epoch } : null;
+    return exactKeys(value, value.memoryClosed === true ? ['id', 'kind', 'epoch', 'memoryClosed'] : ['id', 'kind', 'epoch'])
+      && value.id === 'lifecycle' && typeof value.epoch === 'string'
+      ? { id: 'lifecycle', kind: 'lifecycle', epoch: value.epoch, ...(value.memoryClosed === true ? { memoryClosed: true } : {}) } : null;
   }
   if (value.kind === 'assignment-deleted') {
     return exactKeys(value, ['id', 'kind', 'assignmentId']) && creativeIdentifierIsValidV1(value.assignmentId)
@@ -107,7 +107,7 @@ function rowsFrom(values: readonly unknown[]): StoredRow[] | null {
   }
   for (const row of rows) {
     if (row.kind !== 'event') continue;
-    if (row.event.verdict !== 'revoked' && (memoryClosed(rows, row.projectId)
+    if (row.event.verdict !== 'revoked' && (projectMemoryClosed(rows, row.projectId)
       || settlementRevoked(rows, row.projectId, row.assignmentId, row.event.settlementId))) return null;
     const settlement = JSON.stringify([row.projectId, row.event.settlementId]);
     if (settlements.has(settlement)) return null;
@@ -119,7 +119,7 @@ function rowsFrom(values: readonly unknown[]): StoredRow[] | null {
   return rows;
 }
 
-function totals(rows: readonly StoredRow[], projectId: string, projects: readonly LibraryProject[]): CreativeExampleTotalsV1 {
+function totals(rows: readonly StoredRow[], projectId: string): CreativeExampleTotalsV1 {
   const result = { projectExamples: 0, projectEvents: 0, projectMetadataBytes: 0, totalImageBytes: 0, totalMetadataBytes: 0 };
   for (const row of rows) {
     const bytes = new TextEncoder().encode(JSON.stringify(row.kind === 'example' ? { ...row, blob: undefined } : row)).length;
@@ -130,15 +130,9 @@ function totals(rows: readonly StoredRow[], projectId: string, projects: readonl
     if (row.kind === 'example') result.projectExamples += 1;
     if (row.kind === 'event' || row.kind === 'settlement-revoked') result.projectEvents += 1;
   }
-  // Reserve a compact durable stop fence for every eligible Library project,
-  // including a project whose first Save is still decoding. Reservations are
-  // budget accounting only: no private record is created by a read.
-  for (const project of projects) {
-    if (!creativeIdentifierIsValidV1(project.id) || memoryClosed(rows, project.id)) continue;
-    const bytes = metadataBytes(memoryClosedRow(project.id));
-    result.totalMetadataBytes += bytes;
-    if (project.id === projectId) result.projectMetadataBytes += bytes;
-  }
+  const reserved = creativeMemoryReservationBytesV1(rows, projectId);
+  result.totalMetadataBytes += reserved.totalBytes;
+  result.projectMetadataBytes += reserved.projectBytes;
   return result;
 }
 
@@ -149,8 +143,9 @@ function withinQuota(value: CreativeExampleTotalsV1): boolean {
     && value.totalMetadataBytes <= limit.totalMetadataBytes;
 }
 const memoryClosedRow = (projectId: string): MemoryClosedRow => ({ id: JSON.stringify(['memory-closed', projectId]), kind: 'memory-closed', projectId });
-const memoryClosed = (rows: readonly StoredRow[], projectId: string) => rows.some((row) => row.kind === 'memory-closed' && row.projectId === projectId);
-const metadataBytes = (row: StoredRow): number => new TextEncoder().encode(JSON.stringify(row.kind === 'example' ? { ...row, blob: undefined } : row)).length;
+const projectMemoryClosed = (rows: readonly StoredRow[], projectId: string) => rows.some((row) => row.kind === 'memory-closed' && row.projectId === projectId);
+const globalMemoryClosed = (rows: readonly StoredRow[]) => rows.some((row) => row.kind === 'lifecycle' && row.memoryClosed === true);
+const memoryClosed = (rows: readonly StoredRow[], projectId: string) => globalMemoryClosed(rows) || projectMemoryClosed(rows, projectId);
 
 const epoch = (rows: readonly StoredRow[]) => rows.find((row): row is LifecycleRow => row.kind === 'lifecycle')?.epoch ?? null;
 const retired = (rows: readonly StoredRow[], assignmentId: string | null) => assignmentId !== null && rows.some((row) => row.kind === 'assignment-deleted' && row.assignmentId === assignmentId);
@@ -158,8 +153,9 @@ const settlementRevoked = (rows: readonly StoredRow[], projectId: string, assign
   (row) => row.kind === 'settlement-revoked' && row.projectId === projectId && row.assignmentId === assignmentId && row.settlementId === settlementId,
 );
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-const advanceLifecycle = (store: IDBObjectStore): LifecycleRow => {
-  const row: LifecycleRow = { id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() };
+const advanceLifecycle = (store: IDBObjectStore, rows: readonly StoredRow[]): LifecycleRow => {
+  const row: LifecycleRow = { id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
+    ...(globalMemoryClosed(rows) ? { memoryClosed: true } : {}) };
   store.put(row);
   return row;
 };
@@ -201,6 +197,7 @@ export async function saveCreativeExampleV1(
   return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (projects, values, store) => {
     const rows = rowsFrom(values);
     if (!rows) return refusal('corrupt-store');
+    if (event && globalMemoryClosed(rows)) return refusal('memory-paused');
     if (epoch(rows) !== epoch(initial)) return refusal('stale');
     if (!projects.some((project) => project.id === example.projectId)) return refusal('project-missing');
     if (retired(rows, example.assignmentId)) return refusal('assignment-deleted');
@@ -223,7 +220,7 @@ export async function saveCreativeExampleV1(
         next.push(newEvent);
       }
     }
-    const counted = totals(next, example.projectId, projects);
+    const counted = totals(next, example.projectId);
     if (!withinQuota(counted)) return refusal('quota');
     if (!existing) store.put(row);
     if (newEvent) store.put(newEvent);
@@ -246,9 +243,9 @@ export async function appendCreativeMemoryEventV1(projectId: string, assignmentI
     const prior = rows.find((row): row is EventRow => row.kind === 'event' && row.projectId === projectId
       && (row.event.eventId === event.eventId || row.event.settlementId === event.settlementId));
     if (prior) return equal(prior.event, event) && prior.assignmentId === assignmentId
-      ? { code: 'unchanged', revision: prior.revision, totals: totals(rows, projectId, projects) } : refusal('conflict');
+      ? { code: 'unchanged', revision: prior.revision, totals: totals(rows, projectId) } : refusal('conflict');
     const row: EventRow = { id: key('event', projectId, event.eventId), kind: 'event', projectId, assignmentId, event, revision: 1 };
-    const counted = totals([...rows, row], projectId, projects);
+    const counted = totals([...rows, row], projectId);
     if (!withinQuota(counted)) return refusal('quota');
     store.put(row);
     return { code: 'saved', revision: 1, totals: counted };
@@ -262,11 +259,11 @@ export async function revokeCreativeMemorySettlementV1(projectId: string, assign
     if (!rows) return refusal('corrupt-store');
     if (!projects.some((project) => project.id === projectId)) return refusal('project-missing');
     if (retired(rows, assignmentId)) return refusal('assignment-deleted');
-    if (memoryClosed(rows, projectId)) return { code: 'unchanged', revision: 0, totals: totals(rows, projectId, projects), memoryPaused: true };
+    if (memoryClosed(rows, projectId)) return { code: 'unchanged', revision: 0, totals: totals(rows, projectId), memoryPaused: true };
     const prior = rows.find((row): row is EventRow => row.kind === 'event' && row.projectId === projectId
       && row.assignmentId === assignmentId && row.event.settlementId === settlementId);
     if (settlementRevoked(rows, projectId, assignmentId, settlementId)) {
-      return { code: 'unchanged', revision: prior?.revision ?? 0, totals: totals(rows, projectId, projects) };
+      return { code: 'unchanged', revision: prior?.revision ?? 0, totals: totals(rows, projectId) };
     }
     // The negative identity survives example/event deletion, so a delayed append
     // cannot resurrect an old verdict after the example is saved again.
@@ -274,7 +271,7 @@ export async function revokeCreativeMemorySettlementV1(projectId: string, assign
       kind: 'settlement-revoked', projectId, assignmentId, settlementId };
     const revoked: EventRow | null = prior ? { ...prior, event: { ...prior.event, verdict: 'revoked' }, revision: prior.revision + 1 } : null;
     const next = [...rows.map((row) => row === prior && revoked ? revoked : row), tombstone];
-    const counted = totals(next, projectId, projects);
+    const counted = totals(next, projectId);
     if (!withinQuota(counted)) {
       // One bounded durable stop replaces influence, never explicitly saved
       // examples. The ordinary writer reserved these exact bytes already.
@@ -282,8 +279,17 @@ export async function revokeCreativeMemorySettlementV1(projectId: string, assign
         && (row.kind === 'event' || row.kind === 'settlement-revoked'));
       const closed = memoryClosedRow(projectId);
       const closedRows = [...rows.filter((row) => !removed.includes(row)), closed];
-      const closedTotals = totals(closedRows, projectId, projects);
-      if (!withinQuota(closedTotals)) return refusal('quota');
+      const closedTotals = totals(closedRows, projectId);
+      if (!withinQuota(closedTotals)) {
+        // Project identity capacity can be exhausted. The fixed global stop
+        // uses its reserved lifecycle bytes and never deletes another project.
+        const lifecycle: LifecycleRow = { id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(), memoryClosed: true };
+        const globalRows = [...rows.filter((row) => row.kind !== 'lifecycle'), lifecycle];
+        const globalTotals = totals(globalRows, projectId);
+        if (!withinQuota(globalTotals)) return refusal('quota');
+        store.put(lifecycle);
+        return { code: 'revoked', revision: 0, totals: globalTotals, memoryPaused: true };
+      }
       for (const row of removed) store.delete(row.id);
       store.put(closed);
       return { code: 'revoked', revision: 0, totals: closedTotals, memoryPaused: true };
@@ -298,13 +304,13 @@ export async function loadCreativeExamplesV1(projectId: string): Promise<Creativ
   let capturedEpoch: string | null = null;
   const result = await runCreativeExampleTransactionV1<CreativeExampleSnapshotResultV1>('readonly', (projects, values) => {
     const rows = rowsFrom(values);
-    if (!rows || !withinQuota(totals(rows, projectId, projects))) return { code: 'refused', reason: 'corrupt-store' };
+    if (!rows || !withinQuota(totals(rows, projectId))) return { code: 'refused', reason: 'corrupt-store' };
     if (!projects.some((project) => project.id === projectId)) return { code: 'refused', reason: 'project-missing' };
     capturedEpoch = epoch(rows);
     return { code: 'ready', examples: rows.filter((row): row is ExampleRow => row.kind === 'example' && row.projectId === projectId)
       .map(({ example, width, height, revision }) => ({ example, width, height, revision })),
-      events: rows.filter((row): row is EventRow => row.kind === 'event' && row.projectId === projectId).map((row) => row.event),
-      totals: totals(rows, projectId, projects), memoryPaused: memoryClosed(rows, projectId) };
+      events: memoryClosed(rows, projectId) ? [] : rows.filter((row): row is EventRow => row.kind === 'event' && row.projectId === projectId).map((row) => row.event),
+      totals: totals(rows, projectId), memoryPaused: memoryClosed(rows, projectId) };
   });
   if (result.code !== 'ready') return result;
   // A metadata row alone does not establish that the saved comparison still
@@ -316,7 +322,7 @@ export async function loadCreativeExamplesV1(projectId: string): Promise<Creativ
     const rows = rowsFrom(values);
     if (!rows) return { code: 'refused', reason: 'corrupt-store' };
     if (!projects.some((project) => project.id === projectId) || epoch(rows) !== capturedEpoch) return { code: 'refused', reason: 'stale' };
-    const currentEvents = rows.filter((row): row is EventRow => row.kind === 'event' && row.projectId === projectId).map((row) => row.event);
+    const currentEvents = memoryClosed(rows, projectId) ? [] : rows.filter((row): row is EventRow => row.kind === 'event' && row.projectId === projectId).map((row) => row.event);
     const currentExamples = rows.filter((row): row is ExampleRow => row.kind === 'example' && row.projectId === projectId)
       .map(({ example, width, height, revision }) => ({ example, width, height, revision }));
     return result.memoryPaused === memoryClosed(rows, projectId) && equal(result.events, currentEvents) && equal(result.examples, currentExamples) ? result : { code: 'refused', reason: 'stale' };
@@ -342,7 +348,7 @@ export async function readCreativeExamplePreviewV1(projectId: string, exampleId:
 }
 
 export async function deleteCreativeExampleV1(projectId: string, exampleId: string): Promise<CreativeExampleWriteResultV1> {
-  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (projects, values, store) => {
+  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (_projects, values, store) => {
     // A corrupt target is still deletable by its exact owned key. Its sibling
     // events are removed by linkage without trusting their influence grammar.
     const removed = values.filter((value) => isExactDataRecord(value) && (value.id === key('example', projectId, exampleId)
@@ -350,8 +356,8 @@ export async function deleteCreativeExampleV1(projectId: string, exampleId: stri
     const rows = rowsFrom(values.filter((value) => !removed.includes(value)));
     if (!rows) return refusal('corrupt-store');
     for (const row of removed) if (isExactDataRecord(row) && typeof row.id === 'string') store.delete(row.id);
-    const lifecycle = advanceLifecycle(store);
+    const lifecycle = advanceLifecycle(store, rows);
     return { code: removed.length ? 'deleted' : 'unchanged', revision: 0,
-      totals: totals([...rows.filter((row) => row.kind !== 'lifecycle'), lifecycle], projectId, projects) };
+      totals: totals([...rows.filter((row) => row.kind !== 'lifecycle'), lifecycle], projectId) };
   });
 }

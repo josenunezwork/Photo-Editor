@@ -408,7 +408,15 @@ async function transactProjectRows<T>(
       try {
         result = work(classifyProjectRows(request.result as unknown[]), store);
         if (deleteCreativeProjectId !== undefined) {
-          tx.objectStore(CREATIVE_EXAMPLES_STORE).put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() });
+          const companions = tx.objectStore(CREATIVE_EXAMPLES_STORE);
+          const lifecycle = companions.get('lifecycle');
+          lifecycle.onsuccess = () => {
+            try {
+              const prior: unknown = lifecycle.result;
+              companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
+                ...(isRecord(prior) && prior.memoryClosed === true ? { memoryClosed: true } : {}) });
+            } catch (error) { operationError = error; tx.abort(); }
+          };
           const cursor = tx.objectStore(CREATIVE_EXAMPLES_STORE).openKeyCursor();
           cursor.onsuccess = () => {
             const entry = cursor.result;
@@ -500,6 +508,36 @@ function creativeCompanionProjectId(key: IDBValidKey): string | null {
   } catch { return null; }
 }
 
+/** Fixed fallback capacity; a UUID epoch plus one global stop bit, no project IDs. */
+export const CREATIVE_MEMORY_LIFECYCLE_RESERVE_BYTES_V1 = new TextEncoder().encode(JSON.stringify({
+  id: 'lifecycle', kind: 'lifecycle', epoch: 'x'.repeat(36), memoryClosed: true,
+})).length;
+
+/** Budget only owned creative projects; unrelated Library membership costs zero. */
+export function creativeMemoryReservationBytesV1(values: readonly unknown[], projectId?: string): { totalBytes: number; projectBytes: number } {
+  const lifecycle = values.find((value) => isRecord(value) && value.kind === 'lifecycle');
+  const globalClosed = isRecord(lifecycle) && lifecycle.memoryClosed === true;
+  const lifecycleBytes = lifecycle ? new TextEncoder().encode(JSON.stringify(lifecycle)).length : 0;
+  let totalBytes = Math.max(0, CREATIVE_MEMORY_LIFECYCLE_RESERVE_BYTES_V1 - lifecycleBytes);
+  let projectBytes = 0;
+  if (!globalClosed) {
+    const projects = new Set<string>();
+    const closed = new Set<string>();
+    for (const value of values) {
+      if (!isRecord(value) || typeof value.projectId !== 'string') continue;
+      if (value.kind === 'memory-closed') closed.add(value.projectId);
+      if (value.kind === 'example' || value.kind === 'event' || value.kind === 'settlement-revoked') projects.add(value.projectId);
+    }
+    for (const id of projects) {
+      if (closed.has(id)) continue;
+      const bytes = new TextEncoder().encode(JSON.stringify({ id: JSON.stringify(['memory-closed', id]), kind: 'memory-closed', projectId: id })).length;
+      totalBytes += bytes;
+      if (id === projectId) projectBytes = bytes;
+    }
+  }
+  return { totalBytes, projectBytes };
+}
+
 /**
  * Precached privacy cleanup: it reads ownership envelopes only, never imports
  * creative parsers, image decoders or suggestion runtime. Retained examples
@@ -541,15 +579,14 @@ async function cleanupCreativeAssignments(assignmentId: string | null): Promise<
       if (!next.some((value) => isRecord(value) && value.id === tombstone.id)) next.push(tombstone);
       writes.push(tombstone);
     }
-    const lifecycle = { id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() };
+    const priorLifecycle = values.find((value) => isRecord(value) && value.kind === 'lifecycle');
+    const lifecycle = { id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
+      ...(isRecord(priorLifecycle) && priorLifecycle.memoryClosed === true ? { memoryClosed: true } : {}) };
     const final = [...next.filter((value) => !(isRecord(value) && value.kind === 'lifecycle')), lifecycle];
     let bytes = final.reduce<number>((sum, value) => sum + new TextEncoder().encode(JSON.stringify(
       isRecord(value) && value.kind === 'example' ? { ...value, blob: undefined } : value,
     )).length, 0);
-    for (const project of projects) {
-      if (!validId(project.id) || final.some((row) => isRecord(row) && row.kind === 'memory-closed' && row.projectId === project.id)) continue;
-      bytes += new TextEncoder().encode(JSON.stringify({ id: JSON.stringify(['memory-closed', project.id]), kind: 'memory-closed', projectId: project.id })).length;
-    }
+    bytes += creativeMemoryReservationBytesV1(final).totalBytes;
     if (bytes > 1024 * 1024) throw new Error('Creative cleanup metadata capacity exceeded.');
     for (const id of deletions) store.delete(id);
     for (const row of writes) store.put(row);

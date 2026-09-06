@@ -421,6 +421,8 @@ describe('bounded Undo fallback under quota pressure', () => {
 
   it.each(['first-save', 'append'] as const)('reserves a project pause at the global metadata cap for delayed %s', async (mode) => {
     if (mode === 'append') await saveCreativeExampleV1(example(), preview);
+    await project('foreign');
+    await saveCreativeExampleV1({ ...example('foreign', 'foreign'), assignmentId: 'foreign-assignment' }, preview, event('foreign', 'foreign'));
     const loaded = await loadCreativeExamplesV1('project');
     if (loaded.code !== 'ready') throw new Error('fixture unavailable');
     // Fill only bounded valid negative Assignment identities, leaving too little
@@ -442,6 +444,10 @@ describe('bounded Undo fallback under quota pressure', () => {
       }
     });
     expect(available).toBeLessThan(180);
+    // Unrelated Library creation must neither spend creative budget nor turn
+    // valid saved memory corrupt. It must not prevent a later Undo fence.
+    for (let i = 0; i < 4; i++) await project(`unrelated-${i}`);
+    expect(await loadCreativeExamplesV1('foreign')).toMatchObject({ code: 'ready', memoryPaused: false });
     let finishDecode: ((value: ImageBitmap) => void) | undefined;
     let entered: (() => void) | undefined;
     const decoding = new Promise<void>((resolve) => { entered = resolve; });
@@ -451,7 +457,18 @@ describe('bounded Undo fallback under quota pressure', () => {
       });
       return saveCreativeExampleV1(example(), preview, event());
     })() : null;
-    if (pending) await decoding;
+    if (pending) {
+      await decoding;
+      const beforePause = await rawRows();
+      const original = IDBObjectStore.prototype.put;
+      const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+        if ((value as { memoryClosed?: unknown }).memoryClosed === true) throw new Error('global pause write failed');
+        return original.call(this, value, key);
+      });
+      await expect(revokeCreativeMemorySettlementV1('project', 'assignment', event().settlementId)).rejects.toThrow('global pause write failed');
+      put.mockRestore();
+      expect(await rawRows()).toEqual(beforePause);
+    }
     expect(await revokeCreativeMemorySettlementV1('project', 'assignment', event().settlementId))
       .toMatchObject({ code: 'revoked', memoryPaused: true });
     if (pending) {
@@ -461,6 +478,20 @@ describe('bounded Undo fallback under quota pressure', () => {
       expect(await appendCreativeMemoryEventV1('project', 'assignment', event())).toEqual({ code: 'refused', reason: 'memory-paused' });
     }
     expect(await loadCreativeExamplesV1('project')).toMatchObject({ memoryPaused: true, events: [] });
+    expect((await rawRows()).some((value) => (value as { id?: string }).id === JSON.stringify(['event', 'foreign', 'foreign']))).toBe(true);
+    expect(await readCreativeExamplePreviewV1('foreign', 'foreign')).not.toBeNull();
+    if (mode === 'first-save') {
+      expect(await loadCreativeExamplesV1('foreign')).toMatchObject({ memoryPaused: true, events: [] });
+      await deleteProjectWithTileIntegrity('unrelated-0');
+      // Full-budget Assignment cleanup may truthfully refuse extra tombstone
+      // bytes; use existing Assignment with removable event bytes instead.
+      await deleteCreativeAssignmentDataV1('foreign-assignment');
+      expect(await loadCreativeExamplesV1('foreign')).toMatchObject({ memoryPaused: true, examples: [{ example: { assignmentId: null } }] });
+      await deleteCreativeExampleV1('foreign', 'foreign');
+      expect(await loadCreativeExamplesV1('project')).toMatchObject({ memoryPaused: true });
+      expect(await clearCreativeExampleDataV1()).toBe(true);
+      expect(await loadCreativeExamplesV1('project')).toMatchObject({ memoryPaused: false });
+    }
   });
 });
 
