@@ -58,6 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
+- 🔵 **TSP2 — Largest test-system reductions (2026-09-05)** — Measure and reduce shared browser work and isolated-runner bootstrap while preserving proof. [Spec](.codex/tsp2-test-system-big-reductions.md).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
   IMP62 waves 1, 2, 4a, 4b and B1 have landed. See the entry under "Recent rounds" for what is
   left to confirm.
@@ -2224,3 +2225,11 @@ The spec records focused CPU/RSS evidence, passive full-run attribution, the rej
 experiment, and bounded next investigations into browser work, isolated-runner lifecycle and
 coverage. CI scheduling and runtime architecture changes remain measured follow-up opportunities.
 Committed locally on `codex/test-suite-performance`; no publication requested.
+
+## TSP2 — Largest test-system reductions (2026-09-05)  🔵
+
+The owner requested the biggest remaining reductions after TSP1. The [TSP2 plan](.codex/tsp2-test-system-big-reductions.md)
+prioritizes compilation caching with fresh processes, provenance synchronization, repeated thumbnail
+work and qualified remaining interaction fixtures. Five Astra investigations run independently;
+heavy probes stay serial. Accept changes only with substantial measured benefit and preserved
+precision, invalidation, authority, isolation and coverage. Implementation follows causal probes.
