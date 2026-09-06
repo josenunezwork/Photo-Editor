@@ -72,6 +72,7 @@ test('CC-D1: screened directions preserve A-B-A and Compare before explicit refe
     await deck.getByRole('button', { name: DIRECTIONS.retain, exact: true }).click();
     await b.click(); await expect(b).toHaveAttribute('aria-pressed', 'true');
     const bFrame = await canvasArtifact(page, testInfo, 'cc-direction-B');
+    await expect(experience.getByRole('button', { name: COPY.keep, exact: true })).toBeDisabled();
     expect(aFrame.hash).not.toBe(bFrame.hash);
     await deck.getByRole('button', { name: DIRECTIONS.retainedName(LABELS[aId]), exact: true }).click();
     await expect(a).toHaveAttribute('aria-pressed', 'true');
@@ -79,16 +80,19 @@ test('CC-D1: screened directions preserve A-B-A and Compare before explicit refe
     await deck.getByRole('button', { name: DIRECTIONS.reference, exact: true }).click();
     await expect(deck.getByRole('button', { name: DIRECTIONS.returnToPreview, exact: true })).toBeEnabled();
     expect((await canvasArtifact(page, testInfo, 'cc-direction-reference-comparison')).hash).toBe(reference.hash);
+    await expect(experience.getByRole('button', { name: COPY.keep, exact: true })).toBeDisabled();
     await expect(deck.getByRole('button', { name: DIRECTIONS.useReference, exact: true })).toBeDisabled();
     await deck.getByRole('button', { name: DIRECTIONS.returnToPreview, exact: true }).click();
     await expect(a).toHaveAttribute('aria-pressed', 'true');
     expect((await canvasArtifact(page, testInfo, 'cc-direction-A-restored')).hash).toBe(aFrame.hash);
+    await expect(experience.getByRole('button', { name: COPY.keep, exact: true })).toBeDisabled();
     expect(await readCcDocument(page)).toEqual(source);
 
     await deck.getByRole('button', { name: DIRECTIONS.useReference, exact: true }).click();
     await expect(experience).toHaveAttribute('data-phase', 'preview-ready');
     await expect(experience.getByRole('button', { name: DIRECTIONS.findDirections, exact: true })).toBeVisible();
     expect((await canvasArtifact(page, testInfo, 'cc-direction-A-as-new-reference')).hash).toBe(aFrame.hash);
+    await expect(experience.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
     expect(await readCcDocument(page)).toEqual(source);
     await acceptCcRegion(page);
     const input = experience.getByRole('textbox', { name: COPY.correctionLabel, exact: true });
