@@ -334,6 +334,7 @@ export interface CreativeCanvasSessionDependenciesV1 {
   readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
   readonly liveFrame: () => DisplayedTransientFrameV1 | null;
   /** Resource identity only; valid inside checked history resource replay. */
+  readonly subscribeRuntimeInvalidation: (listener: () => void) => () => void;
   readonly sourceResourceEnvironmentIsCurrent: (environment: CreativeLiveCanvasEnvironmentV1) => boolean;
   readonly requestRegion: (signal: AbortSignal) => Promise<readonly PointShape[] | null>;
   readonly previewRegion: (selection: Selection | null) => void;
@@ -518,6 +519,7 @@ export async function createCreativeCanvasSessionV1(
     },
   });
   coordinator.subscribe(emit);
+  const unsubscribeRuntime = ports.subscribeRuntimeInvalidation(() => { regionController?.abort(); ports.previewRegion(null); coordinator.stop(); emit(); });
   const unsubscribeStore = useEditorStore.subscribe((next, previous) => {
     if (disposed || next.document === previous.document) return;
     // Exact publication is synchronous; accepting owns that transition. Every
@@ -581,6 +583,6 @@ export async function createCreativeCanvasSessionV1(
       if (compiled.code === 'refused') { localRefusal = compiled.reason; emit(); return false; }
       return compiled.request.kind === 'correction' ? coordinator.request(compiled.request, text) : false;
     },
-    dispose() { disposed = true; unsubscribeStore(); regionController?.abort(); ports.previewRegion(null); coordinator.dispose(); host.dispose(); regions.clear(); preservation.clear(); listeners.clear(); },
+    dispose() { disposed = true; unsubscribeRuntime(); unsubscribeStore(); regionController?.abort(); ports.previewRegion(null); coordinator.dispose(); host.dispose(); regions.clear(); preservation.clear(); listeners.clear(); },
   };
 }

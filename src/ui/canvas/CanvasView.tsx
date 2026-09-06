@@ -8068,6 +8068,11 @@ export function CanvasView() {
       },
       previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame,
       liveFrame: () => presentedTransientFrameRef.current,
+      subscribeRuntimeInvalidation: (listener) => {
+        const canvas = canvasRef.current;
+        canvas?.addEventListener('webglcontextlost', listener);
+        return () => canvas?.removeEventListener('webglcontextlost', listener);
+      },
       sourceResourceEnvironmentIsCurrent: (bound) => compositorRef.current === bound.renderer
         && canvasGenerationRef.current === bound.contextGeneration
         && useEditorStore.getState().resourceBridge === bound.bridge && !bound.renderer.isContextLost(),
