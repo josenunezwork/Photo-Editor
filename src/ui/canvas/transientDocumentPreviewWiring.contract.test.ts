@@ -46,6 +46,11 @@ const CANVAS_REPLY_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
   requestProposalFrame: () => undefined,
   returnToReview: () => undefined,
 });
+const CREATIVE_SESSION_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
+  kind: 'creative-session' as const,
+  ownerToken: 'creative-session-workspace',
+  active: true,
+});
 const RUN_HISTORY_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
   kind: 'run-history' as const,
   ownerToken: 'agent-instant-run-history:run:agent-instant-run-history',
@@ -586,17 +591,19 @@ describe('who owns the phone peek strip', () => {
   /**
    * CR6c (north-star §11.32, §11.39) — the whole order, stated once.
    *
-   * `canvas-reply > run-history > look-marks > ring-assist`. Every step down
-   * is a step further from a live decision: pixels not yet applied, pixels
+   * `canvas-reply > creative-session > run-history > look-marks > ring-assist`.
+   * Creative Session joins the pending views ahead of the committed seats.
+   * Every step down is further from a live decision: pixels not yet applied, pixels
    * applied inside an open window, pixels applied and settled with an
    * explanation over them, and finally a canvas on which nothing has been
    * proposed at all. Each pair is asserted in BOTH registration orders,
    * because effect order is not a safety property and the run loop's
    * registration sequence is not the one a reader would guess.
    */
-  it('ranks all four owner kinds, in both registration orders', () => {
+  it('ranks all five owner kinds, in both registration orders', () => {
     const ORDER = [
       CANVAS_REPLY_OWNER,
+      CREATIVE_SESSION_OWNER,
       RUN_HISTORY_OWNER,
       LOOK_MARKS_OWNER,
       RING_ASSIST_OWNER,
@@ -608,11 +615,15 @@ describe('who owns the phone peek strip', () => {
         expect(agentWorkspacePeekOwnerV1([winner, loser]), `${winner.kind} outranks ${loser.kind}`).toBe(winner);
         expect(agentWorkspacePeekOwnerV1([loser, winner]), `${winner.kind} outranks ${loser.kind}, registered second`).toBe(winner);
       }
-    // All four at once still resolves to exactly one strip.
+    // All five at once still resolve to exactly one strip.
     expect(agentWorkspacePeekOwnerV1([...ORDER].reverse())).toBe(CANVAS_REPLY_OWNER);
   });
 
   it('hands the strip down the table when the owner above it goes inactive', () => {
+    const releasedCreative = Object.freeze({ ...CREATIVE_SESSION_OWNER, active: false });
+    expect(agentWorkspacePeekOwnerV1([RELEASED_CANVAS_REPLY_OWNER, CREATIVE_SESSION_OWNER, RUN_HISTORY_OWNER])).toBe(CREATIVE_SESSION_OWNER);
+    expect(agentWorkspacePeekOwnerV1([releasedCreative, RUN_HISTORY_OWNER])).toBe(RUN_HISTORY_OWNER);
+    expect(agentWorkspacePeekOwnerV1([releasedCreative])).toBeNull();
     const settledMarks = Object.freeze({ ...LOOK_MARKS_OWNER, active: false });
     expect(agentWorkspacePeekOwnerV1([settledMarks, RING_ASSIST_OWNER])).toBe(RING_ASSIST_OWNER);
     // And a seat that has settled on its own holds nothing: Keep retires the
@@ -627,18 +638,41 @@ describe('who owns the phone peek strip', () => {
  *
  * `CanvasView` has no headless render harness, so the property that matters is
  * structural: the tool option arms the SAME flag the composer's request arms,
- * and there is still exactly one staging branch and one acceptance. A second
- * armed flag, or a second `setCircleItRegion` reachable from a gesture, is what
- * this guard exists to catch.
+ * and the legacy review still has exactly one staging branch and acceptance.
+ * Creative Session also requests that same ring, but receives detached points
+ * before the legacy review branch. A second armed flag, or a second legacy
+ * `setCircleItRegion` reachable from a gesture, is what this guard catches.
  */
 describe('the Circle Region tool option', () => {
   it('derives the armed ring from the mode, rather than adding a second flag', () => {
     expect(source).toContain("const circleItToolMode = toolOptions.lassoMode === 'ring-assist';");
     expect(source).toContain('armed: circleItArmed || circleItToolMode,');
+    const detachedStart = source.indexOf('const requestCreativeRegion = useCallback(');
+    const detachedEnd = source.indexOf('const circleItPendingRef = useRef<', detachedStart);
+    expect(detachedStart, 'the detached request is found').toBeGreaterThan(0);
+    expect(detachedEnd, 'the detached request ends before the legacy request state').toBeGreaterThan(detachedStart);
+    const detachedRequest = source.slice(detachedStart, detachedEnd);
+    const legacySource = source.slice(0, detachedStart) + source.slice(detachedEnd);
     expect(
-      source.match(/setCircleItArmed\(true\)/gu),
-      'the request and Draw Again are the only things that arm the state flag',
+      legacySource.match(/setCircleItArmed\(true\)/gu),
+      'the legacy request and Draw Again remain the only legacy arms',
     ).toHaveLength(2);
+    expect(detachedRequest.match(/setCircleItArmed\(true\)/gu), 'the detached request arms the same flag once').toHaveLength(1);
+    expect(detachedRequest).not.toContain('useState');
+  });
+
+  it('returns detached creative points before legacy staging without publishing a selection', () => {
+    const stagedStart = source.indexOf('onRingStaged: (points: readonly PointShape[]) => {');
+    const legacyStart = source.indexOf('const pending = circleItPendingRef.current;', stagedStart);
+    expect(stagedStart, 'the shared staging callback is found').toBeGreaterThan(0);
+    expect(legacyStart, 'the legacy branch follows the detached branch').toBeGreaterThan(stagedStart);
+    const detached = source.slice(stagedStart, legacyStart);
+    expect(detached).toContain('const creative = creativeRegionPendingRef.current;');
+    expect(detached).toContain('creativeRegionPendingRef.current = null;');
+    expect(detached).toContain('setCircleItArmed(false);');
+    expect(detached).toMatch(/creative\.resolve\(useEditorStore\.getState\(\)\.document === creative\.document \? points : null\);\s+return;/u);
+    for (const banned of ['setCircleItRegion', 'applySelection', 'setSelectionDirect', 'commitDocumentChange', 'publishCircleItSelection'])
+      expect(detached, `${banned} would make detached pointer-up a selection publication`).not.toContain(banned);
   });
 
   it('stages a tool-drawn ring without an awaiting caller, and publishes nothing', () => {

@@ -1108,7 +1108,7 @@ describe('the touch-consent invariant (clause 17: the post-edit marks seat has o
     const source = surface(CONTEXT);
     const owner = source.slice(
       source.indexOf('export interface AgentWorkspaceRingAssistPeekOwnerV1'),
-      source.indexOf('export type AgentWorkspacePeekRegistration'),
+      source.indexOf('export interface AgentWorkspaceCreativeSessionPeekOwnerV1'),
     );
     expect(owner).toContain("readonly kind: 'ring-assist';");
     // cr7 § 3.4: `Use Selected Region` on the canvas's own candidate review is
@@ -1116,10 +1116,25 @@ describe('the touch-consent invariant (clause 17: the post-edit marks seat has o
     expect(owner).not.toContain('=>');
   });
 
+  it('gives the creative-session owner identity and no execution verb', () => {
+    const source = surface(CONTEXT);
+    const owner = source.slice(
+      source.indexOf('export interface AgentWorkspaceCreativeSessionPeekOwnerV1'),
+      source.indexOf('export type AgentWorkspacePeekRegistration'),
+    );
+    expect(owner).toContain("readonly kind: 'creative-session';");
+    expect(owner).toContain('extends AgentWorkspacePeekOwnerIdentityV1');
+    expect(owner).not.toContain('=>');
+    for (const verb of ['approve', 'keep', 'undo', 'revert', 'rewind', 'stop', 'apply'])
+      expect(owner, `a ${verb} member would make the peek registration an execution route`)
+        .not.toMatch(new RegExp('readonly\\s+' + verb, 'iu'));
+  });
+
   it('pins the precedence order as data, and consults nothing else', () => {
     const source = surface(CONTEXT);
     expect(source).toContain(`const AGENT_WORKSPACE_PEEK_OWNER_PRECEDENCE_V1: readonly AgentWorkspacePeekOwnerKind[] = [
   'canvas-reply',
+  'creative-session',
   'run-history',
   'look-marks',
   'ring-assist',
