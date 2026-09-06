@@ -25,15 +25,13 @@ import {
 // The recents side table and the BYO-key table live inside `gimpshop-library`,
 // which Erase Local Data must keep; mocking the two exported clears lets the
 // erase-path test below run without standing up the Library database.
-vi.mock('@/lib/library/libraryDb', () => ({
-  clearRecentAssets: vi.fn(async () => true),
-  clearCreativeExampleDataV1: vi.fn(async () => true),
-}));
 vi.mock('@/lib/library/providerKeyStore', () => ({
   clearProviderKeys: vi.fn(async () => true),
 }));
 const creativeCleanup = vi.hoisted(() => ({ delete: vi.fn(async () => undefined), clear: vi.fn(async () => undefined) }));
-vi.mock('@/lib/library/creativeExampleDb', () => ({
+vi.mock('@/lib/library/libraryDb', () => ({
+  clearRecentAssets: vi.fn(async () => true),
+  clearCreativeExampleDataV1: vi.fn(async () => true),
   deleteCreativeAssignmentDataV1: creativeCleanup.delete,
   clearCreativeAssignmentDataV1: creativeCleanup.clear,
 }));

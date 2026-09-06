@@ -275,7 +275,7 @@ export async function deleteAgentAssignmentV1(
   const loaded = await loadAssignments(target);
   if (loaded.status !== 'ready') return loaded;
   try {
-    const { deleteCreativeAssignmentDataV1 } = await import('@/lib/library/creativeExampleDb');
+    const { deleteCreativeAssignmentDataV1 } = await import('@/lib/library/libraryDb');
     await deleteCreativeAssignmentDataV1(id);
   } catch {
     return freeze({ status: 'write-failed' as const });
@@ -299,7 +299,7 @@ export async function clearAllAgentAssignmentsV1(storage?: Storage | null): Prom
   const target = resolveStorage(storage);
   if (!target) return freeze({ ok: false as const, code: 'storage-unavailable' as const });
   try {
-    const { clearCreativeAssignmentDataV1 } = await import('@/lib/library/creativeExampleDb');
+    const { clearCreativeAssignmentDataV1 } = await import('@/lib/library/libraryDb');
     await clearCreativeAssignmentDataV1();
     target.removeItem(AGENT_ASSIGNMENT_STORAGE_KEY);
   } catch {

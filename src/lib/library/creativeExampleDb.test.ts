@@ -310,3 +310,180 @@ describe('creative example deletion and migration', () => {
     expect(await loadProjectStrict('project')).not.toBeNull();
   });
 });
+
+describe('independent CC6 durability regressions', () => {
+  it('Undo during the first Save Example decode cannot resurrect its settlement', async () => {
+    let finishDecode: ((value: ImageBitmap) => void) | undefined;
+    let entered: (() => void) | undefined;
+    const decoding = new Promise<void>((resolve) => { entered = resolve; });
+    vi.mocked(createImageBitmap).mockImplementationOnce(() => {
+      entered!();
+      return new Promise((resolve) => { finishDecode = resolve; });
+    });
+    const pendingSave = saveCreativeExampleV1(example(), preview, event());
+    await decoding;
+    await revokeCreativeMemorySettlementV1('project', 'assignment', event().settlementId);
+    finishDecode!({ width: 2, height: 2, close: closeBitmap } as unknown as ImageBitmap);
+    await pendingSave;
+    const loaded = await loadCreativeExamplesV1('project');
+    expect(loaded.code).toBe('ready');
+    if (loaded.code === 'ready') {
+      expect(loaded.events.some((row) => row.settlementId === event().settlementId && row.verdict !== 'revoked')).toBe(false);
+    }
+  });
+
+  it('Undo before a delayed new append blocks later support for the same settlement', async () => {
+    await saveCreativeExampleV1(example(), preview);
+    await revokeCreativeMemorySettlementV1('project', 'assignment', event().settlementId);
+    await appendCreativeMemoryEventV1('project', 'assignment', event());
+    const loaded = await loadCreativeExamplesV1('project');
+    expect(loaded.code).toBe('ready');
+    if (loaded.code === 'ready') {
+      expect(loaded.events.some((row) => row.settlementId === event().settlementId && row.verdict !== 'revoked')).toBe(false);
+    }
+  });
+});
+
+describe('independent CC6 corrupt ownership cleanup', () => {
+  it('project deletion removes an owned example even when its indexed projectId is corrupt', async () => {
+    await saveCreativeExampleV1(example(), preview);
+    await runCreativeExampleTransactionV1('readwrite', (_projects, values, store) => {
+      const row = values.find((value) => (value as { kind?: string }).kind === 'example') as Record<string, unknown>;
+      store.put({ ...row, projectId: 'corrupt-index-project' });
+    });
+    await deleteProjectWithTileIntegrity('project');
+    expect(await loadProjectStrict('project')).toBeNull();
+    const leftovers = await rawRows();
+    expect(leftovers.some((value) => (value as { id?: string }).id === JSON.stringify(['example', 'project', 'example']))).toBe(false);
+  });
+});
+
+describe('creative cleanup ownership and negative identities', () => {
+  it('does not delete a foreign canonical key whose corrupt index points at the deleted project', async () => {
+    await project('other');
+    await saveCreativeExampleV1(example('foreign', 'other'), preview);
+    await runCreativeExampleTransactionV1('readwrite', (_projects, values, store) => {
+      const row = values.find((value) => (value as { kind?: string }).kind === 'example') as Record<string, unknown>;
+      store.put({ ...row, projectId: 'project' });
+    });
+    await deleteProjectWithTileIntegrity('project');
+    expect((await rawRows()).some((row) => (row as { id?: string }).id === JSON.stringify(['example', 'other', 'foreign']))).toBe(true);
+  });
+
+  it('keeps revocation idempotent and scoped to its project and Assignment without a fake event', async () => {
+    expect(await revokeCreativeMemorySettlementV1('project', 'assignment', event().settlementId)).toMatchObject({ code: 'revoked' });
+    expect(await revokeCreativeMemorySettlementV1('project', 'assignment', event().settlementId)).toMatchObject({ code: 'unchanged' });
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ examples: [], events: [] });
+    expect(await saveCreativeExampleV1(example(), preview, event())).toEqual({ code: 'refused', reason: 'conflict' });
+    expect(await saveCreativeExampleV1({ ...example(), assignmentId: 'different' }, preview, event())).toMatchObject({ code: 'saved' });
+  });
+
+  it('rolls back Assignment cleanup if the negative identity cannot be persisted', async () => {
+    await saveCreativeExampleV1(example(), preview, event());
+    const original = IDBObjectStore.prototype.put;
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      if ((value as { kind?: unknown }).kind === 'assignment-deleted') throw new Error('injected cleanup fence failure');
+      return original.call(this, value, key);
+    });
+    await expect(deleteCreativeAssignmentDataV1('assignment')).rejects.toThrow('injected cleanup fence failure');
+    put.mockRestore();
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ examples: [{ example: example() }], events: [event()] });
+  });
+
+  it('cleans project-orphaned Assignment bytes while keeping explicitly project-owned examples', async () => {
+    await saveCreativeExampleV1(example(), preview, event());
+    await runCreativeExampleTransactionV1('readwrite', (_projects, values, store) => {
+      const row = values.find((value) => (value as { kind?: string }).kind === 'example') as Record<string, unknown>;
+      store.put({ ...row, id: JSON.stringify(['example', 'orphan', 'orphan']), projectId: 'orphan', example: example('orphan', 'orphan') });
+    });
+    await deleteCreativeAssignmentDataV1('assignment');
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ examples: [{ example: { ...example(), assignmentId: null } }], events: [] });
+    expect((await rawRows()).some((row) => (row as { projectId?: string }).projectId === 'orphan')).toBe(false);
+  });
+});
+
+describe('bounded Undo fallback under quota pressure', () => {
+  it('replaces a full project event history with a durable pause while retaining examples and other projects', async () => {
+    await project('other');
+    await saveCreativeExampleV1(example(), preview);
+    await saveCreativeExampleV1(example('other', 'other'), preview, event('other', 'other'));
+    for (let i = 0; i < 100; i++) await appendCreativeMemoryEventV1('project', 'assignment', event(`event${i}`));
+    expect(await revokeCreativeMemorySettlementV1('project', 'assignment', 'not-persisted-yet'))
+      .toMatchObject({ code: 'revoked', memoryPaused: true });
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ memoryPaused: true, examples: [{ example: example() }], events: [] });
+    expect(await appendCreativeMemoryEventV1('project', 'assignment', { ...event(), settlementId: 'not-persisted-yet' }))
+      .toEqual({ code: 'refused', reason: 'memory-paused' });
+    await deleteCreativeExampleV1('project', 'example');
+    expect(await saveCreativeExampleV1(example('new'), preview, event('new', 'new')))
+      .toEqual({ code: 'refused', reason: 'memory-paused' });
+    expect(await loadCreativeExamplesV1('other')).toMatchObject({ memoryPaused: false, events: [event('other', 'other')] });
+  });
+
+  it.each(['first-save', 'append'] as const)('reserves a project pause at the global metadata cap for delayed %s', async (mode) => {
+    if (mode === 'append') await saveCreativeExampleV1(example(), preview);
+    const loaded = await loadCreativeExamplesV1('project');
+    if (loaded.code !== 'ready') throw new Error('fixture unavailable');
+    // Fill only bounded valid negative Assignment identities, leaving too little
+    // for a settlement but retaining the normal writer's reserved pause bytes.
+    let available = 1024 * 1024 - loaded.totals.totalMetadataBytes;
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _values, store) => {
+      let i = 0;
+      while (available > 120) {
+        const base = `deleted-${i++}`;
+        let id = base.padEnd(128, 'x');
+        let row = { id: JSON.stringify(['assignment-deleted', id]), kind: 'assignment-deleted', assignmentId: id };
+        while (JSON.stringify(row).length > available && id.length > base.length) {
+          id = id.slice(0, -1);
+          row = { id: JSON.stringify(['assignment-deleted', id]), kind: 'assignment-deleted', assignmentId: id };
+        }
+        const size = new TextEncoder().encode(JSON.stringify(row)).length;
+        if (size > available) break;
+        store.put(row); available -= size;
+      }
+    });
+    expect(available).toBeLessThan(180);
+    let finishDecode: ((value: ImageBitmap) => void) | undefined;
+    let entered: (() => void) | undefined;
+    const decoding = new Promise<void>((resolve) => { entered = resolve; });
+    const pending = mode === 'first-save' ? (() => {
+      vi.mocked(createImageBitmap).mockImplementationOnce(() => {
+        entered!(); return new Promise((resolve) => { finishDecode = resolve; });
+      });
+      return saveCreativeExampleV1(example(), preview, event());
+    })() : null;
+    if (pending) await decoding;
+    expect(await revokeCreativeMemorySettlementV1('project', 'assignment', event().settlementId))
+      .toMatchObject({ code: 'revoked', memoryPaused: true });
+    if (pending) {
+      finishDecode!({ width: 2, height: 2, close: closeBitmap } as unknown as ImageBitmap);
+      expect(await pending).toEqual({ code: 'refused', reason: 'memory-paused' });
+    } else {
+      expect(await appendCreativeMemoryEventV1('project', 'assignment', event())).toEqual({ code: 'refused', reason: 'memory-paused' });
+    }
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ memoryPaused: true, events: [] });
+  });
+});
+
+describe('revocation lifetime', () => {
+  it('does not resurrect an Undo after deleting and recreating the example', async () => {
+    await saveCreativeExampleV1(example(), preview, event());
+    await revokeCreativeMemorySettlementV1('project', 'assignment', event().settlementId);
+    await deleteCreativeExampleV1('project', 'example');
+    await saveCreativeExampleV1(example(), preview);
+    expect(await appendCreativeMemoryEventV1('project', 'assignment', event()))
+      .toEqual({ code: 'refused', reason: 'conflict' });
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ events: [] });
+  });
+
+  it('rolls back the event verdict when the negative identity write fails', async () => {
+    await saveCreativeExampleV1(example(), preview, event());
+    const original = IDBObjectStore.prototype.put;
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      if ((value as { kind?: unknown }).kind === 'settlement-revoked') throw new Error('negative identity failed');
+      return original.call(this, value, key);
+    });
+    await expect(revokeCreativeMemorySettlementV1('project', 'assignment', event().settlementId)).rejects.toThrow('negative identity failed');
+    put.mockRestore();
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ events: [event()] });
+  });
+});

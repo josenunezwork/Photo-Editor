@@ -20,6 +20,7 @@
  * small dedicated zustand store.
  */
 
+import { isRecord } from '@/lib/guards';
 import type { RecentFileKind } from '@/lib/recent/recent';
 
 import type {
@@ -408,11 +409,13 @@ async function transactProjectRows<T>(
         result = work(classifyProjectRows(request.result as unknown[]), store);
         if (deleteCreativeProjectId !== undefined) {
           tx.objectStore(CREATIVE_EXAMPLES_STORE).put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() });
-          const cursor = tx.objectStore(CREATIVE_EXAMPLES_STORE).index('projectId').openKeyCursor(deleteCreativeProjectId);
+          const cursor = tx.objectStore(CREATIVE_EXAMPLES_STORE).openKeyCursor();
           cursor.onsuccess = () => {
             const entry = cursor.result;
             if (!entry) return;
-            tx.objectStore(CREATIVE_EXAMPLES_STORE).delete(entry.primaryKey);
+            if (creativeCompanionProjectId(entry.primaryKey) === deleteCreativeProjectId) {
+              tx.objectStore(CREATIVE_EXAMPLES_STORE).delete(entry.primaryKey);
+            }
             entry.continue();
           };
         }
@@ -441,6 +444,126 @@ async function transactProjectRows<T>(
       operationError ??= tx.error ?? new Error('Library project transaction failed.');
     };
   });
+}
+
+/**
+ * ADR 0078's narrow storage port. Project existence, companion metadata,
+ * encoded images and quota accounting share one transaction. Work must stay
+ * synchronous; decoding/digests happen before this port, never inside it.
+ */
+export async function runCreativeExampleTransactionV1<T>(
+  mode: IDBTransactionMode,
+  work: (projects: readonly LibraryProject[], records: readonly unknown[], store: IDBObjectStore) => T,
+): Promise<T> {
+  if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is unavailable; cannot access creative examples.');
+  const db = await openDb();
+  return new Promise<T>((resolve, reject) => {
+    let tx: IDBTransaction;
+    try { tx = db.transaction(['projects', 'creativeExamples'], mode); }
+    catch (error) { db.close(); reject(error); return; }
+    const store = tx.objectStore('creativeExamples');
+    const projects = tx.objectStore('projects').getAll();
+    const examples = store.getAll();
+    let completedReads = 0;
+    let result: T;
+    let operationError: unknown;
+    const ready = () => {
+      completedReads += 1;
+      if (completedReads !== 2) return;
+      try {
+        result = work((projects.result as unknown[]).filter(isLibraryProject), examples.result as unknown[], store);
+      } catch (error) {
+        operationError = error;
+        tx.abort();
+      }
+    };
+    projects.onsuccess = ready;
+    examples.onsuccess = ready;
+    tx.oncomplete = () => { db.close(); resolve(result); };
+    tx.onabort = () => {
+      db.close();
+      reject(operationError instanceof Error ? operationError : tx.error ?? new Error('Creative example transaction aborted.'));
+    };
+  });
+}
+
+/** Primary keys remain the ownership authority even if a secondary index is corrupt. */
+function creativeCompanionProjectId(key: IDBValidKey): string | null {
+  if (typeof key !== 'string') return null;
+  try {
+    const parts: unknown = JSON.parse(key);
+    return Array.isArray(parts) && ((parts.length === 3 && (parts[0] === 'example' || parts[0] === 'event'))
+      || (parts.length === 4 && parts[0] === 'settlement-revoked')
+      || (parts.length === 2 && parts[0] === 'memory-closed'))
+      && parts.every((part) => typeof part === 'string' && part.length > 0)
+      && JSON.stringify(parts) === key ? parts[1] as string : null;
+  } catch { return null; }
+}
+
+/**
+ * Precached privacy cleanup: it reads ownership envelopes only, never imports
+ * creative parsers, image decoders or suggestion runtime. Retained examples
+ * must still pass the on-demand adapter's full validation before use.
+ */
+async function cleanupCreativeAssignments(assignmentId: string | null): Promise<void> {
+  if (!idbAvailable()) return;
+  const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
+  if (assignmentId !== null && !validId(assignmentId)) throw new Error('Invalid Assignment identity.');
+  await runCreativeExampleTransactionV1('readwrite', (projects, values, store) => {
+    const retiredIds = new Set<string>(assignmentId === null ? [] : [assignmentId]);
+    const next: unknown[] = [];
+    const writes: Record<string, unknown>[] = [];
+    const deletions: string[] = [];
+    for (const value of values) {
+      if (!isRecord(value)) { next.push(value); continue; }
+      const owned = assignmentId === null || value.assignmentId === assignmentId;
+      if (!owned || value.kind === 'lifecycle' || value.kind === 'assignment-deleted' || value.kind === 'memory-closed') { next.push(value); continue; }
+      if (validId(value.assignmentId)) retiredIds.add(value.assignmentId);
+      if ((value.kind === 'event' || value.kind === 'settlement-revoked') && typeof value.id === 'string') {
+        deletions.push(value.id); continue;
+      }
+      if (value.kind === 'example' && value.assignmentId === null) { next.push(value); continue; }
+      // Prove the explicit project reference from the canonical owned key and
+      // both envelope copies. Treatment validity remains the reader's concern.
+      if (value.kind === 'example' && typeof value.id === 'string' && isRecord(value.example)
+        && validId(value.assignmentId) && value.example.assignmentId === value.assignmentId
+        && value.example.projectId === value.projectId && validId(value.projectId)
+        && value.id === JSON.stringify(['example', value.projectId, value.example.id])
+        && projects.some((project) => project.id === value.projectId)
+        && typeof value.revision === 'number' && Number.isSafeInteger(value.revision) && value.revision > 0) {
+        const detached = { ...value, assignmentId: null, example: { ...value.example, assignmentId: null }, revision: value.revision + 1 };
+        next.push(detached); writes.push(detached);
+      } else if (typeof value.id === 'string') { deletions.push(value.id); }
+      else { next.push(value); }
+    }
+    for (const id of retiredIds) {
+      const tombstone = { id: JSON.stringify(['assignment-deleted', id]), kind: 'assignment-deleted', assignmentId: id };
+      if (!next.some((value) => isRecord(value) && value.id === tombstone.id)) next.push(tombstone);
+      writes.push(tombstone);
+    }
+    const lifecycle = { id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() };
+    const final = [...next.filter((value) => !(isRecord(value) && value.kind === 'lifecycle')), lifecycle];
+    let bytes = final.reduce<number>((sum, value) => sum + new TextEncoder().encode(JSON.stringify(
+      isRecord(value) && value.kind === 'example' ? { ...value, blob: undefined } : value,
+    )).length, 0);
+    for (const project of projects) {
+      if (!validId(project.id) || final.some((row) => isRecord(row) && row.kind === 'memory-closed' && row.projectId === project.id)) continue;
+      bytes += new TextEncoder().encode(JSON.stringify({ id: JSON.stringify(['memory-closed', project.id]), kind: 'memory-closed', projectId: project.id })).length;
+    }
+    if (bytes > 1024 * 1024) throw new Error('Creative cleanup metadata capacity exceeded.');
+    for (const id of deletions) store.delete(id);
+    for (const row of writes) store.put(row);
+    store.put(lifecycle);
+  });
+}
+
+/** Retain explicit project examples; release Assignment-owned suggestion events. */
+export function deleteCreativeAssignmentDataV1(assignmentId: string): Promise<void> {
+  return cleanupCreativeAssignments(assignmentId);
+}
+/** Explicit Clear Assignments also clears all companion events, including corrupt ones. */
+export function clearCreativeAssignmentDataV1(): Promise<void> {
+  return cleanupCreativeAssignments(null);
 }
 
 /** The on-demand creative adapter shares this database's versioned opener. */
