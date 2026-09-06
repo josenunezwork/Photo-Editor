@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getOpDefinition } from '@/engine/ops/registry';
-import { getCreativeCandidateTemperaturePermilleV1, mapCreativeTemperatureV1, resolveCreativeCorrectionPhraseV1 } from './instrumentCorrectionMappingV1';
+import { getCreativeCandidateTemperaturePermilleV1, getCreativeTreatmentStartingTemperaturePermilleV1, mapCreativeTemperatureV1, resolveCreativeCorrectionPhraseV1 } from './instrumentCorrectionMappingV1';
 import type { CreativeCandidateRecordV1, CreativeCorrectionPhraseV1 } from './creativeSessionTypes';
 
 const phrase: CreativeCorrectionPhraseV1 = {
@@ -23,6 +23,12 @@ describe('creative correction numeric mapping', () => {
       semanticEditId: 'edit', regionAcceptanceId: 'region', parentCandidateId: 'parent', referenceCandidateId: 'ref' } };
     expect(getCreativeCandidateTemperaturePermilleV1(instrument)).toBeNull();
     expect(getCreativeCandidateTemperaturePermilleV1({ ...instrument, regionalTemperaturePermille: 80 })).toBe(80);
+  });
+  it('starts regional warmth neutrally when the frozen treatment has no temperature field', () => {
+    expect(getCreativeTreatmentStartingTemperaturePermilleV1({ templateId: 'tonal-contrast' })).toBe(0);
+    expect(getCreativeTreatmentStartingTemperaturePermilleV1({ templateId: 'warm-color' })).toBe(180);
+    expect(getCreativeTreatmentStartingTemperaturePermilleV1({ templateId: 'temperature-v1', temperaturePermille: -120 })).toBe(-120);
+    expect(getCreativeTreatmentStartingTemperaturePermilleV1({ templateId: 'temperature-v1', temperaturePermille: 1001 })).toBeNull();
   });
   it('maps exact integers to registry bounds without coercion or rounding', () => {
     const registry = getOpDefinition('color-temperature').params.find(param => param.name === 'temperature');

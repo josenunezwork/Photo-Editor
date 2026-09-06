@@ -6,7 +6,9 @@ import {
   type CreativeCandidateRecordV1,
   type CreativeCorrectionPhraseV1,
   type CreativeTemperatureParametersV1,
+  type CreativeWholePhotoTreatmentV1,
 } from './creativeSessionTypes';
+import { parseCreativeTypedCandidateV1 } from './creativeCandidateProposal';
 
 /** Copying a candidate's reviewed warmth never infers it from a displayed image. */
 export function getCreativeCandidateTemperaturePermilleV1(candidate: CreativeCandidateRecordV1): number | null {
@@ -67,4 +69,15 @@ export function resolveCreativeCorrectionPhraseV1(
       tint: 0,
     }),
   });
+}
+
+/** Neutral added warmth for non-temperature references, not an inferred photo white balance. */
+export function getCreativeTreatmentStartingTemperaturePermilleV1(input: CreativeWholePhotoTreatmentV1): number | null {
+  const treatment = parseCreativeTypedCandidateV1(input);
+  if (!treatment || treatment.templateId === 'light-balance-v1') return null;
+  switch (treatment.templateId) {
+    case 'warm-color': return 180;
+    case 'temperature-v1': case 'exposure-temperature-v1': return treatment.temperaturePermille;
+    case 'exposure-v1': case 'tonal-contrast': case 'soft-detail': return 0;
+  }
 }
