@@ -139,6 +139,7 @@ src/
       agent/          # bounded agent contracts, path-held wire modules, and canvas port
         brief/        # agent brief records, drafting, compilation, inbox, and handoff
         capability/   # capability catalog, tool names, step explanations, registry, and starters
+        creative/     # ephemeral creative session contracts and checked candidate continuity
         delegation/   # assignments, delegation profiles, persistence, and track records
         execution/    # canvas admission, exact command gates, publication witnesses, and cross-document execution
         ghost/        # provider-free planning previews and reversible staging

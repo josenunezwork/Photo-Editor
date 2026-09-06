@@ -16,7 +16,7 @@ ADR 0063 was found unnecessary by AX14, and ADR 0064 (goal composition) was left
 ADR 0019 was only ever a placeholder offered in an IMP21 spec. A gap is therefore a closed question,
 not a lost file — do not reuse the number.
 
-## Records (57)
+## Records (61)
 
 | # | Decision |
 |---|---|
@@ -82,3 +82,7 @@ not a lost file — do not reuse the number.
 | 0073 | [Reviewed Region Capability for Keyless Selection-Scoped Adjustments](0073-reviewed-region-masked-local-adjustments.md) |
 | 0074 | [Critic Voices as Closed Local Copy](0074-critic-voices-as-closed-local-copy.md) |
 | 0075 | [Counted Keyless Project-Look Rollout After a Kept Canary](0075-counted-keyless-project-look-rollout.md) |
+| 0076 | [Exact Local Creative Correction and Bounded Instruments](0076-creative-local-correction.md) |
+| 0077 | [Model-Authored Values for Closed Creative Candidate Templates](0077-creative-model-candidate-values.md) |
+| 0078 | [Explicit Project-Local Creative Examples and Suggestion Memory](0078-creative-project-examples.md) |
+| 0079 | [Reviewed Per-Target Creative Adaptation Manifests](0079-creative-adaptive-series.md) |

@@ -470,6 +470,7 @@ src/lib/automation/                            UI-neutral contracts and executio
 src/lib/automation/agent/                      bounded agent contracts and canvas port
 src/lib/automation/agent/brief/                drafting, compilation, inbox, handoff
 src/lib/automation/agent/capability/           capability catalog, tool names, starters
+src/lib/automation/agent/creative/             ephemeral session contracts and candidate continuity
 src/lib/automation/agent/delegation/           assignments, profiles, track records
 src/lib/automation/agent/execution/            admission, exact gates, witnesses, cross-document work
 src/lib/automation/agent/ghost/                provider-free previews and reversible staging
