@@ -141,7 +141,22 @@ describe('lab rasterizer', () => {
     const once = rasterizeDesignPlanV1({ plan, documentSource: board.documentSource, referencePixels: new Map(board.referencePixels) });
     const twice = rasterizeDesignPlanV1({ plan, documentSource: board.documentSource, referencePixels: new Map(board.referencePixels) });
     if (once.code !== 'rendered' || twice.code !== 'rendered') throw new Error('render refused');
-    expect(Array.from(once.sample.rgba)).toEqual(Array.from(twice.sample.rgba));
+    expect(twice.sample.width).toBe(once.sample.width);
+    expect(twice.sample.height).toBe(once.sample.height);
+    const expected = once.sample.rgba;
+    const actual = twice.sample.rgba;
+    expect(actual.byteLength).toBe(expected.byteLength);
+    // Keep both independent renders and inspect every byte. A first mismatch
+    // identifies the pixel/channel without boxing two full raster buffers.
+    let mismatchCount = 0;
+    let firstMismatch: { index: number; expected: number; actual: number } | null = null;
+    for (let index = 0; index < expected.length; index += 1) {
+      if (actual[index] !== expected[index]) {
+        mismatchCount += 1;
+        firstMismatch ??= { index, expected: expected[index]!, actual: actual[index]! };
+      }
+    }
+    expect({ mismatchCount, firstMismatch }).toEqual({ mismatchCount: 0, firstMismatch: null });
   });
 
   it('refuses a blend mode it cannot composite faithfully instead of guessing', async () => {

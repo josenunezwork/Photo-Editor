@@ -244,7 +244,20 @@ describe('design:eval CLI', () => {
     // sheet scored by a reviewer is a result about nothing. Sampled across the
     // full array rather than one edge — BMP rows run bottom-up, so any single
     // slice can legitimately be one flat band of background.
-    for (const bytes of images) expect(new Set(bytes.slice(54)).size).toBeGreaterThan(4);
+    for (const bytes of images) {
+      // Bytes have a fixed alphabet. Count across the complete payload without
+      // copying it or inserting every pixel channel into a general-purpose Set.
+      const seen = new Uint8Array(256);
+      let distinctCount = 0;
+      for (let index = 54; index < bytes.length; index += 1) {
+        const value = bytes[index]!;
+        if (seen[value] === 0) {
+          seen[value] = 1;
+          distinctCount += 1;
+        }
+      }
+      expect(distinctCount).toBeGreaterThan(4);
+    }
   });
 
   /**

@@ -42,7 +42,18 @@ describe('local segmentation candidate core', () => {
     const probabilities = softmaxSix([1000, 1001, 999, -1000, -1001, -999], 0);
     expect(probabilities).toHaveLength(6); expect(probabilities.reduce((total, value) => total + value, 0)).toBeCloseTo(1); expect(probabilities[1]).toBeGreaterThan(probabilities[0]!);
     const tiny = preprocessRgba8ForLocalSegmentation(Uint8Array.of(12, 34, 56, 255), 1, 1).input;
-    for (const value of tiny) { expect(value).toBeGreaterThanOrEqual(0); expect(value).toBeLessThanOrEqual(1); }
+    // Scan every float without constructing two matcher objects per sample.
+    // Negating the valid interval also rejects NaN, unlike < 0 || > 1.
+    let invalidCount = 0;
+    let firstInvalid: { index: number; value: number } | null = null;
+    for (let index = 0; index < tiny.length; index += 1) {
+      const value = tiny[index]!;
+      if (!(value >= 0 && value <= 1)) {
+        invalidCount += 1;
+        firstInvalid ??= { index, value };
+      }
+    }
+    expect({ invalidCount, firstInvalid }).toEqual({ invalidCount: 0, firstInvalid: null });
     expect(tiny[(128 * 256 + 128) * 3]).toBeCloseTo(12 / 255);
   });
 
