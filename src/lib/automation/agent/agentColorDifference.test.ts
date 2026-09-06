@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { deltaE2000Lab, deltaE2000Srgb8, srgb8ToLab } from './agentColorDifference';
+import { deltaE2000Lab, deltaE2000Srgb8, srgb8ToLab, srgb8ToLabInto } from './agentColorDifference';
 
 /**
  * Published CIEDE2000 test vectors from Sharma, Wu & Dalal (2005), Table 1:
@@ -87,4 +87,22 @@ describe('deltaE2000Srgb8', () => {
   it('reports a small ΔE for a one-code-value nudge', () => {
     expect(deltaE2000Srgb8(120, 120, 120, 121, 120, 120)).toBeLessThan(1);
   });
+});
+
+// Independent frozen pre-extraction formula keeps every floating operation in its original order.
+it('writes byte-identical D65 coordinates into reusable output for the sRGB grid', () => {
+  const output = new Float64Array(4); output[3] = 123;
+  const linear = (v: number) => v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+  const f = (v: number) => v > 216 / 24389 ? Math.cbrt(v) : ((24389 / 27) * v + 16) / 116;
+  for (let r = 0; r <= 255; r += 17) for (let g = 0; g <= 255; g += 17) for (let b = 0; b <= 255; b += 17) {
+    const rl = linear(r), gl = linear(g), bl = linear(b);
+    const fx = f((rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375) / 0.95047);
+    const fy = f((rl * 0.2126729 + gl * 0.7151522 + bl * 0.072175) / 1.0);
+    const fz = f((rl * 0.0193339 + gl * 0.119192 + bl * 0.9503041) / 1.08883);
+    const expected = [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+    srgb8ToLabInto(r, g, b, output);
+    expect(Array.from(output)).toEqual([...expected, 123]);
+    expect(srgb8ToLab(r, g, b)).toEqual({ l: expected[0], a: expected[1], b: expected[2] });
+  }
+  expect(() => srgb8ToLabInto(0, 0, 0, new Float64Array(2))).toThrow(RangeError);
 });
