@@ -8,7 +8,7 @@ import {
 } from './creativeSessionTypes';
 import { creativeSourceStampsMatchV1, parseCreativeIntentV1 } from './creativeSessionValidation';
 
-const INITIAL_PHRASES = new Set(['make this feel like the end of a summer evening', 'warm evening', 'make it warmer', 'add warmth']);
+const INITIAL_PHRASES = new Set(['make this feel like the end of a summer evening', 'make this feel like a summer evening', 'warm evening', 'make it warmer', 'add warmth']);
 const LESS_PHRASES = new Set(['less', 'less here', 'less warmth here', 'less orange here', 'less warmth', 'less orange', 'less orange on her face', 'the background is good. less orange on her face']);
 const MORE_PHRASES = new Set(['more', 'more here', 'more warmth here', 'more warmth', 'warmer here']);
 const PRESERVATION_SUFFIX = /(?:,? (?:keep|preserve) (?:outside|the background)(?: unchanged)?)$/u;

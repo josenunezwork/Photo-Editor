@@ -322,6 +322,8 @@ export interface CreativeOwnedPairV1 {
   readonly correctionEffectId: string;
 }
 export interface CreativeCorrectionDocumentInputV1 {
+  /** Existing verified two-sided exposure nodes are retained exactly during a later warmth correction. */
+  readonly retainedInstrument?: Readonly<CreativeLightBalanceOwnedEffectsV1 & { readonly intent: CreativeLightBalanceIntentV1 }>;
   /** Exact frozen reference value; omitted only for the legacy .18 initial template. */
   readonly referenceTemperaturePermille?: number;
   /** Together these pin the complete frozen catalog graph; absent only for legacy warm evening. */

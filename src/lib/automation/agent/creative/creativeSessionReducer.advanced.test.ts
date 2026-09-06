@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCreativeSessionV1, reduceCreativeSessionV1 } from './creativeSessionReducer';
 import { parseCreativeIntentV1 } from './creativeSessionValidation';
-import { compileCreativeLightBalanceIntentV1 } from './creativeCorrectionCompiler';
+import { compileCreativeInitialIntentV1, compileCreativeLightBalanceIntentV1 } from './creativeCorrectionCompiler';
 import { correctionCandidateFixture, initialCandidateFixture, proofFixture, regionFixture, sourceFixture } from './creativeSessionTestFixtures';
 import type { CreativeCandidateRecordV1, CreativeSessionStateV1, CreativeWholePhotoExactEvidenceV1 } from './creativeSessionTypes';
 
@@ -38,6 +38,9 @@ describe('advanced intents in the same creative session', () => {
     expect(state.region?.source.revision).toBe(1);
     expect(state.committedOwnership?.correctionLayerId).toBe('published-layer');
   });
+  it('accepts the visible summer-evening placeholder as the fixed initial template', () => {
+    expect(compileCreativeInitialIntentV1('Make this feel like a summer evening')).toEqual({ code: 'compiled', request: initialCandidateFixture().intent });
+  });
   it('strictly parses bounded catalog and instrument intent without admitting raw document authority', () => {
     expect(parseCreativeIntentV1({ kind: 'whole-photo', treatment: { templateId: 'exposure-temperature-v1', exposureMilliEv: 500, temperaturePermille: 120 } })).not.toBeNull();
     expect(parseCreativeIntentV1({ kind: 'whole-photo', treatment: { templateId: 'light-balance-v1', balanceMillistops: 0, liftMillistops: 0 } })).toBeNull();
@@ -73,6 +76,13 @@ describe('advanced intents in the same creative session', () => {
     expect(reduceCreativeSessionV1(state, { type: 'accept-started', candidate: candidate.identity, proof: proofFixture() })).toBe(state);
     const evidence = { kind: 'two-region-composition' as const, proof: { ...proofFixture(), referenceRecipeDigest: 'reference-recipe', insideRecipeDigest: 'inside-recipe', outsideRecipeDigest: 'outside-recipe' } };
     expect(reduceCreativeSessionV1(state, { type: 'accept-started', candidate: candidate.identity, evidence }).phase).toBe('accepting');
+    const corrected: CreativeCandidateRecordV1 = { ...candidate, intent: correction.intent };
+    const correctedState = { ...state, currentCandidate: corrected };
+    expect(reduceCreativeSessionV1(correctedState, { type: 'accept-started', candidate: corrected.identity, evidence }).phase).toBe('accepting');
+    expect(reduceCreativeSessionV1(correctedState, { type: 'accept-started', candidate: corrected.identity, proof: proofFixture() })).toBe(correctedState);
+    const ordinaryCorrection = { ...corrected, ownership: { ...corrected.ownership, operation: 'color-temperature' as const } };
+    const ordinaryState = { ...state, currentCandidate: ordinaryCorrection };
+    expect(reduceCreativeSessionV1(ordinaryState, { type: 'accept-started', candidate: ordinaryCorrection.identity, evidence })).toBe(ordinaryState);
     const stopped = reduceCreativeSessionV1(state, { type: 'stop' });
     expect(reduceCreativeSessionV1(stopped, { type: 'accept-started', candidate: candidate.identity, evidence })).toBe(stopped);
     const stale = reduceCreativeSessionV1(state, { type: 'source-changed', source: { ...state.source, generation: 9 } });

@@ -104,7 +104,12 @@ function acceptanceAgrees(state: CreativeSessionStateV1, evidence: CreativeCandi
     && creativeCandidateIdentitiesMatchV1(evidence.candidate, candidate.identity)
     && creativeSourceStampsMatchV1(evidence.source, state.source) && evidence.recipeDigest === candidate.recipeDigest
     && creativeCounterIsValidV1(evidence.rendererGeneration);
-  if (!state.region || (evidence.kind === 'preserve-complement' ? candidate.intent.kind !== 'correction' : candidate.intent.kind !== 'light-balance')) return false;
+  const instrumentBearing = candidate.ownership.operation === 'light-balance'
+    && candidate.ownership.ownedEffects?.some((slot) => slot.role === 'inside-exposure' && slot.layerId === candidate.ownership.correctionLayerId)
+    && candidate.ownership.ownedEffects.some((slot) => slot.role === 'outside-exposure' && slot.layerId === candidate.ownership.baseLayerId);
+  if (!state.region || (evidence.kind === 'preserve-complement'
+    ? candidate.intent.kind !== 'correction' || instrumentBearing
+    : candidate.intent.kind !== 'light-balance' && !(candidate.intent.kind === 'correction' && instrumentBearing))) return false;
   const proof = evidence.proof;
   if (!creativeCandidateIdentitiesMatchV1(proof.candidate, candidate.identity)
     || proof.recipeDigest !== candidate.recipeDigest || proof.referenceCandidateId !== state.referenceCandidateId
