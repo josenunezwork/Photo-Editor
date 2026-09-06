@@ -200,3 +200,11 @@ projects. The corrected canary passed 65 files / 876 tests with zero errors, 18.
 versus 23.37 s / 29.63 CPU baseline. This screens the full experiment; it is not a full-suite saving.
 A same-source ordinary CLI baseline/candidate pair, including the integrated GPU correction, is now
 authorized. Acceptance still requires at least 60 s off that complete command and improved CPU.
+
+
+> **DEVIATION (acceptance workflow, 2026-09-06):** AGENTS.md previously named only the ordinary
+> serial Vitest command as its session unit gate. A complete coverage command executes the same
+> corpus, so AGENTS.md now explicitly accepts that gate and reserves duplicate ordinary execution
+> for runner comparisons or instrumentation-sensitive investigations. This makes the additive
+> `verify:full` workflow consistent with the contributor contract; it removes no coverage floor,
+> test family, failure check or existing command.

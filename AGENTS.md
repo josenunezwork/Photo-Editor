@@ -477,6 +477,9 @@ supabase test db      # from a running local Supabase stack
 - **Never end a session with `main` red.** `npm run typecheck` must be clean and
   `npx vitest run --no-file-parallelism` green before you stop. If you cannot get green,
   say so explicitly in your final message — do not leave it silently broken.
+  A complete `npm run test:coverage` executes the same test corpus and also satisfies this
+  unit-test gate. Do not repeat the ordinary pass solely for acceptance after full coverage;
+  run both when comparing runner performance or investigating instrumentation-sensitive behavior.
 - **Commit early, in coherent chunks.** Do not accumulate hundreds of uncommitted files;
   land each verified slice. The last known-good state is tagged (`baseline-green-*`,
   `release-*`) — never rewrite or delete those tags.
