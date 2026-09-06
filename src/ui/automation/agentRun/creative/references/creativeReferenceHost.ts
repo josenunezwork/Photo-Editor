@@ -19,6 +19,7 @@ export const CREATIVE_REFERENCE_HOST_COPY = Object.freeze({
   preferenceDescription: 'Record only the temperature choice you compared. Undo withdraws its evidence.',
   preferenceAction: (label: string) => `Save Preference: ${label}`,
   preferenceProvenance: (exampleId: string, verdict: string) => `Temperature · Example ${exampleId} · ${verdict}`,
+  memoryPaused: 'Preference recording is paused for this project. Saved examples remain available.',
   preferenceSaved: 'The compared preference was saved in this project.',
   borrowed: 'The selected version’s temperature was proposed for review.',
   borrowRefused: 'This version no longer belongs to the current review, or its temperature cannot be borrowed.',
@@ -87,8 +88,9 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
     examples: Object.freeze([]) as readonly CreativeProjectExampleV1[],
     previewUrls: Object.freeze({}) as Readonly<Record<string, string>>,
     projection: null as CreativeMemoryProjectionV1 | null,
+    memoryPaused: false as boolean,
     busy: false as boolean,
-    status: 'idle' as 'idle' | 'busy' | 'selected' | 'saved' | 'loaded' | 'proposed' | 'deleted' | 'revoked' | 'failed' | 'stale' | 'preferenceSaved' | 'borrowed' | 'borrowRefused',
+    status: 'idle' as 'idle' | 'busy' | 'selected' | 'saved' | 'loaded' | 'proposed' | 'deleted' | 'revoked' | 'failed' | 'stale' | 'preferenceSaved' | 'borrowed' | 'borrowRefused' | 'memoryPaused',
   });
   const update = (patch: Partial<typeof snapshot>) => {
     if (disposed) return;
@@ -126,7 +128,7 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
     if (changedProject) { removeLocal(); draft = null; draftKey = ''; }
     projectId = nextProject;
     clearSavedUrls();
-    update({ examples: Object.freeze([]), previewUrls: Object.freeze({}), projection: null, busy: nextProject !== null, status: 'idle' });
+    update({ examples: Object.freeze([]), previewUrls: Object.freeze({}), projection: null, memoryPaused: false, busy: nextProject !== null, status: 'idle' });
     if (nextProject === null) return true;
     const urls: Record<string, string> = {};
     try {
@@ -143,9 +145,9 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
       const latest = await loadCreativeExamplesV1(nextProject);
       if (!current(epoch)) return false;
       if (latest.code !== 'ready' || JSON.stringify(latest.examples) !== JSON.stringify(result.examples)
-        || JSON.stringify(latest.events) !== JSON.stringify(result.events)) throw new Error('Examples changed.');
+        || latest.memoryPaused !== result.memoryPaused || JSON.stringify(latest.events) !== JSON.stringify(result.events)) throw new Error('Examples changed.');
       const examples = Object.freeze(result.examples.map((row) => row.example));
-      update({ examples, previewUrls: Object.freeze({ ...urls }), projection: projectCreativeMemoryV1(nextProject, examples, result.events), status: 'loaded' });
+      update({ examples, previewUrls: Object.freeze({ ...urls }), projection: projectCreativeMemoryV1(nextProject, examples, result.events), memoryPaused: result.memoryPaused, status: 'loaded' });
       for (const id of Object.keys(urls)) delete urls[id];
       return true;
     } catch { if (current(epoch)) update({ status: 'failed' }); return false; }
@@ -218,6 +220,7 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
         const result = await loadCreativeExamplesV1(selectedProject);
         if (!current(epoch) || key !== contextKey()) return false;
         if (result.code !== 'ready') return unavailable();
+        update({ memoryPaused: result.memoryPaused });
         const example = result.examples.find((row) => row.example.id === exampleId)?.example;
         if (!example || !(await readCreativeExamplePreviewV1(selectedProject, exampleId))) return unavailable();
         const treatment = parseCreativeTypedCandidateV1(example.treatment);
@@ -248,12 +251,17 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
     async savePreference(event: CreativeMemoryEventV1): Promise<boolean> {
       const active = context();
       if (disposed || snapshot.busy || !active?.assignmentId || active.projectId !== projectId) return false;
+      if (snapshot.memoryPaused) { update({ status: 'memoryPaused' }); return false; }
       const epoch = generation;
       update({ busy: true });
       try {
         const result = await appendCreativeMemoryEventV1(active.projectId, active.assignmentId, event);
         if (!current(epoch)) return false;
-        if (result.code === 'refused') { update({ status: 'failed' }); return false; }
+        if (result.code === 'refused') {
+          if (result.reason === 'memory-paused') update({ memoryPaused: true, projection: null, status: 'memoryPaused' });
+          else update({ status: 'failed' });
+          return false;
+        }
         const loaded = await load(active.projectId);
         if (loaded && !disposed && projectId === active.projectId) update({ status: 'preferenceSaved' });
         return loaded;

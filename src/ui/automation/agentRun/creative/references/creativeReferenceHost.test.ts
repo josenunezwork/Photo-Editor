@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { saveProject } from '@/lib/library/libraryDb';
-import { deleteCreativeExampleV1, loadCreativeExamplesV1, readCreativeExamplePreviewV1 } from '@/lib/library/creativeExampleDb';
+import { appendCreativeMemoryEventV1, deleteCreativeExampleV1, loadCreativeExamplesV1, readCreativeExamplePreviewV1 } from '@/lib/library/creativeExampleDb';
 import type { CreativeMemoryEventV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { canonicalCreativeExamplePreviewV1, createCreativeReferenceHostV1, type CreativeReferenceHostOptionsV1 } from './creativeReferenceHost';
 
@@ -134,4 +134,28 @@ describe('actual creative reference browser and Library adapter', () => {
     expect(await host.savePreference(event)).toBe(false);
     host.dispose();
   });
+  it('does not resurrect an undone choice saved late and reloads a quota pause without disabling examples', async () => {
+    const config = options();
+    const host = createCreativeReferenceHostV1(config);
+    await host.load('project'); await host.saveCurrent();
+    const exampleId = host.getSnapshot().examples[0]!.id;
+    const event: CreativeMemoryEventV1 = { version: 'creative-memory-event-v1', eventId: 'late', exampleId, settlementId: 'undone', comparedProperty: 'temperature', verdict: 'support', sourceDigest: 'b'.repeat(64), createdAt: 100 };
+    expect(await host.revoke(event.settlementId)).toBe(true);
+    expect(await host.savePreference(event)).toBe(false);
+    expect(host.getSnapshot().projection?.supportingSources).toBe(0);
+    for (let i = 0; i < 100; i++) await appendCreativeMemoryEventV1('project', 'assignment', { ...event, eventId: `event-${i}`, settlementId: `settlement-${i}` });
+    expect(await host.revoke('late-new-settlement')).toBe(true);
+    expect(host.getSnapshot().memoryPaused).toBe(true);
+    host.dispose();
+    const reloaded = createCreativeReferenceHostV1(config);
+    await reloaded.load('project');
+    expect(reloaded.getSnapshot().memoryPaused).toBe(true);
+    expect(await reloaded.savePreference({ ...event, eventId: 'new', settlementId: 'new' })).toBe(false);
+    expect(await reloaded.use(exampleId)).toBe(true);
+    expect(await reloaded.saveCurrent()).toBe(true);
+    expect(await reloaded.delete(exampleId)).toBe(true);
+    expect(reloaded.getSnapshot().memoryPaused).toBe(true);
+    reloaded.dispose();
+  });
+
 });

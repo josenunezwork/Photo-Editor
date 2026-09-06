@@ -30,6 +30,7 @@ export function CreativeReferencesPanel({ host, projectId, borrowChoices = [], p
         onClick={() => { void host.borrow(choice.candidateId); }}>{copy.borrowAction(choice.label)}</button>)}</div>
     </section>}
     <p role="status" className="text-xs text-secondary">{copy[state.status]}</p>
+    {state.memoryPaused && state.status !== 'memoryPaused' && <p role="status" className="rounded border border-warn-border bg-warn-surface p-2 text-xs text-primary">{copy.memoryPaused}</p>}
     {projectId ? <>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={state.busy} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50" onClick={() => { void host.saveCurrent(); }}>{copy.save}</button>
@@ -40,7 +41,7 @@ export function CreativeReferencesPanel({ host, projectId, borrowChoices = [], p
         <p className="text-xs text-secondary">{copy.preferenceDescription}</p>
         {preferenceChoices.filter((choice) => choice.event.verdict !== 'revoked').map((choice) => <div key={choice.event.eventId} className="space-y-1">
           <p className="text-xs text-secondary">{copy.preferenceProvenance(choice.event.exampleId, choice.event.verdict)}</p>
-          <button type="button" disabled={state.busy} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50"
+          <button type="button" disabled={state.busy || state.memoryPaused} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50"
             onClick={() => { void host.savePreference(choice.event); }}>{copy.preferenceAction(choice.label)}</button>
         </div>)}
       </section>}

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { Blob as NodeBlob } from 'node:buffer';
 import { IDBFactory } from 'fake-indexeddb';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { correctionCandidateFixture } from '@/lib/automation/agent/creative/creativeSessionTestFixtures';
 import type { CreativeMemoryEventV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { saveProject } from '@/lib/library/libraryDb';
-import { loadCreativeExamplesV1 } from '@/lib/library/creativeExampleDb';
+import { appendCreativeMemoryEventV1, loadCreativeExamplesV1 } from '@/lib/library/creativeExampleDb';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createCreativeReferenceHostV1, CREATIVE_REFERENCE_HOST_COPY as copy } from './creativeReferenceHost';
@@ -78,5 +78,11 @@ it('borrows a named trusted version and persists a witnessed preference only thr
   fireEvent.click(screen.getByRole('button', { name: copy.preferenceAction('Use This Warmth') }));
   await screen.findByText(copy.preferenceSaved);
   expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', events: [event] });
+  for (let i = 0; i < 99; i++) await appendCreativeMemoryEventV1('project', 'assignment', { ...event, eventId: `event-${i}`, settlementId: `settlement-${i}` });
+  await act(async () => { await host.revoke('unrecorded'); });
+  await screen.findByText(copy.memoryPaused);
+  expect(screen.getByRole('button', { name: copy.preferenceAction('Use This Warmth') }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: copy.save }).hasAttribute('disabled')).toBe(false);
+  expect(screen.getByRole('button', { name: referenceCopy.useExample }).hasAttribute('disabled')).toBe(false);
   view.unmount(); host.dispose();
 });
