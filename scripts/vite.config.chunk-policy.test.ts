@@ -154,6 +154,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     // The reason the roots are separate at all: the auditor must be able to
     // say WHICH family moved the aggregate.
     expect(emittedRootFor('agent-run')).toBe('agent-lazy');
+    expect(emittedRootFor('agent-run-contracts')).toBe('agent-lazy');
     expect(emittedRootFor('agent-brief')).toBe('agent-brief-lazy');
     expect(emittedRootFor('agent-learn')).toBe('agent-learn-lazy');
     expect(emittedRootFor('design-delivery')).toBe('design-delivery-lazy');
@@ -418,6 +419,9 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/provider/openaiBrowser.ts',
   'src/lib/automation/provider/openaiBrowserApiResult.ts',
   'src/lib/automation/provider/visionGrid.ts',
+  // CC's agentic-only closed transports share this existing optional family.
+  'src/lib/automation/provider/creativeBrowserProviderAdmission.ts',
+  'src/lib/automation/provider/creativeBrowserProviderTurn.ts',
 ];
 
 /**

@@ -324,6 +324,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowser.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowserApiResult.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/visionGrid.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderAdmission.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderTurn.ts' },
   // CR9 (2026-09-04, north-star §11 item 7 — the orchestrator's per-wave pin commit): the
   // rollout plan and the library-version output are reached only through the grant-gated
   // coordinator's dynamic import; unpinned, Rollup dropped them into a precached `assets/`
@@ -559,8 +561,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/automationRuntime/creativePlannerCoordinator.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativeSessionCanvasHost.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/library/creativeExampleDb.ts' },
-  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderAdmission.ts' },
-  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderTurn.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesRehearsalBinding.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesReview.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesDecision.ts' },
@@ -600,8 +600,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // importer is already under `agent-lazy/` or `agent-learn-lazy/` (the
   // precached references are `__vitePreload` dependency lists, not static
   // imports), so exact pins route them to the Agent family they belong to.
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentRunLimits.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/capability/agentToolNames.ts' },
+  // CC artifact verification exposed Replay's module-level explanation tables
+  // reading names and limits through the workspace before initialization. The
+  // actual static consumers already belong to agent-lazy/ or agent-learn-lazy/;
+  // the only value dependency is the existing precached raster-transform table.
+  // This leaf therefore initializes before both sides of the workspace/replay
+  // cycle without adding an editor boot dependency or a new on-demand root.
+  { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/run/agentRunLimits.ts' },
+  { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/capability/agentToolNames.ts' },
   // cr-bytes B4: with the automation runtime and the minted-step replayer
   // reaching it through `await import()`, every remaining static importer of
   // the exact-store command graph is an `agent-lazy/` chunk — but Rollup, left
@@ -952,6 +958,7 @@ export default defineConfig(({ command }) => {
           // The additional agent-run prefixes cover checkpoint-only math,
           // sampling, and heatmap modules reached solely on Agent Run traffic.
           if (manualChunkForPinnedSource(id) === 'agent-run') return 'agent-run';
+          if (manualChunkForPinnedSource(id) === 'agent-run-contracts') return 'agent-run-contracts';
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk
           // so ordinary AppShell changes do not push the main entry over budget.
