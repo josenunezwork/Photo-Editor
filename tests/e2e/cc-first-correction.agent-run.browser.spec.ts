@@ -197,6 +197,11 @@ test.describe('CC touch region controls', () => {
       await expect(input).toBeFocused();
       await input.fill('Less warmth here');
       await expect(submit).toBeEnabled();
+      await input.press('Tab');
+      await expect(submit).toBeFocused();
+      await submit.press('Shift+Tab');
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue('Less warmth here');
       expect(await readCcDocument(page)).toEqual(kept);
       const focusedScreenshot = testInfo.outputPath(`cc-${width}px-kept-composer-focused.png`);
       await page.screenshot({ path: focusedScreenshot, animations: 'disabled' });
