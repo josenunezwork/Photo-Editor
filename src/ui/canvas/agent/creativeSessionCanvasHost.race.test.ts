@@ -5,7 +5,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CreativeCandidateKeepInputV1, CreativeCandidateKeepPortsV1 } from '@/lib/automation/agent/creative/creativeCandidateKeepExecution';
-import type { CreativeIntentV1, CreativePreparedCandidateV1, CreativeProvisionalInstrumentV1, CreativeRefusalCodeV1, CreativeSessionCoordinatorPortsV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import type { CreativeIntentV1, CreativePreparedCandidateV1, CreativeProvisionalInstrumentV1, CreativeRefusalCodeV1, CreativeRetainedDirectionV1, CreativeSessionCoordinatorPortsV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { createCreativeCanvasSessionV1, type CreativeCanvasSessionDependenciesV1, type CreativeLiveCanvasEnvironmentV1 } from './creativeSessionCanvasHost';
 
@@ -102,7 +102,7 @@ async function harness() {
   const initial = controller.getView().displayedBinding!;
   expect(await controller.dispatch({ type: 'request-region', binding: initial })).toBe(true);
   expect(await controller.dispatch({ type: 'accept-region', binding: controller.getView().displayedBinding! })).toBe(true);
-  return { controller, document, history, shown, resourceIds,
+  return { controller, document, history, shown, resourceIds, liveFrame: () => live,
     invalidate: () => { current = false; invalidate?.(); },
     light: (balanceMillistops: number) => controller.dispatch({ type: 'change-light-balance',
       binding: controller.getView().displayedBinding!, balanceMillistops, liftMillistops: 100 }),
@@ -148,6 +148,38 @@ describe('creative canvas preparation digest races', () => {
     expect(completed).toHaveLength(1); expect(typeof completed[0]!.result).toBe('string');
     expect(h.shown).toHaveLength(1); expect(h.resourceIds.size).toBe(0);
     expect(h.controller.getContext().retainedCandidates).toHaveLength(1);
+    expect(useEditorStore.getState().document).toBe(h.document); expect(useEditorStore.getState().history).toBe(h.history);
+  });
+});
+
+
+describe('creative canvas direction comparison ownership', () => {
+  it('refuses main Compare while the direction deck owns audition and return', async () => {
+    const h = await harness();
+    const deck = h.controller.createDirectionsHost();
+    expect(deck).not.toBeNull(); if (!deck) throw new Error('direction host refused fixture');
+    const referenceId = h.controller.getContext().reference!.identity.candidateId;
+    const direction: CreativeRetainedDirectionV1 = { candidateId: 'retained-tonal-direction', referenceCandidateId: referenceId,
+      parentCandidateId: referenceId, directionId: 'tonal-contrast', sequence: 1 };
+    const signal = new AbortController().signal;
+    expect(await deck.auditionDirection(direction, signal)).toBe(true);
+    const audition = h.shown[h.shown.length - 1]!;
+    const frame = h.liveFrame(); const shownCount = h.shown.length; const resources = [...h.resourceIds];
+    expect.soft(h.controller.getView().actions.compare.enabled).toBe(false);
+    expect.soft(await h.controller.dispatch({ type: 'compare', binding: h.controller.getView().displayedBinding! })).toBe(false);
+    expect.soft(h.shown).toHaveLength(shownCount);
+    expect.soft(h.shown[h.shown.length - 1]).toBe(audition);
+    expect.soft(h.liveFrame()).toBe(frame);
+    expect([...h.resourceIds]).toEqual(resources);
+    expect(useEditorStore.getState().document).toBe(h.document); expect(useEditorStore.getState().history).toBe(h.history);
+    expect(await deck.compare(true, signal)).toBe(true);
+    expect(h.controller.getContext().comparing).toBe(true);
+    expect(h.shown[h.shown.length - 1]).not.toBe(audition);
+    expect(await deck.auditionDirection(direction, signal)).toBe(true);
+    expect(h.controller.getContext().comparing).toBe(false);
+    const returned = h.shown[h.shown.length - 1]!;
+    const effects = (document: Document) => document.layers.map(layer => layer.effects.map(({ id: _id, ...effect }) => effect));
+    expect(effects(returned)).toEqual(effects(audition));
     expect(useEditorStore.getState().document).toBe(h.document); expect(useEditorStore.getState().history).toBe(h.history);
   });
 });
