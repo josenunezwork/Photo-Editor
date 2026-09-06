@@ -15,7 +15,7 @@ The owner has explicitly authorized Codex implementation and multi-agent work.
 
 Reduce repeated CPU work and unnecessary elapsed time across the actual verification system.
 Audit every test family; modify only cases with a justified benefit and retained evidence.
-No assertion removal, reduced fixture fidelity, coverage-floor changes, new skips, weakened
+No assertion removal, weakened fixture invariants, coverage-floor changes, new skips, weakened
 consent/credential/source guards, or shorter production timers. Keep canonical serial execution,
 fresh browser contexts, Vitest file isolation, and failure diagnostics. No paid provider runs,
 release, push, or deployment. Test-only changes do not require a user-facing changelog entry.
@@ -119,6 +119,29 @@ critic verdicts, and corpus outputs. Measure latency, output bytes, CPU/RSS and 
 Reject the candidate on pixel drift or an immaterial/noisy gain. Do not generalize raw CDP to
 other screenshot helpers or remove trace screenshots. Failure diagnostics stay complete.
 
+### F — Phone interaction fixtures and project readiness
+
+Own `tests/e2e/touch-agent-run.browser.spec.ts` and
+`tests/e2e/canvas-reply-project-rollout.agent-run.browser.spec.ts`.
+
+- Introduce a deterministic 384x240 (8:5) real PNG fixture with binary transparent border and
+  opaque gradient center, initially local to the touch spec. Use it only for the phone
+  post-edit provenance and Circle composite scenarios, whose contract is phone interaction.
+  Keep both real provenance routes, all geometry/44px/160px checks, selection proportions,
+  exact History/revision deltas, no-mutation assertions, and fresh contexts. Keep the full-size
+  layered desktop provenance and selected-composite cases unchanged as integration coverage.
+  Reject the compact fixture if a target/preview/alpha/geometry assertion becomes invalid.
+- Replace project-count analytics polls that load snapshot bytes with the existing durable
+  project-summary signal. Keep all three ordered document references, assignment and authority
+  evidence, and real queue/persistence checks. Do not combine or delete scenarios.
+
+### G — Root-owned editor gestures
+
+Own only the two styled/masked warp cases in `tests/e2e/editor-canary.spec.ts`.
+Keep the 1600x1000 layered fixtures, all captures and exact pixel/History assertions, but remove
+12 unsampled interpolation points in each topology-specific drag. Keep a real move/down/move/up
+and retain the separate base corner/edge scenario's multi-move gestures. Measure both cases.
+
 ### Other audited areas
 
 Project/hosted/responsive tests, CI/build orchestration, coverage, alternative artifacts, and
@@ -152,6 +175,10 @@ Reject changes that require lower thresholds, new skip/xfail allowances, weaker 
 fresh-context/file isolation, stale caching across mutation probes, new production authority,
 shorter production timing, or reduced diagnostics. Reassess any claim that cannot be measured
 against equivalent behavior. A slow test can be the correct retained result of this audit.
+
+CI sharding is deferred: it trades extra runner setup/compute for elapsed time, while the owner
+asked to reduce both. Keep existing npm aliases, trace screenshots, coverage concurrency/floors,
+artifact-specific builds and source pins. No low-value CI rewrite is needed for the local wins.
 
 ## Implementation and evidence record
 
