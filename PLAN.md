@@ -2294,7 +2294,7 @@ corpus before coverage; a consolidated entrypoint can remove that 347-second pas
 first compares actual GPU backends, then qualifies a broad fresh-thread test family with stable
 process-sensitive exceptions. Shared server startup and another small fixture sweep are rejected
 by their measured ceilings. Existing assertions, isolation, coverage floors and failure evidence
-remain binding. No publishing action was requested.
+remain binding. The owner subsequently requested publishing every verified improvement directly to main.
 
 
 **Status note (2026-09-06):** TSP4 GPU implementation `f5e6932d` is integrated. Default browser
@@ -2305,3 +2305,10 @@ bounds. Canonical shader interpolation fixes a product precision discrepancy exp
 The `verify:full` entrypoint also removes the duplicate ordinary unit pass from local acceptance;
 that workflow saving is separate. Full-runner qualification and final integrated build/coverage
 continue; no push has been requested.
+
+
+**Publication update (2026-09-06):** the owner authorized direct pushes after each verified
+improvement. The broad-thread full candidate failed native-build-tool collection in two files;
+twenty missing cases invalidate its apparent timing gain. It remains isolated. Root final
+acceptance now prioritizes the integrated GPU/workflow improvement for publication, with subsequent
+runner work retaining its own complete verification boundary.

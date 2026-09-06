@@ -83,7 +83,7 @@ attributing them. Record rejections promptly when their ceiling is below the own
 
 Report workflow minutes removed separately from suite runtime reductions and concurrency gains.
 Include actual cold/warm policy, runtime version/renderer, isolation limits, source revisions,
-unresolved failures and local publish state. No push has been requested.
+unresolved failures and local publish state. The owner subsequently authorized direct publication\nof each verified improvement to main (see the dated publication note below).
 
 ## Initial results and necessary precision correction
 
@@ -208,3 +208,33 @@ authorized. Acceptance still requires at least 60 s off that complete command an
 > for runner comparisons or instrumentation-sensitive investigations. This makes the additive
 > `verify:full` workflow consistent with the contributor contract; it removes no coverage floor,
 > test family, failure check or existing command.
+
+
+## Full-runner rejection and publication priority (2026-09-06)
+
+The same-source full ordinary baseline passed 1078 files plus one skip, 14289 cases plus one skip,
+with zero unhandled errors, in 350.95 s wall / 411.57 CPU seconds. The candidate finished in
+257.48 s / 327.79 CPU but **failed collection in two files**, leaving twenty cases uncollected.
+Its apparent 93.47-second saving is rejected and must not be reported as an accepted speedup.
+The guard correctly detected Rollup native loading: benchmarkTasks.test.ts imports the bundle
+checker and agentLookBoundary.contract.test.ts imports the actual Vite configuration. These are
+build-tool process boundaries, not reasons to weaken native-load detection. Exact discovery alone
+did not prove that every discovered case executed. A bounded process-exception correction remains
+under investigation; no runner configuration has been integrated.
+
+The reviewer-confirmed late-cleanup fix uses a captured original nextTick to expose attempts
+after ordinary hooks. Returned-beforeAll cleanup and environment teardown each produce exit 1
+on Node 24 and 26; clean Node/DOM isolation passes on both. Unknown explicit configs retain forks,
+and experimental platform admission is limited to Darwin. These qualification results remain
+valid, but they do not turn the incomplete full candidate into a passing command.
+
+> **DEVIATION (publication, 2026-09-06):** the owner now explicitly requests pushing each verified
+> improvement directly to main. The root prioritizes final build/coverage/privacy/bundle acceptance
+> for the integrated GPU/workflow improvement, then fast-forwards and pushes main. Further runner
+> work stays isolated and is published only after its own complete acceptance.
+
+Fetch confirmed local main and origin/main both at e3e3871f with no divergent commits; the current
+performance branch is 37 commits ahead before this note. Its historical staging extraction and
+TSP1–TSP3 work are within the earlier authorized scope and passed the recorded successor gates.
+Existing dirty exploratory worktrees remain preserved. The root checkout is the sole publishing
+checkout; no force push, branch deletion or unrelated worktree merge is planned.
