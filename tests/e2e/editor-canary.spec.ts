@@ -854,7 +854,9 @@ test('a warped styled layer keeps history, and Reset clears the perspective', as
   ).toBeTruthy();
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 12 });
+  // This topology case asserts the committed warp; the corner/edge case above
+  // retains interpolated gestures. One captured move avoids unused preview renders.
+  await page.mouse.move(to.x, to.y);
   await page.mouse.up();
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
   await page.mouse.move(2, 2);
@@ -939,7 +941,9 @@ test('a masked Screen warp preserves the isolated backdrop across Reset and Undo
 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 12 });
+  // This topology case asserts the committed warp; the corner/edge case above
+  // retains interpolated gestures. One captured move avoids unused preview renders.
+  await page.mouse.move(to.x, to.y);
   await page.mouse.up();
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
   await page.mouse.move(2, 2);
