@@ -75,7 +75,8 @@ export function createCreativeSessionCoordinatorV1(ports: CreativeSessionCoordin
     return Object.freeze({ phase: state.phase,
       displayedBinding: displayedBinding(), draftBinding: null,
       regionStatus: state.region ? 'accepted' : 'none',
-      preservationStatus: proof ? 'proven' : state.currentCandidate?.intent.kind === 'correction' || state.currentCandidate?.intent.kind === 'light-balance' ? 'pending' : 'not-requested',
+      proofKind: !state.pending && proof ? proof.evidence.kind : state.intent?.intent.kind === 'light-balance' || (state.intent?.intent.kind === 'correction' && state.ownership?.operation === 'light-balance') ? 'two-region-composition' : state.intent?.intent.kind === 'correction' ? 'preserve-complement' : state.intent ? 'whole-photo-exact' : null,
+      preservationStatus: proof && !state.pending ? 'proven' : state.currentCandidate?.intent.kind === 'correction' || state.currentCandidate?.intent.kind === 'light-balance' ? 'pending' : 'not-requested',
       refusal: state.refusal,
       actions: Object.freeze({
         'submit-initial': action(!busy && !blocked),

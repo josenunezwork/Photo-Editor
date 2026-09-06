@@ -32,6 +32,7 @@ describe('creative session coordinator', () => {
     expect(await coordinator.request({ kind: 'initial', templateId: 'cc-warm-evening-v1' }, 'Warm evening')).toBe(true);
     expect(coordinator.getState().phase).toBe('preview-ready');
     expect(coordinator.getView().actions.keep.enabled).toBe(true);
+    expect(coordinator.getView().proofKind).toBe('whole-photo-exact');
     expect(coordinator.getView().actions['request-region'].enabled).toBe(true);
     expect(h.ports.prove).toHaveBeenCalledOnce();
     expect(h.ports.publish).not.toHaveBeenCalled();
@@ -76,6 +77,7 @@ it('withholds Keep and releases a shown correction when native preservation cann
   const intent = { ...correctionIntentFixture(), referenceCandidateId: parent.identity.referenceCandidateId, parentCandidateId: parent.identity.candidateId };
   expect(await coordinator.request(intent, 'Less warmth here')).toBe(false);
   expect(coordinator.getView().refusal).toBe('preservation-unverifiable');
+  expect(coordinator.getView().proofKind).toBe('preserve-complement');
   expect(coordinator.getView().actions.keep.enabled).toBe(false);
   expect(h.host.clear).toHaveBeenCalled();
   expect(h.ports.publish).not.toHaveBeenCalled();
