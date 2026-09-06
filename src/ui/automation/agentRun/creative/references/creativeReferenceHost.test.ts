@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { saveProject } from '@/lib/library/libraryDb';
+import * as creativeDb from '@/lib/library/creativeExampleDb';
 import { appendCreativeMemoryEventV1, deleteCreativeExampleV1, loadCreativeExamplesV1, readCreativeExamplePreviewV1, revokeCreativeMemorySettlementV1 } from '@/lib/library/creativeExampleDb';
 import type { CreativeMemoryEventV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { canonicalCreativeExamplePreviewV1, createCreativeReferenceHostV1, type CreativeReferenceHostOptionsV1 } from './creativeReferenceHost';
@@ -210,6 +211,57 @@ describe('actual creative reference browser and Library adapter', () => {
     expect(await host.savePreference(event)).toBe(false);
     expect(host.getSnapshot().examples[0]!.assignmentId).toBeNull();
     host.dispose();
+  });
+
+  it('retires evidence immediately and reports refused Undo withdrawal instead of retaining saved success', async () => {
+    const config = options();
+    config.onWithdrawalFailure = vi.fn();
+    const host = createCreativeReferenceHostV1(config);
+    await host.load('project'); await host.saveCurrent();
+    const exampleId = host.getSnapshot().examples[0]!.id;
+    const event: CreativeMemoryEventV1 = { version: 'creative-memory-event-v1', eventId: 'kept', exampleId, settlementId: 'kept', comparedProperty: 'temperature', verdict: 'support', sourceDigest: 'c'.repeat(64), createdAt: 100 };
+    expect(await host.savePreference(event)).toBe(true);
+    expect(host.getSnapshot().status).toBe('preferenceSaved');
+    let refuse!: () => void;
+    const withdrawal = vi.spyOn(creativeDb, 'revokeCreativeMemorySettlementV1').mockImplementationOnce(() => new Promise((resolve) => {
+      refuse = () => resolve({ code: 'refused', reason: 'corrupt-store' });
+    }));
+    const pending = host.revoke('kept');
+    expect(host.getSnapshot()).toMatchObject({ projection: null, busy: true, status: 'withdrawing' });
+    refuse();
+    expect(await pending).toBe(false);
+    expect(host.getSnapshot()).toMatchObject({ projection: null, busy: false, withdrawalFailed: true, status: 'withdrawalFailed' });
+    expect(config.onWithdrawalFailure).toHaveBeenCalledOnce();
+    // A failed durable write does not authorize the old stored support to return.
+    await host.load('project');
+    expect(host.getSnapshot()).toMatchObject({ projection: null, withdrawalFailed: true });
+    expect(await host.use(exampleId)).toBe(true);
+    expect(host.getSnapshot().projection).toBeNull();
+    withdrawal.mockRestore();
+    expect(await host.revoke('kept')).toBe(true);
+    expect(host.getSnapshot()).toMatchObject({ withdrawalFailed: false, status: 'revoked' });
+    expect(host.getSnapshot().projection?.supportingSources).toBe(0);
+    host.dispose();
+  });
+
+  it('persists captured exact withdrawal after disposal and blocks a later event without restoring the session', async () => {
+    const host = createCreativeReferenceHostV1(options());
+    await host.load('project'); await host.saveCurrent();
+    const exampleId = host.getSnapshot().examples[0]!.id;
+    host.dispose();
+    expect(await host.revoke('undone-before-write', { projectId: 'project', assignmentId: 'assignment' })).toBe(true);
+    expect(await appendCreativeMemoryEventV1('project', 'assignment', { version: 'creative-memory-event-v1', eventId: 'late', exampleId, settlementId: 'undone-before-write', comparedProperty: 'temperature', verdict: 'support', sourceDigest: 'b'.repeat(64), createdAt: 100 })).toMatchObject({ code: 'refused' });
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ events: [] });
+  });
+
+  it('catches withdrawal storage errors after disposal and reports failure through the captured shell callback', async () => {
+    const config = options();
+    config.onWithdrawalFailure = vi.fn();
+    const host = createCreativeReferenceHostV1(config);
+    host.dispose();
+    vi.spyOn(creativeDb, 'revokeCreativeMemorySettlementV1').mockRejectedValueOnce(new Error('Storage unavailable'));
+    expect(await host.revoke('kept', { projectId: 'project', assignmentId: 'assignment' })).toBe(false);
+    expect(config.onWithdrawalFailure).toHaveBeenCalledOnce();
   });
 
 });

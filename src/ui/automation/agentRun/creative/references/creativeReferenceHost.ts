@@ -34,6 +34,8 @@ export const CREATIVE_REFERENCE_HOST_COPY = Object.freeze({
   proposed: 'Saved temperature proposed for review.',
   deleted: 'Example deleted from this project.',
   revoked: 'The undone choice no longer contributes preference evidence.',
+  withdrawing: 'Withdrawing the undone preference…',
+  withdrawalFailed: 'The preference withdrawal could not be saved. Preference evidence is hidden until withdrawal succeeds.',
   failed: 'This reference is unavailable or the operation could not finish.',
   stale: 'The photograph or project changed. Select the result again.',
 });
@@ -46,6 +48,8 @@ export interface CreativeReferenceHostOptionsV1 {
   getPreferenceBinding?(): Pick<CreativeProjectExampleV1, 'projectId' | 'assignmentId'> | null;
   /** Install exact-command Undo observation before the first asynchronous write. */
   onPreferenceRecording?(event: CreativeMemoryEventV1): boolean;
+  /** Allows the shell to report a failed captured withdrawal after this panel closes. */
+  onWithdrawalFailure?(): void;
   onPropose(treatment: CreativeTypedCandidateV1): boolean | Promise<boolean>;
   getBorrowContext?(): CreativeCorrectionCompileContextV1 | null;
   borrowPort?: CreativeReferenceBorrowPortV1;
@@ -87,6 +91,9 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
   let draft: CreativeProjectExampleV1 | null = null;
   let draftKey = '';
   const listeners = new Set<() => void>();
+  const withdrawals = new Map<string, { projectId: string; failed: boolean }>();
+  const withdrawalPending = (id: string) => [...withdrawals.values()].some((value) => value.projectId === id);
+  const withdrawalFailed = (id: string | null) => [...withdrawals.values()].some((value) => value.projectId === id && value.failed);
   let snapshot = Object.freeze({
     local: null as CreativeLocalReferenceV1 | null,
     inspectedExampleId: null as string | null,
@@ -94,9 +101,10 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
     examples: Object.freeze([]) as readonly CreativeProjectExampleV1[],
     previewUrls: Object.freeze({}) as Readonly<Record<string, string>>,
     projection: null as CreativeMemoryProjectionV1 | null,
+    withdrawalFailed: false as boolean,
     memoryPaused: false as boolean,
     busy: false as boolean,
-    status: 'idle' as 'idle' | 'busy' | 'selected' | 'saved' | 'loaded' | 'proposed' | 'deleted' | 'revoked' | 'failed' | 'stale' | 'preferenceSaved' | 'borrowed' | 'borrowRefused' | 'memoryPaused',
+    status: 'idle' as 'idle' | 'busy' | 'selected' | 'saved' | 'loaded' | 'proposed' | 'deleted' | 'revoked' | 'failed' | 'stale' | 'preferenceSaved' | 'borrowed' | 'borrowRefused' | 'memoryPaused' | 'withdrawing' | 'withdrawalFailed',
   });
   const update = (patch: Partial<typeof snapshot>) => {
     if (disposed) return;
@@ -134,7 +142,7 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
     if (changedProject) { removeLocal(); draft = null; draftKey = ''; }
     projectId = nextProject;
     clearSavedUrls();
-    update({ inspectedExampleId: null, examples: Object.freeze([]), previewUrls: Object.freeze({}), projection: null, memoryPaused: false, busy: nextProject !== null, status: 'idle' });
+    update({ inspectedExampleId: null, examples: Object.freeze([]), previewUrls: Object.freeze({}), projection: null, withdrawalFailed: withdrawalFailed(nextProject), memoryPaused: false, busy: nextProject !== null, status: 'idle' });
     if (nextProject === null) return true;
     const urls: Record<string, string> = {};
     try {
@@ -153,7 +161,7 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
       if (latest.code !== 'ready' || JSON.stringify(latest.examples) !== JSON.stringify(result.examples)
         || latest.memoryPaused !== result.memoryPaused || JSON.stringify(latest.events) !== JSON.stringify(result.events)) throw new Error('Examples changed.');
       const examples = Object.freeze(result.examples.map((row) => row.example));
-      update({ examples, previewUrls: Object.freeze({ ...urls }), projection: projectCreativeMemoryV1(nextProject, examples, result.events), memoryPaused: result.memoryPaused, status: 'loaded' });
+      update({ examples, previewUrls: Object.freeze({ ...urls }), projection: withdrawalPending(nextProject) ? null : projectCreativeMemoryV1(nextProject, examples, result.events), withdrawalFailed: withdrawalFailed(nextProject), memoryPaused: result.memoryPaused, status: 'loaded' });
       for (const id of Object.keys(urls)) delete urls[id];
       return true;
     } catch { if (current(epoch)) update({ status: 'failed' }); return false; }
@@ -230,7 +238,7 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
         if (!example || !(await readCreativeExamplePreviewV1(selectedProject, exampleId))) return unavailable();
         const treatment = parseCreativeTypedCandidateV1(example.treatment);
         if (!current(epoch) || key !== contextKey()) return false;
-        update({ memoryPaused: result.memoryPaused, projection: projectCreativeMemoryV1(selectedProject, result.examples.map((row) => row.example), result.events) });
+        update({ memoryPaused: result.memoryPaused, projection: withdrawalPending(selectedProject) ? null : projectCreativeMemoryV1(selectedProject, result.examples.map((row) => row.example), result.events) });
         if (!treatment || (treatment.templateId !== 'temperature-v1' && treatment.templateId !== 'exposure-temperature-v1')) { update({ status: 'failed' }); return false; }
         // Explicit reuse borrows only the supported temperature property. The
         // caller receives an inert catalog proposal, never a Keep or grant.
@@ -281,20 +289,31 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
       finally { if (current(epoch)) update({ busy: false }); }
     },
     async revoke(settlementId: string, binding?: Pick<CreativeProjectExampleV1, 'projectId' | 'assignmentId'>): Promise<boolean> {
-      const active = binding ?? context();
-      if (disposed || !active?.assignmentId) return false;
-      // Undo immediately retires cached influence, including any older load.
-      const epoch = ++generation;
-      update({ projection: null, busy: true });
+      // A captured command watcher can outlive both the panel and its session.
+      // Only its explicit original binding may perform withdrawal after disposal.
+      const active = binding ?? (disposed ? null : context());
+      if (!active?.assignmentId) return false;
+      const key = JSON.stringify([active.projectId, active.assignmentId, settlementId]);
+      withdrawals.set(key, { projectId: active.projectId, failed: false });
+      const visible = !disposed && active.projectId === projectId;
+      const epoch = visible ? ++generation : generation;
+      if (visible) update({ projection: null, busy: true, withdrawalFailed: withdrawalFailed(projectId), status: 'withdrawing' });
+      const failed = () => {
+        withdrawals.set(key, { projectId: active.projectId, failed: true });
+        if (!disposed && active.projectId === projectId) update({ projection: null, withdrawalFailed: true, status: 'withdrawalFailed' });
+        try { options.onWithdrawalFailure?.(); } catch { /* Notification failure cannot turn withdrawal into success. */ }
+        return false;
+      };
       try {
         const result = await revokeCreativeMemorySettlementV1(active.projectId, active.assignmentId, settlementId);
-        if (!current(epoch) || result.code === 'refused') return false;
-        if (active.projectId !== projectId) return true;
+        if (result.code === 'refused') return failed();
+        withdrawals.delete(key);
+        if (!current(epoch) || active.projectId !== projectId) return true;
         const loaded = await load(active.projectId);
         if (loaded && !disposed && projectId === active.projectId) update({ status: 'revoked' });
         return true;
-      } catch { if (current(epoch)) update({ status: 'failed' }); return false; }
-      finally { if (current(epoch)) update({ busy: false }); }
+      } catch { return failed(); }
+      finally { if (visible && current(epoch)) update({ busy: false }); }
     },
     async borrow(candidateId: string): Promise<boolean> {
       if (disposed || snapshot.busy) return false;

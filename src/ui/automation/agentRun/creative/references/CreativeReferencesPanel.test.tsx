@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { correctionCandidateFixture } from '@/lib/automation/agent/creative/creativeSessionTestFixtures';
 import type { CreativeMemoryEventV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { saveProject } from '@/lib/library/libraryDb';
+import * as creativeDb from '@/lib/library/creativeExampleDb';
 import { appendCreativeMemoryEventV1, loadCreativeExamplesV1 } from '@/lib/library/creativeExampleDb';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -90,5 +91,21 @@ it('borrows a named trusted version and persists a witnessed preference only thr
   expect(screen.getByRole('button', { name: referenceCopy.useExample }).hasAttribute('disabled')).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: referenceCopy.deleteExample }));
   await waitFor(() => expect(screen.queryByRole('button', { name: copy.preferenceAction('Use This Warmth') })).toBeNull());
+  view.unmount(); host.dispose();
+});
+
+it('keeps failed withdrawal visible after a refresh instead of announcing saved preference success', async () => {
+  const host = createCreativeReferenceHostV1({
+    getSaveContext: () => ({ projectId: 'project', assignmentId: 'assignment', sourceDigest: 'a'.repeat(64), sourceGeneration: 1, candidateId: 'candidate', treatment: { templateId: 'temperature-v1', temperaturePermille: 180 } }),
+    captureCurrentPreview: async () => null, onPropose: () => true,
+  });
+  const view = render(<CreativeReferencesPanel host={host} projectId="project" />);
+  await screen.findByText(copy.loaded);
+  vi.spyOn(creativeDb, 'revokeCreativeMemorySettlementV1').mockResolvedValueOnce({ code: 'refused', reason: 'corrupt-store' });
+  await act(async () => { expect(await host.revoke('kept')).toBe(false); });
+  await screen.findByText(copy.withdrawalFailed);
+  fireEvent.click(screen.getByRole('button', { name: copy.refresh }));
+  await screen.findByText(copy.loaded);
+  expect(screen.getByRole('alert').textContent).toBe(copy.withdrawalFailed);
   view.unmount(); host.dispose();
 });

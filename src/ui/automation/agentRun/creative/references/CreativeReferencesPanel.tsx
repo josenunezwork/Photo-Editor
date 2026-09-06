@@ -32,6 +32,7 @@ export function CreativeReferencesPanel({ host, projectId, borrowChoices = [], p
         onClick={() => { void host.borrow(choice.candidateId); }}>{copy.borrowAction(choice.label)}</button>)}</div>
     </section>}
     <p role="status" className="text-xs text-secondary">{copy[state.status]}</p>
+    {state.withdrawalFailed && state.status !== 'withdrawalFailed' && <p role="alert" className="rounded border border-danger bg-danger-surface p-2 text-xs text-primary">{copy.withdrawalFailed}</p>}
     {state.memoryPaused && state.status !== 'memoryPaused' && <p role="status" className="rounded border border-warn-border bg-warn-surface p-2 text-xs text-primary">{copy.memoryPaused}</p>}
     {projectId ? <>
       <div className="flex flex-wrap gap-2">
