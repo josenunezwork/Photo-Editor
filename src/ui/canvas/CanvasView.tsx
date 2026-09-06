@@ -8419,7 +8419,7 @@ export function CanvasView() {
     // lifted controls. Keep the ruler/presentation label band clear as well.
     const topBand = 48;
     const visibleHeight = Math.max(1, editor.canvasSize.height - transientCanvasMarksBottomInsetPx - topBand);
-    const fitted = fitViewport(editor.document, { ...editor.canvasSize, height: visibleHeight });
+    const fitted = fitViewport(editor.document, { ...editor.canvasSize, height: visibleHeight }, 12);
     editor.setViewport({ ...fitted, panY: fitted.panY + topBand });
   }, [creativeCanvasSessionActive, transientCanvasMarksBottomInsetPx, canvasSize.width, canvasSize.height]);
 

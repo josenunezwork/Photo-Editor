@@ -1,3 +1,4 @@
+import { isCreativeSeriesOwnedTransientV1 } from '@/automationRuntime/agentProjectLookRolloutController';
 import { InstrumentDeck } from '@/ui/automation/agentRun/creative/instruments/InstrumentDeck';
 import { createCreativeReferenceHostV1, CREATIVE_REFERENCE_HOST_COPY } from '@/ui/automation/agentRun/creative/references/creativeReferenceHost';
 import { CreativeReferencesPanel } from '@/ui/automation/agentRun/creative/references/CreativeReferencesPanel';
@@ -3046,7 +3047,8 @@ export function AgentRunWorkspace({
     // previews, strength variants, and the sibling candidate sheet) never
     // reads as an operator document switch; the settle path re-checks
     // identity fail-closed once the branch restores.
-    if (automationTransientBranchActive(useEditorStore.getState())) return;
+    if (automationTransientBranchActive(useEditorStore.getState())
+      || isCreativeSeriesOwnedTransientV1({ runId: runIdRef.current, sourceDocument: runDocumentRef.current, currentDocument })) return;
     const changed = documentIdentityRef.current !== currentDocument;
     documentIdentityRef.current = currentDocument;
     if (!changed) return;
