@@ -40,14 +40,18 @@ function labF(t: number): number {
  * display-referred sRGB, so the sRGB native white point is the honest choice.
  */
 export function srgb8ToLab(r: number, g: number, b: number): CieLab {
-  const output = new Float64Array(3);
-  srgb8ToLabInto(r, g, b, output);
-  return { l: output[0], a: output[1], b: output[2] };
+  const output = { l: 0, a: 0, b: 0 };
+  writeSrgb8Lab(r, g, b, output);
+  return output;
 }
 
 /** Same D65 conversion into reusable L*, a*, b* slots for allocation-free sampling. */
 export function srgb8ToLabInto(r: number, g: number, b: number, output: Float64Array): void {
   if (output.length < 3) throw new RangeError('Lab output requires three slots.');
+  writeSrgb8Lab(r, g, b, output);
+}
+
+function writeSrgb8Lab(r: number, g: number, b: number, output: Float64Array | { l: number; a: number; b: number }): void {
   const rl = srgb8ToLinear(r);
   const gl = srgb8ToLinear(g);
   const bl = srgb8ToLinear(b);
@@ -59,9 +63,15 @@ export function srgb8ToLabInto(r: number, g: number, b: number, output: Float64A
   const fx = labF(x / 0.95047);
   const fy = labF(y / 1.0);
   const fz = labF(z / 1.08883);
-  output[0] = 116 * fy - 16;
-  output[1] = 500 * (fx - fy);
-  output[2] = 200 * (fy - fz);
+  if (output instanceof Float64Array) {
+    output[0] = 116 * fy - 16;
+    output[1] = 500 * (fx - fy);
+    output[2] = 200 * (fy - fz);
+  } else {
+    output.l = 116 * fy - 16;
+    output.a = 500 * (fx - fy);
+    output.b = 200 * (fy - fz);
+  }
 }
 
 /** CIEDE2000 ΔE00 between two Lab colors (kL = kC = kH = 1). */
