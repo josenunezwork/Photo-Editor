@@ -32,3 +32,11 @@ Every valid response remains inert. Render actual candidates locally, prove curr
 Ephemeral local receipt identifies request/provider correlation, response digest, admitted template/version/scalars, refusal reason and derived candidate digests. Raw prompts/output, pixels and keys are excluded from durable receipts; a receipt cannot recover a grant.
 
 Required evidence: exact schema/range/unknown-key rejection, incorrect request identity, late responses, policy exclusions, one-turn accounting, no retry, actual-render selection and exact Keep, and named-parts consent. Recorded responses prove integration only; live provider performance and user preference are reported separately. General tool calling, arbitrary edit programs, critic-driven execution and automatic retries are rejected alternatives. Extensions require a further accepted catalog decision before use.
+
+## Accepted Comparative Review Addendum — 2026-09-06
+
+A separately initiated **Review Result** action may request one advisory comparative review through the same admitted provider port. Its consent lists the exact named before/after parts and bounded request clauses. This is a separate request kind, never an extra hidden planning turn. The host supplies at most four numbered request clauses and binds the selected candidate and both capture digests.
+
+The only accepted reply is `{version:'creative-critique-v1',requestId,judgments:[{clauseId,verdict,observation}]}` with at most four judgments, known unique clause IDs, verdict in `supports | tradeoff | uncertain`, and observation text at most 500 characters. Unknown keys and stale correlation reject the reply. No tool, operation, scalar proposal, score, measured fact or execution direction is accepted in this reply. Render observations as escaped advisory text under Goal Judgments; numerical defects come exclusively from local measurements in a distinct section. Nothing in a review triggers a mutation, retry, candidate selection or Keep.
+
+This root decision under delegated authority completes CC5's comparative critique scope without conflating it with candidate generation or expanding existing provider image consent. Real-model review quality remains separate evidence.
