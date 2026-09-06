@@ -107,6 +107,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `cc5-creative-planner-eval.ts` | *(direct `vite-node`, replay only)* | Evaluates declared creative-planner replay evidence without network or key access; replay never establishes live model quality. |
 | `agent-run-evidence-ladder.ts` | `automation:agent-eval-ladder` | Deterministic, provider-free R1–R5 evidence. |
 | `run-agent-ladder-mounted-evidence.ts` | `automation:agent-eval-ladder:mounted` | Provider-free mounted-editor evidence; emits `{status, digest}` only. |
 | `run-agent-ladder-cassette-evidence.ts` | `automation:agent-eval-ladder:cassettes` | Replays the recorded cassette corpus through the ladder. |

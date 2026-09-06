@@ -2379,3 +2379,10 @@ The owner authorized every wave and delegated implementation decisions. Work run
 worktrees and one shared-host writer. Wave 0 is active; the [program schedule](.codex/north-star-creative-continuity.md)
 allocates ADRs 0076–0079. The scoped first release remains request → whole-photo audition →
 regional correction → exact Keep → coherent Undo/Redo. Later waves remain required work.
+
+
+**Integrated execution progress:** accepted ADRs 0076–0079 and the comparative-review addendum;
+canonical CC1 contracts and preservation proof ports; CC9 atomic expected-head Library restore
+(148 focused cases, typecheck/lint passed in its isolated lane); CC5 offline evidence accounting;
+CC6 initial candidate-property borrowing. First mounted creative journey and all later wave
+acceptance remain in progress. Root validated refreshed-base documentation and application types.
