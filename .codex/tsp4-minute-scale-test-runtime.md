@@ -83,7 +83,8 @@ attributing them. Record rejections promptly when their ceiling is below the own
 
 Report workflow minutes removed separately from suite runtime reductions and concurrency gains.
 Include actual cold/warm policy, runtime version/renderer, isolation limits, source revisions,
-unresolved failures and local publish state. The owner subsequently authorized direct publication\nof each verified improvement to main (see the dated publication note below).
+unresolved failures and local publish state. The owner subsequently authorized direct publication
+of each verified improvement to main (see the dated publication note below).
 
 ## Initial results and necessary precision correction
 
@@ -290,3 +291,42 @@ The owner additionally requested two hours of further large-lever work, from 18:
 reporting, source-index, import-graph, DOM cleanup, CPU-corpus and protocol-wait proposals.
 Priority candidates are the corrected fresh-thread runner, two isolated Agent browser lanes and
 carefully bounded scheduling. Final verification/publication retains a 25–30-minute reserve.
+
+## Second-window checkpoint: production worker integration (2026-09-06)
+
+GPU/workflow publication succeeded at `9e6f02da`; local main and origin/main match that commit.
+The corrected V4 runner prototype now passes all 1079 files / 14290 cases with no unhandled
+errors, 991 fresh thread files and 88 fork files, maximum one active module. Compared with the
+same-source ordinary baseline, wall time falls 350.95 → 256.59 s (94.36 s / 26.89%), reported CPU
+411.57 → 324.24 s (87.33 s / 21.22%). Reported maximum RSS rises 950,190,080 → 1,513,570,304 bytes
+(59.29%). This is one full baseline/candidate sample with approximately 37 minutes between the
+baseline finish and candidate start, including intervening publication gates. No cold-cache,
+aggregate-process-memory or energy claim is supported. Receipt: `/private/tmp/tsp4-runner-full-pair-v4.json`.
+The earlier incomplete V3 result remains rejected.
+
+Production admission is intentionally narrower than the prototype hypothesis: explicit serial
+execution on qualified Darwin Node 24/26 only. Default parallel `npm test`, watch/programmatic or
+unknown launch/config modes, dependency drift, optional canvas and process-launch overrides retain
+the original fork configuration. Stable process-boundary patterns plus the two actual native
+build-tool imports remain forks. Source edits need no per-file hash approval. A dependency lock
+digest and maintained Node/DOM/late-native-load qualification support the runtime boundary; this
+does not make a worker thread equivalent to an OS process.
+
+Production helper integration, independent review and actual npm full coverage remain pending.
+No runner speedup has yet been published. Parallel audits have screened out coverage report
+generation, import-only changes, shared source indexes, DOM fixture sweeps, CPU algorithm fixtures
+and protocol polling because their entire measured removable envelopes do not reach a minute.
+
+The next browser candidate uses two independent Vite processes and origins, each with its own
+companion/MCP state, optimization cache and artifacts, while preserving one worker per server.
+Post-GPU measured Agent file costs are 180.069 s for the 77-case main file and 156.792 s for the
+67-case complement. The 156.8-second ideal saving is only a scheduling ceiling; complete concurrent
+runs and a matched serial control must prove actual savings, CPU/RAM costs and all 144 outcomes.
+No concurrent browser result is claimed yet.
+
+Production worker commit `6de65a03` is integrated as `695777cb` after independent review.
+The maintained qualification passes on Node 24 and 26; actual npm runtime globals/lifecycle
+fixtures and exact 1079-file discovery pass. Root adds the documented `test:runner:qualify`
+entrypoint and `.process` naming convention. Complete actual-npm coverage and verify/build now
+run on these production inputs before publication. Coverage remains defined once in the original
+root configuration; no coverage include, exclusion, denominator policy or floor was changed.

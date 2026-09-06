@@ -58,7 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. Broad fresh-worker qualification and final build/coverage remain active. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
+- 🔵 **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. GPU/workflow gates are complete and published; fresh-worker qualification and isolated browser scheduling remain active. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
   IMP62 waves 1, 2, 4a, 4b and B1 have landed. See the entry under "Recent rounds" for what is
@@ -2320,3 +2320,10 @@ scripts typing/lint/docs, standalone privacy and bundle/WASM/precache gates pass
 retain all 266 expected outcomes by verified unchanged inputs. This portion is being pushed
 directly to main; the broad-thread candidate remains isolated. The owner requested two further
 hours on large levers, with each subsequent accepted improvement published after verification.
+
+**Second-window checkpoint (2026-09-06):** GPU/workflow publication succeeded at `9e6f02da`.
+The corrected fresh-worker prototype passes all 14290 cases, saving 94.36 s (26.89%) ordinary
+command wall time and 21.22% CPU, with reported maximum RSS increasing 59.29%. Production
+integration/full coverage remain pending; this is not yet a published runner gain. An independent
+two-server Agent browser candidate is under review with a theoretical 156.8-second scheduling
+ceiling, not a measured result.

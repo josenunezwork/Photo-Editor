@@ -395,6 +395,10 @@ copy constants or template functions; they never quote the sentence.
   - `<module>.<topic>.test.ts(x)` splits a large test by subject; the topic is free-form except
     for the reserved infixes below.
   - `.browser` — launches a Vite-served runtime in real Chromium from Vitest.
+  - `.process` — requires a fresh OS process for native addons, exit/signals, working-directory
+    changes, process-wide resources, or real build/browser tooling. Qualified serial runs use
+    fresh isolated threads for ordinary source tests and retain these files as forks; see
+    [tests/runner/README.md](tests/runner/README.md) for admission and qualification.
   - `.lint` — exercises ESLint rules or configuration through the ESLint API.
   - `.contract` — reads source statically to enforce structural invariants.
   - `.policy` — enforces user-facing status and copy-table policy.

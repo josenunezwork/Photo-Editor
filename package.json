@@ -19,6 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --no-file-parallelism",
+    "test:runner:qualify": "node tests/runner/qualify.mjs",
     "test:e2e": "playwright test",
     "test:e2e:agent-run": "playwright test --config=playwright.agent.config.ts",
     "test:e2e:agent-run:shipped": "playwright test --config=playwright.shipped-agent-run.config.ts",
