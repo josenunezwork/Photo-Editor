@@ -2,6 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CreativeCandidateRecordV1, CreativeCorrectionCompileContextV1 } from './creativeSessionTypes';
 import { borrowCreativeReferenceTemperatureV1 } from './referenceBorrow';
 
+function borrow(id: string, candidates: readonly CreativeCandidateRecordV1[], context: CreativeCorrectionCompileContextV1, readTemperature: (candidate: CreativeCandidateRecordV1) => number | null) {
+  return borrowCreativeReferenceTemperatureV1(id, context, {
+    resolveBorrowSource: () => {
+      const matches = candidates.filter((candidate) => candidate.identity.candidateId === id);
+      return matches.length === 1 ? matches[0]! : null;
+    },
+    readTemperature,
+  });
+}
+
 function fixture(): CreativeCorrectionCompileContextV1 {
   const source = { documentId: 'photo', revision: 2, generation: 1, resourceGeneration: 1, snapshotId: 'snapshot' };
   const ownership = {
@@ -32,7 +42,7 @@ describe('same-document temperature borrowing', () => {
     const context = fixture();
     const selected = previous(context);
     const read = vi.fn(() => -120);
-    const result = borrowCreativeReferenceTemperatureV1('earlier', [selected], context, read);
+    const result = borrow('earlier', [selected], context, read);
     expect(read).toHaveBeenCalledWith(selected);
     expect(result).toEqual({ code: 'compiled', request: {
       kind: 'correction', target: 'region', temperaturePermille: -120, tint: 0,
@@ -47,30 +57,43 @@ describe('same-document temperature borrowing', () => {
     const selected = previous(context);
     const read = vi.fn(() => 100);
     for (const candidates of [[], [selected, selected]]) {
-      expect(borrowCreativeReferenceTemperatureV1('earlier', candidates, context, read)).toEqual({ code: 'refused', reason: 'stale-reference' });
+      expect(borrow('earlier', candidates, context, read)).toEqual({ code: 'refused', reason: 'stale-reference' });
     }
     expect(read).not.toHaveBeenCalled();
   });
 
-  it.each(['documentId', 'revision', 'generation', 'resourceGeneration', 'snapshotId'] as const)('refuses changed source %s', (key) => {
+  it('allows a retained original source after Keep only through the current owned-lineage resolver', () => {
     const context = fixture();
     const selected = previous(context);
-    const stale = { ...selected, identity: { ...selected.identity, source: { ...selected.identity.source, [key]: typeof selected.identity.source[key] === 'number' ? 999 : 'other' } } };
-    expect(borrowCreativeReferenceTemperatureV1('earlier', [stale], context, () => 100)).toEqual({ code: 'refused', reason: 'stale-reference' });
+    const current = { ...context, source: { ...context.source, revision: 3, resourceGeneration: 2, snapshotId: 'kept' } };
+    const resolveBorrowSource = vi.fn((id, supplied) => id === 'earlier' && supplied === current ? selected : null);
+    const result = borrowCreativeReferenceTemperatureV1('earlier', current, { resolveBorrowSource, readTemperature: () => 180 });
+    expect(result.code).toBe('compiled');
+    expect(current.region.source.revision).toBe(2);
+    expect(selected.identity.source.revision).toBe(2);
+    expect(current.source.revision).toBe(3);
+    expect(borrowCreativeReferenceTemperatureV1('earlier', current, { resolveBorrowSource: () => null, readTemperature: () => 180 })).toEqual({ code: 'refused', reason: 'stale-reference' });
+  });
+
+  it('refuses wrong-document candidates even if the resolver returns one', () => {
+    const context = fixture();
+    const selected = previous(context);
+    const stale = { ...selected, identity: { ...selected.identity, source: { ...selected.identity.source, documentId: 'other' } } };
+    expect(borrow('earlier', [stale], context, () => 100)).toEqual({ code: 'refused', reason: 'stale-reference' });
   });
 
   it('refuses another session, preservation reference, region or semantic edit', () => {
     const context = fixture();
     const selected = previous(context);
     for (const identity of [{ ...selected.identity, sessionId: 'other' }, { ...selected.identity, referenceCandidateId: 'other' }]) {
-      expect(borrowCreativeReferenceTemperatureV1('earlier', [{ ...selected, identity }], context, () => 100).code).toBe('refused');
+      expect(borrow('earlier', [{ ...selected, identity }], context, () => 100).code).toBe('refused');
     }
-    expect(borrowCreativeReferenceTemperatureV1('earlier', [selected], { ...context, region: { ...context.region, acceptanceId: 'other' } }, () => 100)).toEqual({ code: 'refused', reason: 'stale-region' });
-    expect(borrowCreativeReferenceTemperatureV1('earlier', [{ ...selected, ownership: { ...selected.ownership, semanticEditId: 'other' } }], context, () => 100)).toEqual({ code: 'refused', reason: 'ownership-changed' });
+    expect(borrow('earlier', [selected], { ...context, region: { ...context.region, acceptanceId: 'other' } }, () => 100)).toEqual({ code: 'refused', reason: 'stale-region' });
+    expect(borrow('earlier', [{ ...selected, ownership: { ...selected.ownership, semanticEditId: 'other' } }], context, () => 100)).toEqual({ code: 'refused', reason: 'ownership-changed' });
   });
 
   it.each([null, NaN, Infinity, 1001, -1001, 1.5])('refuses unsupported scalar %s', (value) => {
     const context = fixture();
-    expect(borrowCreativeReferenceTemperatureV1('earlier', [previous(context)], context, () => value)).toEqual({ code: 'refused', reason: 'unsupported-intent' });
+    expect(borrow('earlier', [previous(context)], context, () => value)).toEqual({ code: 'refused', reason: 'unsupported-intent' });
   });
 });

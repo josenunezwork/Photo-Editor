@@ -4,40 +4,34 @@ import {
   type CreativeCandidateRecordV1,
   type CreativeCompileResultV1,
   type CreativeCorrectionCompileContextV1,
-  type CreativeSourceStampV1,
+  type CreativeReferenceBorrowPortV1,
 } from './creativeSessionTypes';
-
-function sameSource(left: CreativeSourceStampV1, right: CreativeSourceStampV1): boolean {
-  return left.documentId === right.documentId
-    && left.revision === right.revision
-    && left.generation === right.generation
-    && left.resourceGeneration === right.resourceGeneration
-    && left.snapshotId === right.snapshotId;
-}
 
 /**
  * Borrow only the selected candidate's temperature. CC4 supplies its catalog
  * reader; this module never maps a template or copies a Document/effect node.
- * The selected ID must still resolve in the caller's current candidate list.
+ * CC9 resolves the selected ID only after attesting current owned-pair lineage.
+ * A retained candidate and region keep their original source after Keep, while
+ * the live source advances. Comparing their stamps cannot prove continuity.
  * The returned request remains inert and retains the current frozen reference.
  */
 export function borrowCreativeReferenceTemperatureV1(
   selectedCandidateId: string,
-  candidates: readonly CreativeCandidateRecordV1[],
   context: CreativeCorrectionCompileContextV1,
-  readTemperature: (candidate: CreativeCandidateRecordV1) => number | null,
+  port: CreativeReferenceBorrowPortV1,
 ): CreativeCompileResultV1 {
-  const matches = candidates.filter((candidate) => candidate.identity.candidateId === selectedCandidateId);
-  if (matches.length !== 1) return { code: 'refused', reason: 'stale-reference' };
-  const selected = matches[0]!;
+  let selected: CreativeCandidateRecordV1 | null;
+  try { selected = port.resolveBorrowSource(selectedCandidateId, context); }
+  catch { return { code: 'refused', reason: 'stale-reference' }; }
+  if (!selected || selected.identity.candidateId !== selectedCandidateId) return { code: 'refused', reason: 'stale-reference' };
   const parent = context.parent;
-  if (!sameSource(parent.identity.source, context.source)
-    || !sameSource(selected.identity.source, context.source)
+  if (parent.identity.source.documentId !== context.source.documentId
+    || selected.identity.source.documentId !== context.source.documentId
     || selected.identity.sessionId !== parent.identity.sessionId
     || selected.identity.referenceCandidateId !== parent.identity.referenceCandidateId) {
     return { code: 'refused', reason: 'stale-reference' };
   }
-  if (!sameSource(context.region.source, context.source)
+  if (context.region.source.documentId !== context.source.documentId
     || context.region.referenceCandidateId !== parent.identity.referenceCandidateId
     || context.region.acceptanceId !== context.ownership.regionAcceptanceId) {
     return { code: 'refused', reason: 'stale-region' };
@@ -50,7 +44,7 @@ export function borrowCreativeReferenceTemperatureV1(
   }
   let temperature: number | null;
   try {
-    temperature = readTemperature(selected);
+    temperature = port.readTemperature(selected);
   } catch {
     return { code: 'refused', reason: 'unsupported-intent' };
   }
