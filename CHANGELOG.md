@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Agent Run now supports a continuous on-device photo-editing session: preview a summer-evening treatment, mark a region, refine its warmth while preserving the chosen background, and **Keep** the exact result as one undoable edit. Further corrections reuse the owned layers, and stale photos or unavailable graphics resources refuse the edit while preserving the draft.
+- **Light Balance** adjusts the relationship between a reviewed region and its surroundings. Warmth refinements retain the displayed exposure settings before or after Keep. **Explore Directions** checks actual rendered alternatives, retains up to three choices, and separates audition, Compare, and **Use as New Reference** from Keep.
+- Agentic builds add reviewed visual planning with the existing browser provider controls: inspect the exact image parts, explicitly send one request, and audition only supported typed proposals. A separate result review presents advisory observations; it does not apply an edit or retry automatically.
+- Explicit project examples retain bounded local previews and offer **Use Saved Temperature**. Saving preferences is a separate choice; Undo withdraws their influence even after the workspace closes. Examples can be inspected, deleted, and reused after reload without sending them to a provider.
 - Preview a kept look across a fixed project contact sheet, exclude photos, and queue exactly the reviewed selection with saved versions.
 
 - Library version restore now checks reviewed head/version identities and open editor state inside its write transaction.
