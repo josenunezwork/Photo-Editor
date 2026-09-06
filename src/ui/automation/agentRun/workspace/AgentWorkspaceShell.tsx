@@ -897,7 +897,7 @@ export function AgentWorkspaceShell({
       {peekRequested ? (
         <div
           aria-label={AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY}
-          className={peekActive ? 'shrink-0 bg-panel' : 'pointer-events-none absolute bottom-0 left-0 right-0 opacity-0'}
+          className={peekActive ? peekOwner?.kind === 'creative-session' ? 'min-h-0 flex-1 overflow-hidden bg-panel' : 'shrink-0 bg-panel' : 'pointer-events-none absolute bottom-0 left-0 right-0 opacity-0'}
           data-agent-canvas-reply-peek-host="true"
           // Keyboard ownership is DOM-based, not React-tree-based, so the
           // marker has to travel with the portal target.

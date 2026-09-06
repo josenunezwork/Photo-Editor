@@ -9992,10 +9992,10 @@ export function AgentRunWorkspace({
     }).catch(() => { if (mountedRef.current) prepareFromButton(); }).finally(() => { creativeStartingRef.current = false; });
     return true;
   };
-  const dispatchCreativeIntent = (intent: CreativePresentationIntentV1): void => {
+  const dispatchCreativeIntent = (intent: CreativePresentationIntentV1): Promise<void> | undefined => {
     if (!creativeSession) return;
     const before = creativeSession.getView().displayedBinding;
-    void creativeSession.dispatch(intent).then((accepted) => {
+    return creativeSession.dispatch(intent).then((accepted) => {
       if (intent.type === 'cancel') { setCreativeSession(null); return; }
       if (accepted && (intent.type === 'submit-correction' || intent.type === 'submit-initial')) { setCreativeDraft(''); setCreativeDraftBinding(null); }
       if (accepted && intent.type === 'accept-region') {
@@ -10006,7 +10006,7 @@ export function AgentRunWorkspace({
     });
   };
   const creativeExperience = creativeSession && creativeView ? (
-    <CreativeSessionExperience view={{ ...creativeView, draftBinding: creativeDraftBinding }} draft={creativeDraft}
+    <CreativeSessionExperience compact={canvasReplyPeek.effectiveSheetMode === 'peek'} view={{ ...creativeView, draftBinding: creativeDraftBinding }} draft={creativeDraft}
       onDraftChange={(text, binding) => { setCreativeDraft(text); setCreativeDraftBinding(binding); }}
       onIntent={dispatchCreativeIntent} composerRef={creativeComposerRef} />
   ) : null;
