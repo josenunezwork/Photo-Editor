@@ -1,6 +1,6 @@
 import { CreativeSessionExperience } from '@/ui/automation/agentRun/creative/CreativeSessionExperience';
 import { compileCreativeInitialIntentV1 } from '@/lib/automation/agent/creative/creativeCorrectionCompiler';
-import { creativeDraftBindingsMatchV1, type CreativeCanvasSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
+import { creativeDraftBindingsMatchV1, type CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
 import type { CreativeDraftBindingV1, CreativePresentationIntentV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import {
   type KeyboardEvent,
@@ -9962,7 +9962,7 @@ export function AgentRunWorkspace({
   // ── CR1: derive, admit, and revoke the speculative canvas frame ──────────
 
   const canvasReplyPeek = useAgentWorkspacePeek();
-  const [creativeSession, setCreativeSession] = useState<CreativeCanvasSessionControllerV1 | null>(null);
+  const [creativeSession, setCreativeSession] = useState<CreativeWorkspaceSessionControllerV1 | null>(null);
   const [creativeDraft, setCreativeDraft] = useState('');
   const [creativeDraftBinding, setCreativeDraftBinding] = useState<CreativeDraftBindingV1 | null>(null);
   const [, refreshCreativeView] = useState(0);

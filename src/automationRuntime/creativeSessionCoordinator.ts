@@ -1,7 +1,8 @@
 import { createId } from '@/model/Layer';
 import type {
   CreativeCandidateIdentityV1, CreativeDisplayedCandidateHandleV1,
-  CreativeDraftBindingV1,
+  CreativeDraftBindingV1, CreativeCandidateRecordV1, CreativeSourceStampV1, CreativeTypedCandidateV1, CreativeCorrectionCompileContextV1, CreativeCorrectionIntentV1, CreativePlanningImagePartV1,
+  CreativeCanvasSessionControllerV1,
   CreativePublicationOutcomeV1,
   CreativeSessionViewV1,
   CreativePreparedCandidateV1, CreativeSessionCoordinatorPortsV1, CreativeSessionCoordinatorV1, CreativePreparedAcceptanceV1,
@@ -10,6 +11,27 @@ import { reduceCreativeSessionV1 } from '@/lib/automation/agent/creative/creativ
 
 export type { CreativePreparedCandidateV1, CreativeCoordinatorHostV1, CreativeSessionCoordinatorPortsV1,
   CreativeSessionCoordinatorV1, CreativeCanvasSessionControllerV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+
+/** Inert presentation data and bounded local captures for the existing workspace adapters. */
+export interface CreativeWorkspaceSessionContextV1 {
+  readonly sessionId: string;
+  readonly intentRevision: number;
+  readonly sequence: number;
+  readonly source: CreativeSourceStampV1;
+  readonly assignmentId: string;
+  readonly sourceDigest: string;
+  readonly candidate: CreativeCandidateRecordV1 | null;
+  readonly reference: CreativeCandidateRecordV1 | null;
+  readonly retainedCandidates: readonly CreativeCandidateRecordV1[];
+  readonly treatment: CreativeTypedCandidateV1 | null;
+  readonly correctionContext: CreativeCorrectionCompileContextV1 | null;
+}
+export interface CreativeWorkspaceSessionControllerV1 extends CreativeCanvasSessionControllerV1 {
+  getContext(): CreativeWorkspaceSessionContextV1;
+  captureImage(role: CreativePlanningImagePartV1['role']): Promise<Readonly<{ blob: Blob; part: CreativePlanningImagePartV1 }> | null>;
+  previewTreatment(treatment: CreativeTypedCandidateV1): Promise<boolean>;
+  previewCorrection(intent: CreativeCorrectionIntentV1): Promise<boolean>;
+}
 
 /** Equality is local view binding, never an execution proof. */
 export function creativeDraftBindingsMatchV1(left: CreativeDraftBindingV1 | null, right: CreativeDraftBindingV1 | null): boolean {
