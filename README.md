@@ -531,7 +531,6 @@ separate evidence.
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |
 | `npm run test:parallel` | Run the complete unit corpus with two fresh source workers and exclusive process-boundary tests on a qualified runtime ([limits and qualification](./tests/runner/README.md)) |
-| `npm run test:coverage:parallel` | Run that explicit two-worker mode with the same V8 coverage reports and floors |
 | `npm run test:runner:qualify` | Check fresh worker isolation and native-load refusal for a candidate serial test runtime ([qualification guide](./tests/runner/README.md)) |
 | `npm run test:e2e` | Run the Chromium canaries across desktop, narrow, and hosted profiles |
 | `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`; all six Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
