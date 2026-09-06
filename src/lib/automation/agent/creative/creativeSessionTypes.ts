@@ -66,7 +66,7 @@ export interface CreativeCorrectionPhraseV1 extends CreativeCorrectionBindingV1 
   readonly preservation: 'keep-complement';
 }
 
-export type CreativeIntentV1 = CreativeInitialIntentV1 | CreativeCorrectionIntentV1;
+export type CreativeIntentV1 = CreativeInitialIntentV1 | CreativeCorrectionIntentV1 | CreativeWholePhotoIntentV1 | CreativeLightBalanceIntentV1;
 export type CreativeCompiledRequestV1 = CreativeIntentV1 | CreativeCorrectionPhraseV1;
 
 export interface CreativeIntentRevisionV1 {
@@ -119,7 +119,7 @@ export interface CreativeCandidateIdentityV1 {
 export interface CreativeSemanticEditOwnershipV1 {
   readonly semanticEditId: string;
   readonly referenceCandidateId: string;
-  readonly operation: 'color-temperature';
+  readonly operation: 'color-temperature' | 'whole-photo-catalog' | 'light-balance';
   readonly baseLayerId: string;
   readonly baseEffectId: string;
   readonly correctionLayerId: string | null;
@@ -127,12 +127,16 @@ export interface CreativeSemanticEditOwnershipV1 {
   readonly regionAcceptanceId: string | null;
   readonly nodeFingerprint: string;
   readonly status: 'candidate' | 'committed';
+  /** Required for catalog/instrument cases; exact closed roles, never arbitrary ops. */
+  readonly ownedEffects?: readonly CreativeOwnedEffectSlotV1[];
 }
 
 export interface CreativeCandidateRecordV1 {
   readonly identity: CreativeCandidateIdentityV1;
   readonly intent: CreativeIntentV1;
   readonly recipeDigest: string;
+  /** CC4/host-derived retained tone for a two-sided instrument; never model input. */
+  readonly regionalTemperaturePermille?: number;
   readonly ownership: CreativeSemanticEditOwnershipV1;
   readonly region: CreativeRegionBindingRefV1 | null;
 }
@@ -222,6 +226,7 @@ export type CreativeSessionEventV1 =
   | Readonly<{ type: 'region-accepted'; binding: CreativeRegionBindingRefV1 }>
   | Readonly<{ type: 'region-invalidated'; acceptanceId: string }>
   | Readonly<{ type: 'accept-started'; candidate: CreativeCandidateIdentityV1; proof: CreativePreservationProofBindingV1 }>
+  | Readonly<{ type: 'accept-started'; candidate: CreativeCandidateIdentityV1; evidence: CreativeCandidateAcceptanceEvidenceV1 }>
   | Readonly<{
       type: 'accept-finished';
       candidate: CreativeCandidateIdentityV1;
@@ -317,6 +322,13 @@ export interface CreativeOwnedPairV1 {
   readonly correctionEffectId: string;
 }
 export interface CreativeCorrectionDocumentInputV1 {
+  /** Exact frozen reference value; omitted only for the legacy .18 initial template. */
+  readonly referenceTemperaturePermille?: number;
+  /** Together these pin the complete frozen catalog graph; absent only for legacy warm evening. */
+  readonly referenceTreatment?: CreativeWholePhotoTreatmentV1;
+  readonly referenceOwnedEffectIds?: readonly string[];
+  /** Fresh top-layer IDs, ordered like the reference stack with temperature excluded. */
+  readonly correctionInheritedEffectIds?: readonly string[];
   readonly referenceDocument: Document;
   readonly currentDocument: Document;
   readonly intent: CreativeCorrectionIntentV1;
@@ -600,6 +612,12 @@ export interface CreativeReferenceBorrowPortV1 {
 }
 
 export interface CreativeInstrumentDocumentInputV1 {
+  readonly referenceTemperaturePermille?: number;
+  /** Together these pin the complete frozen catalog graph; absent only for legacy warm evening. */
+  readonly referenceTreatment?: CreativeWholePhotoTreatmentV1;
+  readonly referenceOwnedEffectIds?: readonly string[];
+  /** Fresh top-layer IDs, ordered like the reference stack with temperature excluded. */
+  readonly correctionInheritedEffectIds?: readonly string[];
   readonly referenceDocument: Document;
   readonly currentDocument: Document;
   readonly intent: CreativeLightBalanceIntentV1;
@@ -706,3 +724,131 @@ export type CreativeRetainedDirectionsEventV1 =
   | Readonly<{ type: 'retain'; direction: CreativeRetainedDirectionV1 }>
   | Readonly<{ type: 'remove'; candidateId: string }>
   | Readonly<{ type: 'select'; candidateId: string }>;
+
+/** Whole-photo values are an exact accepted catalog, never an operation bag. */
+export type CreativeWholePhotoTreatmentV1 = Exclude<CreativeTypedCandidateV1, { readonly templateId: 'light-balance-v1' }>;
+export interface CreativeWholePhotoIntentV1 {
+  readonly kind: 'whole-photo';
+  readonly treatment: CreativeWholePhotoTreatmentV1;
+}
+export type CreativeOwnedEffectRoleV1 =
+  | 'whole-photo-temperature' | 'whole-photo-exposure' | 'whole-photo-contrast' | 'whole-photo-clarity'
+  | 'region-temperature' | 'inside-exposure' | 'outside-exposure';
+export interface CreativeOwnedEffectSlotV1 {
+  readonly role: CreativeOwnedEffectRoleV1;
+  readonly layerId: string;
+  readonly effectId: string;
+}
+export interface CreativeWholePhotoExactEvidenceV1 {
+  readonly kind: 'whole-photo-exact';
+  readonly candidate: CreativeCandidateIdentityV1;
+  readonly recipeDigest: string;
+  readonly source: CreativeSourceStampV1;
+  readonly rendererGeneration: number;
+}
+export type CreativeCandidateAcceptanceEvidenceV1 =
+  | CreativeWholePhotoExactEvidenceV1
+  | Readonly<{ kind: 'preserve-complement'; proof: CreativePreservationProofBindingV1 }>
+  | Readonly<{ kind: 'two-region-composition'; proof: CreativeTwoRegionCompositionBindingV1 }>;
+export interface CreativeTwoRegionCompositionBindingV1 {
+  readonly candidate: CreativeCandidateIdentityV1;
+  readonly recipeDigest: string;
+  readonly referenceCandidateId: string;
+  readonly referenceRecipeDigest: string;
+  readonly parentCandidateId: string;
+  readonly regionAcceptanceId: string;
+  readonly maskDigest: string;
+  readonly insideRecipeDigest: string;
+  readonly outsideRecipeDigest: string;
+  readonly rendererGeneration: number;
+  readonly proofDigest: string;
+}
+export interface CreativeTwoRegionCompositionHandleV1 {
+  readonly kind: 'creative-two-region-composition-v1';
+  readonly token: object;
+}
+/** Host-local prepared values cannot arrive through a presentation/provider intent. */
+export interface CreativePreparedCandidateV1 {
+  readonly candidate: CreativeCandidateRecordV1;
+  readonly document: Document;
+  readonly head: CreativeSourceHeadHandleV1;
+  readonly affectedEffectNodeIds: readonly string[];
+  readonly resources: readonly TransientLayerResourceRequestV1[];
+}
+export type CreativePreparedAcceptanceV1 =
+  | Readonly<{ evidence: CreativeWholePhotoExactEvidenceV1; handle: null }>
+  | Readonly<{ evidence: Extract<CreativeCandidateAcceptanceEvidenceV1, { readonly kind: 'preserve-complement' }>; handle: CreativePreservationProofHandleV1 }>
+  | Readonly<{ evidence: Extract<CreativeCandidateAcceptanceEvidenceV1, { readonly kind: 'two-region-composition' }>; handle: CreativeTwoRegionCompositionHandleV1 }>;
+
+export interface CreativeLightBalanceOwnedEffectsV1 {
+  readonly insideExposureEffectId: string;
+  readonly outsideExposureEffectId: string;
+}
+export interface CreativeSeriesDocumentInputV1 {
+  readonly sourceDocument: Document;
+  readonly sourceLayerId: string;
+  readonly treatment: Extract<CreativeTypedCandidateV1, { readonly templateId: 'exposure-temperature-v1' }>;
+  readonly ownedEffectIds: readonly [string, string];
+  readonly ownedAdjustmentLayerIds: readonly [string, string];
+}
+export type CreativeCompositionFrameV1 = Readonly<Omit<CreativePreservationFrameV1, 'role'> & {
+  role: 'reference' | 'inside' | 'outside' | 'candidate';
+}>;
+export interface CreativeTwoRegionCompositionInputV1 {
+  readonly reference: CreativeCompositionFrameV1;
+  readonly inside: CreativeCompositionFrameV1;
+  readonly outside: CreativeCompositionFrameV1;
+  readonly candidate: CreativeCompositionFrameV1;
+  readonly region: CreativeAcceptedRegionSnapshotV1;
+  readonly binding: CreativeTwoRegionCompositionBindingV1;
+}
+export interface CreativeTwoRegionCompositionPortV1 {
+  proveComposition(input: CreativeTwoRegionCompositionInputV1): CreativeTwoRegionCompositionHandleV1 | null;
+  resolveCompositionProof(handle: CreativeTwoRegionCompositionHandleV1): CreativeTwoRegionCompositionBindingV1 | null;
+  compositionProofIsCurrent(handle: CreativeTwoRegionCompositionHandleV1, binding: CreativeTwoRegionCompositionBindingV1): boolean;
+  revokeCompositionProof(handle: CreativeTwoRegionCompositionHandleV1): void;
+  clear(): void;
+}
+export interface CreativeCoordinatorHostV1 extends Pick<CreativeCandidateHostPortV1, 'sourceHeadIsCurrent' | 'showCandidate' | 'displayedCandidateIsCurrent'> {
+  bindPreservationProof(frame: CreativeDisplayedCandidateHandleV1, proof: CreativePreservationProofHandleV1): boolean;
+  bindCompositionProof(frame: CreativeDisplayedCandidateHandleV1, proof: CreativeTwoRegionCompositionHandleV1): boolean;
+  clear(): boolean;
+  recoveryRequired(): boolean;
+}
+export interface CreativeSessionCoordinatorPortsV1 {
+  readonly initialState: CreativeSessionStateV1;
+  readonly host: CreativeCoordinatorHostV1;
+  readonly prepare: (state: CreativeSessionStateV1, identity: CreativeCandidateIdentityV1, intent: CreativeIntentV1, signal: AbortSignal) => Promise<CreativePreparedCandidateV1 | CreativeRefusalCodeV1>;
+  readonly prove: (prepared: CreativePreparedCandidateV1, frame: CreativeDisplayedCandidateHandleV1, signal: AbortSignal) => Promise<CreativePreparedAcceptanceV1 | null>;
+  readonly publish: (prepared: CreativePreparedCandidateV1, frame: CreativeDisplayedCandidateHandleV1, acceptance: CreativePreparedAcceptanceV1, signal: AbortSignal) => Promise<CreativePublicationOutcomeV1>;
+}
+export interface CreativeSessionCoordinatorV1 {
+  getState(): CreativeSessionStateV1;
+  getView(): CreativeSessionViewV1;
+  subscribe(listener: () => void): () => void;
+  request(intent: CreativeIntentV1, text: string): Promise<boolean>;
+  acceptRegion(binding: CreativeRegionBindingRefV1): boolean;
+  removeRegion(): void;
+  keep(binding: CreativeDraftBindingV1): Promise<boolean>;
+  stop(): void;
+  dispose(): void;
+}
+/** Advanced actions carry closed scalars or locally registered IDs, never Documents. */
+export type CreativeAdvancedPresentationIntentV1 =
+  | Readonly<{ type: 'change-light-balance'; binding: CreativeDraftBindingV1; balanceMillistops: number; liftMillistops: number }>
+  | Readonly<{ type: 'select-direction'; binding: CreativeDraftBindingV1; directionId: CreativeDirectionIdV1 }>
+  | Readonly<{ type: 'select-planned-candidate'; binding: CreativeDraftBindingV1 | null; requestId: string; candidateIndex: number }>
+  | Readonly<{ type: 'plan-candidates'; binding: CreativeDraftBindingV1 | null; text: string }>
+  | Readonly<{ type: 'review-result'; binding: CreativeDraftBindingV1; clauses: readonly CreativeCritiqueClauseV1[] }>
+  | Readonly<{ type: 'borrow-temperature'; binding: CreativeDraftBindingV1; candidateId: string }>
+  | Readonly<{ type: 'remove-local-reference' }>
+  | Readonly<{ type: 'save-example'; binding: CreativeDraftBindingV1; projectId: string }>
+  | Readonly<{ type: 'use-saved-example' | 'delete-saved-example'; projectId: string; exampleId: string }>;
+export interface CreativeCanvasSessionControllerV1 {
+  getView(): CreativeSessionViewV1;
+  subscribe(listener: () => void): () => void;
+  dispatch(intent: CreativePresentationIntentV1 | CreativeAdvancedPresentationIntentV1): Promise<boolean>;
+  /** Explicit file-picker transport, separate from serializable command intents. */
+  selectLocalReference(blob: Blob): Promise<boolean>;
+  dispose(): void;
+}
