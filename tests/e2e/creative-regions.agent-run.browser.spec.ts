@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import type { Layer } from '@/model/Layer';
+import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { CreativeAcceptedRegionSnapshotV1, CreativeCompositionFrameV1, CreativeTwoRegionCompositionInputV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import type { Selection } from '@/model/Selection';
 
 /** CC2 nonpublishing GPU fixture; no fake bridge or same-function expected output. */
@@ -13,7 +16,8 @@ test('creative regional resources preserve native outside pixels and canonical p
     const { createSelectionFromMask } = await import('/src/model/Selection.ts');
     const { captureRawTextureSnapshot } = await import('/src/engine/gl/rawTextureSnapshot.ts');
     const { reviewedMaskReadbackAlpha8V1 } = await import('/src/lib/automation/agent/layer/agentReviewedSelectionMaskExecution.ts');
-    const { creativeRegionPixelFixtureV1 } = await import('/tests/e2e/creative-region-fixtures.ts');
+    const fixtureModuleUrl = '/tests/e2e/creative-region-fixtures.ts';
+    const { creativeRegionPixelFixtureV1 } = await import(fixtureModuleUrl) as typeof import('./creative-region-fixtures');
     const { buildCreativeRegionMaskResourceV1, creativeMaskReadbackMatchesRegionV1 } = await import('/src/lib/automation/agent/creative/regions/regionalMaskResources.ts');
     const { reviewedSelectionAlpha8DigestV1 } = await import('/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts');
     const fixture = creativeRegionPixelFixtureV1();
@@ -35,7 +39,7 @@ test('creative regional resources preserve native outside pixels and canonical p
         Object.defineProperty(context, 'getExtension', { value: (name: string) => name === 'EXT_color_buffer_float' ? null : original(name) });
       }
       const compositor=new Compositor(canvas);
-      const gl=compositor.gl;
+      const gl=context;
       const rendererExt=gl.getExtension('WEBGL_debug_renderer_info');
       const renderer=rendererExt?gl.getParameter(rendererExt.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
       const mode=forceFallback?'rgba8-forced-feature-detection':'rgba16f-native';
@@ -53,7 +57,9 @@ test('creative regional resources preserve native outside pixels and canonical p
         const snap=captureRawTextureSnapshot(gl,fbo.texture,'resource-color');
         return {storage:snap.storage,data:Array.from(snap.data,x=>snap.storage==='rgba8'?x/255:x)};
       };
-      const sourceBefore=captureRawTextureSnapshot(gl,compositor.resources.getTexture(base.id),'resource-color');
+      const sourceTexture = compositor.resources.getTexture(base.id);
+      if (!sourceTexture) throw Error('Source texture missing');
+      const sourceBefore=captureRawTextureSnapshot(gl,sourceTexture,'resource-color');
       const C=raw([base]);
       const R=raw([top]);
       const topMasked={...top,hasMask:true,maskEnabled:true};
@@ -109,12 +115,14 @@ test('creative regional resources preserve native outside pixels and canonical p
         if(v!==C.data[k])liveSelectionOutsideMismatch++;
       }
       compositor.resources.updateSelectionTexture(w,h,null);
-      const sourceAfter=captureRawTextureSnapshot(gl,compositor.resources.getTexture(base.id),'resource-color');
+      const sourceAfter=captureRawTextureSnapshot(gl,sourceTexture,'resource-color');
       const sourceMismatch=Array.from(sourceAfter.data).filter((v,i)=>v!==sourceBefore.data[i]).length;
       const transparent=createRasterLayer({name:'Negative alpha',width:w,height:h});
       const transparentPixels=fixture.nonOpaqueRgba8;
       compositor.uploadPixelsToLayer(transparent.id,w,h,transparentPixels);
-      const alphaSnap=captureRawTextureSnapshot(gl,compositor.resources.getTexture(transparent.id),'resource-color');
+      const alphaTexture = compositor.resources.getTexture(transparent.id);
+      if (!alphaTexture) throw Error('Alpha fixture texture missing');
+      const alphaSnap=captureRawTextureSnapshot(gl,alphaTexture,'resource-color');
       // Scan native storage: upload flips source rows; assuming the first raw row
       // corresponds to the first supplied source row would miss these negatives.
       const alphaValues=Array.from(alphaSnap.data).filter((_,i)=>i%4===3).map(a=>alphaSnap.storage==='rgba8'?a/255:a).filter(a=>a<1);
@@ -147,4 +155,69 @@ test('creative regional resources preserve native outside pixels and canonical p
     expect(summary.zeroSamples).toBeGreaterThan(0);
     expect(summary.canonicalReadbackMatches).toBe(true);
   }
+});
+
+/** Full native HDR carriers; source-over comparison is independent of the builder. */
+test('creative two-region HDR composition proves both branches and retained corrections', async ({ page }, testInfo) => {
+ await page.goto('/');
+ const results=await page.evaluate(async()=>{
+  const {Compositor}=await import('/src/engine/Compositor.ts');
+  const {createRasterLayer}=await import('/src/model/Layer.ts');
+  const {createDocument}=await import('/src/model/Document.ts');
+  const {captureRawTextureSnapshot}=await import('/src/engine/gl/rawTextureSnapshot.ts');
+  const fixtureModuleUrl = '/tests/e2e/creative-region-fixtures.ts';
+  const {creativeRegionPixelFixtureV1}=await import(fixtureModuleUrl) as typeof import('./creative-region-fixtures');
+  const {buildCreativeRegionMaskResourceV1}=await import('/src/lib/automation/agent/creative/regions/regionalMaskResources.ts');
+  const {reviewedSelectionAlpha8DigestV1}=await import('/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts');
+  const {evaluateCreativeTwoRegionCompositionV1,createCreativeTwoRegionCompositionRegistryV1}=await import('/src/lib/automation/agent/creative/regions/regionalCompositionProof.ts');
+  const fixture=creativeRegionPixelFixtureV1();
+  const {width:w,height:h,approvedAlpha8:q,opaqueRgba8:source}=fixture;
+  // Explicit saturated witnesses reach the admitted 16x range, including q=0 and feather.
+  for(const pixel of [0,2,3,4,5,6,7])source.set([255,255,255,255],pixel*4);
+  const stamp={documentId:'doc',revision:1,generation:1,resourceGeneration:1,snapshotId:'source'};
+  const region: CreativeAcceptedRegionSnapshotV1={binding:{acceptanceId:'region',referenceCandidateId:'reference',source:stamp,width:w,height:h,maskDigest:reviewedSelectionAlpha8DigestV1(w,h,q)!,sourceGridMapping:'identity-v1'},approvedAlpha8:q,resourceGeneration:1};
+  const exposure=(id: string,value: number): AdjustmentNode=>({id,type:'exposure',enabled:true,params:{exposure:value,blackLevel:0}});
+  const summaries=[];
+  for(const fallback of [false,true]){
+   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+   const gl=canvas.getContext('webgl2',{alpha:true,premultipliedAlpha:false,antialias:false,depth:false,stencil:false});
+   if (!gl) throw Error('WebGL2 unavailable');
+   if(fallback){const get=gl.getExtension.bind(gl);Object.defineProperty(gl, 'getExtension', { value: (name: string) => name==='EXT_color_buffer_float'?null:get(name) });}
+   const compositor=new Compositor(canvas);
+   const ext=gl.getExtension('WEBGL_debug_renderer_info');const renderer=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
+   const base=createRasterLayer({name:'outside',width:w,height:h});
+   const top=createRasterLayer({name:'inside',width:w,height:h});
+   compositor.uploadPixelsToLayer(base.id,w,h,source);compositor.duplicateLayerTexture(base.id,top);
+   const mask=buildCreativeRegionMaskResourceV1(region,top.id);if (!mask) throw Error('Mask admission failed');compositor.resources.uploadMaskData(top.id,w,h,mask.data);
+   let revision=0;
+   const raw=(layers: Layer[])=>captureRawTextureSnapshot(gl,compositor.composite({...createDocument({name:'HDR synthetic',width:w,height:h,layers}),revision:++revision}).texture,'resource-color');
+   const refEffects=[exposure('frozen-exposure',2)];
+   const reference=raw([{...base,effects:refEffects}]);
+   for(const outsideEV of [2,-2])for(const temperature of [.2,-.2]){
+    const outsideLayer={...base,effects:[...refEffects,exposure('outside-exposure',outsideEV)]};
+    const insideLayer: Layer={...top,effects:[...refEffects,{id:'owned-temp',type:'color-temperature',enabled:true,params:{temperature,tint:0}},exposure('inside-exposure',2)]};
+    const outside=raw([outsideLayer]),inside=raw([insideLayer]),candidate=raw([outsideLayer,{...insideLayer,hasMask:true,maskEnabled:true}]);
+    const frame=(role: CreativeCompositionFrameV1['role'],recipeDigest: string,pixels: RawTextureSnapshot): CreativeCompositionFrameV1=>({role,candidateId:role==='reference'?'reference':'candidate',recipeDigest,source:stamp,rendererGeneration:1,pixels});
+    const input: CreativeTwoRegionCompositionInputV1={region,reference:frame('reference','reference-recipe',reference),outside:frame('outside','outside-recipe',outside),inside:frame('inside','inside-recipe',inside),candidate:frame('candidate','recipe',candidate),binding:{candidate:{sessionId:'session',candidateId:'candidate',parentCandidateId:'parent',referenceCandidateId:'reference',source:stamp,intentRevision:1,sequence:1},recipeDigest:'recipe',referenceRecipeDigest:'reference-recipe',insideRecipeDigest:'inside-recipe',outsideRecipeDigest:'outside-recipe',referenceCandidateId:'reference',parentCandidateId:'parent',regionAcceptanceId:'region',maskDigest:region.binding.maskDigest,rendererGeneration:1,proofDigest:'untrusted'}};
+    const report=evaluateCreativeTwoRegionCompositionV1(input);
+    const proof=createCreativeTwoRegionCompositionRegistryV1().proveComposition(input);
+    const values=(frame: RawTextureSnapshot)=>Array.from(frame.data,x=>frame.storage==='rgba8'?x/255:x);
+    summaries.push({fallback,renderer,outsideEV,temperature,storage:candidate.storage,report,minted:proof!==null,maximumOutside:Math.max(...values(outside)),maximumInside:Math.max(...values(inside)),sourceDimensions:[w,h],candidate:values(candidate),inside:values(inside),outside:values(outside),q:Array.from(q)});
+   }
+   compositor.dispose();
+  }
+  return summaries;
+ });
+ const evidencePath = testInfo.outputPath('creative-native-hdr-composition.json');
+ await writeFile(evidencePath, JSON.stringify(results, null, 2));
+ await testInfo.attach('creative-native-hdr-composition', {path:evidencePath, contentType:'application/json'});
+ expect(results).toHaveLength(8);
+ for (const result of results) {
+  expect(result.report.code, JSON.stringify(result)).toBe('proven');
+  expect(result.minted).toBe(true);
+  expect(result.report.outsideMismatches).toBe(0);
+  expect(result.report.outsideSamples).toBe(32);
+  expect(result.report.comparedSamples).toBe(128);
+  if (!result.fallback && result.outsideEV === 2) expect(result.maximumOutside).toBe(16);
+ }
 });
