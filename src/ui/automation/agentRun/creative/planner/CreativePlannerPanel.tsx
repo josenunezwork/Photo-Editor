@@ -52,7 +52,7 @@ export function CreativePlannerPanel({ host, contextKey, canPlan = false, canRev
   const prepare = async (kind: 'directions' | 'critique'): Promise<void> => {
     if (sending.current || (kind === 'directions' ? !canPlan : !canReview)) return;
     sending.current = true;
-    active.current?.abort(); host.cancel();
+    active.current?.abort();
     const controller = new AbortController(); active.current = controller;
     const currentEpoch = ++epoch.current;
     if (kind === 'directions') { setProposal(null); setSelected(null); setCritique(null); }

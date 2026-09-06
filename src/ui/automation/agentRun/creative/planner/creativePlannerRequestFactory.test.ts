@@ -9,7 +9,7 @@ import { prepareCreativePlannerCritiqueV1, prepareCreativePlannerDirectionsV1 } 
 async function fixture(regional = false) {
   const source = sourceFixture(), candidate = initialCandidateFixture();
   let context: CreativeWorkspaceSessionContextV1 = { source, assignmentId: 'assignment-1', sourceDigest: 'source-digest', sessionId: 'session-1', intentRevision: 1, sequence: 1,
-    candidate: regional ? candidate : null, reference: regional ? candidate : null, retainedCandidates: [], treatment: null,
+    candidate: regional ? candidate : null, reference: regional ? candidate : null, retainedCandidates: [], treatment: null, lightBalance: null, lastSettlement: null,
     correctionContext: regional ? { source, parent: candidate, ownership: candidate.ownership, region: regionFixture() } : null };
   const bytes = encodeRgba8Png({ width: 2, height: 1, data: new Uint8Array([200, 100, 20, 255, 80, 150, 220, 255]) });
   const digest = await sha256Bytes(bytes);
