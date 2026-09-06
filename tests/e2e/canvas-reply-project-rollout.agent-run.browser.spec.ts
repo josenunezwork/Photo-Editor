@@ -333,8 +333,10 @@ test('keeps the ADR 0028 bridge, verbatim, for a kept run bound to no Assignment
   browserErrors.assertClean();
 });
 
-for (const sixPhotoStory of [false, true]) {
-test(sixPhotoStory ? 'reviews six mixed-light photos with sunset and monochrome exceptions then restores the real selected result' : 'saves the kept example and executes only the explicitly selected per-photo plan', async ({ page }) => {
+for (const story of ['three', 'six', 'stop'] as const) {
+const sixPhotoStory = story !== 'three';
+const stopRemaining = story === 'stop';
+test(stopRemaining ? 'stops an accepted six-photo series and preserves every uncommitted source' : sixPhotoStory ? 'reviews six mixed-light photos with sunset and monochrome exceptions then restores the real selected result' : 'saves the kept example and executes only the explicitly selected per-photo plan', async ({ page }) => {
   const otherCount = sixPhotoStory ? 5 : 2;
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
@@ -349,7 +351,7 @@ test(sixPhotoStory ? 'reviews six mixed-light photos with sunset and monochrome 
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
   const api = libraryApi(page);
   const created = await api.createProject('Per-photo series');
-  const before = await page.evaluate(async ({ projectId, sixPhotoStory }) => {
+  const before = await page.evaluate(async ({ projectId, sixPhotoStory, stopRemaining }) => {
     const { createBlankDocument } = await import('/src/model/Document.ts');
     const { saveProjectDocumentSnapshot } = await import('/src/lib/library/projectDocuments.ts');
     const { loadProjectStrict, saveProject } = await import('/src/lib/library/libraryDb.ts');
@@ -358,17 +360,18 @@ test(sixPhotoStory ? 'reviews six mixed-light photos with sunset and monochrome 
     const project = await loadProjectStrict(projectId); if (!project) throw new Error('Project missing.');
     for (const value of [100, 110, ...(sixPhotoStory ? [30, 160, 95] : [])]) {
       const title = value === 30 ? 'Dim Room' : value === 160 ? 'Sunset Mood' : value === 95 ? 'Monochrome Porch' : `Photo ${value}`;
-      const document = createBlankDocument(64, 64, title), data = new Uint8Array(64 * 64 * 4);
+      const size = stopRemaining ? 1024 : 64;
+      const document = createBlankDocument(size, size, title), data = new Uint8Array(size * size * 4);
       for (let i = 0; i < data.length; i += 4) { data[i] = value; data[i + 1] = value === 160 ? 90 : value; data[i + 2] = value === 160 ? 55 : value; data[i + 3] = 255; }
-      const pixels = { width: 64, height: 64, data };
+      const pixels = { width: size, height: size, data };
       const tileDocumentId = await saveProjectDocumentSnapshot({ document, composite: pixels, readLayerPixels: () => pixels, readMaskPixels: () => null });
-      project.documents.push({ id: `target-${value}`, title: document.name, width: 64, height: 64, layerCount: 1, thumbnail: null, addedAt: Date.now(), revisionAtAdd: document.revision, source: { kind: 'snapshot', tileDocumentId, fidelity: 'editable' } });
+      project.documents.push({ id: `target-${value}`, title: document.name, width: size, height: size, layerCount: 1, thumbnail: null, addedAt: Date.now(), revisionAtAdd: document.revision, source: { kind: 'snapshot', tileDocumentId, fidelity: 'editable' } });
     }
     project.updatedAt = Date.now(); await saveProject(project);
     useLibraryStore.setState((state) => ({ projects: state.projects.map((entry) => entry.id === project.id ? project : entry) }));
     useEditorStore.getState().setExperienceMode('pro');
     return project.documents.map((ref) => ({ id: ref.id, source: ref.source }));
-  }, { projectId: created.id, sixPhotoStory });
+  }, { projectId: created.id, sixPhotoStory, stopRemaining });
   await api.runEditorCommand('editor.window.toggle-project-panel');
   const add = page.locator(`[data-project-add-document="${created.id}"]`); await expect(add).toBeEnabled(); await add.click();
   await expect.poll(async () => (await projectSummary(page, created.id)).documents.length).toBe(otherCount + 1);
@@ -420,13 +423,36 @@ test(sixPhotoStory ? 'reviews six mixed-light photos with sunset and monochrome 
   expect(saved.project?.documents.slice(0, otherCount).map((ref) => ({ id: ref.id, source: ref.source }))).toEqual(before);
   expect(saved.jobs).toBe(0);
   await manifest.getByRole('button', { name: MANIFEST.inspect(canary.title), exact: true }).click();
-  await manifest.getByRole('checkbox', { name: MANIFEST.choose('Photo 110'), exact: true }).uncheck();
-  if (sixPhotoStory) await manifest.getByRole('checkbox', { name: MANIFEST.choose('Monochrome Porch'), exact: true }).uncheck();
+  if (!stopRemaining) {
+    await manifest.getByRole('checkbox', { name: MANIFEST.choose('Photo 110'), exact: true }).uncheck();
+    if (sixPhotoStory) await manifest.getByRole('checkbox', { name: MANIFEST.choose('Monochrome Porch'), exact: true }).uncheck();
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   const marks = page.getByRole('region', { name: 'Agent Preview Controls' });
   if (await marks.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).isVisible()) await marks.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).click();
-  await manifest.getByRole('button', { name: MANIFEST.accept(1), exact: true }).click();
+  await manifest.getByRole('button', { name: MANIFEST.accept(stopRemaining ? 3 : 1), exact: true }).click();
   await expect(manifest.getByText(MANIFEST.submitted)).toBeVisible();
+  if (stopRemaining) {
+    await workspace.getByRole('button', { name: INTENT.stopRemaining, exact: true }).click();
+    await expect(workspace.getByText(INTENT.stoppedSubmitted, { exact: true })).toBeVisible();
+    await expect.poll(async () => page.evaluate(async () => {
+      const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
+      return (await automationJobsDatabase.list()).jobs.find((job) => job.plan.kind === 'creative-series-adaptation-v1')?.status;
+    })).toBe('interrupted');
+    const stopped = await page.evaluate(async (id) => {
+      const { loadProjectStrict } = await import('/src/lib/library/libraryDb.ts');
+      const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
+      const job = (await automationJobsDatabase.list()).jobs.find((entry) => entry.plan.kind === 'creative-series-adaptation-v1');
+      return { project: await loadProjectStrict(id), items: job ? (await automationJobsDatabase.listItems(job.id)).items : [] };
+    }, created.id);
+    expect(stopped.items).toHaveLength(3);
+    const unfinished = stopped.items.filter((item) => item.libraryVersion?.state !== 'committed');
+    expect(unfinished.length).toBeGreaterThan(0);
+    for (const item of unfinished) expect(stopped.project?.documents.find((ref) => ref.id === item.documentRefId)?.source).toEqual(before.find((ref) => ref.id === item.documentRefId)?.source);
+    for (const id of ['target-30', 'target-160']) expect(stopped.project?.documents.find((ref) => ref.id === id)?.source).toEqual(before.find((ref) => ref.id === id)?.source);
+    errors.assertClean();
+    return;
+  }
   await expect.poll(async () => page.evaluate(async () => {
     const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
     return (await automationJobsDatabase.list()).jobs.find((job) => job.plan.kind === 'creative-series-adaptation-v1')?.status;
