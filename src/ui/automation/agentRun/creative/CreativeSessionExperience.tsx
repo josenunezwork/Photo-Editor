@@ -14,6 +14,7 @@ export interface CreativeSessionExperienceProps {
   readonly onIntent: (intent: CreativePresentationIntentV1) => void | Promise<unknown>;
   readonly compact?: boolean;
   readonly regionDrawing?: boolean;
+  readonly comparing?: boolean;
   readonly composerRef?: Ref<HTMLTextAreaElement>;
   /** Existing Agent Run/History navigation is supplied by the owning host. */
   readonly fallback?: ReactNode;
@@ -27,7 +28,7 @@ function bindingKey(binding: CreativeDraftBindingV1 | null): string {
 }
 
 /** Mount inside the existing workspace/peek owner; this component owns no modal or pixels. */
-export function CreativeSessionExperience({ view, draft, onDraftChange, onIntent, composerRef, fallback, regionActions, compact = false, regionDrawing = false }: CreativeSessionExperienceProps) {
+export function CreativeSessionExperience({ view, draft, onDraftChange, onIntent, composerRef, fallback, regionActions, compact = false, regionDrawing = false, comparing = false }: CreativeSessionExperienceProps) {
   const id = useId();
   const displayedKey = bindingKey(view.displayedBinding);
   const draftKey = bindingKey(view.draftBinding);
@@ -117,7 +118,7 @@ export function CreativeSessionExperience({ view, draft, onDraftChange, onIntent
         {view.displayedBinding && !drawing ? <button type="button" className={CREATIVE_PRIMARY_CLASS} aria-describedby={`${id}-keep`} disabled={mutationDisabled || !view.actions.keep.enabled || preservationBlocked} onClick={() => contextualAction('keep')}>{COPY.keep}</button> : null}
         {compact && view.displayedBinding && view.regionStatus === 'candidate' ? <button type="button" className={CREATIVE_PRIMARY_CLASS} disabled={mutationDisabled || !view.actions['accept-region'].enabled} onClick={() => contextualAction('accept-region')}>{COPY.acceptRegion}</button> : null}
         {compact && view.displayedBinding && !drawing && (view.regionStatus === 'none' || view.regionStatus === 'stale') ? <button type="button" className={CREATIVE_CONTROL_CLASS} disabled={mutationDisabled || !view.actions['request-region'].enabled} onClick={() => contextualAction('request-region')}>{COPY.requestRegion}</button> : null}
-        {view.displayedBinding && !drawing ? <button type="button" className={CREATIVE_CONTROL_CLASS} disabled={!view.actions.compare.enabled} onClick={() => contextualAction('compare')}>{COPY.compare}</button> : null}
+        {view.displayedBinding && !drawing ? <button type="button" className={CREATIVE_CONTROL_CLASS} aria-pressed={comparing} disabled={!view.actions.compare.enabled} onClick={() => contextualAction('compare')}>{comparing ? COPY.returnToPreview : COPY.compare}</button> : null}
         {view.actions.cancel.enabled ? <button type="button" className={CREATIVE_CONTROL_CLASS} onClick={() => emit({ type: 'cancel' })}>{COPY.cancel}</button> : null}
         {view.actions.stop.enabled ? <button type="button" className={CREATIVE_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{COPY.stop}</button> : null}
       </div>

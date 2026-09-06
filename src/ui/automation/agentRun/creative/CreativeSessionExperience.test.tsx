@@ -181,6 +181,25 @@ describe('CreativeSessionExperience controlled presentation', () => {
     expect(input.onIntent).toHaveBeenLastCalledWith({ type: 'stop' });
   });
 
+  it('shows the host-confirmed comparison state and an explicit way back to the preview', () => {
+    const input = props({ view: preview() });
+    const rendered = render(<CreativeSessionExperience {...input} />);
+    const compare = screen.getByRole('button', { name: COPY.compare });
+    expect(compare.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(compare);
+    expect(input.onIntent).toHaveBeenLastCalledWith({ type: 'compare', binding });
+    expect(compare.getAttribute('aria-pressed')).toBe('false');
+    rendered.rerender(<CreativeSessionExperience {...input} comparing />);
+    const returnButton = screen.getByRole('button', { name: COPY.returnToPreview });
+    expect(returnButton).toBe(compare);
+    expect(returnButton.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(returnButton);
+    expect(input.onIntent).toHaveBeenLastCalledWith({ type: 'compare', binding });
+    expect(input.onIntent).toHaveBeenCalledTimes(2);
+    rendered.rerender(<CreativeSessionExperience {...input} comparing={false} />);
+    expect(screen.getByRole('button', { name: COPY.compare }).getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('keeps drafts visible during uncertain recovery and exposes host fallback without a modal', () => {
     const input = props({ view: preview({ phase: 'recovery-required' }), draft: 'Less warmth', fallback: <a href="#history">History</a> });
     render(<CreativeSessionExperience {...input} />);
