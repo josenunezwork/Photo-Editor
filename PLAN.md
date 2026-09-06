@@ -2267,3 +2267,8 @@ The owner requested seven more creative optimization rounds. Parallel Astra anal
 mechanisms from the remaining measured costs; implementation and benchmarks retain isolated
 worktrees and one serial test slot. The [spec](.codex/tsp3-seven-performance-rounds.md) records
 round ownership, proof preservation, rejection criteria and the final integration gates.
+
+Six rounds are integrated: compact real editor fixtures, secondary mounted goal entry, source-scan
+reuse, isolated module-browser hosting, exhaustive numerical scans and compiler/CLI startup. Each
+has controlled before/after evidence and review. The final runner partition is undergoing exact
+discovery, isolation, runtime-version and coverage verification before the combined full gates.
