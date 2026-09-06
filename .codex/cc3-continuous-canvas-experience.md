@@ -66,3 +66,29 @@ The orchestrator/CC9 runs the central `npm run verify:full` gate once on quiet i
 Return changed paths, exact base/head, contracts consumed, commands/results, live gesture evidence, measured request-to-first-audition and correction-to-audition timings, action count before the first image, mobile focus/visibility evidence, preserved-background proof, bundle deltas, and remaining unsupported states. Do not claim whole-route completion from component tests. Orchestrator owns PLAN/CHANGELOG/spec indexing; request these updates in the handoff.
 
 Use a dated block: `> **DEVIATION (implementation, YYYY-MM-DD):** assumed …; observed … [file:line]; built …; consequence …`. Explicitly report any unresolved CC-A decision, missing resource, or absent runtime port. Leave the established route usable rather than substituting unsafe behavior.
+
+## Implementation handoff — 2026-09-06
+
+> **DEVIATION (implementation, 2026-09-06):** The root explicitly accepted pre-commit **Keep** for this new route only. Existing `workspace/copy.ts` and existing hosts remain unchanged. CC3 renders this route-specific action; the host still owns accepted CC-A authority and exact publication.
+
+> **DEVIATION (implementation, 2026-09-06):** One CC3 writer implemented the nonoverlapping A/B presentation packets serially in `/private/tmp/cc-experience`, based on `811cc8c4` plus canonical CC1 schema `787c869f`. Region and session copy share `creativeSessionCopy.ts`; no second region-domain schema or authority model was added. The host/focus-ref seam is delivered directly on `CreativeSessionExperience`; a second wrapper or modal is unnecessary. CC3-C real-browser/peek proof remains an integration gate, not component evidence.
+
+### Delivered package and exact host contract
+
+All production files are NEW under `src/ui/automation/agentRun/creative/`: `CreativeSessionExperience.tsx`, `CreativeSessionComposer.tsx`, `CreativeSessionCorrection.tsx`, `CreativeRegionActions.tsx`, `creativeSessionCopy.ts`; interaction tests live in `CreativeSessionExperience.test.tsx`. No production consumer was added, so this commit is unmounted and earns no shipped-feature claim.
+
+Mount `CreativeSessionExperience` inside the existing workspace/peek owner. Required props are `view: CreativeSessionViewV1`, `draft: string`, `onDraftChange(text, binding: CreativeDraftBindingV1 | null)`, and `onIntent(intent: CreativePresentationIntentV1)`. Optional `composerRef` supplies existing host focus handoff; optional `fallback` supplies existing Agent Run/History navigation; optional `regionActions` replaces the default region slot. The component does not capture frames, mark pixels, execute, own insets, create dialogs, or create session grants.
+
+The host stores the supplied draft binding at first keystroke; subsequent edits retain it. On successful initial preview, clear the submitted initial text to make room for correction, retaining it in session intent if appropriate. Do not rebind a correction to an arriving preview. A mismatch in any source/candidate/reference/sequence/region field disables correction submission and offers explicit Clear Draft. CC1 ratified one explicit region-acceptance update: a retained draft with a null region ID may acquire the newly accepted region only when source, candidate, reference, and intent sequence still match exactly. Non-null prior region IDs and new frames never auto-rebind.
+
+All contextual intents carry the displayed inert binding; correction text carries its original draft binding. The host independently revalidates these fields and owns opaque frame/head handles. It supplies truthful action availability and phase transitions, including rejection acknowledgment, before another exclusive action. UI suppresses duplicate exclusive gestures while awaiting a changed view; compare, Cancel, and Stop remain host-admitted intents. Initial whole-photo audition requires no region UI. Regional Less/More and correction require accepted coverage. Keep is disabled during pending, failed, or unverifiable preservation, stale/recovery/stopped phases, and pending work. Success copy appears only after `phase: kept`.
+
+One region acceptance step is required. If the reused canvas ring provides the explicit final reviewed acceptance, the host proceeds directly to `regionStatus: accepted`. If ring input only supplies candidate coverage, show `regionStatus: candidate` and make Use This Region the sole final acceptance. Do not present both acceptance steps.
+
+### Verification boundary
+
+Focused interaction tests cover initial mask-free request, stable composer/focus, exact draft binding, stale rejection/clearing, IME and keyboard submission, explicit region acceptance, repeated Less/More, return from cancelled region review, all three non-proven preservation states, exact Keep and delayed success, Compare versus authority, Escape Cancel/Stop, and uncertain recovery/fallback. `npm run typecheck` and focused ESLint pass. Final exact counts and commands are reported with the lane commit.
+
+No full suite/build/browser command was run in this isolated UI packet. Real GPU preservation, atomic Undo/Redo, real pointer/touch/phone keyboard, peek transitions, bundle deltas after mounting, and first-audition/correction timings remain CC9/CC8 integration evidence. Root owns the eventual CHANGELOG/PLAN/maps updates; the new route must remain unclaimed until mounted and verified.
+
+Final isolated checks: 15/15 focused component tests; `npm run typecheck`; `npx eslint src/ui/automation/agentRun/creative --max-warnings 0`; `npm run ui:contract:check` (8 rules); `git diff --check`. All passed. No existing source host changed.
