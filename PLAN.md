@@ -2028,3 +2028,156 @@ margin (the stack measured 348.01).
 
 
 **Wave 1 landing note.** The four lanes above landed as one stack under north-star §12 — eviction → cr3d → cr9 → cr7c — plus the orchestrator's non-Agent reprice (348 → 351) and a wave fixer's two integration repairs (the noun hook reading the canvas optionally; the segmentation-boundary fixtures naming the reviewed set once). Wave 1 gate (quiet ground, copied `node_modules`) over the stacked tip `83835693` (rebased over one docs commit to land as `704e7532`): full serial Vitest **14,226 passed**, byte gates green (install-precache 1025.38 of 1126, Agent on-demand 399.52 of 430, non-Agent inside 351), the segmentation-boundary evaluator green against the real build, agent config **137 passed**, `chromium-desktop` **108 passed**. An earlier run of the same gate under a load average near twenty (system daemons plus an accidental concurrent suite) had produced sixteen unattributed browser reds; the quiet run is the record.
+
+## Canvas Reply — cr9b: "Do this to the other N" made reachable (2026-09-05)  ✅  ·  Phase D and the rehearsal mount → post-program follow-ons ⬜
+
+cr9's refused branch is now built on two values published on `AgentRunDecisionRegion`'s seam in one
+bannered region of `AgentRunWorkspace.tsx`: a kept-canary witness **derived** from the run's own status
+code — all four explicit Keep presses write it, and every undo, rewind, rollback and Stop clears it on the
+same render, so ADR 0075 decision 3 needs no second latch and an Instant *admission* is never mistaken for
+a Keep verdict — and a call-time Assignment identity reader, because the binding moves between two refs at
+the receipt's one-shot close. The branch lives inside `ApplyRunToProject` as §3B specifies, gated on four
+synchronous preconditions (local-planner source, minted recipe, standing Keep verdict, bound Assignment) so
+a provider seat or an un-kept run renders the ADR 0028 bridge with zero new bytes fetched — proven by two
+cases that require the Assignment store never to be read. The press re-resolves the whole eligibility and
+refuses unless the project, currentness, digests and *ordered* targets still match the screen, then writes
+one `executionAuthority: 'none'` job and registers one memory-only grant against its id before nudging the
+pump; the grant gate is wired to its producer at last. Four exact `agent-project` pins (ratified); the two
+modules the synchronous coordinator seam must reach stay precached. Eight dated deviations (§1N),
+including: the seam publishes the Assignment id, not its digest; the spec's e2e file name routed to a config
+without the local planner, so the scenario lives in `canvas-reply-project-rollout.agent-run.browser.spec.ts`;
+one copy sentence added for a failed durable write. **Refused, recorded, post-program (north-star §11.40):**
+Phase D — Morning Review's Cull half is charged to the non-Agent family, 3.02 kB of room against a
++6–10 kB estimate; §11.20 item 4 defers it rather than raising a fence — and the rehearsal adapters (a
+second hidden compositor, composite loader, tile-document builder, encoder), a lane of their own. Both are
+task chips for the owner. Opus lane (Playwright in-lane), orchestrator audit; landed with Wave 2 at
+`9c0b8cd6`.
+
+**Verification.** 470 targeted tests over 18 files including the six textual scans; lint 0/0; parity
+unchanged at 423; the browser scenario **2 passed** in `chromium-agent-run` on quiet ground, after the
+browser corrected the scenario three times (the exposure goal is a two-turn plan, so approval loops; the
+canary needs real pixels; the count is one because the fixture's second photo is open in a tab and is refused
+*by name*, which the scenario now asserts beside the count). Three lane mutation arms red and restored by
+sha256 (the Keep-verdict gate; the 23-target cap; the five-version refusal). Orchestrator mutant
+"the workspace publishes a Keep witness for every run" **survived** 16 tests: the branch's gate is pinned
+at the decision-region altitude with an injected witness (the lane's M1), but the workspace's derivation
+from the run's status code has no test of its own at the workspace altitude — a run that ended by undo or
+Stop must publish no witness. Recorded as a debt for the post-program follow-on that mounts Phase D (one
+workspace-altitude case), not a defect: the derivation is four lines and the region gate is proven. **Bytes:** entry 291.37 → 291.41, boot 518.24 → 518.27 (the eager slice +0.07
+against the ≤ 1.5 kB cap), install-precache 1025.27 → 1028.17 (+2.90: the grant gate and the two
+precached modules, against 97.83 of room after §11.38), Agent on-demand 399.51 → 403.07
+(`agent-project-lazy` 3.49 → 4.35), non-Agent 347.99 of 351 — all fences green, precache URLs 65 → 66.
+
+## Canvas Reply — cr6c: Look's phone seat, Circle It's toggle and the ring's phone seat (2026-09-05)  ✅
+
+cr1's peek registration learns two more owner kinds and its precedence becomes a declared table
+(`canvas-reply > run-history > look-marks > ring-assist`), pinned in both registration orders across all six
+ordered pairs — the earlier control-flow shape could not express a third kind, and an unranked kind can no
+longer win the strip at all. **Look's post-edit marks** (north-star §11.32): after a keyless commit at
+375 × 812 the sheet enters the non-modal seat instead of going back to `aria-modal` over the photograph;
+every value cr6b measured to prove the marks unreachable has flipped; a pin tap opens the shipped
+human-only provenance reading, the strip's `Read this change` reaches the same reading (a forwarded press
+— the canvas host is the only thing that starts a reading; a first attempt that recorded the focused pin on
+the published activation turned the authority scan red and was withdrawn, not weakened), and `Keep`,
+bound by identity to the one existing retirement, settles the marks and hands focus back. **cr7c's two tail
+items** (north-star §11.39): `Circle Region` is a visible Lasso mode arming the ring from the options bar
+(`LassoMode` gains `ring-assist`; the toggle table is exhaustive; the options bar needed no edit), and an
+armed ring gets its own seat entered by a labelled press in the composer's noun readout, because peek
+takes the goal field out of the tab order. **The browser found a real defect:** the ring seat's strip covered
+the candidate review it exists to make reachable — `CircleItCandidateHost` sat `absolute bottom-4` inside
+the canvas section while cr1's strip is `fixed` at the same band and wins on z-order, so a touch aimed at
+`Use Selected Region` landed on `Back to Review`, which aborted the request; fixed with the inset cr1
+already publishes (`0px` with no strip, so desktop geometry is byte-identical), pinned in the wiring
+contract. Twelve dated deviations across the cr1 and cr6 specs, including six files beyond the brief's list
+with their reasons (a toggle that arms nothing is dormant code; the ring's state and abort controller live in
+the noun hook and the composer). Opus lane (Playwright in-lane), orchestrator audit; landed with Wave 2 at
+`9c0b8cd6`.
+
+**Verification.** 303 files / 3,934 targeted tests green across the touched directories; the six textual
+scans green; every `verify` step green; the four new browser scenarios plus the two touched spec files
+**14/14** in `chromium-agent-run`. Two lane mutation arms red and restored by sha256 (swapping
+`run-history` below `look-marks` → the ordered-pair assertion; a second settlement → AX33 clause 17).
+Orchestrator mutant "ring-assist outranks look-marks" → 1 red (`ranks all four owner kinds, in both registration orders`), restored by sha256. **Bytes:** Agent on-demand 399.51 → 400.54 (+1.03, all
+`agent-lazy`), every other fence ≤ +0.14, no new module, `vite.config.ts` untouched. Known and recorded:
+`inspectPixelProvenance` still blocks ~20 s and is now reachable from the strip too (the owner's task).
+
+## Canvas Reply — cr8-evidence: the critics on run-history frames and Look auditions, and the calibration corpus (2026-09-05)  ✅
+
+North-star §11.36's two refused seats, fed. **History frames:** the run loop's capture gate unions
+`AGENT_EDIT_CRITIC_INSPECTION_GROUPS_V1` into the one readback the outcome expectation already pays for —
+only while a live Instant grant could mark the edit, with the outcome halves still assigned under their
+original conditions so no verdict moves — and `markInstantCommand` binds the pair to the command it has
+just proven through a pure predecessor fence (`agentInstantRunHistoryReadingV1`: after = the published
+revision, before = exactly the revision below it, same document, or the edit carries no reading); the
+readings live on the witnessed-edit record, session-only, retired with the window, and reach **both** chip
+seats (the orchestrator's two forwarding lines on main gave the ordinary Instant seat its prop). **Look:**
+`AgentLookController` measures the auditioned frame through the same two ports the feed uses and hands
+`frameMeasurements` to its peek host, revoked on every generation bump. **The clipping calibration corpus**
+(§3.11, §10.6) landed and ran in `chromium-desktop`: 390 real handle presses over three fixture families
+in three sessions, adjudicated by an exhaustive per-pixel reference — 40 true positives, 350 true
+negatives, **zero false negatives and zero false positives per clipping code**; the point estimates meet
+§11.19 item 4 (FNR 0 ≤ 2 %, FPR 0 ≤ 5 %), the FPR interval is inside its target (1.09 %), and the
+false-negative 95 % Wilson upper bound is 8.76 % because 40 positives cannot tighten it (≈ 150 would;
+more sweep legs, not a different method) — recorded as the dated measurement in the cr8 spec, the constant
+byte-identical and asserted so by the corpus itself. Also: cr8b's disclosure gained its threshold supplier
+line, and the owner-token conjunct at the capture fence is no longer an equivalent mutant
+(`canvasReplyMeasurementIsLiveV1`, an exported predicate with the discriminating case). Seven dated
+deviations, including: two history seats, not one; the checkpoint diff refused because the run's receipt
+describes the *previous* mutation; a third bannered region in `AgentRunWorkspace.tsx`; Look's browser
+proof in `agent-run.browser.spec.ts` under a scoped 375 × 812 `test.use`. Opus lane (Playwright
+in-lane), orchestrator audit; landed with Wave 2 at `9c0b8cd6`.
+
+**Verification.** 13 files / 321 targeted tests including the six textual scans, plus the heavier
+workspace suites (152 more), green; every `verify` step green. Browser, run green: the Instant window
+scenario (posterize then sepia over an opaque ramp) shows "Printer — Highlight clipping increased …"
+under frame 1 only, `aria-describedby` links the option to it, the `Frame suggestions` region carries no
+control, and frame 2 loses the voice; the Look scenario at 375 × 812 renders the reading beside the staged
+Auto Contrast and loses it on `Back to Review`. Three lane mutation arms red and restored by sha256 (the
+predecessor conjunct; a verb in Look's record; the owner-token conjunct). Orchestrator mutant
+"the pairing fence accepts a before from another document" (`agentInstantRunHistoryReadingV1`) → 1 red
+(`refuses a pair read from a different document`) in 102, restored by sha256. Stacking note: cr6c and
+cr8-evidence each appended an "AX33 clause 17" to the touch-consent scan; the orchestrator kept both
+(cr8-evidence's is clause 18) and restored the two closers git had treated as shared suffix (8ad93193). **The union gate found what the lane could not:** with the reading mounted in the phone peek strip the strip grows to its 45 vh cap and covers the Look pins (44 px targets reduced to 11 px), so the second tap of cr6b's tap-twin rule landed on the strip and the pin's blur returned the audition to review; the `w2fix` Opus lane (d38c78a2…9c0b8cd6) proved it with `elementFromPoint`, made the marks overlay consume the strip inset cr1 publishes (0 px without a strip, desktop byte-identical), guarded a pin blur that lands inside Look's own surface, and adapted the pre-program Procedure Skill scenario to cr6c's designed seat (Keep first at 390 wide). Its two mutation arms red and restored by sha256 (the clamp; the blur boundary); the orchestrator's browser mutant "the reserved band ignores the canvas's bottom controls" → the Look phone scenario red (the pin under the zoom controls never activates), `CanvasView.tsx` restored by sha256. Trap 7 recorded in `docs/agents/e2e-discipline.md` (ea04043a). **Bytes:** Agent on-demand 399.52 → 400.55 (+1.03: `agent-lazy` +0.68,
+`agent-look-lazy` +0.35), every other fence flat, no new module, no new pin.
+
+## Canvas Reply — program close (2026-09-05)  ✅
+
+The nine-spec program "The Canvas Is the Reply" (`.codex/north-star-canvas-reply.md`, cr1–cr9) is landed on
+main as of `9c0b8cd6`. Thirty-odd lanes over three days: cr1, cr2, cr2b, cr3a, cr3b, cr3c, cr3d, the
+cr4 train (Half B, Half A, host, mount, peek, window, restore, hold), the RENAME lane, cr6, cr6b, cr6c,
+cr7 (Cut 0 + 1), cr7c, cr5a, cr8a with its evidence feed, cr8b, cr8c with its wire and the selector fix,
+cr8-evidence, cr9's inert half and cr9b, plus the orchestrator lanes for fences, roots, the byte runway, the
+two install-precache evictions and the dispatch-arm guard. Every lane was implemented by a Claude Opus
+subagent in its own worktree under a file-ownership brief, audited by the orchestrator with at least one
+mutation of its own, and landed by fast-forward behind a gate that, from the cr4 train on, ran the full
+serial Vitest suite, both byte gates and both Playwright configs — one gate per lane, then one per wave.
+
+**What the owner gets.** On the on-device planner seat: the canvas is the reply (a proposal, a plan step,
+a released strength, a Look, a Circle It region, a Fan candidate, a kept Instant window all appear on the
+photograph before anything commits, and one labelled press commits exactly one undoable entry); the
+strength handle on the proposal seat, the plan seat and the unplanned keyless seat; Instant windows of up
+to four edits over one restore point with the run-history chip, hold-to-compare, the Backslash hold and a
+two-press rewind; Look before and after an edit with pins that de-collide; Circle It over a live selection
+and with the ring assist and nouns; the Fan's two-to-four shipped Looks under a refusal; the critics' voices
+on the reviewed frame, on history frames and on Look auditions, the Jobs receipt with real ΔE, the Guard
+line after a keyless edit; and "Do this to the other N" over a kept canary with one non-evicting Library
+version per target. Provider seats are byte-identical throughout. Eight ADRs minted or amended (0069–0075
+and the 0034 amendments), forty-one north-star decisions (§11), a lane preamble with six textual scan
+suites and five browser traps, and an e2e discipline doc that now names the traps.
+
+**What the browser kept finding.** Roughly half of the blind scenarios failed on first run; roughly half
+of those were product defects nothing in jsdom could see. The ones worth remembering: a rail dead under
+StrictMode, an Instant window that never dispatched, a watchdog that revoked the window on its own first
+edit, a one-edit window, a Guard unreachable in every dev session and then unreachable on the keyless
+build, a proposal-seat release revoked by its own resolver's unmount, a consent button swallowed by pointer
+capture, a mask readback that is RGBA8 and row-reversed (and a shipped Mask → Selection that is therefore
+inverted — a task for the owner). Every one became a rule in the lane preamble.
+
+**Bytes at close.** Entry 291.96 of 340, boot 518.83 of 524, install-precache
+1028.75 of 1126 (after the evictions; 1123 before), Agent on-demand 405.06 of 430,
+non-Agent 348.03 of 351 — every fence green, every reprice measured and argued on the constant.
+
+**Left for the owner as task chips:** Phase D (Morning Review) with its own byte room; the rehearsal
+adapters and mount; Circle It's latency measurement; the Mask → Selection inversion; the Pixel Provenance
+stall; the vendor/editor split of the non-Agent fence; the in-suite Project Hub flake; the hardcoded
+status sentences; and cr9b's workspace-altitude witness case.

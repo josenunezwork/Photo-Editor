@@ -864,3 +864,17 @@ adapters (a second hidden compositor, composite loader, tile-document builder, e
 their own byte measurement). Both are recorded as post-program follow-ons for the owner: they add to a
 feature that now works end to end. The four `agent-project` pins the lane wrote are ratified; the two modules
 that must stay precached (the synchronous coordinator seam) are the +2.90 kB against 97.83 of room.
+
+### 12.5 Closing note (2026-09-05)
+
+Wave 2 landed as one stack (cr9b ← cr6c ← cr8-evidence, plus the orchestrator's clause-collision
+resolution and the `w2fix` lane) at `9c0b8cd6`. The union gate ran the full serial Vitest suite
+(14,283), both byte gates, `chromium-desktop` (112) and the whole agent config on quiet ground. It found
+two deterministic reds that no lane could see alone, which is what the union gate is for: cr8-evidence's
+Look measurement returned a switched audition to review before the second tap could approve it (geometric, proven with `elementFromPoint`: the critics' reading grew the phone peek strip to its 45 vh cap, 365 px over the pins' 44 px targets, so the second tap landed on the strip, blurred the pin, and the marks overlay's blur handler read that as "stop looking" — fixed by the marks consuming the one strip inset cr1 publishes, the fix cr6c had already landed for the candidate host, bc38797a),
+and the Procedure Skill scenario, which resizes to 390 × 720 after a keyless edit, now meets cr6c's
+designed post-edit marks seat and presses `Keep` first. Two orchestrator traps for the record: two lanes
+that append to the same textual scan conflict on the shared closers (git keeps them as common suffix, so a
+both-sides resolution must re-add them — parse-check the resolved file before gating), and a mutation must
+target the lane's own fence by name, not a remembered line number. The program is complete; the follow-ons
+are the owner's task chips listed in the PLAN close entry.
