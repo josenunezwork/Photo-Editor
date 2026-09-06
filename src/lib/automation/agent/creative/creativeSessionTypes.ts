@@ -831,6 +831,8 @@ export interface CreativeSessionCoordinatorV1 {
   getView(): CreativeSessionViewV1;
   subscribe(listener: () => void): () => void;
   request(intent: CreativeIntentV1, text: string): Promise<boolean>;
+  /** Trusted native-store observer only; invalidates pending work and records source drift. */
+  invalidateSource(source: CreativeSourceStampV1): void;
   acceptRegion(binding: CreativeRegionBindingRefV1): boolean;
   removeRegion(): void;
   keep(binding: CreativeDraftBindingV1): Promise<boolean>;
@@ -865,4 +867,16 @@ export interface CreativeTwoRegionCompositionReportV1 {
   readonly outsideMismatches: number;
   readonly maxError: number;
   readonly bound: number;
+}
+
+/** Replaces only a witnessed base-only whole-photo Keep; never accepts a regional pair. */
+export interface CreativeWholePhotoContinuationDocumentInputV1 {
+  readonly sourceDocument: Document;
+  readonly currentDocument: Document;
+  readonly expectedCurrentDocument: Document;
+  readonly sourceLayerId: string;
+  readonly treatment: CreativeWholePhotoTreatmentV1;
+  readonly ownedEffectIds: readonly string[];
+  readonly priorTreatment: CreativeWholePhotoTreatmentV1;
+  readonly priorOwnedEffectIds: readonly string[];
 }
