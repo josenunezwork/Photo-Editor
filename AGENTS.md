@@ -122,6 +122,7 @@ src/
         creative/     # continuous asking, regional correction, and explicit candidate review
           instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
+          planner/    # exact provider sharing review and bounded model directions
         hooks/        # Agent Run policy, keyboard, receipt, rewind, and candidate hooks
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review
