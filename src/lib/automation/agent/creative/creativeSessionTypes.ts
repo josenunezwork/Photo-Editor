@@ -322,6 +322,10 @@ export interface CreativeOwnedPairV1 {
   readonly correctionEffectId: string;
 }
 export interface CreativeCorrectionDocumentInputV1 {
+  /** Mutually exclusive with retainedInstrument; rebuilds a witnessed, still-speculative parent. */
+  readonly provisionalInstrument?: CreativeProvisionalInstrumentV1;
+  /** Output IDs only; the attested parent descriptor remains unchanged during first Keep. */
+  readonly provisionalInstrumentOutputEffects?: CreativeLightBalanceOwnedEffectsV1;
   /** Existing verified two-sided exposure nodes are retained exactly during a later warmth correction. */
   readonly retainedInstrument?: Readonly<CreativeLightBalanceOwnedEffectsV1 & { readonly intent: CreativeLightBalanceIntentV1 }>;
   /** Exact frozen reference value; omitted only for the legacy .18 initial template. */
@@ -879,4 +883,24 @@ export interface CreativeWholePhotoContinuationDocumentInputV1 {
   readonly ownedEffectIds: readonly string[];
   readonly priorTreatment: CreativeWholePhotoTreatmentV1;
   readonly priorOwnedEffectIds: readonly string[];
+}
+
+/** Inert closed parent recipe; a private host witness is separately required at publication. */
+export interface CreativeProvisionalInstrumentV1 extends CreativeLightBalanceOwnedEffectsV1 {
+  readonly parentCandidate: CreativeCandidateIdentityV1;
+  readonly parentRecipeDigest: string;
+  readonly intent: CreativeLightBalanceIntentV1;
+  readonly temperaturePermille: number;
+  readonly ownership: CreativeOwnedPairV1;
+  readonly inheritedEffectIds: readonly string[];
+}
+/** Minted only for an actually displayed parent; a child display does not invalidate this lineage witness. */
+export interface CreativeProvisionalInstrumentParentHandleV1 {
+  readonly kind: 'creative-provisional-instrument-parent-v1';
+  readonly token: object;
+}
+export interface CreativeProvisionalInstrumentParentPortV1 {
+  resolveProvisionalInstrumentParent(handle: CreativeProvisionalInstrumentParentHandleV1): CreativeProvisionalInstrumentV1 | null;
+  /** Recheck before and after resource allocation against the unchanged actual source head. */
+  provisionalInstrumentParentIsCurrent(handle: CreativeProvisionalInstrumentParentHandleV1, binding: CreativeProvisionalInstrumentV1, head: CreativeSourceHeadHandleV1): boolean;
 }
