@@ -2233,3 +2233,11 @@ prioritizes compilation caching with fresh processes, provenance synchronization
 work and qualified remaining interaction fixtures. Five Astra investigations run independently;
 heavy probes stay serial. Accept changes only with substantial measured benefit and preserved
 precision, invalidation, authority, isolation and coverage. Implementation follows causal probes.
+
+**Status note (2026-09-06):** integrated the independently reviewed compact fixtures for 22 Agent
+browser outcomes. Four matched eight-case runs passed; median wall fell 59.4% and CPU 83.8%.
+Compile-cache and renderer-cache hypotheses did not establish a large removable cost and produced
+no runtime changes. Two full-size mask-completion cases remain unchanged after paired diagnostics
+exposed an existing selection-mask resource gap; the spec records its precise follow-up boundary.
+Final integrated verify, serial Vitest and both browser suites are pending. Covered source/tests,
+runner configuration and thresholds remain identical to TSP1's green coverage result.

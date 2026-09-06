@@ -100,7 +100,9 @@ unanchored, so a fragment such as `home-library\.spec\.ts` also collects
 | `hosted-access.spec.ts`, `hosted-projects-sync.spec.ts` | 2 | `playwright.config.ts` / `chromium-hosted`: exact basename alternatives | hosted-mode dev server with test runtime configuration | `npm run test:e2e` |
 | `docs-screenshots.spec.ts` | 1 | `playwright.docs.config.ts` / implicit unnamed project: exact basename | dev server, documentation capture viewport | `npm run docs:screenshots` |
 
-Six non-spec files also live in `tests/e2e/`. `helpers.ts` is shared Playwright support. The
+Seven non-spec files also live in `tests/e2e/`. `helpers.ts` is shared Playwright support.
+`compact-agent-fixtures.ts` provides explicitly selected, real imported images for bounded Agent
+interaction cases; full-size rendering and resource witnesses retain their existing fixtures. The
 live-evaluator sources `agent-run-live-fixtures.ts`, `agent-run-live-score.ts`, and
 `live-gemini-evidence-publication.ts` are SHA-pinned by `scripts/check-docs.ts`; their two
 co-located `*.test.ts` files are Vitest, not Playwright. The scorer test is the one explicit

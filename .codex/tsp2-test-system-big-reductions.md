@@ -120,3 +120,127 @@ files after classification, excluding the desktop provenance witness in B.
 
 Initial scratch analysis and manifests: `/private/tmp/tsp2-runner-cache-probe/` and the TSP1
 final reports listed in its evidence inventory. These are temporary; durable conclusions belong here.
+
+
+### Probe decisions (2026-09-05)
+
+> **DEVIATION (implementation, 2026-09-05): A's environment-only compilation cache is rejected.**
+> Ten passing fixed-cohort runs took 45.01 s combined command wall. For 32 files, control/warm
+> median command wall was 6.715/6.650 s (0.97% better), CPU 7.900/7.825 s (0.95%), and runner
+> duration 6.395/6.340 s (0.86%). Scaling improved only 4.375 ms/file. The cache populated
+> 594 files/about 2.84 MB, but this does not prove terminated child workers flushed their modules.
+> No additive command, isolation change, dependency patch, or full-suite cache trial is warranted.
+> The remaining runner residual receives a bounded lifecycle source analysis before any further probe.
+
+> **DEVIATION (implementation, 2026-09-05): B's atlas is not accepted from readback duration alone.**
+> The unchanged full-size provenance case passed control and instrumented runs, respectively
+> 34.62/35.16 s command wall and 247.01/256.20 CPU seconds. Instrumentation observed 30 checkpoints
+> plus final, 31 composite misses and 31 hits. The 63 readbacks consumed 20.014 of 20.075 s inspection;
+> the second, deep-color read for each stage consumed only 42 ms in total. Full shader execution is
+> deferred until the first read: base stages cost 19–49 ms, later grade stages about 0.9–1.1 s.
+> Atlas batching would retain those full graphs, so the trace establishes no large removable saving.
+> Imports total 97 ms and state/error/framebuffer checks about 50 ms. No product change was made.
+> Temporary instrumentation was restored byte-identically; both worktrees are clean after probes.
+
+Probe receipts: `/private/tmp/tsp2-runner-cache-probe/env-result-report.md`,
+`env-results.json`, and `run-env-probe.py`; `/private/tmp/tsp2-provenance-probe/findings.md`,
+`stage-timings.json`, `instrumented.json`, `control-selected.log`, and `instrumented.log`.
+These are single-host measurements on Node 26.3.0; they do not establish Node 24 CI performance.
+
+
+> **DEVIATION (implementation, 2026-09-05): C's thumbnail cache is not justified by this trace.**
+> The unchanged multi-select control/profile both passed: 19.86/19.97 s command wall and
+> 97.36/98.22 CPU seconds, using SwiftShader. There were 54 thumbnail captures (six source keys,
+> nine document revisions), including 48 repeats charged 7.966 s. However, 10.020 of 10.052 s
+> thumbnail time was readPixels, almost entirely the first thumbnail after each revision; PNG
+> encoding took 2.6 ms. Nine full composite cache misses preceded those reads. Recovery took
+> 43.8 ms once. Reusing thumbnails could move the GPU wait without removing shader work, so no
+> cache implementation or claimed eight-second saving follows. Temporary changes were restored.
+> Receipt: `/private/tmp/tsp2-render-results.md` and adjacent raw spans/control/profile logs.
+
+Provenance's existing raster effect cache is already used and retains one variant per layer;
+checkpoint prefixes replace it. Group caching occurs after descendant rendering and its key
+includes document revision. Removing that revision is not proven safe for mask/color/document
+semantics. An inspection-scoped immutable subtree cache needs a separate rendering design,
+complete dependency identities, bounded VRAM, exact full inspection parity, and measured CPU/wall
+benefit. This pass defers that architecture rather than weakening the full-size witness.
+
+D's reviewed scope is 20 main-file call sites producing 21 outcomes plus three touch outcomes.
+Only these cases explicitly choose new fixtures. A uses a real 384x240 PNG with binary transparent
+border and opaque nonuniform center; B imports a real two-raster archive with a measurable opaque
+base left visible when the active layer is hidden; C supplies actual black/dark selected pixels and
+an excluded gradient for the shipped threshold-24 Color Range plan. Mounted resource checks prove
+initial dimensions, alpha, history/revision, and C's nontrivial selection. The completed standing-
+consent case additionally checks the real mask. All original numeric values/tolerances, consent,
+History and native touch assertions remain. The four full-size main rendering/resource witnesses,
+known authoring xfail, later layered phone cases and two existing compact phone cases are retained.
+Independent Astra source review found no must-fix finding; runtime and net-cost proof remain pending.
+
+
+### Final candidate boundary and runner attribution (2026-09-05)
+
+The eight-file lifecycle probe passed control/instrumented/restored-control in 1.930/1.942/1.912 s
+command wall (5.783 s combined; about 1.1% instrumentation overhead). Seven temporary dependency
+patches were restored with SHA equality. Parent fork-to-ready totaled 802 ms, about 100 ms/file;
+child entry-to-prepare totaled 409.5 ms, mainly the native worker import graph. Tinypool's existing
+macOS physical-CPU query accounted for 35.8 ms total. Final task-update flush was only 2.47 ms,
+parent update handling 1.43 ms, RPC drain 0.063 ms, teardown 0.167 ms, and kill-to-exit 17.85 ms.
+This cohort supports actual pre-clock process/bootstrap cost, not a 100 ms task-update delay.
+No demonstrated large removable component or shipped runner change follows. Scaling the CPU query
+would suggest only about 4.8 s across the suite, not a measured saving, and does not justify a
+maintained dependency patch. Receipt: `/private/tmp/tsp2-lifecycle/` including restoration hashes.
+
+> **DEVIATION (implementation, 2026-09-05): D was requalified after its new mask check failed.**
+> Original seven-case baseline passed (63.05 s wall, 345.27 CPU seconds); initial candidate passed
+> six and failed the added completed-mask resource check (42.12 s wall, including its 15 s timeout;
+> no accepted performance claim). Paired original/candidate diagnostics both finished at revision 5
+> with the same four selection/mask/selection/effect History entries, cleared selection, and mask
+> metadata but no readable active-layer mask resource. The original sample's other existing mask
+> read successfully, confirming the bridge worked. R2 requests add-mask-from-selection; the agent
+> executor sets metadata without allocating/uploading selection bytes, unlike the native editor
+> command. This is an existing selection-mask resource gap, not caused by smaller fixtures. The
+> new helper also incorrectly assumed vignette would be on the raster; it is a separate adjustment.
+> Keep the original full-size setup and test body for completed standing consent and revocation.
+> Remove the unlanded completed-mask assertion/helper; it cannot justify fixture equivalence.
+> Preserve the diagnostic as a separate follow-up, without changing product code in this pass.
+
+Final D scope is **19 main outcomes plus three touch outcomes**. Three warm-preset cases use A:
+they exercise exact parameters/staging/strength and never invoke mask tooling. Two R2 cases use C:
+plan budget stops at the leading read, and single-approval/per-generation stops after the first
+selection mutation behind fresh consent. C's real nontrivial selection precondition remains.
+The completed/revocation cases retain their original fixtures alongside the earlier full-size
+witnesses and known authoring expected failure. Revised matched timing and final review are pending.
+
+> **DEVIATION (verification, 2026-09-05): unchanged coverage is carried forward for test-only scope.**
+> A/B/C did not produce source or runner changes. The accepted candidate only changes Agent
+> Playwright fixture setup and adds its helper, outside Vitest collection/coverage. Final verification
+> still runs verify, ordinary full serial Vitest and both full browser configurations, plus privacy
+> and bundle checks. Repeating the 472.53 s coverage run would add no coverage-surface evidence:
+> source, Vitest tests/configuration and all seven coverage surfaces/28 floors remain byte-identical
+> to TSP1's green a5a61e67 coverage run. No current coverage rerun will be claimed. If scope widens
+> into covered source or runner paths, this exception no longer applies.
+
+
+### Accepted focused evidence (2026-09-06)
+
+The revised eight-outcome cohort passed all four runs in baseline/candidate/candidate/baseline
+order, using the same worktree/configuration, one worker, complete assertions and fixture checks.
+
+| Metric | Original runs | Candidate runs | Median reduction |
+|---|---|---|---|
+| Command wall | 56.49 / 56.43 s | 22.80 / 23.07 s | 56.460 → 22.935 s, 59.4% |
+| User + system CPU | 305.69 / 303.98 s | 49.03 / 50.02 s | 304.835 → 49.525 s, 83.8% |
+| Reported maximum RSS | 757.79 / 741.64 MB | 531.17 / 534.12 MB | 749.72 → 532.64 MB, 29.0% |
+
+This is focused cohort evidence, not a measured whole-suite result or total concurrent memory.
+Logs are `/private/tmp/tsp2-fixture-revised-{baseline,candidate}-{1,2}.log`. The eight outcomes are
+bounded numeric receipts, bounded rectangle, milestone auto-undo, R2 first-selection/per-generation
+consent, R2 plan capacity, and the three changed phone cases. Final Agent coverage will exercise
+all 22 candidates together with the retained witnesses; no duplicate 22-case lane run is needed.
+
+Independent Astra final review found no must-fix findings: 18 main call sites produce 19 outcomes
+(16 A, one B, two C), plus three touch outcomes (two A, one B). It byte-compared the complete
+standing-consent and revocation blocks against the original and confirmed the full-size witnesses,
+original assertions, per-test resources and DataTransfer cleanup. The only post-timing code change
+was a Uint8Array copy for File's strict BlobPart typing; bytes and fixture semantics are unchanged
+and the final browser gate will execute it. Scripts typecheck and targeted ESLint are lane gates.
