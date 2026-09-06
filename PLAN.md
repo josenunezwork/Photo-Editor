@@ -58,6 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
+- 🔵 **TSP1 — Test-suite performance (2026-09-05)** — Audit all verification families and implement measured compute/time reductions without weakening evidence. [Spec](.codex/tsp1-test-suite-performance.md).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
   IMP62 waves 1, 2, 4a, 4b and B1 have landed. See the entry under "Recent rounds" for what is
   left to confirm.
@@ -2201,3 +2202,12 @@ passes 14,288 tests (one existing skip), editor Playwright 122, and Agent Run Pl
 expected outcomes (two existing expected-failure sentinels). The precise evidence, scope limits,
 and reader-tracing deviation are recorded in the spec. The owner has now requested optimization
 of the complete test system; that is separate follow-up work with its own baseline and plan.
+
+
+## TSP1 — Test-suite performance (2026-09-05)  🔵
+
+The owner requested a comprehensive suite audit and optimization with several subagents, up to 20.
+[The plan](.codex/tsp1-test-suite-performance.md) records the APS1 full-run baseline, disjoint
+implementation ownership, serial measurement slots, isolation constraints, and acceptance gates.
+Optimize repeated setup, fixture input, clocks, scans, and browser work only when equivalent
+coverage and behavior are demonstrated. Keep complete diagnostics and the canonical serial gates.
