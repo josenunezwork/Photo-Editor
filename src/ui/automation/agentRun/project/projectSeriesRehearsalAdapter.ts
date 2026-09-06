@@ -71,3 +71,11 @@ export function createProjectSeriesRehearsalHostV1(): ProjectLookRehearsalHostV1
     },
   });
 }
+
+/** Read one immutable saved version for human comparison, without opening or changing it. */
+export async function loadProjectSeriesComparisonUrlV1(tileDocumentId: string): Promise<string | null> {
+  const source = await loadProjectDocumentComposite(tileDocumentId);
+  if (!source) return null;
+  const sample = projectSeriesRehearsalSampleV1(source);
+  return URL.createObjectURL(new Blob([new Uint8Array(encodeRgba8Png(sample))], { type: 'image/png' }));
+}
