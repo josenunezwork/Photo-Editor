@@ -55,6 +55,27 @@ vi.mock('@/lib/library/projectDocuments', async (importOriginal) => {
   return { ...actual, assessProjectSnapshotCapacity: assessCapacity };
 });
 
+// This file verifies the mounted count and press boundary, not GPU rendering.
+// Keep the real host and digest lifecycle while making its unavailable-GL
+// fallback deterministic; actual before/after rendering has Chromium coverage.
+vi.mock('@/ui/automation/agentRun/project/projectSeriesRehearsalAdapter', async () => {
+  const { createProjectLookRehearsalHostV1 } = await import('@/ui/automation/agentRun/project/agentProjectRehearsalHost');
+  return {
+    createProjectSeriesRehearsalHostV1: () => createProjectLookRehearsalHostV1({
+      createCompositor: () => null,
+      loadComposite: async () => null,
+      createTileDocument: () => { throw new Error('Unavailable GL must not build a rehearsal document.'); },
+      encodeTileUrl: async () => { throw new Error('Unavailable GL must not encode a rehearsal preview.'); },
+      revokeUrl: () => {},
+      scheduleIdle: (task) => {
+        let cancelled = false;
+        queueMicrotask(() => { if (!cancelled) task(); });
+        return () => { cancelled = true; };
+      },
+    }),
+  };
+});
+
 /** One committed `add_adjustment` — the smallest look that survives the compiler. */
 function keptLedger(): AgentAcceptedMutationLedgerV1 {
   return recordAcceptedAgentMutationV1(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1, {
@@ -331,9 +352,9 @@ describe('the press', () => {
     } as never);
     renderBranch();
 
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Do this to the other 2' }),
-    );
+    const button = await screen.findByRole('button', { name: 'Do this to the other 2' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(button);
 
     await waitFor(() => {
       expect(
@@ -366,7 +387,8 @@ describe('the press', () => {
     const button = await screen.findByRole('button', {
       name: 'Do this to the other 2',
     });
-    // A third photo arrives between the render and the press: the number on
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    // A third photo arrives between the ready offer and the press: the number on
     // screen is no longer the number the person would be agreeing to.
     useLibraryStore.setState({
       projects: [
