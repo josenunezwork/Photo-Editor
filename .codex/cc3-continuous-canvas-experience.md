@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: The continuous request/correction/Keep experience, keyboard and phone presentation are implemented and mounted. Actual first-result, repeated correction, Compare and Undo/Redo evidence is recorded in CC8; the frozen full-wave gate remains pending.
+Status: The continuous request/correction/Keep experience, keyboard and phone presentation are implemented and mounted. Actual first-result, repeated correction, Compare and Undo/Redo evidence is recorded in CC8; the frozen full-wave gate passed at `e1469779`. Final artifact evidence and delivery limits are recorded in the program closeout.
 
 ## READ FIRST and merge order
 

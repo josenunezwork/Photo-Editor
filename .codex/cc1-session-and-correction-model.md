@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: Canonical session, correction, proof, provider and series contracts are implemented and integrated. Focused reducer, ownership and real-host evidence is recorded in the program; the frozen full-wave gate remains pending.
+Status: Canonical session, correction, proof, provider and series contracts are implemented and integrated. Focused reducer, ownership and real-host evidence is recorded in the program; the frozen full-wave gate passed at `e1469779`. Final artifact evidence and delivery limits are recorded in the program closeout.
 
 ## READ FIRST and merge order
 

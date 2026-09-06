@@ -1,6 +1,6 @@
 # CC9 — Integration and Wave Execution
 
-Status: All six waves are implemented and integrated in `codex/creative-continuity`. Stage-specific native browser evidence is complete; root is running the frozen full-wave gate and artifact checks. No remote publication is claimed.
+Status: all six waves are implemented and integrated. The frozen `verify:full` gate passed at `e1469779`; standalone, agentic and hosted artifact checks pass. Final evidence and limits are in the program closeout. Local implementation is complete; no push or deployment is claimed.
 
 ## Read first and dependency order
 

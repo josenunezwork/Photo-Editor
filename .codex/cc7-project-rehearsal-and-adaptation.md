@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: CC7 A/B/C and fresh saved-anchor remaining review are implemented with focused evidence below. Original planning baseline: `f69f12b6`. The shared full-wave gate and release decision remain root-owned.
+Status: CC7 A/B/C and fresh saved-anchor remaining review are implemented with focused evidence below. Original planning baseline: `f69f12b6`. The shared full-wave gate passed at `e1469779`; final artifact evidence and delivery limits are recorded in the program closeout.
 
 ## READ FIRST and merge order
 

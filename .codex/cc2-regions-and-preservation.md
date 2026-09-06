@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: Detached region admission, native preservation proof and catalog-reference regional Keep are implemented and integrated. Actual Float32 and RGBA8 browser evidence is recorded below and in the resource report; the frozen full-wave gate remains pending.
+Status: Detached region admission, native preservation proof and catalog-reference regional Keep are implemented and integrated. Actual Float32 and RGBA8 browser evidence is recorded below and in the resource report; the frozen full-wave gate passed at `e1469779`. Final artifact evidence and delivery limits are recorded in the program closeout.
 
 ## Read first and merge order
 

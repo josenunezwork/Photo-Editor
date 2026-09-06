@@ -2,7 +2,7 @@
 
 Program: [Creative Continuity](north-star-creative-continuity.md). Its wave schedule, shared ownership and central release gate govern this spec.
 
-Status: Warmth, two-region Light Balance and retained rendered directions are implemented and mounted. Native continuation and actual direction-screening browser evidence are recorded below; the frozen full-wave gate remains pending.
+Status: Warmth, two-region Light Balance and retained rendered directions are implemented and mounted. Native continuation and actual direction-screening browser evidence are recorded below; the frozen full-wave gate passed at `e1469779`. Final artifact evidence and delivery limits are recorded in the program closeout.
 
 ## Read First / Baseline
 

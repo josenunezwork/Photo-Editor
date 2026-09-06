@@ -58,7 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **Creative Continuity — CC0–CC9 (2026-09-06)** — Implementing all authorized waves for a continuous single-photo request/correction/Keep/Undo experience, followed by instruments, retained directions, visual planning, references and series adaptation. All six waves are implemented and mounted with targeted native browser evidence; the frozen full release gate is in progress. [Program and execution order](.codex/north-star-creative-continuity.md).
+- ✅ **Creative Continuity — CC0–CC9 (2026-09-06)** — All six waves are implemented and verified locally: continuous correction/Keep/Undo, Light Balance, retained directions, reviewed visual planning, explicit local examples/preferences and adaptive series. Full gate and artifact checks pass; measured latency and supported-source limits remain explicit. [Program and execution order](.codex/north-star-creative-continuity.md).
 - ✅ **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. GPU/workflow and serial-worker improvements are published. The qualified two-worker ordinary mode is accepted; browser scheduling experiments are preserved separately at the owner-requested stopping point. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
 
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
@@ -2385,7 +2385,7 @@ script index. This planning branch adds those two alias entries without changing
 No product tests, provider calls or human experience study ran for this documentation-only change.
 
 
-## Creative Continuity — all-wave implementation (2026-09-06) 🔵
+## Creative Continuity — all-wave implementation (2026-09-06) ✅
 
 All six waves are implemented in the isolated `codex/creative-continuity` integration branch,
 including the latest test-performance main baseline `22720d98`. Independent agents used owned
@@ -2401,5 +2401,20 @@ Stage-specific native browser tests cover all of these paths, including RGBA8 fa
 
 The final Compare ownership regression is causally green on `a65b4cf4`. Quiet timing at
 `a748b899` measured small-photo warm correction median 86.35 ms and 3 MP median 1496.6 ms;
-the latter misses the proposed 150 ms / 1 s targets. Full integration and artifact gates are
-pending. Human preference, live-model quality and remote publication are not claimed.
+the latter misses the proposed 150 ms / 1 s targets. Full integration and artifact gates pass as recorded below. Human preference, live-model quality
+and remote publication are not claimed.
+
+**Final gate:** `npm run verify:full` passed at `e1469779`: typing, lint 0/0, docs/contracts,
+automation/readiness, build, full coverage **14,883 passed / 1 skipped**, editor browser **122
+passed**, Agent browser **183 expected outcomes** (one unchanged marked authoring failure),
+standalone privacy and all bundle/WASM/precache fences. Coverage thresholds remain unchanged.
+Later product/config/dependency diff is empty. Seven legacy standalone cases plus the new
+strict visible-photo correction/Keep/Undo/Redo artifact case pass in the documented runs;
+agentic **11/11** and its privacy inspector pass. Hosted build/inspection passes with offline
+PWA disabled; no production service or deployment claim follows from that artifact check.
+
+The Agent aggregate was deliberately repriced to 487 kB from a fully mounted 483.900 kB
+measurement, with all five deltas and the no-duplication/boundary audit recorded on the constant.
+Entry, boot, install, non-Agent and WASM ceilings remain fixed. The [program closeout](.codex/north-star-creative-continuity.md#final-implementation-and-verification-closeout--2026-09-06)
+records the exact commands, known expected failure, native proof, latency limits and local-only
+delivery boundary. All required CC feature waves are complete.
