@@ -1,22 +1,15 @@
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServer, type ViteDevServer } from 'vite';
-
-import { resolve } from 'node:path';
+import type { ViteDevServer } from 'vite';
 
 import type { TextContent } from '@/model/Layer';
+import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('browser text raster layout parity', () => {
   let browser: Browser; let server: ViteDevServer; let origin = '';
-  // `configFile: false` means this server does not inherit vite.config.ts, so it
-  // needs the `@` alias spelled out. It got away without one only while
-  // `src/lib/text/text.ts` imported nothing from `@/` at runtime; the run model is a
-  // value import and would 500 the module graph without this.
   beforeAll(async () => {
-    server = await createServer({ configFile: false, root: process.cwd(), logLevel: 'silent', resolve: { alias: { '@': resolve(process.cwd(), 'src') } }, server: { host: '127.0.0.1', port: 0 } });
+    ({ server, url: origin } = await startModuleBrowserServer());
     try {
-      await server.listen();
-      origin = server.resolvedUrls?.local[0] ?? '';
       browser = await chromium.launch({ headless: true });
     } catch (error) {
       await server.close().catch(() => undefined);

@@ -1,8 +1,8 @@
-import { resolve } from 'node:path';
-
 import { chromium } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServer, type ViteDevServer } from 'vite';
+import type { ViteDevServer } from 'vite';
+
+import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 import {
   PNG_PALETTE_SENTINEL,
@@ -14,21 +14,7 @@ describe('generated-reference browser pixel canonicalization', () => {
   let origin: string;
 
   beforeAll(async () => {
-    server = await createServer({
-      configFile: false,
-      root: process.cwd(),
-      logLevel: 'silent',
-      // Config-free on purpose (no plugins, no service worker), so the repo's
-      // `@/` alias must be mirrored here: NAV3 lane G made `@/` the only legal
-      // spelling for imports that leave a directory, and the browser resolves
-      // this module graph through this server, not through vite.config.ts.
-      resolve: { alias: { '@': resolve(process.cwd(), 'src') } },
-      server: { host: '127.0.0.1', port: 0 },
-    });
-    await server.listen();
-    const localUrl = server.resolvedUrls?.local[0];
-    if (!localUrl) throw new Error('Vite did not expose a local browser-test URL.');
-    origin = localUrl;
+    ({ server, url: origin } = await startModuleBrowserServer());
   });
 
   afterAll(async () => {
