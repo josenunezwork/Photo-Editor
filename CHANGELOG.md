@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Preview a kept look across a fixed project contact sheet, exclude photos, and queue exactly the reviewed selection with saved versions.
+
+- Library version restore now checks reviewed head/version identities and open editor state inside its write transaction.
+- Failed document-resource Undo/Redo hooks preserve the history cursor when publication has not occurred.
+
 - Imported 3D LUT adjustments now interpolate colors explicitly in the shader, correcting hardware-filter rounding differences exposed by Metal GPU rendering. Domain clamping and alpha remain unchanged.
 
 - Automation CLI startup is faster: AI Treatment proceeds when the editor's canvas actions are ready, and edit/smoke commands load the image decoder only when an image is supplied. Existing URL, redirect, credential, and image-validation checks remain in place.

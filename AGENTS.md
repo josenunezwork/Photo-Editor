@@ -119,6 +119,7 @@ src/
         reviewed/     # reviewed-procedure mounts, recovery notices, and procedure export
         provider/     # browser-provider controls and bounded transport selection
         ghost/        # first-use on-device Ghost storyboard surface
+        creative/     # continuous asking, regional correction, and explicit candidate review
         hooks/        # Agent Run policy, keyboard, receipt, rewind, and candidate hooks
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review
@@ -140,6 +141,7 @@ src/
         brief/        # agent brief records, drafting, compilation, inbox, and handoff
         capability/   # capability catalog, tool names, step explanations, registry, and starters
         creative/     # ephemeral creative session contracts and checked candidate continuity
+          regions/    # detached region admission, native mask resources, and preservation proof
         creativePlanner/ # bounded creative model proposals and comparative evidence
         delegation/   # assignments, delegation profiles, persistence, and track records
         execution/    # canvas admission, exact command gates, publication witnesses, and cross-document execution

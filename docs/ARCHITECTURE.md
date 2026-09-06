@@ -457,6 +457,7 @@ src/ui/automation/agentRun/repair/             repair offers, outlook, and ledge
 src/ui/automation/agentRun/reviewed/           procedure mounts, recovery, procedure export
 src/ui/automation/agentRun/provider/           browser-provider controls and transports
 src/ui/automation/agentRun/ghost/              first-use on-device Ghost storyboard
+src/ui/automation/agentRun/creative/           continuous asking and reviewed correction UI
 src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
@@ -471,6 +472,7 @@ src/lib/automation/agent/                      bounded agent contracts and canva
 src/lib/automation/agent/brief/                drafting, compilation, inbox, handoff
 src/lib/automation/agent/capability/           capability catalog, tool names, starters
 src/lib/automation/agent/creative/             ephemeral session contracts and candidate continuity
+src/lib/automation/agent/creative/regions/     detached masks, native admission and preservation
 src/lib/automation/agent/creativePlanner/      bounded model proposals and comparative evidence
 src/lib/automation/agent/delegation/           assignments, profiles, track records
 src/lib/automation/agent/execution/            admission, exact gates, witnesses, cross-document work
