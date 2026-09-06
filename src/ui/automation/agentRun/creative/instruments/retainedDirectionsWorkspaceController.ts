@@ -30,6 +30,7 @@ export interface RetainedDirectionsWorkspaceSnapshotV1 {
   readonly retained: CreativeRetainedDirectionsStateV1;
   readonly previewReadyCandidateId: string | null;
   readonly showingReference: boolean;
+  readonly screenedDirectionCount: number;
 }
 const validFrame = (frame: ReadbackPixels): boolean => Number.isSafeInteger(frame.width) && frame.width > 0
   && Number.isSafeInteger(frame.height) && frame.height > 0 && frame.width * frame.height <= CREATIVE_FIRST_SESSION_MAX_PIXELS_V1
@@ -42,7 +43,7 @@ export function createRetainedDirectionsWorkspaceControllerV1(host: RetainedDire
   const retained = createCreativeRetainedDirectionsV1(host.referenceCandidateId);
   if (!retained) throw new Error('Invalid creative direction reference');
   let snapshot: RetainedDirectionsWorkspaceSnapshotV1 = Object.freeze({ status: 'idle', offers: Object.freeze([]),
-    retained, previewReadyCandidateId: null, showingReference: false });
+    retained, previewReadyCandidateId: null, showingReference: false, screenedDirectionCount: 0 });
   const listeners = new Set<() => void>();
   let request: AbortController | null = null;
   let lastAuditionId: string | null = null;
@@ -82,7 +83,7 @@ export function createRetainedDirectionsWorkspaceControllerV1(host: RetainedDire
     async screen(): Promise<boolean> {
       const active = begin(); if (!active) return false;
       emit({ status: 'screening', offers: Object.freeze([]), retained: createCreativeRetainedDirectionsV1(host.referenceCandidateId)!,
-        previewReadyCandidateId: null, showingReference: false });
+        previewReadyCandidateId: null, showingReference: false, screenedDirectionCount: 0 });
       const frames = new Map<string, ReadbackPixels>();
       let reference: ReadbackPixels | null = null;
       try {
@@ -100,7 +101,7 @@ export function createRetainedDirectionsWorkspaceControllerV1(host: RetainedDire
           if (frame && validFrame(frame) && frame.width === reference.width && frame.height === reference.height) frames.set(offer.candidateId, frame);
         }
         const selected = selectCreativeDistinctDirectionsV1(host.referenceCandidateId, reference, offers, frames);
-        return finish(active, true, { offers: selected, retained: createCreativeRetainedDirectionsV1(host.referenceCandidateId)! });
+        return finish(active, selected.length > 0 || frames.size === directionIds.length, { offers: selected, screenedDirectionCount: frames.size, retained: createCreativeRetainedDirectionsV1(host.referenceCandidateId)! });
       } catch { return finish(active, false); }
       finally { frames.clear(); reference = null; }
     },
@@ -140,7 +141,7 @@ export function createRetainedDirectionsWorkspaceControllerV1(host: RetainedDire
       request?.abort(); request = null; lastAuditionId = null;
       host.release();
       emit({ status: 'idle', offers: Object.freeze([]), retained: createCreativeRetainedDirectionsV1(host.referenceCandidateId)!,
-        previewReadyCandidateId: null, showingReference: false });
+        previewReadyCandidateId: null, showingReference: false, screenedDirectionCount: 0 });
     },
   };
 }

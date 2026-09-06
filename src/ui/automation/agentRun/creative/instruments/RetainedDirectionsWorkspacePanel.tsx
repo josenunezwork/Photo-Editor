@@ -31,7 +31,7 @@ function BoundRetainedDirectionsWorkspacePanel({ host, disabled }: {
         onShowReference={() => { if (!blocked) void controller.toggleReference(); }}
         onUseAsReference={direction => { if (!blocked) void controller.useAsReference(direction); }} />}
     <p role="status" aria-live="polite" className="text-[12px] text-secondary">{state.status === 'screening' ? copy.screening
-      : state.status === 'working' ? copy.previewing : state.status === 'unavailable' ? copy.unavailable
-        : state.status === 'stale' ? copy.stale : ''}</p>
+      : state.status === 'working' ? copy.previewing : state.status === 'unavailable' ? state.offers.length === 0 && state.screenedDirectionCount < 3 ? copy.screeningUnavailable : copy.unavailable
+        : state.status === 'stale' ? copy.stale : state.status === 'ready' && state.screenedDirectionCount < 3 ? copy.partialScreen : ''}</p>
   </div>;
 }

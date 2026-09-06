@@ -12,6 +12,8 @@ export const CREATIVE_RETAINED_DIRECTION_COPY = Object.freeze({
   findDirections: 'Find Local Directions',
   screening: 'Checking which directions visibly change this photo…',
   previewing: 'Showing the selected view…',
+  screeningUnavailable: 'Not all directions could be checked. Try again when this preview is ready.',
+  partialScreen: 'Only directions with completed image checks are shown.',
   unavailable: 'This direction could not be shown. Try another direction or return to the reference.',
   stale: 'The photo or reference changed. Open directions again from the current view.',
   scope: 'These directions treat the whole photo. Previewing a direction leaves your edits unchanged. Use as New Reference prepares a direction for correction or Keep.',

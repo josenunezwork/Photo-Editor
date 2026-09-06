@@ -31,6 +31,16 @@ describe('retained directions workspace panel', () => {
     expect(port.useDirectionAsReference).toHaveBeenCalledOnce();
     expect(screen.queryByRole('button', { name: 'Keep' })).toBeNull();
   });
+  it('reports incomplete checks without claiming that the photo has no distinct directions', async () => {
+    const port = host(); const user = userEvent.setup();
+    vi.mocked(port.captureDirectionFrame).mockResolvedValueOnce({ width: 1, height: 1, data: Uint8Array.of(0, 0, 0, 255) })
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    render(<RetainedDirectionsWorkspacePanel host={port} />);
+    await user.click(screen.getByRole('button', { name: copy.findDirections }));
+    expect(await screen.findByText(copy.screeningUnavailable)).toBeTruthy();
+    expect(screen.queryByText(copy.empty)).toBeNull();
+    expect((screen.getByRole('button', { name: copy.findDirections }) as HTMLButtonElement).disabled).toBe(false);
+  });
   it('releases the old host and removes all retained identities when the immutable epoch changes', async () => {
     const old = host(); const user = userEvent.setup(); const view = render(<RetainedDirectionsWorkspacePanel host={old} />);
     await user.click(screen.getByRole('button', { name: copy.findDirections }));

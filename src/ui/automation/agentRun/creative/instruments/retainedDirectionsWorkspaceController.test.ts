@@ -52,7 +52,26 @@ describe('mounted retained directions controller', () => {
     vi.mocked(host.captureDirectionFrame).mockResolvedValueOnce(frame(10)).mockResolvedValueOnce(null)
       .mockResolvedValueOnce(frame(10)).mockResolvedValueOnce(frame(10));
     await controller.screen(); expect(controller.getSnapshot().offers).toEqual([]);
-    expect(controller.getSnapshot().status).toBe('ready');
+    expect(controller.getSnapshot().status).toBe('unavailable');
+    expect(controller.getSnapshot().screenedDirectionCount).toBe(2);
+  });
+  it('distinguishes an entirely failed screen from three successfully unchanged directions', async () => {
+    const { controller, host } = setup();
+    vi.mocked(host.captureDirectionFrame).mockResolvedValueOnce(frame(10)).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    expect(await controller.screen()).toBe(false);
+    expect(controller.getSnapshot()).toMatchObject({ status: 'unavailable', offers: [], screenedDirectionCount: 0 });
+    vi.mocked(host.captureDirectionFrame).mockResolvedValue(frame(10));
+    expect(await controller.screen()).toBe(true);
+    expect(controller.getSnapshot()).toMatchObject({ status: 'ready', offers: [], screenedDirectionCount: 3 });
+  });
+  it('offers a genuinely different completed result while reporting an incomplete screen', async () => {
+    const { controller, host } = setup();
+    vi.mocked(host.captureDirectionFrame).mockResolvedValueOnce(frame(10)).mockResolvedValueOnce(frame(30))
+      .mockResolvedValueOnce(null).mockResolvedValueOnce({ width: 1, height: 1, data: Uint8Array.of(1, 2, 3, 255) });
+    expect(await controller.screen()).toBe(true);
+    expect(controller.getSnapshot().offers.map(offer => offer.directionId)).toEqual(['warm-color']);
+    expect(controller.getSnapshot()).toMatchObject({ status: 'ready', screenedDirectionCount: 1 });
   });
   it('retains A, auditions B then A without replacing the reference, and separates Compare from explicit adoption', async () => {
     const { controller, host } = setup(); await controller.screen();
