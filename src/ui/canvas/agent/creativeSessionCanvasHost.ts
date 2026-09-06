@@ -534,7 +534,7 @@ export async function createCreativeCanvasSessionV1(
         correctionInheritedIds = document.layers[0]!.effects.filter(effect => effect.type !== 'color-temperature').map(() => createId('creative-inherited-effect'));
         const ownedEffects: CreativeOwnedEffectSlotV1[] = document.layers[0]!.effects.map(effect => ({ layerId: baseLayerId, effectId: effect.id, role: effect.type === 'exposure' ? 'whole-photo-exposure' : effect.type === 'color-temperature' ? 'whole-photo-temperature' : effect.type === 'brightness-contrast' ? 'whole-photo-contrast' : 'whole-photo-clarity' }));
         ownership = { semanticEditId, referenceCandidateId: identity.referenceCandidateId, operation: 'whole-photo-catalog', baseLayerId, baseEffectId, correctionLayerId: null, correctionEffectId: null, regionAcceptanceId: null, ownedEffects, nodeFingerprint: await sha256Text(JSON.stringify(document.layers[0]!.effects)), status: 'candidate' };
-        if (signal.aborted || !host.sourceHeadIsCurrent(head)) return 'stale-document';
+        if (signal.aborted || !baseCurrent() || !host.sourceHeadIsCurrent(head)) return 'stale-document';
         preservation.clear(); preservation = intent.treatment.templateId === 'exposure-v1' || intent.treatment.templateId === 'exposure-temperature-v1' ? createCreativeCatalogHdrPreservationProofRegistryV1() : createCreativePreservationProofRegistryV1();
       } else {
         if (intent.kind !== 'correction' && intent.kind !== 'light-balance') return 'unsupported-intent';
@@ -571,9 +571,9 @@ export async function createCreativeCanvasSessionV1(
           role: effect.id === exposureIds.insideExposureEffectId ? 'inside-exposure' as const : effect.id === exposureIds.outsideExposureEffectId ? 'outside-exposure' as const : effect.id === pair.correctionEffectId ? 'region-temperature' as const : effect.type === 'exposure' ? 'whole-photo-exposure' as const : effect.type === 'color-temperature' ? 'whole-photo-temperature' as const : effect.type === 'brightness-contrast' ? 'whole-photo-contrast' as const : 'whole-photo-clarity' as const }))) };
         if (intent.kind === 'light-balance') instrumentIntent = intent;
       }
-      if (signal.aborted || !host.sourceHeadIsCurrent(head)) return 'stale-document';
+      if (signal.aborted || !baseCurrent() || !host.sourceHeadIsCurrent(head)) return 'stale-document';
       const recipeDigest = await sha256Text(JSON.stringify({ intent, region: intent.kind === 'correction' || intent.kind === 'light-balance' ? region?.binding.maskDigest : null }));
-      if (signal.aborted || !host.sourceHeadIsCurrent(head)) return 'stale-document';
+      if (signal.aborted || !baseCurrent() || !host.sourceHeadIsCurrent(head)) return 'stale-document';
       const candidate: CreativeCandidateRecordV1 = Object.freeze({ identity, intent, recipeDigest, ownership: Object.freeze(ownership), region: intent.kind === 'correction' || intent.kind === 'light-balance' ? region!.binding : null, ...(intent.kind === 'light-balance' ? { regionalTemperaturePermille: instrumentDerivation!.temperaturePermille } : {}) });
       if (intent.kind === 'initial' || intent.kind === 'whole-photo') reference = { candidate, document };
       const prepared = { candidate, document, head, affectedEffectNodeIds, resources };
