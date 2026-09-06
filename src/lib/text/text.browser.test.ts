@@ -1,4 +1,4 @@
-import { chromium } from '@playwright/test';
+import { chromium, type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type ViteDevServer } from 'vite';
 
@@ -7,18 +7,43 @@ import { resolve } from 'node:path';
 import type { TextContent } from '@/model/Layer';
 
 describe('browser text raster layout parity', () => {
-  let server: ViteDevServer; let origin = '';
+  let browser: Browser; let server: ViteDevServer; let origin = '';
   // `configFile: false` means this server does not inherit vite.config.ts, so it
   // needs the `@` alias spelled out. It got away without one only while
   // `src/lib/text/text.ts` imported nothing from `@/` at runtime; the run model is a
   // value import and would 500 the module graph without this.
-  beforeAll(async () => { server = await createServer({ configFile: false, root: process.cwd(), logLevel: 'silent', resolve: { alias: { '@': resolve(process.cwd(), 'src') } }, server: { host: '127.0.0.1', port: 0 } }); await server.listen(); origin = server.resolvedUrls?.local[0] ?? ''; });
-  afterAll(async () => { await server?.close(); });
+  beforeAll(async () => {
+    server = await createServer({ configFile: false, root: process.cwd(), logLevel: 'silent', resolve: { alias: { '@': resolve(process.cwd(), 'src') } }, server: { host: '127.0.0.1', port: 0 } });
+    try {
+      await server.listen();
+      origin = server.resolvedUrls?.local[0] ?? '';
+      browser = await chromium.launch({ headless: true });
+    } catch (error) {
+      await server.close().catch(() => undefined);
+      throw error;
+    }
+  });
+  afterAll(async () => {
+    try {
+      await browser?.close();
+    } finally {
+      await server?.close();
+    }
+  });
+
+  async function withPage<T>(run: (page: Page) => Promise<T>): Promise<T> {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.goto(origin);
+      return await run(page);
+    } finally {
+      await context.close();
+    }
+  }
 
   it('clips auto-fit raster alpha inside the bounded box with center/right anchors and tracking', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const result = await page.evaluate(async () => {
         const module = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
         const text = { content: 'A very long title\nwith tracking', fontFamily: 'Arial', fontSize: 32, color: '#ffffff', align: 'right' as const, bold: false, italic: false, letterSpacing: 2, lineHeight: 1, x: 12, y: 8, boxWidth: 50, boxHeight: 20, overflow: 'auto-fit' as const };
@@ -28,13 +53,11 @@ describe('browser text raster layout parity', () => {
         return { count: points.length, inside: points.every(([x, y]) => x >= 12 && x < 62 && y >= 8 && y < 28) };
       });
       expect(result.count).toBeGreaterThan(0); expect(result.inside).toBe(true);
-    } finally { await browser.close(); }
+    });
   });
 
   it('keeps point-text left, center, and right anchors aligned across raster, CSS, and SVG', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const result = await page.evaluate(async () => {
         const textModule = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
         const cssModule = await (0, eval)('import("/src/lib/text/textCss.ts")') as typeof import('./textCss');
@@ -69,12 +92,10 @@ describe('browser text raster layout parity', () => {
         expect(Math.abs(entry.rasterMin - entry.expectedMin)).toBeLessThanOrEqual(1);
         expect(Math.abs(entry.rasterMax - entry.expectedMax)).toBeLessThanOrEqual(1);
       }
-    } finally { await browser.close(); }
+    });
   });
   it('renders a run-free layer byte-identically to the pre-CS3a renderer', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const result = await page.evaluate(async () => {
         // The A/B that matters is old build versus new build. A same-build A/B —
         // a run-free layer against the same layer carrying a whole-string run —
@@ -125,13 +146,11 @@ describe('browser text raster layout parity', () => {
         expect({ name: entry.name, differing: entry.differing }).toEqual({ name: entry.name, differing: 0 });
         expect(entry.ink).toBeGreaterThan(0);
       }
-    } finally { await browser.close(); }
+    });
   });
 
   it('renders a run-free layer byte-identically to the same layer carrying a whole-string run', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const result = await page.evaluate(async () => {
         // Weaker than the old-vs-new comparison above and kept only for what it
         // does prove: that a restated whole-string run collapses back to the
@@ -157,13 +176,11 @@ describe('browser text raster layout parity', () => {
         expect({ index: entry.index, differing: entry.differing }).toEqual({ index: entry.index, differing: 0 });
         expect(entry.ink).toBeGreaterThan(0);
       }
-    } finally { await browser.close(); }
+    });
   });
 
   it('shares one alphabetic baseline across mixed-size runs on a line', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const result = await page.evaluate(async () => {
         const module = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
         const text = { content: 'HH nn', fontFamily: 'Arial', fontSize: 16, color: '#ffffff', align: 'left' as const, bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 10, y: 10 };
@@ -184,13 +201,11 @@ describe('browser text raster layout parity', () => {
       expect(result.columns.max).toBeGreaterThan(result.columns.min);
       expect(Math.abs(result.large - result.small)).toBeLessThanOrEqual(1);
       expect(result.large).toBeGreaterThan(result.uniform);
-    } finally { await browser.close(); }
+    });
   });
 
   it('keeps one vertical rhythm when only some lines of a layer are mixed', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const result = await page.evaluate(async () => {
         const module = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
         const width = 300; const height = 200;
@@ -213,13 +228,11 @@ describe('browser text raster layout parity', () => {
       // 32px at lineHeight 1.25 → a 40px advance, on both lines, in both cases.
       expect(result.plain[1]! - result.plain[0]!).toBe(40);
       expect(result.mixed[1]! - result.mixed[0]!).toBe(40);
-    } finally { await browser.close(); }
+    });
   });
 
   it('records how far the legacy top placement sits from an ascent-derived alphabetic baseline', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const measured = await page.evaluate(() => {
         const width = 240; const height = 120;
         const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
@@ -252,7 +265,7 @@ describe('browser text raster layout parity', () => {
         expect(entry.divergence).toBeGreaterThan(0);
         expect(Math.abs(entry.divergence - entry.size / 8)).toBeLessThanOrEqual(1);
       }
-    } finally { await browser.close(); }
+    });
   });
 
   // ---- DT6a: the parts only a real engine can settle ----
@@ -268,9 +281,7 @@ describe('browser text raster layout parity', () => {
   // above measures (fontSize/8) and read it as decoration geometry.
 
   it('places underline below the baseline and strikethrough above it, at the documented em fractions', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const result = await page.evaluate(async () => {
         const module = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
         const width = 220; const height = 120; const fontSize = 40;
@@ -322,13 +333,11 @@ describe('browser text raster layout parity', () => {
       expect(struckRow).toBeGreaterThan(result.control.top);
       expect(struckRow).toBeLessThan(result.control.bottom);
       expect(Math.abs(struckRow - (result.baseline - em * 0.28))).toBeLessThanOrEqual(2);
-    } finally { await browser.close(); }
+    });
   });
 
   it('measures and wraps all-caps text against the capitals it actually paints', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const result = await page.evaluate(async () => {
         const module = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
         const measure = document.createElement('canvas').getContext('2d')!;
@@ -356,13 +365,11 @@ describe('browser text raster layout parity', () => {
       // `lines` is the source-mode break, which keeps the separator on the line
       // it ended; `paintEnd` is what trims it before painting.
       expect(result.capped).toEqual(['warm ', 'winter']);
-    } finally { await browser.close(); }
+    });
   });
 
   it('keeps a small-caps fragment on its own font instead of inheriting the previous one', async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage(); await page.goto(origin);
+    await withPage(async (page) => {
       const result = await page.evaluate(async () => {
         const module = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
         const probe = document.createElement('canvas').getContext('2d')!;
@@ -407,6 +414,6 @@ describe('browser text raster layout parity', () => {
       expect(result.bottom - result.top).toBeLessThan(20);
       expect(result.tailWidth).toBeGreaterThan(0);
       expect(result.tailWidth).toBeLessThan(60);
-    } finally { await browser.close(); }
+    });
   });
 });

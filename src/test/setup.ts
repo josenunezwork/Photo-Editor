@@ -1,4 +1,3 @@
-import { configure } from '@testing-library/dom';
 import { beforeEach } from 'vitest';
 
 // Testing-library's default 1 s `waitFor`/`findBy*` deadline is generous on an
@@ -10,7 +9,11 @@ import { beforeEach } from 'vitest';
 // leg of the flake fix: clicks on still-`disabled` controls are silently
 // swallowed by userEvent at ANY timeout — wait for actionability (see the
 // `clickWhenEnabled` helpers) rather than reaching for a longer deadline.
-configure({ asyncUtilTimeout: 5_000 });
+// Node-only test files do not need Testing Library's DOM graph at all.
+if (typeof document !== 'undefined') {
+  const { configure } = await import('@testing-library/dom');
+  configure({ asyncUtilTimeout: 5_000 });
+}
 
 function createMemoryStorage(): Storage {
   const entries = new Map<string, string>();
