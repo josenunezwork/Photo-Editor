@@ -1,6 +1,10 @@
+import { writeFile } from 'node:fs/promises';
+
 import { expect, test } from '@playwright/test';
 
 import { CREATIVE_SESSION_COPY as COPY } from '@/ui/automation/agentRun/creative/creativeSessionCopy';
+
+import { agentRunLocalPlannerConsentSentenceV1 } from '@/ui/automation/agentRun/workspace/copy';
 
 import {
   CC_INITIAL_REQUEST,
@@ -15,7 +19,7 @@ import {
   requestCcAudition,
   restoreCcNativeRecorder,
 } from './cc-fixtures';
-import { canvasArtifact, collectBrowserErrors, openFreshEditor } from './helpers';
+import { canvasArtifact, collectBrowserErrors, mainCanvas, openFreshEditor } from './helpers';
 
 /**
  * Independent mounted-path acceptance. These tests deliberately do not import
@@ -137,7 +141,9 @@ test('CC-F2: real regional corrections preserve native pixels and Keep has coher
       expect(proof.frameLayers[0]!.map(layer => layer.temperatures)).toEqual([[0.18]]);
       expect(proof.frameLayers[2]!.map(layer => layer.temperatures)).toEqual([[(170 - iteration * 10) / 1000]]);
       if (referenceHash) expect(proof.referenceHash).toBe(referenceHash); else referenceHash = proof.referenceHash;
-      await testInfo.attach(`cc-native-preservation-${iteration + 1}.json`, { body: JSON.stringify(proof, null, 2), contentType: 'application/json' });
+      const artifact = testInfo.outputPath(`cc-native-preservation-${iteration + 1}.json`);
+      await writeFile(artifact, JSON.stringify(proof, null, 2));
+      await testInfo.attach(`cc-native-preservation-${iteration + 1}.json`, { path: artifact, contentType: 'application/json' });
       keptStates.push(kept!);
     }
     await canvasArtifact(page, testInfo, 'cc-third-kept-correction');
@@ -154,4 +160,162 @@ test('CC-F2: real regional corrections preserve native pixels and Keep has coher
   } finally {
     await restoreCcNativeRecorder(page);
   }
+});
+
+
+test.describe('CC touch region controls', () => {
+  test.use({ hasTouch: true });
+  for (const width of [375, 390]) {
+    test(`CC-F5 touch: ${width}px actual ring correction and Keep remain reachable`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 812 });
+      const errors = collectBrowserErrors(page);
+      await openFreshEditor(page);
+      const source = await importCcFixture(page, `CC ${width}px touch correction`);
+      await openCcLocalWorkspace(page);
+      const experience = await requestCcAudition(page);
+      await acceptCcRegion(page, 'touch');
+      const input = experience.getByRole('textbox', { name: COPY.correctionLabel, exact: true });
+      await input.fill(COPY.correctionPlaceholder);
+      const submit = experience.getByRole('button', { name: COPY.submitCorrection, exact: true });
+      await expectCcHitTarget(submit);
+      await submit.tap();
+      await expect(experience.locator('[data-preservation="proven"]')).toBeVisible();
+      expect(await readCcDocument(page)).toEqual(source);
+      const keep = experience.getByRole('button', { name: COPY.keep, exact: true });
+      await expectCcHitTarget(keep);
+      await keep.tap();
+      await expect(experience).toHaveAttribute('data-phase', 'kept');
+      const kept = await readCcDocument(page);
+      expect(kept!.undo).toBe(1);
+      expect(kept!.selection).toBe(false);
+      expect(kept!.layers).toHaveLength(2);
+      errors.assertClean();
+    });
+  }
+});
+
+test('CC-F3: cancel a proven regional correction returns to source without publishing', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'CC proven correction cancellation');
+  await openCcLocalWorkspace(page);
+  const before = await canvasArtifact(page, testInfo, 'cc-regional-before');
+  const experience = await requestCcAudition(page);
+  await acceptCcRegion(page);
+  const input = experience.getByRole('textbox', { name: COPY.correctionLabel, exact: true });
+  await input.fill(COPY.correctionPlaceholder);
+  await input.press('ControlOrMeta+Enter');
+  await expect(experience.locator('[data-preservation="proven"]')).toBeVisible();
+  await expectCcHitTarget(experience.getByRole('button', { name: COPY.cancel, exact: true }));
+  await experience.getByRole('button', { name: COPY.cancel, exact: true }).click();
+  expect(await readCcDocument(page)).toEqual(source);
+  expect((await canvasArtifact(page, testInfo, 'cc-regional-cancelled')).hash).toBe(before.hash);
+  await expect(experience).toHaveCount(0);
+  errors.assertClean();
+});
+
+test('CC-F4: transparent source falls back to reviewed Agent Run without a Creative Keep', async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'CC transparent refusal', { opaque: false });
+  await openCcLocalWorkspace(page);
+  const goal = page.getByRole('textbox', { name: 'Agent Run goal', exact: true });
+  await goal.fill(CC_INITIAL_REQUEST);
+  await goal.press('ControlOrMeta+Enter');
+  const experience = page.getByTestId('creative-session-experience');
+  const approval = page.getByRole('checkbox', { name: agentRunLocalPlannerConsentSentenceV1({ maxTurns: 20, maxMutations: 4 }), exact: true });
+  await expect(approval).toBeVisible();
+  await expect(approval).not.toBeChecked();
+  expect(await readCcDocument(page)).toEqual(source);
+  await expect(experience).toHaveCount(0);
+  errors.assertClean();
+});
+
+
+test('CC-F4 selection: live selection stays intact when the ask returns to reviewed Agent Run', async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await importCcFixture(page, 'CC live selection refusal');
+  await page.locator('#canvas-workspace').click({ position: { x: 30, y: 30 } });
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect.poll(async () => (await readCcDocument(page))?.selection).toBe(true);
+  const selected = await readCcDocument(page);
+  await openCcLocalWorkspace(page);
+  const goal = page.getByRole('textbox', { name: 'Agent Run goal', exact: true });
+  await goal.fill(CC_INITIAL_REQUEST);
+  await goal.press('ControlOrMeta+Enter');
+  const approval = page.getByRole('checkbox', { name: agentRunLocalPlannerConsentSentenceV1({ maxTurns: 20, maxMutations: 4 }), exact: true });
+  await expect(approval).toBeVisible();
+  await expect(approval).not.toBeChecked();
+  await expect(page.getByTestId('creative-session-experience')).toHaveCount(0);
+  expect(await readCcDocument(page)).toEqual(selected);
+  errors.assertClean();
+});
+
+test('CC-F3 stale: an external selection makes the displayed proof nonactionable without losing the draft', async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await importCcFixture(page, 'CC stale correction');
+  await openCcLocalWorkspace(page);
+  const experience = await requestCcAudition(page);
+  await acceptCcRegion(page);
+  const input = experience.getByRole('textbox', { name: COPY.correctionLabel, exact: true });
+  await input.fill(COPY.correctionPlaceholder);
+  await input.press('ControlOrMeta+Enter');
+  await expect(experience.locator('[data-preservation="proven"]')).toBeVisible();
+  await input.fill('Keep this draft while I inspect the photo');
+  await experience.getByRole('heading').first().click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect.poll(async () => (await readCcDocument(page))?.selection).toBe(true);
+  const external = await readCcDocument(page);
+  await expect(experience).toHaveAttribute('data-phase', /^(stale|recovery-required)$/);
+  await expect(input).toHaveValue('Keep this draft while I inspect the photo');
+  await expect(experience.getByRole('button', { name: COPY.keep, exact: true })).toBeDisabled();
+  await expect(experience.getByRole('button', { name: COPY.submitCorrection, exact: true })).toBeDisabled();
+  await input.press('ControlOrMeta+Enter');
+  expect(await readCcDocument(page)).toEqual(external);
+  errors.assertClean();
+});
+
+
+test('CC-F4 GPU: real context loss revokes a proven Keep without publishing a command', async ({ page }, testInfo) => {
+  const diagnostics: string[] = [];
+  page.on('pageerror', error => diagnostics.push(`pageerror: ${error.message}`));
+  page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') diagnostics.push(`${message.type()}: ${message.text()}`); });
+  await openFreshEditor(page);
+  await importCcFixture(page, 'CC native context loss');
+  await openCcLocalWorkspace(page);
+  const experience = await requestCcAudition(page);
+  await acceptCcRegion(page);
+  const input = experience.getByRole('textbox', { name: COPY.correctionLabel, exact: true });
+  await input.fill(COPY.correctionPlaceholder);
+  await input.press('ControlOrMeta+Enter');
+  await expect(experience.locator('[data-preservation="proven"]')).toBeVisible();
+  await expectCcHitTarget(experience.getByRole('button', { name: COPY.keep, exact: true }));
+  const model = async () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    return { document: state.document, undo: state.history.undoStack.length, redo: state.history.redoStack.length };
+  });
+  const before = await model();
+  const fault = await mainCanvas(page).evaluate(async element => {
+    const gl = (element as HTMLCanvasElement).getContext('webgl2');
+    const extension = gl?.getExtension('WEBGL_lose_context');
+    if (!gl || !extension) throw new Error('Real WebGL context-loss extension is required for this fault scenario.');
+    await new Promise<void>(resolve => {
+      element.addEventListener('webglcontextlost', () => resolve(), { once: true });
+      extension.loseContext();
+    });
+    return { lossEvent: true, contextLost: gl.isContextLost() };
+  });
+  expect(fault).toEqual({ lossEvent: true, contextLost: true });
+  await expect(experience).toHaveAttribute('data-phase', /^(stale|recovery-required|stopped)$/);
+  const keep = experience.getByRole('button', { name: COPY.keep, exact: true });
+  await expect(keep).toBeDisabled();
+  expect(await model()).toEqual(before);
+  await input.press('ControlOrMeta+Enter');
+  expect(await model()).toEqual(before);
+  const artifact = testInfo.outputPath('cc-real-context-loss.json');
+  await writeFile(artifact, JSON.stringify({ fault, diagnostics, phase: await experience.getAttribute('data-phase'), modelUnchanged: true }, null, 2));
+  await testInfo.attach('cc-real-context-loss.json', { path: artifact, contentType: 'application/json' });
 });
