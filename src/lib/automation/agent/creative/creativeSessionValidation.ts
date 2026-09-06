@@ -1,3 +1,4 @@
+import { parseCreativeTypedCandidateV1 } from './creativeCandidateTemplate';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import {
   CREATIVE_INITIAL_TEMPLATE_V1,
@@ -63,6 +64,18 @@ export function parseCreativeIntentV1(value: unknown): CreativeIntentV1 | null {
     if (value.kind === 'initial') {
       if (!exactKeys(value, ['kind', 'templateId']) || value.templateId !== CREATIVE_INITIAL_TEMPLATE_V1) return null;
       return Object.freeze({ kind: 'initial', templateId: CREATIVE_INITIAL_TEMPLATE_V1 }) satisfies CreativeInitialIntentV1;
+    }
+    if (value.kind === 'whole-photo') {
+      if (!exactKeys(value, ['kind', 'treatment'])) return null;
+      const treatment = parseCreativeTypedCandidateV1(value.treatment);
+      return treatment && treatment.templateId !== 'light-balance-v1' ? Object.freeze({ kind: 'whole-photo', treatment }) : null;
+    }
+    if (value.kind === 'light-balance') {
+      if (!exactKeys(value, ['kind', 'semanticEditId', 'regionAcceptanceId', 'parentCandidateId', 'referenceCandidateId', 'target', 'balanceMillistops', 'liftMillistops'])
+        || value.target !== 'both-regions') return null;
+      const treatment = parseCreativeTypedCandidateV1({ templateId: 'light-balance-v1', balanceMillistops: value.balanceMillistops, liftMillistops: value.liftMillistops });
+      const binding = parseCreativeCorrectionBindingV1({ semanticEditId: value.semanticEditId, regionAcceptanceId: value.regionAcceptanceId, parentCandidateId: value.parentCandidateId, referenceCandidateId: value.referenceCandidateId });
+      return treatment?.templateId === 'light-balance-v1' && binding ? Object.freeze({ ...binding, kind: 'light-balance', target: 'both-regions', balanceMillistops: treatment.balanceMillistops, liftMillistops: treatment.liftMillistops }) : null;
     }
     if (value.kind !== 'correction'
       || !exactKeys(value, ['kind', 'semanticEditId', 'regionAcceptanceId', 'parentCandidateId', 'referenceCandidateId', 'target', 'temperaturePermille', 'tint', 'preservation'])

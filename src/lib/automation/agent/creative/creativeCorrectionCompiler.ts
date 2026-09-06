@@ -24,7 +24,7 @@ function phrase(value: unknown): string | null {
 /** A deliberately closed local grammar, not an open-ended language model. */
 export function compileCreativeInitialIntentV1(input: unknown): CreativeCompileResultV1 {
   const parsed = parseCreativeIntentV1(input);
-  if (parsed?.kind === 'initial') return Object.freeze({ code: 'compiled', request: parsed });
+  if (parsed?.kind === 'initial' || parsed?.kind === 'whole-photo') return Object.freeze({ code: 'compiled', request: parsed });
   const text = phrase(input);
   return text !== null && INITIAL_PHRASES.has(text)
     ? Object.freeze({ code: 'compiled', request: Object.freeze({ kind: 'initial', templateId: CREATIVE_INITIAL_TEMPLATE_V1 }) })
@@ -39,7 +39,7 @@ export function creativeCorrectionContextRefusalV1(context: CreativeCorrectionCo
   if (parent.identity.referenceCandidateId !== ownership.referenceCandidateId
     || region.referenceCandidateId !== ownership.referenceCandidateId) return 'stale-reference';
   const owned = parent.ownership;
-  if (ownership.operation !== 'color-temperature' || owned.semanticEditId !== ownership.semanticEditId
+  if (ownership.operation !== owned.operation || JSON.stringify(ownership.ownedEffects ?? []) !== JSON.stringify(owned.ownedEffects ?? []) || owned.semanticEditId !== ownership.semanticEditId
     || owned.baseLayerId !== ownership.baseLayerId || owned.baseEffectId !== ownership.baseEffectId
     || owned.correctionLayerId !== ownership.correctionLayerId || owned.correctionEffectId !== ownership.correctionEffectId
     || owned.nodeFingerprint !== ownership.nodeFingerprint) return 'ownership-changed';
@@ -70,4 +70,17 @@ export function compileCreativeCorrectionIntentV1(input: unknown, context: Creat
   if (!direction) return refused('unsupported-intent');
   const request: CreativeCorrectionPhraseV1 = Object.freeze({ ...binding, kind: 'correction-phrase', direction, target: 'region', preservation: 'keep-complement' });
   return Object.freeze({ code: 'compiled', request });
+}
+
+/** Explicit two-region input: validates ownership and absolute sliders, never maps pixels. */
+export function compileCreativeLightBalanceIntentV1(input: unknown, context: CreativeCorrectionCompileContextV1): CreativeCompileResultV1 {
+  const invalid = creativeCorrectionContextRefusalV1(context);
+  if (invalid) return refused(invalid);
+  const parsed = parseCreativeIntentV1(input);
+  if (parsed?.kind !== 'light-balance') return refused('unsupported-intent');
+  if (parsed.semanticEditId !== context.ownership.semanticEditId) return refused('ownership-changed');
+  if (parsed.regionAcceptanceId !== context.region.acceptanceId) return refused('stale-region');
+  if (parsed.referenceCandidateId !== context.parent.identity.referenceCandidateId) return refused('stale-reference');
+  if (parsed.parentCandidateId !== context.parent.identity.candidateId) return refused('stale-candidate');
+  return Object.freeze({ code: 'compiled', request: parsed });
 }

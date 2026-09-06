@@ -1,10 +1,12 @@
+import { parseCreativeTypedCandidateV1 } from './creativeCandidateTemplate';
+export { parseCreativeTypedCandidateV1 } from './creativeCandidateTemplate';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import {
   type CreativeCandidateProposalV1, type CreativeCandidateTemplateIdV1,
   type CreativeCritiqueJudgmentV1, type CreativeCritiqueReplyV1, type CreativeCritiqueRequestV1,
   type CreativePlanningImagePartV1, type CreativePlanningRequestV1, type CreativeTypedCandidateV1,
 } from './creativeSessionTypes';
-import { creativeCounterIsValidV1, creativeIdentifierIsValidV1, creativeTemperatureIsValidV1, parseCreativeSourceStampV1 } from './creativeSessionValidation';
+import { creativeCounterIsValidV1, creativeIdentifierIsValidV1, parseCreativeSourceStampV1 } from './creativeSessionValidation';
 
 const TEMPLATES: readonly CreativeCandidateTemplateIdV1[] = ['temperature-v1', 'exposure-v1', 'exposure-temperature-v1', 'light-balance-v1', 'warm-color', 'tonal-contrast', 'soft-detail'];
 function keys(value: Record<string, unknown>, expected: readonly string[]): boolean {
@@ -28,28 +30,6 @@ function array(value: unknown, min: number, max: number): readonly unknown[] | n
 }
 function nullableId(value: unknown): value is string | null { return value === null || creativeIdentifierIsValidV1(value); }
 
-export function parseCreativeTypedCandidateV1(input: unknown): CreativeTypedCandidateV1 | null {
-  try {
-    if (!isExactDataRecord(input)) return null;
-    switch (input.templateId) {
-      case 'temperature-v1':
-        return keys(input, ['templateId', 'temperaturePermille']) && creativeTemperatureIsValidV1(input.temperaturePermille)
-          ? Object.freeze({ templateId: input.templateId, temperaturePermille: input.temperaturePermille }) : null;
-      case 'exposure-v1':
-        return keys(input, ['templateId', 'exposureMilliEv']) && integer(input.exposureMilliEv, -2000, 2000)
-          ? Object.freeze({ templateId: input.templateId, exposureMilliEv: input.exposureMilliEv }) : null;
-      case 'exposure-temperature-v1':
-        return keys(input, ['templateId', 'exposureMilliEv', 'temperaturePermille']) && integer(input.exposureMilliEv, -2000, 2000) && creativeTemperatureIsValidV1(input.temperaturePermille)
-          ? Object.freeze({ templateId: input.templateId, exposureMilliEv: input.exposureMilliEv, temperaturePermille: input.temperaturePermille }) : null;
-      case 'light-balance-v1':
-        return keys(input, ['templateId', 'balanceMillistops', 'liftMillistops']) && integer(input.balanceMillistops, -1000, 1000) && integer(input.liftMillistops, -1000, 1000)
-          ? Object.freeze({ templateId: input.templateId, balanceMillistops: input.balanceMillistops, liftMillistops: input.liftMillistops }) : null;
-      case 'warm-color': case 'tonal-contrast': case 'soft-detail':
-        return keys(input, ['templateId']) ? Object.freeze({ templateId: input.templateId }) : null;
-      default: return null;
-    }
-  } catch { return null; }
-}
 
 function images(input: unknown): readonly CreativePlanningImagePartV1[] | null {
   const entries = array(input, 1, 4);

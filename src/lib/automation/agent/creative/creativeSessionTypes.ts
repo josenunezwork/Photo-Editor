@@ -707,6 +707,8 @@ export interface CreativeOwnedPairPublicationRemapV1 {
   readonly candidateId: string;
   readonly from: CreativeOwnedPairV1;
   readonly to: CreativeOwnedPairV1;
+  /** Exact ordered slot remap for first pair publication, including inherited and exposure nodes. */
+  readonly ownedEffects?: Readonly<{ from: readonly CreativeOwnedEffectSlotV1[]; to: readonly CreativeOwnedEffectSlotV1[] }>;
 }
 export interface CreativeRetainedDirectionV1 {
   readonly candidateId: string;
