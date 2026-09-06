@@ -926,6 +926,7 @@ export async function pushProjectDocumentVersion(
  */
 export type CapacitySafeVersionRefusalV1 =
   | 'version-slots-full'
+  | 'source-moved'
   | 'ref-not-snapshot'
   // CR9 § 3A — the compare-and-swap refusals. Each one names exactly which
   // expectation moved under the caller between reservation and commit.
@@ -965,6 +966,8 @@ export type CapacitySafeVersionResultV1 =
  * ignored that would silently discard someone else's work.
  */
 export interface CapacitySafeVersionOptionsV1 {
+  /** Live source/Keep fence, evaluated synchronously in the write transaction. */
+  readonly assertMaySave?: () => boolean;
   readonly mode: 'archive-head' | 'preserve-head' | 'install-head';
   /** The head tile this caller believes is installed right now. */
   readonly expectedHeadTileDocumentId?: string;
@@ -993,6 +996,9 @@ export async function pushProjectDocumentVersionIfCapacityV1(
   savedAt: number,
   options?: CapacitySafeVersionOptionsV1,
 ): Promise<CapacitySafeVersionResultV1> {
+  // Freeze the supplied expectations before waiting for the lock/transaction.
+  options = options ? { ...options } : undefined;
+  next = { ...next };
   const mode = options?.mode ?? 'archive-head';
   // The transform runs exactly once, inside the transaction, so this closure is
   // the only way to tell "there was no room" apart from "there was no ref".
@@ -1007,6 +1013,10 @@ export async function pushProjectDocumentVersionIfCapacityV1(
       return null;
     }
     const retained = ref.versions ?? [];
+    if (options?.assertMaySave && !options.assertMaySave()) {
+      refusal = 'source-moved';
+      return null;
+    }
     if (options) {
       // The compare-and-swap, stated once for every mode that supplies one.
       if (options.expectedHeadTileDocumentId !== undefined
