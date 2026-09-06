@@ -19,7 +19,7 @@ import {
   requestCcAudition,
   restoreCcNativeRecorder,
 } from './cc-fixtures';
-import { canvasArtifact, collectBrowserErrors, mainCanvas, openFreshEditor } from './helpers';
+import { canvasArtifact, collectBrowserErrors, getStatus, mainCanvas, openFreshEditor } from './helpers';
 
 /**
  * Independent mounted-path acceptance. These tests deliberately do not import
@@ -192,6 +192,9 @@ test.describe('CC touch region controls', () => {
       expect(kept!.undo).toBe(1);
       expect(kept!.selection).toBe(false);
       expect(kept!.layers).toHaveLength(2);
+      await expect(input).toBeFocused();
+      const automaticFocusAfterKeep = await input.evaluate(element => document.activeElement === element);
+      const fittedViewport = (await getStatus(page)).viewport;
       await expectCcHitTarget(input);
       await input.tap();
       await expect(input).toBeFocused();
@@ -206,12 +209,15 @@ test.describe('CC touch region controls', () => {
       const focusedScreenshot = testInfo.outputPath(`cc-${width}px-kept-composer-focused.png`);
       await page.screenshot({ path: focusedScreenshot, animations: 'disabled' });
       await testInfo.attach(`cc-${width}px-kept-composer-focused.png`, { path: focusedScreenshot, contentType: 'image/png' });
-      const focusEvidence = await input.evaluate(element => ({
+      const focusEvidence = { automaticFocusAfterKeep, photoZoom: fittedViewport.zoom,
+        displayedPhotoWidth: source.width * fittedViewport.zoom,
+        displayedPhotoHeight: source.height * fittedViewport.zoom,
+        ...await input.evaluate(element => ({
         focused: document.activeElement === element,
         textareaHeight: element.getBoundingClientRect().height,
         viewportWidth: window.innerWidth,
         documentWidth: document.documentElement.scrollWidth,
-      }));
+      })) };
       expect(focusEvidence.documentWidth).toBeLessThanOrEqual(focusEvidence.viewportWidth);
       const focusArtifact = testInfo.outputPath(`cc-${width}px-focus-evidence.json`);
       await writeFile(focusArtifact, JSON.stringify(focusEvidence, null, 2));
