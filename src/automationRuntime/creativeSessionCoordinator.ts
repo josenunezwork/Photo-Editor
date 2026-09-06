@@ -26,6 +26,7 @@ export interface CreativeWorkspaceSessionContextV1 {
   readonly retainedCandidates: readonly CreativeCandidateRecordV1[];
   readonly treatment: CreativeTypedCandidateV1 | null;
   readonly lightBalance: CreativeLightBalanceIntentV1 | null;
+  readonly comparing?: boolean;
   readonly lastSettlement: Readonly<{ candidate: CreativeCandidateRecordV1; outcome: Extract<CreativePublicationOutcomeV1, { code: 'committed' }>; sourceDigest: string; createdAt: number }> | null;
   readonly correctionContext: CreativeCorrectionCompileContextV1 | null;
 }

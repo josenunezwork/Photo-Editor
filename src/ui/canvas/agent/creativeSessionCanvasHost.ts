@@ -463,6 +463,7 @@ export async function createCreativeCanvasSessionV1(
   const recordKeep = (outcome: Extract<CreativePublicationOutcomeV1, { code: 'committed' }>, candidate: CreativeCandidateRecordV1, published: Document): CreativePublicationOutcomeV1 => {
     const command = commandPublishedForDocument(published);
     if (!command || !useEditorStore.getState().history.undoStack.includes(command) || useEditorStore.getState().document !== published) return { code: 'uncertain' };
+    for (const id of settlementCommands.keys()) if (!watchedSettlements.has(id)) settlementCommands.delete(id);
     settlementCommands.set(outcome.commandId, command);
     lastSettlement = { candidateId: candidate.identity.candidateId, outcome, createdAt: Date.now() };
     return outcome;
@@ -772,8 +773,8 @@ export async function createCreativeCanvasSessionV1(
       const temperature = candidate ? getCreativeCandidateTemperaturePermilleV1(candidate) : null;
       return { sessionId: state.identity.sessionId, intentRevision: state.intent?.revision ?? 0, sequence: state.sequence, source: state.source, assignmentId: state.identity.assignmentId, sourceDigest, candidate,
         reference: reference?.candidate ?? null, retainedCandidates: [...retainedCandidates.values()],
-        lightBalance: displayedInstrumentIntent,
-        lastSettlement: state.phase === 'kept' && candidate && lastSettlement?.candidateId === candidate.identity.candidateId ? { candidate, outcome: lastSettlement.outcome, createdAt: lastSettlement.createdAt, sourceDigest } : null,
+        lightBalance: displayedInstrumentIntent, comparing: comparisonShowingReference,
+        lastSettlement: !activeDirectionOwner && state.phase === 'kept' && candidate && lastSettlement?.candidateId === candidate.identity.candidateId ? { candidate, outcome: lastSettlement.outcome, createdAt: lastSettlement.createdAt, sourceDigest } : null,
         treatment: temperature === null ? null : { templateId: 'temperature-v1', temperaturePermille: temperature },
         correctionContext: candidate && state.ownership && state.region ? { parent: candidate, ownership: state.ownership, region: state.region, source: state.source } : null };
     },
