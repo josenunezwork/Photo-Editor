@@ -1,3 +1,4 @@
+import { openCompactAgentDocument, type CompactAgentFixture } from './compact-agent-fixtures';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 import {
@@ -170,6 +171,16 @@ async function installReadyCompanion(
     });
   });
   return () => turnRequests;
+}
+
+async function openAgentRunOnCompactFixture(page: Page, fixture: CompactAgentFixture): Promise<Locator> {
+  await openFreshEditor(page);
+  await openCompactAgentDocument(page, 'Phone interaction fixture', fixture);
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  await expect(workspace).toHaveCount(1);
+  await expect(workspace).toBeVisible();
+  return workspace;
 }
 
 async function openAgentRunOnLayeredSample(page: Page): Promise<Locator> {
@@ -554,7 +565,7 @@ test('triages a milestone review at 375px with real touch input and no gesture c
     return { kind: 'finish', outcomeCode: 'completed' };
   });
 
-  const workspace = await openAgentRunOnLayeredSample(page);
+  const workspace = await openAgentRunOnCompactFixture(page, 'compact-two-rasters');
   targetHandle = await activeAgentLayerHandle(page);
 
   // --- §3.7 step 1: containment. The workspace below 900px is a real modal
@@ -766,7 +777,7 @@ test('triages a milestone review at 375px with real touch input and no gesture c
  */
 test('keeps the canvas reachable in phone peek', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  const workspace = await openAgentRunOnLayeredSample(page);
+  const workspace = await openAgentRunOnCompactFixture(page, 'compact-raster');
   const canvas = page.locator('#canvas-workspace');
   const modalSheet = page.locator('[data-agent-workspace-sheet="open"]');
   const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
@@ -953,10 +964,10 @@ test('keeps the canvas reachable in phone peek', async ({ page }) => {
  */
 test('keeps the proposal strength handle operable at 375 by 812', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  const workspace = await openAgentRunOnLayeredSample(page);
+  const workspace = await openAgentRunOnCompactFixture(page, 'compact-raster');
   const canvas = page.locator('#canvas-workspace');
   const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
-  // The sample opens fit to the window, and at 375 x 812 that leaves the
+  // The 8:5 fixture opens fit to the window, and at 375 x 812 that leaves the
   // VISIBLE document about 164 px tall inside a 323 x 672 canvas box. The rail
   // hugs the visible document's right edge and takes a 16 px gap at each end,
   // so the usable band is ~132 px — under the 160 px floor at which § 4 says

@@ -1,3 +1,4 @@
+import { openCompactAgentDocument, type CompactAgentFixture } from './compact-agent-fixtures';
 import {
   expect,
   test,
@@ -266,10 +267,12 @@ function expectedCompanionProposalActionId(page: Page): string {
 async function prepareAgentRunEditor(
   page: Page,
   name: string,
-  layered = false,
+  layered: boolean | CompactAgentFixture = false,
 ): Promise<void> {
   await openFreshEditor(page);
-  if (layered) {
+  if (typeof layered === 'string') {
+    await openCompactAgentDocument(page, name, layered);
+  } else if (layered) {
     await openLayeredSample(page);
     await page.evaluate(async () => {
       const editor = await import('/src/state/editorStore.ts');
@@ -296,7 +299,7 @@ async function prepareAgentRunEditor(
 async function openAgentRun(
   page: Page,
   name: string,
-  layered = false,
+  layered: boolean | CompactAgentFixture = false,
 ): Promise<void> {
   await prepareAgentRunEditor(page, name, layered);
   // IMP30 moved Agent Run out of the Pro dock into its own workspace. The
@@ -1564,7 +1567,7 @@ test('keeps a matching local outcome-memory note inert and reachable at 390px', 
       tool: 'gimpshop.set_layer_properties',
     };
   });
-  await openAgentRun(page, 'Agent Run outcome-memory proof', true);
+  await openAgentRun(page, 'Agent Run outcome-memory proof', 'compact-raster');
   expect(
     await page.evaluate(async () => {
       const memory = await import('/src/lib/automation/project/memory/index.ts');
@@ -2219,7 +2222,7 @@ test('returns latest-first bounded numeric inspection receipts to the next Gemin
     releaseHeldTurn = null;
     release?.();
   };
-  await openAgentRun(page, 'Agent Run bounded inspection proof', true);
+  await openAgentRun(page, 'Agent Run bounded inspection proof', 'compact-raster');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -2296,7 +2299,7 @@ test('reads a bounded rect through the mounted Canvas and preserves document his
     releaseHeldTurn = null;
     release?.();
   };
-  await openAgentRun(page, 'Agent Run mounted rect inspection proof', true);
+  await openAgentRun(page, 'Agent Run mounted rect inspection proof', 'compact-raster');
   const before = await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
     const state = editor.useEditorStore.getState();
@@ -2353,7 +2356,7 @@ test('routes a provider rectangle selection to Local Region Review without mutat
     kind: 'tool-call',
     tool: 'gimpshop.select_rect',
   }));
-  await openAgentRun(page, 'Agent Run spatial selection review proof', true);
+  await openAgentRun(page, 'Agent Run spatial selection review proof', 'compact-raster');
   const before = await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
     const state = editor.useEditorStore.getState();
@@ -3871,7 +3874,7 @@ test('runs a reversible edit through fresh consent and verifies it with a new ex
       return { kind: 'visual-check', reasonCode: 'verify-result' };
     return { kind: 'finish', outcomeCode: 'completed' };
   });
-  await openAgentRun(page, 'Agent Run browser proof', true);
+  await openAgentRun(page, 'Agent Run browser proof', 'compact-raster');
 
   const workspace = page.getByRole('region', {
     exact: true,
@@ -4093,7 +4096,7 @@ test('pauses after the first confirmed mutation instead of dispatching an unrevi
       tool: 'gimpshop.get_status',
     };
   });
-  await openAgentRun(page, 'Final turn review proof', true);
+  await openAgentRun(page, 'Final turn review proof', 'compact-raster');
 
   targetHandle = await page.evaluate(async () => {
     const graphModule =
@@ -4182,7 +4185,7 @@ test('pauses before a turn-eight visual check after a confirmed mutation', async
     releaseHeldTurn = null;
     release?.();
   };
-  await openAgentRun(page, 'Turn eight finish review proof', true);
+  await openAgentRun(page, 'Turn eight finish review proof', 'compact-raster');
   targetHandle = await page.evaluate(async () => {
     const graphModule =
       await import('/src/lib/automation/agent/agentDocumentGraph.ts');
@@ -5023,9 +5026,9 @@ for (const verdict of [
       kind: 'tool-call',
       tool: 'gimpshop.set_layer_properties',
     }));
-    // The layered sample has real pixel content, so whole-image luminance
+    // The compact raster has real pixel content, so whole-image luminance
     // percentiles resolve to numbers instead of reading as absent.
-    await openAgentRun(page, `Expectation ${verdict.name} badge proof`, true);
+    await openAgentRun(page, `Expectation ${verdict.name} badge proof`, 'compact-raster');
     targetHandle = await activeAgentLayerHandle(page);
     const workspace = page.getByRole('region', {
       exact: true,
@@ -5119,9 +5122,9 @@ test('auto-undoes a milestone-deferred mutation whose expectation failed and sur
     }
     throw new Error('The milestone assertion fixture permits two turns.');
   });
-  // Layered sample: real pixels keep the whole-image luminance inspection
+  // Two real rasters: the opaque base keeps whole-image luminance inspection
   // numeric, so the failed expectation reads `fail` rather than unverifiable.
-  await openAgentRun(page, 'Milestone assertion auto-undo proof', true);
+  await openAgentRun(page, 'Milestone assertion auto-undo proof', 'compact-two-rasters');
   targetHandle = await activeAgentLayerHandle(page);
   const workspace = page.getByRole('region', {
     exact: true,
@@ -5560,7 +5563,7 @@ test('stores a terminal run in history, drafts Use as New Goal without starting 
     }
     return { kind: 'finish', outcomeCode: 'completed' };
   });
-  await openAgentRun(page, 'Agent Run history proof', true);
+  await openAgentRun(page, 'Agent Run history proof', 'compact-raster');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -6029,7 +6032,7 @@ test('applies exact opacity to a fresh transparent Quick Canvas without inventin
  */
 test('shows the exact local proposal on the live canvas', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  await openAgentRun(page, 'CR1 live canvas proposal proof', true);
+  await openAgentRun(page, 'CR1 live canvas proposal proof', 'compact-raster');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -6276,7 +6279,7 @@ test('runs the R2 local plan with one plan approval and per-generation consent',
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  await openAgentRun(page, 'IMP23 R2 single-approval proof', true);
+  await openAgentRun(page, 'IMP23 R2 single-approval proof', 'compact-background');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -6520,7 +6523,7 @@ test('saves a completed local edit as a device-only Procedure Skill and reopens 
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  await openAgentRun(page, 'Local Procedure Skill proof', true);
+  await openAgentRun(page, 'Local Procedure Skill proof', 'compact-raster');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -6654,7 +6657,7 @@ test('saves a completed local edit as a device-only Procedure Skill and reopens 
 test('shows the plan-derived mutation capacity without widening a planless run', async ({
   page,
 }) => {
-  await openAgentRun(page, 'IMP23 budget truth proof', true);
+  await openAgentRun(page, 'IMP23 budget truth proof', 'compact-background');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -6679,7 +6682,7 @@ test('routes a direction-only keyless goal to a shipped preset plan', async ({
   // repository's own label and every concrete value, and nothing runs until
   // the person approves exactly those values.
   const browserErrors = collectBrowserErrors(page);
-  await openAgentRun(page, 'CR2 direction-only preset proof', true);
+  await openAgentRun(page, 'CR2 direction-only preset proof', 'compact-raster');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -6854,7 +6857,7 @@ test('shows the staged preset plan on the live canvas before Approve Plan', asyn
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  await openAgentRun(page, 'CR2b staged plan canvas proof', true);
+  await openAgentRun(page, 'CR2b staged plan canvas proof', 'compact-raster');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -7227,7 +7230,7 @@ test('releases one exact strength on the plan card, and Approve Plan applies it'
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  await openAgentRun(page, 'CR3c plan-seat strength proof', true);
+  await openAgentRun(page, 'CR3c plan-seat strength proof', 'compact-raster');
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -7732,7 +7735,7 @@ test('a provider-seat edit adds no change marks to the photograph', async ({ pag
     kind: 'tool-call',
     tool: 'gimpshop.set_layer_properties',
   }));
-  await openAgentRun(page, 'CR6b provider seat has no marks', true);
+  await openAgentRun(page, 'CR6b provider seat has no marks', 'compact-raster');
   targetHandle = await activeAgentLayerHandle(page);
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   const canvas = page.locator('#canvas-workspace');
