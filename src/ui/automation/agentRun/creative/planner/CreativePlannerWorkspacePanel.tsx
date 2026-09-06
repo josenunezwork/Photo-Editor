@@ -129,10 +129,12 @@ export function CreativePlannerWorkspacePanel({ controller, goal }: CreativePlan
   return <section aria-label={COPY.title} className="space-y-3 rounded border border-border bg-panel p-3" data-testid="creative-planner-workspace">
     <h3 className="text-[13px] font-semibold text-primary">{COPY.title}</h3>
     <p className="text-[12px] text-secondary">{COPY.detail}</p>
+    <form onSubmit={event => event.preventDefault()}>
     <AgentRunSourceSelector browserProviderSources={storedSources} choice={source} companionReady={false} disabled={arming} effective={source}
       onChoose={next => { if (next === 'openai-browser' || next === 'gemini-browser' || next === 'local-planner') { armEpoch.current++; host.cancel(); setSource(next); } }} showCompanion={false} />
     <AgentBrowserProviderControl armed={armed} disabled={arming} effectiveSource={source === 'local-planner' ? null : source} maxTurns={1}
       onArmedChange={next => void arm(next)} onForgetKey={provider => void keyChange(provider)} onSaveKey={(provider, value) => void keyChange(provider, value)} storedSources={storedSources} />
+    </form>
     {source === 'local-planner' ? <p className="text-[12px] text-secondary">{COPY.local}</p> : null}
     {status ? <p role="status" className="text-[12px] text-secondary">{status}</p> : null}
     <CreativePlannerPanel host={host} contextKey={contextKey} canPlan={available} canReview={available && context.candidate !== null && context.reference !== null} />
