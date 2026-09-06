@@ -331,6 +331,8 @@ export interface CreativeCanvasSessionDependenciesV1 {
   readonly previewTransientResources: CanvasActions['previewTransientResources'];
   readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
   readonly liveFrame: () => DisplayedTransientFrameV1 | null;
+  /** Resource identity only; valid inside checked history resource replay. */
+  readonly sourceResourceEnvironmentIsCurrent: (environment: CreativeLiveCanvasEnvironmentV1) => boolean;
   readonly requestRegion: (signal: AbortSignal) => Promise<readonly PointShape[] | null>;
   readonly previewRegion: (selection: Selection | null) => void;
   readonly markDirty: () => void;
@@ -391,10 +393,8 @@ export async function createCreativeCanvasSessionV1(
   let disposed = false;
   const listeners = new Set<() => void>();
   const emit = () => { for (const listener of listeners) { try { listener(); } catch { /* UI observer only. */ } } };
-  const baseCurrent = () => {
-    const live = ports.readEnvironment();
-    return live?.renderer === renderer && live.bridge === environment.bridge && renderer.layerResourceWitnessMatches(baseWitness);
-  };
+  const baseCurrent = () => ports.sourceResourceEnvironmentIsCurrent(environment)
+    && renderer.layerResourceWitnessMatches(baseWitness);
   const host = createCreativeSessionCanvasHostV1({ ...ports, ownerToken: sessionId,
     captureSourceResources: (document) => renderer.captureDocumentResourceWitness(document),
     sourceResourcesAreCurrent: (witness) => renderer.documentResourceWitnessMatches(witness as DocumentResourceResidencyWitnessV1),

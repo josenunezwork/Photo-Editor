@@ -8066,6 +8066,9 @@ export function CanvasView() {
       },
       previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame,
       liveFrame: () => presentedTransientFrameRef.current,
+      sourceResourceEnvironmentIsCurrent: (bound) => compositorRef.current === bound.renderer
+        && canvasGenerationRef.current === bound.contextGeneration
+        && useEditorStore.getState().resourceBridge === bound.bridge && !bound.renderer.isContextLost(),
       requestRegion: requestCreativeRegion, previewRegion: previewSelectionOverlay,
       markDirty: () => { dirtyRef.current = true; },
     }, input);
