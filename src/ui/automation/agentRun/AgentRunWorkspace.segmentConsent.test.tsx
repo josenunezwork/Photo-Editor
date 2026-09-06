@@ -24,6 +24,7 @@ import {
   automationEditorStatus,
   type AutomationEditorStatus,
 } from '@/lib/automation/recipe/status';
+import { AGENT_RUN_DISPATCH_MIN_INTERVAL_MS } from '@/lib/automation/agent/agentRunBudget';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {
@@ -211,10 +212,10 @@ async function prepareAndApprove(
   user: ReturnType<typeof userEvent.setup>,
   goal = 'Set the active layer opacity to 50%.',
 ) {
-  await user.type(
-    screen.getByRole('textbox', { name: 'Agent Run goal' }),
-    goal,
-  );
+  const goalInput = screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement;
+  goalInput.focus();
+  await user.paste(goal);
+  expect(goalInput.value).toBe(goal);
   const prepare = screen.getByRole('button', {
     name: 'Prepare Exact Preview',
   }) as HTMLButtonElement;
@@ -335,15 +336,13 @@ describe('ADR 0061 — segment-scoped preview consent', () => {
           .textContent,
       ).toContain('3 left');
 
-      // ADR 0061's authority line: consent to the transfer is not approval
-      // of an operation. M5's failure mode is exactly this auto-firing —
-      // the run must still be waiting on the operator's own click, and the
-      // provider must not have been asked a third time. Dispatches are
-      // paced (`AGENT_RUN_DISPATCH_MIN_INTERVAL_MS` = 1050ms), so a
-      // wrongly auto-fired `run()` would not reach the provider
-      // immediately; wait past that pacing window before proving the
-      // negative.
-      await new Promise((resolve) => setTimeout(resolve, 1200));
+      // A wrongly auto-fired run would only reach the provider after the
+      // production dispatch boundary. Await the full boundary plus one
+      // millisecond so an already scheduled dispatch cannot hide here.
+      await new Promise((resolve) => setTimeout(
+        resolve,
+        AGENT_RUN_DISPATCH_MIN_INTERVAL_MS + 1,
+      ));
       expect(companion.requestTurn).toHaveBeenCalledTimes(2);
       expect(
         screen.getByRole('button', { name: /Review & Continue/ }),

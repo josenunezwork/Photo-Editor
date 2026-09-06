@@ -95,10 +95,18 @@ function makeStudioActions() {
 }
 
 async function reachApprovedDelivery(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await user.type(screen.getByPlaceholderText('Describe the audience, feeling, and non-negotiables'), 'A clear campaign image');
-  await user.type(screen.getByPlaceholderText('Who should this reach?'), 'Returning customers');
-  await user.type(screen.getByPlaceholderText('What should be created?'), 'Launch poster');
-  await user.type(screen.getByPlaceholderText('Exact supporting copy for the design'), 'Now shipping');
+  const fields = [
+    ['Describe the audience, feeling, and non-negotiables', 'A clear campaign image'],
+    ['Who should this reach?', 'Returning customers'],
+    ['What should be created?', 'Launch poster'],
+    ['Exact supporting copy for the design', 'Now shipping'],
+  ] as const;
+  for (const [placeholder, value] of fields) {
+    const field = screen.getByPlaceholderText(placeholder) as HTMLInputElement | HTMLTextAreaElement;
+    field.focus();
+    await user.paste(value);
+    expect(field.value).toBe(value);
+  }
   await user.click(screen.getByRole('button', { name: 'Continue' }));
   await user.click(screen.getByRole('button', { name: 'Continue' }));
   await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));

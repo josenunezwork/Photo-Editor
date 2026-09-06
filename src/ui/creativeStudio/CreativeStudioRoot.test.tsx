@@ -91,10 +91,18 @@ function makeStudioActions(review = makeReview()) {
 }
 
 async function fillBrief(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await user.type(screen.getByPlaceholderText('Describe the audience, feeling, and non-negotiables'), 'A clear campaign image');
-  await user.type(screen.getByPlaceholderText('Who should this reach?'), 'Returning customers');
-  await user.type(screen.getByPlaceholderText('What should be created?'), 'Launch poster');
-  await user.type(screen.getByPlaceholderText('Exact supporting copy for the design'), 'Now shipping');
+  const fields = [
+    ['Describe the audience, feeling, and non-negotiables', 'A clear campaign image'],
+    ['Who should this reach?', 'Returning customers'],
+    ['What should be created?', 'Launch poster'],
+    ['Exact supporting copy for the design', 'Now shipping'],
+  ] as const;
+  for (const [placeholder, value] of fields) {
+    const field = screen.getByPlaceholderText(placeholder) as HTMLInputElement | HTMLTextAreaElement;
+    field.focus();
+    await user.paste(value);
+    expect(field.value).toBe(value);
+  }
 }
 
 async function reachApprovedDelivery(user: ReturnType<typeof userEvent.setup>): Promise<void> {
@@ -140,7 +148,10 @@ describe('CreativeStudioRoot', () => {
   it('keeps the local draft when hidden and reopened', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const view = render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-    await user.type(screen.getByPlaceholderText('Describe the audience, feeling, and non-negotiables'), 'quiet confidence');
+    const brief = screen.getByPlaceholderText('Describe the audience, feeling, and non-negotiables') as HTMLTextAreaElement;
+    brief.focus();
+    await user.paste('quiet confidence');
+    expect(brief.value).toBe('quiet confidence');
     view.rerender(<Harness><CreativeStudioRoot active={false} focusRequest={1} onClose={vi.fn()} /></Harness>);
     view.rerender(<Harness><CreativeStudioRoot active focusRequest={2} onClose={vi.fn()} /></Harness>);
     expect(screen.getByDisplayValue('quiet confidence')).toBeTruthy();
@@ -329,7 +340,10 @@ describe('CreativeStudioRoot', () => {
     await screen.findByRole('img', { name: 'Local candidate preview: Editorial Clarity' });
 
     await user.click(screen.getAllByRole('button', { name: 'Brief' })[0]);
-    await user.type(screen.getByPlaceholderText('What should be created?'), ' revised');
+    const deliverable = screen.getByPlaceholderText('What should be created?') as HTMLInputElement;
+    deliverable.focus();
+    await user.paste(' revised');
+    expect(deliverable.value).toBe('Launch poster revised');
     await user.click(screen.getAllByRole('button', { name: 'Review & Approve' })[0]);
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Generate fresh local previews'));
     await waitFor(() => expect(actions.releaseCreativeStudioReview).toHaveBeenCalled());

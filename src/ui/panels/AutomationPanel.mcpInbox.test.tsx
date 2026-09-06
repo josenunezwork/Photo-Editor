@@ -113,6 +113,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('AutomationPanel MCP arrival reporting', () => {
@@ -190,14 +191,27 @@ describe('AutomationPanel MCP arrival reporting', () => {
   });
 
   it('reports nothing once the arrival has left the inbox snapshot', async () => {
-    await renderWithArrival();
+    const setIntervalSpy = vi.spyOn(window, 'setInterval');
+    const clearIntervalSpy = vi.spyOn(window, 'clearInterval');
+    const view = await renderWithArrival();
 
     inboxMock.fetchAgentCompanionInbox.mockResolvedValue({ entries: [], generatedAt: Date.now() });
-    // Real timers: the next poll lands one MCP_INBOX_POLL_INTERVAL_MS later and
-    // the card disappears with it.
+    const pollRegistration = setIntervalSpy.mock.calls.findIndex(
+      ([, delay]) => delay === MCP_INBOX_POLL_INTERVAL_MS,
+    );
+    const poll = setIntervalSpy.mock.calls[pollRegistration]?.[0];
+    if (typeof poll !== 'function') {
+      throw new Error('Expected the MCP inbox to register its production poll interval');
+    }
+
+    // Exercise the exact registered production interval callback instead of
+    // idling for a poll period. The card must still disappear before the run.
+    await act(async () => {
+      poll();
+    });
     await waitFor(() => {
       expect(screen.queryByText('External · MCP')).toBeNull();
-    }, { timeout: MCP_INBOX_POLL_INTERVAL_MS * 2 });
+    });
 
     await clickRun();
 
@@ -205,6 +219,11 @@ describe('AutomationPanel MCP arrival reporting', () => {
       expect(screen.getByLabelText('Automation agent command result')).toBeTruthy();
     });
     expect(inboxMock.reportAgentCompanionInboxResult).not.toHaveBeenCalled();
+
+    view.unmount();
+    expect(clearIntervalSpy).toHaveBeenCalledWith(
+      setIntervalSpy.mock.results[pollRegistration]?.value,
+    );
   });
 
   it('records a dismissal as dismissed, with no result text', async () => {

@@ -10,7 +10,7 @@
  * open command is an injected spy; the draft channel is the real store,
  * asserted through its one-shot consume.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -20,6 +20,7 @@ import {
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { CommandPalette } from '@/ui/layout/CommandPalette';
+import { COMMAND_PALETTE_AGENT_OFFER_DEBOUNCE_MS } from '@/ui/layout/commandPaletteAgentOffer';
 import { TooltipProvider } from '@/ui/primitives';
 
 const preflightTestState = vi.hoisted(() => ({
@@ -95,9 +96,11 @@ function offerRow(): HTMLElement | null {
   return document.querySelector('[data-command-palette-agent-offer="true"]');
 }
 
-/** Outwait the debounce (120 ms) plus scheduling slack before asserting absence. */
-async function settle() {
-  await new Promise((resolve) => setTimeout(resolve, 300));
+/** Advance exactly through the production debounce before asserting absence. */
+async function settleAgentOfferDebounce() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(COMMAND_PALETTE_AGENT_OFFER_DEBOUNCE_MS);
+  });
 }
 
 describe('CommandPalette agent goal offer', () => {
@@ -139,65 +142,95 @@ describe('CommandPalette agent goal offer', () => {
   });
 
   it('stays absent for an exact or prefix command match, without consulting preflight', async () => {
-    const { commands } = paletteCommands();
-    renderPalette(commands);
-    typeQuery('gaussian bl');
+    vi.useFakeTimers();
+    try {
+      const { commands } = paletteCommands();
+      renderPalette(commands);
+      typeQuery('gaussian bl');
 
-    await settle();
+      await settleAgentOfferDebounce();
 
-    expect(offerRow()).toBeNull();
-    expect(preflightTestState.calls).toHaveLength(0);
-    // The ranked command result itself is untouched.
-    expect(screen.getAllByRole('option')[0]?.textContent).toContain('Gaussian Blur…');
+      expect(offerRow()).toBeNull();
+      expect(preflightTestState.calls).toHaveLength(0);
+      // The ranked command result itself is untouched.
+      expect(screen.getAllByRole('option')[0]?.textContent).toContain('Gaussian Blur…');
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('stays absent when preflight resolves a manual-only verdict', async () => {
-    preflightTestState.admissibility = 'outside-agent-run';
-    const { commands } = paletteCommands();
-    renderPalette(commands);
-    typeQuery('paint a mural on the wall');
+    vi.useFakeTimers();
+    try {
+      preflightTestState.admissibility = 'outside-agent-run';
+      const { commands } = paletteCommands();
+      renderPalette(commands);
+      typeQuery('paint a mural on the wall');
 
-    await waitFor(() => expect(preflightTestState.calls.length).toBeGreaterThan(0));
-    await settle();
+      await settleAgentOfferDebounce();
 
-    expect(offerRow()).toBeNull();
+      expect(preflightTestState.calls.length).toBeGreaterThan(0);
+      expect(offerRow()).toBeNull();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('stays absent for needs-human-step verdicts too — only likely-supported admits the row', async () => {
-    preflightTestState.admissibility = 'needs-human-step';
-    const { commands } = paletteCommands();
-    renderPalette(commands);
-    typeQuery(OUTCOME_QUERY);
+    vi.useFakeTimers();
+    try {
+      preflightTestState.admissibility = 'needs-human-step';
+      const { commands } = paletteCommands();
+      renderPalette(commands);
+      typeQuery(OUTCOME_QUERY);
 
-    await waitFor(() => expect(preflightTestState.calls.length).toBeGreaterThan(0));
-    await settle();
+      await settleAgentOfferDebounce();
 
-    expect(offerRow()).toBeNull();
+      expect(preflightTestState.calls.length).toBeGreaterThan(0);
+      expect(offerRow()).toBeNull();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('hides the row in hub context, where the open command is disabled', async () => {
-    const { commands } = paletteCommands({
-      enabled: false,
-      disabledReason: 'Continue editing before using this command',
-    });
-    renderPalette(commands);
-    typeQuery(OUTCOME_QUERY);
+    vi.useFakeTimers();
+    try {
+      const { commands } = paletteCommands({
+        enabled: false,
+        disabledReason: 'Continue editing before using this command',
+      });
+      renderPalette(commands);
+      typeQuery(OUTCOME_QUERY);
 
-    await settle();
+      await settleAgentOfferDebounce();
 
-    expect(offerRow()).toBeNull();
-    expect(preflightTestState.calls).toHaveLength(0);
+      expect(offerRow()).toBeNull();
+      expect(preflightTestState.calls).toHaveLength(0);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('hides the row when the open command is absent entirely (non-agent builds)', async () => {
-    const { commands } = paletteCommands();
-    renderPalette(commands.filter((command) => command.id !== 'editor.window.agent-run'));
-    typeQuery(OUTCOME_QUERY);
+    vi.useFakeTimers();
+    try {
+      const { commands } = paletteCommands();
+      renderPalette(commands.filter((command) => command.id !== 'editor.window.agent-run'));
+      typeQuery(OUTCOME_QUERY);
 
-    await settle();
+      await settleAgentOfferDebounce();
 
-    expect(offerRow()).toBeNull();
-    expect(preflightTestState.calls).toHaveLength(0);
+      expect(offerRow()).toBeNull();
+      expect(preflightTestState.calls).toHaveLength(0);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('drafts the goal and opens the workspace on selection — draft only, nothing else runs', async () => {

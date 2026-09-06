@@ -368,10 +368,10 @@ async function typeGoalAndPrepare(
   user: ReturnType<typeof userEvent.setup>,
   goal: string,
 ) {
-  await user.type(
-    screen.getByRole('textbox', { name: 'Agent Run goal' }),
-    goal,
-  );
+  const goalInput = screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement;
+  goalInput.focus();
+  await user.paste(goal);
+  expect(goalInput.value).toBe(goal);
   const prepare = screen.getByRole('button', {
     name: 'Prepare Exact Preview',
   }) as HTMLButtonElement;
@@ -467,10 +467,9 @@ describe('Agent Run local planner wiring', () => {
     const goal = screen.getByRole('textbox', {
       name: 'Agent Run goal',
     }) as HTMLTextAreaElement;
-    await user.type(
-      goal,
-      'Remove every red logo from the background and preserve the subject.',
-    );
+    goal.focus();
+    await user.paste('Remove every red logo from the background and preserve the subject.');
+    expect(goal.value).toBe('Remove every red logo from the background and preserve the subject.');
     expect(
       await screen.findByRole('heading', {
         name: 'Continue in Local Region Review',
@@ -506,10 +505,10 @@ describe('Agent Run local planner wiring', () => {
     await screen.findByTestId('agent-run-source-local-planner');
     await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent).toContain('Local'));
 
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'Set the active layer opacity to 50%.',
-    );
+    const goal = screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement;
+    goal.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    expect(goal.value).toBe('Set the active layer opacity to 50%.');
     await user.click(
       screen.getByRole('button', { name: 'Prepare Exact Preview' }),
     );

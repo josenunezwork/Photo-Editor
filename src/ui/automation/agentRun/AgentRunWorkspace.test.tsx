@@ -541,10 +541,10 @@ async function prepareAndApprove(
   user: ReturnType<typeof userEvent.setup>,
   goal = 'Set the active layer opacity to 50%.',
 ) {
-  await user.type(
-    screen.getByRole('textbox', { name: 'Agent Run goal' }),
-    goal,
-  );
+  const goalInput = screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement;
+  goalInput.focus();
+  await user.paste(goal);
+  expect(goalInput.value).toBe(goal);
   const prepare = screen.getByRole('button', {
     name: 'Prepare Exact Preview',
   }) as HTMLButtonElement;
@@ -1034,7 +1034,9 @@ describe('Agent Run operational authority', () => {
     const goal = screen.getByRole('textbox', {
       name: 'Agent Run goal',
     }) as HTMLTextAreaElement;
-    await user.type(goal, 'Set the active layer opacity to 80%.');
+    goal.focus();
+    await user.paste('Set the active layer opacity to 80%.');
+    expect(goal.value).toBe('Set the active layer opacity to 80%.');
 
     await user.click(
       screen.getByRole('button', { name: /Explore 23 Capabilities/u }),
@@ -1678,10 +1680,10 @@ describe('Agent Run operational authority', () => {
     );
     renderWorkspace();
 
-    await user.type(
-      screen.getByRole('textbox', { name: 'Agent Run goal' }),
-      'Set the active layer opacity to 50%.',
-    );
+    const goal = screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement;
+    goal.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    expect(goal.value).toBe('Set the active layer opacity to 50%.');
     const prepare = screen.getByRole('button', {
       name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
