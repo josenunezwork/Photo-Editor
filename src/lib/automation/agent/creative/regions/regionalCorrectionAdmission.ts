@@ -2,6 +2,8 @@ import type { Document } from '@/model/Document';
 import { isDefaultBlendIf, type Layer } from '@/model/Layer';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { CreativeCorrectionDocumentInputV1, CreativeRefusalCodeV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import { parseCreativeTypedCandidateV1 } from '@/lib/automation/agent/creative/creativeCandidateProposal';
+import { buildCreativeCorrectionDocumentV1 } from '@/lib/automation/agent/creative/candidateCorrectionDocumentV1';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from './regionalPreservationBudget';
 import { creativeSourcePixelsAreOpaqueV1 } from './regionalCandidateAdmission';
 
@@ -50,6 +52,18 @@ export function creativeRegionalCorrectionShapeIsEligibleV1(input: CreativeCorre
     if (region.width !== reference.width || region.height !== reference.height || region.source.documentId !== reference.id || region.sourceGridMapping !== 'identity-v1') return false;
     if (region.referenceCandidateId !== input.intent.referenceCandidateId || region.acceptanceId !== input.intent.regionAcceptanceId) return false;
     const base = reference.layers[0]!;
+    const catalog = input.referenceTreatment !== undefined || input.referenceOwnedEffectIds !== undefined || input.correctionInheritedEffectIds !== undefined;
+    if (catalog) {
+      const treatment = parseCreativeTypedCandidateV1(input.referenceTreatment);
+      if (!treatment || treatment.templateId === 'light-balance-v1'
+        || !input.referenceOwnedEffectIds || !input.correctionInheritedEffectIds) return false;
+      // Reuse the sole closed catalog/ownership derivation. It validates every
+      // mapped reference field, inherited effect ID/value and continuing pair;
+      // this creates only model data, never native pixels or resources.
+      if (!eligibleRaster(base, reference, false) || !eligibleRaster(current.layers[0]!, current, false)
+        || (current.layers.length === 2 && !eligibleRaster(current.layers[1]!, current, true))) return false;
+      return buildCreativeCorrectionDocumentV1(input).ok;
+    }
     if (base.id !== ownership.baseLayerId || !eligibleRaster(base, reference, false) || !ownedTemperature(base, ownership.baseEffectId)) return false;
     const currentBase = current.layers[0]!;
     if (currentBase.id !== base.id || !eligibleRaster(currentBase, current, false)) return false;
