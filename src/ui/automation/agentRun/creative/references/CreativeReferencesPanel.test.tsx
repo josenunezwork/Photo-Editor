@@ -88,5 +88,7 @@ it('borrows a named trusted version and persists a witnessed preference only thr
   expect(screen.getByRole('button', { name: copy.preferenceAction('Use This Warmth') }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByRole('button', { name: copy.save }).hasAttribute('disabled')).toBe(false);
   expect(screen.getByRole('button', { name: referenceCopy.useExample }).hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: referenceCopy.deleteExample }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: copy.preferenceAction('Use This Warmth') })).toBeNull());
   view.unmount(); host.dispose();
 });
