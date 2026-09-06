@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getOpDefinition } from '@/engine/ops/registry';
-import { mapCreativeTemperatureV1, resolveCreativeCorrectionPhraseV1 } from './instrumentCorrectionMappingV1';
-import type { CreativeCorrectionPhraseV1 } from './creativeSessionTypes';
+import { getCreativeCandidateTemperaturePermilleV1, mapCreativeTemperatureV1, resolveCreativeCorrectionPhraseV1 } from './instrumentCorrectionMappingV1';
+import type { CreativeCandidateRecordV1, CreativeCorrectionPhraseV1 } from './creativeSessionTypes';
 
 const phrase: CreativeCorrectionPhraseV1 = {
   kind: 'correction-phrase', direction: 'less', target: 'region', preservation: 'keep-complement',
@@ -9,6 +9,21 @@ const phrase: CreativeCorrectionPhraseV1 = {
 };
 
 describe('creative correction numeric mapping', () => {
+  it('reads only explicit temperature-bearing intents and the host-retained instrument tone', () => {
+    const candidate: CreativeCandidateRecordV1 = {
+      identity: { sessionId: 'session', candidateId: 'candidate', parentCandidateId: null, referenceCandidateId: 'ref', intentRevision: 1, sequence: 1,
+        source: { documentId: 'doc', revision: 0, generation: 1, resourceGeneration: 1, snapshotId: 'snapshot' } },
+      intent: { kind: 'whole-photo', treatment: { templateId: 'exposure-temperature-v1', exposureMilliEv: 100, temperaturePermille: -40 } },
+      recipeDigest: 'digest', region: null, ownership: { semanticEditId: 'edit', referenceCandidateId: 'ref', operation: 'whole-photo-catalog',
+        baseLayerId: 'base', baseEffectId: 'effect', correctionLayerId: null, correctionEffectId: null, regionAcceptanceId: null, nodeFingerprint: 'fingerprint', status: 'candidate' },
+    };
+    expect(getCreativeCandidateTemperaturePermilleV1(candidate)).toBe(-40);
+    expect(getCreativeCandidateTemperaturePermilleV1({ ...candidate, intent: { kind: 'whole-photo', treatment: { templateId: 'tonal-contrast' } } })).toBeNull();
+    const instrument: CreativeCandidateRecordV1 = { ...candidate, intent: { kind: 'light-balance', target: 'both-regions', balanceMillistops: 0, liftMillistops: 0,
+      semanticEditId: 'edit', regionAcceptanceId: 'region', parentCandidateId: 'parent', referenceCandidateId: 'ref' } };
+    expect(getCreativeCandidateTemperaturePermilleV1(instrument)).toBeNull();
+    expect(getCreativeCandidateTemperaturePermilleV1({ ...instrument, regionalTemperaturePermille: 80 })).toBe(80);
+  });
   it('maps exact integers to registry bounds without coercion or rounding', () => {
     const registry = getOpDefinition('color-temperature').params.find(param => param.name === 'temperature');
     expect(registry).toMatchObject({ min: -1, max: 1 });

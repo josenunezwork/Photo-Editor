@@ -10,11 +10,23 @@ import {
 
 /** Copying a candidate's reviewed warmth never infers it from a displayed image. */
 export function getCreativeCandidateTemperaturePermilleV1(candidate: CreativeCandidateRecordV1): number | null {
-  if (candidate.intent.kind === 'initial') {
-    return candidate.intent.templateId === 'cc-warm-evening-v1' ? 180 : null;
+  const { intent } = candidate;
+  let value: number | null;
+  switch (intent.kind) {
+    case 'initial': value = intent.templateId === 'cc-warm-evening-v1' ? 180 : null; break;
+    case 'correction': value = intent.tint === 0 ? intent.temperaturePermille : null; break;
+    case 'light-balance': value = candidate.regionalTemperaturePermille ?? null; break;
+    case 'whole-photo': {
+      const treatment = intent.treatment;
+      switch (treatment.templateId) {
+        case 'warm-color': value = 180; break;
+        case 'temperature-v1': case 'exposure-temperature-v1': value = treatment.temperaturePermille; break;
+        default: value = null;
+      }
+      break;
+    }
   }
-  return mapCreativeTemperatureV1(candidate.intent.temperaturePermille) !== null
-    && candidate.intent.tint === 0 ? candidate.intent.temperaturePermille : null;
+  return value !== null && mapCreativeTemperatureV1(value) !== null ? value : null;
 }
 
 /** CC4 is the single conversion from the reviewed integer value to engine units. */
