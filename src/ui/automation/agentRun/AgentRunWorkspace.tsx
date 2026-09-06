@@ -1,10 +1,11 @@
+import { InstrumentDeck } from '@/ui/automation/agentRun/creative/instruments/InstrumentDeck';
 import { createCreativeReferenceHostV1, CREATIVE_REFERENCE_HOST_COPY } from '@/ui/automation/agentRun/creative/references/creativeReferenceHost';
 import { CreativeReferencesPanel } from '@/ui/automation/agentRun/creative/references/CreativeReferencesPanel';
 import { getCreativeCandidateTemperaturePermilleV1 } from '@/lib/automation/agent/creative/instrumentCorrectionMappingV1';
 import { CreativeSessionExperience } from '@/ui/automation/agentRun/creative/CreativeSessionExperience';
 import { compileCreativeInitialIntentV1 } from '@/lib/automation/agent/creative/creativeCorrectionCompiler';
 import { creativeDraftBindingsMatchV1, type CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
-import type { CreativeDraftBindingV1, CreativePresentationIntentV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import type { CreativeDraftBindingV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import {
   type KeyboardEvent,
   useCallback,
@@ -9995,7 +9996,7 @@ export function AgentRunWorkspace({
     }).catch(() => { if (mountedRef.current) prepareFromButton(); }).finally(() => { creativeStartingRef.current = false; });
     return true;
   };
-  const dispatchCreativeIntent = (intent: CreativePresentationIntentV1): Promise<void> | undefined => {
+  const dispatchCreativeIntent = (intent: Parameters<CreativeWorkspaceSessionControllerV1['dispatch']>[0]): Promise<void> | undefined => {
     if (!creativeSession) return;
     const before = creativeSession.getView().displayedBinding;
     return creativeSession.dispatch(intent).then((accepted) => {
@@ -10033,11 +10034,16 @@ export function AgentRunWorkspace({
   useEffect(() => () => creativeReferences?.dispose(), [creativeReferences]);
   const creativeBorrowChoices = creativeSession?.getContext().retainedCandidates.filter(candidate => getCreativeCandidateTemperaturePermilleV1(candidate) !== null)
     .map((candidate, index) => ({ candidateId: candidate.identity.candidateId, label: CREATIVE_REFERENCE_HOST_COPY.versionLabel(index + 1) })) ?? [];
+  const creativeContext = creativeSession?.getContext() ?? null;
+  const creativeInstrument = creativeContext?.correctionContext && creativeView?.displayedBinding ? { kind: 'light-balance' as const, target: 'both-regions' as const,
+    balanceMillistops: creativeContext.lightBalance?.balanceMillistops ?? 0, liftMillistops: creativeContext.lightBalance?.liftMillistops ?? 0,
+    semanticEditId: creativeContext.correctionContext.ownership.semanticEditId, regionAcceptanceId: creativeContext.correctionContext.region.acceptanceId,
+    parentCandidateId: creativeContext.correctionContext.parent.identity.candidateId, referenceCandidateId: creativeContext.correctionContext.parent.identity.referenceCandidateId } : null;
   const creativeExperience = creativeSession && creativeView ? (
     <CreativeSessionExperience compact={canvasReplyPeek.effectiveSheetMode === 'peek'} view={{ ...creativeView, draftBinding: creativeDraftBinding }} draft={creativeDraft}
       onDraftChange={(text, binding) => { setCreativeDraft(text); setCreativeDraftBinding(binding); }}
       onIntent={dispatchCreativeIntent} composerRef={creativeComposerRef}
-      fallback={creativeReferences ? <CreativeReferencesPanel host={creativeReferences} projectId={handoffProjectId || null} borrowChoices={creativeView.regionStatus === 'accepted' ? creativeBorrowChoices : []} /> : null} />
+      fallback={<>{creativeInstrument && <InstrumentDeck value={creativeInstrument} disabled={!creativeView.actions['submit-correction'].enabled} pending={creativeView.phase === 'computing'} onChange={value => { if (creativeView.displayedBinding) void dispatchCreativeIntent({ type: 'change-light-balance', binding: creativeView.displayedBinding, balanceMillistops: value.balanceMillistops, liftMillistops: value.liftMillistops }); }} />}{creativeReferences && <CreativeReferencesPanel host={creativeReferences} projectId={handoffProjectId || null} borrowChoices={creativeView.regionStatus === 'accepted' ? creativeBorrowChoices : []} />}</>} />
   ) : null;
 
   const [canvasReplyAttempt, setCanvasReplyAttempt] = useState(0);

@@ -1,3 +1,6 @@
+import { buildCreativeInstrumentDocumentV1, buildCreativeInstrumentOracleDocumentV1 } from '@/lib/automation/agent/creative/instrumentDerivationV1';
+import { createCreativeTwoRegionCompositionRegistryV1 } from '@/lib/automation/agent/creative/regions/regionalCompositionProof';
+import { parseCreativeProvisionalInstrumentV1 } from '@/lib/automation/agent/creative/creativeProvisionalInstrument';
 import { buildCreativeTypedCandidateDocumentV1 } from '@/lib/automation/agent/creative/candidateDerivationDirectionsV1';
 import { buildCreativeWholePhotoContinuationDocumentV1 } from '@/lib/automation/agent/creative/candidateDerivationWholePhotoContinuationV1';
 import { parseCreativeTypedCandidateV1 } from '@/lib/automation/agent/creative/creativeCandidateProposal';
@@ -29,7 +32,7 @@ import { createCreativeSessionV1 } from '@/lib/automation/agent/creative/creativ
 import { compileCreativeInitialIntentV1, compileCreativeCorrectionIntentV1 } from '@/lib/automation/agent/creative/creativeCorrectionCompiler';
 import { buildCreativeInitialDocumentV1 } from '@/lib/automation/agent/creative/candidateInitialDocumentV1';
 import { buildCreativeCorrectionDocumentV1, buildCreativeCorrectionOracleDocumentV1, creativeCorrectionCommitMatchesPreviewV1 } from '@/lib/automation/agent/creative/candidateCorrectionDocumentV1';
-import { getCreativeCandidateTemperaturePermilleV1, resolveCreativeCorrectionPhraseV1 } from '@/lib/automation/agent/creative/instrumentCorrectionMappingV1';
+import { getCreativeCandidateTemperaturePermilleV1, getCreativeTreatmentStartingTemperaturePermilleV1, resolveCreativeCorrectionPhraseV1 } from '@/lib/automation/agent/creative/instrumentCorrectionMappingV1';
 import { createCreativeRegionRegistryV1 } from '@/lib/automation/agent/creative/regions/reviewedRegion';
 import { admitCreativeInitialSourceV1, creativeInitialSourceShapeIsEligibleV1, creativeRegionalCorrectionShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
@@ -43,6 +46,7 @@ import {
   type CreativeWorkspaceSessionControllerV1, type CreativePreparedCandidateV1,
 } from '@/automationRuntime/creativeSessionCoordinator';
 import type {
+  CreativeInstrumentDocumentInputV1, CreativeLightBalanceIntentV1, CreativeLightBalanceOwnedEffectsV1, CreativeCompositionFrameV1, CreativeProvisionalInstrumentParentHandleV1, CreativeProvisionalInstrumentV1,
   CreativeAcceptedRegionSnapshotV1, CreativeCandidateRecordV1, CreativeCorrectionDocumentInputV1,
   CreativeOwnedPairV1, CreativeRegionProofHandleV1, CreativeSourceStampV1, CreativeWholePhotoTreatmentV1, CreativeWholePhotoContinuationDocumentInputV1, CreativeTypedCandidateDocumentInputV1, CreativeOwnedEffectSlotV1, CreativeSessionCoordinatorPortsV1,
   CreativePreservationFrameV1, CreativeSemanticEditOwnershipV1, CreativeRefusalCodeV1,
@@ -423,6 +427,13 @@ export async function createCreativeCanvasSessionV1(
   let currentFrameHandle: CreativeDisplayedCandidateHandleV1 | null = null;
   const retainedCandidates = new Map<string, CreativeCandidateRecordV1>();
   let currentDerivation: CreativeCorrectionDocumentInputV1 | null = null;
+  let instrumentDerivation: CreativeInstrumentDocumentInputV1 | null = null;
+  let instrumentIntent: CreativeLightBalanceIntentV1 | null = null;
+  let exposureIds: CreativeLightBalanceOwnedEffectsV1 = { insideExposureEffectId: createId('creative-inside-exposure'), outsideExposureEffectId: createId('creative-outside-exposure') };
+  const composition = createCreativeTwoRegionCompositionRegistryV1();
+  let provisionalParents = new WeakMap<CreativeProvisionalInstrumentParentHandleV1, { descriptor: CreativeProvisionalInstrumentV1; head: CreativeSourceHeadHandleV1 }>();
+  let latestProvisional: CreativeProvisionalInstrumentParentHandleV1 | null = null;
+  let preparedProvisional: CreativeProvisionalInstrumentParentHandleV1 | null = null;
   let committedPair: CreativeOwnedPairV1 | null = null;
   let previewPair: CreativeOwnedPairV1 = Object.freeze({ baseLayerId, baseEffectId,
     correctionLayerId: createId('creative-preview-layer'), correctionEffectId: createId('creative-preview-effect') });
@@ -446,6 +457,12 @@ export async function createCreativeCanvasSessionV1(
       && evidence.recipeDigest === currentPrepared.candidate.recipeDigest
       && JSON.stringify(evidence.candidate) === JSON.stringify(currentPrepared.candidate.identity)
       && evidence.rendererGeneration === environment.contextGeneration && baseCurrent(),
+    compositionIsCurrent: (request, handle) => {
+      const proof = composition.resolveCompositionProof(handle);
+      return !!proof && composition.compositionProofIsCurrent(handle, proof) && proof.candidate.candidateId === request.candidateId
+        && proof.candidate.sequence === request.intentSequence && proof.recipeDigest === currentPrepared?.candidate.recipeDigest
+        && request.previewDocument === currentPrepared?.document && region?.binding.maskDigest === proof.maskDigest && baseCurrent();
+    },
     runtimeIsCurrent: () => ports.sourceResourceEnvironmentIsCurrent(environment),
     captureSourceResources: (document) => renderer.captureDocumentResourceWitness(document),
     sourceResourcesAreCurrent: (witness) => renderer.documentResourceWitnessMatches(witness as DocumentResourceResidencyWitnessV1),
@@ -493,13 +510,26 @@ export async function createCreativeCanvasSessionV1(
         ownership = { semanticEditId, referenceCandidateId: identity.referenceCandidateId, operation: 'whole-photo-catalog', baseLayerId, baseEffectId, correctionLayerId: null, correctionEffectId: null, regionAcceptanceId: null, ownedEffects, nodeFingerprint: await sha256Text(JSON.stringify(document.layers[0]!.effects)), status: 'candidate' };
         preservation.clear(); preservation = intent.treatment.templateId === 'exposure-v1' || intent.treatment.templateId === 'exposure-temperature-v1' ? createCreativeCatalogHdrPreservationProofRegistryV1() : createCreativePreservationProofRegistryV1();
       } else {
-        if (intent.kind !== 'correction') return 'unsupported-intent';
+        if (intent.kind !== 'correction' && intent.kind !== 'light-balance') return 'unsupported-intent';
         if (!reference || !region || !regionHandle || !regions.regionIsCurrent(regionHandle, region.binding)) return 'stale-region';
         const pair = committedPair ?? previewPair;
-        const derivation: CreativeCorrectionDocumentInputV1 = { referenceDocument: reference.document,
-          currentDocument: live.document, intent, ownership: pair, region: region.binding, referenceTreatment, referenceOwnedEffectIds: referenceEffectIds, correctionInheritedEffectIds: correctionInheritedIds };
-        if (!creativeRegionalCorrectionShapeIsEligibleV1(derivation)) return 'unsupported-target';
-        const built = buildCreativeCorrectionDocumentV1(derivation);
+        const common = { referenceDocument: reference.document, currentDocument: live.document, ownership: pair, region: region.binding,
+          referenceTreatment, referenceOwnedEffectIds: referenceEffectIds, correctionInheritedEffectIds: correctionInheritedIds };
+        let built;
+        instrumentDerivation = null; preparedProvisional = null;
+        if (intent.kind === 'light-balance') {
+          const temperaturePermille = session.currentCandidate ? getCreativeCandidateTemperaturePermilleV1(session.currentCandidate) ?? getCreativeTreatmentStartingTemperaturePermilleV1(referenceTreatment) : null;
+          if (temperaturePermille === null) return 'unsupported-intent';
+          instrumentDerivation = { ...common, intent, ...exposureIds, temperaturePermille };
+          built = buildCreativeInstrumentDocumentV1(instrumentDerivation); currentDerivation = null;
+        } else {
+          const parent = !committedPair && latestProvisional ? provisionalParents.get(latestProvisional) : null;
+          currentDerivation = { ...common, intent,
+            ...(instrumentIntent && committedPair ? { retainedInstrument: { intent: instrumentIntent, ...exposureIds } } : {}),
+            ...(parent ? { provisionalInstrument: parent.descriptor } : {}) };
+          preparedProvisional = parent ? latestProvisional : null;
+          built = buildCreativeCorrectionDocumentV1(currentDerivation);
+        }
         if (!built.ok) return built.code;
         document = built.document; affectedEffectNodeIds = built.affectedEffectNodeIds;
         if (!committedPair) {
@@ -507,14 +537,16 @@ export async function createCreativeCanvasSessionV1(
           if (!mask) return 'stale-region';
           resources = [{ kind: 'duplicate-raster', layerId: pair.correctionLayerId, sourceLayerId: baseLayerId }, mask];
         }
-        ownership = { semanticEditId, referenceCandidateId: identity.referenceCandidateId, operation: 'color-temperature',
+        ownership = { semanticEditId, referenceCandidateId: identity.referenceCandidateId, operation: intent.kind === 'light-balance' || instrumentIntent ? 'light-balance' : 'color-temperature',
           ...pair, regionAcceptanceId: region.binding.acceptanceId,
           nodeFingerprint: await sha256Text(JSON.stringify(document.layers.map((layer) => layer.effects))), status: 'candidate' };
-        currentDerivation = derivation;
+        if (ownership.operation === 'light-balance') ownership = { ...ownership, ownedEffects: document.layers.flatMap(layer => layer.effects.map(effect => ({ layerId: layer.id, effectId: effect.id,
+          role: effect.id === exposureIds.insideExposureEffectId ? 'inside-exposure' as const : effect.id === exposureIds.outsideExposureEffectId ? 'outside-exposure' as const : effect.id === pair.correctionEffectId ? 'region-temperature' as const : effect.type === 'exposure' ? 'whole-photo-exposure' as const : effect.type === 'color-temperature' ? 'whole-photo-temperature' as const : effect.type === 'brightness-contrast' ? 'whole-photo-contrast' as const : 'whole-photo-clarity' as const }))) };
+        if (intent.kind === 'light-balance') instrumentIntent = intent;
       }
       if (signal.aborted || !host.sourceHeadIsCurrent(head)) return 'stale-document';
-      const recipeDigest = await sha256Text(JSON.stringify({ intent, region: intent.kind === 'correction' ? region?.binding.maskDigest : null }));
-      const candidate: CreativeCandidateRecordV1 = Object.freeze({ identity, intent, recipeDigest, ownership: Object.freeze(ownership), region: intent.kind === 'correction' ? region!.binding : null });
+      const recipeDigest = await sha256Text(JSON.stringify({ intent, region: intent.kind === 'correction' || intent.kind === 'light-balance' ? region?.binding.maskDigest : null }));
+      const candidate: CreativeCandidateRecordV1 = Object.freeze({ identity, intent, recipeDigest, ownership: Object.freeze(ownership), region: intent.kind === 'correction' || intent.kind === 'light-balance' ? region!.binding : null, ...(intent.kind === 'light-balance' ? { regionalTemperaturePermille: instrumentDerivation!.temperaturePermille } : {}) });
       if (intent.kind === 'initial' || intent.kind === 'whole-photo') reference = { candidate, document };
       const prepared = { candidate, document, head, affectedEffectNodeIds, resources };
       currentPrepared = prepared;
@@ -529,6 +561,34 @@ export async function createCreativeCanvasSessionV1(
         if (signal.aborted || !host.bindWholePhotoEvidence(frame, evidence)) return null;
         retainedCandidates.set(prepared.candidate.identity.candidateId, prepared.candidate);
         return { evidence, handle: null };
+      }
+      if (prepared.candidate.ownership.operation === 'light-balance') {
+        if (!reference || !region || !instrumentIntent || signal.aborted || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
+        if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed) return null;
+        const inside = instrumentDerivation ? buildCreativeInstrumentOracleDocumentV1(instrumentDerivation, 'inside') : currentDerivation ? buildCreativeCorrectionOracleDocumentV1(currentDerivation, 'inside') : null;
+        const outside = instrumentDerivation ? buildCreativeInstrumentOracleDocumentV1(instrumentDerivation, 'outside') : currentDerivation ? buildCreativeCorrectionOracleDocumentV1(currentDerivation, 'outside') : null;
+        if (!inside?.ok || !outside?.ok) return null;
+        const insideRecipeDigest = await sha256Text(JSON.stringify(inside.document.layers));
+        const outsideRecipeDigest = await sha256Text(JSON.stringify(outside.document.layers));
+        const identity = prepared.candidate.identity;
+        if (signal.aborted || !identity.parentCandidateId || !host.sourceHeadIsCurrent(prepared.head)) return null;
+        const makeFrame = (role: CreativeCompositionFrameV1['role'], document: Document, candidateId: string, recipeDigest: string, stamp = identity.source): CreativeCompositionFrameV1 => ({ role, candidateId, recipeDigest, source: stamp, rendererGeneration: environment.contextGeneration, pixels: capture(document)! });
+        try {
+          const handle = composition.proveComposition({ reference: makeFrame('reference', reference.document, reference.candidate.identity.candidateId, reference.candidate.recipeDigest, reference.candidate.identity.source),
+            inside: makeFrame('inside', inside.document, identity.candidateId, insideRecipeDigest), outside: makeFrame('outside', outside.document, identity.candidateId, outsideRecipeDigest), candidate: makeFrame('candidate', prepared.document, identity.candidateId, prepared.candidate.recipeDigest), region,
+            binding: { candidate: identity, recipeDigest: prepared.candidate.recipeDigest, referenceCandidateId: identity.referenceCandidateId, referenceRecipeDigest: reference.candidate.recipeDigest, parentCandidateId: identity.parentCandidateId, regionAcceptanceId: region.binding.acceptanceId, maskDigest: region.binding.maskDigest, insideRecipeDigest, outsideRecipeDigest, rendererGeneration: environment.contextGeneration, proofDigest: 'pending' } });
+          const binding = handle && composition.resolveCompositionProof(handle);
+          if (!handle || !binding || signal.aborted || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
+          if (!committedPair) {
+            const descriptor = parseCreativeProvisionalInstrumentV1({ parentCandidate: identity, parentRecipeDigest: prepared.candidate.recipeDigest, intent: instrumentIntent,
+              temperaturePermille: getCreativeCandidateTemperaturePermilleV1(prepared.candidate), ownership: previewPair, ...exposureIds, inheritedEffectIds: correctionInheritedIds });
+            if (!descriptor) return null;
+            latestProvisional = Object.freeze({ kind: 'creative-provisional-instrument-parent-v1', token: Object.freeze({}) });
+            provisionalParents.set(latestProvisional, { descriptor, head: prepared.head });
+          }
+          parentDocument = prepared.document; retainedCandidates.set(identity.candidateId, prepared.candidate);
+          return { handle, evidence: { kind: 'two-region-composition', proof: binding } };
+        } finally { renderer.invalidate(); ports.markDirty(); }
       }
       if (!reference || !region || !currentDerivation || signal.aborted || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
       if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed) return null;
@@ -573,6 +633,41 @@ export async function createCreativeCanvasSessionV1(
         if (result.recoveryRequired) return { code: 'uncertain' };
         return { code: 'committed', source: sourceStamp(result.publication.published),
           ownership: { ...prepared.candidate.ownership, status: 'committed' }, commandId: createId('creative-command') };
+      }
+      if (acceptance.evidence.kind === 'two-region-composition' && acceptance.handle?.kind === 'creative-two-region-composition-v1') {
+        if (!regionHandle || !region || !instrumentIntent) return { code: 'refused', reason: 'stale-region' };
+        const first = committedPair === null;
+        const from = committedPair ?? previewPair;
+        const pair = committedPair ?? { baseLayerId, baseEffectId, correctionLayerId: createId('creative-layer'), correctionEffectId: createId('creative-effect') };
+        const nextExposure = first ? { ...exposureIds, insideExposureEffectId: createId('creative-inside-exposure') } : exposureIds;
+        const nextInherited = first ? correctionInheritedIds.map(() => createId('creative-inherited-effect')) : correctionInheritedIds;
+        const common = { head: prepared.head, frame, candidate: prepared.candidate, previewDocument: prepared.document, actionDigest: prepared.candidate.recipeDigest, signal, previewOwnership: from,
+          previewExposure: exposureIds, previewInheritedEffectIds: correctionInheritedIds, region: regionHandle, compositionProof: acceptance.handle };
+        const correction = currentDerivation && { ...currentDerivation, ownership: pair, correctionInheritedEffectIds: nextInherited,
+          ...(currentDerivation.retainedInstrument ? { retainedInstrument: { ...currentDerivation.retainedInstrument, ...nextExposure } } : {}),
+          ...(currentDerivation.provisionalInstrument ? { provisionalInstrumentOutputEffects: nextExposure } : {}) };
+        const execution = instrumentDerivation ? { ...common, kind: 'light-balance' as const, derivation: { ...instrumentDerivation, ownership: pair, ...nextExposure, correctionInheritedEffectIds: nextInherited } }
+          : correction && preparedProvisional ? { ...common, kind: 'provisional-instrument-correction' as const, derivation: correction, provisionalParent: preparedProvisional }
+            : correction ? { ...common, kind: 'instrument-correction' as const, derivation: correction } : null;
+        if (!execution) return { code: 'refused', reason: 'stale-candidate' };
+        const result = await executeCreativeCandidateKeepV1(execution, { host,
+          admissionIsCurrent: () => !disposed && !recovery && baseCurrent() && currentPrepared === prepared
+            && creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed,
+          onRecovery: () => { recovery = true; emit(); }, regional: { regions, composition,
+            provisionalParents: { resolveProvisionalInstrumentParent: handle => provisionalParents.get(handle)?.descriptor ?? null,
+              provisionalInstrumentParentIsCurrent: (handle, descriptor, head) => { const value = provisionalParents.get(handle); return !!value && value.descriptor === descriptor && baseCurrent() && host.sourceHeadIsCurrent(value.head) && host.sourceHeadIsCurrent(head); } },
+            resources: { getBridge: () => baseCurrent() ? environment.bridge : null, sourceResourcesAreCurrent: baseCurrent, resourceAbsent: id => baseCurrent() && renderer.layerResourceAbsent(id),
+              captureCorrectionWitness: (id, width, height) => renderer.captureLayerResourceWitness(id, width, height), correctionWitnessIsCurrent: witness => baseCurrent() && renderer.layerResourceWitnessMatches(witness as LayerResourceResidencyWitnessV1), onRecovery: () => { recovery = true; emit(); } } } });
+        if (result.code !== 'committed') return result.code === 'uncertain' ? { code: 'uncertain' } : result;
+        const ownedEffects = prepared.candidate.ownership.ownedEffects!.map(slot => ({ ...slot,
+          layerId: slot.layerId === from.correctionLayerId ? pair.correctionLayerId : slot.layerId,
+          effectId: slot.effectId === from.correctionEffectId ? pair.correctionEffectId : slot.effectId === exposureIds.insideExposureEffectId ? nextExposure.insideExposureEffectId : correctionInheritedIds.includes(slot.effectId) ? nextInherited[correctionInheritedIds.indexOf(slot.effectId)]! : slot.effectId }));
+        const ownership = { ...prepared.candidate.ownership, ...pair, ownedEffects, status: 'committed' as const };
+        committedPair = pair; exposureIds = nextExposure; correctionInheritedIds = nextInherited; parentDocument = result.publication.published;
+        latestProvisional = null; provisionalParents = new WeakMap();
+        if (result.recoveryRequired) return { code: 'uncertain' };
+        return { code: 'committed', source: sourceStamp(parentDocument), ownership, commandId: createId('creative-command'),
+          ...(first ? { identityRemap: { candidateId: prepared.candidate.identity.candidateId, from, to: pair, ownedEffects: { from: prepared.candidate.ownership.ownedEffects!, to: ownedEffects } } } : {}) };
       }
       if (acceptance.evidence.kind !== 'preserve-complement' || acceptance.handle?.kind !== 'creative-preservation-proof-v1') return { code: 'refused', reason: 'unsupported-intent' };
       const proof = acceptance.handle;
@@ -629,6 +724,7 @@ export async function createCreativeCanvasSessionV1(
       const temperature = candidate ? getCreativeCandidateTemperaturePermilleV1(candidate) : null;
       return { sessionId: state.identity.sessionId, intentRevision: state.intent?.revision ?? 0, sequence: state.sequence, source: state.source, assignmentId: state.identity.assignmentId, sourceDigest, candidate,
         reference: reference?.candidate ?? null, retainedCandidates: [...retainedCandidates.values()],
+        lightBalance: instrumentIntent,
         treatment: temperature === null ? null : { templateId: 'temperature-v1', temperaturePermille: temperature },
         correctionContext: candidate && state.ownership && state.region ? { parent: candidate, ownership: state.ownership, region: state.region, source: state.source } : null };
     },
@@ -657,7 +753,7 @@ export async function createCreativeCanvasSessionV1(
       if (!treatment || treatment.templateId === 'light-balance-v1' || disposed || recovery || !live || !baseCurrent() || committedPair || !['preview-ready', 'kept'].includes(previous.phase)) return false;
       const next = createCreativeSessionV1({ ...previous.identity, sessionId: createId('creative-session') }, previous.source);
       if (!next) return false;
-      coordinator.dispose(); regions.clear(); preservation.clear(); region = null; regionHandle = null; regionCandidate = null; reference = null; currentPrepared = null; currentFrameHandle = null; currentDerivation = null; wholeDerivation = null; retainedCandidates.clear();
+      coordinator.dispose(); regions.clear(); preservation.clear(); region = null; regionHandle = null; regionCandidate = null; reference = null; currentPrepared = null; currentFrameHandle = null; currentDerivation = null; wholeDerivation = null; retainedCandidates.clear(); composition.clear(); provisionalParents = new WeakMap(); latestProvisional = null; preparedProvisional = null; instrumentIntent = null; instrumentDerivation = null; exposureIds = { insideExposureEffectId: createId('creative-inside-exposure'), outsideExposureEffectId: createId('creative-outside-exposure') };
       semanticEditId = createId('creative-edit'); ports.previewRegion(null);
       coordinator = createCreativeSessionCoordinatorV1({ ...coordinatorPorts, initialState: next }); coordinator.subscribe(emit);
       return coordinator.request({ kind: 'whole-photo', treatment }, CREATIVE_SESSION_COPY.title);
@@ -702,16 +798,18 @@ export async function createCreativeCanvasSessionV1(
       if (intent.type === 'compare') return false;
       const state = coordinator.getState();
       if (!state.currentCandidate || !state.ownership || !state.region) return false;
+      if (intent.type === 'change-light-balance') return coordinator.request({ kind: 'light-balance', target: 'both-regions', balanceMillistops: intent.balanceMillistops, liftMillistops: intent.liftMillistops,
+        semanticEditId: state.ownership.semanticEditId, regionAcceptanceId: state.region.acceptanceId, parentCandidateId: state.currentCandidate.identity.candidateId, referenceCandidateId: state.currentCandidate.identity.referenceCandidateId }, CREATIVE_SESSION_COPY.title);
       const text = intent.type === 'submit-correction' ? intent.text : intent.type;
       let compiled = compileCreativeCorrectionIntentV1(text, { parent: state.currentCandidate, ownership: state.ownership, region: state.region, source: state.source });
       if (compiled.code === 'compiled' && compiled.request.kind === 'correction-phrase') {
-        const value = getCreativeCandidateTemperaturePermilleV1(state.currentCandidate);
+        const value = getCreativeCandidateTemperaturePermilleV1(state.currentCandidate) ?? getCreativeTreatmentStartingTemperaturePermilleV1(referenceTreatment);
         if (value === null) return false;
         compiled = resolveCreativeCorrectionPhraseV1(compiled.request, value);
       }
       if (compiled.code === 'refused') { localRefusal = compiled.reason; emit(); return false; }
       return compiled.request.kind === 'correction' ? coordinator.request(compiled.request, text) : false;
     },
-    dispose() { disposed = true; unsubscribeRuntime(); unsubscribeStore(); regionController?.abort(); ports.previewRegion(null); coordinator.dispose(); host.dispose(); regions.clear(); preservation.clear(); listeners.clear(); },
+    dispose() { disposed = true; unsubscribeRuntime(); unsubscribeStore(); regionController?.abort(); ports.previewRegion(null); coordinator.dispose(); host.dispose(); regions.clear(); preservation.clear(); composition.clear(); provisionalParents = new WeakMap(); listeners.clear(); },
   };
 }

@@ -236,3 +236,19 @@ it('attests cleanup during a source transition without reauthorizing that source
   expect(h.resourceIds.size).toBe(0);
   expect(h.host.recoveryRequired()).toBe(false);
 });
+
+it('requires the bound composition proof at display, release, and final consumption', async () => {
+  const proof = { kind: 'creative-two-region-composition-v1' as const, token: {} };
+  let current = true;
+  const h = harness({ compositionIsCurrent: (_request, handle) => current && handle === proof });
+  const shown = h.host.showCandidate({ ...h.input, preservationProof: null }); h.present();
+  const frame = (await shown)!;
+  expect(h.host.releaseForKeep(frame, h.head, 'candidate-1', 1)).toBeNull();
+  expect(h.host.bindCompositionProof(frame, { ...proof, token: {} })).toBe(false);
+  expect(h.host.bindCompositionProof(frame, proof)).toBe(true);
+  const release = h.host.releaseForKeep(frame, h.head, 'candidate-1', 1)!;
+  expect(release).not.toBeNull();
+  current = false;
+  expect(h.host.consumeKeepRelease(release, h.head, 'candidate-1', 1)).toBe(false);
+  expect(h.resourceIds.size).toBe(0);
+});

@@ -2,7 +2,7 @@ import { createId } from '@/model/Layer';
 import type {
   CreativeCandidateIdentityV1, CreativeDisplayedCandidateHandleV1,
   CreativeDraftBindingV1, CreativeCandidateRecordV1, CreativeSourceStampV1, CreativeTypedCandidateV1, CreativeCorrectionCompileContextV1, CreativeCorrectionIntentV1, CreativePlanningImagePartV1,
-  CreativeCanvasSessionControllerV1,
+  CreativeCanvasSessionControllerV1, CreativeLightBalanceIntentV1,
   CreativePublicationOutcomeV1,
   CreativeSessionViewV1,
   CreativePreparedCandidateV1, CreativeSessionCoordinatorPortsV1, CreativeSessionCoordinatorV1, CreativePreparedAcceptanceV1,
@@ -24,6 +24,7 @@ export interface CreativeWorkspaceSessionContextV1 {
   readonly reference: CreativeCandidateRecordV1 | null;
   readonly retainedCandidates: readonly CreativeCandidateRecordV1[];
   readonly treatment: CreativeTypedCandidateV1 | null;
+  readonly lightBalance: CreativeLightBalanceIntentV1 | null;
   readonly correctionContext: CreativeCorrectionCompileContextV1 | null;
 }
 export interface CreativeWorkspaceSessionControllerV1 extends CreativeCanvasSessionControllerV1 {
