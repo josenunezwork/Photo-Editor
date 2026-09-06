@@ -65,6 +65,7 @@ export const CREATIVE_REFUSAL_COPY: Readonly<Record<CreativeRefusalCodeV1, strin
   'preservation-unverifiable': 'Background preservation could not be checked. Prepare another preview.',
   'preview-mismatch': 'The displayed image no longer matches this edit. Prepare a fresh preview.',
   'capacity-refused': 'There is not enough room to prepare this preview. Try again after closing another document.',
+  'photo-too-large': 'Creative Session supports photos up to 3 megapixels. Continue with this photo in Agent Run or the editor.',
   'atomic-commit-unavailable': 'This edit cannot be kept as one undoable change. Continue in the editor.',
   cancelled: 'Preview cancelled.',
   'already-consumed': 'This preview has already been handled. Check the current photo before continuing.',

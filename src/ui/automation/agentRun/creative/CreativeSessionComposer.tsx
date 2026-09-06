@@ -26,6 +26,7 @@ export function CreativeSessionComposer({ draft, correcting, readOnly, canSubmit
       <textarea
         id={id}
         ref={inputRef}
+        data-creative-session-composer="true"
         aria-describedby={note ? `${id}-note` : undefined}
         className="focus-ring min-h-20 w-full resize-y rounded border border-control-border bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted"
         maxLength={CREATIVE_MAX_INTENT_CHARACTERS_V1}

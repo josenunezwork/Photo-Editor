@@ -82,7 +82,7 @@ export function CreativeSessionExperience({ view, draft, onDraftChange, onIntent
       <h2 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h2>
       <p role="status" aria-atomic="true" className="text-[12px] leading-5 text-secondary">{refusal ?? (pending ? COPY.pending : CREATIVE_PHASE_COPY[view.phase])}</p>
       <CreativeSessionComposer draft={draft} correcting={correcting} readOnly={busy || pending} canSubmit={canSubmit} stale={staleDraft}
-        disabledReason={disabledReason} inputRef={composerRef} onSubmit={submit}
+        disabledReason={disabledReason === refusal ? null : disabledReason} inputRef={composerRef} onSubmit={submit}
         onChange={(text) => onDraftChange(text, text.length === 0 ? null : draft.length > 0 ? view.draftBinding : view.displayedBinding)} />
       <CreativeSessionCorrection view={view} disabled={mutationDisabled} onDirection={contextualAction} />
       {regionActions ?? <CreativeRegionActions view={view} disabled={mutationDisabled} onAction={contextualAction} />}

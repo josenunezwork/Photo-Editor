@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeActionIdV1, CreativeDraftBindingV1, CreativeSessionViewV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { CreativeSessionExperience, type CreativeSessionExperienceProps } from './CreativeSessionExperience';
-import { CREATIVE_PHASE_COPY, CREATIVE_PRESERVATION_COPY, CREATIVE_SESSION_COPY as COPY } from './creativeSessionCopy';
+import { CREATIVE_PHASE_COPY, CREATIVE_PRESERVATION_COPY, CREATIVE_REFUSAL_COPY, CREATIVE_SESSION_COPY as COPY } from './creativeSessionCopy';
 
 afterEach(cleanup);
 
@@ -151,6 +151,19 @@ describe('CreativeSessionExperience controlled presentation', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
     expect(input.onIntent).not.toHaveBeenCalled();
+  });
+
+  it('explains the whole-session photo limit while preserving the draft and existing-route fallback', () => {
+    const blocked = view({ refusal: 'photo-too-large' });
+    const input = props({ view: { ...blocked, actions: { ...blocked.actions, 'submit-initial': { enabled: false, reason: 'photo-too-large' } } }, draft: 'Warm evening', fallback: <button type="button">Agent Run</button> });
+    render(<CreativeSessionExperience {...input} />);
+    expect(screen.getByRole('status').textContent).toBe(CREATIVE_REFUSAL_COPY['photo-too-large']);
+    expect(screen.getAllByText(CREATIVE_REFUSAL_COPY['photo-too-large'])).toHaveLength(1);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(input.draft);
+    expect(screen.getByRole('button', { name: 'Agent Run' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.submitInitial }));
+    expect(input.onIntent).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: COPY.requestRegion })).toBeNull();
   });
 
   it('supports host focus handoff and clearing stale text without unmounting the input', () => {
