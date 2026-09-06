@@ -573,7 +573,7 @@ export function ApplyRunToProject({
     seriesSessionRef.current?.release();
     let expectedOffer = rollout.offer;
     let releaseOwned = () => undefined as void;
-    let isExecutingTarget = () => false;
+    let isOwnedTransient = () => false;
     const controller = new AbortController();
     const capturedRunId = runId, capturedKeep = keptCanaryWitness, capturedRevision = sourceDocument.revision;
     const session: SeriesUiSession = {
@@ -583,7 +583,7 @@ export function ApplyRunToProject({
         const context = seriesContextRef.current;
         const editor = useEditorStore.getState();
         const document = editor.document;
-        const managedTarget = seriesExecutingRef.current && isExecutingTarget() && editor.automationDocumentIsolationActive;
+        const managedTarget = seriesExecutingRef.current && isOwnedTransient();
         const link = document ? getProjectDocumentLink(document.id) : null;
         const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === expectedOffer.project.id);
         return !controller.signal.aborted && context.visible && context.runSource === 'local-planner' && context.runId === capturedRunId && context.keptCanaryWitness === capturedKeep
@@ -624,8 +624,8 @@ export function ApplyRunToProject({
       });
       if (!input) throw new Error('Series intent refused.');
       const renderHost = runtime.createCreativeSeriesRenderHostV1();
-      const submissionHost = runtime.createCreativeSeriesSubmissionHostV1(renderHost.registry);
-      isExecutingTarget = submissionHost.isExecutingTarget;
+      const submissionHost = runtime.createCreativeSeriesSubmissionHostV1(renderHost.registry, { runId: capturedRunId, sourceDocument });
+      isOwnedTransient = submissionHost.isOwnedTransient;
       let prepared: ProjectSeriesPreparedViewV1 | null = null;
       releaseOwned = () => { prepared?.release(); renderHost.port.dispose(); submissionHost.dispose(); };
       prepared = await preparation.prepareProjectSeriesV1(input, renderHost.port, controller.signal);

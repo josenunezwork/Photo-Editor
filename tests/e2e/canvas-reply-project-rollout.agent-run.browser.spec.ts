@@ -333,7 +333,9 @@ test('keeps the ADR 0028 bridge, verbatim, for a kept run bound to no Assignment
   browserErrors.assertClean();
 });
 
-test('saves the kept example and executes only the explicitly selected per-photo plan', async ({ page }) => {
+for (const sixPhotoStory of [false, true]) {
+test(sixPhotoStory ? 'reviews six mixed-light photos with sunset and monochrome exceptions then restores the real selected result' : 'saves the kept example and executes only the explicitly selected per-photo plan', async ({ page }) => {
+  const otherCount = sixPhotoStory ? 5 : 2;
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
   const imageBytes = await page.evaluate(async () => {
@@ -347,16 +349,17 @@ test('saves the kept example and executes only the explicitly selected per-photo
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
   const api = libraryApi(page);
   const created = await api.createProject('Per-photo series');
-  const before = await page.evaluate(async (projectId) => {
+  const before = await page.evaluate(async ({ projectId, sixPhotoStory }) => {
     const { createBlankDocument } = await import('/src/model/Document.ts');
     const { saveProjectDocumentSnapshot } = await import('/src/lib/library/projectDocuments.ts');
     const { loadProjectStrict, saveProject } = await import('/src/lib/library/libraryDb.ts');
     const { useLibraryStore } = await import('/src/state/libraryStore.ts');
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const project = await loadProjectStrict(projectId); if (!project) throw new Error('Project missing.');
-    for (const value of [100, 110]) {
-      const document = createBlankDocument(64, 64, `Photo ${value}`), data = new Uint8Array(64 * 64 * 4);
-      for (let i = 0; i < data.length; i += 4) { data[i] = value; data[i + 1] = value; data[i + 2] = value; data[i + 3] = 255; }
+    for (const value of [100, 110, ...(sixPhotoStory ? [30, 160, 95] : [])]) {
+      const title = value === 30 ? 'Dim Room' : value === 160 ? 'Sunset Mood' : value === 95 ? 'Monochrome Porch' : `Photo ${value}`;
+      const document = createBlankDocument(64, 64, title), data = new Uint8Array(64 * 64 * 4);
+      for (let i = 0; i < data.length; i += 4) { data[i] = value; data[i + 1] = value === 160 ? 90 : value; data[i + 2] = value === 160 ? 55 : value; data[i + 3] = 255; }
       const pixels = { width: 64, height: 64, data };
       const tileDocumentId = await saveProjectDocumentSnapshot({ document, composite: pixels, readLayerPixels: () => pixels, readMaskPixels: () => null });
       project.documents.push({ id: `target-${value}`, title: document.name, width: 64, height: 64, layerCount: 1, thumbnail: null, addedAt: Date.now(), revisionAtAdd: document.revision, source: { kind: 'snapshot', tileDocumentId, fidelity: 'editable' } });
@@ -365,14 +368,14 @@ test('saves the kept example and executes only the explicitly selected per-photo
     useLibraryStore.setState((state) => ({ projects: state.projects.map((entry) => entry.id === project.id ? project : entry) }));
     useEditorStore.getState().setExperienceMode('pro');
     return project.documents.map((ref) => ({ id: ref.id, source: ref.source }));
-  }, created.id);
+  }, { projectId: created.id, sixPhotoStory });
   await api.runEditorCommand('editor.window.toggle-project-panel');
   const add = page.locator(`[data-project-add-document="${created.id}"]`); await expect(add).toBeEnabled(); await add.click();
-  await expect.poll(async () => (await projectSummary(page, created.id)).documents.length).toBe(3);
-  const canary = (await projectSummary(page, created.id)).documents[2];
+  await expect.poll(async () => (await projectSummary(page, created.id)).documents.length).toBe(otherCount + 1);
+  const canary = (await projectSummary(page, created.id)).documents[otherCount];
   const oldCanaryHead = await page.evaluate(async (id) => {
     const { loadProjectStrict } = await import('/src/lib/library/libraryDb.ts');
-    return (await loadProjectStrict(id))?.documents[2].source;
+    return (await loadProjectStrict(id))?.documents.at(-1)?.source;
   }, created.id);
   await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
   await bindProjectAssignment(page, created.id);
@@ -384,10 +387,26 @@ test('saves the kept example and executes only the explicitly selected per-photo
   await expect(workspace.getByTestId('agent-run-project-look-rollout-offer')).toBeEnabled();
   await workspace.getByRole('button', { name: INTENT.choose, exact: true }).click();
   await workspace.getByRole('checkbox', { name: INTENT.group(canary.title), exact: true }).check();
+  if (sixPhotoStory) {
+    await workspace.getByRole('checkbox', { name: INTENT.mood('Sunset Mood'), exact: true }).check();
+    await workspace.getByRole('checkbox', { name: INTENT.exclude('Sunset Mood'), exact: true }).check();
+    const monochrome = workspace.locator('fieldset').getByRole('listitem').filter({ has: page.getByText('Monochrome Porch', { exact: true }) });
+    await monochrome.getByText(INTENT.patch, { exact: true }).click();
+    await monochrome.getByRole('checkbox', { name: INTENT.neutral('Monochrome Porch'), exact: true }).check();
+  }
   await workspace.getByRole('button', { name: INTENT.saveAndPrepare, exact: true }).click();
   const manifest = workspace.getByTestId('project-series-manifest'); await expect(manifest).toBeVisible();
-  await expect(manifest.getByRole('checkbox')).toHaveCount(2);
-  await expect(manifest.getByRole('button', { name: MANIFEST.accept(2), exact: true })).toBeEnabled();
+  await expect(manifest.getByRole('checkbox')).toHaveCount(sixPhotoStory ? 3 : 2);
+  await expect(manifest.getByRole('listitem')).toHaveCount(otherCount + 1);
+  if (sixPhotoStory) {
+    for (const title of ['Photo 100', 'Photo 110', 'Dim Room', 'Sunset Mood', 'Monochrome Porch', canary.title]) {
+      await manifest.getByRole('button', { name: MANIFEST.inspect(title), exact: true }).click();
+      await expect(manifest.getByRole('img')).toBeVisible();
+    }
+    expect(await manifest.getByRole('checkbox', { name: MANIFEST.choose('Dim Room'), exact: true }).count()).toBe(0);
+    expect(await manifest.getByRole('checkbox', { name: MANIFEST.choose('Sunset Mood'), exact: true }).count()).toBe(0);
+  }
+  await expect(manifest.getByRole('button', { name: MANIFEST.accept(sixPhotoStory ? 3 : 2), exact: true })).toBeEnabled();
   const saved = await page.evaluate(async (id) => {
     const { loadProjectStrict } = await import('/src/lib/library/libraryDb.ts');
     const { useEditorStore } = await import('/src/state/editorStore.ts');
@@ -395,13 +414,14 @@ test('saves the kept example and executes only the explicitly selected per-photo
     return { project: await loadProjectStrict(id), revision: useEditorStore.getState().document?.revision,
       jobs: (await automationJobsDatabase.list()).jobs.filter((job) => job.plan.kind === 'creative-series-adaptation-v1').length };
   }, created.id);
-  expect(saved.project?.documents[2].source).not.toEqual(oldCanaryHead);
-  expect(saved.project?.documents[2].revisionAtAdd).toBe(saved.revision);
-  expect(saved.project?.documents[2].versions?.[0].tileDocumentId).toBe(oldCanaryHead?.kind === 'snapshot' ? oldCanaryHead.tileDocumentId : null);
-  expect(saved.project?.documents.slice(0, 2).map((ref) => ({ id: ref.id, source: ref.source }))).toEqual(before);
+  expect(saved.project?.documents[otherCount].source).not.toEqual(oldCanaryHead);
+  expect(saved.project?.documents[otherCount].revisionAtAdd).toBe(saved.revision);
+  expect(saved.project?.documents[otherCount].versions?.[0].tileDocumentId).toBe(oldCanaryHead?.kind === 'snapshot' ? oldCanaryHead.tileDocumentId : null);
+  expect(saved.project?.documents.slice(0, otherCount).map((ref) => ({ id: ref.id, source: ref.source }))).toEqual(before);
   expect(saved.jobs).toBe(0);
   await manifest.getByRole('button', { name: MANIFEST.inspect(canary.title), exact: true }).click();
   await manifest.getByRole('checkbox', { name: MANIFEST.choose('Photo 110'), exact: true }).uncheck();
+  if (sixPhotoStory) await manifest.getByRole('checkbox', { name: MANIFEST.choose('Monochrome Porch'), exact: true }).uncheck();
   await page.setViewportSize({ width: 390, height: 844 });
   const marks = page.getByRole('region', { name: 'Agent Preview Controls' });
   if (await marks.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).isVisible()) await marks.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).click();
@@ -425,11 +445,38 @@ test('saves the kept example and executes only the explicitly selected per-photo
   expect(final.project?.documents[1].source).toEqual(before[1].source);
   expect(final.items).toHaveLength(1); expect(final.items[0].status).toBe('succeeded');
   expect(final.job?.plan.executionAuthority).toBe('none');
-  const evidence = JSON.parse(final.job!.plan.creativeSeries!.manifestJson) as { targets: { documentRefId: string; exposureMilliEv?: number }[] };
+  const evidence = JSON.parse(final.job!.plan.creativeSeries!.manifestJson) as { targets: { documentRefId: string; disposition: string; reason?: string; exposureMilliEv?: number; temperatureOffsetPermille?: number }[] };
   const ev = evidence.targets.find((target) => target.documentRefId === 'target-100')!.exposureMilliEv! / 1000;
   const original = 100 / 255, linear = ((original + 0.055) / 1.055) ** 2.4 * 2 ** ev;
   const expected = Math.round((1.055 * linear ** (1 / 2.4) - 0.055) * 255);
   for (const channel of final.pixel!.slice(0, 3)) expect(Math.abs(channel - expected)).toBeLessThanOrEqual(1);
   expect(final.pixel![3]).toBe(255);
+  if (sixPhotoStory) {
+    expect(evidence.targets).toHaveLength(6);
+    expect(new Set(evidence.targets.filter((target) => target.disposition === 'candidate').map((target) => target.exposureMilliEv)).size).toBe(3);
+    expect(evidence.targets.find((target) => target.documentRefId === 'target-30')).toMatchObject({ disposition: 'exception', reason: 'exposure-out-of-range' });
+    expect(evidence.targets.find((target) => target.documentRefId === 'target-160')).toMatchObject({ disposition: 'excluded' });
+    expect(evidence.targets.find((target) => target.documentRefId === 'target-95')).toMatchObject({ disposition: 'candidate', temperatureOffsetPermille: 0 });
+    expect(final.project?.documents.slice(1, otherCount).map((ref) => ({ id: ref.id, source: ref.source }))).toEqual(before.slice(1));
+    const { AUTOMATION_JOB_SERIES_COPY } = await import('@/ui/automation/jobs/automationJobSeriesCopy');
+    const { PROJECT_SERIES_REVIEW_COPY: REVIEW } = await import('@/ui/automation/agentRun/project/projectSeriesCopy');
+    await page.getByRole('button', { name: 'Close the Agent workspace', exact: true }).click();
+    await page.getByRole('button', { name: /Open automation jobs/ }).click();
+    await page.getByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review, exact: true }).click();
+    const review = page.getByTestId('project-series-review');
+    await expect(review.getByRole('button', { name: REVIEW.putBack, exact: true })).toBeEnabled();
+    await review.getByRole('button', { name: REVIEW.putBack, exact: true }).click();
+    await expect(review.getByText(REVIEW.putBackAlready)).toBeVisible();
+    const restored = await page.evaluate(async ({ projectId, jobId }) => {
+      const { loadProjectStrict } = await import('/src/lib/library/libraryDb.ts');
+      const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
+      return { project: await loadProjectStrict(projectId), item: (await automationJobsDatabase.listItems(jobId)).items[0] };
+    }, { projectId: created.id, jobId: final.job!.id });
+    expect(restored.project?.documents[0].source).toEqual(before[0].source);
+    expect(restored.project?.documents[0].versions?.some((version) => final.project?.documents[0].source.kind === 'snapshot' && version.tileDocumentId === final.project.documents[0].source.tileDocumentId)).toBe(true);
+    expect(restored.item.reviewDecision).toBe('put-back');
+    expect(restored.item.libraryReviewJournal?.state).toBe('settled');
+  }
   errors.assertClean();
 });
+}
