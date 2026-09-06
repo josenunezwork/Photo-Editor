@@ -27,7 +27,7 @@ function harness() {
     preservationIsCurrent: () => preservationCurrent,
     presentation: { visualLabel: 'Fixture', announceShown: 'Fixture', announceCleared: 'Fixture' },
     onRecovery: vi.fn(),
-    previewTransientDocument: vi.fn((request) => {
+    previewTransientDocument: vi.fn<CreativeCanvasHostDependenciesV1['previewTransientDocument']>((request) => {
       if (request.kind === 'show') {
         lease = `lease-${++sequence}`;
         onCleared = () => request.onCleared?.('owner-cleared');
@@ -40,7 +40,7 @@ function harness() {
       waiters.get(lease)?.(null);
       return { code: 'cleared' };
     }),
-    previewTransientResources: vi.fn((request) => {
+    previewTransientResources: vi.fn<CreativeCanvasHostDependenciesV1['previewTransientResources']>((request) => {
       if ('kind' in request) return { code: 'released' };
       request.resources.forEach((resource) => resourceIds.add(resource.layerId));
       return installFails ? { code: 'unavailable' } : { code: 'installed', installedLayerIds: [...resourceIds] };
@@ -139,6 +139,18 @@ describe('creative canvas source/frame/release proofs', () => {
     expect(h.host.recoveryRequired()).toBe(true);
     expect(h.ports.onRecovery).toHaveBeenCalled();
     expect(await h.host.showCandidate(h.input)).toBeNull();
+  });
+
+  it('late retirement never mistakes a new owner of the same resource ID for a leak', async () => {
+    const h = harness();
+    const first = h.host.showCandidate(h.input);
+    const second = h.host.showCandidate({ ...h.input, candidateId: 'candidate-2', intentSequence: 2 });
+    expect(await first).toBeNull();
+    h.present();
+    const frame = (await second)!;
+    expect(h.host.displayedCandidateIsCurrent(frame, h.head, 'candidate-2', 2)).toBe(true);
+    expect(h.host.recoveryRequired()).toBe(false);
+    expect(h.ports.onRecovery).not.toHaveBeenCalled();
   });
 
   it('failed installation still attests absence, including allocation before throwing', async () => {

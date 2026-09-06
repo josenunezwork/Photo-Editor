@@ -40,6 +40,7 @@ export interface CreativeCanvasHostDependenciesV1 {
 }
 
 export interface CreativeCanvasHostV1 extends CreativeCandidateHostPortV1 {
+  candidateDocumentIsCurrent(handle: CreativeDisplayedCandidateHandleV1, document: Document): boolean;
   /** Cancels presentation only; no History or document mutation. */
   clear(): boolean;
   dispose(): void;
@@ -59,6 +60,7 @@ interface CandidateFrame {
   readonly resourceIds: readonly string[];
   readonly version: number;
   frame: DisplayedTransientFrameV1 | null;
+  cleanup: boolean | null;
   detachAbort: () => void;
 }
 
@@ -117,6 +119,9 @@ export function createCreativeSessionCanvasHostV1(
     try { return candidate.input.preservationProof !== null && ports.preservationIsCurrent(candidate.input); } catch { return false; }
   };
   const clearCandidate = (candidate: CandidateFrame): boolean => {
+    // A later preview may legitimately reuse these now-released IDs. Never
+    // re-adjudicate retired ownership from a late awaiting continuation.
+    if (candidate.cleanup !== null) return candidate.cleanup;
     if (active === candidate) active = null;
     candidate.detachAbort();
     candidate.frame = null;
@@ -124,6 +129,7 @@ export function createCreativeSessionCanvasHostV1(
       ports.previewTransientDocument({ kind: 'clear', ownerToken: ports.ownerToken, leaseToken: candidate.leaseToken });
     } catch { /* The independent absence proof below adjudicates cleanup. */ }
     const clean = cleanResources(candidate);
+    candidate.cleanup = clean;
     if (!clean) recover();
     return clean;
   };
@@ -193,12 +199,13 @@ export function createCreativeSessionCanvasHostV1(
             candidate.frame = null;
             candidate.detachAbort();
             version += 1;
-            if (!cleanResources(candidate)) recover();
+            candidate.cleanup = cleanResources(candidate);
+            if (!candidate.cleanup) recover();
           },
         });
         if (shown.code !== 'shown') return null;
         candidate = { input, source, leaseToken: shown.leaseToken, resourceIds,
-          version: requestedVersion, frame: null, detachAbort: () => undefined };
+          version: requestedVersion, frame: null, cleanup: null, detachAbort: () => undefined };
         active = candidate;
         // Deliberately no await between model admission and resource installation.
         if (input.resources.length > 0) {
@@ -231,6 +238,11 @@ export function createCreativeSessionCanvasHostV1(
       }
     },
     displayedCandidateIsCurrent: displayedCurrent,
+    candidateDocumentIsCurrent(handle, document) {
+      const candidate = frames.get(handle.token);
+      return candidate !== undefined && candidate.input.previewDocument === document
+        && displayedCurrent(handle, candidate.input.head, candidate.input.candidateId, candidate.input.intentSequence);
+    },
     releaseForKeep(handle, head, id, sequence) {
       if (!displayedCurrent(handle, head, id, sequence)) return null;
       const candidate = frames.get(handle.token)!;
