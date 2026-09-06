@@ -569,6 +569,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesIntent.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/projectSeriesRestore.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/creativeSeriesJobPort.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/creativeSeriesContinuation.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx' },
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx' },
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts' },
