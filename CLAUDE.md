@@ -50,6 +50,13 @@ Note `I15` (a PLAN improvement item) and `IMP15` / `imp15-*` (an Agent Run round
   restore byte-identically — and audit refactors structurally (hook-call sequence, string literals,
   `aria`/`role`/`testid` values). Beware equivalent mutants over layered guards: if a single guard's
   removal survives, neutralise all of them before calling a behaviour unprotected.
+- **Landing discipline (owner decision, 2026-09-05, after the Canvas Reply program's Wave 2):** one gate,
+  no duplication. A lane proves its own scenarios serially plus the targeted unit files it touched and
+  does not run the full Playwright suites; only the landing gate runs the full serial Vitest and both
+  Playwright configs, once, on quiet ground. Orchestrator mutations are for new guards and fences only
+  (skip them when the lane's own mutation arms already cover the guard). Land by wave, never by lane,
+  unless a lane is alone in its wave. Unchanged: the heavy-process check before any build or browser
+  run, sha256 restore after every mutation, and rerun-alone attribution of every red before landing.
 - Milestone specs still live as committed files in **`.codex/<id>-<slug>.md`** (e.g. `m0-scaffold.md`,
   `imp29-outcome-repair-loop.md`). Keep writing the spec before implementing — the plan-first habit is
   what every version of this agreement was really buying, and it survives the change of implementer.
