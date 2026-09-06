@@ -127,6 +127,7 @@ export interface CreativeSeriesSubmissionDepsV1 {
   readonly assignmentCurrent: (id: string, digest: string, projectId: string) => Promise<boolean>;
   readonly isOpen: (projectId: string, refId: string) => boolean;
   readonly submit: (submission: import('./types').AutomationJobSubmission) => Promise<import('./database').AutomationJobSubmitResult>;
+  readonly interruptUnclaimed: (jobId: string, plan: import('./types').AutomationJobPlan) => Promise<unknown>;
   readonly register: (jobId: string, execution: CreativeSeriesLiveExecutionV1) => boolean;
   readonly readComposite: (tileId: string) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
   readonly deleteSnapshot: (tileId: string) => Promise<void>;
@@ -156,6 +157,7 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
   return { dispose, isExecutingTarget: () => [...executions].some(execution => execution.isExecutingTarget()), async submit(input: CreativeSeriesSubmissionV1, signal: AbortSignal): Promise<CreativeSeriesSubmitResultV1> {
     if (disposed || submitted || signal.aborted) return { status: 'refused' };
     submitted = true;
+    signal.addEventListener('abort', dispose, { once: true });
     let persisted = false; let submissionAttempted = false;
     try {
       const [canonical, rollout, wire, digest] = await Promise.all([
@@ -192,12 +194,20 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
       submission.plan = decoded;
       const exactPlan = JSON.stringify(decoded); const expiresAt = deps.now() + 30 * 60 * 1000;
       const remaining = [...acceptance.selectedTargetIds]; let revoked = false; let executingTarget = false;
+      let createdJobId: string | null = null;
+      let interruptionRequested = false;
+      const interruptUnclaimed = () => {
+        if (!createdJobId || interruptionRequested) return;
+        interruptionRequested = true;
+        // Authority is already gone. Storage failure cannot re-enable execution.
+        void deps.interruptUnclaimed(createdJobId, decoded).catch(() => undefined);
+      };
       const active = () => !disposed && !revoked && !signal.aborted && deps.now() < expiresAt;
       const allArtifactsLive = () => [...approved.values()].every(({ token, artifact }) => registry.read(token) === artifact);
       const execution: CreativeSeriesLiveExecutionV1 = {
         isExecutingTarget: () => executingTarget && active(),
         hasLiveGrant: () => active() && remaining.length > 0 && allArtifactsLive(),
-        revoke: () => { revoked = true; remaining.length = 0; },
+        revoke: () => { revoked = true; remaining.length = 0; interruptUnclaimed(); },
         async prepareTarget(plan, liveProject, items, refId, basePort) {
           const refuse = () => { execution.revoke(); return null; };
           if (!active() || executingTarget || remaining[0] !== refId || JSON.stringify(plan) !== exactPlan || !allArtifactsLive() || !liveProject || liveProject.sync?.enabled
@@ -273,7 +283,8 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
       if (!active() || !allArtifactsLive()) return { status: 'refused' };
       submissionAttempted = true;
       const result = await deps.submit(submission); persisted = result.status === 'created';
-      if (result.status !== 'created' || !active() || !allArtifactsLive()) return { status: persisted ? 'uncertain' : 'refused' };
+      if (result.status === 'created') createdJobId = result.job.id;
+      if (result.status !== 'created' || !active() || !allArtifactsLive()) { execution.revoke(); return { status: persisted ? 'uncertain' : 'refused' }; }
       executions.add(execution);
       if (!deps.register(result.job.id, execution)) { execution.revoke(); return { status: 'uncertain' }; }
       return { status: 'submitted', jobId: result.job.id };

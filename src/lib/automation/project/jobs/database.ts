@@ -1723,6 +1723,27 @@ export class AutomationJobsDatabase {
     });
   }
 
+  /** Stops only the exact newly queued series; a worker that claimed first keeps its fence. */
+  async interruptUnclaimedCreativeSeries(jobId: string, expectedPlan: AutomationJobRecord['plan']): Promise<AutomationJobMutationResult> {
+    const expected = canonicalJson(expectedPlan);
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      if (record.plan.kind !== CREATIVE_SERIES_JOB_KIND || record.status !== 'queued' || record.lease !== null
+        || record.attempts.length !== 0 || canonicalJson(record.plan) !== expected) return { status: 'invalid-transition' };
+      const ledger = await this.loadTransactionItems(store(AUTOMATION_JOB_ITEMS_STORE), jobId);
+      if (ledger.corruptCount || ledger.items.length !== record.plan.attachments.length
+        || ledger.items.some(item => item.status !== 'pending' || item.libraryVersion || item.libraryReviewJournal)) return { status: 'invalid-transition' };
+      const next = assertRecordStorable({ ...record, status: 'interrupted', updatedAt: bumpedTime(record, this.now),
+        control: { kind: 'none' } }, this.policy);
+      await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
   async requestControl(jobId: string, action: AutomationJobControlAction, requestedBy: string): Promise<AutomationJobMutationResult> {
     if (!requestedBy) throw new Error('Control requests require an actor.');
     assertTextSafe(requestedBy, 'control actor', 2 * 1024);

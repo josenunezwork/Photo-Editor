@@ -6,6 +6,7 @@ import type { CreativeSeriesIntentV1, CreativeSeriesManifestV1 } from '@/lib/aut
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { createCreativeSeriesArtifactRegistryV1, createCreativeSeriesSubmissionCoreV1, type CreativeSeriesLiveExecutionV1, type CreativeSeriesSubmissionDepsV1 } from './creativeSeriesJobPort';
 import { AutomationJobsDatabase } from './database';
+import { classifyCreativeSeriesRemainingV1 } from './creativeSeriesContinuation';
 import { CREATIVE_SERIES_RUNTIME_COPY } from './creativeSeriesRuntimeCopy';
 import { decodeAutomationJobPlan } from './types';
 import type { ProjectLookRolloutTargetPortV1 } from './projectLookRolloutPlan';
@@ -21,7 +22,7 @@ async function fixture() {
   const pixels = new Uint8Array([91, 101, 111, 255]); const registry = createCreativeSeriesArtifactRegistryV1();
   const token = registry.retain({ request: { projectId: 'project', head: { documentRefId: 'target', headTileId: 'target-head', snapshotRevision: 3, groupId: 'group', anchorRefId: 'canary' }, exposureMilliEv: 50, temperatureOffsetPermille: 0, purpose: 'candidate' }, width: 1, height: 1, sourcePixelDigest: 'a'.repeat(64), outputPixelDigest: await sha256Bytes(pixels, { domain: 'creative-series-output-rgba-v1' }), candidateDigest: 'c'.repeat(64), proofDigest: 'd'.repeat(64), previewDigest: 'e'.repeat(64), previewUrl: 'blob:preview' }, () => undefined)!;
   const holder: { execution?: CreativeSeriesLiveExecutionV1; jobId?: string } = {};
-  const deps: CreativeSeriesSubmissionDepsV1 = { readProject: async () => project, assignmentCurrent: async () => true, isOpen: () => false, submit: input => database.submit({ ...input, id: 'job' }), register: (id, execution) => { holder.execution = execution; holder.jobId = id; return true; }, readComposite: async () => ({ width: 1, height: 1, data: pixels }), deleteSnapshot: vi.fn(async () => undefined), now: () => 10 };
+  const deps: CreativeSeriesSubmissionDepsV1 = { readProject: async () => project, assignmentCurrent: async () => true, isOpen: () => false, submit: input => database.submit({ ...input, id: 'job' }), interruptUnclaimed: (id, plan) => database.interruptUnclaimedCreativeSeries(id, plan), register: (id, execution) => { holder.execution = execution; holder.jobId = id; return true; }, readComposite: async () => ({ width: 1, height: 1, data: pixels }), deleteSnapshot: vi.fn(async () => undefined), now: () => 10 };
   const input = { intent, manifest, acceptance: { manifestDigest: (await digestCreativeSeriesManifestV1(manifest, intent))!, selectedTargetIds: ['target'], selectedCount: 1 }, artifacts: new Map([['target', token]]) };
   const basePort: ProjectLookRolloutTargetPortV1 = { readTargetRef: () => null, mintTargetRestorePoint: async request => ({ status: 'minted', preparation: { version: 1, state: 'prepared', projectId: request.target.projectId, documentRefId: request.target.documentRefId, priorTileId: request.target.expectedHeadTileDocumentId, versionId: request.versionId, versionCountAfter: 1, projectUpdatedAtAfter: 3, preparedAt: 3 } }), commitHead: vi.fn(async () => ({ status: 'committed' as const, projectUpdatedAt: 5 })), captureEditableSnapshot: async () => ({ tileDocumentId: 'saved', estimatedBytes: 4, fidelity: 'editable' }), createVersionId: () => 'version', now: () => 10 };
   return { database, project, input, token, registry, holder, deps, pixels, basePort, core: createCreativeSeriesSubmissionCoreV1(registry, deps) };
@@ -32,6 +33,51 @@ async function reserve(prepared: NonNullable<Awaited<ReturnType<CreativeSeriesLi
 }
 const signal = () => new AbortController().signal;
 describe('checked series submission and execution evidence', () => {
+  it('interrupts an unclaimed queued job on Stop and leaves every photo pending', async () => {
+    for (const stop of ['dispose', 'abort'] as const) {
+      const f = await fixture(); const controller = new AbortController();
+      expect(await f.core.submit(f.input, controller.signal)).toMatchObject({ status: 'submitted' });
+      expect((await f.database.load('job')).job?.status).toBe('queued');
+      if (stop === 'dispose') f.core.dispose(); else controller.abort();
+      expect(f.holder.execution!.hasLiveGrant()).toBe(false);
+      await vi.waitFor(async () => expect((await f.database.load('job')).job?.status).toBe('interrupted'));
+      const job = (await f.database.load('job')).job!;
+      expect(job.lease).toBeNull(); expect(job.attempts).toEqual([]);
+      expect(await classifyCreativeSeriesRemainingV1({ job, items: (await f.database.listItems('job')).items, corruptCount: 0, project: f.project,
+        assignment: { id: 'assignment', recordDigest: 'assignment-digest', scope: { kind: 'project', projectId: 'project' }, lifecycle: 'active' },
+      }, 'fresh-after-stop')).toMatchObject({ status: 'ready', remainingTargetIds: ['target'] });
+      expect((await f.database.listItems('job')).items).toEqual([expect.objectContaining({ status: 'pending' })]);
+      expect((await f.database.listItems('job')).items.every(item => item.libraryVersion === undefined)).toBe(true);
+      expect(f.basePort.commitHead).not.toHaveBeenCalled();
+      expect(await f.core.submit(f.input, signal())).toEqual({ status: 'refused' });
+    }
+  });
+  it('settles a queued creation that completes after its owner stopped', async () => {
+    const f = await fixture(); let release!: () => void;
+    const submitted = new Promise<void>(resolve => { release = resolve; });
+    let created = false;
+    const core = createCreativeSeriesSubmissionCoreV1(f.registry, { ...f.deps, submit: async input => {
+      const result = await f.deps.submit(input); created = true; await submitted; return result;
+    } });
+    const pending = core.submit(f.input, signal());
+    await vi.waitFor(() => expect(created).toBe(true)); core.dispose(); release();
+    expect(await pending).toEqual({ status: 'uncertain' });
+    await vi.waitFor(async () => expect((await f.database.load('job')).job?.status).toBe('interrupted'));
+    expect(f.holder.execution).toBeUndefined();
+  });
+  it('never interrupts a claimed worker or a different exact plan through queued bookkeeping', async () => {
+    const f = await fixture(); await f.core.submit(f.input, signal());
+    const queued = (await f.database.load('job')).job!;
+    expect(await f.database.interruptUnclaimedCreativeSeries('job', { ...queued.plan, recipeId: 'another-recipe' })).toMatchObject({ status: 'invalid-transition' });
+    const claimed = await f.database.claim('job', 'worker', 10000); expect(claimed.status).toBe('claimed');
+    if (claimed.status !== 'claimed') throw new Error('fixture claim');
+    await f.database.beginItem('job', claimed.fence, 0);
+    const before = (await f.database.load('job')).job!;
+    f.core.dispose(); expect(f.holder.execution!.hasLiveGrant()).toBe(false);
+    expect(await f.database.interruptUnclaimedCreativeSeries('job', queued.plan)).toMatchObject({ status: 'invalid-transition' });
+    expect((await f.database.load('job')).job).toEqual(before);
+    expect((await f.database.listItems('job')).items[0]?.status).toBe('running');
+  });
   it('persists the inert complete manifest and registers permission only after durable creation', async () => {
     const f = await fixture(); expect(await f.core.submit(f.input, signal())).toEqual({ status: 'submitted', jobId: 'job' });
     const job = (await f.database.load('job')).job!;

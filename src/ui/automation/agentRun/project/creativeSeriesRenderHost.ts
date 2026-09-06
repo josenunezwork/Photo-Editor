@@ -158,6 +158,12 @@ export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArt
         const open = (document: Document | null | undefined) => { const link = document && links.getProjectDocumentLink(document.id); return link?.projectId === projectId && link.refId === refId; };
         return open(editor.useEditorStore.getState().document) || tabs.useDocumentTabsStore.getState().tabs.some(tab => open(tab.session?.document));
       },
+      interruptUnclaimed: async (jobId, plan) => {
+        const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+        const result = await automationJobsDatabase.interruptUnclaimedCreativeSeries(jobId, plan);
+        if (result.status === 'updated') await store.useAutomationJobsStore.getState().refresh();
+        return result;
+      },
       submit: value => store.useAutomationJobsStore.getState().submit(value), register: (jobId, execution) => controller.registerCreativeSeriesExecutionV1(jobId, execution, origin),
       readComposite: snapshots.loadProjectDocumentComposite, deleteSnapshot: snapshots.deleteProjectDocumentSnapshotStrict, now: () => Date.now(),
     });
