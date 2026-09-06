@@ -14,10 +14,15 @@ import { collectBrowserErrors, mainCanvas, openFreshEditor } from './helpers';
 
 interface GlObjectCounts { textures: number; framebuffers: number; texturesCreated: number; texturesDeleted: number }
 interface NativeMetadata { width: number; height: number; storage: string; sourceLayerId: string | null; byteLength: number }
+interface ResourceFaultEvidence {
+  mode: string; copies: number; copyResults: boolean[]; installedChecks: number; targetId: string | null;
+  allocatedAtCopy: Array<{ color: boolean; mask: boolean } | null>;
+  targetAbsent: boolean | null; observedTextureHandles: number; driverTexturesStillLive: number;
+}
 interface ResourceEvidenceWindow extends Window {
   __ccGlCounts?: () => GlObjectCounts;
   __ccNativeMetadata?: { records: NativeMetadata[]; restore: () => void };
-  __ccResourceFault?: { observed: () => { mode: string; copies: number; installedChecks: number; targetId: string | null; targetAbsent: boolean | null }; restore: () => void };
+  __ccResourceFault?: { observed: () => ResourceFaultEvidence; restore: () => void };
   __ccPublicationRecorder?: { entries: string[]; restore: () => void };
 }
 
@@ -302,36 +307,57 @@ async function installResourceFailure(page: Page, mode: 'after-copy' | 'after-pr
     const originalCapture = Compositor.prototype.captureLayerResourceWitness;
     const originalMatches = Compositor.prototype.layerResourceWitnessMatches;
     let copies = 0;
+    const copyResults: boolean[] = [];
+    const allocatedAtCopy: Array<{ color: boolean; mask: boolean } | null> = [];
     let installedChecks = 0;
     let targetId: string | null = null;
-    let targetAbsent: (() => boolean | null) | null = null;
+    let readResources: ((id: string) => { color: boolean; mask: boolean }) | null = null;
+    let textureIsLive: ((texture: WebGLTexture) => boolean) | null = null;
+    const textureHandles = new Set<WebGLTexture>();
+    const observeResources = (renderer: InstanceType<typeof Compositor>, id: string) => {
+      const color = renderer.resources.getTexture(id);
+      const mask = renderer.resources.getMask(id);
+      if (color) textureHandles.add(color.handle);
+      if (mask) textureHandles.add(mask.handle);
+      return { color: color !== null, mask: mask !== null };
+    };
     let witness: ReturnType<typeof originalCapture> = null;
     bridge.copyLayerChecked = function (sourceId, destinationId) {
       const result = originalCopy.call(this, sourceId, destinationId);
       if (destinationId.startsWith('creative-layer-')) {
         targetId = destinationId;
         copies += 1;
+        copyResults.push(result);
+        allocatedAtCopy.push(readResources?.(destinationId) ?? null);
         if (faultMode === 'after-copy') throw new Error('CC test fault after successful native correction allocation.');
       }
       return result;
     };
     Compositor.prototype.captureLayerResourceWitness = function (...args) {
       const result = originalCapture.apply(this, args);
-      targetAbsent = () => targetId ? this.layerResourceAbsent(targetId) : null;
-      if (args[0] === targetId) witness = result;
+      readResources = id => observeResources(this, id);
+      textureIsLive = texture => this.gl.isTexture(texture);
+      if (args[0] === targetId) { witness = result; readResources(targetId); }
       return result;
     };
     Compositor.prototype.layerResourceWitnessMatches = function (value) {
       const result = originalMatches.call(this, value);
-      targetAbsent = () => targetId ? this.layerResourceAbsent(targetId) : null;
+      readResources = id => observeResources(this, id);
+      textureIsLive = texture => this.gl.isTexture(texture);
       if (value === witness && witness !== null) {
         installedChecks += 1;
+        if (targetId) readResources(targetId);
         if (faultMode === 'after-prepare' && installedChecks === 2) throw new Error('CC test fault after complete resource preparation, before publication.');
       }
       return result;
     };
-    target.__ccResourceFault = { observed: () => ({ mode: faultMode, copies, installedChecks, targetId,
-      targetAbsent: targetAbsent?.() ?? null }), restore: () => {
+    target.__ccResourceFault = { observed: () => {
+      const resources = targetId ? readResources?.(targetId) : null;
+      return { mode: faultMode, copies, copyResults, allocatedAtCopy, installedChecks, targetId,
+        targetAbsent: resources ? !resources.color && !resources.mask : null,
+        observedTextureHandles: textureHandles.size,
+        driverTexturesStillLive: [...textureHandles].filter(handle => textureIsLive?.(handle) !== false).length };
+    }, restore: () => {
       bridge.copyLayerChecked = originalCopy;
       Compositor.prototype.captureLayerResourceWitness = originalCapture;
       Compositor.prototype.layerResourceWitnessMatches = originalMatches;
@@ -355,18 +381,24 @@ for (const mode of ['after-copy', 'after-prepare'] as const) {
     await installResourceFailure(page, mode);
     try {
       await experience.getByRole('button', { name: COPY.keep, exact: true }).click();
-      await expect.poll(() => experience.getAttribute('data-phase')).not.toBe('keeping');
+      await expect.poll(() => page.evaluate(() => (window as ResourceEvidenceWindow).__ccResourceFault!.observed().targetAbsent)).toBe(true);
+      await expect(experience).not.toHaveAttribute('data-phase', 'accepting');
       const observed = await page.evaluate(() => (window as ResourceEvidenceWindow).__ccResourceFault!.observed());
-      expect(observed.copies).toBe(1);
-      expect(observed.targetId).toMatch(/^creative-layer-/);
-      expect(observed.targetAbsent).toBe(true);
-      if (mode === 'after-prepare') expect(observed.installedChecks).toBeGreaterThanOrEqual(2);
-      expect(await readCcDocument(page)).toEqual(source);
-      await expect(experience).not.toHaveAttribute('data-phase', 'kept');
-      await expect(experience.getByRole('button', { name: COPY.keep, exact: true })).toBeDisabled();
+      const after = await readCcDocument(page);
       await attachJson(testInfo, `cc-resource-${mode}`, { observed, phase: await experience.getAttribute('data-phase'),
         keepEnabled: await experience.getByRole('button', { name: COPY.keep, exact: true }).isEnabled(),
-        sourceUnchanged: true, historyCommands: 0 });
+        sourceUnchanged: JSON.stringify(after) === JSON.stringify(source), historyCommands: after?.undo ?? null });
+      expect(observed.copies).toBe(1);
+      expect(observed.copyResults).toEqual([true]);
+      expect(observed.allocatedAtCopy).toEqual([{ color: true, mask: false }]);
+      expect(observed.targetId).toMatch(/^creative-layer-/);
+      expect(observed.targetAbsent).toBe(true);
+      expect(observed.observedTextureHandles).toBe(mode === 'after-copy' ? 1 : 2);
+      expect(observed.driverTexturesStillLive).toBe(0);
+      if (mode === 'after-prepare') expect(observed.installedChecks).toBeGreaterThanOrEqual(2);
+      expect(after).toEqual(source);
+      await expect(experience).not.toHaveAttribute('data-phase', 'kept');
+      await expect(experience.getByRole('button', { name: COPY.keep, exact: true })).toBeDisabled();
       errors.assertClean();
     } finally {
       await page.evaluate(() => (window as ResourceEvidenceWindow).__ccResourceFault?.restore());
