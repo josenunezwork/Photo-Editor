@@ -23,6 +23,8 @@
  * strings intact.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { AGENT_CANVAS_REPLY_VERB_KEEP_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import { rehearsalBeforeControlLabelV1, rehearsalExcludeLabelV1, rehearsalIncludeLabelV1 } from '@/ui/automation/agentRun/project/RehearsalSheet';
 
 import {
   collectBrowserErrors,
@@ -222,7 +224,7 @@ async function runAndKeepExposureLook(
 
 /** Read every durable rollout record so cardinality stays part of the proof. */
 async function durableProjectLookRollouts(page: Page): Promise<
-  { authority: unknown; targets: string[] }[]
+  { authority: unknown; targets: string[]; rehearsalDigest: string | undefined }[]
 > {
   return page.evaluate(async () => {
     const database = await import('/src/lib/automation/project/jobs/database.ts');
@@ -231,6 +233,7 @@ async function durableProjectLookRollouts(page: Page): Promise<
       .filter((job) => job.plan.kind === 'project-look-rollout-v1')
       .map((job) => ({
         authority: job.plan.executionAuthority,
+        rehearsalDigest: job.plan.projectLookRollout?.rehearsalDigest,
         targets: (job.plan.projectLookRollout?.targetWitnesses ?? []).map(
           (target) => target.documentRefId,
         ),
@@ -272,6 +275,27 @@ test('counts only the photo that can actually run, and queues one authority-none
   // "save a recipe and go elsewhere" offer must never be on screen together.
   await expect(workspace.getByTestId('agent-run-jobs-bridge')).toHaveCount(0);
 
+  const first = (await projectSummary(page, projectId)).documents[0];
+  if (!first) throw new Error('Rehearsal target missing.');
+  const sheet = workspace.getByTestId('agent-run-rehearsal-sheet');
+  await expect(sheet).toBeVisible();
+  const tile = sheet.getByTestId(`agent-run-rehearsal-tile-${first.id}`);
+  await expect(tile).toHaveAttribute('data-tile-status', 'ready');
+  const afterUrl = await tile.locator('img').getAttribute('src');
+  await sheet.getByRole('button', { name: rehearsalBeforeControlLabelV1(first.title) }).press('Enter');
+  await expect(tile.locator('img')).not.toHaveAttribute('src', afterUrl ?? '');
+  await sheet.getByRole('button', { name: rehearsalBeforeControlLabelV1(first.title) }).press('Enter');
+  await expect(tile.locator('img')).toHaveAttribute('src', afterUrl ?? '');
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Resizing moves the still-visible post-edit marks into the phone peek seat.
+  // Its existing Keep control settles that seat before the review sheet is actionable.
+  await page.getByRole('region', { name: 'Agent Preview Controls' }).getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).click();
+  await sheet.getByRole('button', { name: rehearsalExcludeLabelV1(first.title) }).click();
+  await expect(tile).toHaveAttribute('data-tile-status', 'excluded');
+  await expect(workspace.getByRole('button', { name: 'Do this to the other 0' })).toBeDisabled();
+  expect(await durableProjectLookRollouts(page)).toHaveLength(0);
+  await sheet.getByRole('button', { name: rehearsalIncludeLabelV1(first.title) }).click();
+  await expect(tile).toHaveAttribute('data-tile-status', 'ready');
   const press = workspace.getByRole('button', { name: 'Do this to the other 1' });
   await expect(press).toBeEnabled();
   await press.click();
@@ -282,6 +306,7 @@ test('counts only the photo that can actually run, and queues one authority-none
   const rollouts = await durableProjectLookRollouts(page);
   expect(rollouts).toHaveLength(1);
   expect(rollouts[0]?.authority).toBe('none');
+  expect(rollouts[0]?.rehearsalDigest).toMatch(/^[a-f0-9]{64}$/);
   expect(rollouts[0]?.targets).toHaveLength(1);
   browserErrors.assertClean();
 });

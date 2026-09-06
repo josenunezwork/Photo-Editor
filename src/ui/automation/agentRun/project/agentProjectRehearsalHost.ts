@@ -52,6 +52,8 @@ export interface ProjectLookRehearsalTileV1 {
   readonly status: ProjectLookRehearsalTileStatusV1;
   /** A bounded object URL for the AFTER face, revoked with its generation. */
   readonly afterUrl: string | null;
+  /** Exact source-face preview from the same bounded source as the after face. */
+  readonly beforeUrl?: string | null;
 }
 
 export interface ProjectLookRehearsalStateV1 {
@@ -115,6 +117,7 @@ interface MutableTile {
   tileDocumentId: string;
   status: ProjectLookRehearsalTileStatusV1;
   afterUrl: string | null;
+  beforeUrl: string | null;
 }
 
 export function createProjectLookRehearsalHostV1(
@@ -127,6 +130,7 @@ export function createProjectLookRehearsalHostV1(
   let compositor: ProjectLookRehearsalCompositorV1 | null = null;
   let cancelScheduled: (() => void) | null = null;
   let released = false;
+  let inFlight = false;
   const listeners = new Set<(state: ProjectLookRehearsalStateV1) => void>();
 
   const snapshot = (): ProjectLookRehearsalStateV1 => ({
@@ -139,6 +143,7 @@ export function createProjectLookRehearsalHostV1(
       title: tile.title,
       status: tile.status,
       afterUrl: tile.afterUrl,
+      beforeUrl: tile.beforeUrl,
     })),
   });
 
@@ -149,6 +154,7 @@ export function createProjectLookRehearsalHostV1(
 
   const revokeAll = (): void => {
     for (const tile of tiles) {
+      if (tile.beforeUrl) { deps.revokeUrl(tile.beforeUrl); tile.beforeUrl = null; }
       if (tile.afterUrl) {
         deps.revokeUrl(tile.afterUrl);
         tile.afterUrl = null;
@@ -171,7 +177,7 @@ export function createProjectLookRehearsalHostV1(
     generation += 1;
     revokeAll();
     for (const tile of tiles) {
-      if (tile.status === 'pending') tile.status = 'unavailable';
+      if (tile.status !== 'excluded') tile.status = 'unavailable';
     }
     disposeCompositor();
     status = 'unavailable';
@@ -179,7 +185,7 @@ export function createProjectLookRehearsalHostV1(
   };
 
   const pump = (): void => {
-    if (released || status !== 'running') return;
+    if (released || status !== 'running' || inFlight || cancelScheduled !== null) return;
     const startedGeneration = generation;
     const next = tiles.find((tile) => tile.status === 'pending');
     if (!next) {
@@ -190,15 +196,18 @@ export function createProjectLookRehearsalHostV1(
     cancelScheduled = deps.scheduleIdle(() => {
       cancelScheduled = null;
       if (released || generation !== startedGeneration) return;
+      inFlight = true;
       void (async () => {
         let url: string | null = null;
+        let beforeUrl: string | null = null;
         try {
           if (!compositor) compositor = deps.createCompositor();
           if (!compositor || compositor.isContextLost()) { goUnavailable(); return; }
-          const source = await deps.loadComposite(next.tileDocumentId);
+          let source = await deps.loadComposite(next.tileDocumentId);
           if (released || generation !== startedGeneration) return;
           if (!source) { next.status = 'unavailable'; publish(); pump(); return; }
           const document = deps.createTileDocument(source, next.title);
+          source = null;
           const derived = deriveProjectLookRehearsalDocumentV1(document, steps);
           if (derived.status !== 'derived') {
             // One unsupported step refuses the WHOLE sheet: a grid showing
@@ -206,26 +215,33 @@ export function createProjectLookRehearsalHostV1(
             goUnavailable();
             return;
           }
+          beforeUrl = await deps.encodeTileUrl(compositor.renderTile(document, PROJECT_LOOK_REHEARSAL_MAX_EDGE_PX));
+          if (released || generation !== startedGeneration) return;
           const rendered = compositor.renderTile(derived.document, PROJECT_LOOK_REHEARSAL_MAX_EDGE_PX);
           url = await deps.encodeTileUrl(rendered);
           if (released || generation !== startedGeneration) {
             // The sheet moved on while this tile was encoding. Its URL belongs
             // to a generation nobody is looking at, so it is revoked here
             // rather than left for a listener that will never see it.
-            deps.revokeUrl(url);
             return;
           }
+          next.beforeUrl = beforeUrl;
+          beforeUrl = null;
           next.afterUrl = url;
           next.status = 'ready';
           url = null;
           publish();
           pump();
         } catch {
-          if (url) deps.revokeUrl(url);
           if (released || generation !== startedGeneration) return;
           if (compositor?.isContextLost() === true) { goUnavailable(); return; }
           next.status = 'unavailable';
           publish();
+          pump();
+        } finally {
+          if (url) deps.revokeUrl(url);
+          if (beforeUrl) deps.revokeUrl(beforeUrl);
+          inFlight = false;
           pump();
         }
       })();
@@ -258,23 +274,28 @@ export function createProjectLookRehearsalHostV1(
         tileDocumentId: target.tileDocumentId,
         status: 'pending' as const,
         afterUrl: null,
+        beforeUrl: null,
       })));
     },
     exclude(documentRefId) {
       if (released) return;
       const tile = tiles.find((candidate) => candidate.documentRefId === documentRefId);
       if (!tile || tile.status === 'excluded') return;
-      // Exclusion narrows the count; it never starts work and never resolves a
-      // decision. A tile that already rendered keeps its picture so a person
-      // can change their mind without paying for it twice.
+      // Invalidate any in-flight encode before it can resurrect an excluded tile.
+      generation += 1;
+      cancelScheduled?.(); cancelScheduled = null;
+      if (tile.beforeUrl) { deps.revokeUrl(tile.beforeUrl); tile.beforeUrl = null; }
       if (tile.afterUrl) { deps.revokeUrl(tile.afterUrl); tile.afterUrl = null; }
       tile.status = 'excluded';
       publish();
+      pump();
     },
     include(documentRefId) {
       if (released || status === 'unavailable') return;
       const tile = tiles.find((candidate) => candidate.documentRefId === documentRefId);
       if (!tile || tile.status !== 'excluded') return;
+      generation += 1;
+      cancelScheduled?.(); cancelScheduled = null;
       tile.status = 'pending';
       if (status === 'complete') status = 'running';
       publish();

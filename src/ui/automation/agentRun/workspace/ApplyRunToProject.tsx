@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 
 import {
   parseAgentBriefScopeV1,
   type AgentBriefScopeV1,
 } from '@/lib/automation/agent/brief/agentBriefScopeDraft';
 import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
+import type { ProjectLookRehearsalHostV1, ProjectLookRehearsalStateV1 } from '@/ui/automation/agentRun/project/agentProjectRehearsalHost';
 import type { ProjectLookTargetWitnessV1 } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookExecutableRecipeV1 } from '@/lib/automation/recipe/libraryVersionOutput';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
@@ -66,6 +67,15 @@ import {
  * with at most one sentence above it naming what could not be included.
  * ───────────────────────────────────────────────────────────────────────────*/
 
+const RehearsalSheet = lazy(async () => ({ default: (await import('@/ui/automation/agentRun/project/RehearsalSheet')).RehearsalSheet }));
+
+interface RolloutRehearsal {
+  readonly offer: ProjectLookRolloutOfferV1;
+  readonly host: ProjectLookRehearsalHostV1;
+  readonly state: ProjectLookRehearsalStateV1;
+  readonly digest: string | null;
+}
+
 /** The four constant sentences, resolved with the rest of the rollout chunk. */
 interface ProjectLookRolloutCopyV1 {
   readonly heading: string;
@@ -73,6 +83,9 @@ interface ProjectLookRolloutCopyV1 {
   readonly empty: string;
   readonly expired: string;
   readonly queueFailed: string;
+  readonly rehearsalLoading: string;
+  readonly selectionEmpty: string;
+  readonly selectionBinding: string;
 }
 
 interface ProjectLookRolloutSkipLineV1 {
@@ -97,6 +110,7 @@ interface ProjectLookRolloutOfferV1 {
   readonly primaryDescription: string;
   readonly queuedSentence: string;
   readonly skipped: readonly ProjectLookRolloutSkipLineV1[];
+  readonly describeCount: (count: number) => Pick<ProjectLookRolloutOfferV1, 'body' | 'primaryLabel' | 'pendingLabel' | 'primaryDescription' | 'queuedSentence'>;
 }
 
 type ProjectLookRolloutStateV1 =
@@ -204,7 +218,7 @@ async function resolveProjectLookRolloutOfferV1(
     openDocumentRefIds,
     aggregateSnapshotBytes: capacity.aggregateBytes ?? 0,
   });
-  const skipped = classification.skipped.map((entry) => ({
+  const skipped: ProjectLookRolloutSkipLineV1[] = classification.skipped.map((entry) => ({
     documentRefId: entry.documentRefId,
     reason: entry.reason,
     sentence: copyModule.projectLookRolloutSkipSentenceV1(
@@ -213,6 +227,12 @@ async function resolveProjectLookRolloutOfferV1(
       project.name,
     ),
   }));
+  // The classifier stops at 23. Name every remaining photo without making it
+  // a replacement candidate when a person excludes one of the frozen targets.
+  const classifiedIds = new Set([...classification.runnable, ...classification.skipped].map((entry) => entry.documentRefId));
+  for (const ref of project.documents) {
+    if (ref.id !== link.refId && !classifiedIds.has(ref.id)) skipped.push({ documentRefId: ref.id, reason: 'rollout-limit', sentence: copyModule.PROJECT_LOOK_ROLLOUT_COPY_V1.overflow(ref.title) });
+  }
   if (classification.runnable.length === 0)
     return { kind: 'empty', copy, skipped };
   const count = classification.runnable.length;
@@ -234,6 +254,13 @@ async function resolveProjectLookRolloutOfferV1(
         copyModule.projectLookRolloutPrimaryDescriptionV1(count),
       queuedSentence: copyModule.projectLookRolloutQueuedSentenceV1(count),
       skipped,
+      describeCount: (includedCount) => ({
+        body: copyModule.projectLookRolloutBodySentenceV1(includedCount, project.name),
+        primaryLabel: copyModule.projectLookRolloutPrimaryLabelV1(includedCount),
+        pendingLabel: copyModule.projectLookRolloutPendingLabelV1(includedCount),
+        primaryDescription: copyModule.projectLookRolloutPrimaryDescriptionV1(includedCount),
+        queuedSentence: copyModule.projectLookRolloutQueuedSentenceV1(includedCount),
+      }),
     },
   };
 }
@@ -338,6 +365,10 @@ export function ApplyRunToProject({
   const [rollout, setRollout] = useState<ProjectLookRolloutStateV1>({
     kind: 'idle',
   });
+  const [rehearsal, setRehearsal] = useState<RolloutRehearsal | null>(null);
+  const rehearsalRef = useRef<RolloutRehearsal | null>(null);
+  const liveProjects = useLibraryStore((state) => state.projects);
+  const liveDocumentId = useEditorStore((state) => state.document?.id);
   const mint = useMemo(
     () => mintAgentRunRecipeV1(ledger, { mutationsUsed }),
     [ledger, mutationsUsed],
@@ -434,7 +465,63 @@ export function ApplyRunToProject({
     rolloutGateOpen,
     rolloutRecipe,
     planUnservedClausesRef,
+    keptCanaryWitness,
+    runId,
   ]);
+  const rehearsalOffer = rollout.kind === 'offer' ? rollout.offer : null;
+  useEffect(() => {
+    if (!rehearsalOffer) return;
+    let alive = true;
+    let host: ProjectLookRehearsalHostV1 | null = null;
+    void Promise.all([
+      import('@/ui/automation/agentRun/project/projectSeriesRehearsalAdapter'),
+      import('@/lib/automation/agent/project/projectSeriesRehearsalBinding'),
+    ]).then(([adapter, binding]) => {
+      if (!alive) return;
+      const ownedHost = adapter.createProjectSeriesRehearsalHostV1();
+      host = ownedHost;
+      ownedHost.subscribe((state) => {
+        const snapshot: RolloutRehearsal = { offer: rehearsalOffer, host: ownedHost, state, digest: null };
+        rehearsalRef.current = snapshot;
+        setRehearsal(snapshot);
+        void binding.projectSeriesRehearsalDigestV1({
+          runId: runId ?? '', keptCanaryWitness: keptCanaryWitness ?? '',
+          assignmentId: rehearsalOffer.assignmentId, assignmentRecordDigest: rehearsalOffer.assignmentRecordDigest,
+          projectId: rehearsalOffer.project.id, projectUpdatedAt: rehearsalOffer.project.updatedAt,
+          canaryDocumentRefId: rehearsalOffer.canaryDocumentRefId,
+          recipeDigest: rehearsalOffer.executable.recipeDigest, targets: rehearsalOffer.targets,
+          excludedDocumentRefIds: state.tiles.filter((tile) => tile.status === 'excluded').map((tile) => tile.documentRefId),
+          generation: state.generation,
+        }).then((digest) => {
+          if (!alive || rehearsalRef.current !== snapshot) return;
+          const bound = { ...snapshot, digest };
+          rehearsalRef.current = bound;
+          setRehearsal(bound);
+        }).catch(() => { /* An unbound selection keeps its queue control disabled. */ });
+      });
+      ownedHost.start({
+        steps: rehearsalOffer.executable.steps.filter((step) => step.type !== 'library-version'),
+        targets: rehearsalOffer.targets.map((target) => ({
+          documentRefId: target.documentRefId, tileDocumentId: target.headTileDocumentId,
+          title: rehearsalOffer.project.documents.find((ref) => ref.id === target.documentRefId)?.title ?? '',
+        })),
+      });
+    }).catch(() => {
+      if (alive) setRollout((current) => current.kind === 'offer' ? { kind: 'refused', copy: current.copy, sentence: current.copy.queueFailed } : current);
+    });
+    return () => { alive = false; host?.release(); rehearsalRef.current = null; };
+  }, [rehearsalOffer, runId, keptCanaryWitness]);
+  useEffect(() => {
+    if (!rehearsalOffer) return;
+    const project = liveProjects.find((candidate) => candidate.id === rehearsalOffer.project.id);
+    const link = liveDocumentId ? getProjectDocumentLink(liveDocumentId) : null;
+    if (project?.updatedAt !== rehearsalOffer.project.updatedAt || link?.projectId !== project?.id || link?.refId !== rehearsalOffer.canaryDocumentRefId) {
+      setRollout((current) => current.kind === 'offer' ? { kind: 'refused', copy: current.copy, sentence: current.copy.expired } : current);
+    }
+  }, [rehearsalOffer, liveProjects, liveDocumentId]);
+  const activeRehearsal = rehearsal?.offer === rehearsalOffer ? rehearsal : null;
+  const includedCount = activeRehearsal?.state.total ?? rehearsalOffer?.targets.length ?? 0;
+  const displayedOffer = rehearsalOffer ? { ...rehearsalOffer, ...rehearsalOffer.describeCount(includedCount) } : null;
   // ── end CR9b gate ────────────────────────────────────────────────────────
   if (!visible) return null;
   // A run without committed edits has nothing to bridge; stay silent rather
@@ -457,7 +544,10 @@ export function ApplyRunToProject({
    */
   const queueRollout = async () => {
     if (rollout.kind !== 'offer' || rollout.queueing) return;
+    const reviewed = rehearsalRef.current;
+    if (!reviewed?.digest || reviewed.offer !== rollout.offer || reviewed.state.total === 0 || reviewed.state.status === 'running') return;
     const displayed = rollout.offer;
+    const excludedIds = new Set(reviewed.state.tiles.filter((tile) => tile.status === 'excluded').map((tile) => tile.documentRefId));
     const copy = rollout.copy;
     setRollout({ ...rollout, queueing: true });
     const [planModule, grantModule, controllerModule] = await Promise.all([
@@ -475,12 +565,16 @@ export function ApplyRunToProject({
           );
     if (
       rechecked.kind !== 'offer' ||
-      !projectLookRolloutOffersAgreeV1(displayed, rechecked.offer)
+      !projectLookRolloutOffersAgreeV1(displayed, rechecked.offer) ||
+      rehearsalRef.current !== reviewed
     ) {
       setRollout({ kind: 'refused', copy, sentence: copy.expired });
       return;
     }
-    const current = rechecked.offer;
+    const { projectSeriesIncludedTargetsV1 } = await import('@/lib/automation/agent/project/projectSeriesRehearsalBinding');
+    if (rehearsalRef.current !== reviewed) { setRollout({ kind: 'refused', copy, sentence: copy.expired }); return; }
+    const targets = projectSeriesIncludedTargetsV1(rechecked.offer.targets, excludedIds);
+    const current = { ...rechecked.offer, targets };
     const grant = grantModule.createAgentProjectLookGrantV1(
       {
         runId: runId ?? '',
@@ -492,8 +586,9 @@ export function ApplyRunToProject({
         projectUpdatedAt: current.project.updatedAt,
         orderedTargetIds: current.targets.map((target) => target.documentRefId),
         recipeDigest: current.executable.recipeDigest,
+        rehearsalDigest: reviewed.digest,
         // The number the person read, compared rather than recomputed.
-        displayedCount: displayed.targets.length,
+        displayedCount: reviewed.state.total,
       },
       Date.now(),
     );
@@ -506,17 +601,16 @@ export function ApplyRunToProject({
     >;
     try {
       const submission = planModule.buildProjectLookRolloutSubmissionV1({
-        dedupeKey: `project-look-rollout:${current.project.id}:${current.canaryDocumentRefId}:${current.executable.recipeDigest}`,
+        dedupeKey: `project-look-rollout:${current.project.id}:${reviewed.digest}`,
         assignmentId: current.assignmentId,
         assignmentRecordDigest: current.assignmentRecordDigest,
         project: current.project,
         canaryDocumentRefId: current.canaryDocumentRefId,
         executable: current.executable,
+        rehearsalDigest: reviewed.digest,
         targets: current.targets,
-        excluded: current.skipped.map((entry) => ({
-          documentRefId: entry.documentRefId,
-          reason: entry.reason,
-        })),
+        excluded: [...current.skipped.map((entry) => ({ documentRefId: entry.documentRefId, reason: entry.reason })),
+          ...[...excludedIds].map((documentRefId) => ({ documentRefId, reason: 'excluded-by-operator' }))],
       });
       queued = await controllerModule.submitAgentProjectLookRolloutV1(
         submission,
@@ -539,8 +633,12 @@ export function ApplyRunToProject({
       });
       return;
     }
+    if (rehearsalRef.current !== reviewed) {
+      controllerModule.agentProjectLookGrantRegistry.revoke(queued.jobId, 'unmounted');
+      return;
+    }
     queuedJobIdRef.current = queued.jobId;
-    setRollout({ kind: 'queued', sentence: displayed.queuedSentence });
+    setRollout({ kind: 'queued', sentence: displayed.describeCount(reviewed.state.total).queuedSentence });
   };
 
   const apply = async () => {
@@ -612,7 +710,7 @@ export function ApplyRunToProject({
         {rollout.kind === 'offer' ? (
           <>
             <p className="mt-2 text-[12px] text-secondary">
-              {rollout.offer.body}
+              {displayedOffer?.body}
             </p>
             {rollout.offer.skipped.length > 0 ? (
               <ul
@@ -634,19 +732,25 @@ export function ApplyRunToProject({
               className="mt-2 text-[11px] leading-5 text-muted"
               id="agent-run-project-look-rollout-description"
             >
-              {rollout.offer.primaryDescription}
+              {displayedOffer?.primaryDescription}
             </p>
+            {activeRehearsal ? (
+              <Suspense fallback={<p className="mt-2 text-[12px] text-secondary">{rollout.copy.rehearsalLoading}</p>}>
+                <RehearsalSheet host={activeRehearsal.host} beforeThumbnails={{}} disabled={busy || rollout.queueing} />
+              </Suspense>
+            ) : <p className="mt-2 text-[12px] text-secondary">{rollout.copy.rehearsalLoading}</p>}
+            {activeRehearsal && includedCount === 0 ? <p className="mt-2 text-[12px] text-secondary">{rollout.copy.selectionEmpty}</p> : null}
             <button
               aria-describedby="agent-run-project-look-rollout-description"
               className="focus-ring mt-2 min-h-11 w-full rounded border border-action-border bg-action px-2 text-[12px] text-white hover:bg-action-hover disabled:opacity-45"
               data-testid="agent-run-project-look-rollout-offer"
-              disabled={busy || rollout.queueing}
+              disabled={busy || rollout.queueing || !activeRehearsal?.digest || includedCount === 0 || activeRehearsal.state.status === 'running'}
               onClick={() => void queueRollout()}
               type="button"
             >
               {rollout.queueing
-                ? rollout.offer.pendingLabel
-                : rollout.offer.primaryLabel}
+                ? displayedOffer?.pendingLabel
+                : displayedOffer?.primaryLabel}
             </button>
           </>
         ) : null}

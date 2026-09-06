@@ -20,6 +20,10 @@
 export const PROJECT_LOOK_ROLLOUT_COPY_V1 = Object.freeze({
   heading: 'Do This to the Rest',
   capacity: 'Checking Library space and saved versions…',
+  rehearsalLoading: 'Preparing the actual look on these photos…',
+  selectionEmpty: 'Include at least one photo to continue.',
+  selectionBinding: 'Checking this reviewed selection…',
+  overflow: (title: string) => `“${title}” is outside this 23-photo rollout and will not be added when another photo is excluded.`,
   empty: 'No other photo can run with a saved version. Use Automate Project to review a different path.',
   expired: 'This rollout permission expired. Keep a fresh canary result before trying again.',
   /*

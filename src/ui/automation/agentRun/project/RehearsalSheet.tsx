@@ -32,6 +32,9 @@ export const REHEARSAL_SHEET_COPY_V1 = Object.freeze({
     'Rehearsal is approximate and whole-image only. The run is exact, and every changed photo gets a Library version first.',
   unavailable: 'Rehearsal unavailable. You can still run from the kept canary.',
   previewBefore: 'Preview Before',
+  include: 'Include',
+  exclude: 'Exclude',
+  unavailableTile: 'Preview unavailable for this photo.',
 });
 
 /** `Rehearsed <done> of <total> photos.` */
@@ -82,9 +85,10 @@ export interface RehearsalSheetProps {
   readonly beforeThumbnails: Readonly<Record<string, string | null>>;
   /** Called at settled batches only; the caller owns the live region. */
   readonly onAnnounce?: (sentence: string) => void;
+  readonly disabled?: boolean;
 }
 
-export function RehearsalSheet({ host, beforeThumbnails, onAnnounce }: RehearsalSheetProps): JSX.Element {
+export function RehearsalSheet({ host, beforeThumbnails, onAnnounce, disabled = false }: RehearsalSheetProps): JSX.Element {
   const [state, setState] = useState<ProjectLookRehearsalStateV1>(() => host.getState());
   const [previewingBefore, setPreviewingBefore] = useState<ReadonlySet<string>>(() => new Set());
   const announcedRef = useRef<number>(-1);
@@ -129,7 +133,7 @@ export function RehearsalSheet({ host, beforeThumbnails, onAnnounce }: Rehearsal
           </p>
           <ul className="mt-2 grid grid-cols-2 gap-2" data-testid="agent-run-rehearsal-grid">
             {visibleTiles.map((tile) => {
-              const before = beforeThumbnails[tile.documentRefId] ?? null;
+              const before = tile.beforeUrl ?? beforeThumbnails[tile.documentRefId] ?? null;
               const showingBefore = previewingBefore.has(tile.documentRefId);
               const source = showingBefore ? before : tile.afterUrl ?? before;
               return (
@@ -147,10 +151,13 @@ export function RehearsalSheet({ host, beforeThumbnails, onAnnounce }: Rehearsal
                         <span className="px-1 text-center text-[10px] leading-4 text-muted">
                           {tile.status === 'excluded'
                             ? rehearsalExcludedSentenceV1(tile.title)
-                            : rehearsalPendingSentenceV1(tile.title)}
+                            : tile.status === 'unavailable'
+                              ? REHEARSAL_SHEET_COPY_V1.unavailableTile
+                              : rehearsalPendingSentenceV1(tile.title)}
                         </span>
                       )}
                     </div>
+                    {tile.status === 'unavailable' ? <p className="mt-1 text-[11px] text-secondary">{REHEARSAL_SHEET_COPY_V1.unavailableTile}</p> : null}
                     <figcaption className="mt-1 truncate text-[10px] text-muted">{tile.title}</figcaption>
                   </figure>
                   <div className="mt-1 flex gap-1">
@@ -177,13 +184,14 @@ export function RehearsalSheet({ host, beforeThumbnails, onAnnounce }: Rehearsal
                         : rehearsalExcludeLabelV1(tile.title)}
                       aria-pressed={tile.status === 'excluded'}
                       className="focus-ring min-h-11 flex-1 rounded border border-border bg-input px-1 text-[10px] text-primary hover:bg-hover"
+                      disabled={disabled}
                       onClick={() => {
                         if (tile.status === 'excluded') host.include(tile.documentRefId);
                         else host.exclude(tile.documentRefId);
                       }}
                       type="button"
                     >
-                      {tile.status === 'excluded' ? 'Include' : 'Exclude'}
+                      {tile.status === 'excluded' ? REHEARSAL_SHEET_COPY_V1.include : REHEARSAL_SHEET_COPY_V1.exclude}
                     </button>
                   </div>
                 </li>

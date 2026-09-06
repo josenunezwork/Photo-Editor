@@ -250,4 +250,49 @@ describe('the rehearsal host', () => {
 
     expect(listener.mock.calls.length).toBe(seen);
   });
+  it('never resurrects an excluded source or overlaps loads while it is in flight', async () => {
+    let releaseFirst: ((value: { width: number; height: number; data: Uint8Array }) => void) | null = null;
+    let loads = 0;
+    const test = harness({
+      loadComposite: () => {
+        loads += 1;
+        if (loads === 1) return new Promise((resolve) => { releaseFirst = resolve; });
+        return Promise.resolve({ width: 8, height: 8, data: new Uint8Array(4) });
+      },
+    });
+    const host = createProjectLookRehearsalHostV1(test.deps);
+    host.start({ steps: [EXPOSURE], targets: [target(0), target(1)] });
+    await test.drain();
+    expect(loads).toBe(1);
+    host.exclude('doc-0');
+    host.exclude('doc-1');
+    host.include('doc-1');
+    await test.drain();
+    expect(loads).toBe(1);
+    if (!releaseFirst) throw new Error('First load did not start.');
+    (releaseFirst as (value: { width: number; height: number; data: Uint8Array }) => void)({ width: 8, height: 8, data: new Uint8Array(4) });
+    await test.drain();
+    await test.drain();
+    expect(host.getState().tiles.map((tile) => tile.status)).toEqual(['excluded', 'ready']);
+    expect(host.getState().tiles[0]?.afterUrl).toBeNull();
+    expect(loads).toBe(2);
+  });
+
+  it('captures both faces from the same bounded document and revokes both on exclusion', async () => {
+    const rendered: number[] = [];
+    const test = harness({ createCompositor: () => ({
+      renderTile: (document) => { rendered.push(document.layers.length); return { width: 8, height: 8, data: new Uint8Array(256) }; },
+      isContextLost: () => false, dispose: () => undefined,
+    }) });
+    const host = createProjectLookRehearsalHostV1(test.deps);
+    host.start({ steps: [EXPOSURE], targets: [target(0)] });
+    await test.drain();
+    expect(rendered).toEqual([1, 2]);
+    const tile = host.getState().tiles[0];
+    expect(tile?.beforeUrl).toBeTruthy();
+    expect(tile?.beforeUrl).not.toBe(tile?.afterUrl);
+    host.exclude('doc-0');
+    expect(test.urls.revoked).toEqual(expect.arrayContaining([tile?.beforeUrl, tile?.afterUrl]));
+  });
+
 });
