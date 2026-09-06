@@ -427,6 +427,7 @@ export async function createCreativeCanvasSessionV1(
   let currentPrepared: CreativePreparedCandidateV1 | null = null;
   let currentFrameHandle: CreativeDisplayedCandidateHandleV1 | null = null;
   let activeDirectionOwner: string | null = null;
+  let mainComparisonOwner: string | null = null;
   let comparisonShowingReference = false;
   const retainedCandidates = new Map<string, CreativeCandidateRecordV1>();
   const retainCandidate = (candidate: CreativeCandidateRecordV1) => {
@@ -757,7 +758,7 @@ export async function createCreativeCanvasSessionV1(
   });
   const getView = () => {
     const original = coordinator.getView();
-    const liveView = { ...original, actions: { ...original.actions, compare: { enabled: !disposed && !recovery && baseCurrent() && !!reference && ['preview-ready', 'kept'].includes(original.phase), reason: null } } };
+    const liveView = { ...original, actions: { ...original.actions, compare: { enabled: !disposed && !recovery && baseCurrent() && !!reference && (!activeDirectionOwner || activeDirectionOwner === mainComparisonOwner) && ['preview-ready', 'kept'].includes(original.phase), reason: null } } };
     const view = localRefusal ? { ...liveView, refusal: localRefusal } : liveView;
     if (recovery) return { ...view, phase: 'recovery-required' as const, refusal: 'commit-uncertain' as const,
       actions: Object.fromEntries(Object.entries(view.actions).map(([key, value]) => [key, { ...value, enabled: false }])) as typeof view.actions };
@@ -926,12 +927,12 @@ export async function createCreativeCanvasSessionV1(
       if (intent.type === 'remove-region') { if (regionHandle) regions.revokeRegion(regionHandle); region = null; regionHandle = null; coordinator.removeRegion(); return true; }
       if (intent.type === 'keep') return coordinator.keep(intent.binding);
       if (intent.type === 'compare') {
-        if (!reference) return false;
+        if (!reference || (activeDirectionOwner && activeDirectionOwner !== mainComparisonOwner)) return false;
         if (comparisonShowingReference) { activeDirectionOwner = null; comparisonShowingReference = false; if (coordinator.getState().phase === 'kept') { const cleared = host.clear(); renderer.invalidate(); ports.markDirty(); emit(); return cleared; } return coordinator.redisplay(); }
         const live = ports.readEnvironment();
         const head = live && host.captureSourceHead(live.document);
         if (!head || !baseCurrent()) return false;
-        activeDirectionOwner = createId('creative-compare-owner'); comparisonShowingReference = true; emit();
+        mainComparisonOwner = createId('creative-compare-owner'); activeDirectionOwner = mainComparisonOwner; comparisonShowingReference = true; emit();
         const shown = await host.showCandidate({ head, candidateId: createId('creative-reference-view'), intentSequence: 1, previewDocument: reference.document, resources: [], affectedEffectNodeIds: reference.document.layers.flatMap(layer => layer.effects.map(effect => effect.id)), preservationProof: null, signal: new AbortController().signal });
         emit(); return shown !== null;
       }
