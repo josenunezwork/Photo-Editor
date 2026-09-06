@@ -1,3 +1,4 @@
+import { fitViewport } from '@/state/slices/viewportSlice';
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from 'react';
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
@@ -1108,6 +1109,7 @@ export function CanvasView() {
   // armed, and the region currently under review. Both are transient; neither
   // is persisted, serialized, or readable by any automation surface.
   const [circleItArmed, setCircleItArmed] = useState(false);
+  const [creativeCanvasSessionActive, setCreativeCanvasSessionActive] = useState(false);
   const [circleItRegion, setCircleItRegion] = useState<CircleItRegionSourceV1 | null>(null);
   const [removeBackgroundReview, setRemoveBackgroundReview] = useState<RemoveBackgroundReviewBinding | null>(null);
   const localSegmentationCaptureSequenceRef = useRef(0);
@@ -8058,7 +8060,7 @@ export function CanvasView() {
 
   const createCreativeSession: NonNullable<AgentCanvasGatewayCommands['createCreativeSession']> = useCallback(async (input) => {
     const module = await import('./agent/creativeSessionCanvasHost');
-    return module.createCreativeCanvasSessionV1({
+    const controller = await module.createCreativeCanvasSessionV1({
       readEnvironment: () => {
         const live = readCreativeStudioEnvironment();
         return live ? { document: live.document, history: live.history, bridge: live.resourceBridge,
@@ -8072,6 +8074,9 @@ export function CanvasView() {
       requestRegion: requestCreativeRegion, previewRegion: previewSelectionOverlay,
       markDirty: () => { dirtyRef.current = true; },
     }, input);
+    if (!controller) return null;
+    setCreativeCanvasSessionActive(true);
+    return { ...controller, dispose() { controller.dispose(); setCreativeCanvasSessionActive(false); } };
   }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
 
   const createCreativeStudioReview: AgentCanvasGatewayCommands['createCreativeStudioReview'] = useCallback(async (input) => {
@@ -8401,6 +8406,18 @@ export function CanvasView() {
     if (declaring && style) style.observe(declaring, { attributeFilter: ['style'], attributes: true });
     return () => { resize.disconnect(); style?.disconnect(); };
   }, []);
+  useEffect(() => {
+    if (!creativeCanvasSessionActive || transientCanvasMarksBottomInsetPx <= 0) return;
+    const editor = useEditorStore.getState();
+    if (!editor.document) return;
+    // Fit into the actual photograph space above the measured peek and its
+    // lifted controls. Keep the ruler/presentation label band clear as well.
+    const topBand = 48;
+    const visibleHeight = Math.max(1, editor.canvasSize.height - transientCanvasMarksBottomInsetPx - topBand);
+    const fitted = fitViewport(editor.document, { ...editor.canvasSize, height: visibleHeight });
+    editor.setViewport({ ...fitted, panY: fitted.panY + topBand });
+  }, [creativeCanvasSessionActive, transientCanvasMarksBottomInsetPx, canvasSize.width, canvasSize.height]);
+
   /*
     CR6b — the post-edit half of the marks seam.
 
