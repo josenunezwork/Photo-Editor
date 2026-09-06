@@ -29,7 +29,7 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('connects explicit Save, reviewed Use and actual Delete controls to the real Library adapter', async () => {
-  const onPropose = vi.fn();
+  const onPropose = vi.fn(() => true);
   const capture = vi.fn(async () => new Blob([new Uint8Array(encodeRgba8Png({ width: 2, height: 2, data: new Uint8Array(16).fill(255) }))], { type: 'image/png' }));
   const host = createCreativeReferenceHostV1({
     getSaveContext: () => ({ projectId: 'project', assignmentId: 'assignment', sourceDigest: 'a'.repeat(64), sourceGeneration: 1, candidateId: 'candidate', treatment: { templateId: 'temperature-v1', temperaturePermille: 180 } }),
@@ -55,11 +55,11 @@ it('borrows a named trusted version and persists a witnessed preference only thr
   const candidate = correctionCandidateFixture();
   const context = { source: candidate.identity.source, parent: candidate, ownership: candidate.ownership, region: candidate.region! };
   let trusted = true;
-  const onBorrow = vi.fn();
+  const onBorrow = vi.fn(() => true);
   const host = createCreativeReferenceHostV1({
     getSaveContext: () => ({ projectId: 'project', assignmentId: 'assignment', sourceDigest: 'a'.repeat(64), sourceGeneration: 1, candidateId: 'candidate', treatment: { templateId: 'temperature-v1', temperaturePermille: 180 } }),
     captureCurrentPreview: async () => new Blob([new Uint8Array(encodeRgba8Png({ width: 2, height: 2, data: new Uint8Array(16).fill(255) }))], { type: 'image/png' }),
-    onPropose: vi.fn(), getBorrowContext: () => context,
+    onPropose: vi.fn(() => true), getBorrowContext: () => context,
     borrowPort: { resolveBorrowSource: () => trusted ? candidate : null, readTemperature: () => 80 }, onBorrow,
   });
   await host.load('project'); await host.saveCurrent();

@@ -19,7 +19,7 @@ function png(width = 2, height = 2) {
 function options(): CreativeReferenceHostOptionsV1 {
   return {
     getSaveContext: () => ({ projectId: 'project', assignmentId: 'assignment', sourceDigest: 'a'.repeat(64), sourceGeneration: 1, candidateId: 'candidate', treatment: { templateId: 'temperature-v1', temperaturePermille: 180 } }),
-    captureCurrentPreview: async () => png(), onPropose: vi.fn(),
+    captureCurrentPreview: async () => png(), onPropose: vi.fn(() => true),
   };
 }
 
@@ -168,6 +168,17 @@ describe('actual creative reference browser and Library adapter', () => {
     await revokeCreativeMemorySettlementV1('project', 'assignment', event.settlementId);
     expect(await host.use(exampleId)).toBe(true);
     expect(host.getSnapshot().projection?.supportingSources).toBe(0);
+    host.dispose();
+  });
+
+  it('reports refusal when the real preview callback declines an example instead of announcing a proposal', async () => {
+    const config = options();
+    config.onPropose = vi.fn(async () => false);
+    const host = createCreativeReferenceHostV1(config);
+    await host.load('project'); await host.saveCurrent();
+    expect(await host.use(host.getSnapshot().examples[0]!.id)).toBe(false);
+    expect(host.getSnapshot().status).toBe('failed');
+    expect(config.onPropose).toHaveBeenCalledOnce();
     host.dispose();
   });
 

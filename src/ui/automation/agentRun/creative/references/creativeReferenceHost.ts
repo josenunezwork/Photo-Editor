@@ -13,6 +13,7 @@ import { appendCreativeMemoryEventV1, CREATIVE_EXAMPLE_LIMITS_V1, deleteCreative
 export const CREATIVE_REFERENCE_HOST_COPY = Object.freeze({
   save: 'Save Current Result as Example',
   borrowTitle: 'Borrow From a Session Version',
+  versionLabel: (ordinal: number) => `Version ${ordinal.toString()}`,
   borrowDescription: 'Borrow only temperature from a retained version of this photograph. The proposed change stays in review.',
   borrowAction: (label: string) => `Borrow Temperature from “${label}”`,
   preferenceTitle: 'Save a Compared Preference',
@@ -41,10 +42,10 @@ export const CREATIVE_REFERENCE_HOST_COPY = Object.freeze({
 export interface CreativeReferenceHostOptionsV1 {
   getSaveContext(): Omit<CreativeProjectExampleV1, 'version' | 'id' | 'previewDigest' | 'createdAt'> | null;
   captureCurrentPreview(): Promise<Blob | null>;
-  onPropose(treatment: CreativeTypedCandidateV1): void | Promise<void>;
+  onPropose(treatment: CreativeTypedCandidateV1): boolean | Promise<boolean>;
   getBorrowContext?(): CreativeCorrectionCompileContextV1 | null;
   borrowPort?: CreativeReferenceBorrowPortV1;
-  onBorrow?(intent: CreativeCorrectionIntentV1): void | Promise<void>;
+  onBorrow?(intent: CreativeCorrectionIntentV1): boolean | Promise<boolean>;
 }
 
 /** Actual bounded browser decoding; no image/network request is constructed. */
@@ -228,7 +229,8 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
         if (!treatment || (treatment.templateId !== 'temperature-v1' && treatment.templateId !== 'exposure-temperature-v1')) { update({ status: 'failed' }); return false; }
         // Explicit reuse borrows only the supported temperature property. The
         // caller receives an inert catalog proposal, never a Keep or grant.
-        await options.onPropose(Object.freeze({ templateId: 'temperature-v1', temperaturePermille: treatment.temperaturePermille }));
+        const shown = await options.onPropose(Object.freeze({ templateId: 'temperature-v1', temperaturePermille: treatment.temperaturePermille }));
+        if (!shown) { if (current(epoch)) update({ status: 'failed' }); return false; }
         if (current(epoch)) update({ status: 'proposed' });
         return true;
       } catch { if (current(epoch)) update({ status: 'failed' }); return false; }
@@ -293,7 +295,8 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
       const epoch = generation;
       update({ busy: true });
       try {
-        await options.onBorrow(result.request);
+        const shown = await options.onBorrow(result.request);
+        if (!shown) { if (current(epoch)) update({ status: 'borrowRefused' }); return false; }
         if (current(epoch)) update({ status: 'borrowed' });
         return current(epoch);
       } catch { if (current(epoch)) update({ status: 'borrowRefused' }); return false; }
