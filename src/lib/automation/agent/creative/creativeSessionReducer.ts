@@ -25,7 +25,7 @@ export function createCreativeSessionV1(identity: CreativeSessionIdentityV1, sou
   return Object.freeze({
     version: CREATIVE_SESSION_VERSION_V1, identity: Object.freeze({ ...identity }), durability: 'ephemeral', executionAuthority: 'none',
     phase: 'draft', source: parsed, intent: null, sequence: 0, correctionCount: 0, pending: null,
-    referenceCandidateId: null, currentCandidate: null, region: null, ownership: null, accepting: null, refusal: null,
+    referenceCandidateId: null, currentCandidate: null, region: null, ownership: null, committedOwnership: null, accepting: null, refusal: null,
   });
 }
 
@@ -123,17 +123,25 @@ export function reduceCreativeSessionV1(state: CreativeSessionStateV1, event: Cr
       const { source, ownership } = event.outcome;
       const parsed = parseCreativeSourceStampV1(source);
       const prior = accepting.ownership;
+      const remap = event.outcome.identityRemap;
+      const pairMatches = (pair: { readonly baseLayerId: string; readonly baseEffectId: string; readonly correctionLayerId: string | null; readonly correctionEffectId: string | null }, mapping: typeof prior) =>
+        pair.baseLayerId === mapping.baseLayerId && pair.baseEffectId === mapping.baseEffectId
+        && pair.correctionLayerId === mapping.correctionLayerId && pair.correctionEffectId === mapping.correctionEffectId;
+      const validRemap = remap !== undefined && state.committedOwnership === null
+        && remap.candidateId === accepting.identity.candidateId && pairMatches(remap.from, prior) && pairMatches(remap.to, ownership)
+        && remap.to.baseLayerId === remap.from.baseLayerId
+        && Object.values(remap.to).every(creativeIdentifierIsValidV1)
+        && new Set(Object.values(remap.to)).size === 4;
+      const identityProven = remap === undefined ? pairMatches(ownership, prior) && ownership.nodeFingerprint === prior.nodeFingerprint : validRemap;
       if (!parsed || parsed.documentId !== state.identity.documentId || parsed.revision !== accepting.identity.source.revision + 1
         || ownership.status !== 'committed' || ownership.semanticEditId !== prior.semanticEditId
-        || ownership.referenceCandidateId !== state.referenceCandidateId || ownership.baseLayerId !== prior.baseLayerId
-        || ownership.baseEffectId !== prior.baseEffectId || ownership.correctionLayerId !== prior.correctionLayerId
-        || ownership.correctionEffectId !== prior.correctionEffectId || ownership.nodeFingerprint !== prior.nodeFingerprint
+        || ownership.referenceCandidateId !== state.referenceCandidateId || !identityProven || !creativeIdentifierIsValidV1(ownership.nodeFingerprint)
         || ownership.regionAcceptanceId !== prior.regionAcceptanceId || !creativeIdentifierIsValidV1(event.outcome.commandId)) {
         return updated(state, { phase: 'recovery-required', accepting: null, refusal: 'commit-uncertain' });
       }
       // A later manual edit is the current source, even if an earlier Keep succeeded.
       const sourceStillCurrent = creativeSourceStampsMatchV1(state.source, accepting.identity.source);
-      return updated(state, { accepting: null, ownership, currentCandidate: Object.freeze({ ...accepting, ownership }),
+      return updated(state, { accepting: null, ownership, committedOwnership: ownership, currentCandidate: Object.freeze({ ...accepting, ownership }),
         source: sourceStillCurrent ? parsed : state.source,
         phase: state.phase === 'stopped' ? 'stopped' : sourceStillCurrent ? 'kept' : 'stale',
         refusal: sourceStillCurrent ? null : 'stale-document' });

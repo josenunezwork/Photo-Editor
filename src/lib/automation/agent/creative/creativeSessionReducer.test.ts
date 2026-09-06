@@ -35,6 +35,18 @@ describe('creative session continuity', () => {
     expect(next.ownership?.correctionLayerId).toBe(previous.ownership.correctionLayerId);
     expect(next.currentCandidate?.identity.parentCandidateId).toBe('candidate-2');
   });
+  it('admits an explicit first publication remap, then refuses any later remap', () => {
+    const state = accepting(), candidate = state.accepting!, prior = candidate.ownership;
+    const from = { baseLayerId: prior.baseLayerId, baseEffectId: prior.baseEffectId, correctionLayerId: prior.correctionLayerId!, correctionEffectId: prior.correctionEffectId! };
+    const to = { ...from, correctionLayerId: 'published-layer', correctionEffectId: 'published-effect' };
+    const ownership = { ...prior, ...to, status: 'committed' as const, nodeFingerprint: 'published-node' };
+    const outcome = { code: 'committed' as const, commandId: 'command-1', source: { ...sourceFixture(), revision: 2 }, ownership, identityRemap: { candidateId: candidate.identity.candidateId, from, to } };
+    const kept = reduceCreativeSessionV1(state, { type: 'accept-finished', candidate: candidate.identity, outcome });
+    expect(kept.phase).toBe('kept'); expect(kept.committedOwnership?.correctionLayerId).toBe('published-layer');
+    const knownPairState = { ...state, committedOwnership: ownership };
+    expect(reduceCreativeSessionV1(knownPairState, { type: 'accept-finished', candidate: candidate.identity, outcome }).phase).toBe('recovery-required');
+    expect(reduceCreativeSessionV1(state, { type: 'accept-finished', candidate: candidate.identity, outcome: { ...outcome, identityRemap: { ...outcome.identityRemap, from: { ...from, correctionLayerId: 'wrong-preview' } } } }).phase).toBe('recovery-required');
+  });
   it('discards late initial results, replaced source generation and foreign sessions', () => {
     const first = initialCandidateFixture();
     const waiting = requested(start(), first);

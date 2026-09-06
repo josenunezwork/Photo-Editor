@@ -15,6 +15,7 @@ export const CREATIVE_TEMPERATURE_MIN_PERMILLE_V1 = -1000;
 export const CREATIVE_TEMPERATURE_MAX_PERMILLE_V1 = 1000;
 export const CREATIVE_TEMPERATURE_UI_STEP_V1 = 10;
 export const CREATIVE_MAX_CANDIDATES_V1 = 3;
+export const CREATIVE_FIRST_SESSION_MAX_PIXELS_V1 = 3_000_000;
 export const CREATIVE_MAX_INTENT_CHARACTERS_V1 = 2000;
 export const CREATIVE_MAX_CORRECTIONS_V1 = 32;
 
@@ -174,6 +175,7 @@ export type CreativeRefusalCodeV1 =
   | 'preservation-unverifiable'
   | 'preview-mismatch'
   | 'capacity-refused'
+  | 'photo-too-large'
   | 'atomic-commit-unavailable'
   | 'cancelled'
   | 'already-consumed'
@@ -205,6 +207,8 @@ export interface CreativeSessionStateV1 {
   readonly currentCandidate: CreativeCandidateRecordV1 | null;
   readonly region: CreativeRegionBindingRefV1 | null;
   readonly ownership: CreativeSemanticEditOwnershipV1 | null;
+  /** Stable publication identity, independent of the next speculative candidate. */
+  readonly committedOwnership: CreativeSemanticEditOwnershipV1 | null;
   /** Retained through Stop so a genuinely published result is recorded honestly. */
   readonly accepting: CreativeCandidateRecordV1 | null;
   readonly refusal: CreativeRefusalCodeV1 | null;
@@ -232,6 +236,7 @@ export type CreativePublicationOutcomeV1 =
       source: CreativeSourceStampV1;
       ownership: CreativeSemanticEditOwnershipV1;
       commandId: string;
+      readonly identityRemap?: CreativeOwnedPairPublicationRemapV1;
     }>
   | Readonly<{ code: 'refused'; reason: CreativeRefusalCodeV1 }>
   | Readonly<{ code: 'uncertain' }>;
@@ -678,3 +683,26 @@ export interface CreativeSeriesExecutionPortV1 {
   /** This descriptor is inert; CC9 requires its separate one-use local grant. */
   executeManifest(manifest: CreativeSeriesManifestV1, acceptance: CreativeSeriesAcceptanceV1, signal: AbortSignal): Promise<void>;
 }
+
+/** First publication may replace speculative IDs once, under CC9's exact witness. */
+export interface CreativeOwnedPairPublicationRemapV1 {
+  readonly candidateId: string;
+  readonly from: CreativeOwnedPairV1;
+  readonly to: CreativeOwnedPairV1;
+}
+export interface CreativeRetainedDirectionV1 {
+  readonly candidateId: string;
+  readonly referenceCandidateId: string;
+  readonly parentCandidateId: string;
+  readonly directionId: CreativeDirectionIdV1;
+  readonly sequence: number;
+}
+export interface CreativeRetainedDirectionsStateV1 {
+  readonly referenceCandidateId: string;
+  readonly items: readonly CreativeRetainedDirectionV1[];
+  readonly selectedCandidateId: string | null;
+}
+export type CreativeRetainedDirectionsEventV1 =
+  | Readonly<{ type: 'retain'; direction: CreativeRetainedDirectionV1 }>
+  | Readonly<{ type: 'remove'; candidateId: string }>
+  | Readonly<{ type: 'select'; candidateId: string }>;
