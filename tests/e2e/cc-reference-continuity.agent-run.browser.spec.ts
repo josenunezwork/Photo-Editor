@@ -8,7 +8,7 @@ import { CREATIVE_REFERENCE_COPY as REFERENCE_COPY } from '@/ui/automation/agent
 import {
   acceptCcRegion, ccNativeUndo, expectCcHitTarget, importCcFixture,
   installCcNativeRecorder, openCcLocalWorkspace, readCcDocument,
-  readCcNativeOracle, requestCcAudition, restoreCcNativeRecorder,
+  readCcNativeOracle, readCcNativeSummary, requestCcAudition, restoreCcNativeRecorder,
 } from './cc-fixtures';
 import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
 
@@ -42,6 +42,7 @@ test('CC-R1: using a saved temperature resets old region authority and the next 
     await useExample.click();
     await expect(panel.getByText(HOST_COPY.proposed, { exact: true })).toBeVisible();
     await expect(experience).toHaveAttribute('data-phase', 'preview-ready');
+    await expect(experience.locator('[data-creative-proof-kind="whole-photo-exact"][data-creative-proof-status="proven"]')).toBeVisible();
     await expect(input).toHaveValue(retainedDraft);
     await expect(experience.getByText(COPY.staleDraft, { exact: true })).toBeVisible();
     await expect(experience.getByText(COPY.regionAccepted, { exact: true })).toHaveCount(0);
@@ -100,6 +101,13 @@ test('CC-R1: using a saved temperature resets old region authority and the next 
     expect((await readCcDocument(page))!.layers).toEqual(newReference!.layers);
     errors.assertClean();
   } finally {
-    await restoreCcNativeRecorder(page);
+    try {
+      const artifact = testInfo.outputPath('cc-reference-capture-stage.json');
+      const diagnostic = { phase: await page.getByTestId('creative-session-experience').getAttribute('data-phase'), native: await readCcNativeSummary(page) };
+      await writeFile(artifact, JSON.stringify(diagnostic, null, 2));
+      await testInfo.attach('cc-reference-capture-stage.json', { path: artifact, contentType: 'application/json' });
+    } finally {
+      await restoreCcNativeRecorder(page);
+    }
   }
 });

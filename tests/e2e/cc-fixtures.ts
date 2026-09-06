@@ -364,7 +364,8 @@ export async function readCcCompositionOracle(page: Page, mask: NonNullable<CcDo
         const o = outside.data[index]! / scale;
         const i = inside.data[index]! / scale;
         const a = candidate.data[index]! / scale;
-        if (![o, i, a].every(value => Number.isFinite(value) && value >= 0 && value <= 16)) {
+        if (!Number.isFinite(o) || !Number.isFinite(i) || !Number.isFinite(a)
+          || o < 0 || i < 0 || a < 0 || o > 16 || i > 16 || a > 16) {
           throw new Error('Observed value leaves the documented closed composition envelope.');
         }
         if (coverage === 0) {
@@ -397,4 +398,16 @@ export async function readCcCompositionOracle(page: Page, mask: NonNullable<CcDo
       maskCenter: uploadedMask.data[(Math.floor(height * .36) * width + Math.floor(width * .38)) * 4],
       maskFarCorner: uploadedMask.data[(Math.floor(height * .9) * width + Math.floor(width * .9)) * 4] };
   }, mask);
+}
+
+/** Bounded capture metadata for failure attribution; never includes a rendering action. */
+export async function readCcNativeSummary(page: Page) {
+  return page.evaluate(() => {
+    const recorder = (window as CcNativeRecorderWindow).__ccNativeRecorder;
+    if (!recorder) return null;
+    return { overflow: recorder.overflow, records: recorder.records.map(record => ({
+      sourceLayerId: record.sourceLayerId, documentId: record.documentId, revision: record.revision,
+      width: record.width, height: record.height, storage: record.storage, origin: record.origin, layers: record.layers,
+    })) };
+  });
 }
