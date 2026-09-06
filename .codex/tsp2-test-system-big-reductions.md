@@ -3,7 +3,7 @@
 Owner request: “go for biggest reductions”, following the completed TSP1 measurement/audit.
 Baseline: `d52e8e6046852f161ac1019744d8d1d6e8e79830`, clean
 `codex/test-suite-performance`; product/test implementation at `a5a61e67`.
-Status: implementation committed; final default browser gate pending an uninterrupted awake run.
+Status: complete; final default correctness gate passed on successor TSP3 revision c5ed465c.
 
 ## Read first
 
@@ -331,3 +331,15 @@ may be scoped to that process if needed; it must not bypass protective sleep. Do
 already-green unit/Agent/coverage gates unless their inputs change. Archive any previous log before
 reuse; the scratch gate harness refuses overwriting evidence. Then update this pending gate and PLAN,
 run docs:check, and commit the documentation-only closure. No publication has been requested.
+
+### Final status note (2026-09-06)
+
+The complete default browser suite passed all 122 unchanged case identities, without retries,
+at `c5ed465c047f659031246c72c1eaee77c6c68e92`. Its 412.87 s wall / 1400.66 CPU seconds have a
+valid real/monotonic clock difference of 0.0049 s. The culling repair is unchanged, and the final
+identity signature matches the older green suite and both failed TSP2 attempts. This resolves
+the outstanding correctness verification on the successor revision. It does not relabel the
+failed attempts, replace their revisions, or supply a TSP2 post-repair performance baseline.
+Evidence: `/private/tmp/tsp3-final-attempt-2-default-browser-timing.json` and the final gate report;
+TSP3 records the remaining integrated evidence. The selection-mask resource follow-up remains
+open separately. No publication occurred.

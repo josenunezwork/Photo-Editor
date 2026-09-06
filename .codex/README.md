@@ -1,7 +1,7 @@
 # `.codex/` — milestone specs
 
 Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index lists
-all 216 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
+all 217 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
 when you add a spec. Deviations from a spec are recorded inside the spec file itself
 (`docs/agents/spec-authoring.md`). Status lives in `PLAN.md` and its archive under `docs/plan/`,
 not here.
@@ -286,7 +286,7 @@ not here.
 | [`qr1-quality-round.md`](qr1-quality-round.md) | QR1 — the bounded quality round |
 | [`qr2-properties-panel-sections.md`](qr2-properties-panel-sections.md) | QR2 — PropertiesPanel sibling sections, VectorSection first |
 
-## One-off specs (12)
+## One-off specs (13)
 
 Single investigations and repairs that did not belong to a numbered series.
 
@@ -304,3 +304,4 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`tsp1-test-suite-performance.md`](tsp1-test-suite-performance.md) | TSP1 — Measured test-suite performance with equivalent evidence |
 | [`tsp2-test-system-big-reductions.md`](tsp2-test-system-big-reductions.md) | TSP2 — Largest justified browser-compute and isolated-runner reductions |
 | [`tsp3-seven-performance-rounds.md`](tsp3-seven-performance-rounds.md) | TSP3 — Seven further measured performance rounds |
+| [`tsp4-minute-scale-test-runtime.md`](tsp4-minute-scale-test-runtime.md) | TSP4 — Minutes off complete verification commands |

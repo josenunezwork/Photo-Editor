@@ -2,7 +2,8 @@
 
 Owner request (2026-09-06): “do 7 more rounds of this on areas with a lot of time still. get creative.”
 Baseline: `15efc48166b87673d7a693a2cfb88507230dc2dd`, clean `codex/test-suite-performance`.
-Status: seven investigations resolved, six accepted implementations integrated; final gates pending.
+Status: complete as seven measured rounds; all integrated gates pass. The owner
+requires larger whole-command gains; continued work is TSP4.
 
 ## Read first
 
@@ -83,8 +84,7 @@ ideas and remaining work. Commit locally in coherent chunks. No push has been re
 ## Round receipts
 
 Six reviewed rounds are integrated through `4639a791`; Round 3 is rejected after measurement and
-independent review. Final integrated gates remain pending. Raw receipts are temporary; durable
-findings follow.
+independent review. Final integrated gates passed at `c5ed465c`; durable findings follow.
 
 | Round / cohort | Baseline command wall | Candidate command wall | Baseline CPU | Candidate CPU | Integrated commit |
 |---|---:|---:|---:|---:|---|
@@ -205,3 +205,56 @@ edit and smoke CLI commands, both typechecks and focused lint. Every accepted cl
 Evidence is `/private/tmp/tsp3-round7-receipt.md`, its measurement receipt, the invalidation results
 and restoration records. The integrated full gates are still pending; these focused gains must not
 be summed into an unmeasured whole-suite percentage.
+
+## Final integrated gate (2026-09-06)
+
+All gates passed on clean `c5ed465c047f659031246c72c1eaee77c6c68e92`, Node 26.3.0 / npm 11.16.0,
+with one serial slot and valid real/monotonic clocks. No browser retries or source edits occurred.
+
+| Gate | Outcome | Command wall | CPU (user + system) |
+|---|---|---:|---:|
+| verify / production build | Both typechecks, lint, contracts and build passed | 54.79 s | 86.60 s |
+| Ordinary Vitest | 1078 files / 14289 tests passed, one existing file/test skip | 347.00 s | 408.47 s |
+| Full coverage | Same 1079 file identities and per-file case counts; all 7 groups / 28 floors passed | 446.38 s | 525.45 s |
+| Default browser | All 122 unchanged identities passed, no retries | 412.87 s | 1400.66 s |
+| Agent browser | All 144 expected outcomes, retained authoring expected failure, no retries | 506.94 s | 2029.33 s |
+| Standalone privacy | Passed | 0.54 s | 0.55 s |
+| Bundle / WASM / precache | Passed all existing shape and byte checks | 1.02 s | 1.30 s |
+
+The app compiler cache existed at gate start; the scripts cache did not. These gate times are not
+a cold-checkout or fully warm compiler comparison; Round 7's paired cache-state evidence remains
+the causal compiler result. An external reporter resolution error stopped the first ordinary
+attempt before collection. The successful runs used the same public startVitest/parseCLI passive
+harness as TSP2; it changes no pool, isolation, test selection or coverage settings. Preserve the
+startup failure as harness evidence, not a product-test failure. The build gate was carried
+forward unchanged rather than rerun.
+
+Coverage statements/lines are 200106/255290 (78.38%), branches 68441/80388 (85.13%), functions
+10596/12563 (84.34%). Configuration is byte-identical to the baseline, Git blob
+`73b16659d5ad77cb2da02c884087168f52e5576b`. Compared with the older summary, statement coverage
+increased by three; covered branches fell seven while the reported branch denominator fell ten.
+No covered product source or exclusion changed. The old summary lacks branch maps, so exact
+counter equality or a specific cause is not claimed.
+
+The ordinary command is slower than the earlier 327.12 s observation. Its 21 directly edited
+test files reduced execution from 39.5015 to 27.1711 s; the other 1058 increased 5.5335 s in
+execution, while setup/collection/preparation/environment rose broadly. Total reported phases
+increased 6.9290 s and unattributed runner time 12.9110 s. This supports the focused causal
+results but does not establish a whole-suite speedup. Agent is likewise slower than its earlier
+462.52 s observation despite unchanged Agent test/config source. No minutes-scale runtime gain
+is claimed for TSP3. The successful default gate closes TSP2's outstanding correctness check
+on this successor revision, not an unmeasured TSP2 default performance result.
+
+Evidence: `/private/tmp/tsp3-final-attempt-1.json` (verify and startup-only reporter failure),
+`/private/tmp/tsp3-final-attempt-2.json` (all remaining gates with carried verify), passive timing
+exports and retained browser artifact directories using that prefix. The shared measurements
+JSONL contains exact commands, revisions, CPU, RSS and clock validity. Independent reviewers
+checked round behavior, ordinary/coverage enumeration and browser identity preservation.
+
+### Owner steering: pursue minutes, not another small fixture pass
+
+After reviewing the modest scale of the results, the owner requested minutes off complete long
+commands. TSP4 carries that work forward: eliminate a duplicate full-unit acceptance pass, then
+test actual hardware rendering and broader fresh-worker startup mechanisms. The prepared 32-file
+retained-timing diagnostic was canceled and never run; it would not meet the new priority.
+No publishing action has been requested or performed.

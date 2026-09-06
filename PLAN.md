@@ -58,8 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **TSP3 — Seven further performance rounds (2026-09-06)** — Seven measured rounds target remaining rendering, runner, browser startup, source scans and integration costs. [Spec](.codex/tsp3-seven-performance-rounds.md).
-- 🔵 **TSP2 — Largest test-system reductions (2026-09-05)** — Implementation committed; final default browser verification waits for a normally awake Mac. [Spec](.codex/tsp2-test-system-big-reductions.md).
+- 🔵 **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. Consolidate duplicate unit acceptance, then test hardware rendering and broad fresh-worker startup. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
   IMP62 waves 1, 2, 4a, 4b and B1 have landed. See the entry under "Recent rounds" for what is
@@ -2228,7 +2227,7 @@ experiment, and bounded next investigations into browser work, isolated-runner l
 coverage. CI scheduling and runtime architecture changes remain measured follow-up opportunities.
 Committed locally on `codex/test-suite-performance`; no publication requested.
 
-## TSP2 — Largest test-system reductions (2026-09-05)  🔵
+## TSP2 — Largest test-system reductions (2026-09-05)  ✅
 
 The owner requested the biggest remaining reductions after TSP1. The [TSP2 plan](.codex/tsp2-test-system-big-reductions.md)
 prioritizes compilation caching with fresh processes, provenance synchronization, repeated thumbnail
@@ -2261,7 +2260,12 @@ in the spec. The separate selection-mask resource issue is tracked in Open work.
 changed and no publishing action was taken.
 
 
-## TSP3 — Seven further measured performance rounds (2026-09-06) 🔵
+**Final status (2026-09-06):** the successor TSP3 gate at `c5ed465c` passed all 122 unchanged
+default-browser cases without retries or sleep interruption. TSP2 correctness is now complete;
+its missing post-repair timing baseline remains missing.
+
+
+## TSP3 — Seven further measured performance rounds (2026-09-06) ✅
 
 The owner requested seven more creative optimization rounds. Parallel Astra analysis selects
 mechanisms from the remaining measured costs; implementation and benchmarks retain isolated
@@ -2274,3 +2278,20 @@ has controlled before/after evidence and review. The seventh round demonstrated 
 savings but rejected automatic routing: its broad fingerprint would require frequent manual
 requalification for a small whole-suite gain. Existing runner behavior remains. The combined full
 gates are pending.
+
+
+**Final status (2026-09-06):** all integrated gates pass at `c5ed465c`: verify/build, 14289 ordinary
+unit passes plus one skip, full coverage with all 28 floors, 122 default and 144 expected Agent
+browser outcomes, privacy and bundle checks. Ordinary command wall is 347.00 s, coverage 446.38 s,
+default 412.87 s and Agent 506.94 s. Focused improvements are supported; a whole-suite speedup is
+not. The owner requested minutes-scale gains, which continue in TSP4.
+
+## TSP4 — Minutes off complete verification commands (2026-09-06) 🔵
+
+The [spec](.codex/tsp4-minute-scale-test-runtime.md) raises the acceptance bar to complete-command
+minutes, with CPU and wall time reported separately. The local gate duplicates the complete unit
+corpus before coverage; a consolidated entrypoint can remove that 347-second pass. Runtime work
+first compares actual GPU backends, then qualifies a broad fresh-thread test family with stable
+process-sensitive exceptions. Shared server startup and another small fixture sweep are rejected
+by their measured ceilings. Existing assertions, isolation, coverage floors and failure evidence
+remain binding. No publishing action was requested.
