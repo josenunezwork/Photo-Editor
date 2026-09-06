@@ -1564,6 +1564,13 @@ export class Compositor {
   }
 
   /** Captures identity only; the opaque proof cannot read or mutate the texture. */
+  /** Native full-resolution evidence; callers must admit allocation before capture. */
+  captureCreativeNativeSnapshot(document: Document, sourceLayerId?: string) {
+    if (this.isContextLost()) return null;
+    const texture = sourceLayerId ? this.resources.getTexture(sourceLayerId) : this.composite(document).texture;
+    return texture ? captureRawTextureSnapshot(this.gl, texture, 'resource-color') : null;
+  }
+
   captureLayerResourceWitness(layerId: string, width: number, height: number): LayerResourceResidencyWitnessV1 | null {
     const texture = this.resources.getTexture(layerId);
     const mask = this.resources.getMask(layerId);

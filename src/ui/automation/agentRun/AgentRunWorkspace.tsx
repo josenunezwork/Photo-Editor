@@ -1,3 +1,7 @@
+import { CreativeSessionExperience } from '@/ui/automation/agentRun/creative/CreativeSessionExperience';
+import { compileCreativeInitialIntentV1 } from '@/lib/automation/agent/creative/creativeCorrectionCompiler';
+import { creativeDraftBindingsMatchV1, type CreativeCanvasSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
+import type { CreativeDraftBindingV1, CreativePresentationIntentV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import {
   type KeyboardEvent,
   useCallback,
@@ -9958,6 +9962,54 @@ export function AgentRunWorkspace({
   // ── CR1: derive, admit, and revoke the speculative canvas frame ──────────
 
   const canvasReplyPeek = useAgentWorkspacePeek();
+  const [creativeSession, setCreativeSession] = useState<CreativeCanvasSessionControllerV1 | null>(null);
+  const [creativeDraft, setCreativeDraft] = useState('');
+  const [creativeDraftBinding, setCreativeDraftBinding] = useState<CreativeDraftBindingV1 | null>(null);
+  const [, refreshCreativeView] = useState(0);
+  const creativeStartingRef = useRef(false);
+  const creativeComposerRef = useRef<HTMLTextAreaElement>(null);
+  const creativeView = creativeSession?.getView() ?? null;
+  const registerCreativePeek = canvasReplyPeek.registerPeek;
+  useEffect(() => {
+    if (!creativeSession) return;
+    const unsubscribe = creativeSession.subscribe(() => refreshCreativeView(value => value + 1));
+    const releasePeek = registerCreativePeek({ kind: 'creative-session', ownerToken: 'creative-session-workspace', active: true });
+    return () => { unsubscribe(); releasePeek(); creativeSession.dispose(); };
+  }, [creativeSession, registerCreativePeek]);
+  const tryCreativeRequest = (): boolean => {
+    if (creativeStartingRef.current || creativeSession) return true;
+    if (draftRunSource !== 'local-planner' || !currentDocument || !actions?.createCreativeSession
+      || compileCreativeInitialIntentV1(goal).code !== 'compiled') return false;
+    creativeStartingRef.current = true;
+    const initialText = goal;
+    void actions.createCreativeSession({ expectedDocument: currentDocument, initialText }).then(async (session) => {
+      if (!session) { prepareFromButton(); return; }
+      setCreativeSession(session); setCreativeDraft(''); setCreativeDraftBinding(null);
+      await session.dispatch({ type: 'submit-initial', text: initialText });
+      refreshCreativeView(value => value + 1);
+      creativeComposerRef.current?.focus({ preventScroll: true });
+    }).finally(() => { creativeStartingRef.current = false; });
+    return true;
+  };
+  const dispatchCreativeIntent = (intent: CreativePresentationIntentV1): void => {
+    if (!creativeSession) return;
+    const before = creativeSession.getView().displayedBinding;
+    void creativeSession.dispatch(intent).then((accepted) => {
+      if (intent.type === 'cancel') { setCreativeSession(null); return; }
+      if (accepted && (intent.type === 'submit-correction' || intent.type === 'submit-initial')) { setCreativeDraft(''); setCreativeDraftBinding(null); }
+      if (accepted && intent.type === 'accept-region') {
+        const after = creativeSession.getView().displayedBinding;
+        if (after && creativeDraftBinding?.regionAcceptanceId === null && creativeDraftBindingsMatchV1(creativeDraftBinding, before)) setCreativeDraftBinding(after);
+      }
+      refreshCreativeView(value => value + 1);
+    });
+  };
+  const creativeExperience = creativeSession && creativeView ? (
+    <CreativeSessionExperience view={{ ...creativeView, draftBinding: creativeDraftBinding }} draft={creativeDraft}
+      onDraftChange={(text, binding) => { setCreativeDraft(text); setCreativeDraftBinding(binding); }}
+      onIntent={dispatchCreativeIntent} composerRef={creativeComposerRef} />
+  ) : null;
+
   const [canvasReplyAttempt, setCanvasReplyAttempt] = useState(0);
   canvasReplyPeekModeRef.current = canvasReplyPeek.effectiveSheetMode;
 
@@ -12075,7 +12127,9 @@ export function AgentRunWorkspace({
                 selectedCheckpointIndex={instantSelectedCheckpoint}
               />
             ) : null}
-            <AgentRunIntakeRegion
+            {creativeExperience ? (canvasReplyPeek.effectiveSheetMode === 'peek' && canvasReplyPeek.peekHost
+              ? createPortal(creativeExperience, canvasReplyPeek.peekHost) : creativeExperience) : <AgentRunIntakeRegion
+              tryCreativeRequest={tryCreativeRequest}
               activeRunBudget={activeRunBudget}
               /*
                 CR4 Half A — the posture surface. `instantPosture` is `null`
@@ -12156,7 +12210,8 @@ export function AgentRunWorkspace({
               startersOpen={startersOpen}
               storedBrowserProviders={storedBrowserProviders}
               updateGoal={updateGoal}
-            />
+            />}
+            {!creativeSession && <>
             <AgentRunStreamRegion
               admittedInstantChild={instantChildRelieving}
               decisionStatus={decisionStatus}
@@ -12342,6 +12397,7 @@ export function AgentRunWorkspace({
               undoDeferredResult={undoDeferredResult}
               undoReviewedResult={undoReviewedResult}
             />
+            </>}
             {/*
               CR7 — Circle It's own review surface, mounted beside the decision
               region rather than inside it: this composite is not a proposal

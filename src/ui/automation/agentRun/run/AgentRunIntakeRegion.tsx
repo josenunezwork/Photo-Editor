@@ -132,6 +132,7 @@ export interface AgentRunIntakeRegionProps {
   readonly planModeArmedRef: MutableRefObject<boolean>;
   readonly planPreviewConsentLive: boolean;
   readonly prepareFromButton: () => void;
+  readonly tryCreativeRequest?: () => boolean;
   readonly prepareReason: string | null;
   readonly prepareTeachingVisible: boolean;
   readonly providerSourceOffered: boolean;
@@ -301,6 +302,7 @@ export function AgentRunIntakeRegion({
   planModeArmedRef,
   planPreviewConsentLive,
   prepareFromButton,
+  tryCreativeRequest,
   prepareReason,
   prepareTeachingVisible,
   providerSourceOffered,
@@ -479,6 +481,7 @@ export function AgentRunIntakeRegion({
             });
             return;
           }
+          if (!renderedPreview && tryCreativeRequest?.()) return;
           if (canRun) {
             void run();
             return;

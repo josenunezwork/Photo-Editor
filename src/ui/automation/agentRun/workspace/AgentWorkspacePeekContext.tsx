@@ -48,6 +48,7 @@ export interface AgentWorkspaceSheetModeRequest {
  * 375-px geometry — all of which stay CR1's.
  */
 export type AgentWorkspacePeekOwnerKind =
+  | 'creative-session'
   | 'canvas-reply'
   | 'run-history'
   | 'look-marks'
@@ -71,6 +72,7 @@ export type AgentWorkspacePeekOwnerKind =
  */
 const AGENT_WORKSPACE_PEEK_OWNER_PRECEDENCE_V1: readonly AgentWorkspacePeekOwnerKind[] = [
   'canvas-reply',
+  'creative-session',
   'run-history',
   'look-marks',
   'ring-assist',
@@ -155,7 +157,13 @@ export interface AgentWorkspaceRingAssistPeekOwnerV1
   readonly kind: 'ring-assist';
 }
 
+/** Creative Session uses the same photograph strip and carries no authority. */
+export interface AgentWorkspaceCreativeSessionPeekOwnerV1 extends AgentWorkspacePeekOwnerIdentityV1 {
+  readonly kind: 'creative-session';
+}
+
 export type AgentWorkspacePeekRegistration =
+  | AgentWorkspaceCreativeSessionPeekOwnerV1
   | AgentWorkspaceCanvasReplyPeekOwnerV1
   | AgentWorkspaceRunHistoryPeekOwnerV1
   | AgentWorkspaceLookMarksPeekOwnerV1

@@ -1,3 +1,4 @@
+import type { CreativeCanvasSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
@@ -194,6 +195,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   canAddDocumentTab: boolean;
   documentTabsMemoryLabel: string;
   /** Human-only, local read-only Creative Studio review; absent from AutomationCanvasActions. */
+  createCreativeSession?: (input: Readonly<{ expectedDocument: Document; initialText: string }>) => Promise<CreativeCanvasSessionControllerV1 | null>;
   createCreativeStudioReview: (input: CreateCreativeStudioArtifactReviewInputV1) => Promise<CreateCreativeStudioReviewResultV1>;
   markCreativeStudioPreviewPresented: (
     handle: CreativeStudioReviewHandleV1,

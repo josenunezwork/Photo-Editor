@@ -759,7 +759,7 @@ async function createBoundedReviewedExportPreview(
         ? new OffscreenCanvas(width, height)
         : (() => { const element = document.createElement('canvas'); element.width = width; element.height = height; return element; })();
       const context = canvas.getContext('2d');
-      if (!context) return null;
+      if (!context || !('drawImage' in context)) return null;
       context.drawImage(bitmap, 0, 0, width, height);
       previewBlob = await canvasPngBlob(canvas);
     } catch {
@@ -7357,6 +7357,19 @@ export function CanvasView() {
    * publishes exactly one thing — an ordinary live selection — and only from
    * the host's labelled press.
    */
+  const creativeRegionPendingRef = useRef<{ document: EditorDocument; resolve: (points: readonly PointShape[] | null) => void } | null>(null);
+  const requestCreativeRegion = useCallback((signal: AbortSignal): Promise<readonly PointShape[] | null> => {
+    const document = useEditorStore.getState().document;
+    if (!document || signal.aborted || circleItPendingRef.current) return Promise.resolve(null);
+    creativeRegionPendingRef.current?.resolve(null);
+    return new Promise((resolve) => {
+      const pending = { document, resolve: (points: readonly PointShape[] | null) => { signal.removeEventListener('abort', abort); resolve(points); } };
+      const abort = () => { if (creativeRegionPendingRef.current === pending) { creativeRegionPendingRef.current = null; setCircleItArmed(false); pending.resolve(null); } };
+      creativeRegionPendingRef.current = pending;
+      signal.addEventListener('abort', abort, { once: true });
+      setCircleItArmed(true);
+    });
+  }, []);
   const circleItPendingRef = useRef<{
     readonly correlationId: string;
     readonly candidate: 'subject' | 'background' | 'skin' | 'sky-estimate';
@@ -7395,6 +7408,13 @@ export function CanvasView() {
   const circleItRing = useMemo(() => ({
     armed: circleItArmed || circleItToolMode,
     onRingStaged: (points: readonly PointShape[]) => {
+      const creative = creativeRegionPendingRef.current;
+      if (creative) {
+        creativeRegionPendingRef.current = null;
+        setCircleItArmed(false);
+        creative.resolve(useEditorStore.getState().document === creative.document ? points : null);
+        return;
+      }
       const pending = circleItPendingRef.current;
       const currentDocument = useEditorStore.getState().document;
       // A ring drawn from the tool option has no awaiting caller — nobody
@@ -8019,6 +8039,21 @@ export function CanvasView() {
     } catch { return null; }
   }, [sourceDocumentEditIsActive]);
 
+  const createCreativeSession: NonNullable<AgentCanvasGatewayCommands['createCreativeSession']> = useCallback(async (input) => {
+    const module = await import('./agent/creativeSessionCanvasHost');
+    return module.createCreativeCanvasSessionV1({
+      readEnvironment: () => {
+        const live = readCreativeStudioEnvironment();
+        return live ? { document: live.document, history: live.history, bridge: live.resourceBridge,
+          renderer: live.compositor, documentEpoch: live.documentReplacementEpoch, contextGeneration: live.canvasGeneration } : null;
+      },
+      previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame,
+      liveFrame: () => presentedTransientFrameRef.current,
+      requestRegion: requestCreativeRegion, previewRegion: previewSelectionOverlay,
+      markDirty: () => { dirtyRef.current = true; },
+    }, input);
+  }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
+
   const createCreativeStudioReview: AgentCanvasGatewayCommands['createCreativeStudioReview'] = useCallback(async (input) => {
     try {
       const studio = await loadCreativeStudioCanvasArtifacts();
@@ -8058,6 +8093,7 @@ export function CanvasView() {
     renderPrecision,
     register: setCanvasActions,
     commands: {
+      createCreativeSession,
       createCreativeStudioReview,
       markCreativeStudioPreviewPresented,
       markCreativeStudioEvidencePresented,

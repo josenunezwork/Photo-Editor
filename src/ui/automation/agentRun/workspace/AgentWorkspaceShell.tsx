@@ -68,6 +68,7 @@ import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
  * one place now that there is one agent home.
  */
 const AGENT_RUN_FOCUS_SELECTOR =
+  '[data-creative-session-composer="true"], ' +
   '#agent-run-goal:not([readonly]), ' +
   '[data-agent-run-primary-action]:not(:disabled), ' +
   '#agent-run-goal';

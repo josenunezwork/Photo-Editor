@@ -13,6 +13,35 @@ import {
   displayedTransientFrameIsLiveV1,
   type DisplayedTransientFrameV1,
 } from './agentDisplayedTransientFrameInspection';
+import type { Compositor, DocumentResourceResidencyWitnessV1, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
+import type { LayerResourceBridge } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import { createId } from '@/model/Layer';
+import { createSelectionFromMask, rasterizePolygon, type PointShape, type Selection } from '@/model/Selection';
+import { sha256Text } from '@/lib/automation/core';
+import { createAgentAssignmentRecordV1 } from '@/lib/automation/agent/delegation/agentAssignmentRecord';
+import { createCreativeSessionV1 } from '@/lib/automation/agent/creative/creativeSessionReducer';
+import { compileCreativeInitialIntentV1, compileCreativeCorrectionIntentV1 } from '@/lib/automation/agent/creative/creativeCorrectionCompiler';
+import { buildCreativeInitialDocumentV1 } from '@/lib/automation/agent/creative/candidateInitialDocumentV1';
+import { buildCreativeCorrectionDocumentV1, buildCreativeCorrectionOracleDocumentV1, creativeCorrectionCommitMatchesPreviewV1 } from '@/lib/automation/agent/creative/candidateCorrectionDocumentV1';
+import { getCreativeCandidateTemperaturePermilleV1, resolveCreativeCorrectionPhraseV1 } from '@/lib/automation/agent/creative/instrumentCorrectionMappingV1';
+import { createCreativeRegionRegistryV1 } from '@/lib/automation/agent/creative/regions/reviewedRegion';
+import { admitCreativeInitialSourceV1, creativeInitialSourceShapeIsEligibleV1, creativeRegionalCorrectionShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
+import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
+import { createCreativePreservationProofRegistryV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationProof';
+import { creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { executeCreativeCorrectionKeepV1 } from '@/lib/automation/agent/creative/creativeCorrectionKeepExecution';
+import {
+  createCreativeSessionCoordinatorV1, creativeDraftBindingsMatchV1,
+  type CreativeCanvasSessionControllerV1, type CreativePreparedCandidateV1,
+} from '@/automationRuntime/creativeSessionCoordinator';
+import type {
+  CreativeAcceptedRegionSnapshotV1, CreativeCandidateRecordV1, CreativeCorrectionDocumentInputV1,
+  CreativeOwnedPairV1, CreativeRegionProofHandleV1, CreativeSourceStampV1,
+  CreativePreservationFrameV1, CreativeSemanticEditOwnershipV1,
+} from '@/lib/automation/agent/creative/creativeSessionTypes';
+import { CREATIVE_SESSION_COPY } from '@/ui/automation/agentRun/creative/creativeSessionCopy';
 
 /** Exact, runtime-only identities. A saved source stamp cannot reconstruct these. */
 export interface CreativeCanvasEnvironmentV1 {
@@ -289,5 +318,259 @@ export function createCreativeSessionCanvasHostV1(
     clear,
     dispose() { clear(); disposed = true; },
     recoveryRequired: () => recovery,
+  };
+}
+
+export interface CreativeLiveCanvasEnvironmentV1 extends CreativeCanvasEnvironmentV1 {
+  readonly bridge: LayerResourceBridge;
+  readonly renderer: Compositor;
+}
+export interface CreativeCanvasSessionDependenciesV1 {
+  readonly readEnvironment: () => CreativeLiveCanvasEnvironmentV1 | null;
+  readonly previewTransientDocument: CanvasActions['previewTransientDocument'];
+  readonly previewTransientResources: CanvasActions['previewTransientResources'];
+  readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
+  readonly liveFrame: () => DisplayedTransientFrameV1 | null;
+  readonly requestRegion: (signal: AbortSignal) => Promise<readonly PointShape[] | null>;
+  readonly previewRegion: (selection: Selection | null) => void;
+  readonly markDirty: () => void;
+}
+
+/** Lazy composition only. All GL reads are native, full resolution, and local. */
+export async function createCreativeCanvasSessionV1(
+  ports: CreativeCanvasSessionDependenciesV1,
+  input: Readonly<{ expectedDocument: Document; initialText: string }>,
+): Promise<CreativeCanvasSessionControllerV1 | null> {
+  const environment = ports.readEnvironment();
+  const initialIntent = compileCreativeInitialIntentV1(input.initialText);
+  if (!environment || environment.document !== input.expectedDocument || initialIntent.code !== 'compiled' || initialIntent.request.kind !== 'initial') return null;
+  const sourceDocument = environment.document;
+  if (!creativeInitialSourceShapeIsEligibleV1(sourceDocument)) return null;
+  const baseLayerId = sourceDocument.activeLayerId;
+  if (!baseLayerId) return null;
+  const baseEffectId = createId('creative-base-effect');
+  const initial = buildCreativeInitialDocumentV1({ sourceDocument, intent: initialIntent.request, sourceLayerId: baseLayerId, ownedEffectId: baseEffectId });
+  if (!initial.ok) return null;
+  const renderer = environment.renderer;
+  const sourceTexture = renderer.resources.getTexture(baseLayerId);
+  if (!sourceTexture) return null;
+  const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
+  // The CC2 envelope includes incoming/proof-owned copies, source alpha and
+  // mask scratch. No source pixels are read until the full envelope is admitted.
+  if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4).allowed) return null;
+  const raw = renderer.captureCreativeNativeSnapshot(sourceDocument, baseLayerId);
+  if (admitCreativeInitialSourceV1(sourceDocument, raw) !== null) return null;
+  const baseWitness = renderer.captureLayerResourceWitness(baseLayerId, sourceDocument.width, sourceDocument.height);
+  if (!baseWitness) return null;
+  const assignment = await createAgentAssignmentRecordV1({ title: input.initialText.slice(0, 80), brief: input.initialText,
+    constraints: [], successChecks: [], scope: { kind: 'active-document' } }, { now: Date.now() });
+  if (!assignment.ok || ports.readEnvironment()?.document !== sourceDocument) return null;
+  const sessionId = createId('creative-session');
+  let sourceSequence = 0;
+  const sourceStamp = (document: Document): CreativeSourceStampV1 => Object.freeze({ documentId: document.id, revision: document.revision,
+    generation: ++sourceSequence, resourceGeneration: environment.contextGeneration, snapshotId: createId('creative-source') });
+  const source = sourceStamp(sourceDocument);
+  const state = createCreativeSessionV1({ sessionId, assignmentId: assignment.record.id, documentId: source.documentId, generation: environment.documentEpoch }, source);
+  if (!state) return null;
+  const regions = createCreativeRegionRegistryV1();
+  const preservation = createCreativePreservationProofRegistryV1();
+  let regionHandle: CreativeRegionProofHandleV1 | null = null;
+  let region: CreativeAcceptedRegionSnapshotV1 | null = null;
+  let regionCandidate: CreativeAcceptedRegionSnapshotV1 | null = null;
+  let regionController: AbortController | null = null;
+  let reference: { candidate: CreativeCandidateRecordV1; document: Document } | null = null;
+  let parentDocument = sourceDocument;
+  let currentPrepared: CreativePreparedCandidateV1 | null = null;
+  let currentDerivation: CreativeCorrectionDocumentInputV1 | null = null;
+  let committedPair: CreativeOwnedPairV1 | null = null;
+  const previewPair: CreativeOwnedPairV1 = Object.freeze({ baseLayerId, baseEffectId,
+    correctionLayerId: createId('creative-preview-layer'), correctionEffectId: createId('creative-preview-effect') });
+  const semanticEditId = createId('creative-edit');
+  let recovery = false;
+  let disposed = false;
+  const listeners = new Set<() => void>();
+  const emit = () => { for (const listener of listeners) { try { listener(); } catch { /* UI observer only. */ } } };
+  const baseCurrent = () => {
+    const live = ports.readEnvironment();
+    return live?.renderer === renderer && live.bridge === environment.bridge && renderer.layerResourceWitnessMatches(baseWitness);
+  };
+  const host = createCreativeSessionCanvasHostV1({ ...ports, ownerToken: sessionId,
+    captureSourceResources: (document) => renderer.captureDocumentResourceWitness(document),
+    sourceResourcesAreCurrent: (witness) => renderer.documentResourceWitnessMatches(witness as DocumentResourceResidencyWitnessV1),
+    resourceAbsent: (id) => baseCurrent() && renderer.layerResourceAbsent(id),
+    preservationIsCurrent: (request) => {
+      const proof = request.preservationProof && preservation.resolvePreservationProof(request.preservationProof);
+      return proof !== null && proof.candidate.candidateId === request.candidateId
+        && proof.candidate.sequence === request.intentSequence && region !== null
+        && proof.maskDigest === region.binding.maskDigest && baseCurrent();
+    },
+    presentation: { visualLabel: CREATIVE_SESSION_COPY.title, announceShown: CREATIVE_SESSION_COPY.title, announceCleared: CREATIVE_SESSION_COPY.cancel },
+    onRecovery: () => { recovery = true; emit(); },
+  });
+  const capture = (document: Document) => {
+    if (!baseCurrent()) throw new Error('creative-source-changed');
+    renderer.invalidate();
+    return renderer.captureCreativeNativeSnapshot(document);
+  };
+  const coordinator = createCreativeSessionCoordinatorV1({ initialState: state, host,
+    prepare: async (session, identity, intent, signal) => {
+      const live = ports.readEnvironment();
+      if (!live || !baseCurrent() || signal.aborted) return 'stale-document';
+      const head = host.captureSourceHead(live.document);
+      if (!head) return 'stale-document';
+      let document: Document;
+      let affectedEffectNodeIds: readonly string[];
+      let resources: CreativeShowCandidateInputV1['resources'] = [];
+      let ownership: CreativeSemanticEditOwnershipV1;
+      if (intent.kind === 'initial') {
+        document = initial.document;
+        affectedEffectNodeIds = initial.affectedEffectNodeIds;
+        ownership = { semanticEditId, referenceCandidateId: identity.referenceCandidateId, operation: 'color-temperature',
+          baseLayerId, baseEffectId, correctionLayerId: null, correctionEffectId: null, regionAcceptanceId: null,
+          nodeFingerprint: await sha256Text(JSON.stringify(document.layers[0]!.effects)), status: 'candidate' };
+      } else {
+        if (!reference || !region || !regionHandle || !regions.regionIsCurrent(regionHandle, region.binding)) return 'stale-region';
+        const pair = committedPair ?? previewPair;
+        const derivation: CreativeCorrectionDocumentInputV1 = { referenceDocument: reference.document,
+          currentDocument: live.document, intent, ownership: pair, region: region.binding };
+        if (!creativeRegionalCorrectionShapeIsEligibleV1(derivation)) return 'unsupported-target';
+        const built = buildCreativeCorrectionDocumentV1(derivation);
+        if (!built.ok) return built.code;
+        document = built.document; affectedEffectNodeIds = built.affectedEffectNodeIds;
+        if (!committedPair) {
+          const mask = buildCreativeRegionMaskResourceV1(region, pair.correctionLayerId);
+          if (!mask) return 'stale-region';
+          resources = [{ kind: 'duplicate-raster', layerId: pair.correctionLayerId, sourceLayerId: baseLayerId }, mask];
+        }
+        ownership = { semanticEditId, referenceCandidateId: identity.referenceCandidateId, operation: 'color-temperature',
+          ...pair, regionAcceptanceId: region.binding.acceptanceId,
+          nodeFingerprint: await sha256Text(JSON.stringify(document.layers.map((layer) => layer.effects))), status: 'candidate' };
+        currentDerivation = derivation;
+      }
+      if (signal.aborted || !host.sourceHeadIsCurrent(head)) return 'stale-document';
+      const recipeDigest = await sha256Text(JSON.stringify({ intent, region: intent.kind === 'correction' ? region?.binding.maskDigest : null }));
+      const candidate: CreativeCandidateRecordV1 = Object.freeze({ identity, intent, recipeDigest, ownership: Object.freeze(ownership), region: intent.kind === 'correction' ? region!.binding : null });
+      if (intent.kind === 'initial') reference = { candidate, document };
+      const prepared = { candidate, document, head, affectedEffectNodeIds, resources };
+      currentPrepared = prepared;
+      parentDocument = session.currentCandidate ? parentDocument : document;
+      return prepared;
+    },
+    prove: async (prepared, frame, signal) => {
+      if (!reference || !region || !currentDerivation || signal.aborted || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
+      if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4).allowed) return null;
+      const oracle = buildCreativeCorrectionOracleDocumentV1(currentDerivation);
+      if (!oracle.ok) return null;
+      const identity = prepared.candidate.identity;
+      const parent = coordinator.getState().currentCandidate;
+      if (!parent || !identity.parentCandidateId) return null;
+      const makeFrame = (role: CreativePreservationFrameV1['role'], document: Document, candidateId: string, recipeDigest: string,
+        stamp = identity.source): CreativePreservationFrameV1 => ({ role, candidateId, recipeDigest, source: stamp,
+          rendererGeneration: environment.contextGeneration, pixels: capture(document)! });
+      try {
+        const handle = preservation.provePreservation({
+          reference: makeFrame('reference', reference.document, reference.candidate.identity.candidateId, reference.candidate.recipeDigest, reference.candidate.identity.source),
+          parent: makeFrame('parent', parentDocument, parent.identity.candidateId, parent.recipeDigest),
+          revised: makeFrame('revised', oracle.document, identity.candidateId, prepared.candidate.recipeDigest),
+          candidate: makeFrame('candidate', prepared.document, identity.candidateId, prepared.candidate.recipeDigest), region,
+          binding: { candidate: identity, recipeDigest: prepared.candidate.recipeDigest, referenceRecipeDigest: reference.candidate.recipeDigest,
+            referenceCandidateId: identity.referenceCandidateId, parentCandidateId: identity.parentCandidateId,
+            regionAcceptanceId: region.binding.acceptanceId, maskDigest: region.binding.maskDigest,
+            rendererGeneration: environment.contextGeneration, proofDigest: 'pending' },
+        });
+        if (signal.aborted || !handle || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
+        const binding = preservation.resolvePreservationProof(handle);
+        parentDocument = prepared.document;
+        return binding ? { handle, binding } : null;
+      } finally { renderer.invalidate(); ports.markDirty(); }
+    },
+    publish: async (prepared, frame, proof, signal) => {
+      if (!currentDerivation || !regionHandle || !region) return { code: 'refused', reason: 'stale-region' };
+      const first = committedPair === null;
+      const pair = committedPair ?? { baseLayerId, baseEffectId,
+        correctionLayerId: createId('creative-layer'), correctionEffectId: createId('creative-effect') };
+      const derivation = { ...currentDerivation, ownership: pair };
+      const result = await executeCreativeCorrectionKeepV1({ head: prepared.head, frame, candidate: prepared.candidate,
+        previewDocument: prepared.document, previewOwnership: committedPair ?? previewPair, derivation,
+        region: regionHandle, preservationProof: proof, actionDigest: prepared.candidate.recipeDigest, signal }, {
+        host, regions, preservation, buildCorrectionDocument: buildCreativeCorrectionDocumentV1, commitMatchesPreview: creativeCorrectionCommitMatchesPreviewV1,
+        admissionIsCurrent: () => !disposed && !recovery && baseCurrent() && currentPrepared === prepared
+          && creativeRegionalCorrectionShapeIsEligibleV1(derivation)
+          && creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4).allowed,
+        resources: { getBridge: () => baseCurrent() ? environment.bridge : null,
+          sourceResourcesAreCurrent: baseCurrent, resourceAbsent: (id) => baseCurrent() && renderer.layerResourceAbsent(id),
+          captureCorrectionWitness: (id, width, height) => renderer.captureLayerResourceWitness(id, width, height),
+          correctionWitnessIsCurrent: (witness) => baseCurrent() && renderer.layerResourceWitnessMatches(witness as LayerResourceResidencyWitnessV1),
+          onRecovery: () => { recovery = true; emit(); } },
+        onRecovery: () => { recovery = true; emit(); },
+      });
+      if (result.code !== 'committed') return result.code === 'uncertain' ? { code: 'uncertain' } : result;
+      committedPair = pair;
+      parentDocument = result.publication.published;
+      const ownership = { ...prepared.candidate.ownership, ...pair, status: 'committed' as const };
+      if (result.recoveryRequired || !commandPublishedForDocument(result.publication.published)) return { code: 'uncertain' };
+      return { code: 'committed', source: sourceStamp(result.publication.published), ownership,
+        commandId: createId('creative-command'), ...(first ? { identityRemap: { candidateId: prepared.candidate.identity.candidateId, from: previewPair, to: pair } } : {}) };
+    },
+  });
+  coordinator.subscribe(emit);
+  const unsubscribeStore = useEditorStore.subscribe((next, previous) => {
+    if (disposed || next.document === previous.document) return;
+    // Exact publication is synchronous; accepting owns that transition. Every
+    // manual edit or Undo invalidates the retained frame and region authority.
+    if (coordinator.getState().phase !== 'accepting') { regionController?.abort(); ports.previewRegion(null); coordinator.stop(); }
+  });
+  const getView = () => {
+    const view = coordinator.getView();
+    if (recovery) return { ...view, phase: 'recovery-required' as const, refusal: 'commit-uncertain' as const,
+      actions: Object.fromEntries(Object.entries(view.actions).map(([key, value]) => [key, { ...value, enabled: false }])) as typeof view.actions };
+    return regionCandidate ? { ...view, regionStatus: 'candidate' as const } : view;
+  };
+  return {
+    getView,
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    async dispatch(intent) {
+      if (disposed) return false;
+      if (intent.type === 'cancel' || intent.type === 'stop') { regionController?.abort(); ports.previewRegion(null); coordinator.stop(); return true; }
+      if (intent.type === 'submit-initial') {
+        const parsed = compileCreativeInitialIntentV1(intent.text);
+        return parsed.code === 'compiled' && parsed.request.kind === 'initial' ? coordinator.request(parsed.request, intent.text) : false;
+      }
+      if (!('binding' in intent) || !creativeDraftBindingsMatchV1(intent.binding, coordinator.getView().displayedBinding)) return false;
+      if (intent.type === 'request-region') {
+        regionController?.abort(); const controller = new AbortController(); regionController = controller;
+        const points = await ports.requestRegion(controller.signal);
+        if (!points || controller.signal.aborted || !reference || !creativeDraftBindingsMatchV1(intent.binding, coordinator.getView().displayedBinding)) return false;
+        const selection = rasterizePolygon([...points], { width: sourceDocument.width, height: sourceDocument.height, antialias: true });
+        const approvedAlpha8 = Uint8Array.from(selection.data, value => Math.round(Math.max(0, Math.min(1, value)) * 255));
+        const maskDigest = reviewedSelectionAlpha8DigestV1(selection.width, selection.height, approvedAlpha8);
+        if (!maskDigest) return false;
+        regionCandidate = { binding: { acceptanceId: createId('creative-region'), referenceCandidateId: reference.candidate.identity.candidateId,
+          source, width: selection.width, height: selection.height, maskDigest, sourceGridMapping: 'identity-v1' }, approvedAlpha8,
+          resourceGeneration: environment.contextGeneration };
+        ports.previewRegion(createSelectionFromMask(selection.width, selection.height, Float32Array.from(approvedAlpha8, value => value / 255))); emit(); return true;
+      }
+      if (intent.type === 'accept-region') {
+        if (!regionCandidate) return false;
+        const handle = regions.registerRegion(regionCandidate);
+        if (!handle || !coordinator.acceptRegion(regionCandidate.binding)) return false;
+        region = regions.resolveRegion(handle); regionHandle = handle; regionCandidate = null;
+        ports.previewRegion(null); emit(); return true;
+      }
+      if (intent.type === 'remove-region') { if (regionHandle) regions.revokeRegion(regionHandle); region = null; regionHandle = null; coordinator.removeRegion(); return true; }
+      if (intent.type === 'keep') return coordinator.keep(intent.binding);
+      if (intent.type === 'compare') return false;
+      const state = coordinator.getState();
+      if (!state.currentCandidate || !state.ownership || !state.region) return false;
+      const text = intent.type === 'submit-correction' ? intent.text : intent.type;
+      let compiled = compileCreativeCorrectionIntentV1(text, { parent: state.currentCandidate, ownership: state.ownership, region: state.region, source: state.source });
+      if (compiled.code === 'compiled' && compiled.request.kind === 'correction-phrase') {
+        const value = getCreativeCandidateTemperaturePermilleV1(state.currentCandidate);
+        if (value === null) return false;
+        compiled = resolveCreativeCorrectionPhraseV1(compiled.request, value);
+      }
+      return compiled.code === 'compiled' && compiled.request.kind === 'correction' ? coordinator.request(compiled.request, text) : false;
+    },
+    dispose() { disposed = true; unsubscribeStore(); regionController?.abort(); ports.previewRegion(null); coordinator.dispose(); host.dispose(); regions.clear(); preservation.clear(); listeners.clear(); },
   };
 }
