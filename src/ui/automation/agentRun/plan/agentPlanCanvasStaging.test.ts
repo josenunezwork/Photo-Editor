@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /**
  * CR3c — the plan rail's seat rule, held by behaviour rather than by prose.
  *
@@ -42,11 +41,11 @@ import { createRasterLayer } from '@/model/Layer';
 import {
   agentPlanCanvasStagingV1,
   agentPlanRailSeatStepIndexV1,
-} from '@/ui/automation/agentRun/AgentRunWorkspace';
+} from './agentPlanCanvasStaging';
 import {
   admitAgentPresetPlanStepV1,
   type AgentPresetPlanResolutionV1,
-} from '@/ui/automation/agentRun/plan/presetPlanAdmission';
+} from './presetPlanAdmission';
 import type { ProposalPreviewableRequestV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import { proposalPreviewableRequest } from '@/ui/automation/agentRun/proposal/proposalReview';
 import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
