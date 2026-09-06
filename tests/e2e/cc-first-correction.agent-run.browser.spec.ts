@@ -20,7 +20,7 @@ import { canvasArtifact, collectBrowserErrors, openFreshEditor } from './helpers
 /**
  * Independent mounted-path acceptance. These tests deliberately do not import
  * the CC reducer, candidate builder, controller, or a synthetic acceptance API.
- * Browser execution is owed after the real shared host is integrated.
+ * Exercises the real shared host with native pixel observations and real input.
  */
 test('CC-F1: the ordinary local ask mounts a visible audition before region setup without publishing', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);

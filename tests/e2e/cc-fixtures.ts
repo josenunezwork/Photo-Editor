@@ -283,7 +283,7 @@ export async function readCcNativeOracle(page: Page, mask: NonNullable<CcDocumen
     if (!recorder || recorder.overflow) throw new Error('Native observations missing or outside the bounded fixture envelope.');
     const frames = recorder.records.filter(frame => frame.sourceLayerId === null).slice(-4);
     if (frames.length !== 4) throw new Error('The mounted preservation path did not capture all four native frames.');
-    const [reference, parent, revised, candidate] = frames as [CcNativeObservation, CcNativeObservation, CcNativeObservation, CcNativeObservation];
+    const [reference, , revised, candidate] = frames as [CcNativeObservation, CcNativeObservation, CcNativeObservation, CcNativeObservation];
     const { width, height, storage } = reference;
     if (frames.some(frame => frame.width !== width || frame.height !== height || frame.storage !== storage || frame.origin !== 'webgl-lower-left')
       || uploadedMask.width !== width || uploadedMask.height !== height || uploadedMask.data.length !== width * height * 4) {
