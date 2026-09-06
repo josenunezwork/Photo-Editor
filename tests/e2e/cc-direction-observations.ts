@@ -31,6 +31,7 @@ export async function installCcDirectionObservations(page: Page) {
     const sample = Compositor.prototype.captureCompositeSample;
     const prototype = Map.prototype as Map<unknown, unknown>;
     const set = prototype.set;
+    const has = prototype.has;
     const readSize = Object.getOwnPropertyDescriptor(Map.prototype, 'size')!.get!;
     const ownData = (object: unknown, key: string): unknown => {
       if (object === null || typeof object !== 'object') return undefined;
@@ -69,7 +70,7 @@ export async function installCcDirectionObservations(page: Page) {
         if (typeof key === 'string' && key === candidateId && typeof referenceId === 'string'
           && typeof ownData(identity, 'sessionId') === 'string' && typeof ownData(identity, 'sequence') === 'number'
           && typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)
-          && ['initial', 'whole-photo', 'correction', 'light-balance'].includes(String(kind))
+          && typeof kind === 'string' && ['initial', 'whole-photo', 'correction', 'light-balance'].includes(kind)
           && ownData(ownData(value, 'ownership'), 'referenceCandidateId') === referenceId) {
           let observed = recorder.maps.find(item => item.map.deref() === this);
           if (!observed) {
@@ -81,7 +82,7 @@ export async function installCcDirectionObservations(page: Page) {
           if (observed.events > 128) recorder.overflow = true;
           const size = readSize.call(this) as number;
           observed.maximumTotal = Math.max(observed.maximumTotal, size);
-          observed.maximumAlternatives = Math.max(observed.maximumAlternatives, size - (this.has(referenceId) ? 1 : 0));
+          observed.maximumAlternatives = Math.max(observed.maximumAlternatives, size - (has.call(this, referenceId) ? 1 : 0));
           observed.referenceId = referenceId;
         }
       } catch { recorder.overflow = true; }
@@ -135,9 +136,13 @@ export async function readCcCandidateMapEvidence(page: Page) {
   return page.evaluate(() => {
     const recorder = (window as DirectionRecorderWindow).__ccDirections;
     if (!recorder || recorder.overflow) throw new Error('Candidate-map observations missing or overflowed.');
-    return recorder.maps.map((item, index) => ({ index, referenceId: item.referenceId, maximumTotal: item.maximumTotal,
-      maximumAlternatives: item.maximumAlternatives, events: item.events, currentTotal: item.map.deref()?.size ?? null,
-      referenceRetained: item.map.deref()?.has(item.referenceId) ?? false }));
+    const size = Object.getOwnPropertyDescriptor(Map.prototype, 'size')!.get!;
+    return recorder.maps.map((item, index) => {
+      const map = item.map.deref();
+      return { index, referenceId: item.referenceId, maximumTotal: item.maximumTotal,
+        maximumAlternatives: item.maximumAlternatives, events: item.events, currentTotal: map ? size.call(map) as number : null,
+        referenceRetained: map ? Map.prototype.has.call(map, item.referenceId) : false };
+    });
   });
 }
 
