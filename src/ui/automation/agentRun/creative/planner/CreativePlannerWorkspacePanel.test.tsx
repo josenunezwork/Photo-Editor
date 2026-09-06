@@ -72,6 +72,24 @@ describe('creative workspace provider controls and actual admitted request path'
     expect(screen.getByText(WORKSPACE.measurementsUnavailable)).toBeTruthy();
     expect((screen.getByRole('button', { name: COPY.prepareCritique }) as HTMLButtonElement).disabled).toBe(true);
   });
+  it('stops the checked canvas controller when an audition is cancelled before its frame arrives', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { tools: { parameters: { properties: { requestId: { enum: string[] } } } }[] };
+      return new Response(JSON.stringify({ output: [{ type: 'function_call', call_id: 'pending-preview', name: 'creative_candidate_reply', arguments: JSON.stringify({ version: 'creative-candidates-v1', requestId: body.tools[0]!.parameters.properties.requestId.enum[0], candidates }) }] }), { headers: { 'Content-Type': 'application/json' } });
+    }));
+    const controller = await fixture(); let finish!: (shown: boolean) => void;
+    vi.mocked(controller.previewTreatment).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    render(<CreativePlannerWorkspacePanel controller={controller} goal="Warm" />);
+    await waitFor(() => expect(keys.list).toHaveBeenCalled()); await chooseAndArm();
+    fireEvent.click(screen.getByRole('button', { name: COPY.prepareDirections }));
+    const send = await screen.findByRole('button', { name: COPY.requestDirections }); presentImages(); fireEvent.click(send);
+    fireEvent.click(await screen.findByRole('button', { name: creativePlannerPreviewLabel(candidates[0]!, 0) }));
+    await waitFor(() => expect(controller.previewTreatment).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole('button', { name: COPY.stop, exact: true }));
+    expect(controller.dispatch).toHaveBeenCalledWith({ type: 'stop' });
+    finish(true); await waitFor(() => expect(screen.getByText(COPY.cancelled)).toBeTruthy());
+    expect(screen.queryByText(COPY.selected)).toBeNull();
+  });
   it('withdraws an armed request when the goal changes without reading the key', async () => {
     const controller = await fixture(); const view = render(<CreativePlannerWorkspacePanel controller={controller} goal="Warm" />);
     await waitFor(() => expect(keys.list).toHaveBeenCalled()); await chooseAndArm();

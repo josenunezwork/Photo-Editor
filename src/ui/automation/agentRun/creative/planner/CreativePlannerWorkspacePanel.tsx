@@ -77,13 +77,17 @@ export function CreativePlannerWorkspacePanel({ controller, goal }: CreativePlan
       async onSelectCandidate(requestId, index, signal) {
         const held = retained, treatment = held?.proposal.candidates[index];
         if (!held || !treatment || held.request.requestId !== requestId || signal.aborted || !eligible(held.request)) return false;
-        if (held.request.mode === 'initial') return controller.previewTreatment(treatment);
-        const context = controller.getContext().correctionContext;
-        if (!context || treatment.templateId !== 'temperature-v1') return false;
-        return controller.previewCorrection({ kind: 'correction', semanticEditId: context.ownership.semanticEditId,
-          regionAcceptanceId: context.region.acceptanceId, parentCandidateId: context.parent.identity.candidateId,
-          referenceCandidateId: context.region.referenceCandidateId, target: 'region', temperaturePermille: treatment.temperaturePermille,
-          tint: 0, preservation: 'keep-complement' });
+        const stop = () => { void controller.dispatch({ type: 'stop' }); };
+        signal.addEventListener('abort', stop, { once: true });
+        try {
+          if (held.request.mode === 'initial') return await controller.previewTreatment(treatment);
+          const context = controller.getContext().correctionContext;
+          if (!context || treatment.templateId !== 'temperature-v1') return false;
+          return await controller.previewCorrection({ kind: 'correction', semanticEditId: context.ownership.semanticEditId,
+            regionAcceptanceId: context.region.acceptanceId, parentCandidateId: context.parent.identity.candidateId,
+            referenceCandidateId: context.region.referenceCandidateId, target: 'region', temperaturePermille: treatment.temperaturePermille,
+            tint: 0, preservation: 'keep-complement' });
+        } finally { signal.removeEventListener('abort', stop); }
       },
     });
     return Object.freeze({ ...base,
