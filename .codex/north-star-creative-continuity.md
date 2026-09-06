@@ -1,6 +1,6 @@
 # North star — Creative Continuity (CC0–CC9)
 
-Opened 2026-09-06 after the owner's creative exploration and request: “awesome draft plans you can implement in parallel or in waves of many agents.” **Status: implementation plans drafted; no implementation, authority acceptance, or release claimed.** Planning branch `codex/creative-session-plans`, baseline `f69f12b6`. The earlier 14-lane Astra investigation supplied hypotheses, and this planning pass rechecked critical seams against a stable checkout.
+Opened 2026-09-06 after the owner's creative exploration and request: “awesome draft plans you can implement in parallel or in waves of many agents.” **Status: implementation authorized and in progress; no release claimed.** Planning branch `codex/creative-session-plans`, baseline `f69f12b6`. The earlier 14-lane Astra investigation supplied hypotheses, and this planning pass rechecked critical seams against a stable checkout.
 
 ## 1. Product outcome
 
@@ -120,3 +120,13 @@ For every packet provide base SHA, branch/worktree, scope, owned files, read-onl
 General transparency/multilayer preservation, arbitrary semantic objects, automatic dependency-aware rebasing after manual edits, general raster branches, component mixing across incompatible treatments, typography/layout composition, generated asset delivery and unattended background work are not hidden requirements of these releases. Their discovery findings remain useful; each needs its own concrete scope and proof before implementation.
 
 DEVIATIONS: none yet. Implementation findings are appended as dated blocks in the responsible spec and reconciled here when they change the wave schedule.
+
+## Execution decision record — 2026-09-06
+
+The owner requested implementation of all waves and explicitly delegated all product and technical decisions to the integrating agent until completion. This supersedes the planning-only approval checkpoints: the root decides and records concrete CC contracts without returning routine decisions to the owner. Existing per-use product consent and exact execution safeguards still apply to the software we build.
+
+Execution checkout: `/private/tmp/creative-continuity`, branch `codex/creative-continuity`, updated source baseline `47bf4888`, plan import `811cc8c4`. Both source and planning worktrees were clean; existing test-performance worktrees are unrelated. The source baseline already contains the script-index repair, so its current index won the sole plan-import conflict.
+
+**Program ADR allocation:** after reconciling the current registry (through 0075), declined slots, and active team authors, the integrating root assigns **CC-A → 0076**, **CC-B → 0077**, **CC-C → 0078**, **CC-D → 0079**. No other active CC author owns these slots. Their records will explicitly cite this schedule and the owner's delegated decision authority. Record acceptance before dependent authority implementation.
+
+Current dispatch: CC0 mask/contract diagnosis; CC2 nonpublishing GPU feasibility; CC9 resource/preview port audit; CC8 fixture/runner inventory; CC1 canonical types and pure session substrate. Shared contracts are owned by CC1 and production execution waits for accepted CC-A. Root is the sole integration-checkout writer.

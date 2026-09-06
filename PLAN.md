@@ -58,7 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- ⬜ **Creative Continuity — CC0–CC9 (2026-09-06)** — Implementation plans drafted for a continuous single-photo request/correction/Keep/Undo experience, followed by instruments, retained directions, visual planning, references and series adaptation. Parallel packets, shared-file ownership, authority decisions and wave gates are specified; no implementation or new authority is claimed. [Program and execution order](.codex/north-star-creative-continuity.md).
+- 🔵 **Creative Continuity — CC0–CC9 (2026-09-06)** — Implementation plans drafted for a continuous single-photo request/correction/Keep/Undo experience, followed by instruments, retained directions, visual planning, references and series adaptation. Parallel packets, shared-file ownership, authority decisions and wave gates are specified; no implementation or new authority is claimed. [Program and execution order](.codex/north-star-creative-continuity.md).
 - 🔵 **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. GPU/workflow gates are complete and published; fresh-worker qualification and isolated browser scheduling remain active. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
@@ -2370,3 +2370,12 @@ source-reference bounds, dependency/ownership checks and independent contradicti
 pre-existing baseline failure: `test:parallel` and `test:coverage:parallel` were absent from the
 script index. This planning branch adds those two alias entries without changing either command.
 No product tests, provider calls or human experience study ran for this documentation-only change.
+
+
+## Creative Continuity — all-wave implementation (2026-09-06) 🔵
+
+The owner authorized every wave and delegated implementation decisions. Work runs in the isolated
+`codex/creative-continuity` integration branch, refreshed from `47bf4888`, with separate agent
+worktrees and one shared-host writer. Wave 0 is active; the [program schedule](.codex/north-star-creative-continuity.md)
+allocates ADRs 0076–0079. The scoped first release remains request → whole-photo audition →
+regional correction → exact Keep → coherent Undo/Redo. Later waves remain required work.
