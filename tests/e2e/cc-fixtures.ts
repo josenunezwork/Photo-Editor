@@ -232,7 +232,7 @@ interface CcNativeObservation {
   sourceLayerId: string | null;
   documentId: string;
   revision: number;
-  layers: Array<{ id: string; hasMask: boolean; temperatures: unknown[] }>;
+  layers: Array<{ id: string; hasMask: boolean; temperatures: unknown[]; exposures: unknown[] }>;
   width: number;
   height: number;
   storage: 'rgba8' | 'rgba16f-float32';
@@ -264,7 +264,8 @@ export async function installCcNativeRecorder(page: Page) {
         if (result.width * result.height > 100_000 || records.length >= 20) recorder.overflow = true;
         else records.push({ sourceLayerId: args[1] ?? null, documentId: args[0].id, revision: args[0].revision,
           layers: args[0].layers.map(layer => ({ id: layer.id, hasMask: layer.hasMask,
-            temperatures: layer.effects.filter(effect => effect.type === 'color-temperature').map(effect => effect.params.temperature) })),
+            temperatures: layer.effects.filter(effect => effect.type === 'color-temperature').map(effect => effect.params.temperature),
+            exposures: layer.effects.filter(effect => effect.type === 'exposure').map(effect => effect.params.exposure) })),
           width: result.width, height: result.height, storage: result.storage, origin: result.origin, data: result.data.slice() });
       } } catch { recorder.overflow = true; }
       return result;
@@ -328,6 +329,71 @@ export async function readCcNativeOracle(page: Page, mask: NonNullable<CcDocumen
       maxBlendError, bound: storage === 'rgba8' ? 1 / 255 : 2 ** -11,
       referenceHash: await digest(reference.data), candidateHash: await digest(candidate.data),
       frameLayers: frames.map(frame => frame.layers),
+      maskCenter: uploadedMask.data[(Math.floor(height * .36) * width + Math.floor(width * .38)) * 4],
+      maskFarCorner: uploadedMask.data[(Math.floor(height * .9) * width + Math.floor(width * .9)) * 4] };
+  }, mask);
+}
+
+
+/** Actual C/I/O/A frames; independent two-region equation, with no preservation claim about C. */
+export async function readCcCompositionOracle(page: Page, mask: NonNullable<CcDocumentEvidence['layers'][number]['mask']>) {
+  return page.evaluate(async uploadedMask => {
+    const recorder = (window as CcNativeRecorderWindow).__ccNativeRecorder;
+    if (!recorder || recorder.overflow) throw new Error('Composition observations missing or exceed the bounded recorder.');
+    const observed = recorder.records.filter(frame => frame.sourceLayerId === null);
+    const frames = observed.slice(-4);
+    if (frames.length !== 4) throw new Error('The mounted composition did not capture C/I/O/A.');
+    const [reference, inside, outside, candidate] = frames as [CcNativeObservation, CcNativeObservation, CcNativeObservation, CcNativeObservation];
+    const { width, height, storage } = reference;
+    if (frames.some(frame => frame.width !== width || frame.height !== height || frame.storage !== storage || frame.origin !== 'webgl-lower-left')
+      || uploadedMask.width !== width || uploadedMask.height !== height || uploadedMask.data.length !== width * height * 4) {
+      throw new Error('Composition frame/mask dimensions, format or orientation disagree.');
+    }
+    const bytes = [outside, candidate].map(frame => new Uint8Array(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength));
+    const channelBytes = storage === 'rgba8' ? 1 : 4;
+    const scale = storage === 'rgba8' ? 255 : 1;
+    let outsidePixels = 0, fullPixels = 0, fractionalPixels = 0, outsideByteMismatches = 0;
+    let maxBlendError = 0, maxSampleBound = 0, sampleViolations = 0;
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      const coverage = uploadedMask.data[((height - 1 - y) * width + x) * 4]! / 255;
+      if (coverage === 0) outsidePixels += 1;
+      else if (coverage === 1) fullPixels += 1;
+      else fractionalPixels += 1;
+      for (let channel = 0; channel < 4; channel += 1) {
+        const index = (y * width + x) * 4 + channel;
+        const o = outside.data[index]! / scale;
+        const i = inside.data[index]! / scale;
+        const a = candidate.data[index]! / scale;
+        if (![o, i, a].every(value => Number.isFinite(value) && value >= 0 && value <= 16)) {
+          throw new Error('Observed value leaves the documented closed composition envelope.');
+        }
+        if (coverage === 0) {
+          for (let byte = 0; byte < channelBytes; byte += 1) {
+            const offset = index * channelBytes + byte;
+            if (bytes[0]![offset] !== bytes[1]![offset]) outsideByteMismatches += 1;
+          }
+        } else {
+          // Literal binary16 spacing at the next branch-magnitude power of two,
+          // with the specified unit-range floor. No imported product evaluator.
+          let magnitudeCeiling = 1;
+          while (magnitudeCeiling < Math.max(Math.abs(o), Math.abs(i))) magnitudeCeiling *= 2;
+          const bound = storage === 'rgba8' ? 1 / 255 : magnitudeCeiling / 2048;
+          const error = Math.abs(a - ((1 - coverage) * o + coverage * i));
+          maxBlendError = Math.max(maxBlendError, error);
+          maxSampleBound = Math.max(maxSampleBound, bound);
+          if (error > bound) sampleViolations += 1;
+        }
+      }
+    }
+    const digest = async (data: Uint8Array | Float32Array) => {
+      const owned = new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', owned))).map(value => value.toString(16).padStart(2, '0')).join('');
+    };
+    return { width, height, storage, outsidePixels, fullPixels, fractionalPixels, outsideByteMismatches,
+      maxBlendError, maxSampleBound, sampleViolations, observedCaptureCount: observed.length,
+      referenceHash: await digest(reference.data), insideHash: await digest(inside.data), outsideHash: await digest(outside.data), candidateHash: await digest(candidate.data),
+      frameLayers: frames.map(frame => frame.layers),
+      observedLayers: observed.map(frame => frame.layers),
       maskCenter: uploadedMask.data[(Math.floor(height * .36) * width + Math.floor(width * .38)) * 4],
       maskFarCorner: uploadedMask.data[(Math.floor(height * .9) * width + Math.floor(width * .9)) * 4] };
   }, mask);
