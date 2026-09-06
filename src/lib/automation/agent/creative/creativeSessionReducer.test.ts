@@ -24,6 +24,18 @@ function committed(state: CreativeSessionStateV1): CreativeSessionStateV1 {
 }
 
 describe('creative session continuity', () => {
+  it('detaches retained intent/candidate records from mutable event inputs', () => {
+    const initial = initialCandidateFixture();
+    const waiting = requested(start(), initial);
+    Object.assign(initial.identity, { sequence: 100 });
+    expect(waiting.pending?.sequence).toBe(1);
+    const original = initialCandidateFixture();
+    const ready = reduceCreativeSessionV1(waiting, { type: 'candidate-ready', candidate: original });
+    Object.assign(original.ownership, { baseLayerId: 'foreign' });
+    Object.assign(original.identity.source, { generation: 999 });
+    expect(ready.ownership?.baseLayerId).toBe('base-1');
+    expect(ready.currentCandidate?.identity.source.generation).toBe(1);
+  });
   it('retains frozen reference and owned pair through Keep and a second correction', () => {
     const kept = committed(accepting());
     expect(kept.phase).toBe('kept'); expect(kept.source.revision).toBe(2);

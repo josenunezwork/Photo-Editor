@@ -3,6 +3,7 @@ import {
   CREATIVE_MAX_INTENT_CHARACTERS_V1,
   CREATIVE_SESSION_VERSION_V1,
   type CreativeCandidateRecordV1,
+  type CreativeRegionBindingRefV1,
   type CreativeSessionEventV1,
   type CreativeSessionIdentityV1,
   type CreativeSessionStateV1,
@@ -31,6 +32,16 @@ export function createCreativeSessionV1(identity: CreativeSessionIdentityV1, sou
 
 function updated(state: CreativeSessionStateV1, changes: Partial<CreativeSessionStateV1>): CreativeSessionStateV1 {
   return Object.freeze({ ...state, ...changes });
+}
+function frozenRegion(region: CreativeRegionBindingRefV1): CreativeRegionBindingRefV1 {
+  return Object.freeze({ ...region, source: Object.freeze({ ...region.source }) });
+}
+function frozenCandidate(candidate: CreativeCandidateRecordV1): CreativeCandidateRecordV1 {
+  return Object.freeze({ ...candidate,
+    identity: Object.freeze({ ...candidate.identity, source: Object.freeze({ ...candidate.identity.source }) }),
+    intent: Object.freeze({ ...candidate.intent }), ownership: Object.freeze({ ...candidate.ownership }),
+    region: candidate.region ? frozenRegion(candidate.region) : null,
+  });
 }
 function candidateAgrees(state: CreativeSessionStateV1, candidate: CreativeCandidateRecordV1): boolean {
   if (!state.pending || !creativeCandidateIdentitiesMatchV1(state.pending, candidate.identity)
@@ -82,15 +93,17 @@ export function reduceCreativeSessionV1(state: CreativeSessionStateV1, event: Cr
           || candidate.referenceCandidateId !== state.referenceCandidateId || parsed.referenceCandidateId !== state.referenceCandidateId
           || parsed.regionAcceptanceId !== state.region.acceptanceId || parsed.semanticEditId !== state.ownership.semanticEditId) return state;
       }
-      return updated(state, { phase: 'computing', sequence: candidate.sequence, pending: candidate,
+      return updated(state, { phase: 'computing', sequence: candidate.sequence, pending: Object.freeze({ ...candidate, source: Object.freeze({ ...candidate.source }) }),
         intent: Object.freeze({ ...intent, intent: parsed }), refusal: null });
     }
-    case 'candidate-ready':
+    case 'candidate-ready': {
       if (state.phase !== 'computing' || !candidateAgrees(state, event.candidate)) return state;
-      return updated(state, { phase: 'preview-ready', pending: null, currentCandidate: event.candidate,
+      const candidate = frozenCandidate(event.candidate);
+      return updated(state, { phase: 'preview-ready', pending: null, currentCandidate: candidate,
         referenceCandidateId: state.referenceCandidateId ?? event.candidate.identity.referenceCandidateId,
-        ownership: event.candidate.ownership, refusal: null,
+        ownership: candidate.ownership, refusal: null,
         correctionCount: state.correctionCount + (event.candidate.intent.kind === 'correction' ? 1 : 0) });
+    }
     case 'candidate-refused':
       if (state.phase !== 'computing' || !state.pending || !creativeCandidateIdentitiesMatchV1(state.pending, event.candidate)) return state;
       return updated(state, { phase: 'draft', pending: null, refusal: event.reason });
@@ -100,7 +113,7 @@ export function reduceCreativeSessionV1(state: CreativeSessionStateV1, event: Cr
         || !creativeSourceStampsMatchV1(event.binding.source, state.currentCandidate.identity.source) || !creativeIdentifierIsValidV1(event.binding.acceptanceId)
         || !creativeIdentifierIsValidV1(event.binding.maskDigest) || !Number.isSafeInteger(event.binding.width) || event.binding.width <= 0
         || !Number.isSafeInteger(event.binding.height) || event.binding.height <= 0 || event.binding.sourceGridMapping !== 'identity-v1') return state;
-      return updated(state, { region: event.binding, refusal: null });
+      return updated(state, { region: frozenRegion(event.binding), refusal: null });
     }
     case 'region-invalidated':
       return state.region?.acceptanceId !== event.acceptanceId ? state : updated(state, { region: null,
@@ -141,7 +154,8 @@ export function reduceCreativeSessionV1(state: CreativeSessionStateV1, event: Cr
       }
       // A later manual edit is the current source, even if an earlier Keep succeeded.
       const sourceStillCurrent = creativeSourceStampsMatchV1(state.source, accepting.identity.source);
-      return updated(state, { accepting: null, ownership, committedOwnership: ownership, currentCandidate: Object.freeze({ ...accepting, ownership }),
+      const owned = Object.freeze({ ...ownership });
+      return updated(state, { accepting: null, ownership: owned, committedOwnership: owned, currentCandidate: frozenCandidate({ ...accepting, ownership: owned }),
         source: sourceStillCurrent ? parsed : state.source,
         phase: state.phase === 'stopped' ? 'stopped' : sourceStillCurrent ? 'kept' : 'stale',
         refusal: sourceStillCurrent ? null : 'stale-document' });
