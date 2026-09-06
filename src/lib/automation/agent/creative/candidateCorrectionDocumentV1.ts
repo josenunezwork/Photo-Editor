@@ -6,6 +6,7 @@ import type { CreativeCorrectionDocumentInputV1, CreativeDocumentBuildResultV1, 
 import { creativePlainRasterSourceV1 } from './candidateInitialDocumentV1';
 import { mapCreativeTemperatureV1 } from './instrumentCorrectionMappingV1';
 import { mapCreativeTypedCandidateV1 } from './instrumentCatalogV1';
+import { parseCreativeProvisionalInstrumentV1 } from './creativeProvisionalInstrument';
 
 function sameEffects(left: readonly AdjustmentNode[], right: readonly AdjustmentNode[]): boolean {
   try {
@@ -41,6 +42,38 @@ export function buildCreativeCorrectionDocumentV1(input: CreativeCorrectionDocum
   const params = mapCreativeTemperatureV1(intent.temperaturePermille);
   if (!params || intent.kind !== 'correction' || intent.target !== 'region'
     || intent.preservation !== 'keep-complement' || intent.tint !== 0) return { ok: false, code: 'invalid-input' };
+  if (input.provisionalInstrumentOutputEffects && !input.provisionalInstrument) return { ok: false, code: 'invalid-input' };
+  if (input.provisionalInstrument) {
+    if (input.retainedInstrument) return { ok: false, code: 'invalid-input' };
+    const parent = parseCreativeProvisionalInstrumentV1(input.provisionalInstrument);
+    if (!parent) return { ok: false, code: 'invalid-input' };
+    if (current.layers.length !== 1) return { ok: false, code: 'unsupported-target' };
+    if (parent.parentCandidate.candidateId !== intent.parentCandidateId
+      || parent.parentCandidate.referenceCandidateId !== intent.referenceCandidateId
+      || parent.parentCandidate.source.documentId !== current.id || parent.parentCandidate.source.revision !== current.revision
+      || parent.intent.referenceCandidateId !== intent.referenceCandidateId
+      || parent.intent.regionAcceptanceId !== intent.regionAcceptanceId || parent.intent.semanticEditId !== intent.semanticEditId) {
+      return { ok: false, code: 'stale-document' };
+    }
+    if (parent.ownership.baseLayerId !== ownership.baseLayerId || parent.ownership.baseEffectId !== ownership.baseEffectId
+      || parent.inheritedEffectIds.length !== (input.correctionInheritedEffectIds?.length ?? 0)) return { ok: false, code: 'ownership-changed' };
+    const output = input.provisionalInstrumentOutputEffects ?? parent;
+    if (output.outsideExposureEffectId !== parent.outsideExposureEffectId) return { ok: false, code: 'ownership-changed' };
+    const exposures = mapCreativeTypedCandidateV1({ templateId: 'light-balance-v1',
+      balanceMillistops: parent.intent.balanceMillistops, liftMillistops: parent.intent.liftMillistops },
+    [output.insideExposureEffectId, output.outsideExposureEffectId]);
+    if (!exposures) return { ok: false, code: 'invalid-input' };
+    // The virtual parent is reconstructed here from the real head and the closed
+    // attested descriptor. No caller preview Document can become source authority.
+    const virtual = buildCreativeCorrectionDocumentV1({ ...input, provisionalInstrument: undefined, provisionalInstrumentOutputEffects: undefined,
+      intent: { ...intent, temperaturePermille: parent.temperaturePermille } });
+    if (!virtual.ok) return virtual;
+    if (exposures.some(effect => virtual.affectedEffectNodeIds.includes(effect.id))) return { ok: false, code: 'ownership-changed' };
+    virtual.document.layers[0]!.effects.push(exposures[1]!); virtual.document.layers[1]!.effects.push(exposures[0]!);
+    return buildCreativeCorrectionDocumentV1({ ...input, currentDocument: virtual.document,
+      provisionalInstrument: undefined, provisionalInstrumentOutputEffects: undefined,
+      retainedInstrument: { intent: parent.intent, insideExposureEffectId: output.insideExposureEffectId, outsideExposureEffectId: output.outsideExposureEffectId } });
+  }
   if (input.retainedInstrument) {
     const retained = input.retainedInstrument;
     if (retained.intent.kind !== 'light-balance' || retained.intent.target !== 'both-regions'
