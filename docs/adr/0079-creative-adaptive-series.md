@@ -38,3 +38,11 @@ Before mutation persist the bounded reviewed decision/source/intent digests thro
 Required evidence: every target inspectable, one-set approval and exact subset approval, exclusions, group counts, numerical oracle/ties, source/head drift before/during rollout, tampered manifest, no-op count, partial failure/Stop/resume, expected-head restore and no unapproved egress. Real-model/human quality is separate from functional proof. Uniform copy may remain a separate existing route but cannot be labelled adaptive without real per-target decision evidence.
 
 Rejected alternatives: representative-only approval, implicit batch consent from canary Keep, arbitrary per-target recipes, whole-image gray-world neutralization overriding explicit mood, and unattended retries.
+
+## Measurement and anchor clarification — 2026-09-06
+
+The delegated implementing agent accepts a bounded, deterministic grid of at most 65,536 evenly spaced pixels for luminance/chroma statistics. The valid-coverage denominator is this sampled domain; the existing minimum counts and proportions still apply. This sampling does not replace proof: source alpha and candidate clipping-share checks cover every full-size pixel. No thumbnail certifies publication.
+
+Neutral-patch lightness change is measured against the same patch rendered with the accepted exposure adjustment only, isolating the additional temperature adjustment. The chroma threshold is measured on the full proposed exposure-then-temperature result; clipping-share change remains relative to the original target rendering. This prevents an intentional exposure correction from being mistaken for a color-balance lightness violation.
+
+The kept canary may be newer than its saved Library version. The explicit “Save Kept Example and Prepare Plans” action must capture and save the exact current kept image through existing checked Library publication, then bind the resulting saved head as the anchor. It never silently substitutes the older version. Saving/preparing does not grant target execution; the complete actual manifest still receives its own explicit acceptance. Source drift refuses the save or preparation without overwriting unrelated work.
