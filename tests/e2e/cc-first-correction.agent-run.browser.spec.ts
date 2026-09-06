@@ -166,7 +166,7 @@ test('CC-F2: real regional corrections preserve native pixels and Keep has coher
 test.describe('CC touch region controls', () => {
   test.use({ hasTouch: true });
   for (const width of [375, 390]) {
-    test(`CC-F5 touch: ${width}px actual ring correction and Keep remain reachable`, async ({ page }) => {
+    test(`CC-F5 touch: ${width}px actual ring correction and Keep remain reachable`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 812 });
       const errors = collectBrowserErrors(page);
       await openFreshEditor(page);
@@ -183,6 +183,9 @@ test.describe('CC touch region controls', () => {
       expect(await readCcDocument(page)).toEqual(source);
       const keep = experience.getByRole('button', { name: COPY.keep, exact: true });
       await expectCcHitTarget(keep);
+      const actionScreenshot = testInfo.outputPath(`cc-${width}px-keep-actionable.png`);
+      await page.screenshot({ path: actionScreenshot, animations: 'disabled' });
+      await testInfo.attach(`cc-${width}px-keep-actionable.png`, { path: actionScreenshot, contentType: 'image/png' });
       await keep.tap();
       await expect(experience).toHaveAttribute('data-phase', 'kept');
       const kept = await readCcDocument(page);
@@ -318,4 +321,5 @@ test('CC-F4 GPU: real context loss revokes a proven Keep without publishing a co
   const artifact = testInfo.outputPath('cc-real-context-loss.json');
   await writeFile(artifact, JSON.stringify({ fault, diagnostics, phase: await experience.getAttribute('data-phase'), modelUnchanged: true }, null, 2));
   await testInfo.attach('cc-real-context-loss.json', { path: artifact, contentType: 'application/json' });
+  expect(diagnostics).toEqual([]);
 });
