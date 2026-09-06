@@ -3,7 +3,7 @@
 Owner request: “go for biggest reductions”, following the completed TSP1 measurement/audit.
 Baseline: `d52e8e6046852f161ac1019744d8d1d6e8e79830`, clean
 `codex/test-suite-performance`; product/test implementation at `a5a61e67`.
-Status: in progress; bounded causal probes precede implementation.
+Status: implementation committed; final default browser gate pending an uninterrupted awake run.
 
 ## Read first
 
@@ -244,3 +244,90 @@ standing-consent and revocation blocks against the original and confirmed the fu
 original assertions, per-test resources and DataTransfer cleanup. The only post-timing code change
 was a Uint8Array copy for File's strict BlobPart typing; bytes and fixture semantics are unchanged
 and the final browser gate will execute it. Scripts typecheck and targeted ESLint are lane gates.
+
+
+## Final verification and follow-up (2026-09-06)
+
+Implementation is committed at `78faf2dc` (22 compact Agent outcomes) and `4a660bcb` (one default
+culling test identity repair). No product, runner, dependency, threshold or calibration changes
+landed. The full default browser gate remains pending; do not describe TSP2 as fully verified yet.
+
+### Confirmed performance
+
+| Measurement | TSP1 baseline | TSP2 result | Observed reduction |
+|---|---|---|---|
+| Agent command wall | 613.76 s | 462.52 s | 24.64% |
+| Agent command CPU | 2814.83 s | 1873.21 s | 33.45% |
+| Changed 22 outcome durations | 163.225 s | 48.030 s | 70.57% |
+| Retained 122 outcome durations | 447.305 s | 411.610 s | 7.98% |
+
+All 144 identities/statuses match: 143 ordinary passes and the same narrow authoring expected
+failure, with no retries. Main 19 outcomes fell 134.565 → 41.089 s; three touch outcomes fell
+28.660 → 6.941 s. The unchanged cases also improved, so the entire whole-run saving cannot be
+attributed to fixtures. Unchanged Vitest inputs likewise ran 10.47% faster in command wall and
+11.06% faster in CPU. The tightly repeated eight-case comparison (59.4% wall / 83.8% CPU reduction)
+is the strongest causal evidence; do not extrapolate it to the whole repository.
+
+| Gate | Source / outcome |
+|---|---|
+| `npm run verify` | `90df6c32`: pass, 61.95 s; strict types, lint/contracts and production build |
+| Full serial Vitest | `90df6c32`: 1078 passing files + one skipped; 14288 passed tests + one skipped; 326.75 s runner / 327.12 s command, 383.33 CPU seconds |
+| Full Agent Playwright | `90df6c32`: all 144 expected outcomes, 462.159 s runner / 462.52 s command |
+| Final scripts typecheck / culling lint | `4a660bcb`: pass, 3.45 / 0.32 s command; independent lane checks also passed |
+| Standalone privacy / bundle | `4a660bcb` with the `90df6c32` build of identical product source: pass, 0.44 / 0.94 s command |
+| Full default Playwright | Pending valid awake run after the culling repair; failed attempts preserved below |
+| Coverage | TSP1 `a5a61e67` result carried forward; all covered source, Vitest inputs/configuration and seven surfaces/28 floors are byte-identical |
+
+Bundle values are entry 291.96/340, boot 518.83/524, install-precache 1028.83/1126,
+Agent on-demand 405.11/430 and other on-demand 348.05/351 kB gzip. Shape, 66-URL precache,
+WASM hashes and raw/gzip budgets pass. No artifact rebuild is needed for a test-only identity fix.
+
+### Default gate repair and interrupted rerun
+
+The first full default run at `90df6c32` passed 121 and failed the 320px culling Pick-clear check.
+Its trace showed the grid had picked touch-three while Cull initially displayed unpicked touch-one.
+The grid sorts by addition time; Cull retains project insertion order. Focusing a filmstrip item
+alone does not select it. Clean `02b4538b` reproduced the same failure: one pass (14.19 s command)
+and one failure (18.56 s). This was a pre-existing wrong-document test assumption.
+
+The independently reviewed repair captures the grid document ID, clicks that exact filmstrip item,
+asserts the current ID and initially pressed Pick state, then retains the rating action and original
+clear-to-false assertion. Geometry, coarse-pointer target sizes, roving focus and close restoration
+are retained. Two focused candidate runs passed (13.18 / 13.12 s); scripts typecheck/lint passed.
+Only `tests/e2e/projects-responsive.home-library.spec.ts` differs between `90df6c32` and `4a660bcb`,
+so completed unit/Agent/product-build evidence still applies to their identical inputs.
+
+> **DEVIATION (verification, 2026-09-06): the second full default run was interrupted by system sleep.**
+> It passed the repaired culling case but recorded four other failures/timeouts. Command real time
+> was 3688.04 s while the parent's active monotonic clock measured 448.107 s. The four failed case
+> intervals overlap macOS Sleep entries at 01:10:22 (917 s), 01:25:39 (509 s), 01:36:57 (908 s) and
+> 01:52:05 (921 s), each recorded as Dark Wake Thermal Emergency. The lid was confirmed closed.
+> The interrupted run is neither green nor a valid performance sample. No timeout/assertion change
+> follows from it, and no combined three-suite TSP2 performance total is claimed. Further browser
+> execution waits for the Mac to be normally awake; protective sleep is not bypassed.
+
+Preserved evidence: `/private/tmp/tsp2-default-cull-failure/`,
+`/private/tmp/tsp2-cull-triage.md`, `/private/tmp/tsp2-cull-baseline-2-results/`,
+`/private/tmp/tsp2-default-sleep-attempt/`, and
+`/private/tmp/tsp2-big-final-playwright-default-attempt-{1,2}.log` with matching passive exports.
+Gate/source/clock records are `/private/tmp/tsp2-big-final-gates.json` and archived attempt records.
+The Agent comparison is `/private/tmp/tsp2-agent-final-measurement.md` with its per-case JSON.
+
+### Separate product follow-up
+
+The original and compact R2 diagnostics both show selection-mask metadata without a readable
+selection-derived mask resource. `executeAgentManageLayerMaskV1` commits metadata for
+add-mask-from-selection without the native editor's resource allocation, selection upload and
+resource-history work. Null alone could represent white/no attenuation; the specific problem here
+is the requested nontrivial selection mask. This performance pass preserves the two original
+completion/revocation fixtures and does not repair that product boundary. Its future repair needs
+real selection/black-mask pixels, exact undo/redo resources and existing authority checks.
+
+### Resume
+
+After the Mac is normally awake, verify the clean checkout and rerun the full default configuration
+once on quiet ground, with all 122 cases and existing diagnostics. A normal idle-sleep assertion
+may be scoped to that process if needed; it must not bypass protective sleep. Do not repeat the
+already-green unit/Agent/coverage gates unless their inputs change. Archive any previous log before
+reuse; the scratch gate harness refuses overwriting evidence. Then update this pending gate and PLAN,
+run docs:check, and commit the documentation-only closure. No publication has been requested.

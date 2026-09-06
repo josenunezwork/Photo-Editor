@@ -58,7 +58,8 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **TSP2 — Largest test-system reductions (2026-09-05)** — Measure and reduce shared browser work and isolated-runner bootstrap while preserving proof. [Spec](.codex/tsp2-test-system-big-reductions.md).
+- 🔵 **TSP2 — Largest test-system reductions (2026-09-05)** — Implementation committed; final default browser verification waits for a normally awake Mac. [Spec](.codex/tsp2-test-system-big-reductions.md).
+- ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
   IMP62 waves 1, 2, 4a, 4b and B1 have landed. See the entry under "Recent rounds" for what is
   left to confirm.
@@ -2241,3 +2242,19 @@ no runtime changes. Two full-size mask-completion cases remain unchanged after p
 exposed an existing selection-mask resource gap; the spec records its precise follow-up boundary.
 Final integrated verify, serial Vitest and both browser suites are pending. Covered source/tests,
 runner configuration and thresholds remain identical to TSP1's green coverage result.
+
+
+**Verification note (2026-09-06):** verify/build, full serial Vitest (14,288 passed / one existing
+skip), full Agent browser gate (143 ordinary passes / one retained expected failure), strict scripts
+checks, lint, privacy and bundle checks pass. Agent command wall measured 613.76 → 462.52 s and
+CPU 2814.83 → 1873.21 s; changed outcomes fell 163.225 → 48.030 s, while retained outcomes also
+ran faster, so the whole-run delta is not attributed solely to fixtures. The repeated eight-case
+59.4% wall / 83.8% CPU reduction remains the strongest controlled evidence.
+
+The first default gate exposed a baseline-reproduced culling test assumption about grid/Cull order;
+`4a660bcb` binds its native toggle to the exact picked document, adds identity/initial-state proof,
+and passes two focused runs. The full rerun then encountered four system sleeps and unrelated
+timeouts. It is invalid for timing and is not a green gate. TSP2 remains open for one uninterrupted
+full default run when the Mac is awake; source/input equivalence and preserved traces are recorded
+in the spec. The separate selection-mask resource issue is tracked in Open work. No product code
+changed and no publishing action was taken.
