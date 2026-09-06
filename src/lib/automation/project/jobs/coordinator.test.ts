@@ -2769,7 +2769,9 @@ describe('CR9 — a rollout runs only while its session grant is alive', () => {
     } });
     await coordinator.runNext();
     expect(uniformClaim).not.toHaveBeenCalled(); expect(capture).not.toHaveBeenCalled();
-    expect((await database.listItems(jobId)).items[0]?.libraryVersion).toBeUndefined();
+    const unstarted = (await database.listItems(jobId)).items[0];
+    expect(unstarted?.libraryVersion).toBeUndefined(); expect(unstarted?.status).toBe('skipped');
+    expect((await database.load(jobId)).job?.status).toBe('interrupted');
   });
 
   it('records a clean first series skip and parks every remaining target for fresh review', async () => {

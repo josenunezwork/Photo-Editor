@@ -887,8 +887,12 @@ export class AutomationJobCoordinator {
                 const series = job.plan.kind === CREATIVE_SERIES_JOB_KIND
                   ? await this.options.projectLookRolloutGate?.prepareSeriesTarget?.(job.id, job.plan, liveProject, ledgerNow.items, item.documentRefId, rolloutPort) ?? null : null;
                 if (job.plan.kind === CREATIVE_SERIES_JOB_KIND && !series) {
+                  // The series admission hook is read-only. No target executor,
+                  // intent, transient document or restore reservation ran yet.
                   this.options.projectLookRolloutGate?.revoke(job.id, 'series-evidence-drift');
-                  throw new Error(CREATIVE_SERIES_RUNTIME_COPY.evidenceChanged);
+                  requireMutation(await this.options.database.skipItem(job.id, fence, item.ordinal, CREATIVE_SERIES_RUNTIME_COPY.evidenceChanged), 'record a refused series admission');
+                  requireMutation(await this.options.database.transition(job.id, fence, { status: 'interrupted', error: CREATIVE_SERIES_RUNTIME_COPY.targetStopped }), 'park unstarted series targets');
+                  this.changed(job.id); return { status: 'ran', jobId: job.id };
                 }
                 let result: Awaited<ReturnType<NonNullable<typeof rolloutModule>['executeProjectLookRolloutTargetV1']>>;
                 const runtimeActions = runtime.actions;

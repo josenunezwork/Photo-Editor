@@ -106,6 +106,11 @@ const ProjectSeriesReview = lazy(async () => {
   return { default: module.ProjectSeriesReview };
 });
 
+const ProjectSeriesContinuationPanel = lazy(async () => {
+  const module = await import('@/ui/automation/agentRun/project/ProjectSeriesContinuationPanel');
+  return { default: module.ProjectSeriesContinuationPanel };
+});
+
 async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> {
   const [library, tabs, links, editor] = await Promise.all([
     import('@/lib/library/libraryDb'),
@@ -740,6 +745,10 @@ function JobRow({
     return automationJobsDatabase.listItems(job.id);
   }, [job.id, seriesProjectId]);
   const readSeriesProject = useCallback(() => seriesProject.current, []);
+  const loadRemainingSeries = useCallback(async () => {
+    const { loadCreativeSeriesRemainingV1 } = await import('@/lib/automation/project/jobs/creativeSeriesContinuation');
+    return loadCreativeSeriesRemainingV1(job.id);
+  }, [job.id]);
   const decideSeries = useCallback(async (request: ProjectSeriesReviewDecisionRequestV1) => {
     if (request.jobId !== job.id) return { status: 'unavailable' as const };
     const { decideProjectSeriesReviewV1 } = await import('@/lib/automation/project/jobs/projectSeriesRestore');
@@ -1088,6 +1097,8 @@ function JobRow({
           </button>
           {seriesReviewOpen ? <Suspense fallback={<p role="status" className="mt-2 text-[12px] text-secondary">{AUTOMATION_JOB_SERIES_COPY.loading}</p>}>
             <ProjectSeriesReview jobId={job.id} loadItems={loadSeriesItems} readProject={readSeriesProject} onDecision={decideSeries} />
+            {job.plan.kind === 'creative-series-adaptation-v1' && job.status === 'interrupted' && job.lease === null
+              ? <ProjectSeriesContinuationPanel loadRemaining={loadRemainingSeries} /> : null}
           </Suspense> : null}
         </div>
       ) : null}

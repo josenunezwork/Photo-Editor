@@ -20,6 +20,10 @@ vi.mock('@/ui/automation/agentRun/project/ProjectSeriesReview', () => ({
   },
 }));
 
+vi.mock('@/ui/automation/agentRun/project/ProjectSeriesContinuationPanel', () => ({
+  ProjectSeriesContinuationPanel: () => <div data-testid="injected-series-continuation" />,
+}));
+
 const initialJobs = useAutomationJobsStore.getState();
 const initialLibrary = useLibraryStore.getState();
 function job(status: 'queued' | 'succeeded' | 'interrupted' | 'paused'): AutomationJobRecord {
@@ -51,6 +55,7 @@ it('opens the exact terminal series review lazily and supplies its ledger port',
   await waitFor(() => expect(screen.getByTestId('injected-series-review').textContent).toBe('series-job'));
   await waitFor(() => expect(automationJobsDatabase.listItems).toHaveBeenCalledWith('series-job'));
   expect(library.loadProjectStrict).toHaveBeenCalledWith('project');
+  expect(screen.queryByTestId('injected-series-continuation')).toBeNull();
 });
 
 it('does not expose terminal decisions while the series is queued', () => {
@@ -73,4 +78,5 @@ it('opens interrupted creative series review while retaining ordinary interrupte
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review })); });
   await waitFor(() => expect(screen.getByTestId('injected-series-review').textContent).toBe('series-job'));
   expect(automationJobsDatabase.listItems).toHaveBeenCalledWith('series-job');
+  expect(screen.getByTestId('injected-series-continuation')).toBeTruthy();
 });
