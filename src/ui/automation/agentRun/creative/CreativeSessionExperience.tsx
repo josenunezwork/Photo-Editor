@@ -3,7 +3,7 @@ import type { CreativeActionIdV1, CreativeDraftBindingV1, CreativePresentationIn
 import { CreativeSessionComposer } from './CreativeSessionComposer';
 import { CreativeSessionCorrection } from './CreativeSessionCorrection';
 import { CreativeRegionActions } from './CreativeRegionActions';
-import { CREATIVE_CONTROL_CLASS, CREATIVE_PHASE_COPY, CREATIVE_PRIMARY_CLASS, CREATIVE_REFUSAL_COPY, CREATIVE_SESSION_COPY as COPY } from './creativeSessionCopy';
+import { CREATIVE_CONTROL_CLASS, CREATIVE_PHASE_COPY, CREATIVE_PRIMARY_CLASS, CREATIVE_REFUSAL_COPY, CREATIVE_SESSION_COPY as COPY, creativeSessionProofCopy } from './creativeSessionCopy';
 
 export interface CreativeSessionExperienceProps {
   readonly view: CreativeSessionViewV1;
@@ -34,7 +34,7 @@ export function CreativeSessionExperience({ view, draft, onDraftChange, onIntent
   const staleDraft = draft.length > 0 && draftKey !== displayedKey;
   const correcting = view.draftBinding !== null || view.displayedBinding !== null;
   const action = correcting ? 'submit-correction' : 'submit-initial';
-  const viewKey = JSON.stringify([view.phase, displayedKey, view.regionStatus, view.preservationStatus, view.refusal, view.actions]);
+  const viewKey = JSON.stringify([view.phase, displayedKey, view.regionStatus, view.proofKind, view.preservationStatus, view.refusal, view.actions]);
   // Returning to a former preview after a cancelled review is a new visit,
   // not a duplicate of the gesture that originally opened that review.
   const viewEpochRef = useRef({ key: viewKey, epoch: 0 });
@@ -55,6 +55,7 @@ export function CreativeSessionExperience({ view, draft, onDraftChange, onIntent
   const canSubmit = !mutationDisabled && !staleDraft && correctionReady && draft.trim().length > 0 && view.actions[action].enabled;
   const refusal = view.refusal ? CREATIVE_REFUSAL_COPY[view.refusal] : null;
   const disabledReason = view.actions[action].reason ? CREATIVE_REFUSAL_COPY[view.actions[action].reason] : null;
+  const proofCopy = creativeSessionProofCopy(view);
 
   function emit(intent: CreativePresentationIntentV1) {
     if (!view.actions[intent.type].enabled) return;
@@ -105,6 +106,9 @@ export function CreativeSessionExperience({ view, draft, onDraftChange, onIntent
         disabledReason={disabledReason === refusal ? null : disabledReason} inputRef={composerRef} onSubmit={submit}
         onChange={(text) => onDraftChange(text, text.length === 0 ? null : draft.length > 0 ? view.draftBinding : view.displayedBinding)} />
       <CreativeSessionCorrection view={view} disabled={mutationDisabled} onDirection={contextualAction} />
+      {proofCopy ? <p data-creative-proof-kind={view.proofKind} data-creative-proof-status={view.preservationStatus}
+        data-preservation={view.proofKind === 'preserve-complement' ? view.preservationStatus : undefined}
+        className="text-[12px] leading-5 text-secondary">{proofCopy}</p> : null}
       {regionActions ?? <CreativeRegionActions view={view} disabled={mutationDisabled} onAction={contextualAction} showAction={!compact} />}
       {fallback}
       </div>

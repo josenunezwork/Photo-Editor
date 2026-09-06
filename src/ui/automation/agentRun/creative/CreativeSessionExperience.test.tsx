@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeActionIdV1, CreativeDraftBindingV1, CreativeSessionViewV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { CreativeSessionExperience, type CreativeSessionExperienceProps } from './CreativeSessionExperience';
-import { CREATIVE_PHASE_COPY, CREATIVE_PRESERVATION_COPY, CREATIVE_REFUSAL_COPY, CREATIVE_SESSION_COPY as COPY } from './creativeSessionCopy';
+import { CREATIVE_PHASE_COPY, CREATIVE_PRESERVATION_COPY, CREATIVE_REFUSAL_COPY, CREATIVE_REGION_BLEND_CHECK_COPY, CREATIVE_WHOLE_PHOTO_CHECK_COPY, CREATIVE_SESSION_COPY as COPY } from './creativeSessionCopy';
 
 afterEach(cleanup);
 
@@ -15,13 +15,13 @@ const binding: CreativeDraftBindingV1 = {
 const actionIds: readonly CreativeActionIdV1[] = ['submit-initial', 'submit-correction', 'less', 'more', 'request-region', 'accept-region', 'remove-region', 'compare', 'cancel', 'stop', 'keep'];
 function view(overrides: Partial<CreativeSessionViewV1> = {}): CreativeSessionViewV1 {
   return {
-    phase: 'draft', displayedBinding: null, draftBinding: null, regionStatus: 'none', preservationStatus: 'not-requested', refusal: null,
+    phase: 'draft', displayedBinding: null, draftBinding: null, regionStatus: 'none', proofKind: null, preservationStatus: 'not-requested', refusal: null,
     actions: Object.fromEntries(actionIds.map((id) => [id, { enabled: true, reason: null }])) as CreativeSessionViewV1['actions'],
     ...overrides,
   };
 }
 function preview(overrides: Partial<CreativeSessionViewV1> = {}) {
-  return view({ phase: 'preview-ready', displayedBinding: binding, draftBinding: binding, regionStatus: 'accepted', preservationStatus: 'proven', ...overrides });
+  return view({ phase: 'preview-ready', displayedBinding: binding, draftBinding: binding, regionStatus: 'accepted', proofKind: 'preserve-complement', preservationStatus: 'proven', ...overrides });
 }
 function props(overrides: Partial<CreativeSessionExperienceProps> = {}): CreativeSessionExperienceProps {
   return { view: view(), draft: '', onDraftChange: vi.fn(), onIntent: vi.fn(), ...overrides };
@@ -116,6 +116,45 @@ describe('CreativeSessionExperience controlled presentation', () => {
   it.each(['pending', 'failed', 'unverifiable'] as const)('never offers Keep when preservation is %s', (status) => {
     const input = props({ view: preview({ preservationStatus: status }) }); render(<CreativeSessionExperience {...input} />);
     expect(screen.getByText(CREATIVE_PRESERVATION_COPY[status]!)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect(input.onIntent).not.toHaveBeenCalled();
+  });
+
+  it('describes whole-photo evidence without claiming background preservation', () => {
+    const input = props({ view: preview({ regionStatus: 'none', proofKind: 'whole-photo-exact' }) });
+    const rendered = render(<CreativeSessionExperience {...input} />);
+    expect(screen.getByText(CREATIVE_WHOLE_PHOTO_CHECK_COPY.proven!)).toBeTruthy();
+    expect(screen.queryByText(CREATIVE_PRESERVATION_COPY.proven!)).toBeNull();
+    expect(rendered.container.querySelector('[data-preservation]')).toBeNull();
+    expect(rendered.container.querySelector('[data-creative-proof-kind="whole-photo-exact"][data-creative-proof-status="proven"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect(input.onIntent).toHaveBeenLastCalledWith({ type: 'keep', binding });
+  });
+
+  it('describes both region treatments without promising either side is preserved', () => {
+    const input = props({ view: preview({ proofKind: 'two-region-composition' }) });
+    const rendered = render(<CreativeSessionExperience {...input} />);
+    expect(screen.getByText(CREATIVE_REGION_BLEND_CHECK_COPY.proven!)).toBeTruthy();
+    expect(screen.getByText(COPY.regionAcceptedBoth)).toBeTruthy();
+    expect(screen.queryByText(COPY.regionAccepted)).toBeNull();
+    expect(screen.queryByText(CREATIVE_PRESERVATION_COPY.proven!)).toBeNull();
+    expect(rendered.container.querySelector('[data-preservation]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect(input.onIntent).toHaveBeenLastCalledWith({ type: 'keep', binding });
+  });
+
+  it('makes no verification claim from status alone when proof kind is absent', () => {
+    const rendered = render(<CreativeSessionExperience {...props({ view: preview({ proofKind: null }) })} />);
+    expect(rendered.container.querySelector('[data-creative-proof-status]')).toBeNull();
+    expect(screen.queryByText(CREATIVE_PRESERVATION_COPY.proven!)).toBeNull();
+  });
+
+  it.each(['whole-photo-exact', 'two-region-composition'] as const)('keeps failed %s checks distinct from preservation checks', (proofKind) => {
+    const table = proofKind === 'whole-photo-exact' ? CREATIVE_WHOLE_PHOTO_CHECK_COPY : CREATIVE_REGION_BLEND_CHECK_COPY;
+    const input = props({ view: preview({ proofKind, preservationStatus: 'failed' }) });
+    render(<CreativeSessionExperience {...input} />);
+    expect(screen.getByText(table.failed!)).toBeTruthy();
+    expect(screen.queryByText(CREATIVE_PRESERVATION_COPY.failed!)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
     expect(input.onIntent).not.toHaveBeenCalled();
   });

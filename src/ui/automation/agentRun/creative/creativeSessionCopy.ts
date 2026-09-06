@@ -31,6 +31,7 @@ export const CREATIVE_SESSION_COPY = Object.freeze({
   regionCandidate: 'Review the marked area on the photo, then use it for your correction.',
   regionDrawing: 'Mark the area on the photo. Your correction will still be here when you finish.',
   regionAccepted: 'Corrections apply inside the accepted region.',
+  regionAcceptedBoth: 'The accepted region and its background have separate treatments.',
   regionStale: 'This region no longer matches the photo. Mark it again before making a regional correction.',
 });
 
@@ -53,6 +54,31 @@ export const CREATIVE_PRESERVATION_COPY: Readonly<Record<CreativeSessionViewV1['
   failed: 'The background did not match the preservation check. This correction is not ready to keep.',
 });
 
+export const CREATIVE_WHOLE_PHOTO_CHECK_COPY: Readonly<Record<CreativeSessionViewV1['preservationStatus'], string | null>> = Object.freeze({
+  'not-requested': null,
+  pending: 'Checking the whole-photo preview…',
+  proven: 'Whole-photo preview checked against the proposed edit.',
+  unverifiable: 'The whole-photo preview could not be checked. It is not ready to keep.',
+  failed: 'The whole-photo preview did not match the proposed edit. It is not ready to keep.',
+});
+
+export const CREATIVE_REGION_BLEND_CHECK_COPY: Readonly<Record<CreativeSessionViewV1['preservationStatus'], string | null>> = Object.freeze({
+  'not-requested': null,
+  pending: 'Checking both region treatments and their blend…',
+  proven: 'Both region treatments and their blend were checked. Either region may change.',
+  unverifiable: 'The two-region blend could not be checked. It is not ready to keep.',
+  failed: 'The two-region blend did not match the proposed treatments. It is not ready to keep.',
+});
+
+export function creativeSessionProofCopy(view: Pick<CreativeSessionViewV1, 'proofKind' | 'preservationStatus'>): string | null {
+  switch (view.proofKind) {
+    case 'whole-photo-exact': return CREATIVE_WHOLE_PHOTO_CHECK_COPY[view.preservationStatus];
+    case 'preserve-complement': return CREATIVE_PRESERVATION_COPY[view.preservationStatus];
+    case 'two-region-composition': return CREATIVE_REGION_BLEND_CHECK_COPY[view.preservationStatus];
+    case null: return null;
+  }
+}
+
 export const CREATIVE_REFUSAL_COPY: Readonly<Record<CreativeRefusalCodeV1, string>> = Object.freeze({
   'invalid-input': 'That request could not be read. Your words are still here to revise.',
   'unsupported-intent': 'Try a warm evening preview, or less or more warmth in an accepted region. Use Agent Run for other requests.',
@@ -62,8 +88,8 @@ export const CREATIVE_REFUSAL_COPY: Readonly<Record<CreativeRefusalCodeV1, strin
   'stale-region': 'The region no longer matches this photo. Mark it again.',
   'stale-candidate': 'That preview is no longer current. Prepare a fresh preview.',
   'ownership-changed': 'An edit changed outside this session. Prepare a fresh preview.',
-  'preservation-failed': 'The background did not pass its preservation check. Nothing further can be kept from this preview.',
-  'preservation-unverifiable': 'Background preservation could not be checked. Prepare another preview.',
+  'preservation-failed': 'This preview did not pass its checks. Nothing further can be kept from it.',
+  'preservation-unverifiable': 'This preview could not be checked. Prepare another preview.',
   'preview-mismatch': 'The displayed image no longer matches this edit. Prepare a fresh preview.',
   'capacity-refused': 'There is not enough room to prepare this preview. Try again after closing another document.',
   'photo-too-large': 'Creative Session supports photos up to 3 megapixels. Continue with this photo in Agent Run or the editor.',
