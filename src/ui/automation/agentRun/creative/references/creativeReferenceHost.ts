@@ -19,7 +19,7 @@ export const CREATIVE_REFERENCE_HOST_COPY = Object.freeze({
   preferenceDescription: 'Record only the temperature choice you compared. Undo withdraws its evidence.',
   preferenceAction: (label: string) => `Save Preference: ${label}`,
   preferenceProvenance: (exampleId: string, verdict: string) => `Temperature · Example ${exampleId} · ${verdict}`,
-  memoryPaused: 'Preference recording is paused for this project. Saved examples remain available.',
+  memoryPaused: 'Preference recording is paused. Saved examples remain available.',
   preferenceSaved: 'The compared preference was saved in this project.',
   borrowed: 'The selected version’s temperature was proposed for review.',
   borrowRefused: 'This version no longer belongs to the current review, or its temperature cannot be borrowed.',
@@ -220,12 +220,12 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
         const result = await loadCreativeExamplesV1(selectedProject);
         if (!current(epoch) || key !== contextKey()) return false;
         if (result.code !== 'ready') return unavailable();
-        update({ memoryPaused: result.memoryPaused });
         const example = result.examples.find((row) => row.example.id === exampleId)?.example;
         if (!example || !(await readCreativeExamplePreviewV1(selectedProject, exampleId))) return unavailable();
         const treatment = parseCreativeTypedCandidateV1(example.treatment);
-        if (!current(epoch) || key !== contextKey() || !treatment
-          || (treatment.templateId !== 'temperature-v1' && treatment.templateId !== 'exposure-temperature-v1')) return false;
+        if (!current(epoch) || key !== contextKey()) return false;
+        update({ memoryPaused: result.memoryPaused, projection: projectCreativeMemoryV1(selectedProject, result.examples.map((row) => row.example), result.events) });
+        if (!treatment || (treatment.templateId !== 'temperature-v1' && treatment.templateId !== 'exposure-temperature-v1')) { update({ status: 'failed' }); return false; }
         // Explicit reuse borrows only the supported temperature property. The
         // caller receives an inert catalog proposal, never a Keep or grant.
         await options.onPropose(Object.freeze({ templateId: 'temperature-v1', temperaturePermille: treatment.temperaturePermille }));

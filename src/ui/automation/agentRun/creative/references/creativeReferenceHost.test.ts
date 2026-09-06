@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { saveProject } from '@/lib/library/libraryDb';
-import { appendCreativeMemoryEventV1, deleteCreativeExampleV1, loadCreativeExamplesV1, readCreativeExamplePreviewV1 } from '@/lib/library/creativeExampleDb';
+import { appendCreativeMemoryEventV1, deleteCreativeExampleV1, loadCreativeExamplesV1, readCreativeExamplePreviewV1, revokeCreativeMemorySettlementV1 } from '@/lib/library/creativeExampleDb';
 import type { CreativeMemoryEventV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { canonicalCreativeExamplePreviewV1, createCreativeReferenceHostV1, type CreativeReferenceHostOptionsV1 } from './creativeReferenceHost';
 
@@ -156,6 +156,19 @@ describe('actual creative reference browser and Library adapter', () => {
     expect(await reloaded.delete(exampleId)).toBe(true);
     expect(reloaded.getSnapshot().memoryPaused).toBe(true);
     reloaded.dispose();
+  });
+
+  it('refreshes visible preference evidence when Use discovers a revocation from another host', async () => {
+    const host = createCreativeReferenceHostV1(options());
+    await host.load('project'); await host.saveCurrent();
+    const exampleId = host.getSnapshot().examples[0]!.id;
+    const event: CreativeMemoryEventV1 = { version: 'creative-memory-event-v1', eventId: 'choice', exampleId, settlementId: 'settled', comparedProperty: 'temperature', verdict: 'support', sourceDigest: 'b'.repeat(64), createdAt: 100 };
+    await host.savePreference(event);
+    expect(host.getSnapshot().projection?.supportingSources).toBe(1);
+    await revokeCreativeMemorySettlementV1('project', 'assignment', event.settlementId);
+    expect(await host.use(exampleId)).toBe(true);
+    expect(host.getSnapshot().projection?.supportingSources).toBe(0);
+    host.dispose();
   });
 
 });
