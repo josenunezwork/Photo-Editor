@@ -10,6 +10,15 @@ import qualification from './dependency-qualification.json';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
 export function withIsolatedSerialProjects(base: ViteUserConfig): ViteUserConfig {
+  return withIsolatedProjects(base, false);
+}
+
+/** Explicit opt-in: unsupported inputs refuse rather than broadening concurrency. */
+export function withTwoSourceWorkerProjects(base: ViteUserConfig): ViteUserConfig {
+  return withIsolatedProjects(base, true);
+}
+
+function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUserConfig {
   const processFiles = [
     ...(base.test?.include ?? []).filter((pattern) => !pattern.startsWith('src/')),
     'src/**/*.browser.test.{ts,tsx}',
@@ -22,12 +31,20 @@ export function withIsolatedSerialProjects(base: ViteUserConfig): ViteUserConfig
     // whose Rollup dependency loads a native addon. Keep that build-tool boundary in forks.
     'src/lib/automation/benchmark/benchmarkTasks.test.ts',
     'src/ui/automation/agentRun/look/agentLookBoundary.contract.test.ts',
+    // These mounts use the real fixed-name Node BroadcastChannel. Concurrent threads
+    // share that channel namespace; serial threads retain their existing routing.
+    ...(parallel ? [
+      'src/ui/panels/AutomationPanel.agentCommands.test.tsx',
+      'src/ui/panels/AutomationPanel.mcpInbox.test.tsx',
+    ] : []),
   ];
 
   function candidateAllowed(): boolean {
     try {
       if (!process.argv[1] || realpathSync(process.argv[1]) !== realpathSync(resolve(root, 'node_modules/vitest/vitest.mjs'))) return false;
     } catch { return false; }
+    if (parallel && ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN']
+      .some((key) => process.env[key] === '1')) return false;
     if (process.execArgv.length || process.env.NODE_OPTIONS || process.env.NODE_PATH) return false;
     if (!qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))
       || !qualification.candidatePlatforms.includes(process.platform)) return false;
@@ -39,10 +56,12 @@ export function withIsolatedSerialProjects(base: ViteUserConfig): ViteUserConfig
     } catch { /* The reviewed dependency installation has no optional canvas package. */ }
     try {
       const { options } = parseCLI(['vitest', ...process.argv.slice(2)], { allowUnknownOptions: false });
+      if (parallel && options.config === undefined) return false;
       if (options.config !== undefined
         && (typeof options.config !== 'string'
-          || realpathSync(resolve(options.config)) !== realpathSync(resolve(root, 'vitest.config.ts')))) return false;
-      if (!['run', 'list'].includes(process.argv[2]) || options.watch === true || options.fileParallelism !== false) return false;
+          || realpathSync(resolve(options.config)) !== realpathSync(resolve(root, parallel ? 'vitest.parallel.config.ts' : 'vitest.config.ts')))) return false;
+      if (!['run', 'list'].includes(process.argv[2]) || options.watch === true || options.fileParallelism !== parallel) return false;
+      if (parallel && ['maxWorkers', 'minWorkers', 'maxConcurrency'].some((key) => Reflect.get(options, key) !== undefined)) return false;
       return !['root', 'workspace', 'project', 'pool', 'poolOptions', 'isolate', 'environment', 'environmentOptions', 'browser', 'sequence', 'runner', 'setupFiles', 'globalSetup', 'mode', 'configLoader', 'shard', 'inspect', 'inspectBrk']
         .some((key) => Reflect.get(options, key) !== undefined);
     } catch {
@@ -60,13 +79,21 @@ export function withIsolatedSerialProjects(base: ViteUserConfig): ViteUserConfig
   const setup = typeof base.test?.setupFiles === 'string' ? [base.test.setupFiles] : base.test?.setupFiles ?? [];
 
   const allowed = candidateAllowed();
+  if (parallel && !allowed) throw new Error('The two-source-worker configuration requires a qualified runtime, its explicit config, --file-parallelism, and no worker overrides or pin-regeneration modes. Use the canonical serial command: npm test -- --no-file-parallelism.');
   if (!allowed) console.warn('[vitest] Using original forks: isolated threads require a qualified serial CLI run.');
   return allowed ? {
     ...base,
     define: { ...base.define },
     test: {
       ...base.test,
-      poolOptions: { threads: { execArgv: ['--no-addons', '--require', resolve(root, 'tests/runner/native-addons-guard.cjs')] } },
+      ...(parallel ? { fileParallelism: true } : {}),
+      poolOptions: {
+        ...(parallel ? { forks: { minForks: 1, maxForks: 1, isolate: true } } : {}),
+        threads: {
+          ...(parallel ? { minThreads: 2, maxThreads: 2, isolate: true } : {}),
+          execArgv: ['--no-addons', '--require', resolve(root, 'tests/runner/native-addons-guard.cjs')],
+        },
+      },
       projects: [
         {
           ...shared(),
