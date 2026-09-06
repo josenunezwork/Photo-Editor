@@ -58,6 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
+- 🔵 **APS1 — Pure Agent Run plan staging (2026-09-05)** — Extract the standalone plan-preview calculations and their tests; authority and run orchestration stay in the workspace. [Spec](.codex/aps1-agent-plan-staging.md).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
   IMP62 waves 1, 2, 4a, 4b and B1 have landed. See the entry under "Recent rounds" for what is
   left to confirm.
@@ -2181,3 +2182,13 @@ non-Agent 348.03 of 351 — every fence green, every reprice measured and argued
 adapters and mount; Circle It's latency measurement; the Mask → Selection inversion; the Pixel Provenance
 stall; the vendor/editor split of the non-Agent fence; the in-suite Project Hub flake; the hardcoded
 status sentences; and cr9b's workspace-altitude witness case.
+
+
+## APS1 — Pure Agent Run plan staging (2026-09-05)  🔵
+
+The owner requested a plan and implementation of the justified extraction pilot. The plan is
+[APS1](.codex/aps1-agent-plan-staging.md): move the two pure plan-staging functions and their
+plain-data result types into the existing Agent Run plan directory, with direct behavioral-test
+imports. Keep consent, promise resolvers, execution, rollback, and the keyless-only caller in
+`AgentRunWorkspace`. Source-reader preparation precedes extraction; final verification and the
+measured result will be recorded here. Canvas/store extraction remains follow-up work.
