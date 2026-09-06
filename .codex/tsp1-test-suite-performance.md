@@ -3,7 +3,7 @@
 Owner request (2026-09-05): audit and optimize all suites using several subagents, up to 20.
 Baseline source: `1b560ac34dba8bc6fec93c5352f6ba809a2376c2` (completed APS1 pilot).
 Integration branch: `codex/test-suite-performance`.
-Status: in progress; read-only audits complete or completing, implementation follows measurement.
+Status: accepted implementations integrated; final whole-suite verification pending.
 
 ## Read first
 
@@ -74,8 +74,9 @@ Own `AgentRunWorkspace.test.tsx`, `AgentRunWorkspace.localPlanner.test.tsx`,
   Keep real actionability-aware clicks, final field-value assertions, and focus/consent behavior.
 - Advance the MCP interval through its registered callback or a narrowly scoped clock while
   retaining registration/cleanup and mounted result-attribution evidence.
-- Replace stale 1,200 ms segment pacing and 300 ms palette waits with controlled advancement
-  through the production constant, proving the negative assertion after the entire boundary.
+- Replace the stale 1,200 ms segment wait with the exported real dispatch interval plus
+  one millisecond, preserving the asynchronous flow. Use controlled advancement for the
+  300 ms palette waits, proving each negative assertion after the production debounce boundary.
 - No new production props, zero-debounce hooks, global fake timers, or component changes.
 
 ### C — Repeated deterministic script and source work
@@ -133,7 +134,9 @@ Own `tests/e2e/touch-agent-run.browser.spec.ts` and
   Reject the compact fixture if a target/preview/alpha/geometry assertion becomes invalid.
 - Replace project-count analytics polls that load snapshot bytes with the existing durable
   project-summary signal. Keep all three ordered document references, assignment and authority
-  evidence, and real queue/persistence checks. Do not combine or delete scenarios.
+  evidence, and real queue/persistence checks. Read the durable jobs database directly and
+  retain exact one/zero rollout counts, including durable-only and duplicate records. Do not
+  combine or delete scenarios.
 
 ### G — Root-owned editor gestures
 
@@ -182,4 +185,270 @@ artifact-specific builds and source pins. No low-value CI rewrite is needed for 
 
 ## Implementation and evidence record
 
-Pending. Lane evidence and final comparisons will be appended here.
+### A — Verified and integrated
+
+Local lane commit `b6a49af4`, integration commit `4f21ca5a`.
+Browser process sharing remains lazy for the mixed Node/browser image suite. Fresh contexts,
+pages, storage, timeout configuration, and teardown are retained.
+
+- Runtime browser pair: two baseline wall samples 14.066 / 13.274 s; three permitted after
+  samples 11.04 / 10.40 / 10.38 s. Median 13.670 -> 10.40 s (23.9% lower).
+- All three after runs passed 2 files / 19 tests. Median combined reported user/system CPU
+  fell from 21.865 s (baseline midpoint) to 17.67 s. Time-reported maximum RSS was comparable:
+  baseline midpoint 789,135,360 bytes; after median 787,873,792 bytes. This process metric is
+  not an aggregate peak across the Chromium process tree.
+- Node color group: 7 files / 62 tests passed each run; 1.896 -> 1.89 s is within noise.
+  The conditional DOM setup win must be judged in the final full suite, not this small sample.
+- GoalComposer: 72 tests pass. A filtered pure-Node image case passes without browser launch.
+  App typecheck and focused ESLint pass.
+- Initial sandboxed browser attempts failed at Chromium MachPort startup before assertions;
+  these are excluded from performance comparisons. Permitted reruns passed.
+
+Logs: `/private/tmp/tsp1-before-runtime-browser-{1,2}.log` and
+`/private/tmp/tsp1-after-runtime-browser-permitted-{1,2,3}.log`.
+
+### Review-driven scope refinements
+
+- A: eager browser startup in the mixed image test file was rejected; only fixture cases
+  initialize the shared process.
+- B: a fake clock spanning the async segment transition timed out. Keep that flow on real
+  timers and wait the actual 30 ms boundary plus one millisecond; the stale 1,200 ms wait was
+  forty times the production interval. Other focused fake clocks remain subject to mutation proof.
+- B: MCP cleanup must assert the exact registered interval handle; another mounted coordinator
+  owns a separate interval and could satisfy a generic clearInterval assertion.
+- C: no-sample scorecard reuse is lazy. Parser-only filtered tests do not compute the corpus;
+  keepSamples and byte-determinism paths retain independent real full executions.
+- D: an expected failure must follow exact status, state, request, and browser-error proof,
+  and fail synchronously on the one desired outcome. Layers is actually unmounted while Agent
+  Run owns the workspace; its DOM rendering proof must run after closing the workspace.
+- F: a single loaded job selected from in-memory state was rejected because it could miss
+  duplicate or durable-only jobs. Exact durable database one/zero counts are retained.
+
+### B — Verified and integrated
+
+Local lane commit `d9b3905d`, integration commit `e02ba8ee`.
+All 7 files / 168 tests passed in three serial measurements: 23.44 / 23.68 / 23.65 s.
+Baseline 39.503 / 40.108 s gives a 39.806 s midpoint; median after is 23.65 s (40.6% lower).
+Combined time-reported CPU midpoint/median is 32.47 -> 25.26 s (22.2% lower).
+Logs: `/private/tmp/tsp1-before-mounted-{1,2}.log` and
+`/private/tmp/tsp1-after-mounted-{1,2,3}.log`.
+
+The test-only scheduler probe scheduled a third mocked provider call at the exported 30 ms
+boundary. The negative assertion correctly failed with expected 2 calls / received 3 after the
+31 ms wait. Exact test bytes were restored (SHA-256
+`bb43cb03132462f12db0c7f493b6076e735fa513352f838f7d66816ed3e1e178`). This proves the wait/check
+ordering, not a production consent-gate mutation. Automatic review rejected temporary production
+consent/admissibility mutations; no production bytes changed. Existing authority tests and the
+final full suite remain the product-gate evidence.
+
+### C — Verified and integrated, including memory refinement
+
+Local initial commit `23f95d57`, integration commit `11ec7b90`.
+The 2-file / 17-test group passed three times; initial median wall 7.985 -> 4.28 s.
+However, time-reported maximum RSS rose from ~464 MB to ~545 MB. Review found an avoidable
+retainer: `vi.fn().mock.results` held the real sample-bearing scorecards from all three full
+review/determinism runs. A typed plain forwarding function now replaces the spy; no assertion
+uses its call history. The no-sample cache contains structured results with `sample: null`, not
+pixel arrays. Follow-up lane commit `0dca524f`, integration commit `98d95e6f`, removes that retention.
+
+Final forwarder samples all passed 2 files / 17 tests:
+
+- Wall: 4.22 / 4.34 / 4.23 s; median 4.23 s vs baseline 7.985 s (47.0% lower).
+- Combined reported CPU: 5.04 / 5.15 / 5.05 s; median 5.05 vs 9.33 s (45.9% lower).
+- Maximum RSS: 433,356,800 / 430,456,832 / 470,106,112 bytes; median 433,356,800 vs baseline
+  midpoint 464,027,648 bytes (6.6% lower). No claim that this measures the entire machine.
+- Focused ESLint passed. Final script SHA-256:
+  `23713c9f0d90e0b0ccd09241860d1450acf63fecbb232c92ba81a305e0f2cad6`.
+- Logs: `/private/tmp/tsp1-after-scripts-forwarder-{1,2,3}.log`.
+
+Fresh lexical-index probe: an inert source comment containing the existing raw regex's importer
+token caused the dormant-importer guard to fail, identifying the exact file. This changed no
+executable import or authority. Restored source SHA-256 matched the backup:
+`bf5fd8d4dc3975a7d947e6cb0e35162ac5a6aa51ab5acba191c8935f10127a2c`.
+The restored boundary test passed 7/7; focused ESLint passed.
+
+### F — Verified and integrated
+
+Local lane commit `ef4d5b31`, integration commit `2b1868c9`.
+Exactly four intended cases were collected and passed twice: the two phone cases and the two
+project-rollout cases. Focused command wall 33.76 / 33.08 s; Playwright reported 33.4 / 32.7 s.
+
+| Case | Original full-gate per-test duration | Focused after durations |
+| --- | --- | --- |
+| Phone Circle It | 16.9 s | 2.5 / 2.6 s |
+| Phone post-edit provenance | 50.7 s | 3.0 / 2.9 s |
+| Rollout with assignment | See original full-gate log | 15.3 / 15.1 s |
+| Rollout without assignment | See original full-gate log | 11.0 / 11.1 s |
+
+The two phone cases total 67.6 -> 5.5 s (91.9% lower). These are comparable per-test reporter
+values, not a full-suite wall claim. Full-size layered desktop cases remain in the final Agent
+gate. Both real inspector routes and all phone geometry/alpha/provenance/history checks passed.
+Ordered project snapshot references and exact durable one/zero rollout counts passed. Focused
+ESLint passed. Logs: `/private/tmp/tsp1-after-touch-{1,2}.log`.
+
+### G — Verified and committed
+
+Root commit `981917c7`. One fresh before measurement and three after measurements use the
+same focused two-case command, the same large fixtures, and the same real Chromium configuration.
+All cases passed in every run; all captures, exact pixel comparisons, History, Reset and Undo
+assertions remain. The separate multi-move corner/edge case is unchanged.
+
+- Command wall: before 53.507 s; after 29.412 / 29.000 / 28.745 s. Median 29.000 s (45.8% lower).
+- Combined reported CPU: before 355.65 s; after 144.68 / 143.00 / 142.03 s (median 59.8% lower).
+  Multi-process CPU can exceed wall time and is not a single-core clock.
+- Time-reported max RSS: before 740,048,896 bytes; after median 706,134,016 bytes.
+- Per-test durations: styled before 26.9 s, after 15.5 / 15.0 / 14.9 s; masked before 24.7 s,
+  after 12.1 / 12.3 / 12.1 s. The original full-gate values were 23.3 / 24.3 s; the fresh focused
+  baseline above, not those older values, is used for the quoted percentage.
+- Focused ESLint and diff whitespace check passed. Candidate source SHA-256:
+  `ae2216a7105b5136c1a3f6c82da38360d7e59781b1b54da0ce85885979516397`.
+- Logs `/private/tmp/tsp1-{before,after}-editor-*.log`; machine-readable evidence
+  `/private/tmp/tsp1-editor-measurements.json`.
+
+### E — Measured and rejected
+
+The isolated nine-state smoke covered initial/high/low contrast across all three CR8 families.
+All nine pairs matched exact decoded RGBA and 1030x430 dimensions, but raw CDP PNG with
+`optimizeForSpeed` was slower and larger after equivalent preparation and cleanup were included.
+Public mean/p95 capture latency was 24.547 / 28.135 ms; CDP fast was 37.560 / 42.884 ms
+(53.0% slower mean). The gain threshold correctly failed. No full 393-frame probe was run and
+no screenshot implementation, capture count, crop, diagnostic, or committed spec changed.
+
+The first instrumentation pass incorrectly excluded raw preparation from its timer; that sample
+was rejected, the temporary probe was corrected, and the complete comparison rerun. Corrected
+command wall was 19.91 s, with 56.94 s user / 9.73 s system CPU. Evidence is preserved at
+`/private/tmp/tsp1-capture-smoke.log`, `/private/tmp/tsp1-capture-smoke.json`, and
+`/private/tmp/tsp1-rejected-capture-probe.ts`. The failing speed assertion is an experimental
+acceptance result, not a failure of a committed repository test.
+
+### D — Verified and integrated
+
+Lane commit `08ed4375`, integration commit `bd7f58c2`. All three owned specs pass focused
+ESLint and retain their collection (72 top-level declarations in the main Agent Run file).
+The complete V3 + MCP group passed 21 tests in 77.25 s command wall; the strength scenario
+passed in 18.63 s command wall (18.2 s test duration). The two sentinel outcomes passed in
+13.44 s command wall (13.0 s runner), including one narrowly scoped expected failure.
+Logs: `/private/tmp/tsp1-after-agent-browser-{sentinels-3,strength,v3-mcp}.log`.
+
+> **DEVIATION (implementation, 2026-09-05):** the old plan-drift expected failure was a
+> malformed response fixture. Protocol turn numbers restart at 1 after plan approval, so
+> its turn-based helper sent the plan twice and reused action ID 1. The repaired fixture
+> uses an explicit request-ordinal option, leaving every other caller's behavior unchanged.
+> It now proves the second exposure response, approved budgets and journal, exact plan-drift
+> receipt, and zero document/history mutation as an ordinary passing regression test.
+
+The remaining authoring product defect stops after creating its adjustment layer. Before its
+sole deliberate expected-fail assertion, the test now requires the exact stopped banner and
+cause receipt, one provider request, unchanged existing layers, exactly one intended new layer,
+revision/history deltas, no browser errors, and a real Close plus remounted Layers UI check.
+The desired repaired three-turn path remains strict but unexecuted while the known defect
+persists. A wrong-request-count mutation failed before `test.fail`; exact restoration passed.
+Logs: `/private/tmp/tsp1-after-agent-browser-mutation-{red,green}.log`.
+Expected final collection is 144 outcomes: 143 ordinary passes and one historical expected
+failure, instead of 142 ordinary passes and two expected failures. No new skip was introduced.
+Independent Astra review of the integrated diff found no actionable issue.
+
+During lane repair, automatic review rejected a reset/broad deletion of the worker's dirty file
+as a discard risk. Root preserved the complete file and patch, reconstructed only the owned test
+blocks from the known baseline, and verified the declaration count and parse result before the
+worker resumed. No unrelated changes were discarded. Backups remain under
+`/private/tmp/tsp1-agent-browser-before-repair.*` and `...reconstruction.patch`.
+
+## Whole-system audit requested by the owner
+
+Eighteen explicitly routed Astra analysts independently examined runner lifecycle, numerical
+operations, automation CPU, mounted UI, source scans, subprocesses, default GPU/browser tests,
+Agent Run, project/hosted/touch scenarios, waits, coverage, browser startup, memory fixtures,
+verification orchestration, test architecture, calibration, measurement design, and competing
+large-scale explanations. Their source/log audits ran in parallel; heavy measurement stayed
+serial. Detailed scratch reports are `/private/tmp/tsp2-astra_*.md`.
+
+### Where the measured time is
+
+| Baseline family | Scope | Elapsed time | Share of these three suites |
+| --- | --- | --- | --- |
+| Serial Vitest | 1,079 collected files, 14,289 tests including one skip | 387.83 s | 24.1% |
+| Default Playwright | 122 outcomes | approximately 456 s | 28.3% |
+| Agent Playwright | 144 outcomes | approximately 768 s | 47.6% |
+| Combined | Same serial baseline environment | approximately 26.86 min | 100% |
+
+Browsers contribute 75.9%. These totals exclude coverage instrumentation, verify/build,
+provisioning, database checks and alternate artifacts. Browser per-case sums are 451.936 s and
+764.731 s: most browser cost occurs inside timed cases, which include navigation, context setup,
+fixture import, actionability, rendering, traces and cleanup. This is not a pure GPU/CPU measure.
+
+Vitest's 139.723 s summed file execution separates into disjoint categories:
+
+| Category | Files | Tests | Summed file execution |
+| --- | --- | --- | --- |
+| jsdom | 181 | 1,926 | 76.802 s |
+| Scripts | 50 | 775 | 33.314 s |
+| Browser-suffix source tests | 2 | 11 | 10.196 s |
+| Other source/tests | 845 | 11,576 | 19.411 s |
+
+The nominal unit suite contains real Chromium and CLI integration. Across all passing files,
+883 execute in at most 50 ms each, totaling only 7.726 s; 668 execute in at most 10 ms,
+totaling 2.493 s. Median file execution is 6 ms. The narrow numerical/editor core is 126 files /
+1,645 tests / 1.473 s. Large byte-limit witnesses and algorithm assertions are not the main cost.
+
+The 248.09 s difference between Vitest wall and reported file execution is **not measured fork
+cost**. It contains collection, setup, environments, runner lifecycle, scheduling and cleanup.
+Installed Vitest uses fresh isolated child processes even with one serial worker, and its prepare
+timer starts after initial worker imports. Existing phase sums leave an arithmetic residual,
+but no complete exclusive interval ledger exists. Do not call this entire difference recoverable,
+and do not stack transform/collect/setup totals as a wall-time pie.
+
+### Largest defensible next targets
+
+1. **Repeated browser application work.** The main Agent file contributes 408.6 s; default
+   editor canaries 157.2 s; CR8 calibration 64.567 s. The layered sample represents 53.04 MB
+   of RGBA16F source texture storage plus a 6.4 MB float mask before effects/history. Classify
+   interaction-only consumers for compact real fixtures, retaining full layered pixel witnesses.
+   Profile thumbnails, recovery capture, readbacks and actionability separately before changing
+   product code. Shader programs already cache; repeated shader compilation is not established.
+2. **Tiny-file lifecycle and import costs.** Narrow unnecessary import/setup graphs and measure
+   fresh-process bootstrap/teardown. Keep isolation; do not combine files, share mutable mounts,
+   disable isolation or change pools merely to erase startup. Compiled-artifact reuse needs an
+   explicit cache identity and mutation visibility. Per-file timing export is the next evidence.
+3. **Repeated calibration computation.** CR8 performs 393 captures but 780 inspections; retaining
+   the previous frame's real inspection could reduce the latter to 393 while keeping all 390
+   trials and independent references. Measure this before editing the calibration pipeline.
+   The rejected screenshot experiment already shows that an appealing lower-level API can lose.
+4. **Workflow duplication and scheduling.** CI already runs coverage without a redundant plain
+   unit pass. Cassette replay is repeated by the evidence-ladder wrapper, and application tsc
+   appears before build tsc. Measure before changing either. Independent CI lanes may reduce
+   wall time but add provisioning/CPU/RAM; the 408.6 s main Agent file limits naive file-level
+   parallelism, and the MCP inbox/evidence writers require explicit isolation.
+5. **Smaller bounded work.** Setup-only typing in nine further workspace files, immutable
+   source indexes and corpus preparation, module-only browser harnesses, and unused spy histories
+   can save additional seconds. Their measured ceilings do not justify presenting them as the
+   cause of multi-minute suite latency. Preserve real decompression/archive caps and adversarial
+   consent/budget/witness proof.
+
+### Passive timing probe
+
+Temporary buffered reporters export existing Vitest scalar diagnostics and Playwright step trees;
+no V8 profiler, worker instrumentation, changed pool, or changed trace policy is used. The small
+Vitest wrapper control/reporter pair both passed 8 files / 63 tests: command wall 4.11 -> 4.14 s
+and combined reported CPU 5.69 -> 5.74 s. One real Chromium multi-select control/reporter pair
+both passed: 20.07 -> 19.47 s wall and 98.11 -> 99.56 s CPU. These differences are consistent with
+small overhead plus ordinary variance; they do not prove zero overhead.
+
+The mounted segment-consent file recorded 1,850.7 ms collection and 548.1 ms execution. Seven
+Node color files together recorded 51.7 ms collection, 13.1 ms execution and 169.1 ms preparation.
+In the browser sample, launch was 155 ms, navigation 3.628 s, one Evaluate 2.045 s, and seven
+native interactions each 1.025–1.246 s. That locates the next question in application/interaction
+work, without assigning it all to GPU execution or Playwright polling.
+
+Direct Vitest loading of a reporter outside the repository was refused by Vite's file allowlist.
+The temporary native-Node wrapper supplies the reporter instance through installed `startVitest`
+and `parseCLI`, preserving the original config and gate flags. Standard reporter output stays.
+Final comparisons will therefore disclose passive reporting; no extra full run is warranted solely
+to remove this small measurement difference. Playwright retains its local list reporter and
+failure traces. Coverage retains all seven aggregate surfaces and 28 floors, with debug timing
+for collection/merge/remap/backfill/reporting. No coverage baseline exists yet.
+
+Final whole-suite comparison is pending. Per-step exclusive durations subtract the union of
+immediate child intervals; root/sibling intervals can overlap and may extend beyond the result's
+clock boundary. Keep step envelopes and result durations separate rather than forcing a false
+exclusive wall budget.
