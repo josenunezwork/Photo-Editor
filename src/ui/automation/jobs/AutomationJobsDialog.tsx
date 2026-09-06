@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -45,6 +47,10 @@ import { enqueueInteractiveAgentRunRecovery } from '@/automationRuntime/interact
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+
+import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
+import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agent/project/projectSeriesReview';
+import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/projectSeriesRestore';
 
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import AutomationJobCriticDisclosure, {
@@ -93,6 +99,35 @@ import {
   automationJobsRunnerUnavailableBody,
   type AutomationJobsHealth,
 } from './automationJobsHealth';
+
+const ProjectSeriesReview = lazy(async () => {
+  const module = await import('@/ui/automation/agentRun/project/ProjectSeriesReview');
+  return { default: module.ProjectSeriesReview };
+});
+
+async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> {
+  const [library, tabs, links, editor] = await Promise.all([
+    import('@/lib/library/libraryDb'),
+    import('@/state/documentTabsStore'),
+    import('@/ui/projects/projectDocumentLinkage'),
+    import('@/state/editorStore'),
+  ]);
+  return {
+    database: automationJobsDatabase, readProject: library.loadProjectStrict,
+    isOpen: (projectId, documentRefId) => {
+      const active = editor.useEditorStore.getState().document;
+      const activeLink = active ? links.getProjectDocumentLink(active.id) : undefined;
+      if (activeLink?.projectId === projectId && activeLink.refId === documentRefId) return true;
+      return tabs.useDocumentTabsStore.getState().tabs.some((tab) => {
+      const document = tab.session?.document;
+      const link = document ? links.getProjectDocumentLink(document.id) : undefined;
+      return link?.projectId === projectId && link.refId === documentRefId;
+      });
+    },
+    restore: library.restoreProjectDocumentVersion,
+    createOperationId: () => `series-restore:${crypto.randomUUID()}`, now: () => Date.now(),
+  };
+}
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Dialog and Recovery Contracts   — Focus, resume, and review handoffs keep interactive-run recovery fail-closed.
@@ -688,6 +723,29 @@ function JobRow({
   scopeRevalidationStatus: MissionScopeRevalidationStatus;
 }) {
   const projects = useLibraryStore((state) => state.projects);
+  const [seriesReviewOpen, setSeriesReviewOpen] = useState(false);
+  const seriesProject = useRef<LibraryProject | null>(null);
+  const seriesProjectId = job.plan.projectLookRollout?.projectId;
+  const loadSeriesItems = useCallback(async () => {
+    const ports = await projectSeriesReviewPorts();
+    const { reconcileProjectSeriesRestoreV1 } = await import('@/lib/automation/project/jobs/projectSeriesRestore');
+    const listed = await automationJobsDatabase.listItems(job.id);
+    for (const item of listed.items) {
+      if (item.libraryReviewJournal && item.libraryReviewJournal.state !== 'settled') {
+        await reconcileProjectSeriesRestoreV1(job.id, item.ordinal, ports);
+      }
+    }
+    seriesProject.current = seriesProjectId ? await ports.readProject(seriesProjectId) : null;
+    return automationJobsDatabase.listItems(job.id);
+  }, [job.id, seriesProjectId]);
+  const readSeriesProject = useCallback(() => seriesProject.current, []);
+  const decideSeries = useCallback(async (request: ProjectSeriesReviewDecisionRequestV1) => {
+    if (request.jobId !== job.id) return { status: 'unavailable' as const };
+    const { decideProjectSeriesReviewV1 } = await import('@/lib/automation/project/jobs/projectSeriesRestore');
+    const result = await decideProjectSeriesReviewV1(request, await projectSeriesReviewPorts());
+    await Promise.all([useLibraryStore.getState().hydrateLibrary(), useAutomationJobsStore.getState().refresh()]);
+    return result;
+  }, [job.id]);
   const { markJobReviewed, requestJobControl, setJobNotBefore, setJobPinned } =
     useAutomationJobCoordinator();
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -1021,6 +1079,17 @@ function JobRow({
         job={job}
         onDigestLoaded={automationJobCriticDigestLoadedNotifier(job, displayName)}
       />
+      {seriesProjectId && ['succeeded', 'failed', 'cancelled'].includes(job.status) ? (
+        <div className="mt-3">
+          <button type="button" className="focus-ring min-h-11 rounded border border-border px-3 py-2 text-[12px] text-primary hover:bg-hover"
+            aria-expanded={seriesReviewOpen} onClick={() => setSeriesReviewOpen((open) => !open)}>
+            {AUTOMATION_JOB_SERIES_COPY.review}
+          </button>
+          {seriesReviewOpen ? <Suspense fallback={<p role="status" className="mt-2 text-[12px] text-secondary">{AUTOMATION_JOB_SERIES_COPY.loading}</p>}>
+            <ProjectSeriesReview jobId={job.id} loadItems={loadSeriesItems} readProject={readSeriesProject} onDecision={decideSeries} />
+          </Suspense> : null}
+        </div>
+      ) : null}
       <div className="mt-3">
         <div className="flex justify-between gap-3 text-[11px] text-secondary">
           <span>
