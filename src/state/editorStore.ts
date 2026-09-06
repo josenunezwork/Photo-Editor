@@ -3056,7 +3056,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           // command out of every live undo stack without replaying it.
           const expectedDocument = witness?.before ?? resourceWitness?.undoDocument;
           const current = get().history;
-          const resourcePublicationObserved = resourceWitness?.undoDocument !== null;
+          // Absence of a resource-only witness is not evidence of publication.
+          const resourcePublicationObserved = resourceWitness !== undefined && resourceWitness.undoDocument !== null;
           if (!expectedDocument || (!resourcePublicationObserved && get().document !== expectedDocument)) throw error;
           if (current !== historyBefore && historyContainsFollowUp(current, historyBefore, documentReplacementEpochBefore)) {
             const undoStack = current.undoStack.filter((command) => command !== result.command);
@@ -3149,7 +3150,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         } catch (error) {
           const expectedDocument = witness?.after ?? resourceWitness?.redoDocument;
           const current = get().history;
-          const resourcePublicationObserved = resourceWitness?.redoDocument !== null;
+          // Completed document commands use their separate model witness.
+          const resourcePublicationObserved = resourceWitness !== undefined && resourceWitness.redoDocument !== null;
           if (!expectedDocument || (!resourcePublicationObserved && get().document !== expectedDocument)) throw error;
           if (current !== historyBefore && historyContainsFollowUp(current, historyBefore, documentReplacementEpochBefore)) {
             // Reinsert the already-reapplied command immediately after the
