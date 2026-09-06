@@ -1,0 +1,366 @@
+import type { Document } from '@/model/Document';
+import type { TransientLayerResourceRequestV1 } from '@/lib/shell/transientResourcePlane';
+
+/**
+ * CC1 canonical contracts. Records are ephemeral local correlation, not authority.
+ * CC2 owns region/resource proof; CC4 owns every numerical mapping and Document
+ * derivation; CC9 owns exact source/frame identity and checked publication.
+ * Later catalog/provider/persistence/project contracts are additive reviewed
+ * changes here, never parallel unions in a consumer or arbitrary payload bags.
+ */
+export const CREATIVE_SESSION_VERSION_V1 = 'creative-session-v1' as const;
+export const CREATIVE_INITIAL_TEMPLATE_V1 = 'cc-warm-evening-v1' as const;
+export const CREATIVE_TEMPERATURE_MIN_PERMILLE_V1 = -1000;
+export const CREATIVE_TEMPERATURE_MAX_PERMILLE_V1 = 1000;
+export const CREATIVE_TEMPERATURE_UI_STEP_V1 = 10;
+export const CREATIVE_MAX_CANDIDATES_V1 = 3;
+export const CREATIVE_MAX_INTENT_CHARACTERS_V1 = 2000;
+export const CREATIVE_MAX_CORRECTIONS_V1 = 32;
+
+export interface CreativeSessionIdentityV1 {
+  readonly sessionId: string;
+  readonly assignmentId: string;
+  readonly documentId: string;
+  readonly generation: number;
+}
+
+/** Correlation only. CC9 additionally fences the exact live Document object. */
+export interface CreativeSourceStampV1 {
+  readonly documentId: string;
+  readonly revision: number;
+  readonly generation: number;
+  readonly resourceGeneration: number;
+  readonly snapshotId: string;
+}
+
+export interface CreativeInitialIntentV1 {
+  readonly kind: 'initial';
+  readonly templateId: typeof CREATIVE_INITIAL_TEMPLATE_V1;
+}
+
+export interface CreativeCorrectionBindingV1 {
+  readonly semanticEditId: string;
+  readonly regionAcceptanceId: string;
+  readonly parentCandidateId: string;
+  /** Immutable original whole-photo audition, never the last masked result. */
+  readonly referenceCandidateId: string;
+}
+
+/** Absolute regional value; CC4 alone maps permille into registry parameters. */
+export interface CreativeCorrectionIntentV1 extends CreativeCorrectionBindingV1 {
+  readonly kind: 'correction';
+  readonly target: 'region';
+  readonly temperaturePermille: number;
+  readonly tint: 0;
+  readonly preservation: 'keep-complement';
+}
+
+/** Inert phrase resolution request. CC4 alone converts direction to a value. */
+export interface CreativeCorrectionPhraseV1 extends CreativeCorrectionBindingV1 {
+  readonly kind: 'correction-phrase';
+  readonly direction: 'less' | 'more';
+  readonly target: 'region';
+  readonly preservation: 'keep-complement';
+}
+
+export type CreativeIntentV1 = CreativeInitialIntentV1 | CreativeCorrectionIntentV1;
+export type CreativeCompiledRequestV1 = CreativeIntentV1 | CreativeCorrectionPhraseV1;
+
+export interface CreativeIntentRevisionV1 {
+  readonly revision: number;
+  readonly previousRevision: number | null;
+  readonly userText: string;
+  readonly intent: CreativeIntentV1;
+}
+
+export interface CreativeRegionBindingRefV1 {
+  readonly acceptanceId: string;
+  readonly referenceCandidateId: string;
+  readonly source: CreativeSourceStampV1;
+  readonly width: number;
+  readonly height: number;
+  readonly maskDigest: string;
+  readonly sourceGridMapping: 'identity-v1';
+}
+
+/** Token shapes are never proofs; only a CC2 resolver knows minted identities. */
+export interface CreativeRegionProofHandleV1 {
+  readonly kind: 'creative-region-proof-v1';
+  readonly token: object;
+}
+
+export interface CreativeAcceptedRegionSnapshotV1 {
+  readonly binding: CreativeRegionBindingRefV1;
+  /** Detached copy. Not session state, a wire payload, or a live selection. */
+  readonly approvedAlpha8: Uint8Array;
+  readonly resourceGeneration: number;
+}
+
+export interface CreativeRegionResolverPortV1 {
+  resolveRegion(handle: CreativeRegionProofHandleV1): CreativeAcceptedRegionSnapshotV1 | null;
+  regionIsCurrent(handle: CreativeRegionProofHandleV1, binding: CreativeRegionBindingRefV1): boolean;
+}
+
+export interface CreativeCandidateIdentityV1 {
+  readonly sessionId: string;
+  readonly candidateId: string;
+  readonly parentCandidateId: string | null;
+  readonly referenceCandidateId: string;
+  readonly source: CreativeSourceStampV1;
+  readonly intentRevision: number;
+  readonly sequence: number;
+}
+
+/** Values/fingerprints originate in CC4; CC1 never adopts a node by its label. */
+export interface CreativeSemanticEditOwnershipV1 {
+  readonly semanticEditId: string;
+  readonly referenceCandidateId: string;
+  readonly operation: 'color-temperature';
+  readonly baseLayerId: string;
+  readonly baseEffectId: string;
+  readonly correctionLayerId: string | null;
+  readonly correctionEffectId: string | null;
+  readonly regionAcceptanceId: string | null;
+  readonly nodeFingerprint: string;
+  readonly status: 'candidate' | 'committed';
+}
+
+export interface CreativeCandidateRecordV1 {
+  readonly identity: CreativeCandidateIdentityV1;
+  readonly intent: CreativeIntentV1;
+  readonly recipeDigest: string;
+  readonly ownership: CreativeSemanticEditOwnershipV1;
+  readonly region: CreativeRegionBindingRefV1 | null;
+}
+
+/** Pure CC4 output; actual transient resources and frames stay outside records. */
+export interface CreativeCandidateDerivationInputV1 {
+  readonly identity: CreativeCandidateIdentityV1;
+  readonly intent: CreativeIntentV1;
+  readonly sourceDocument: Document;
+  readonly referenceDocument: Document | null;
+  readonly parent: CreativeCandidateRecordV1 | null;
+  readonly region: CreativeAcceptedRegionSnapshotV1 | null;
+  readonly ownership: CreativeSemanticEditOwnershipV1;
+}
+
+export type CreativeCandidateDerivationResultV1 =
+  | Readonly<{
+      code: 'derived';
+      candidate: CreativeCandidateRecordV1;
+      document: Document;
+      affectedEffectNodeIds: readonly string[];
+      resources: readonly TransientLayerResourceRequestV1[];
+    }>
+  | Readonly<{ code: 'refused'; reason: CreativeRefusalCodeV1 }>;
+
+export interface CreativeCandidateDerivationPortV1 {
+  deriveCandidate(input: CreativeCandidateDerivationInputV1): CreativeCandidateDerivationResultV1;
+}
+
+export type CreativeRefusalCodeV1 =
+  | 'invalid-input'
+  | 'unsupported-intent'
+  | 'unsupported-target'
+  | 'stale-document'
+  | 'stale-reference'
+  | 'stale-region'
+  | 'stale-candidate'
+  | 'ownership-changed'
+  | 'preservation-failed'
+  | 'preservation-unverifiable'
+  | 'preview-mismatch'
+  | 'capacity-refused'
+  | 'atomic-commit-unavailable'
+  | 'cancelled'
+  | 'already-consumed'
+  | 'commit-uncertain';
+
+export type CreativeSessionPhaseV1 =
+  | 'draft'
+  | 'computing'
+  | 'preview-ready'
+  | 'accepting'
+  | 'kept'
+  | 'stale'
+  | 'stopped'
+  | 'recovery-required';
+
+/** No Document, pixels, resolver handles, displayed frame, or authority here. */
+export interface CreativeSessionStateV1 {
+  readonly version: typeof CREATIVE_SESSION_VERSION_V1;
+  readonly identity: CreativeSessionIdentityV1;
+  readonly durability: 'ephemeral';
+  readonly executionAuthority: 'none';
+  readonly phase: CreativeSessionPhaseV1;
+  readonly source: CreativeSourceStampV1;
+  readonly intent: CreativeIntentRevisionV1 | null;
+  readonly sequence: number;
+  readonly correctionCount: number;
+  readonly pending: CreativeCandidateIdentityV1 | null;
+  readonly referenceCandidateId: string | null;
+  readonly currentCandidate: CreativeCandidateRecordV1 | null;
+  readonly region: CreativeRegionBindingRefV1 | null;
+  readonly ownership: CreativeSemanticEditOwnershipV1 | null;
+  /** Retained through Stop so a genuinely published result is recorded honestly. */
+  readonly accepting: CreativeCandidateRecordV1 | null;
+  readonly refusal: CreativeRefusalCodeV1 | null;
+}
+
+/** Trusted local events. Parse untrusted proposal data before constructing one. */
+export type CreativeSessionEventV1 =
+  | Readonly<{ type: 'request'; intent: CreativeIntentRevisionV1; candidate: CreativeCandidateIdentityV1 }>
+  | Readonly<{ type: 'candidate-ready'; candidate: CreativeCandidateRecordV1 }>
+  | Readonly<{ type: 'candidate-refused'; candidate: CreativeCandidateIdentityV1; reason: CreativeRefusalCodeV1 }>
+  | Readonly<{ type: 'region-accepted'; binding: CreativeRegionBindingRefV1 }>
+  | Readonly<{ type: 'region-invalidated'; acceptanceId: string }>
+  | Readonly<{ type: 'accept-started'; candidate: CreativeCandidateIdentityV1 }>
+  | Readonly<{
+      type: 'accept-finished';
+      candidate: CreativeCandidateIdentityV1;
+      outcome: CreativePublicationOutcomeV1;
+    }>
+  | Readonly<{ type: 'source-changed'; source: CreativeSourceStampV1 }>
+  | Readonly<{ type: 'stop' }>;
+
+export type CreativePublicationOutcomeV1 =
+  | Readonly<{
+      code: 'committed';
+      source: CreativeSourceStampV1;
+      ownership: CreativeSemanticEditOwnershipV1;
+      commandId: string;
+    }>
+  | Readonly<{ code: 'refused'; reason: CreativeRefusalCodeV1 }>
+  | Readonly<{ code: 'uncertain' }>;
+
+/** CC9 registers frozen token identities in private WeakMaps. Shape grants nothing. */
+export interface CreativeSourceHeadHandleV1 {
+  readonly kind: 'creative-source-head-v1';
+  readonly token: object;
+}
+export interface CreativeDisplayedCandidateHandleV1 {
+  readonly kind: 'creative-displayed-candidate-v1';
+  readonly token: object;
+}
+export interface CreativeKeepFrameReleaseV1 {
+  readonly kind: 'creative-keep-frame-release-v1';
+  readonly token: object;
+}
+export interface CreativeShowCandidateInputV1 {
+  readonly head: CreativeSourceHeadHandleV1;
+  readonly candidateId: string;
+  readonly intentSequence: number;
+  readonly previewDocument: Document;
+  readonly affectedEffectNodeIds: readonly string[];
+  readonly resources: readonly TransientLayerResourceRequestV1[];
+  readonly signal: AbortSignal;
+}
+
+/** Local host port, never serialized or imported from a UI presentation module. */
+export interface CreativeCandidateHostPortV1 {
+  captureSourceHead(expectedDocument: Document): CreativeSourceHeadHandleV1 | null;
+  sourceHeadIsCurrent(head: CreativeSourceHeadHandleV1): boolean;
+  showCandidate(input: CreativeShowCandidateInputV1): Promise<CreativeDisplayedCandidateHandleV1 | null>;
+  displayedCandidateIsCurrent(
+    handle: CreativeDisplayedCandidateHandleV1,
+    head: CreativeSourceHeadHandleV1,
+    candidateId: string,
+    intentSequence: number,
+  ): boolean;
+  releaseForKeep(
+    handle: CreativeDisplayedCandidateHandleV1,
+    head: CreativeSourceHeadHandleV1,
+    candidateId: string,
+    intentSequence: number,
+  ): CreativeKeepFrameReleaseV1 | null;
+  consumeKeepRelease(
+    release: CreativeKeepFrameReleaseV1,
+    head: CreativeSourceHeadHandleV1,
+    candidateId: string,
+    intentSequence: number,
+  ): boolean;
+}
+
+export type CreativeCompileResultV1 =
+  | Readonly<{ code: 'compiled'; request: CreativeCompiledRequestV1 }>
+  | Readonly<{ code: 'refused'; reason: CreativeRefusalCodeV1 }>;
+
+export interface CreativeCorrectionCompileContextV1 {
+  readonly parent: CreativeCandidateRecordV1;
+  readonly region: CreativeRegionBindingRefV1;
+  readonly ownership: CreativeSemanticEditOwnershipV1;
+  readonly source: CreativeSourceStampV1;
+}
+
+/** CC4 pure builders; source alpha/resource eligibility is proved by CC2/CC9. */
+export interface CreativeInitialDocumentInputV1 {
+  readonly sourceDocument: Document;
+  readonly intent: CreativeInitialIntentV1;
+  readonly sourceLayerId: string;
+  readonly ownedEffectId: string;
+}
+export interface CreativeOwnedPairV1 {
+  readonly baseLayerId: string;
+  readonly baseEffectId: string;
+  readonly correctionLayerId: string;
+  readonly correctionEffectId: string;
+}
+export interface CreativeCorrectionDocumentInputV1 {
+  readonly referenceDocument: Document;
+  readonly currentDocument: Document;
+  readonly intent: CreativeCorrectionIntentV1;
+  readonly ownership: CreativeOwnedPairV1;
+  readonly region: CreativeRegionBindingRefV1;
+}
+export type CreativeDocumentBuildResultV1 =
+  | Readonly<{
+      ok: true;
+      document: Document;
+      sourceLayerId: string;
+      correctionLayerId: string | null;
+      affectedEffectNodeIds: readonly string[];
+    }>
+  | Readonly<{ ok: false; code: CreativeRefusalCodeV1 }>;
+export interface CreativeTemperatureParametersV1 {
+  readonly temperature: number;
+  readonly tint: 0;
+}
+
+/** Capture when drafting begins; changing the displayed image never retargets text. */
+export interface CreativeDraftBindingV1 {
+  readonly candidateId: string;
+  readonly referenceCandidateId: string;
+  readonly source: CreativeSourceStampV1;
+  readonly intentSequence: number;
+  readonly regionAcceptanceId: string | null;
+}
+export type CreativeActionIdV1 =
+  | 'submit-initial'
+  | 'submit-correction'
+  | 'less'
+  | 'more'
+  | 'request-region'
+  | 'accept-region'
+  | 'remove-region'
+  | 'compare'
+  | 'cancel'
+  | 'stop'
+  | 'keep';
+export interface CreativeActionAvailabilityV1 {
+  readonly enabled: boolean;
+  readonly reason: CreativeRefusalCodeV1 | null;
+}
+export interface CreativeSessionViewV1 {
+  readonly phase: CreativeSessionPhaseV1;
+  readonly displayedBinding: CreativeDraftBindingV1 | null;
+  readonly draftBinding: CreativeDraftBindingV1 | null;
+  readonly regionStatus: 'none' | 'candidate' | 'accepted' | 'stale';
+  readonly preservationStatus: 'not-requested' | 'pending' | 'proven' | 'unverifiable' | 'failed';
+  readonly actions: Readonly<Record<CreativeActionIdV1, CreativeActionAvailabilityV1>>;
+  readonly refusal: CreativeRefusalCodeV1 | null;
+}
+export type CreativePresentationIntentV1 =
+  | Readonly<{ type: 'submit-initial'; text: string }>
+  | Readonly<{ type: 'submit-correction'; text: string; binding: CreativeDraftBindingV1 }>
+  | Readonly<{ type: 'less' | 'more' | 'request-region' | 'accept-region' | 'remove-region' | 'compare' | 'keep'; binding: CreativeDraftBindingV1 }>
+  | Readonly<{ type: 'cancel' | 'stop' }>;
