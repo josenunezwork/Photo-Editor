@@ -9,10 +9,11 @@ import { buildCreativeInitialDocumentV1 } from './candidateInitialDocumentV1';
 import { buildCreativeCorrectionDocumentV1 } from './candidateCorrectionDocumentV1';
 import { buildCreativeInstrumentDocumentV1, creativeInstrumentCommitMatchesPreviewV1 } from './instrumentDerivationV1';
 import { createCreativeCorrectionResourceOwnerV1, type CreativeCorrectionResourceOwnerV1, type CreativeCorrectionResourcePortsV1 } from './creativeCorrectionResources';
+import { buildCreativeWholePhotoContinuationDocumentV1 } from './candidateDerivationWholePhotoContinuationV1';
 import { buildCreativeTypedCandidateDocumentV1 } from './candidateDerivationDirectionsV1';
 import type { CreativeCandidateHostPortV1, CreativeCandidateRecordV1, CreativeDisplayedCandidateHandleV1,
   CreativeInitialDocumentInputV1, CreativeRefusalCodeV1, CreativeSourceHeadHandleV1,
-  CreativeTypedCandidateDocumentInputV1, CreativeWholePhotoExactEvidenceV1, CreativeCorrectionDocumentInputV1,
+  CreativeTypedCandidateDocumentInputV1, CreativeWholePhotoContinuationDocumentInputV1, CreativeWholePhotoExactEvidenceV1, CreativeCorrectionDocumentInputV1,
   CreativeInstrumentDocumentInputV1, CreativeOwnedPairV1, CreativeLightBalanceOwnedEffectsV1, CreativeRegionProofHandleV1,
   CreativeRegionResolverPortV1, CreativeTwoRegionCompositionHandleV1, CreativeTwoRegionCompositionPortV1 } from './creativeSessionTypes';
 import type { CreativeCorrectionKeepResultV1 } from './creativeCorrectionKeepExecution';
@@ -30,6 +31,7 @@ interface CreativeCandidateKeepCommonV1 {
 type WholePhotoKeepInput = CreativeCandidateKeepCommonV1 & (
   | Readonly<{ kind: 'initial'; derivation: CreativeInitialDocumentInputV1; evidence: CreativeWholePhotoExactEvidenceV1 }>
   | Readonly<{ kind: 'whole-photo'; derivation: CreativeTypedCandidateDocumentInputV1; evidence: CreativeWholePhotoExactEvidenceV1 }>
+  | Readonly<{ kind: 'whole-photo-continuation'; derivation: CreativeWholePhotoContinuationDocumentInputV1; evidence: CreativeWholePhotoExactEvidenceV1 }>
 );
 type InstrumentKeepInput = CreativeCandidateKeepCommonV1 & Readonly<{
   previewOwnership: CreativeOwnedPairV1;
@@ -59,7 +61,7 @@ function equal(left: unknown, right: unknown): boolean { return JSON.stringify(l
 
 /** Dispatch only closed local derivations; never publish a supplied preview directly. */
 export function executeCreativeCandidateKeepV1(input: CreativeCandidateKeepInputV1, ports: CreativeCandidateKeepPortsV1): Promise<CreativeCorrectionKeepResultV1> {
-  return input.kind === 'initial' || input.kind === 'whole-photo'
+  return input.kind === 'initial' || input.kind === 'whole-photo' || input.kind === 'whole-photo-continuation'
     ? executeCreativeWholePhotoKeepV1(input, ports) : executeCreativeInstrumentKeepV1(input, ports);
 }
 
@@ -71,7 +73,7 @@ async function executeCreativeWholePhotoKeepV1(
   const input = Object.freeze({ ...supplied });
   const refused = (reason: CreativeRefusalCodeV1): CreativeCorrectionKeepResultV1 => Object.freeze({ code: 'refused', reason });
   if (!/^[a-f0-9]{64}$/.test(input.actionDigest)) return refused('invalid-input');
-  const expected = input.derivation.sourceDocument;
+  const expected = input.kind === 'whole-photo-continuation' ? input.derivation.currentDocument : input.derivation.sourceDocument;
   const initialHistory = useEditorStore.getState().history;
   let attempted = false;
   const notify = (reason: CreativeCorrectionRecoveryV1['reason']) => {
@@ -90,7 +92,7 @@ async function executeCreativeWholePhotoKeepV1(
         preview: input.previewDocument, evidence: input.evidence });
       const evidence = evidenceData();
       const { candidate } = input;
-      if (input.kind !== candidate.intent.kind || candidate.region !== null
+      if ((input.kind === 'initial' ? candidate.intent.kind !== 'initial' : candidate.intent.kind !== 'whole-photo') || candidate.region !== null
         || candidate.ownership.correctionLayerId !== null || candidate.ownership.correctionEffectId !== null
         || candidate.ownership.regionAcceptanceId !== null
         || candidate.identity.source.documentId !== expected.id || candidate.identity.source.revision !== expected.revision
@@ -101,14 +103,15 @@ async function executeCreativeWholePhotoKeepV1(
       if (!ports.host.displayedCandidateIsCurrent(input.frame, input.head, candidate.identity.candidateId, candidate.identity.sequence)
         || !ports.host.displayedCandidateMatchesDocument(input.frame, input.previewDocument)) return refused('preview-mismatch');
       const built = input.kind === 'initial' ? buildCreativeInitialDocumentV1(input.derivation)
-        : buildCreativeTypedCandidateDocumentV1(input.derivation);
+        : input.kind === 'whole-photo-continuation' ? buildCreativeWholePhotoContinuationDocumentV1(input.derivation)
+          : buildCreativeTypedCandidateDocumentV1(input.derivation);
       if (!built.ok) return refused(built.code);
       if (!equal(built.document, input.previewDocument)) return refused('preview-mismatch');
       if (candidate.ownership.baseLayerId !== built.sourceLayerId || !built.affectedEffectNodeIds.includes(candidate.ownership.baseEffectId)) return refused('ownership-changed');
       const slots = built.document.layers[0]!.effects.map(effect => ({ layerId: built.sourceLayerId, effectId: effect.id,
         role: effect.type === 'color-temperature' ? 'whole-photo-temperature' : effect.type === 'exposure' ? 'whole-photo-exposure'
           : effect.type === 'brightness-contrast' ? 'whole-photo-contrast' : 'whole-photo-clarity' }));
-      if (input.kind === 'whole-photo' && (candidate.ownership.operation !== 'whole-photo-catalog'
+      if (input.kind !== 'initial' && (candidate.ownership.operation !== 'whole-photo-catalog'
         || !equal(candidate.ownership.ownedEffects, slots))) return refused('ownership-changed');
       if (candidate.ownership.ownedEffects && !equal(candidate.ownership.ownedEffects, slots)) return refused('ownership-changed');
       if (!admitDocumentByteGrowth({ beforeDocument: expected, afterDocument: built.document,

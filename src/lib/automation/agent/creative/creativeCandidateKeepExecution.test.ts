@@ -4,6 +4,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { buildCreativeInitialDocumentV1 } from './candidateInitialDocumentV1';
+import { buildCreativeWholePhotoContinuationDocumentV1 } from './candidateDerivationWholePhotoContinuationV1';
 import { buildCreativeTypedCandidateDocumentV1 } from './candidateDerivationDirectionsV1';
 import { executeCreativeCandidateKeepV1, type CreativeCandidateKeepInputV1, type CreativeCandidateKeepPortsV1 } from './creativeCandidateKeepExecution';
 import type { CreativeCandidateRecordV1, CreativeWholePhotoTreatmentV1 } from './creativeSessionTypes';
@@ -103,5 +104,53 @@ describe('whole-photo final admission callback', () => {
       admissionIsCurrent: () => { if (++calls === 5) { if (drift === 'stop') controller.abort(); else sourceCurrent = false; } return true; },
     });
     expect(calls).toBe(5); expect(result.code).toBe('refused'); expect(useEditorStore.getState().history).toBe(f.history);
+  });
+});
+
+async function continuationFixture() {
+  const f = fixture();
+  expect((await executeCreativeCandidateKeepV1(f.input, f.ports)).code).toBe('committed');
+  const current = useEditorStore.getState().document!;
+  const history = useEditorStore.getState().history;
+  const treatment = { templateId: 'exposure-temperature-v1' as const, exposureMilliEv: 250, temperaturePermille: -80 };
+  const derivation = { sourceDocument: f.source, currentDocument: current, expectedCurrentDocument: structuredClone(current),
+    sourceLayerId: 'base', treatment, ownedEffectIds: ['new-exposure', 'new-warm'],
+    priorTreatment: { templateId: 'warm-color' as const }, priorOwnedEffectIds: ['warm'] };
+  const built = buildCreativeWholePhotoContinuationDocumentV1(derivation); if (!built.ok) throw new Error('continuation fixture');
+  const candidate: CreativeCandidateRecordV1 = { ...f.input.candidate,
+    identity: { ...f.input.candidate.identity, candidateId: 'next', referenceCandidateId: 'next', source: { ...f.input.candidate.identity.source, revision: current.revision } },
+    intent: { kind: 'whole-photo', treatment }, recipeDigest: 'next-recipe',
+    ownership: { ...f.input.candidate.ownership, referenceCandidateId: 'next', operation: 'whole-photo-catalog', baseEffectId: 'new-warm', ownedEffects: [
+      { layerId: 'base', effectId: 'new-exposure', role: 'whole-photo-exposure' }, { layerId: 'base', effectId: 'new-warm', role: 'whole-photo-temperature' },
+    ] },
+  };
+  const input: Extract<CreativeCandidateKeepInputV1, { kind: 'whole-photo-continuation' }> = {
+    ...f.input, kind: 'whole-photo-continuation', derivation, candidate, previewDocument: built.document,
+    evidence: { ...f.input.evidence, candidate: candidate.identity, recipeDigest: candidate.recipeDigest, source: candidate.identity.source },
+  };
+  let consumed = false;
+  const ports: CreativeCandidateKeepPortsV1 = { ...f.ports, host: { ...f.ports.host,
+    sourceHeadIsCurrent: () => useEditorStore.getState().document === current && useEditorStore.getState().history === history,
+    displayedCandidateIsCurrent: () => !consumed,
+    displayedCandidateMatchesDocument: (_frame, document) => document === input.previewDocument,
+    releaseForKeep: () => consumed ? null : { kind: 'creative-keep-frame-release-v1', token: input.frame.token },
+    consumeKeepRelease: () => { if (consumed) return false; consumed = true; return true; },
+  } };
+  return { f, current, history, input, ports };
+}
+
+describe('closed continuation of a kept whole-photo treatment', () => {
+  it('replaces the exact prior treatment in one model command and Undo restores it', async () => {
+    const f = await continuationFixture(); const result = await executeCreativeCandidateKeepV1(f.input, f.ports);
+    expect(result.code).toBe('committed'); expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    expect(useEditorStore.getState().document!.layers).toEqual(f.input.previewDocument.layers);
+    expect(useEditorStore.getState().document!.revision).toBe(f.current.revision + 1);
+    useEditorStore.getState().undo(); expect(useEditorStore.getState().document).toBe(f.current);
+    useEditorStore.getState().redo(); expect(useEditorStore.getState().document!.layers).toEqual(f.input.previewDocument.layers);
+  });
+  it('refuses a manual change to the prior whole-photo treatment with no new History', async () => {
+    const f = await continuationFixture(); f.current.layers[0]!.effects[0]!.params.temperature = .9;
+    expect((await executeCreativeCandidateKeepV1(f.input, f.ports)).code).toBe('refused');
+    expect(useEditorStore.getState().history).toBe(f.history);
   });
 });
