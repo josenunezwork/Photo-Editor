@@ -3,7 +3,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { CreativeInstrumentDocumentInputV1 } from './creativeSessionTypes';
 import { buildCreativeInitialDocumentV1 } from './candidateInitialDocumentV1';
-import { buildCreativeInstrumentDocumentV1 } from './instrumentDerivationV1';
+import { buildCreativeInstrumentDocumentV1, creativeInstrumentCommitMatchesPreviewV1 } from './instrumentDerivationV1';
 
 function input(): CreativeInstrumentDocumentInputV1 {
   const source = createDocument({ id: 'doc', name: 'Photo', width: 8, height: 4,
@@ -42,6 +42,21 @@ describe('creative light balance document', () => {
     expect(updated.document.layers).toHaveLength(2);
     expect(updated.document.layers.map(layer => layer.effects.length)).toEqual([2, 2]);
     expect(updated.document.layers.map(layer => layer.effects[1]!.params.exposure)).toEqual([0, 0]);
+  });
+  it('permits exact first publication IDs and refuses hidden parameter or graph changes', () => {
+    const args = input(); const preview = buildCreativeInstrumentDocumentV1(args);
+    const committedArgs = { ...args, ownership: { ...args.ownership, correctionLayerId: 'committed-top', correctionEffectId: 'committed-warm' },
+      insideExposureEffectId: 'committed-inside', outsideExposureEffectId: 'committed-outside' };
+    const committed = buildCreativeInstrumentDocumentV1(committedArgs);
+    if (!preview.ok || !committed.ok) throw new Error('instrument refused');
+    const matches = () => creativeInstrumentCommitMatchesPreviewV1(preview.document, committed.document, args.ownership,
+      committedArgs.ownership, args, committedArgs);
+    expect(matches()).toBe(true);
+    committed.document.layers[0]!.effects[1]!.params.exposure = .2;
+    expect(matches()).toBe(false);
+    committed.document.layers[0]!.effects[1]!.params.exposure = -.4;
+    committed.document.layers[1]!.hasMask = false;
+    expect(matches()).toBe(false);
   });
   it('refuses foreign exposure IDs, unapproved values and stale mask references', () => {
     const args = input(); const first = buildCreativeInstrumentDocumentV1(args);
