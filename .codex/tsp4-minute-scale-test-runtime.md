@@ -84,3 +84,50 @@ attributing them. Record rejections promptly when their ceiling is below the own
 Report workflow minutes removed separately from suite runtime reductions and concurrency gains.
 Include actual cold/warm policy, runtime version/renderer, isolation limits, source revisions,
 unresolved failures and local publish state. No push has been requested.
+
+## Initial results and necessary precision correction
+
+The additive `verify:full` command is integrated as `b2c6be68`, following independent review.
+It composes existing gates and preserves existing entrypoints. Its removed duplicate pass was
+347.00 s wall / 408.47 CPU; do not claim a measured CI or individual-suite improvement. Package
+and documentation checks remain part of final integration; the explicit shell chain does not
+justify another full execution of equivalent already-verified constituents.
+
+The first GPU experiment confirmed the same Chromium 149.0.7827.55 selects SwiftShader in the
+existing headless shell and ANGLE Metal / Apple M5 Pro with `channel: 'chromium'`. Both retain
+WebGL2, float color rendering and context loss. All eight unchanged full-size witness runs passed:
+
+| Witness | Shell wall samples | Hardware wall samples | Mean shell CPU | Mean hardware CPU |
+|---|---|---|---:|---:|
+| Raw checkpoint and context loss | 18.37 / 18.19 s | 14.64 / 11.18 s | 59.52 s | 11.02 s |
+| Keyless edit, mark and provenance | 35.22 / 35.92 s | 8.45 / 8.74 s | 254.92 s | 10.31 s |
+
+These are controlled witnesses, not a measured whole-suite saving. Full command experiments
+were held when the unchanged Metal LUT oracle failed, while blend/Blend If passed. The exact
+same parity configuration passes all three specs on SwiftShader. The original failure trace
+and original test/config sources are retained under `/private/tmp/tsp4-gpu`.
+
+> **DEVIATION (precision contract, 2026-09-06): a blanket browser-only switch cannot preserve
+> the old hardware-interpolation promise.** CPU RGB is approximately
+> (0.235827748, 0.523839754, 0.553077754), while Metal's hardware interpolation gives
+> (0.236046031, 0.522872686, 0.553904355), beyond the unchanged 0.00005 bound. Explicit shader
+> interpolation matches the CPU bound. Independent arithmetic reproduces the Metal result to
+> 1.3e-8 by rounding lattice fractions (0.71, 0.31, 0.37) to 1/256 steps. The filtering extension
+> promises availability, not that application error bound; this does not establish a defective
+> GPU or a nonconformant driver. The existing test explicitly forces raw hardware interpolation,
+> so preserving its obsolete mode assertion literally is impossible on this device.
+
+Root approved a bounded product correction: canonical highp trilinear shader interpolation using
+eight exact lattice texelFetch samples, NEAREST texture state, and removal of the obsolete mode
+uniform/selection. Keep domain normalization, size limits, nonlinear off-grid samples, alpha and
+all numerical tolerances. Update the browser and co-located GPU oracle to exercise the corrected
+shipped contract, record any exact title mapping, and retain the original failure as evidence.
+GIMP_ALGORITHMS' hardware-filter wording needs correction, ADR 0038 a dated clarification and the
+changelog a user-visible precision entry. Do not route parity to software to hide the discrepancy.
+
+The GPU lane owns texture3d, color LUT shader, executor binding, paired GPU tests and the two
+algorithm documents after checking source readers. Root owns this spec/changelog. Independent
+precision review is `astra_lut_precision`. Subsequent acceptance includes Metal and SwiftShader
+parity, executor-path proof, a representative full-image LUT cost check, complete browser commands
+and the affected unit/coverage/build gates. No tolerance reduction or platform-specific forced
+renderer is authorized.
