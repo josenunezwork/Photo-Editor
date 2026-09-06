@@ -18,6 +18,7 @@ export function SeriesMemoryPanel({ projectId, examples, projection, previewUrls
     {local.map((example, index) => <article key={example.id} className="space-y-2 rounded border border-border p-2" aria-label={copy.example(index + 1)}>
       {previewUrls[example.id] ? <img src={previewUrls[example.id]} alt={copy.example(index + 1)} className="max-h-32 max-w-full rounded object-contain" /> : <p className="text-xs text-secondary">{copy.unavailable}</p>}
       <p className="text-xs text-secondary">{copy.saved}</p>
+      <p className="text-xs text-secondary">{copy.reuseTemperature}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || !previewUrls[example.id]} onClick={() => onUse(example.id)} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.useExample}</button>
         <button type="button" disabled={busy} onClick={() => onDelete(example.id)} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.deleteExample}</button>

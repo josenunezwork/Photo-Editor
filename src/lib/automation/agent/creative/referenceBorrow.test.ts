@@ -96,4 +96,20 @@ describe('same-document temperature borrowing', () => {
     const context = fixture();
     expect(borrow('earlier', [previous(context)], context, () => value)).toEqual({ code: 'refused', reason: 'unsupported-intent' });
   });
+  it('borrows only temperature through attested light-balance lineage without replacing current exposure ownership', () => {
+    const source = fixture();
+    const ownership = { ...source.ownership, operation: 'light-balance' as const };
+    const context = { ...source, ownership, parent: { ...source.parent, ownership } };
+    const selected = previous(context);
+    const port = { resolveBorrowSource: () => selected, readTemperature: () => 120 };
+    expect(borrowCreativeReferenceTemperatureV1('earlier', context, port)).toEqual({ code: 'compiled', request: {
+      kind: 'correction', target: 'region', temperaturePermille: 120, tint: 0, preservation: 'keep-complement',
+      semanticEditId: ownership.semanticEditId, regionAcceptanceId: context.region.acceptanceId,
+      parentCandidateId: context.parent.identity.candidateId, referenceCandidateId: context.parent.identity.referenceCandidateId,
+    } });
+    expect(context.ownership).toBe(ownership);
+    expect(borrowCreativeReferenceTemperatureV1('earlier', context, { ...port, resolveBorrowSource: () => null }).code).toBe('refused');
+    expect(borrowCreativeReferenceTemperatureV1('earlier', { ...context, region: { ...context.region, acceptanceId: 'other' } }, port).code).toBe('refused');
+  });
+
 });

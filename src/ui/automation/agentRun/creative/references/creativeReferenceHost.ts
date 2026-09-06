@@ -1,7 +1,7 @@
 import { createCreativeReferenceResourcesV1 } from '@/lib/automation/agent/creative/referenceResources';
 import { CREATIVE_REFERENCE_DECODED_BYTES_V1, CREATIVE_REFERENCE_SOURCE_BYTES_V1 } from '@/lib/automation/agent/creative/referenceAdmission';
 import { borrowCreativeReferenceTemperatureV1 } from '@/lib/automation/agent/creative/referenceBorrow';
-import { parseCreativeProjectExampleV1 } from '@/lib/automation/agent/creative/memoryEvents';
+import { parseCreativeMemoryEventV1, parseCreativeProjectExampleV1 } from '@/lib/automation/agent/creative/memoryEvents';
 import { projectCreativeMemoryV1 } from '@/lib/automation/agent/creative/memoryProjection';
 import { parseCreativeTypedCandidateV1 } from '@/lib/automation/agent/creative/creativeCandidateTemplate';
 import type { CreativeCorrectionCompileContextV1, CreativeCorrectionIntentV1, CreativeLocalReferenceV1, CreativeMemoryEventV1, CreativeMemoryProjectionV1, CreativeProjectExampleV1, CreativeReferenceBorrowPortV1, CreativeTypedCandidateV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
@@ -31,7 +31,7 @@ export const CREATIVE_REFERENCE_HOST_COPY = Object.freeze({
   selected: 'Local reference selected for comparison.',
   saved: 'Example saved in this project.',
   loaded: 'Saved examples loaded for review.',
-  proposed: 'Example treatment proposed for review.',
+  proposed: 'Saved temperature proposed for review.',
   deleted: 'Example deleted from this project.',
   revoked: 'The undone choice no longer contributes preference evidence.',
   failed: 'This reference is unavailable or the operation could not finish.',
@@ -42,6 +42,10 @@ export const CREATIVE_REFERENCE_HOST_COPY = Object.freeze({
 export interface CreativeReferenceHostOptionsV1 {
   getSaveContext(): Omit<CreativeProjectExampleV1, 'version' | 'id' | 'previewDigest' | 'createdAt'> | null;
   captureCurrentPreview(): Promise<Blob | null>;
+  /** Live Assignment provenance for an explicitly saved choice, independent of the example's nullable origin. */
+  getPreferenceBinding?(): Pick<CreativeProjectExampleV1, 'projectId' | 'assignmentId'> | null;
+  /** Install exact-command Undo observation before the first asynchronous write. */
+  onPreferenceRecording?(event: CreativeMemoryEventV1): boolean;
   onPropose(treatment: CreativeTypedCandidateV1): boolean | Promise<boolean>;
   getBorrowContext?(): CreativeCorrectionCompileContextV1 | null;
   borrowPort?: CreativeReferenceBorrowPortV1;
@@ -85,6 +89,7 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
   const listeners = new Set<() => void>();
   let snapshot = Object.freeze({
     local: null as CreativeLocalReferenceV1 | null,
+    inspectedExampleId: null as string | null,
     localPreviewUrl: null as string | null,
     examples: Object.freeze([]) as readonly CreativeProjectExampleV1[],
     previewUrls: Object.freeze({}) as Readonly<Record<string, string>>,
@@ -129,7 +134,7 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
     if (changedProject) { removeLocal(); draft = null; draftKey = ''; }
     projectId = nextProject;
     clearSavedUrls();
-    update({ examples: Object.freeze([]), previewUrls: Object.freeze({}), projection: null, memoryPaused: false, busy: nextProject !== null, status: 'idle' });
+    update({ inspectedExampleId: null, examples: Object.freeze([]), previewUrls: Object.freeze({}), projection: null, memoryPaused: false, busy: nextProject !== null, status: 'idle' });
     if (nextProject === null) return true;
     const urls: Record<string, string> = {};
     try {
@@ -213,7 +218,7 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
       const unavailable = () => {
         if (current(epoch)) {
           clearSavedUrls();
-          update({ examples: Object.freeze([]), previewUrls: Object.freeze({}), projection: null, status: 'failed' });
+          update({ inspectedExampleId: null, examples: Object.freeze([]), previewUrls: Object.freeze({}), projection: null, status: 'failed' });
         }
         return false;
       };
@@ -230,8 +235,8 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
         // Explicit reuse borrows only the supported temperature property. The
         // caller receives an inert catalog proposal, never a Keep or grant.
         const shown = await options.onPropose(Object.freeze({ templateId: 'temperature-v1', temperaturePermille: treatment.temperaturePermille }));
-        if (!shown) { if (current(epoch)) update({ status: 'failed' }); return false; }
-        if (current(epoch)) update({ status: 'proposed' });
+        if (!shown) { if (current(epoch)) update({ inspectedExampleId: null, status: 'failed' }); return false; }
+        if (current(epoch)) update({ inspectedExampleId: exampleId, status: 'proposed' });
         return true;
       } catch { if (current(epoch)) update({ status: 'failed' }); return false; }
       finally { if (current(epoch)) update({ busy: false }); }
@@ -251,9 +256,14 @@ export function createCreativeReferenceHostV1(options: CreativeReferenceHostOpti
       finally { if (current(epoch)) update({ busy: false }); }
     },
     async savePreference(event: CreativeMemoryEventV1): Promise<boolean> {
-      const active = context();
+      const active = options.getPreferenceBinding ? options.getPreferenceBinding() : context();
       if (disposed || snapshot.busy || !active?.assignmentId || active.projectId !== projectId) return false;
       if (snapshot.memoryPaused) { update({ status: 'memoryPaused' }); return false; }
+      const parsed = parseCreativeMemoryEventV1(event);
+      if (!parsed || parsed.verdict === 'revoked') { update({ status: 'failed' }); return false; }
+      try {
+        if (options.onPreferenceRecording && !options.onPreferenceRecording(parsed)) { update({ status: 'failed' }); return false; }
+      } catch { update({ status: 'failed' }); return false; }
       const epoch = generation;
       update({ busy: true });
       try {

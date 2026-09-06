@@ -36,7 +36,7 @@ export function borrowCreativeReferenceTemperatureV1(
     || context.region.acceptanceId !== context.ownership.regionAcceptanceId) {
     return { code: 'refused', reason: 'stale-region' };
   }
-  if (context.ownership.operation !== 'color-temperature'
+  if ((context.ownership.operation !== 'color-temperature' && context.ownership.operation !== 'light-balance')
     || context.ownership.semanticEditId !== parent.ownership.semanticEditId
     || selected.ownership.semanticEditId !== context.ownership.semanticEditId
     || context.ownership.referenceCandidateId !== parent.identity.referenceCandidateId) {

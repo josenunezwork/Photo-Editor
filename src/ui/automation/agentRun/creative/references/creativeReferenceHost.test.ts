@@ -182,4 +182,34 @@ describe('actual creative reference browser and Library adapter', () => {
     host.dispose();
   });
 
+  it('binds explicit preference evidence to the live Assignment while preserving a project-owned example with no originating Assignment', async () => {
+    const config = options();
+    const saved = config.getSaveContext()!;
+    config.getSaveContext = () => ({ ...saved, assignmentId: null });
+    config.getPreferenceBinding = () => ({ projectId: 'project', assignmentId: 'live-ephemeral-assignment' });
+    const host = createCreativeReferenceHostV1(config);
+    await host.load('project'); await host.saveCurrent();
+    const example = host.getSnapshot().examples[0]!;
+    expect(example.assignmentId).toBeNull();
+    expect(host.getSnapshot().inspectedExampleId).toBeNull();
+    expect(await host.use(example.id)).toBe(true);
+    expect(host.getSnapshot().inspectedExampleId).toBe(example.id);
+    const event: CreativeMemoryEventV1 = { version: 'creative-memory-event-v1', eventId: 'kept-command', exampleId: example.id, settlementId: 'kept-command', comparedProperty: 'temperature', verdict: 'support', sourceDigest: 'c'.repeat(64), createdAt: 100 };
+    const observer = vi.fn(() => false);
+    config.onPreferenceRecording = observer;
+    expect(await host.savePreference(event)).toBe(false);
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ events: [] });
+    observer.mockReturnValue(true);
+    expect(await host.savePreference(event)).toBe(true);
+    expect(observer).toHaveBeenCalledTimes(2);
+    expect(host.getSnapshot().projection?.supportingSources).toBe(1);
+    config.getPreferenceBinding = () => null;
+    config.getSaveContext = () => null;
+    expect(await host.revoke(event.settlementId, { projectId: 'project', assignmentId: 'live-ephemeral-assignment' })).toBe(true);
+    expect(host.getSnapshot().projection?.supportingSources).toBe(0);
+    expect(await host.savePreference(event)).toBe(false);
+    expect(host.getSnapshot().examples[0]!.assignmentId).toBeNull();
+    host.dispose();
+  });
+
 });

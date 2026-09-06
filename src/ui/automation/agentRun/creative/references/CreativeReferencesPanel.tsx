@@ -39,7 +39,7 @@ export function CreativeReferencesPanel({ host, projectId, borrowChoices = [], p
       {preferenceChoices.some((choice) => choice.event.verdict !== 'revoked') && <section aria-label={copy.preferenceTitle} className="space-y-2 rounded border border-control p-3">
         <h3 className="text-xs font-semibold text-primary">{copy.preferenceTitle}</h3>
         <p className="text-xs text-secondary">{copy.preferenceDescription}</p>
-        {preferenceChoices.filter((choice) => choice.event.verdict !== 'revoked').map((choice) => <div key={choice.event.eventId} className="space-y-1">
+        {preferenceChoices.filter((choice) => choice.event.verdict !== 'revoked').map((choice) => <div key={`${choice.event.eventId}:${choice.event.verdict}`} className="space-y-1">
           <p className="text-xs text-secondary">{copy.preferenceProvenance(choice.event.exampleId, choice.event.verdict)}</p>
           <button type="button" disabled={state.busy || state.memoryPaused} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50"
             onClick={() => { void host.savePreference(choice.event); }}>{copy.preferenceAction(choice.label)}</button>
