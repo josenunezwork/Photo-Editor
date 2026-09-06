@@ -388,6 +388,9 @@ export interface CreativeSessionViewV1 {
   readonly displayedBinding: CreativeDraftBindingV1 | null;
   readonly draftBinding: CreativeDraftBindingV1 | null;
   readonly regionStatus: 'none' | 'candidate' | 'accepted' | 'stale';
+  /** Distinguishes the claim being checked. Only preserve-complement claims unchanged outside pixels. */
+  readonly proofKind: CreativeCandidateAcceptanceEvidenceV1['kind'] | null;
+  /** Verification lifecycle for proofKind; this status alone never establishes a preservation claim. */
   readonly preservationStatus: 'not-requested' | 'pending' | 'proven' | 'unverifiable' | 'failed';
   readonly actions: Readonly<Record<CreativeActionIdV1, CreativeActionAvailabilityV1>>;
   readonly refusal: CreativeRefusalCodeV1 | null;
