@@ -3,7 +3,7 @@
 Owner request (2026-09-05): audit and optimize all suites using several subagents, up to 20.
 Baseline source: `1b560ac34dba8bc6fec93c5352f6ba809a2376c2` (completed APS1 pilot).
 Integration branch: `codex/test-suite-performance`.
-Status: accepted implementations integrated; final whole-suite verification pending.
+Status: complete; accepted implementations and final integration gates verified locally.
 
 ## Read first
 
@@ -448,7 +448,7 @@ to remove this small measurement difference. Playwright retains its local list r
 failure traces. Coverage retains all seven aggregate surfaces and 28 floors, with debug timing
 for collection/merge/remap/backfill/reporting. No coverage baseline exists yet.
 
-Final whole-suite comparison is pending. Per-step exclusive durations subtract the union of
+The final whole-suite comparison is recorded below. Per-step exclusive durations subtract the union of
 immediate child intervals; root/sibling intervals can overlap and may extend beyond the result's
 clock boundary. Keep step envelopes and result durations separate rather than forcing a false
 exclusive wall budget.
@@ -485,3 +485,139 @@ No claim is made that setup caused the race. Verification resumes with typecheck
 full Vitest run, coverage and both browsers. The already-green full verification and artifact
 checks remain evidence for the pre-repair revision; this final repair changes only test input
 and documentation, so it does not invalidate emitted product behavior or artifact boundaries.
+
+## Final result — verified locally
+
+The complete test-only implementation is `a5a61e678f09abd29ef124897f54fb34a90d001c`,
+branch `codex/test-suite-performance`. All remaining gates passed on that clean, unchanged
+revision. The final documentation closure changes only this spec and PLAN. Nineteen test/harness
+files changed relative to the TSP1 baseline; there are no product, runner-config, threshold,
+calibration-corpus, npm-alias, or live-evaluator changes. No push or deployment was requested.
+
+| Gate | Outcome | Runner elapsed | Command elapsed |
+| --- | --- | --- | --- |
+| Full serial Vitest | 1,078 passing files / 14,288 passing tests; one existing file/test skip | 364.99 s | 365.39 s |
+| Full serial V8 coverage | Same file/test enumeration; all 28 floors pass | 471.45 s | 472.53 s |
+| Default Playwright | 122 ordinary passes, zero retries | 424.180 s | 424.61 s |
+| Agent Playwright | 143 ordinary passes plus one narrow historical expected failure, zero retries | 613.361 s | 613.76 s |
+
+The sole Vitest skip remains Node's unavailable WebGL2 LUT test; its real-GPU browser counterpart
+passed. Agent's sole expected failure is the known adjustment-authoring continuation defect,
+5.647 s in the final run. Its strict preconditions all passed before the deliberate assertion.
+The formerly expected-failing plan-drift test is now a strict normal pass. The repaired Look test
+passed both the complete suite and coverage; the real-browser Look/critic cases also passed.
+
+`npm run verify`, standalone privacy and bundle checks passed on `fa0495f1`, before the final
+Look test-input repair. Final `a5a61e67` additionally passed typecheck, targeted ESLint, docs,
+all tests and coverage. The test-only repair does not affect product compilation. Final standalone
+budgets were entry 291.96/340 kB, boot 518.82/524, precache 1028.73/1126, Agent 405.08/430,
+non-Agent 348.02/351; WASM 18702.12/19100 raw and 5677.24/5850 gzip. Shape/privacy guards pass.
+The optional shipped/agentic/live/hosted-database configurations were audited but not rerun because
+these edits do not touch their distinct artifact or authority boundaries; no provider was billed.
+
+### Full-suite comparison
+
+| Suite | Before runner elapsed | After runner elapsed | Observed reduction |
+| --- | --- | --- | --- |
+| Serial Vitest | 387.83 s | 364.99 s | 22.84 s / 5.9% |
+| Default browser | approximately 456 s | 424.180 s | approximately 31.8 s / 7.0% |
+| Agent browser | approximately 768 s | 613.361 s | approximately 154.6 s / 20.1% |
+| Three-suite serial total | approximately 26.86 min | 23.38 min | approximately 3.49 min / 13.0% |
+
+These are local observations with the same Node/dependencies, serial worker counts and isolation.
+Before browser suite walls were rounded by the list reporter; after values come from exact
+reporter metadata. Summed case durations provide a second comparison: default 451.936 ->
+420.659 s (6.92% lower), Agent 764.731 -> 610.530 s (20.16% lower). Do not mix those sums
+with shell wall. After runs include the small passive reporters described above; one full run
+per revision does not establish a portable statistical performance guarantee. Focused repeated
+samples separately support the accepted changes. No baseline coverage/whole-suite CPU record
+exists, so no full-suite CPU-reduction percentage or historical coverage speedup is claimed.
+
+### Current compute and coverage cost
+
+| Command | Reported user + system CPU | Reported maximum RSS |
+| --- | --- | --- |
+| Plain serial Vitest | 430.99 s | 865,632,256 bytes |
+| Coverage | 553.68 s | 2,305,294,336 bytes |
+| Default browser | 1,506.06 s | 858,112,000 bytes |
+| Agent browser | 2,814.83 s | 1,329,954,816 bytes |
+
+Multi-process CPU may exceed elapsed time. These are macOS `time -l` command metrics, not
+machine-wide CPU or summed concurrent process-tree memory. In the three-suite comparison,
+browsers account for 74.0% of current elapsed time and 90.9% of reported CPU. Repeated focused
+measurements did establish CPU reductions for mounted fixtures (22.2%), script work (45.9%),
+and the two warp cases (59.8%); their percentages are not extrapolated to the whole suite.
+
+Coverage adds 107.14 s command wall (29.3%), 122.69 s reported CPU (28.5%), and raises maximum
+RSS 2.66 times in this same-source pair. Debug output attributes just 15.302 s to coverage
+creation: 10.685 s raw read/parse/cumulative merge, 2.946 s executed-source conversion/remap,
+and 1.671 s backfill/final remap. Reported file execution grows 62.922 s. These overlapping
+phase observations are not an exclusive wall decomposition. HTML generation is not the main
+cost; preserving the seven gated surfaces and full corpus matters more than chasing a small
+backfill-path hypothesis. The source-path-with-spaces observation in the installed provider is
+a follow-up lead, not a proven correctness defect or a reason to alter dependencies here.
+
+### Updated large-scale priorities from complete timings
+
+The passive Playwright analysis subtracts each child's interval union from its parent and then
+sweeps all timestamps globally. Same-category overlap counts once; different-category overlap
+gets its own bucket. This avoids double-counting nested polling and Evaluate work.
+
+| Recorded category | Default browser | Agent browser |
+| --- | --- | --- |
+| Native actions | 127.535 s | 132.303 s |
+| Assertions/polling excluding nested APIs | 102.584 s | 203.038 s |
+| Evaluate operations | 90.972 s | 182.464 s |
+| Navigation/reload | 38.396 s | 50.571 s |
+| Explicit screenshot APIs | 17.844 s | 0.976 s |
+| Fixture startup | 6.152 s | 6.954 s |
+| Teardown | 6.129 s | 9.120 s |
+
+Remaining time includes other work, concurrent categories and unrecorded intervals. These are
+operation elapsed spans, not CPU attribution: a click includes actionability/protocol/event and
+rendering work; Evaluate includes awaited signals and persistence; trace costs remain spread
+across operations. Explicit screenshots do not include every diagnostic capture.
+
+1. **Browser actions/readiness/evaluations remain first.** They account for about 81% of combined
+   browser wall. The main Agent file is 361.070 s, down from 408.600 s; default editor 134.762 s,
+   down from 157.200 s; CR8 remains 65.568 s with all trials intact. Trace a bounded slow operation
+   through actionability, thumbnails, recovery and readbacks before deciding on product changes.
+   One retained desktop mark-reading case spent 20.900 s waiting for the Pixel Provenance
+   Inspector inside a 30.403 s test; inspect that readiness/render path without removing the
+   assertion. Default's three browser launches total only 461 ms: generic startup pooling cannot
+   save minutes (Agent browser launch totaled 137 ms).
+2. **Fixture specialization has demonstrated value.** Touch totals 119.800 -> 56.754 s; the two
+   changed phone cases 67.600 -> 5.215 s (92.3% lower). V3 totals 86.100 -> 52.561 s. Keep the
+   full-size layered/provenance witnesses; use measured context to find other interaction-only
+   consumers, not a blanket dimension sweep.
+3. **Vitest lifecycle needs a different probe.** Setup is now 5.382 s, only 1.894 s across all
+   898 Node files. The arithmetic residual outside five reported phases remains 129.479 s,
+   35.47% of suite wall. Measure worker bootstrap/teardown boundaries on a small cohort while
+   preserving fresh processes. Repeated workspace collection is only 5.460 s across 13 files,
+   so splitting those modules solely for test speed cannot explain a multi-minute opportunity.
+4. **Coverage and orchestration are distinct.** Most added coverage cost occurs during execution;
+   measure its raw merge stage before provider changes. CI already avoids a duplicate plain
+   unit run. Independent CI lanes can lower waiting time but add provisioning and resource use;
+   evaluate them with runner-minutes as well as wall. Keep artifact identity and shared inbox/
+   evidence-writer isolation explicit. These architectural experiments are documented follow-up
+   opportunities, not unverified changes landed as part of this completed pass.
+
+### Evidence inventory
+
+- Gate receipts: `/private/tmp/tsp1-final-gates.json`, with source SHA, commands, times, exit codes
+  and final clean status; initial build/privacy/budget receipts in
+  `/private/tmp/tsp1-final-gates-attempt-1.json`.
+- Complete logs: `/private/tmp/tsp1-final-{verify,privacy,bundle-budget,typecheck,docs,vitest-full,
+  coverage,playwright-default,playwright-agent}.log` (one file per gate).
+- Failed first Vitest attempt preserved separately as
+  `/private/tmp/tsp1-final-vitest-full-attempt-1.log`; diagnostic export has the same attempt suffix.
+- Final scalar/step JSON: `/private/tmp/tsp2-final-{vitest-full,coverage}-phases.json` and
+  `/private/tmp/tsp2-final-playwright-{default,agent}-steps.json`.
+- Detailed interpretation and every browser file comparison:
+  `/private/tmp/tsp2-final-vitest-analysis.md`, `/private/tmp/tsp2-final-coverage-analysis.md`,
+  `/private/tmp/tsp2-final-default-browser-analysis.md`, and
+  `/private/tmp/tsp2-final-agent-browser-analysis.md`.
+
+Temporary raw evidence can expire; this committed record retains the scope, outcomes, main
+measurements, caveats, rejected experiment and justified next targets. Final documentation changes
+receive `docs:check` and a whitespace check before the local closure commit.

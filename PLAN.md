@@ -58,7 +58,6 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **TSP1 — Test-suite performance (2026-09-05)** — Audit all verification families and implement measured compute/time reductions without weakening evidence. [Spec](.codex/tsp1-test-suite-performance.md).
 - 🔵 **The last three open items (2026-09-01)** — LIVE1 and the QR2 pilot landed with IMP62 wave 1;
   IMP62 waves 1, 2, 4a, 4b and B1 have landed. See the entry under "Recent rounds" for what is
   left to confirm.
@@ -2204,10 +2203,24 @@ and reader-tracing deviation are recorded in the spec. The owner has now request
 of the complete test system; that is separate follow-up work with its own baseline and plan.
 
 
-## TSP1 — Test-suite performance (2026-09-05)  🔵
+## TSP1 — Test-suite performance (2026-09-05)  ✅
 
 The owner requested a comprehensive suite audit and optimization with several subagents, up to 20.
 [The plan](.codex/tsp1-test-suite-performance.md) records the APS1 full-run baseline, disjoint
 implementation ownership, serial measurement slots, isolation constraints, and acceptance gates.
 Optimize repeated setup, fixture input, clocks, scans, and browser work only when equivalent
 coverage and behavior are demonstrated. Keep complete diagnostics and the canonical serial gates.
+
+**Status note (2026-09-05):** completed the measured pass after 18 Astra whole-system audits.
+Test/harness changes retain file/context isolation, all coverage floors, calibration samples and
+pixel/history/authority proof. Full serial Vitest passes 14,288 tests (one existing skip),
+coverage passes every threshold, default Chromium passes 122, and Agent Run records 144 expected
+outcomes (143 ordinary passes and one narrow historical expected failure). A malformed drift
+fixture is now a strict passing regression test; a separately baseline-reproduced Look input race
+was repaired without relaxing inspection counts. Verify, privacy and bundle gates pass; final
+source is `a5a61e67`, with this documentation-only closure afterward. Observed three-suite wall
+fell from approximately 26.86 to 23.38 minutes (13%); Agent fell about 20%, default 7%, Vitest 6%.
+The spec records focused CPU/RSS evidence, passive full-run attribution, the rejected screenshot
+experiment, and bounded next investigations into browser work, isolated-runner lifecycle and
+coverage. CI scheduling and runtime architecture changes remain measured follow-up opportunities.
+Committed locally on `codex/test-suite-performance`; no publication requested.
