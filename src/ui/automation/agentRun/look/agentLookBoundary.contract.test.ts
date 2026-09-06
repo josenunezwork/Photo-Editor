@@ -60,10 +60,15 @@ function projectSources(roots: readonly string[], options: { readonly includeTes
   return found.sort();
 }
 
+// One fresh filesystem snapshot per isolated test file, including untracked
+// sources. Both needles retain their raw-text (including comments) semantics.
+let productionSources: readonly { path: string; text: string }[] | undefined;
+
 /** Which production files mention `needle` at all. */
 function productionMentioning(needle: string): readonly string[] {
-  return projectSources(['src', 'scripts'], { includeTests: false })
-    .filter((path) => source(path).includes(needle));
+  productionSources ??= projectSources(['src', 'scripts'], { includeTests: false })
+    .map((path) => ({ path, text: source(path) }));
+  return productionSources.filter(({ text }) => text.includes(needle)).map(({ path }) => path);
 }
 
 const ENTRY = 'src/ui/automation/agentRun/run/agentLookEntry.ts';

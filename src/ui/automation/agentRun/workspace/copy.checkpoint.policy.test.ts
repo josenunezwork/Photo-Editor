@@ -85,15 +85,26 @@ const CHECKPOINT_STATUS_CODES = Object.keys(
  * copy look reachable. The path-bearing source union remains the class-B/C
  * boundary, so an extracted call site is admitted without losing locality.
  */
+// These sources are read afresh for each isolated test file. Reuse only their
+// syntax trees across the copy/setter checks; every visitor still runs unchanged.
+const presentationTrees = new Map<string, { source: string; tree: ts.SourceFile }>();
+const presentationTree = (path: string, source: string): ts.SourceFile => {
+  const cached = presentationTrees.get(path);
+  if (cached?.source === source) return cached.tree;
+  const tree = ts.createSourceFile(
+    path,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  presentationTrees.set(path, { source, tree });
+  return tree;
+};
+
 const presentationReadsTableKey = (table: string, code: string): boolean => {
   for (const { path, source } of AGENT_RUN_PRESENTATION_SOURCES) {
-    const sourceFile = ts.createSourceFile(
-      path,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    );
+    const sourceFile = presentationTree(path, source);
     let found = false;
     const visit = (node: ts.Node): void => {
       if (
@@ -135,13 +146,7 @@ const inlineStatusSetterCall = (
   path: string,
   source: string,
 ): string | null => {
-  const sourceFile = ts.createSourceFile(
-    path,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  const sourceFile = presentationTree(path, source);
   let offender: string | null = null;
   const visit = (node: ts.Node): void => {
     if (
@@ -227,13 +232,7 @@ describe('checkpoint status copy table', () => {
     */
     const fedFromTheseTables = new Set<string>();
     for (const { path, source } of AGENT_RUN_PRESENTATION_SOURCES) {
-      const file = ts.createSourceFile(
-        path,
-        source,
-        ts.ScriptTarget.Latest,
-        true,
-        path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-      );
+      const file = presentationTree(path, source);
       const visit = (node: ts.Node): void => {
         if (
           ts.isCallExpression(node) &&

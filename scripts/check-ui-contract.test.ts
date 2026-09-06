@@ -38,6 +38,12 @@ const CONFIG_SOURCE = readTailwindConfigSource();
 const TOKENS = bareVarColorTokens(CONFIG_SOURCE);
 const RULE = tokenAlphaModifierRule(CONFIG_SOURCE);
 
+// Both real-tree guards inspect the same bytes within this isolated test file.
+// Keep their distinct regex/semantic evaluations and diagnostic assertions.
+let shippingSources: ReturnType<typeof readSourceFiles> | undefined;
+const readShippingSources = (): ReturnType<typeof readSourceFiles> =>
+  shippingSources ??= readSourceFiles();
+
 function fires(line: string, rule: Rule = RULE): boolean {
   return collectViolations([rule], [{ file: 'fixture.tsx', source: line }]).length === 1;
 }
@@ -147,7 +153,7 @@ describe('rule 5 — token colours never take an opacity modifier', () => {
 
 describe('the shipping tree', () => {
   it('has no contract violations', () => {
-    expect(collectUiContractViolations(buildRules(CONFIG_SOURCE), readSourceFiles())).toEqual([]);
+    expect(collectUiContractViolations(buildRules(CONFIG_SOURCE), readShippingSources())).toEqual([]);
   });
 });
 
@@ -318,7 +324,7 @@ describe('fixedPaletteColorPattern (rule 6)', () => {
   });
 
   it('leaves the shipped tree clean', () => {
-    const violations = collectViolations(buildRules(CONFIG_SOURCE), readSourceFiles());
+    const violations = collectViolations(buildRules(CONFIG_SOURCE), readShippingSources());
     expect(violations).toEqual([]);
   });
 });

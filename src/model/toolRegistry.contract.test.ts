@@ -176,6 +176,9 @@ function bindingBefore(source: string, index: number): string {
 
 /** Every per-tool map or set a source file declares itself. */
 function findPerToolMaps(source: string, file: string): Finding[] {
+  // Every matcher below requires this literal; comment blanking cannot create it.
+  // Keep reading the whole tree so new, including untracked, declarations count.
+  if (!source.includes('ToolId')) return [];
   const code = blankComments(source);
   const findings: Finding[] = [];
 

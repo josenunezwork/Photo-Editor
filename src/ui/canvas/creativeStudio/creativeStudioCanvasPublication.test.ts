@@ -681,8 +681,13 @@ describe('Creative Studio Canvas publication', () => {
       }
       return null;
     };
+    // The closure scan's source trees are immutable. Index each tree once even
+    // when several reached functions belong to the same file.
+    const functionIndexes = new Map<string, Map<string, TS.Node>>();
     /** Every named function in the file, including ones nested inside another body. */
     const functionsIn = (file: string) => {
+      const cached = functionIndexes.get(file);
+      if (cached) return cached;
       const map = new Map<string, TS.Node>();
       const walk = (node: TS.Node): void => {
         if (ts.isFunctionDeclaration(node) && node.name) map.set(node.name.text, node);
@@ -691,11 +696,16 @@ describe('Creative Studio Canvas publication', () => {
         ts.forEachChild(node, walk);
       };
       ts.forEachChild(parse(file), walk);
+      functionIndexes.set(file, map);
       return map;
     };
+    type ImportBinding = { target: string | null; exported: string; spec: string };
+    const bindingIndexes = new Map<string, Map<string, ImportBinding>>();
     /** Value imports and re-exports, so a callee can be followed into its own file. */
     const bindingsIn = (file: string) => {
-      const map = new Map<string, { target: string | null; exported: string; spec: string }>();
+      const cached = bindingIndexes.get(file);
+      if (cached) return cached;
+      const map = new Map<string, ImportBinding>();
       for (const statement of parse(file).statements) {
         if (ts.isImportDeclaration(statement) && statement.importClause && !statement.importClause.isTypeOnly
           && statement.importClause.namedBindings && ts.isNamedImports(statement.importClause.namedBindings)
@@ -711,6 +721,7 @@ describe('Creative Studio Canvas publication', () => {
           for (const element of statement.exportClause.elements) map.set(element.name.text, { target, exported: (element.propertyName ?? element.name).text, spec: statement.moduleSpecifier.text });
         }
       }
+      bindingIndexes.set(file, map);
       return map;
     };
 

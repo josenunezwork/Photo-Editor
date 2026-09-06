@@ -203,6 +203,10 @@ function historyEntryReaderSites(): readonly EntryReaderSite[] {
   const sites: EntryReaderSite[] = [];
   for (const path of productionSourceFiles(sourceRoot)) {
     const source = readFileSync(path, 'utf8');
+    // A matching object must have a property named `required`. Without any
+    // escape character that spelling must occur literally; escaped identifiers
+    // and strings always take the unchanged full-parser path.
+    if (!source.includes('required') && !source.includes('\\')) continue;
     const tree = ts.createSourceFile(
       path,
       source,
