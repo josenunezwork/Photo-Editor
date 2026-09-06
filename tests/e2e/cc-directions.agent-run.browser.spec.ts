@@ -121,6 +121,7 @@ test('CC-D1: screened directions preserve A-B-A and Compare before explicit refe
     expect(maps.length).toBeGreaterThan(0);
     expect(maps.some(map => map.events >= 6)).toBe(true);
     for (const map of maps) {
+      expect(map.documentId).toBe(source.id);
       expect(map.maximumTotal).toBeLessThanOrEqual(4);
       expect(map.maximumAlternatives).toBeLessThanOrEqual(3);
       expect(map.currentTotal).not.toBeNull(); expect(map.referenceRetained).toBe(true);

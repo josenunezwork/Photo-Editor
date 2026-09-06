@@ -8,6 +8,8 @@ interface DirectionFrameObservation {
 interface CandidateMapObservation {
   map: WeakRef<Map<unknown, unknown>>;
   referenceId: string;
+  documentId: string;
+  sessionId: string;
   maximumTotal: number;
   maximumAlternatives: number;
   events: number;
@@ -66,16 +68,18 @@ export async function installCcDirectionObservations(page: Page) {
         const candidateId = ownData(identity, 'candidateId');
         const referenceId = ownData(identity, 'referenceCandidateId');
         const digest = ownData(value, 'recipeDigest');
+        const sessionId = ownData(identity, 'sessionId');
+        const documentId = ownData(ownData(identity, 'source'), 'documentId');
         const kind = ownData(ownData(value, 'intent'), 'kind');
         if (typeof key === 'string' && key === candidateId && typeof referenceId === 'string'
-          && typeof ownData(identity, 'sessionId') === 'string' && typeof ownData(identity, 'sequence') === 'number'
+          && typeof sessionId === 'string' && typeof documentId === 'string' && typeof ownData(identity, 'sequence') === 'number'
           && typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)
           && typeof kind === 'string' && ['initial', 'whole-photo', 'correction', 'light-balance'].includes(kind)
           && ownData(ownData(value, 'ownership'), 'referenceCandidateId') === referenceId) {
           let observed = recorder.maps.find(item => item.map.deref() === this);
           if (!observed) {
             if (recorder.maps.length >= 4) { recorder.overflow = true; return result; }
-            observed = { map: new WeakRef(this), referenceId, maximumTotal: 0, maximumAlternatives: 0, events: 0 };
+            observed = { map: new WeakRef(this), referenceId, sessionId, documentId, maximumTotal: 0, maximumAlternatives: 0, events: 0 };
             recorder.maps.push(observed);
           }
           observed.events += 1;
@@ -83,7 +87,7 @@ export async function installCcDirectionObservations(page: Page) {
           const size = readSize.call(this) as number;
           observed.maximumTotal = Math.max(observed.maximumTotal, size);
           observed.maximumAlternatives = Math.max(observed.maximumAlternatives, size - (has.call(this, referenceId) ? 1 : 0));
-          observed.referenceId = referenceId;
+          observed.referenceId = referenceId; observed.sessionId = sessionId;
         }
       } catch { recorder.overflow = true; }
       return result;
@@ -139,7 +143,7 @@ export async function readCcCandidateMapEvidence(page: Page) {
     const size = Object.getOwnPropertyDescriptor(Map.prototype, 'size')!.get!;
     return recorder.maps.map((item, index) => {
       const map = item.map.deref();
-      return { index, referenceId: item.referenceId, maximumTotal: item.maximumTotal,
+      return { index, referenceId: item.referenceId, documentId: item.documentId, sessionId: item.sessionId, maximumTotal: item.maximumTotal,
         maximumAlternatives: item.maximumAlternatives, events: item.events, currentTotal: map ? size.call(map) as number : null,
         referenceRetained: map ? Map.prototype.has.call(map, item.referenceId) : false };
     });
