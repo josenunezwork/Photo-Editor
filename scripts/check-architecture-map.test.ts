@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   architectureMapDiff,
@@ -178,6 +178,12 @@ describe('architecture directory and path map', () => {
 });
 
 describe('architecture checker CLI boundary', () => {
+  beforeEach(() => {
+    // Undefined arguments use the helper's environment default: model a bare launcher explicitly.
+    vi.stubEnv('npm_lifecycle_event', undefined);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it('runs only for its npm lifecycle or exact entry module', () => {
     const modulePath = fileURLToPath(new URL('./check-architecture-map.ts', import.meta.url));
 
@@ -213,6 +219,14 @@ describe('architecture checker CLI boundary', () => {
       '/tmp/vite-node',
       new URL('./check-architecture-map.ts', import.meta.url).href,
       ['scripts/check-docs.ts'],
+    )).toBe(false);
+    vi.stubEnv('npm_lifecycle_event', 'test:coverage');
+    expect(isDirectArchitectureMapEntry(
+      undefined,
+      '/tmp/vite-node',
+      new URL('./check-architecture-map.ts', import.meta.url).href,
+      [],
+      false,
     )).toBe(false);
   });
 });

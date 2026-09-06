@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   SECTION_MAP_LINE_THRESHOLD,
@@ -201,6 +201,12 @@ describe('section map source inventory', () => {
 });
 
 describe('section map checker CLI boundary', () => {
+  beforeEach(() => {
+    // Undefined arguments use the helper's environment default: model a bare launcher explicitly.
+    vi.stubEnv('npm_lifecycle_event', undefined);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it('runs only for its npm lifecycle or exact entry module', () => {
     const moduleUrl = new URL('./check-section-maps.ts', import.meta.url).href;
     const modulePath = fileURLToPath(moduleUrl);
@@ -217,5 +223,7 @@ describe('section map checker CLI boundary', () => {
       moduleUrl,
       ['scripts/check-docs.ts'],
     )).toBe(false);
+    vi.stubEnv('npm_lifecycle_event', 'test:coverage');
+    expect(isDirectSectionMapsEntry(undefined, '/tmp/vite-node', moduleUrl, [], false)).toBe(false);
   });
 });

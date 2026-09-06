@@ -245,3 +245,20 @@ documented in the project README but missing from the scripts/README.md Alias ta
 docs command passes on the clean GPU baseline 8fe594a7 and fails on the integration until that
 single index row is added. No product or browser input changes are required. The failed attempt
 log is retained; final acceptance restarts with a unique attempt number after the index correction.
+
+
+Final acceptance attempt 2 passed verify/build, then the actual npm coverage entrypoint exposed
+two pre-existing CLI-fixture failures: check-architecture-map.test.ts and check-section-maps.test.ts
+passed undefined as a lifecycle argument, which invokes the helper's process-environment default.
+Under npm that default is test:coverage rather than absent. The exact targeted npm lifecycle
+reproduced both failures on clean GPU baseline 8fe594a7 (21 pass / 2 fail), while scoped fixture
+environment setup and restoration passes all 23 cases. Both original helper implementations remain
+unchanged; the same cases also now explicitly prove refusal when the ambient lifecycle is
+test:coverage. Test cardinality remains 14290.
+
+The unsuccessful complete coverage result was 14287 passes, 2 failures and one skip in 451.67 s;
+it is not a green acceptance gate. Preserve its log/outcome map. Final acceptance reruns complete
+coverage after the fixture correction, plus scripts types, focused lint and docs. The previous
+complete static/build gate carries because product/build inputs are unchanged; browser hashes still
+match the accepted full GPU runs. These failures came from using the actual npm entrypoint, unlike
+the earlier direct public-runner measurement harness.
