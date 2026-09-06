@@ -194,8 +194,9 @@ export interface CanvasActions extends AutomationCanvasActions {
   documentTabsBusy: boolean;
   canAddDocumentTab: boolean;
   documentTabsMemoryLabel: string;
-  /** Human-only, local read-only Creative Studio review; absent from AutomationCanvasActions. */
+  /** Human-only Creative Session controller; never exposed to provider or automation tools. */
   createCreativeSession?: (input: Readonly<{ expectedDocument: Document; initialText: string }>) => Promise<CreativeCanvasSessionControllerV1 | null>;
+  /** Human-only, local read-only Creative Studio review; absent from AutomationCanvasActions. */
   createCreativeStudioReview: (input: CreateCreativeStudioArtifactReviewInputV1) => Promise<CreateCreativeStudioReviewResultV1>;
   markCreativeStudioPreviewPresented: (
     handle: CreativeStudioReviewHandleV1,

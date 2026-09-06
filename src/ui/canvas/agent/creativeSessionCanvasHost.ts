@@ -556,7 +556,10 @@ export async function createCreativeCanvasSessionV1(
       if (intent.type === 'accept-region') {
         if (!regionCandidate) return false;
         const handle = regions.registerRegion(regionCandidate);
-        if (!handle || !coordinator.acceptRegion(regionCandidate.binding)) return false;
+        if (!handle || !coordinator.acceptRegion(regionCandidate.binding)) {
+          if (handle) regions.revokeRegion(handle);
+          regionCandidate = null; ports.previewRegion(null); localRefusal = 'unsupported-target'; emit(); return false;
+        }
         region = regions.resolveRegion(handle); regionHandle = handle; regionCandidate = null;
         ports.previewRegion(null); emit(); return true;
       }
