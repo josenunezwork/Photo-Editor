@@ -821,6 +821,8 @@ export interface CreativeTwoRegionCompositionPortV1 {
   clear(): void;
 }
 export interface CreativeCoordinatorHostV1 extends Pick<CreativeCandidateHostPortV1, 'sourceHeadIsCurrent' | 'showCandidate' | 'displayedCandidateIsCurrent'> {
+  /** Bind retained exact evidence only after checking the newly displayed frame and unchanged source head. */
+  bindWholePhotoEvidence(frame: CreativeDisplayedCandidateHandleV1, evidence: CreativeWholePhotoExactEvidenceV1): boolean;
   bindPreservationProof(frame: CreativeDisplayedCandidateHandleV1, proof: CreativePreservationProofHandleV1): boolean;
   bindCompositionProof(frame: CreativeDisplayedCandidateHandleV1, proof: CreativeTwoRegionCompositionHandleV1): boolean;
   clear(): boolean;
@@ -838,6 +840,8 @@ export interface CreativeSessionCoordinatorV1 {
   getView(): CreativeSessionViewV1;
   subscribe(listener: () => void): () => void;
   request(intent: CreativeIntentV1, text: string): Promise<boolean>;
+  /** Restore the retained uncommitted candidate with live proof/head rechecks; serialized with request and Keep. */
+  redisplay(): Promise<boolean>;
   /** Trusted native-store observer only; invalidates pending work and records source drift. */
   invalidateSource(source: CreativeSourceStampV1): void;
   acceptRegion(binding: CreativeRegionBindingRefV1): boolean;
