@@ -45,3 +45,9 @@ Local ephemeral receipts contain session correlation, candidate/reference/mask d
 Release requires actual GPU masks/readback, exact displayed/committed frames, coherent Undo/Redo, cancellation/stale/race cases, resource accounting and repeated-pair proof. Preview-only may be released with an honest narrower label but does not complete the requested Keep/Undo journey. Human preference evaluation remains separate from functional proof and is not a blocker to an honestly scoped functional release.
 
 Alternatives rejected: metadata-only masks; three commands labelled one Undo; changing the frozen reference after every correction; generic effect bags; automatic critic Keep. Implementation deviations belong in the CC0/CC2/CC4/CC9 specs and must not silently widen this grammar.
+
+## Accepted Proof-Memory Admission — 2026-09-06
+
+The first production Creative Session admits at most **3,000,000 source pixels**, in addition to existing dimension/resource/speculation limits. CC2 exports one pre-capture memory predicate; CC9 checks it before creating native readbacks or copies. The sum of original carriers, detached proof copies, source-alpha readback, canonical mask and retained scratch must be at most **512 MiB**, with GPU/History resources admitted separately under existing limits. Fail before allocation when the bound cannot be established. Never downsample evidence and label it a full-resolution proof.
+
+This conservative engineering bound follows from four native RGBA float carriers plus source and detached ownership copies. Larger sources retain the established editing route with a truthful explanation; no automatic resize/flatten/source replacement is authorized. A tiled/streamed proof can extend this bound later only with actual full-resolution, cancellation, memory and precision evidence. Existing24MP/4s limits remain upper bounds, not a claim that this first proof implementation accepts24MP.
