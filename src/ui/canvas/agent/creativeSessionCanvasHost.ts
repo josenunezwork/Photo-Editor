@@ -56,6 +56,7 @@ export interface CreativeCanvasEnvironmentV1 {
 export interface CreativeCanvasHostDependenciesV1 {
   readonly ownerToken: string;
   readonly readEnvironment: () => CreativeCanvasEnvironmentV1 | null;
+  readonly runtimeIsCurrent?: (environment: CreativeCanvasEnvironmentV1) => boolean;
   readonly captureSourceResources: (document: Document) => object | null;
   readonly sourceResourcesAreCurrent: (witness: object) => boolean;
   readonly resourceAbsent: (layerId: string) => boolean;
@@ -126,6 +127,7 @@ export function createCreativeSessionCanvasHostV1(
     try { ports.onRecovery('preview-cleanup-unproven'); } catch { /* Observer cannot reopen a failed proof. */ }
   };
   const sameRuntime = (source: SourceHead): boolean => {
+    if (ports.runtimeIsCurrent) { try { return ports.runtimeIsCurrent(source.environment); } catch { return false; } }
     const live = read();
     return live !== null
       && live.bridge === source.environment.bridge
@@ -396,6 +398,7 @@ export async function createCreativeCanvasSessionV1(
   const baseCurrent = () => ports.sourceResourceEnvironmentIsCurrent(environment)
     && renderer.layerResourceWitnessMatches(baseWitness);
   const host = createCreativeSessionCanvasHostV1({ ...ports, ownerToken: sessionId,
+    runtimeIsCurrent: () => ports.sourceResourceEnvironmentIsCurrent(environment),
     captureSourceResources: (document) => renderer.captureDocumentResourceWitness(document),
     sourceResourcesAreCurrent: (witness) => renderer.documentResourceWitnessMatches(witness as DocumentResourceResidencyWitnessV1),
     resourceAbsent: (id) => baseCurrent() && renderer.layerResourceAbsent(id),
