@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import type { CreativeCorrectionDocumentInputV1 } from './creativeSessionTypes';
+import type { CreativeCorrectionDocumentInputV1, CreativeWholePhotoTreatmentV1 } from './creativeSessionTypes';
+import { buildCreativeTypedCandidateDocumentV1 } from './candidateDerivationDirectionsV1';
 import { buildCreativeInitialDocumentV1 } from './candidateInitialDocumentV1';
 import { buildCreativeCorrectionDocumentV1, buildCreativeCorrectionOracleDocumentV1, creativeCorrectionCommitMatchesPreviewV1 } from './candidateCorrectionDocumentV1';
 
@@ -23,6 +24,44 @@ function input(): CreativeCorrectionDocumentInputV1 {
 }
 
 describe('creative correction document', () => {
+  it('preserves every closed whole-photo stack through two corrections and remaps inherited IDs exactly', () => {
+    const treatments: CreativeWholePhotoTreatmentV1[] = [{ templateId: 'temperature-v1', temperaturePermille: -120 },
+      { templateId: 'exposure-temperature-v1', exposureMilliEv: 250, temperaturePermille: 70 },
+      { templateId: 'exposure-v1', exposureMilliEv: -150 }, { templateId: 'tonal-contrast' }, { templateId: 'soft-detail' }];
+    for (const treatment of treatments) {
+      const args = input();
+      const ids = treatment.templateId === 'exposure-temperature-v1' ? ['warm', 'reference-temperature'] : ['warm'];
+      const reference = buildCreativeTypedCandidateDocumentV1({ sourceDocument: args.currentDocument, sourceLayerId: 'base', treatment, ownedEffectIds: ids });
+      if (!reference.ok) throw new Error('reference refused');
+      const inherited = reference.document.layers[0]!.effects.filter(effect => effect.type !== 'color-temperature').map((_, index) => `inherited-${index}`);
+      const extended = { ...args, referenceDocument: reference.document, currentDocument: reference.document,
+        referenceTreatment: treatment, referenceOwnedEffectIds: ids, correctionInheritedEffectIds: inherited };
+      const first = buildCreativeCorrectionDocumentV1(extended);
+      if (!first.ok) throw new Error(`correction refused: ${first.code}`);
+      expect(first.document.layers[0]!.effects).toEqual(reference.document.layers[0]!.effects);
+      expect(first.document.layers[1]!.effects.filter(effect => effect.type !== 'color-temperature').map(effect => effect.params))
+        .toEqual(reference.document.layers[0]!.effects.filter(effect => effect.type !== 'color-temperature').map(effect => effect.params));
+      const second = buildCreativeCorrectionDocumentV1({ ...extended, currentDocument: first.document, intent: { ...args.intent, temperaturePermille: -60 } });
+      if (!second.ok) throw new Error('second refused');
+      expect(second.document.layers.map(layer => layer.effects.length)).toEqual(first.document.layers.map(layer => layer.effects.length));
+      const committedPair = { ...args.ownership, correctionLayerId: 'kept-top', correctionEffectId: 'kept-temperature' };
+      const committedIds = inherited.map(id => `kept-${id}`);
+      const committed = buildCreativeCorrectionDocumentV1({ ...extended, ownership: committedPair, correctionInheritedEffectIds: committedIds });
+      if (!committed.ok) throw new Error('committed refused');
+      expect(creativeCorrectionCommitMatchesPreviewV1(first.document, committed.document, args.ownership, committedPair, inherited, committedIds)).toBe(true);
+      if (inherited.length) {
+        const changed = structuredClone(first.document); changed.layers[1]!.effects[0]!.enabled = false;
+        expect(buildCreativeCorrectionDocumentV1({ ...extended, currentDocument: changed })).toEqual({ ok: false, code: 'ownership-changed' });
+      }
+    }
+  });
+  it('refuses incomplete reference metadata, wrong mapped values and duplicate inherited IDs', () => {
+    const args = input();
+    expect(buildCreativeCorrectionDocumentV1({ ...args, referenceTreatment: { templateId: 'warm-color' } })).toEqual({ ok: false, code: 'invalid-input' });
+    expect(buildCreativeCorrectionDocumentV1({ ...args, referenceTemperaturePermille: 80 })).toEqual({ ok: false, code: 'stale-reference' });
+    expect(buildCreativeCorrectionDocumentV1({ ...args, referenceTreatment: { templateId: 'warm-color' }, referenceOwnedEffectIds: ['warm'], correctionInheritedEffectIds: ['warm'] }))
+      .toEqual({ ok: false, code: 'ownership-changed' });
+  });
   it('derives the independent unmasked regional treatment on the base source resource', () => {
     const args = input();
     const result = buildCreativeCorrectionOracleDocumentV1(args);

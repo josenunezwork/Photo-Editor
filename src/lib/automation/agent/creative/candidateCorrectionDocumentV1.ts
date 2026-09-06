@@ -1,9 +1,18 @@
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import type { Layer } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeCorrectionDocumentInputV1, CreativeDocumentBuildResultV1, CreativeOwnedPairV1 } from './creativeSessionTypes';
 import { creativePlainRasterSourceV1 } from './candidateInitialDocumentV1';
 import { mapCreativeTemperatureV1 } from './instrumentCorrectionMappingV1';
+import { mapCreativeTypedCandidateV1 } from './instrumentCatalogV1';
+
+function sameEffects(left: readonly AdjustmentNode[], right: readonly AdjustmentNode[]): boolean {
+  try {
+    const budget = { maxDepth: 8, maxNodes: 128, maxStringCodeUnits: 8192, maxUtf8Bytes: 16384 };
+    return canonicalStableJson(left, budget) === canonicalStableJson(right, budget);
+  } catch { return false; }
+}
 
 function isOwnedTemperature(effect: AdjustmentNode | undefined, id: string, temperature?: number): boolean {
   return !!effect && effect.id === id && effect.type === 'color-temperature'
@@ -32,6 +41,28 @@ export function buildCreativeCorrectionDocumentV1(input: CreativeCorrectionDocum
   const params = mapCreativeTemperatureV1(intent.temperaturePermille);
   if (!params || intent.kind !== 'correction' || intent.target !== 'region'
     || intent.preservation !== 'keep-complement' || intent.tint !== 0) return { ok: false, code: 'invalid-input' };
+  if (input.retainedInstrument) {
+    const retained = input.retainedInstrument;
+    if (retained.intent.kind !== 'light-balance' || retained.intent.target !== 'both-regions'
+      || retained.intent.referenceCandidateId !== intent.referenceCandidateId
+      || retained.intent.regionAcceptanceId !== intent.regionAcceptanceId || retained.intent.semanticEditId !== intent.semanticEditId
+      || current.layers.length !== 2) return { ok: false, code: 'ownership-changed' };
+    const exposures = mapCreativeTypedCandidateV1({ templateId: 'light-balance-v1',
+      balanceMillistops: retained.intent.balanceMillistops, liftMillistops: retained.intent.liftMillistops },
+    [retained.insideExposureEffectId, retained.outsideExposureEffectId]);
+    if (!exposures) return { ok: false, code: 'invalid-input' };
+    const [liveBase, liveTop] = current.layers;
+    if (!sameEffects(liveBase!.effects.slice(-1), [exposures[1]!]) || !sameEffects(liveTop!.effects.slice(-1), [exposures[0]!])) {
+      return { ok: false, code: 'ownership-changed' };
+    }
+    const stripped = structuredClone(current);
+    for (const layer of stripped.layers) layer.effects = layer.effects.slice(0, -1);
+    const result = buildCreativeCorrectionDocumentV1({ ...input, currentDocument: stripped, retainedInstrument: undefined });
+    if (!result.ok) return result;
+    if (exposures.some(effect => result.affectedEffectNodeIds.includes(effect.id))) return { ok: false, code: 'ownership-changed' };
+    result.document.layers[0]!.effects.push(exposures[1]!); result.document.layers[1]!.effects.push(exposures[0]!);
+    return { ...result, affectedEffectNodeIds: Object.freeze([...result.affectedEffectNodeIds, retained.outsideExposureEffectId, retained.insideExposureEffectId]) };
+  }
   if (region.acceptanceId !== intent.regionAcceptanceId || region.referenceCandidateId !== intent.referenceCandidateId
     || region.width !== reference.width || region.height !== reference.height
     || region.source.documentId !== reference.id || region.source.revision !== reference.revision
@@ -41,25 +72,38 @@ export function buildCreativeCorrectionDocumentV1(input: CreativeCorrectionDocum
   const { baseLayerId, baseEffectId, correctionLayerId, correctionEffectId } = ownership;
   if (![baseLayerId, baseEffectId, correctionLayerId, correctionEffectId].every(id => typeof id === 'string' && id.length > 0)
     || baseLayerId === correctionLayerId || baseEffectId === correctionEffectId) return { ok: false, code: 'ownership-changed' };
+  const extended = input.referenceTreatment !== undefined || input.referenceOwnedEffectIds !== undefined || input.correctionInheritedEffectIds !== undefined;
+  if (extended && (!input.referenceTreatment || !input.referenceOwnedEffectIds || !input.correctionInheritedEffectIds)) return { ok: false, code: 'invalid-input' };
+  const referenceEffects = mapCreativeTypedCandidateV1(input.referenceTreatment ?? { templateId: 'warm-color' }, input.referenceOwnedEffectIds ?? [baseEffectId]);
+  if (!referenceEffects || referenceEffects[0]?.id !== baseEffectId) return { ok: false, code: 'stale-reference' };
+  const referenceTemperature = referenceEffects.find(effect => effect.type === 'color-temperature')?.params.temperature ?? 0;
+  if (input.referenceTemperaturePermille !== undefined
+    && mapCreativeTemperatureV1(input.referenceTemperaturePermille)?.temperature !== referenceTemperature) return { ok: false, code: 'stale-reference' };
+  const inheritedIds = input.correctionInheritedEffectIds ?? [];
+  const inherited = referenceEffects.filter(effect => effect.type !== 'color-temperature');
+  if (inheritedIds.length !== inherited.length || inheritedIds.some(id => typeof id !== 'string' || !id.length)
+    || new Set([...referenceEffects.map(effect => effect.id), ...inheritedIds, correctionEffectId]).size !== referenceEffects.length + inheritedIds.length + 1) {
+    return { ok: false, code: 'ownership-changed' };
+  }
+  const topEffects: AdjustmentNode[] = inherited.map((effect, index) => ({ ...structuredClone(effect), id: inheritedIds[index]! }));
+  topEffects.push({ id: correctionEffectId, type: 'color-temperature', params: { ...params }, enabled: true, opacity: 1 });
   const base = reference.layers[0];
   if (reference.layers.length !== 1 || !base || base.id !== baseLayerId
-    || !creativePlainRasterSourceV1(reference, base) || base.effects.length !== 1
-    || !isOwnedTemperature(base.effects[0], baseEffectId, 0.18)) return { ok: false, code: 'stale-reference' };
+    || !creativePlainRasterSourceV1(reference, base)
+    || !sameEffects(base.effects, referenceEffects)) return { ok: false, code: 'stale-reference' };
 
-  // The first correction may precede a Keep of the initial audition. Thereafter
-  // accept only the exact owned pair; arbitrary two-layer documents never qualify.
+  // Parent revisions advance, but neither the reference nor inherited effects rebase.
+  const sameBaseEffects = (layer: Layer) => sameEffects(layer.effects, referenceEffects);
   if (current.layers.length === 1) {
     const live = current.layers[0]!;
     if (!sameSourceModel(live, base, baseLayerId, false)
-      || !(live.effects.length === 0 || (live.effects.length === 1 && isOwnedTemperature(live.effects[0], baseEffectId, 0.18)))) {
-      return { ok: false, code: 'ownership-changed' };
-    }
+      || !(live.effects.length === 0 || sameBaseEffects(live))) return { ok: false, code: 'ownership-changed' };
   } else if (current.layers.length === 2) {
     const [liveBase, liveTop] = current.layers;
-    if (!sameSourceModel(liveBase!, base, baseLayerId, false) || liveBase!.effects.length !== 1
-      || !isOwnedTemperature(liveBase!.effects[0], baseEffectId, 0.18)
-      || !sameSourceModel(liveTop!, base, correctionLayerId, true) || liveTop!.effects.length !== 1
-      || !isOwnedTemperature(liveTop!.effects[0], correctionEffectId)) return { ok: false, code: 'ownership-changed' };
+    if (!sameSourceModel(liveBase!, base, baseLayerId, false) || !sameBaseEffects(liveBase!)
+      || !sameSourceModel(liveTop!, base, correctionLayerId, true) || liveTop!.effects.length !== topEffects.length
+      || !isOwnedTemperature(liveTop!.effects[liveTop!.effects.length - 1], correctionEffectId)
+      || !sameEffects(liveTop!.effects.slice(0, -1), topEffects.slice(0, -1))) return { ok: false, code: 'ownership-changed' };
   } else return { ok: false, code: 'ownership-changed' };
 
   const document = structuredClone(current);
@@ -69,18 +113,19 @@ export function buildCreativeCorrectionDocumentV1(input: CreativeCorrectionDocum
   upper.hasMask = true;
   upper.maskEnabled = true;
   upper.maskLinked = true;
-  upper.effects = [{ ...upper.effects[0]!, id: correctionEffectId, params: { ...params } }];
+  upper.effects = topEffects;
   document.layers = [lower, upper];
   document.activeLayerId = correctionLayerId;
   return { ok: true, document, sourceLayerId: baseLayerId, correctionLayerId,
-    affectedEffectNodeIds: Object.freeze([baseEffectId, correctionEffectId]) };
+    affectedEffectNodeIds: Object.freeze([...referenceEffects.map(effect => effect.id), ...topEffects.map(effect => effect.id)]) };
 }
 
 /** Full regional treatment R for CC2's independent C + m(R-C) pixel oracle. */
-export function buildCreativeCorrectionOracleDocumentV1(input: CreativeCorrectionDocumentInputV1): CreativeDocumentBuildResultV1 {
+export function buildCreativeCorrectionOracleDocumentV1(input: CreativeCorrectionDocumentInputV1, side: 'inside' | 'outside' = 'inside'): CreativeDocumentBuildResultV1 {
+  if (side !== 'inside' && side !== 'outside') return { ok: false, code: 'invalid-input' };
   const corrected = buildCreativeCorrectionDocumentV1(input);
   if (!corrected.ok) return corrected;
-  const full = corrected.document.layers[1]!;
+  const full = corrected.document.layers[side === 'inside' ? 1 : 0]!;
   full.id = input.ownership.baseLayerId;
   full.hasMask = false;
   full.maskEnabled = input.referenceDocument.layers[0]!.maskEnabled;
@@ -88,7 +133,7 @@ export function buildCreativeCorrectionOracleDocumentV1(input: CreativeCorrectio
   corrected.document.layers = [full];
   corrected.document.activeLayerId = full.id;
   return { ok: true, document: corrected.document, sourceLayerId: full.id, correctionLayerId: null,
-    affectedEffectNodeIds: Object.freeze([input.ownership.correctionEffectId]) };
+    affectedEffectNodeIds: Object.freeze(full.effects.map(effect => effect.id)) };
 }
 
 /** Only the fresh correction resource/node IDs may differ at first publication. */
@@ -97,6 +142,8 @@ export function creativeCorrectionCommitMatchesPreviewV1(
   committed: Document,
   previewPair: CreativeOwnedPairV1,
   committedPair: CreativeOwnedPairV1,
+  previewInheritedEffectIds: readonly string[] = [],
+  committedInheritedEffectIds: readonly string[] = [],
 ): boolean {
   if (previewPair.baseLayerId !== committedPair.baseLayerId || previewPair.baseEffectId !== committedPair.baseEffectId
     || preview.layers.length !== 2 || committed.layers.length !== 2
@@ -105,12 +152,18 @@ export function creativeCorrectionCommitMatchesPreviewV1(
     || previewPair.correctionEffectId === previewPair.baseEffectId
     || committedPair.correctionEffectId === committedPair.baseEffectId) return false;
   const top = preview.layers[1]!;
-  if (preview.layers[0]!.id !== previewPair.baseLayerId || top.id !== previewPair.correctionLayerId
-    || top.effects.length !== 1 || !isOwnedTemperature(top.effects[0], previewPair.correctionEffectId)
+  if (preview.layers[0]!.id !== previewPair.baseLayerId || preview.layers[0]!.effects[0]?.id !== previewPair.baseEffectId || top.id !== previewPair.correctionLayerId
+    || top.effects.length !== previewInheritedEffectIds.length + 1
+    || previewInheritedEffectIds.length !== committedInheritedEffectIds.length
+    || !isOwnedTemperature(top.effects[top.effects.length - 1], previewPair.correctionEffectId)
+    || top.effects.slice(0, -1).some((effect, index) => effect.id !== previewInheritedEffectIds[index])
     || preview.activeLayerId !== previewPair.correctionLayerId) return false;
   const normalized = structuredClone(preview);
   normalized.layers[1]!.id = committedPair.correctionLayerId;
-  normalized.layers[1]!.effects[0]!.id = committedPair.correctionEffectId;
+  normalized.layers[1]!.effects[top.effects.length - 1]!.id = committedPair.correctionEffectId;
+  for (let index = 0; index < committedInheritedEffectIds.length; index++) normalized.layers[1]!.effects[index]!.id = committedInheritedEffectIds[index]!;
+  const ids = normalized.layers.flatMap(layer => layer.effects.map(effect => effect.id));
+  if (ids.some(id => typeof id !== 'string' || !id.length) || new Set(ids).size !== ids.length) return false;
   normalized.activeLayerId = committedPair.correctionLayerId;
   return JSON.stringify(normalized) === JSON.stringify(committed);
 }
