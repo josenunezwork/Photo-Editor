@@ -9,7 +9,21 @@ import {
 } from '@/lib/automation/studio/lab/labBaseline';
 import type { LabScorecardV1 } from '@/lib/automation/studio/lab/labScorecard';
 
-const { runDesignLabV1 } = vi.hoisted(() => ({ runDesignLabV1: vi.fn() }));
+const labRunner = vi.hoisted(() => ({
+  realRunDesignLabV1: null as ((options?: { readonly keepSamples?: boolean }) => Promise<LabScorecardV1>) | null,
+  reusableComparisonScorecard: null as Promise<LabScorecardV1> | null,
+}));
+
+async function runDesignLabV1(options?: { readonly keepSamples?: boolean }): Promise<LabScorecardV1> {
+  const real = labRunner.realRunDesignLabV1;
+  if (!real) throw new Error('The real design lab runner must be installed before the CLI test runs.');
+  // Blind-review and byte-determinism paths must each execute independently,
+  // including their pixel-bearing samples. This plain trampoline deliberately
+  // has no Vitest mock-result history that could retain those scorecards.
+  if (options?.keepSamples) return real({ keepSamples: true });
+  labRunner.reusableComparisonScorecard ??= real();
+  return labRunner.reusableComparisonScorecard;
+}
 
 vi.mock('@/lib/automation/studio/lab/labScorecard', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/automation/studio/lab/labScorecard')>(),
@@ -75,9 +89,6 @@ function memoryIo(files: ReadonlyMap<string, string>): Recorded & {
 
 const committed = parseLabBaselineV1(JSON.parse(readFileSync(BASELINE_PATH, 'utf8')));
 
-let reusableComparisonScorecard: Promise<LabScorecardV1> | null = null;
-let realRunDesignLabV1: ((options?: { readonly keepSamples?: boolean }) => Promise<LabScorecardV1>) | null = null;
-
 function options(overrides: Partial<ReturnType<typeof parseDesignEvalArgsV1>> = {}) {
   return { ...parseDesignEvalArgsV1([]), ...overrides };
 }
@@ -96,18 +107,12 @@ describe('design:eval CLI', () => {
     const scorecard = await vi.importActual<typeof import('@/lib/automation/studio/lab/labScorecard')>(
       '@/lib/automation/studio/lab/labScorecard',
     );
-    realRunDesignLabV1 = scorecard.runDesignLabV1;
-    runDesignLabV1.mockImplementation(async (options?: { readonly keepSamples?: boolean }) => {
-      if (options?.keepSamples) return realRunDesignLabV1!({ keepSamples: true });
-      reusableComparisonScorecard ??= realRunDesignLabV1!();
-      return reusableComparisonScorecard;
-    });
+    labRunner.realRunDesignLabV1 = scorecard.runDesignLabV1;
   });
 
   afterAll(() => {
-    runDesignLabV1.mockReset();
-    reusableComparisonScorecard = null;
-    realRunDesignLabV1 = null;
+    labRunner.reusableComparisonScorecard = null;
+    labRunner.realRunDesignLabV1 = null;
   });
 
   it('exits zero against the committed baseline', async () => {
