@@ -167,6 +167,7 @@ export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArt
       if (disposed) return { status: 'refused' };
       try { return await (await getCore()).submit(input, signal); } catch { return { status: 'refused' }; }
     },
+    isExecutingTarget: () => core?.isExecutingTarget() ?? false,
     dispose: () => { disposed = true; core?.dispose(); },
   };
 }

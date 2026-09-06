@@ -116,10 +116,11 @@ export interface CreativeSeriesSubmissionV1 {
 export type CreativeSeriesSubmitResultV1 = Readonly<{ status: 'submitted'; jobId: string }> | Readonly<{ status: 'refused' | 'uncertain' }>;
 export interface CreativeSeriesLiveExecutionV1 {
   hasLiveGrant(): boolean;
+  isExecutingTarget(): boolean;
   revoke(): void;
   prepareTarget(plan: import('./types').AutomationJobPlan, project: import('@/lib/library/types').LibraryProject | null,
     items: readonly import('./types').AutomationJobItem[], documentRefId: string, port: import('./projectLookRolloutPlan').ProjectLookRolloutTargetPortV1):
-    Promise<Readonly<{ executable: import('@/lib/automation/recipe/libraryVersionOutput').ProjectLookExecutableRecipeV1; port: import('./projectLookRolloutPlan').ProjectLookRolloutTargetPortV1 }> | null>;
+    Promise<Readonly<{ executable: import('@/lib/automation/recipe/libraryVersionOutput').ProjectLookExecutableRecipeV1; port: import('./projectLookRolloutPlan').ProjectLookRolloutTargetPortV1; finish: () => void }> | null>;
 }
 export interface CreativeSeriesSubmissionDepsV1 {
   readonly readProject: (id: string) => Promise<import('@/lib/library/types').LibraryProject | null>;
@@ -152,7 +153,7 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
   let disposed = false; let submitted = false;
   const executions = new Set<CreativeSeriesLiveExecutionV1>();
   const dispose = () => { disposed = true; for (const execution of executions) execution.revoke(); executions.clear(); };
-  return { dispose, async submit(input: CreativeSeriesSubmissionV1, signal: AbortSignal): Promise<CreativeSeriesSubmitResultV1> {
+  return { dispose, isExecutingTarget: () => [...executions].some(execution => execution.isExecutingTarget()), async submit(input: CreativeSeriesSubmissionV1, signal: AbortSignal): Promise<CreativeSeriesSubmitResultV1> {
     if (disposed || submitted || signal.aborted) return { status: 'refused' };
     submitted = true;
     let persisted = false; let submissionAttempted = false;
@@ -190,16 +191,18 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
       const decoded = wire.decodeAutomationJobPlan(submission.plan); if (!decoded) return { status: 'refused' };
       submission.plan = decoded;
       const exactPlan = JSON.stringify(decoded); const expiresAt = deps.now() + 30 * 60 * 1000;
-      const remaining = [...acceptance.selectedTargetIds]; let revoked = false;
+      const remaining = [...acceptance.selectedTargetIds]; let revoked = false; let executingTarget = false;
       const active = () => !disposed && !revoked && !signal.aborted && deps.now() < expiresAt;
       const allArtifactsLive = () => [...approved.values()].every(({ token, artifact }) => registry.read(token) === artifact);
       const execution: CreativeSeriesLiveExecutionV1 = {
+        isExecutingTarget: () => executingTarget,
         hasLiveGrant: () => active() && remaining.length > 0 && allArtifactsLive(),
         revoke: () => { revoked = true; remaining.length = 0; },
         async prepareTarget(plan, liveProject, items, refId, basePort) {
           const refuse = () => { execution.revoke(); return null; };
-          if (!active() || remaining[0] !== refId || JSON.stringify(plan) !== exactPlan || !allArtifactsLive() || !liveProject || liveProject.sync?.enabled
-            || !await deps.assignmentCurrent(manifest.assignmentId, manifest.assignmentDigest, manifest.projectId)) return refuse();
+          if (!active() || executingTarget || remaining[0] !== refId || JSON.stringify(plan) !== exactPlan || !allArtifactsLive() || !liveProject || liveProject.sync?.enabled
+            || !await deps.assignmentCurrent(manifest.assignmentId, manifest.assignmentDigest, manifest.projectId)
+            || !plan.projectLookRollout || rollout.assertProjectLookRolloutCurrentV1(plan.projectLookRollout, liveProject, items).status !== 'current') return refuse();
           // Reparse stored evidence at consumption as well; persisted strings
           // never bypass the canonical grammar, digest, or complete membership.
           const storedIntent = canonical.parseCreativeSeriesIntentV1(JSON.parse(plan.creativeSeries!.intentJson));
@@ -217,22 +220,54 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
           const targetExecutable = await creativeSeriesExecutableV1(target);
           if (!targetExecutable || !active() || !allArtifactsLive() || deps.isOpen(manifest.projectId, refId)) return refuse();
           remaining.shift();
-          const port = { ...basePort, commitHead: async (request: Parameters<typeof basePort.commitHead>[0]) => {
-            if (!active() || !allArtifactsLive()) throw new Error(copy.approvalEnded);
-            return basePort.commitHead(request);
-          }, captureEditableSnapshot: async () => {
-            if (!active() || !allArtifactsLive()) throw new Error(copy.approvalEnded);
-            const saved = await basePort.captureEditableSnapshot();
-            let verified = false;
-            try {
-              const output = await deps.readComposite(saved.tileDocumentId);
-              if (!output || output.width !== artifact.width || output.height !== artifact.height || output.data.length !== artifact.width * artifact.height * 4) throw new Error(copy.dimensionsChanged);
-              const outputDigest = await digest.sha256Bytes(output.data, { domain: 'creative-series-output-rgba-v1' });
-              if (outputDigest !== artifact.outputPixelDigest || !active() || !allArtifactsLive()) throw new Error(copy.outputChanged);
-              verified = true; return saved;
-            } finally { if (!verified) { execution.revoke(); await deps.deleteSnapshot(saved.tileDocumentId); } }
-          } };
-          return { executable: targetExecutable, port };
+          type Preparation = Parameters<typeof basePort.commitHead>[0]['preparation'];
+          type Saved = Awaited<ReturnType<typeof basePort.captureEditableSnapshot>>;
+          let preparation: Preparation | null = null; let verifiedCapture: Saved | null = null;
+          let captureStarted = false; let commitSpent = false;
+          const failBinding = (): never => { execution.revoke(); throw new Error(copy.bindingChanged); };
+          const port = { ...basePort,
+            mintTargetRestorePoint: async (request: Parameters<typeof basePort.mintTargetRestorePoint>[0]) => {
+              if (preparation || !active() || !allArtifactsLive() || request.target.projectId !== manifest.projectId
+                || request.target.documentRefId !== refId || request.target.expectedHeadTileDocumentId !== target.headTileId
+                || request.target.expectedProjectUpdatedAt !== liveProject.updatedAt) return failBinding();
+              const ownedRequest = Object.freeze({ versionId: request.versionId, target: Object.freeze({ ...request.target }) });
+              const result = await basePort.mintTargetRestorePoint(ownedRequest);
+              if (result.status !== 'minted') return result;
+              const owned = Object.freeze({ ...result.preparation });
+              if (owned.projectId !== manifest.projectId || owned.documentRefId !== refId || owned.priorTileId !== target.headTileId
+                || owned.versionId !== ownedRequest.versionId || !active() || !allArtifactsLive()) return failBinding();
+              preparation = owned; return { status: 'minted' as const, preparation: owned };
+            },
+            commitHead: async (request: Parameters<typeof basePort.commitHead>[0]) => {
+              const saved = verifiedCapture;
+              if (!preparation || !saved || commitSpent || !active() || !allArtifactsLive()
+                || JSON.stringify(request.preparation) !== JSON.stringify(preparation)
+                || Object.keys(request.next).some(key => !['tileDocumentId', 'estimatedBytes', 'fidelity'].includes(key))
+                || request.next.tileDocumentId !== saved.tileDocumentId || request.next.estimatedBytes !== saved.estimatedBytes || request.next.fidelity !== saved.fidelity) return failBinding();
+              commitSpent = true; verifiedCapture = null;
+              return basePort.commitHead({ preparation, next: saved });
+            },
+            captureEditableSnapshot: async () => {
+              if (!preparation || captureStarted || commitSpent || !active() || !allArtifactsLive()) return failBinding();
+              captureStarted = true;
+              const captured = await basePort.captureEditableSnapshot();
+              // Copy scalars before any await. Neither callback-owned mutable
+              // objects nor caller substitutions can redirect the verified tile.
+              const saved = Object.freeze({ tileDocumentId: captured.tileDocumentId, estimatedBytes: captured.estimatedBytes, fidelity: captured.fidelity });
+              let verified = false;
+              try {
+                if (typeof saved.tileDocumentId !== 'string' || !saved.tileDocumentId.length || saved.fidelity !== 'editable'
+                  || !Number.isSafeInteger(saved.estimatedBytes) || saved.estimatedBytes < 0) return failBinding();
+                const output = await deps.readComposite(saved.tileDocumentId);
+                if (!output || output.width !== artifact.width || output.height !== artifact.height || output.data.length !== artifact.width * artifact.height * 4) throw new Error(copy.dimensionsChanged);
+                const outputDigest = await digest.sha256Bytes(output.data, { domain: 'creative-series-output-rgba-v1' });
+                if (outputDigest !== artifact.outputPixelDigest || !active() || !allArtifactsLive()) throw new Error(copy.outputChanged);
+                verifiedCapture = saved; verified = true; return saved;
+              } finally { if (!verified) { execution.revoke(); await deps.deleteSnapshot(saved.tileDocumentId); } }
+            },
+          };
+          executingTarget = true;
+          return { executable: targetExecutable, port, finish: () => { executingTarget = false; } };
         },
       };
       if (!active() || !allArtifactsLive()) return { status: 'refused' };

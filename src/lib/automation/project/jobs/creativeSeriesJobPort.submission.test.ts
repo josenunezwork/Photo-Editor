@@ -23,8 +23,12 @@ async function fixture() {
   const holder: { execution?: CreativeSeriesLiveExecutionV1; jobId?: string } = {};
   const deps: CreativeSeriesSubmissionDepsV1 = { readProject: async () => project, assignmentCurrent: async () => true, isOpen: () => false, submit: input => database.submit({ ...input, id: 'job' }), register: (id, execution) => { holder.execution = execution; holder.jobId = id; return true; }, readComposite: async () => ({ width: 1, height: 1, data: pixels }), deleteSnapshot: vi.fn(async () => undefined), now: () => 10 };
   const input = { intent, manifest, acceptance: { manifestDigest: (await digestCreativeSeriesManifestV1(manifest, intent))!, selectedTargetIds: ['target'], selectedCount: 1 }, artifacts: new Map([['target', token]]) };
-  const basePort: ProjectLookRolloutTargetPortV1 = { readTargetRef: () => null, mintTargetRestorePoint: async () => ({ status: 'refused', reason: 'unused' }), commitHead: vi.fn(async () => ({ status: 'committed' as const, projectUpdatedAt: 5 })), captureEditableSnapshot: async () => ({ tileDocumentId: 'saved', estimatedBytes: 4, fidelity: 'editable' }), createVersionId: () => 'version', now: () => 10 };
+  const basePort: ProjectLookRolloutTargetPortV1 = { readTargetRef: () => null, mintTargetRestorePoint: async request => ({ status: 'minted', preparation: { version: 1, state: 'prepared', projectId: request.target.projectId, documentRefId: request.target.documentRefId, priorTileId: request.target.expectedHeadTileDocumentId, versionId: request.versionId, versionCountAfter: 1, projectUpdatedAtAfter: 3, preparedAt: 3 } }), commitHead: vi.fn(async () => ({ status: 'committed' as const, projectUpdatedAt: 5 })), captureEditableSnapshot: async () => ({ tileDocumentId: 'saved', estimatedBytes: 4, fidelity: 'editable' }), createVersionId: () => 'version', now: () => 10 };
   return { database, project, input, token, registry, holder, deps, pixels, basePort, core: createCreativeSeriesSubmissionCoreV1(registry, deps) };
+}
+async function reserve(prepared: NonNullable<Awaited<ReturnType<CreativeSeriesLiveExecutionV1['prepareTarget']>>>) {
+  const result = await prepared.port.mintTargetRestorePoint({ target: { projectId: 'project', documentRefId: 'target', expectedHeadTileDocumentId: 'target-head', expectedProjectUpdatedAt: 2 }, versionId: 'version' });
+  if (result.status !== 'minted') throw new Error('fixture reservation'); return result.preparation;
 }
 const signal = () => new AbortController().signal;
 describe('checked series submission and execution evidence', () => {
@@ -35,7 +39,10 @@ describe('checked series submission and execution evidence', () => {
     expect(JSON.parse(job.plan.creativeSeries!.manifestJson).targets).toHaveLength(2);
     const prepared = await f.holder.execution!.prepareTarget(job.plan, f.project, [], 'target', f.basePort);
     expect(prepared?.executable.recipe.steps.map(step => step.type)).toEqual(['minted-adjustment-add', 'minted-adjustment-add']);
-    expect(await prepared?.port.captureEditableSnapshot()).toMatchObject({ tileDocumentId: 'saved' });
+    const reservation = await reserve(prepared!);
+    const saved = await prepared!.port.captureEditableSnapshot(); expect(saved).toMatchObject({ tileDocumentId: 'saved' });
+    expect(await prepared!.port.commitHead({ preparation: reservation, next: saved })).toMatchObject({ status: 'committed' });
+    expect(f.core.isExecutingTarget()).toBe(true); prepared!.finish(); expect(f.core.isExecutingTarget()).toBe(false);
     expect(await f.holder.execution!.prepareTarget(job.plan, f.project, [], 'target', f.basePort)).toBeNull();
     expect(await f.core.submit(f.input, signal())).toEqual({ status: 'refused' });
   });
@@ -60,8 +67,27 @@ describe('checked series submission and execution evidence', () => {
   it('refuses a native saved output pixel mismatch, deletes only the uninstalled capture and revokes', async () => {
     const f = await fixture(); await f.core.submit(f.input, signal());
     const prepared = await f.holder.execution!.prepareTarget((await f.database.load('job')).job!.plan, f.project, [], 'target', f.basePort);
-    f.pixels[0] = 92;
+    await reserve(prepared!); f.pixels[0] = 92;
     await expect(prepared!.port.captureEditableSnapshot()).rejects.toThrow(CREATIVE_SERIES_RUNTIME_COPY.outputChanged); expect(f.deps.deleteSnapshot).toHaveBeenCalledWith('saved'); expect(f.basePort.commitHead).not.toHaveBeenCalled(); expect(f.holder.execution!.hasLiveGrant()).toBe(false);
+  });
+  it('owns callback capture scalars and rejects unverified, redirected and repeated commits', async () => {
+    const f = await fixture(); const callbackOwned = { tileDocumentId: 'saved', estimatedBytes: 4, fidelity: 'editable' as const };
+    const core = createCreativeSeriesSubmissionCoreV1(f.registry, { ...f.deps, readComposite: async () => { callbackOwned.tileDocumentId = 'unverified-other-tile'; return { width: 1, height: 1, data: f.pixels }; } });
+    await core.submit(f.input, signal());
+    const prepared = (await f.holder.execution!.prepareTarget((await f.database.load('job')).job!.plan, f.project, [], 'target', { ...f.basePort, captureEditableSnapshot: async () => callbackOwned }))!;
+    const preparation = await reserve(prepared); const saved = await prepared.port.captureEditableSnapshot();
+    expect(saved.tileDocumentId).toBe('saved'); expect(Object.isFrozen(saved)).toBe(true);
+    await prepared.port.commitHead({ preparation, next: saved });
+    expect(f.basePort.commitHead).toHaveBeenCalledWith({ preparation, next: { tileDocumentId: 'saved', estimatedBytes: 4, fidelity: 'editable' } });
+    await expect(prepared.port.commitHead({ preparation, next: saved })).rejects.toThrow(CREATIVE_SERIES_RUNTIME_COPY.bindingChanged);
+    expect(f.basePort.commitHead).toHaveBeenCalledOnce();
+    for (const change of ['direct', 'tile', 'preparation'] as const) {
+      const g = await fixture(); await g.core.submit(g.input, signal());
+      const ready = (await g.holder.execution!.prepareTarget((await g.database.load('job')).job!.plan, g.project, [], 'target', g.basePort))!;
+      const bound = await reserve(ready); const next = change === 'direct' ? { tileDocumentId: 'saved', estimatedBytes: 4, fidelity: 'editable' as const } : await ready.port.captureEditableSnapshot();
+      await expect(ready.port.commitHead({ preparation: change === 'preparation' ? { ...bound, documentRefId: 'other' } : bound, next: change === 'tile' ? { ...next, tileDocumentId: 'other' } : next })).rejects.toThrow(CREATIVE_SERIES_RUNTIME_COPY.bindingChanged);
+      expect(g.basePort.commitHead).not.toHaveBeenCalled();
+    }
   });
   it('does not reconstruct permission on reload, duplicate submit, unmount, expiry or an abort', async () => {
     const f = await fixture(); await f.core.submit(f.input, signal());
@@ -70,6 +96,37 @@ describe('checked series submission and execution evidence', () => {
     f.core.dispose(); expect(f.holder.execution!.hasLiveGrant()).toBe(false);
     const g = await fixture(); const controller = new AbortController(); await g.core.submit(g.input, controller.signal); controller.abort(); expect(g.holder.execution!.hasLiveGrant()).toBe(false);
     const h = await fixture(); let now = 10; const core = createCreativeSeriesSubmissionCoreV1(h.registry, { ...h.deps, now: () => now }); await core.submit(h.input, signal()); now += 30 * 60 * 1000; expect(h.holder.execution!.hasLiveGrant()).toBe(false);
+  });
+  it('advances only through durable own-success receipts and refuses unrelated project changes', async () => {
+    const f = await fixture();
+    f.project.documents.push({ ...f.project.documents[1]!, id: 'second', source: { kind: 'snapshot', tileDocumentId: 'second-head' } });
+    Object.assign(f.input.intent.groups[0]!, { targetRefIds: ['canary', 'target', 'second'] });
+    Object.assign(f.input.manifest, { intentDigest: await digestCreativeSeriesIntentV1(f.input.intent), targets: [...f.input.manifest.targets, { ...f.input.manifest.targets[1]!, documentRefId: 'second', headTileId: 'second-head' }] });
+    const original = f.registry.read(f.token)!;
+    const secondToken = f.registry.retain({ ...original, request: { ...original.request, head: { ...original.request.head, documentRefId: 'second', headTileId: 'second-head' } } }, () => undefined)!;
+    f.input.artifacts.set('second', secondToken);
+    f.input.acceptance.selectedTargetIds.push('second'); f.input.acceptance.selectedCount = 2;
+    f.input.acceptance.manifestDigest = (await digestCreativeSeriesManifestV1(f.input.manifest, f.input.intent))!;
+    expect((await f.core.submit(f.input, signal())).status).toBe('submitted');
+    const plan = (await f.database.load('job')).job!.plan;
+    const first = await f.holder.execution!.prepareTarget(plan, f.project, [], 'target', f.basePort); expect(first).not.toBeNull();
+    first!.finish();
+    const claimed = await f.database.claim('job', 'owner', 10000); if (claimed.status !== 'claimed') throw new Error('fixture claim');
+    await f.database.beginItem('job', claimed.fence, 0);
+    const receipt = { version: 1 as const, state: 'committed' as const, versionId: 'prior', priorTileId: 'target-head', currentTileId: 'saved', alternateVersionId: null, projectUpdatedAt: 4, at: 4 };
+    await f.database.recordItemLibraryVersion('job', claimed.fence, 0, { ...receipt, state: 'intent', currentTileId: null, projectUpdatedAt: 2 });
+    await f.database.recordItemLibraryVersion('job', claimed.fence, 0, { ...receipt, state: 'prepared', currentTileId: null, projectUpdatedAt: 3 });
+    expect((await f.database.finishItem('job', claimed.fence, 0, 0, undefined, receipt)).status).toBe('updated');
+    f.project.updatedAt = 4; f.project.documents[1]!.source = { kind: 'snapshot', tileDocumentId: 'saved' }; f.project.documents[1]!.revisionAtAdd = 4;
+    const items = (await f.database.listItems('job')).items;
+    expect(await f.holder.execution!.prepareTarget(plan, f.project, items, 'second', f.basePort)).not.toBeNull();
+    const g = await fixture(); await g.core.submit(g.input, signal()); g.project.updatedAt = 99;
+    expect(await g.holder.execution!.prepareTarget((await g.database.load('job')).job!.plan, g.project, [], 'target', g.basePort)).toBeNull();
+  });
+  it('reports an unknown persistence response without minting execution permission', async () => {
+    const f = await fixture(); const core = createCreativeSeriesSubmissionCoreV1(f.registry, { ...f.deps, submit: async input => { await f.deps.submit(input); throw new Error('lost reply'); } });
+    expect(await core.submit(f.input, signal())).toEqual({ status: 'uncertain' });
+    expect((await f.database.load('job')).job?.status).toBe('queued'); expect(f.holder.execution).toBeUndefined();
   });
   it('requires bounded exact stored evidence on only the distinct series kind', async () => {
     const f = await fixture(); await f.core.submit(f.input, signal()); const plan = (await f.database.load('job')).job!.plan;

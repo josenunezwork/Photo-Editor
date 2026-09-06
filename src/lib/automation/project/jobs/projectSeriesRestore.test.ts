@@ -8,7 +8,7 @@ import { buildProjectLookRolloutSubmissionV1 } from './projectLookRolloutPlan';
 import { decideProjectSeriesReviewV1, reconcileProjectSeriesRestoreV1, type ProjectSeriesRestorePortsV1 } from './projectSeriesRestore';
 import { decodeAutomationJobItem, type AutomationJobLibraryVersionReceiptV1 } from './types';
 
-async function fixture() {
+async function fixture(series = false) {
   const indexedDb = new IDBFactory();
   const reopen = () => new AutomationJobsDatabase({ databaseName: 'restore-test', indexedDb, now: () => 100 });
   const database = reopen();
@@ -19,7 +19,9 @@ async function fixture() {
   }] };
   const recipe = await createProjectLookExecutableRecipeV1({ id: 'agent-run-minted', name: 'Look', description: 'Reviewed look.', loop: 'product-cleanup', tags: ['agent-run', AUTOMATION_MINTED_RECIPE_TAG], steps: [{ type: 'minted-adjustment-add', op: 'exposure', scope: 'document', params: { exposure: 0.2 } }] });
   if (recipe.status !== 'accepted') throw new Error('fixture recipe');
-  await database.submit({ ...buildProjectLookRolloutSubmissionV1({ dedupeKey: 'job', assignmentId: 'assignment', assignmentRecordDigest: 'digest', project, canaryDocumentRefId: 'canary', executable: recipe.executable, targets: [{ documentRefId: 'photo', ordinal: 0, headTileDocumentId: 'before', versionCount: 0 }], excluded: [] }), id: 'job' });
+  const submission = buildProjectLookRolloutSubmissionV1({ dedupeKey: 'job', assignmentId: 'assignment', assignmentRecordDigest: 'digest', project, canaryDocumentRefId: 'canary', executable: recipe.executable, targets: [{ documentRefId: 'photo', ordinal: 0, headTileDocumentId: 'before', versionCount: 0 }], excluded: [] });
+  if (series) { submission.plan.kind = 'creative-series-adaptation-v1'; submission.plan.creativeSeries = { intentJson: '{}', manifestJson: '{}', acceptanceJson: '{}', manifestDigest: 'a'.repeat(64) }; }
+  await database.submit({ ...submission, id: 'job' });
   const claimed = await database.claim('job', 'test', 100_000);
   if (claimed.status !== 'claimed') throw new Error('claim');
   expect((await database.beginItem('job', claimed.fence, 0)).status).toBe('updated');
@@ -45,8 +47,8 @@ async function fixture() {
 }
 
 describe('project series cross-store restore journal', () => {
-  it('journals before the swap and atomically settles receipt plus verdict after exact reread', async () => {
-    const f = await fixture();
+  it.each([false, true])('journals before the swap and atomically settles receipt plus verdict (series=%s)', async (series) => {
+    const f = await fixture(series);
     const restore = f.ports.restore;
     f.ports = { ...f.ports, restore: async (...args) => { expect((await f.item()).libraryReviewJournal?.state).toBe('intent'); return restore(...args); } };
     expect(await decideProjectSeriesReviewV1(f.request, f.ports)).toEqual({ status: 'updated' });

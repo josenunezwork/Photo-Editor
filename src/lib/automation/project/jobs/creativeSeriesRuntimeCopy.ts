@@ -4,5 +4,7 @@ export const CREATIVE_SERIES_RUNTIME_COPY = Object.freeze({
   approvalEnded: 'This series approval ended.',
   dimensionsChanged: 'The series output dimensions changed.',
   outputChanged: 'The series output differs from the reviewed full-size result.',
+  bindingChanged: 'The reviewed series capture or restore binding changed.',
+  targetStopped: 'This photo was skipped. Review a fresh plan before running the remaining photos.',
   evidenceChanged: 'This series approval ended or its reviewed evidence changed.',
 });

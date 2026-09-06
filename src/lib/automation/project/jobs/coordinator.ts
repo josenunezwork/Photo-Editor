@@ -412,6 +412,7 @@ export class AutomationJobCoordinator {
     reason: string,
     projectName?: string,
   ): Promise<AutomationJobMutationResult> {
+    this.options.projectLookRolloutGate?.revoke(jobId, 'stopped');
     return this.options.database.finalizeProjectBatchCancellation(
       jobId,
       fence,
@@ -870,6 +871,10 @@ export class AutomationJobCoordinator {
                   await this.options.database.skipItem(job.id, fence, item.ordinal, 'This project changed after the rollout was queued, so this photo was not run.'),
                   'record a skipped target',
                 );
+                if (job.plan.kind === CREATIVE_SERIES_JOB_KIND) {
+                  requireMutation(await this.options.database.transition(job.id, fence, { status: 'interrupted', error: CREATIVE_SERIES_RUNTIME_COPY.targetStopped }), 'park stale series targets');
+                  this.changed(job.id); return { status: 'ran', jobId: job.id };
+                }
               } else if (job.plan.kind !== CREATIVE_SERIES_JOB_KIND && !this.options.projectLookRolloutGate?.claimTarget(job.id, item.documentRefId, rollout.scope.rehearsalDigest, rollout.scope)) {
                 // The count is spent, expired, or revoked. Park by skipping
                 // this target with a truthful sentence; nothing was mutated.
@@ -885,7 +890,8 @@ export class AutomationJobCoordinator {
                   this.options.projectLookRolloutGate?.revoke(job.id, 'series-evidence-drift');
                   throw new Error(CREATIVE_SERIES_RUNTIME_COPY.evidenceChanged);
                 }
-                const result = await rolloutModule!.executeProjectLookRolloutTargetV1({
+                let result: Awaited<ReturnType<NonNullable<typeof rolloutModule>['executeProjectLookRolloutTargetV1']>>;
+                try { result = await rolloutModule!.executeProjectLookRolloutTargetV1({
                   executable: series?.executable ?? rollout.executable,
                   binding: { jobId: job.id, ordinal: item.ordinal, projectId: rollout.scope.projectId, documentRefId: item.documentRefId },
                   title: targetRef?.title ?? item.documentRefId,
@@ -897,13 +903,18 @@ export class AutomationJobCoordinator {
                   recordPrepared: async (receipt) => {
                     requireMutation(await this.options.database.recordItemLibraryVersion(job.id, fence, item.ordinal, receipt), 'record the prepared Library version');
                   },
-                }, series?.port ?? rolloutPort, executorDeps, guard);
+                }, series?.port ?? rolloutPort, executorDeps, guard); } finally { series?.finish(); }
                 await renewAndObserve('target-boundary');
                 if (result.status === 'skipped') {
                   requireMutation(
                     await this.options.database.skipItem(job.id, fence, item.ordinal, result.reason),
                     'record a skipped target',
                   );
+                  if (series) {
+                    this.options.projectLookRolloutGate?.revoke(job.id, 'series-target-skipped');
+                    requireMutation(await this.options.database.transition(job.id, fence, { status: 'interrupted', error: CREATIVE_SERIES_RUNTIME_COPY.targetStopped }), 'park remaining series targets');
+                    this.changed(job.id); return { status: 'ran', jobId: job.id };
+                  }
                 } else {
                   requireMutation(
                     await this.options.database.finishItem(job.id, fence, item.ordinal, 0, criticEvidence?.receipt(), result.receipt),
@@ -976,6 +987,7 @@ export class AutomationJobCoordinator {
               );
             }
           } catch (error) {
+            if (rollout) this.options.projectLookRolloutGate?.revoke(job.id, 'uncertain-mutation');
             const message = failureMessage(error);
             // A runner may observe a lost lease at a checkpoint. Do not attempt
             // to settle the active item or terminalize after that fence is gone.
@@ -1182,9 +1194,11 @@ export class AutomationJobCoordinator {
         }),
         'finish the job',
       );
+      if (rollout) this.options.projectLookRolloutGate?.revoke(job.id, 'spent');
       this.changed(job.id);
       return { status: 'ran', jobId: job.id };
     } catch (error) {
+      if (job.plan.kind === CREATIVE_SERIES_JOB_KIND || job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND) this.options.projectLookRolloutGate?.revoke(job.id, 'execution-ended');
       if (stop === 'lost-fence') return { status: 'lost-fence', jobId: job.id };
       const message = failureMessage(error);
       const active = await this.options.database.load(job.id);

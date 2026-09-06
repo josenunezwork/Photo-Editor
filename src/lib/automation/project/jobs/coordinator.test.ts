@@ -2711,19 +2711,24 @@ describe('CR9 — a rollout runs only while its session grant is alive', () => {
     };
   }
 
-  async function submitRollout(database: AutomationJobsDatabase, current: LibraryProject): Promise<string> {
+  async function submitRollout(database: AutomationJobsDatabase, current: LibraryProject, series = false): Promise<string> {
     const compiled = await createProjectLookExecutableRecipeV1(MINTED);
     if (compiled.status !== 'accepted') throw new Error(`expected acceptance, got ${compiled.reason}`);
-    const result = await database.submit(buildProjectLookRolloutSubmissionV1({
+    const submission = buildProjectLookRolloutSubmissionV1({
       dedupeKey: 'rollout-1',
       assignmentId: 'assignment-1',
       assignmentRecordDigest: 'assignment-digest',
       project: current,
       canaryDocumentRefId: 'doc-canary',
       executable: compiled.executable,
-      targets: [{ documentRefId: 'doc-a', ordinal: 0, headTileDocumentId: 'library/head-a', versionCount: 0 }],
+      targets: current.documents.slice(1).map((ref, ordinal) => ({ documentRefId: ref.id, ordinal, headTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : '', versionCount: 0 })),
       excluded: [],
-    }));
+    });
+    if (series) {
+      submission.plan.kind = 'creative-series-adaptation-v1';
+      submission.plan.creativeSeries = { intentJson: '{}', manifestJson: '{}', acceptanceJson: '{}', manifestDigest: 'a'.repeat(64) };
+    }
+    const result = await database.submit(submission);
     if (result.status !== 'created') throw new Error(`expected creation, got ${result.status}`);
     return result.job.id;
   }
@@ -2749,6 +2754,39 @@ describe('CR9 — a rollout runs only while its session grant is alive', () => {
     expect(claim).not.toHaveBeenCalled();
     const parked = (await database.list()).jobs.find((job) => job.id === jobId);
     expect(parked?.status).toBe('queued');
+  });
+
+  it('parks inert series evidence on reload and never falls back to the uniform recipe gate', async () => {
+    const database = new AutomationJobsDatabase({ databaseName: 'series-no-fallback', indexedDb: new IDBFactory() });
+    const current = rolloutProject(); const jobId = await submitRollout(database, current, true);
+    const options = { database, ownerId: 'series-tab', getProject: async () => current, getRuntime: () => runtime([]) };
+    const claim = vi.spyOn(database, 'claim');
+    expect(await new AutomationJobCoordinator(options).runNext()).toEqual({ status: 'idle' }); expect(claim).not.toHaveBeenCalled();
+    const uniformClaim = vi.fn(() => true); const capture = vi.fn(async () => ({ tileDocumentId: 'impossible', estimatedBytes: 4, fidelity: 'editable' as const }));
+    const coordinator = new AutomationJobCoordinator({ ...options, projectLookRolloutGate: {
+      hasLiveGrant: () => true, claimTarget: uniformClaim, revoke: () => undefined,
+      createTargetPort: () => ({ readTargetRef: () => null, mintTargetRestorePoint: async () => ({ status: 'refused', reason: 'unused' }), commitHead: async () => ({ status: 'refused', reason: 'unused' }), captureEditableSnapshot: capture, createVersionId: () => 'version', now: () => 1 }),
+    } });
+    await coordinator.runNext();
+    expect(uniformClaim).not.toHaveBeenCalled(); expect(capture).not.toHaveBeenCalled();
+    expect((await database.listItems(jobId)).items[0]?.libraryVersion).toBeUndefined();
+  });
+
+  it('records a clean first series skip and parks every remaining target for fresh review', async () => {
+    const database = new AutomationJobsDatabase({ databaseName: 'series-clean-skip', indexedDb: new IDBFactory() });
+    const current = rolloutProject(); current.documents.push({ ...current.documents[1]!, id: 'doc-b', source: { kind: 'snapshot', tileDocumentId: 'library/head-b' } });
+    const jobId = await submitRollout(database, current, true);
+    const compiled = await createProjectLookExecutableRecipeV1(MINTED); if (compiled.status !== 'accepted') throw new Error('fixture executable');
+    const port = { readTargetRef: () => null, mintTargetRestorePoint: async () => ({ status: 'refused' as const, reason: 'unused' }), commitHead: async () => ({ status: 'refused' as const, reason: 'unused' }), captureEditableSnapshot: async () => ({ tileDocumentId: 'unused', estimatedBytes: 4, fidelity: 'editable' as const }), createVersionId: () => 'version', now: () => 1 };
+    const prepare = vi.fn(async () => ({ executable: compiled.executable, port, finish: vi.fn() })); const revoke = vi.fn();
+    const coordinator = new AutomationJobCoordinator({ database, ownerId: 'series-tab', getProject: async () => current,
+      // This host lacks the exact editable transient seam, which is a proven
+      // clean skip before native mutation. It must still stop the whole series.
+      getRuntime: () => runtime([]), projectLookRolloutGate: { hasLiveGrant: () => true, claimTarget: () => true, createTargetPort: () => port, prepareSeriesTarget: prepare, revoke } });
+    await coordinator.runNext();
+    expect(prepare).toHaveBeenCalledOnce(); expect(revoke).toHaveBeenCalledWith(jobId, 'series-target-skipped');
+    expect((await database.listItems(jobId)).items.map(item => item.status)).toEqual(['skipped', 'pending']);
+    expect((await database.load(jobId)).job?.status).toBe('interrupted');
   });
 
   it('claims it once a live grant exists, and parks it again when the port vanishes', async () => {
