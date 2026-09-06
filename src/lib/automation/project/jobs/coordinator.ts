@@ -26,7 +26,8 @@ import {
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
 } from './projectBatchReport';
-import { PROJECT_LOOK_ROLLOUT_JOB_KIND } from './types';
+import { CREATIVE_SERIES_RUNTIME_COPY } from './creativeSeriesRuntimeCopy';
+import { CREATIVE_SERIES_JOB_KIND, PROJECT_LOOK_ROLLOUT_JOB_KIND } from './types';
 import type {
   ProjectLookRolloutPlanV1,
   AutomationJobFence,
@@ -82,6 +83,7 @@ export interface AutomationJobCoordinatorOptions {
 export interface ProjectLookRolloutGateV1 {
   /** Is a live, unexpired grant bound to this exact job right now? */
   hasLiveGrant(jobId: string): boolean;
+  prepareSeriesTarget?: (jobId: string, plan: import('./types').AutomationJobPlan, project: LibraryProject | null, items: readonly import('./types').AutomationJobItem[], refId: string, port: ProjectLookRolloutTargetPortV1) => ReturnType<import('./creativeSeriesJobPort').CreativeSeriesLiveExecutionV1['prepareTarget']>;
   /** Spend one count on one exact target. `false` means do not mutate it. */
   claimTarget(jobId: string, documentRefId: string, rehearsalDigest?: string, scope?: ProjectLookRolloutPlanV1): boolean;
   /** The per-target Library operations, or `null` when they are unavailable. */
@@ -346,7 +348,7 @@ export class AutomationJobCoordinator {
       // is alive in THIS tab. Everything else about it — the plan, the ledger,
       // the receipts — survives a reload; the permission does not.
       const grantedRollouts = listing.jobs.filter(
-        (job) => job.status === 'queued' && job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
+        (job) => job.status === 'queued' && (job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || job.plan.kind === CREATIVE_SERIES_JOB_KIND)
           && (job.notBeforeAt === undefined || job.notBeforeAt <= now)
           && this.options.projectLookRolloutGate?.hasLiveGrant(job.id) === true,
       );
@@ -555,7 +557,7 @@ export class AutomationJobCoordinator {
         );
         if (terminalLedgerProblem) throw new Error(terminalLedgerProblem);
         if (
-          !(claimed.job.plan.kind === 'project-batch-v1' || claimed.job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND) ||
+          !(claimed.job.plan.kind === 'project-batch-v1' || (claimed.job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || claimed.job.plan.kind === CREATIVE_SERIES_JOB_KIND)) ||
           claimed.job.plan.target.kind !== 'project'
         ) {
           return { status: 'ineligible', jobId: job.id };
@@ -666,11 +668,11 @@ export class AutomationJobCoordinator {
       // open. It is dynamic so the closed compiler, the target executor and
       // the currentness chain stay out of the install-precached Jobs graph —
       // nobody who never presses the button pays for them.
-      const rolloutModule = job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
+      const rolloutModule = (job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || job.plan.kind === CREATIVE_SERIES_JOB_KIND)
         ? await import('./projectLookRolloutPlan')
         : null;
       const rollout = rolloutModule ? rolloutModule.decodeProjectLookRolloutPlanV1(job.plan) : null;
-      if (job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND && !rollout) {
+      if ((job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || job.plan.kind === CREATIVE_SERIES_JOB_KIND) && !rollout) {
         throw new Error('This look rollout job has an invalid durable plan.');
       }
       const rolloutPort = rollout ? this.options.projectLookRolloutGate?.createTargetPort(job.id) ?? null : null;
@@ -868,7 +870,7 @@ export class AutomationJobCoordinator {
                   await this.options.database.skipItem(job.id, fence, item.ordinal, 'This project changed after the rollout was queued, so this photo was not run.'),
                   'record a skipped target',
                 );
-              } else if (!this.options.projectLookRolloutGate?.claimTarget(job.id, item.documentRefId, rollout.scope.rehearsalDigest, rollout.scope)) {
+              } else if (job.plan.kind !== CREATIVE_SERIES_JOB_KIND && !this.options.projectLookRolloutGate?.claimTarget(job.id, item.documentRefId, rollout.scope.rehearsalDigest, rollout.scope)) {
                 // The count is spent, expired, or revoked. Park by skipping
                 // this target with a truthful sentence; nothing was mutated.
                 requireMutation(
@@ -877,8 +879,14 @@ export class AutomationJobCoordinator {
                 );
               } else {
                 const targetRef = liveProject?.documents.find((document) => document.id === item.documentRefId);
+                const series = job.plan.kind === CREATIVE_SERIES_JOB_KIND
+                  ? await this.options.projectLookRolloutGate?.prepareSeriesTarget?.(job.id, job.plan, liveProject, ledgerNow.items, item.documentRefId, rolloutPort) ?? null : null;
+                if (job.plan.kind === CREATIVE_SERIES_JOB_KIND && !series) {
+                  this.options.projectLookRolloutGate?.revoke(job.id, 'series-evidence-drift');
+                  throw new Error(CREATIVE_SERIES_RUNTIME_COPY.evidenceChanged);
+                }
                 const result = await rolloutModule!.executeProjectLookRolloutTargetV1({
-                  executable: rollout.executable,
+                  executable: series?.executable ?? rollout.executable,
                   binding: { jobId: job.id, ordinal: item.ordinal, projectId: rollout.scope.projectId, documentRefId: item.documentRefId },
                   title: targetRef?.title ?? item.documentRefId,
                   expectedHeadTileDocumentId: rolloutModule!.expectedHeadTileFor(witness, item.libraryVersion),
@@ -889,7 +897,7 @@ export class AutomationJobCoordinator {
                   recordPrepared: async (receipt) => {
                     requireMutation(await this.options.database.recordItemLibraryVersion(job.id, fence, item.ordinal, receipt), 'record the prepared Library version');
                   },
-                }, rolloutPort, executorDeps, guard);
+                }, series?.port ?? rolloutPort, executorDeps, guard);
                 await renewAndObserve('target-boundary');
                 if (result.status === 'skipped') {
                   requireMutation(
@@ -1210,7 +1218,7 @@ export class AutomationJobCoordinator {
     if (fresh.job?.status !== 'running' || fresh.job.control.kind !== 'cancel')
       return null;
     const cancelled =
-      fresh.job.plan.kind === 'project-batch-v1' || fresh.job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
+      fresh.job.plan.kind === 'project-batch-v1' || (fresh.job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || fresh.job.plan.kind === CREATIVE_SERIES_JOB_KIND)
         ? await this.options.database.finalizeProjectBatchCancellation(
             jobId,
             fence,
@@ -1563,7 +1571,7 @@ export class AutomationJobCoordinator {
       const requested =
         fresh.job?.status === 'running' ? fresh.job.control.kind : 'none';
       const result =
-        requested === 'cancel' && (fresh.job?.plan.kind === 'project-batch-v1' || fresh.job?.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND)
+        requested === 'cancel' && (fresh.job?.plan.kind === 'project-batch-v1' || (fresh.job?.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || fresh.job?.plan.kind === CREATIVE_SERIES_JOB_KIND))
           ? await this.options.database.finalizeProjectBatchCancellation(
               job.id,
               fence,

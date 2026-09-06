@@ -17,6 +17,7 @@
  * transient document is open.
  */
 
+import type { CreativeSeriesLiveExecutionV1 } from '@/lib/automation/project/jobs/creativeSeriesJobPort';
 import { createId } from '@/model/Layer';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
@@ -42,6 +43,12 @@ import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/type
  */
 export const agentProjectLookGrantRegistry: AgentProjectLookGrantRegistryV1 =
   createAgentProjectLookGrantRegistryV1();
+
+const creativeSeriesExecutions = new Map<string, CreativeSeriesLiveExecutionV1>();
+export function registerCreativeSeriesExecutionV1(jobId: string, execution: CreativeSeriesLiveExecutionV1): boolean {
+  if (creativeSeriesExecutions.has(jobId) || !execution.hasLiveGrant()) return false;
+  creativeSeriesExecutions.set(jobId, execution); projectLookRolloutPump?.(); return true;
+}
 
 export interface ProjectLookRolloutPortDepsV1 {
   readonly readProjects: () => readonly LibraryProject[];
@@ -81,7 +88,8 @@ export function createProjectLookRolloutGateV1(
   const now = deps.now ?? (() => Date.now());
 
   return {
-    hasLiveGrant: (jobId) => registry.hasLiveGrant(jobId, now()),
+    hasLiveGrant: (jobId) => registry.hasLiveGrant(jobId, now()) || creativeSeriesExecutions.get(jobId)?.hasLiveGrant() === true,
+    prepareSeriesTarget: (jobId, plan, project, items, refId, port) => creativeSeriesExecutions.get(jobId)?.prepareTarget(plan, project, items, refId, port) ?? Promise.resolve(null),
     claimTarget: (jobId, documentRefId, rehearsalDigest, scope) => {
       try {
         return registry.claimTarget(jobId, documentRefId, now(), rehearsalDigest,
@@ -92,6 +100,7 @@ export function createProjectLookRolloutGateV1(
       }
     },
     revoke: (jobId, reason) => {
+      creativeSeriesExecutions.get(jobId)?.revoke(); creativeSeriesExecutions.delete(jobId);
       // Any reason the coordinator gives is a real revocation: it saw drift,
       // a missing target, or an uncertain mutation. The registry keeps the
       // specific one so the sentence a person reads can be specific too.
@@ -106,7 +115,7 @@ export function createProjectLookRolloutGateV1(
     createTargetPort: (jobId): ProjectLookRolloutTargetPortV1 | null => {
       const capture = deps.captureLibrarySnapshot;
       if (!capture) return null;
-      if (!registry.hasLiveGrant(jobId, now())) return null;
+      if (!registry.hasLiveGrant(jobId, now()) && creativeSeriesExecutions.get(jobId)?.hasLiveGrant() !== true) return null;
       return {
         readTargetRef: (documentRefId) => {
           for (const project of deps.readProjects()) {

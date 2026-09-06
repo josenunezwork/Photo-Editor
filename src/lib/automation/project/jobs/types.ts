@@ -108,7 +108,7 @@ export interface AutomationJobPlan {
    * background worker may claim.  Their remaining recipe-shaped fields are a
    * fixed display descriptor for the existing Jobs surface only.
    */
-  kind: 'project-batch-v1' | 'generic-v1' | 'interactive-agent-run-v1' | 'project-look-rollout-v1';
+  kind: 'project-batch-v1' | 'generic-v1' | 'interactive-agent-run-v1' | 'project-look-rollout-v1' | 'creative-series-adaptation-v1';
   recipeId: string;
   recipeVersion: string;
   /** Exact validated recipe used by this job; durable replay never re-resolves by id. */
@@ -132,9 +132,11 @@ export interface AutomationJobPlan {
   envelopeProvenance?: { kind: 'reviewed-adaptive-envelope-v1'; reviewedAt: number; approvedCanaryDocumentRefId: string };
   /**
    * CR9 — the closed rollout scope. Present exactly when
-   * `kind === 'project-look-rollout-v1'`, and never on any other kind.
+   * the uniform rollout or the closed creative-series adaptation kind.
    */
   projectLookRollout?: ProjectLookRolloutPlanV1;
+  /** Bounded inert canonical evidence; re-parsed lazily and needs a live local grant. */
+  creativeSeries?: Readonly<{ intentJson: string; manifestJson: string; acceptanceJson: string; manifestDigest: string }>;
   /** Present and fixed only for non-runnable interactive recovery records. */
   executionAuthority?: 'none';
   /** Interactive recovery can only be entered from a foreground user action. */
@@ -320,6 +322,7 @@ export interface AutomationJobCriticReceipt {
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
+export const CREATIVE_SERIES_JOB_KIND = 'creative-series-adaptation-v1' as const;
 export const PROJECT_LOOK_ROLLOUT_JOB_KIND = 'project-look-rollout-v1' as const;
 
 /**
@@ -993,9 +996,9 @@ function decodeAutomationJobLibraryVersionReceipt(
 }
 
 export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance', 'projectLookRollout', 'executionAuthority', 'resumePolicy'])) return null;
+  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance', 'projectLookRollout', 'creativeSeries', 'executionAuthority', 'resumePolicy'])) return null;
   if (value.schemaVersion !== 1 || ![
-    'project-batch-v1', 'generic-v1', INTERACTIVE_AGENT_RUN_JOB_KIND, PROJECT_LOOK_ROLLOUT_JOB_KIND,
+    'project-batch-v1', 'generic-v1', INTERACTIVE_AGENT_RUN_JOB_KIND, PROJECT_LOOK_ROLLOUT_JOB_KIND, CREATIVE_SERIES_JOB_KIND,
   ].includes(String(value.kind)) || !isNonEmptyString(value.recipeId) || !isNonEmptyString(value.recipeVersion)) return null;
   if (value.kind === INTERACTIVE_AGENT_RUN_JOB_KIND) {
     const expected = createInteractiveAgentRunJobPlan();
@@ -1006,7 +1009,16 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
   // CR9 — the rollout kind is the one other kind that carries the literal
   // authority marker, and it is REQUIRED there: a record missing it would be a
   // plan that never said it cannot run itself.
-  const isProjectLookRollout = value.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND;
+  const isSeries = value.kind === CREATIVE_SERIES_JOB_KIND;
+  let creativeSeries: AutomationJobPlan['creativeSeries'];
+  if (isSeries) {
+    const evidence = value.creativeSeries;
+    if (!isObject(evidence) || !hasOnlyKeys(evidence, ['intentJson', 'manifestJson', 'acceptanceJson', 'manifestDigest'])
+      || !isNonEmptyString(evidence.intentJson, 32_768) || !isNonEmptyString(evidence.manifestJson, 65_536)
+      || !isNonEmptyString(evidence.acceptanceJson, 8_192) || typeof evidence.manifestDigest !== 'string' || !/^[a-f0-9]{64}$/.test(evidence.manifestDigest)) return null;
+    creativeSeries = { intentJson: evidence.intentJson, manifestJson: evidence.manifestJson, acceptanceJson: evidence.acceptanceJson, manifestDigest: evidence.manifestDigest };
+  } else if (value.creativeSeries !== undefined) return null;
+  const isProjectLookRollout = value.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || isSeries;
   let projectLookRollout: ProjectLookRolloutPlanV1 | undefined;
   if (isProjectLookRollout) {
     if (value.executionAuthority !== 'none' || value.resumePolicy !== undefined) return null;
@@ -1075,7 +1087,7 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
   // Presence is an authority marker: an explicit empty collection means an
   // AI approval was reviewed and contains no look steps. Preserve it through
   // decoding instead of collapsing it into a legacy omission.
-  const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}), ...(goalEnvelopeSnapshot ? { goalEnvelopeSnapshot, envelopeFingerprint: envelopeFingerprint!, envelopeProvenance: envelopeProvenance! } : {}), ...(projectLookRollout ? { projectLookRollout, executionAuthority: 'none' as const } : {}) };
+  const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}), ...(goalEnvelopeSnapshot ? { goalEnvelopeSnapshot, envelopeFingerprint: envelopeFingerprint!, envelopeProvenance: envelopeProvenance! } : {}), ...(creativeSeries ? { creativeSeries } : {}), ...(projectLookRollout ? { projectLookRollout, executionAuthority: 'none' as const } : {}) };
   try { assertDurableAutomationMetadataSafe(decoded); } catch { return null; }
   return decoded;
 }

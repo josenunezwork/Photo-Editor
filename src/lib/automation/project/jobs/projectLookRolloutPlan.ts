@@ -43,6 +43,7 @@ import {
 import type { ProjectBatchExecutorDeps } from './projectBatchExecutor';
 
 import {
+  CREATIVE_SERIES_JOB_KIND,
   MAX_PROJECT_LOOK_ROLLOUT_TARGETS,
   PROJECT_LOOK_ROLLOUT_JOB_KIND,
   decodeAutomationJobPlan,
@@ -242,7 +243,7 @@ export interface DecodedProjectLookRolloutPlanV1 {
 export function decodeProjectLookRolloutPlanV1(
   plan: AutomationJobPlan,
 ): DecodedProjectLookRolloutPlanV1 | null {
-  if (plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND || !plan.projectLookRollout) return null;
+  if ((plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND && plan.kind !== CREATIVE_SERIES_JOB_KIND) || !plan.projectLookRollout) return null;
   if (plan.executionAuthority !== 'none') return null;
   if (plan.recipeVersion !== `${PROJECT_LOOK_VERSION_PREFIX}${plan.projectLookRollout.recipeDigest}`) return null;
   const parsed = parseProjectLookExecutableRecipeV1({

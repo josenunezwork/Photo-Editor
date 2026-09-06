@@ -102,6 +102,7 @@ export function createCreativeSeriesRenderHostV1(overrides: Partial<CreativeSeri
           rendered = compositor.read(built.document);
         }
         const after = { width: rendered.width, height: rendered.height, pixels: new Uint8Array(rendered.data) };
+        if (before.width !== width || before.height !== height || after.width !== width || after.height !== height) return { status: 'refused', reason: 'preservation-unverifiable' };
         const verdict = proveProjectSeriesOutputV1({ width: before.width, height: before.height, pixels: before.data }, after);
         if (verdict !== 'passed' || !active()) return { status: 'refused', reason: verdict === 'clipping-increased' ? verdict : 'preservation-unverifiable' };
         for (let offset = 3; offset < before.data.length; offset += 4) if (before.data[offset] !== 255) return { status: 'refused', reason: 'unsupported-source' };
@@ -131,4 +132,41 @@ export function createCreativeSeriesRenderHostV1(overrides: Partial<CreativeSeri
     dispose: () => { if (disposed) return; disposed = true; registry.clear(); compositor?.dispose(); compositor = null; },
   };
   return { port, registry };
+}
+
+/** First-use production adapter. The UI receives only this closure, never a durable grant. */
+export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArtifactRegistryV1) {
+  let disposed = false;
+  type Core = ReturnType<typeof import('@/lib/automation/project/jobs/creativeSeriesJobPort').createCreativeSeriesSubmissionCoreV1>;
+  let core: Core | null = null;
+  let starting: Promise<Core> | null = null;
+  const getCore = () => starting ??= (async () => {
+    const [jobs, controller, assignments, tabs, links, editor, snapshots, store] = await Promise.all([
+      import('@/lib/automation/project/jobs/creativeSeriesJobPort'), import('@/automationRuntime/agentProjectLookRolloutController'),
+      import('@/lib/automation/agent/delegation/agentAssignmentStore'), import('@/state/documentTabsStore'), import('@/ui/projects/projectDocumentLinkage'),
+      import('@/state/editorStore'), import('@/lib/library/projectDocuments'), import('@/state/automationJobsStore'),
+    ]);
+    core = jobs.createCreativeSeriesSubmissionCoreV1(registry, {
+      readProject: loadProjectStrict,
+      assignmentCurrent: async (id, digest, projectId) => {
+        const result = await assignments.listAgentAssignmentsV1();
+        return result.status === 'ready' && result.assignments.some(value => value.id === id && value.recordDigest === digest && value.lifecycle !== 'closed' && value.scope.kind === 'project' && value.scope.projectId === projectId);
+      },
+      isOpen: (projectId, refId) => {
+        const open = (document: Document | null | undefined) => { const link = document && links.getProjectDocumentLink(document.id); return link?.projectId === projectId && link.refId === refId; };
+        return open(editor.useEditorStore.getState().document) || tabs.useDocumentTabsStore.getState().tabs.some(tab => open(tab.session?.document));
+      },
+      submit: value => store.useAutomationJobsStore.getState().submit(value), register: controller.registerCreativeSeriesExecutionV1,
+      readComposite: snapshots.loadProjectDocumentComposite, deleteSnapshot: snapshots.deleteProjectDocumentSnapshotStrict, now: () => Date.now(),
+    });
+    if (disposed) core.dispose();
+    return core;
+  })();
+  return {
+    async submit(input: import('@/lib/automation/project/jobs/creativeSeriesJobPort').CreativeSeriesSubmissionV1, signal: AbortSignal): Promise<import('@/lib/automation/project/jobs/creativeSeriesJobPort').CreativeSeriesSubmitResultV1> {
+      if (disposed) return { status: 'refused' };
+      try { return await (await getCore()).submit(input, signal); } catch { return { status: 'refused' }; }
+    },
+    dispose: () => { disposed = true; core?.dispose(); },
+  };
 }

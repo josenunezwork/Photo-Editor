@@ -10,6 +10,7 @@ import {
   createInteractiveAgentRunJobPlan,
   hasAutomationJobAttentionCondition,
   INTERACTIVE_AGENT_RUN_JOB_KIND,
+  CREATIVE_SERIES_JOB_KIND,
   PROJECT_LOOK_ROLLOUT_JOB_KIND,
   isTerminalAutomationJob,
   utf8AutomationBytes,
@@ -510,6 +511,7 @@ function checkpointAdvancesMonotonically(
  */
 const CHECKPOINTED_PROJECT_JOB_KINDS: ReadonlySet<string> = new Set([
   'project-batch-v1',
+  CREATIVE_SERIES_JOB_KIND,
   PROJECT_LOOK_ROLLOUT_JOB_KIND,
 ]);
 
@@ -1370,7 +1372,7 @@ export class AutomationJobsDatabase {
       const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
       if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
-      if (record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND) return { status: 'invalid-transition' };
+      if ((record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND && record.plan.kind !== CREATIVE_SERIES_JOB_KIND)) return { status: 'invalid-transition' };
       const summary = record.batchSummary;
       if (!summary || summary.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
       const itemStore = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -1422,7 +1424,7 @@ export class AutomationJobsDatabase {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
-      if (record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND) return { status: 'invalid-transition' };
+      if ((record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND && record.plan.kind !== CREATIVE_SERIES_JOB_KIND)) return { status: 'invalid-transition' };
       // A review happens after the run. A job still holding a live lease is
       // still writing heads, and a verdict on a moving target is not a verdict.
       if (!isTerminalAutomationJob(record.status)) return { status: 'invalid-transition' };
@@ -1453,7 +1455,7 @@ export class AutomationJobsDatabase {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw);
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
-      if (!isTerminalAutomationJob(record.status) || record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND) return { status: 'invalid-transition' };
+      if (!isTerminalAutomationJob(record.status) || (record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND && record.plan.kind !== CREATIVE_SERIES_JOB_KIND)) return { status: 'invalid-transition' };
       const items = store(AUTOMATION_JOB_ITEMS_STORE);
       const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
       if (!item || item.status !== 'succeeded' || !item.libraryVersion || !libraryReviewReceiptMatches(item.libraryVersion, checked.expectedReceipt)) return { status: 'invalid-transition' };
@@ -1472,7 +1474,7 @@ export class AutomationJobsDatabase {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw);
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
-      if (!isTerminalAutomationJob(record.status) || record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND) return { status: 'invalid-transition' };
+      if (!isTerminalAutomationJob(record.status) || (record.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND && record.plan.kind !== CREATIVE_SERIES_JOB_KIND)) return { status: 'invalid-transition' };
       const items = store(AUTOMATION_JOB_ITEMS_STORE);
       const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
       const journal = item?.libraryReviewJournal;
@@ -1645,7 +1647,7 @@ export class AutomationJobsDatabase {
         || item.libraryVersion.versionId !== libraryVersion.versionId
         || item.libraryVersion.priorTileId !== libraryVersion.priorTileId
         || item.libraryVersion.state !== 'prepared')) return { status: 'invalid-transition' };
-      if (status === 'succeeded' && record.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND && !libraryVersion) return { status: 'invalid-transition' };
+      if (status === 'succeeded' && (record.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || record.plan.kind === CREATIVE_SERIES_JOB_KIND) && !libraryVersion) return { status: 'invalid-transition' };
       const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}) };
       const completed = status === 'uncertain' ? summary.completed : summary.completed + 1;
       const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);

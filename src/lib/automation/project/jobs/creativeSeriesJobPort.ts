@@ -1,3 +1,4 @@
+import { CREATIVE_SERIES_RUNTIME_COPY as copy } from './creativeSeriesRuntimeCopy';
 import type {
   CreativeSeriesExceptionCodeV1,
   CreativeSeriesTargetHeadV1,
@@ -104,4 +105,143 @@ export function createCreativeSeriesArtifactRegistryV1(): CreativeSeriesArtifact
     release,
     clear: () => { for (const token of entries.keys()) release(token); },
   };
+}
+
+export interface CreativeSeriesSubmissionV1 {
+  readonly intent: import('@/lib/automation/agent/creative/creativeSessionTypes').CreativeSeriesIntentV1;
+  readonly manifest: import('@/lib/automation/agent/creative/creativeSessionTypes').CreativeSeriesManifestV1;
+  readonly acceptance: import('@/lib/automation/agent/creative/creativeSessionTypes').CreativeSeriesAcceptanceV1;
+  readonly artifacts: ReadonlyMap<string, CreativeSeriesArtifactTokenV1>;
+}
+export type CreativeSeriesSubmitResultV1 = Readonly<{ status: 'submitted'; jobId: string }> | Readonly<{ status: 'refused' | 'uncertain' }>;
+export interface CreativeSeriesLiveExecutionV1 {
+  hasLiveGrant(): boolean;
+  revoke(): void;
+  prepareTarget(plan: import('./types').AutomationJobPlan, project: import('@/lib/library/types').LibraryProject | null,
+    items: readonly import('./types').AutomationJobItem[], documentRefId: string, port: import('./projectLookRolloutPlan').ProjectLookRolloutTargetPortV1):
+    Promise<Readonly<{ executable: import('@/lib/automation/recipe/libraryVersionOutput').ProjectLookExecutableRecipeV1; port: import('./projectLookRolloutPlan').ProjectLookRolloutTargetPortV1 }> | null>;
+}
+export interface CreativeSeriesSubmissionDepsV1 {
+  readonly readProject: (id: string) => Promise<import('@/lib/library/types').LibraryProject | null>;
+  readonly assignmentCurrent: (id: string, digest: string, projectId: string) => Promise<boolean>;
+  readonly isOpen: (projectId: string, refId: string) => boolean;
+  readonly submit: (submission: import('./types').AutomationJobSubmission) => Promise<import('./database').AutomationJobSubmitResult>;
+  readonly register: (jobId: string, execution: CreativeSeriesLiveExecutionV1) => boolean;
+  readonly readComposite: (tileId: string) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
+  readonly deleteSnapshot: (tileId: string) => Promise<void>;
+  readonly now: () => number;
+}
+
+/** Closed values go through CC4's sole mapper, then the existing checked compiler. */
+export async function creativeSeriesExecutableV1(target: Extract<CreativeSeriesTargetDecisionV1, { disposition: 'candidate' }>) {
+  const [{ mapCreativeTypedCandidateV1 }, { createProjectLookExecutableRecipeV1 }, { AUTOMATION_MINTED_RECIPE_TAG }] = await Promise.all([
+    import('@/lib/automation/agent/creative/instrumentCatalogV1'), import('@/lib/automation/recipe/libraryVersionOutput'), import('@/lib/automation/recipe/recipeValidation'),
+  ]);
+  const nodes = mapCreativeTypedCandidateV1({ templateId: 'exposure-temperature-v1', exposureMilliEv: target.exposureMilliEv, temperaturePermille: target.temperatureOffsetPermille }, ['series-exposure', 'series-temperature']);
+  if (!nodes || nodes.length !== 2 || nodes[0]?.type !== 'exposure' || nodes[1]?.type !== 'color-temperature') return null;
+  const result = await createProjectLookExecutableRecipeV1({ id: 'creative-series-adaptation', name: copy.name, description: copy.description,
+    loop: 'product-cleanup', tags: ['agent-run', AUTOMATION_MINTED_RECIPE_TAG], steps: [
+      { type: 'minted-adjustment-add', op: 'exposure', scope: 'document', params: { exposure: nodes[0].params.exposure as number, blackLevel: 0 } },
+      { type: 'minted-adjustment-add', op: 'color-temperature', scope: 'document', params: { temperature: nodes[1].params.temperature as number, tint: 0 } },
+    ] });
+  return result.status === 'accepted' ? result.executable : null;
+}
+
+/** Each factory is one explicit review gesture owner; disposing revokes every queued remainder. */
+export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArtifactRegistryV1, deps: CreativeSeriesSubmissionDepsV1) {
+  let disposed = false; let submitted = false;
+  const executions = new Set<CreativeSeriesLiveExecutionV1>();
+  const dispose = () => { disposed = true; for (const execution of executions) execution.revoke(); executions.clear(); };
+  return { dispose, async submit(input: CreativeSeriesSubmissionV1, signal: AbortSignal): Promise<CreativeSeriesSubmitResultV1> {
+    if (disposed || submitted || signal.aborted) return { status: 'refused' };
+    submitted = true;
+    let persisted = false; let submissionAttempted = false;
+    try {
+      const [canonical, rollout, wire, digest] = await Promise.all([
+        import('@/lib/automation/agent/creative/creativeSeriesManifest'), import('./projectLookRolloutPlan'), import('./types'), import('@/lib/automation/core/digest'),
+      ]);
+      const intent = canonical.parseCreativeSeriesIntentV1(input.intent);
+      const manifest = intent && canonical.parseCreativeSeriesManifestV1(input.manifest, intent);
+      const manifestDigest = manifest && intent && await canonical.digestCreativeSeriesManifestV1(manifest, intent);
+      const acceptance = manifest && manifestDigest && canonical.parseCreativeSeriesAcceptanceV1(input.acceptance, manifest, manifestDigest);
+      if (!intent || !manifest || !manifestDigest || !acceptance) return { status: 'refused' };
+      const project = await deps.readProject(manifest.projectId);
+      if (!project || project.updatedAt !== manifest.projectUpdatedAt || project.sync?.enabled
+        || !await deps.assignmentCurrent(manifest.assignmentId, manifest.assignmentDigest, manifest.projectId)) return { status: 'refused' };
+      const selected = manifest.targets.filter((target): target is Extract<CreativeSeriesTargetDecisionV1, { disposition: 'candidate' }> => target.disposition === 'candidate' && acceptance.selectedTargetIds.includes(target.documentRefId));
+      const approved = new Map<string, { token: object; artifact: CreativeSeriesVerifiedArtifactV1 }>();
+      // Every candidate in the sheet must be a live full-size host result, even
+      // when the person chooses a smaller explicit subset for this run.
+      for (const target of manifest.targets) {
+        const ref = project.documents.find(value => value.id === target.documentRefId);
+        if (!ref || ref.source.kind !== 'snapshot' || ref.source.tileDocumentId !== target.headTileId || (ref.revisionAtAdd ?? 0) !== target.snapshotRevision) return { status: 'refused' };
+        if (target.disposition !== 'candidate') continue;
+        const token = input.artifacts.get(target.documentRefId); const artifact = token && registry.read(token);
+        if (!token || !artifact || registry.lookup(manifest.projectId, target) !== artifact) return { status: 'refused' };
+        approved.set(target.documentRefId, { token, artifact });
+      }
+      if (selected.some(target => deps.isOpen(project.id, target.documentRefId))) return { status: 'refused' };
+      const executable = await creativeSeriesExecutableV1(selected[0]!); if (!executable) return { status: 'refused' };
+      const targets = selected.map((target, ordinal) => ({ documentRefId: target.documentRefId, ordinal, headTileDocumentId: target.headTileId, versionCount: project.documents.find(ref => ref.id === target.documentRefId)?.versions?.length ?? 0 }));
+      const submission = rollout.buildProjectLookRolloutSubmissionV1({ dedupeKey: `creative-series:${manifestDigest}:${acceptance.selectedTargetIds.join(':')}`, rehearsalDigest: manifestDigest,
+        assignmentId: manifest.assignmentId, assignmentRecordDigest: manifest.assignmentDigest, project, canaryDocumentRefId: manifest.canaryRefId, executable, targets, excluded: [] });
+      submission.plan.kind = wire.CREATIVE_SERIES_JOB_KIND;
+      submission.plan.creativeSeries = { intentJson: JSON.stringify(intent), manifestJson: JSON.stringify(manifest), acceptanceJson: JSON.stringify(acceptance), manifestDigest };
+      const decoded = wire.decodeAutomationJobPlan(submission.plan); if (!decoded) return { status: 'refused' };
+      submission.plan = decoded;
+      const exactPlan = JSON.stringify(decoded); const expiresAt = deps.now() + 30 * 60 * 1000;
+      const remaining = [...acceptance.selectedTargetIds]; let revoked = false;
+      const active = () => !disposed && !revoked && !signal.aborted && deps.now() < expiresAt;
+      const allArtifactsLive = () => [...approved.values()].every(({ token, artifact }) => registry.read(token) === artifact);
+      const execution: CreativeSeriesLiveExecutionV1 = {
+        hasLiveGrant: () => active() && remaining.length > 0 && allArtifactsLive(),
+        revoke: () => { revoked = true; remaining.length = 0; },
+        async prepareTarget(plan, liveProject, items, refId, basePort) {
+          const refuse = () => { execution.revoke(); return null; };
+          if (!active() || remaining[0] !== refId || JSON.stringify(plan) !== exactPlan || !allArtifactsLive() || !liveProject || liveProject.sync?.enabled
+            || !await deps.assignmentCurrent(manifest.assignmentId, manifest.assignmentDigest, manifest.projectId)) return refuse();
+          // Reparse stored evidence at consumption as well; persisted strings
+          // never bypass the canonical grammar, digest, or complete membership.
+          const storedIntent = canonical.parseCreativeSeriesIntentV1(JSON.parse(plan.creativeSeries!.intentJson));
+          const storedManifest = storedIntent && canonical.parseCreativeSeriesManifestV1(JSON.parse(plan.creativeSeries!.manifestJson), storedIntent);
+          if (!storedIntent || !storedManifest || await canonical.digestCreativeSeriesManifestV1(storedManifest, storedIntent) !== manifestDigest) return refuse();
+          for (const target of manifest.targets) {
+            const ref = liveProject.documents.find(value => value.id === target.documentRefId);
+            const receipt = items.find(item => item.documentRefId === target.documentRefId)?.libraryVersion;
+            const committed = receipt?.state === 'committed';
+            if (!ref || ref.source.kind !== 'snapshot' || ref.source.tileDocumentId !== (committed ? receipt.currentTileId : target.headTileId)
+              || !committed && (ref.revisionAtAdd ?? 0) !== target.snapshotRevision) return refuse();
+          }
+          if (deps.isOpen(manifest.projectId, refId)) return refuse();
+          const target = selected.find(value => value.documentRefId === refId)!; const artifact = approved.get(refId)!.artifact;
+          const targetExecutable = await creativeSeriesExecutableV1(target);
+          if (!targetExecutable || !active() || !allArtifactsLive() || deps.isOpen(manifest.projectId, refId)) return refuse();
+          remaining.shift();
+          const port = { ...basePort, commitHead: async (request: Parameters<typeof basePort.commitHead>[0]) => {
+            if (!active() || !allArtifactsLive()) throw new Error(copy.approvalEnded);
+            return basePort.commitHead(request);
+          }, captureEditableSnapshot: async () => {
+            if (!active() || !allArtifactsLive()) throw new Error(copy.approvalEnded);
+            const saved = await basePort.captureEditableSnapshot();
+            let verified = false;
+            try {
+              const output = await deps.readComposite(saved.tileDocumentId);
+              if (!output || output.width !== artifact.width || output.height !== artifact.height || output.data.length !== artifact.width * artifact.height * 4) throw new Error(copy.dimensionsChanged);
+              const outputDigest = await digest.sha256Bytes(output.data, { domain: 'creative-series-output-rgba-v1' });
+              if (outputDigest !== artifact.outputPixelDigest || !active() || !allArtifactsLive()) throw new Error(copy.outputChanged);
+              verified = true; return saved;
+            } finally { if (!verified) { execution.revoke(); await deps.deleteSnapshot(saved.tileDocumentId); } }
+          } };
+          return { executable: targetExecutable, port };
+        },
+      };
+      if (!active() || !allArtifactsLive()) return { status: 'refused' };
+      submissionAttempted = true;
+      const result = await deps.submit(submission); persisted = result.status === 'created';
+      if (result.status !== 'created' || !active() || !allArtifactsLive()) return { status: persisted ? 'uncertain' : 'refused' };
+      executions.add(execution);
+      if (!deps.register(result.job.id, execution)) { execution.revoke(); return { status: 'uncertain' }; }
+      return { status: 'submitted', jobId: result.job.id };
+    } catch { return { status: submissionAttempted ? 'uncertain' : 'refused' }; }
+  } };
 }
