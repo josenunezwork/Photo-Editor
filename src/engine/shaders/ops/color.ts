@@ -3,6 +3,7 @@ import { colorManagementGLSL } from '@/engine/shaders/common';
 /**
  * 3D LUTs declare their domain in encoded `.cube` values. The editor keeps
  * pixels and LUT payloads linear. Alpha is always passed through.
+ * Exact lattice fetches and highp interpolation avoid driver-dependent filtering weights.
  */
 export const lut3dFragmentShader = [
   '#version 300 es',
@@ -15,18 +16,15 @@ export const lut3dFragmentShader = [
   'uniform vec3 uDomainMin;',
   'uniform vec3 uDomainMax;',
   'uniform float uLutSize;',
-  'uniform int uManualInterpolation;',
   'out vec4 outColor;',
   colorManagementGLSL,
   'vec3 lutSample(vec3 normalized) {',
-  '  vec3 centered = (normalized * (uLutSize - 1.0) + 0.5) / uLutSize;',
-  '  if (uManualInterpolation == 0) return texture(uLut, centered).rgb;',
   '  vec3 scaled = normalized * (uLutSize - 1.0);',
-  '  vec3 low = floor(scaled); vec3 high = min(low + 1.0, uLutSize - 1.0); vec3 fraction = fract(scaled);',
-  '  vec3 a = mix(texture(uLut, (vec3(low.x, low.y, low.z) + 0.5) / uLutSize).rgb, texture(uLut, (vec3(high.x, low.y, low.z) + 0.5) / uLutSize).rgb, fraction.x);',
-  '  vec3 b = mix(texture(uLut, (vec3(low.x, high.y, low.z) + 0.5) / uLutSize).rgb, texture(uLut, (vec3(high.x, high.y, low.z) + 0.5) / uLutSize).rgb, fraction.x);',
-  '  vec3 c = mix(texture(uLut, (vec3(low.x, low.y, high.z) + 0.5) / uLutSize).rgb, texture(uLut, (vec3(high.x, low.y, high.z) + 0.5) / uLutSize).rgb, fraction.x);',
-  '  vec3 d = mix(texture(uLut, (vec3(low.x, high.y, high.z) + 0.5) / uLutSize).rgb, texture(uLut, (vec3(high.x, high.y, high.z) + 0.5) / uLutSize).rgb, fraction.x);',
+  '  ivec3 low = ivec3(floor(scaled)); ivec3 high = min(low + 1, ivec3(int(uLutSize) - 1)); vec3 fraction = fract(scaled);',
+  '  vec3 a = mix(texelFetch(uLut, ivec3(low.x, low.y, low.z), 0).rgb, texelFetch(uLut, ivec3(high.x, low.y, low.z), 0).rgb, fraction.x);',
+  '  vec3 b = mix(texelFetch(uLut, ivec3(low.x, high.y, low.z), 0).rgb, texelFetch(uLut, ivec3(high.x, high.y, low.z), 0).rgb, fraction.x);',
+  '  vec3 c = mix(texelFetch(uLut, ivec3(low.x, low.y, high.z), 0).rgb, texelFetch(uLut, ivec3(high.x, low.y, high.z), 0).rgb, fraction.x);',
+  '  vec3 d = mix(texelFetch(uLut, ivec3(low.x, high.y, high.z), 0).rgb, texelFetch(uLut, ivec3(high.x, high.y, high.z), 0).rgb, fraction.x);',
   '  return mix(mix(a, b, fraction.y), mix(c, d, fraction.y), fraction.z);',
   '}',
   'void main() {',

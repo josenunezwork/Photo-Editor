@@ -5,9 +5,8 @@ export class Texture3D {
   private readonly gl: WebGL2RenderingContext;
   readonly handle: WebGLTexture;
   readonly size: number;
-  readonly manualInterpolation: boolean;
 
-  constructor(gl: WebGL2RenderingContext, size: number, data: Float32Array, options: { forceManualInterpolation?: boolean } = {}) {
+  constructor(gl: WebGL2RenderingContext, size: number, data: Float32Array) {
     assertValidTextureDimensions(size, size, '3D LUT texture');
     if (data.length !== size * size * size * 3) throw new Error('3D LUT texture data has an invalid length.');
     const handle = gl.createTexture();
@@ -21,8 +20,10 @@ export class Texture3D {
     // defensive getter, but this low-level owner must remain safe when used by
     // archive/runtime code directly too.
     const immutableData = data.slice();
-    this.manualInterpolation = options.forceManualInterpolation ?? (gl.getExtension('OES_texture_float_linear') === null);
-    const filter = this.manualInterpolation ? gl.NEAREST : gl.LINEAR;
+    // Hardware float filtering can quantize interpolation weights even when
+    // OES_texture_float_linear exists. The LUT shader interpolates exact texels
+    // in highp arithmetic so color precision does not depend on the driver.
+    const filter = gl.NEAREST;
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);

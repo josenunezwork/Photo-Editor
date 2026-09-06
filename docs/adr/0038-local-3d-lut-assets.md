@@ -38,3 +38,21 @@ unchanged. GPU textures are cached by digest and released with the executor.
   ADR defines a closed, consented asset-selection capability.
 - A malformed/missing asset is an honest no-op, with a deterministic status
   instead of a destructive bake or a silent fallback.
+
+
+## Precision clarification — 2026-09-06
+
+The original trilinear lookup decision is retained, with interpolation performed
+in highp shader arithmetic over eight exact `texelFetch` lattice values. LUT
+textures use `NEAREST`; hardware `LINEAR` filtering and its capability switch are
+removed. `OES_texture_float_linear` establishes filtering availability, not the
+precision required by the independent CPU pixel oracle.
+
+A Chromium 149 / ANGLE Metal / Apple M5 Pro counterexample returned red
+0.23604603111743927 for a nonlinear, off-grid sample whose CPU result is
+0.23582774786055088. The error exceeds the existing 0.00005 bound. The prior
+manual shader path returned 0.2358277440071106. This is a product color-precision
+fix; it does not relax numerical tolerances or move hardware parity to software.
+Linear-light domain normalization, alpha preservation, asset ownership, caching,
+and archive semantics remain as decided above. The cost is eight exact texture
+fetches per LUT sample on every backend rather than a hardware-filtered lookup.

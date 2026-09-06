@@ -1704,7 +1704,6 @@ export class OpExecutor {
     program.setUniform('uDomainMin', asset.domainMin);
     program.setUniform('uDomainMax', asset.domainMax);
     program.setUniform('uLutSize', asset.size);
-    program.setUniform('uManualInterpolation', { kind: 'int', value: this.lut3d(asset).manualInterpolation ? 1 : 0 });
     this.quad.drawFullscreen(program);
     return target;
   }
