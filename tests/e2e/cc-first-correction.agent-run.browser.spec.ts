@@ -323,3 +323,59 @@ test('CC-F4 GPU: real context loss revokes a proven Keep without publishing a co
   await testInfo.attach('cc-real-context-loss.json', { path: artifact, contentType: 'application/json' });
   expect(diagnostics).toEqual([]);
 });
+
+test('CC-F2 initial Keep: first whole-photo result continues into a regional Keep and both commands replay exactly', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'CC first Keep then local correction');
+  await openCcLocalWorkspace(page);
+  const experience = await requestCcAudition(page);
+  const audition = await canvasArtifact(page, testInfo, 'cc-whole-photo-audition');
+  const keep = experience.getByRole('button', { name: COPY.keep, exact: true });
+  await expectCcHitTarget(keep);
+  await keep.dblclick();
+  await expect(experience).toHaveAttribute('data-phase', 'kept');
+  const first = await readCcDocument(page);
+  expect(first!.undo).toBe(1);
+  expect(first!.redo).toBe(0);
+  expect(first!.selection).toBe(false);
+  expect(first!.layers).toHaveLength(1);
+  expect(first!.layers[0]!.id).toBe(source.layers[0]!.id);
+  expect(first!.layers[0]!.sourceHash).toBe(source.layers[0]!.sourceHash);
+  expect(first!.layers[0]!.effects.map(effect => ({ type: effect.type, params: effect.params })))
+    .toEqual([{ type: 'color-temperature', params: { temperature: 0.18, tint: 0 } }]);
+  expect((await canvasArtifact(page, testInfo, 'cc-whole-photo-kept')).hash).toBe(audition.hash);
+  await expect(keep).toBeDisabled();
+
+  await acceptCcRegion(page);
+  const correction = experience.getByRole('textbox', { name: COPY.correctionLabel, exact: true });
+  await correction.fill(COPY.correctionPlaceholder);
+  await correction.press('ControlOrMeta+Enter');
+  await expect(experience.locator('[data-preservation="proven"]')).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(first);
+  await expectCcHitTarget(keep);
+  await keep.click();
+  await expect(experience).toHaveAttribute('data-phase', 'kept');
+  const regional = await readCcDocument(page);
+  expect(regional!.undo).toBe(2);
+  expect(regional!.layers).toHaveLength(2);
+  expect(regional!.selection).toBe(false);
+  expect(regional!.layers[0]).toEqual(first!.layers[0]);
+  expect(regional!.layers[1]!.sourceHash).toBe(source.layers[0]!.sourceHash);
+  expect(regional!.layers[1]!.effects.map(effect => ({ type: effect.type, params: effect.params })))
+    .toEqual([{ type: 'color-temperature', params: { temperature: 0.17, tint: 0 } }]);
+
+  await ccNativeUndo(page, 1);
+  expect((await readCcDocument(page))!.layers).toEqual(first!.layers);
+  await ccNativeUndo(page, 0);
+  expect((await readCcDocument(page))!.layers).toEqual(source.layers);
+  await expect(keep).toBeDisabled();
+  await experience.getByRole('heading').first().click();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
+  expect((await readCcDocument(page))!.layers).toEqual(first!.layers);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(2);
+  expect((await readCcDocument(page))!.layers).toEqual(regional!.layers);
+  errors.assertClean();
+});
