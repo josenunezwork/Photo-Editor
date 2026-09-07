@@ -287,15 +287,13 @@ import {
   SpatialOpaqueCoverIntegrityError,
   type SpatialOpaqueCoverRequest,
 } from './pixelOps/spatialOpaqueCover';
-import {
-  commitSpatialRegionalGaussianBlurResourceTransaction,
-  regionalGaussianBlurOutsideMaskBytesMatch,
-  regionalGaussianBlurMaskOverlapsSource,
-  regionalGaussianBlurSourceFitsBound,
-  SpatialRegionalGaussianBlurIntegrityError,
-  validateRegionalGaussianBlurMask,
-  type SpatialRegionalGaussianBlurRequest,
-} from './pixelOps/spatialRegionalGaussianBlur';
+// `spatialRegionalGaussianBlur` is reached only once a Regional Blur actually
+// runs — every one of its values is used inside `regionalGaussianBlurReviewedMask`,
+// an awaited canvas action, and `regionalGaussianBlurApprovedMask` already
+// imported it on first use. The eager import here was the last boot-path edge to
+// it and, through it, to `regionalBlurSourceBound`, so both now load on that
+// first blur instead of on every cold boot. The request type is erased at build.
+import type { SpatialRegionalGaussianBlurRequest } from './pixelOps/spatialRegionalGaussianBlur';
 // `approvedMaskAuthority` is reached only when an approved-mask Regional Blur
 // arrives from the already-lazy Local Region Cleanup workspace, so it loads on
 // that first use instead of boot. It drags spatialMaskStore and
@@ -6536,6 +6534,14 @@ export function CanvasView() {
     }, activeSpatialContentAwareFillLeaseRef.current);
     if (!snapshotResult.ok) return canvasActionNoOp(snapshotResult.reason, revisionBefore);
     const snapshot = snapshotResult.snapshot;
+    const {
+      commitSpatialRegionalGaussianBlurResourceTransaction,
+      regionalGaussianBlurOutsideMaskBytesMatch,
+      regionalGaussianBlurMaskOverlapsSource,
+      regionalGaussianBlurSourceFitsBound,
+      SpatialRegionalGaussianBlurIntegrityError,
+      validateRegionalGaussianBlurMask,
+    } = await import('./pixelOps/spatialRegionalGaussianBlur');
     try { snapshot.lease.assertActive(); } catch { return canvasActionNoOp(driftReason, revisionBefore); }
     const reviewedMask = validateRegionalGaussianBlurMask(snapshot);
     if (!reviewedMask.ok) return canvasActionNoOp(reviewedMask.reason, revisionBefore);
