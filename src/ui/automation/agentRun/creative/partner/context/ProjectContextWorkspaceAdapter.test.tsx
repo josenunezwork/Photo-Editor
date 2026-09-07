@@ -61,6 +61,23 @@ describe('mounted context adapter with real persistence', () => {
     expect(invalidate).toHaveBeenCalledOnce();
   });
 
+  it('invalidates the previous assignment owner rather than its replacement on a session change', async () => {
+    const original = vi.fn(), replacement = vi.fn();
+    function Mounted({ assignmentId }: { assignmentId: string }) {
+      const { controller } = useProjectContextController({ projectId: 'project', assignmentId,
+        installContext: () => true, invalidateContext: assignmentId === 'original' ? original : replacement });
+      return <ProjectContextWorkspaceAdapter controller={controller} consumedManifest={null} canCaptureDirection={false} onReturnToConversation={vi.fn()} />;
+    }
+    const view = render(<Mounted assignmentId="original" />);
+    const include = await screen.findByRole('checkbox', { name: COPY.includeBrief });
+    fireEvent.click(include);
+    await waitFor(() => expect((screen.getByRole('checkbox', { name: COPY.includeBrief }) as HTMLInputElement).checked).toBe(true));
+    view.rerender(<Mounted assignmentId="replacement" />);
+    expect(original).toHaveBeenCalledOnce();
+    expect(replacement).not.toHaveBeenCalled();
+    await waitFor(() => expect((screen.getByRole('checkbox', { name: COPY.includeBrief }) as HTMLInputElement).checked).toBe(false));
+  });
+
   it('clicks Save Direction, reviews the name, saves atomically, includes explicitly and deletes only the record', async () => {
     const input = await setup();
     expect(input.capture).not.toHaveBeenCalled();

@@ -4,14 +4,19 @@ import { createProjectContextController, type ProjectContextControllerOptions } 
 
 /** Fixed project/session owner; callback refs follow the live Canvas host without remounting forms. */
 export function useProjectContextController(options: ProjectContextControllerOptions) {
-  const live = useRef(options); live.current = options;
+  const latest = useRef(options); latest.current = options;
+  const { projectId, assignmentId } = options;
   const mounted = useRef(new Set<ReturnType<typeof createProjectContextController>>());
-  const controller = useMemo(() => createProjectContextController({ projectId: options.projectId, assignmentId: options.assignmentId,
-    installContext: (...args) => live.current.projectId === options.projectId && live.current.assignmentId === options.assignmentId
-      && live.current.installContext(...args),
-    invalidateContext: () => { if (live.current.projectId === options.projectId && live.current.assignmentId === options.assignmentId) live.current.invalidateContext(); },
-    captureDirection: () => live.current.captureDirection?.() ?? Promise.resolve(null),
-  }), [options.projectId, options.assignmentId]);
+  const owned = useMemo(() => {
+    const callbacks = { current: latest.current };
+    return { callbacks, controller: createProjectContextController({ projectId, assignmentId,
+      installContext: (...args) => callbacks.current.installContext(...args),
+      invalidateContext: () => callbacks.current.invalidateContext(),
+      captureDirection: () => callbacks.current.captureDirection?.() ?? Promise.resolve(null),
+    }) };
+  }, [projectId, assignmentId]);
+  owned.callbacks.current = options;
+  const controller = owned.controller;
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   useEffect(() => {
     const owners = mounted.current;
