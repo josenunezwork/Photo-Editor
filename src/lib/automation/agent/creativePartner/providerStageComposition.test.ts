@@ -5,6 +5,7 @@ import { runCreativePartnerBrowserTurnV1 } from '@/lib/automation/provider/creat
 import { AGENT_BROWSER_PROVIDER_MODELS_V1 } from '@/lib/automation/provider/agentBrowserProviderTurn';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
+import type { CreativeAssignmentRefusalV1 } from './assignmentTypes';
 import { createCreativePartnerProviderStagesV1 } from './providerStageComposition';
 import { createCreativeAssignmentDraftV1 } from './assignmentCanonical';
 const seams = vi.hoisted(() => ({ key: vi.fn() }));
@@ -15,6 +16,7 @@ async function fixture(twoCandidates = false) {
   const png = encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([120, 110, 100, 255]) });
   const digest = await sha256Bytes(png);
   let captureId = 0, live = true;
+  const captureRefusals = new Map<string, CreativeAssignmentRefusalV1>();
   const request: CreativeAssignmentStageRequestV1 = { attempt: { ...creativeAssignmentAttemptFixtureV1(), origin: 'model' },
     brief: creativeAssignmentBriefFixtureV1(), graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null },
     currentDraft: null, scope: { kind: 'whole-photo' } };
@@ -41,7 +43,9 @@ async function fixture(twoCandidates = false) {
   const evaluate = vi.fn(async (value: Parameters<CreativeAssignmentStagePortsV1['evaluate']>[0]) => ({ code: 'evaluated' as const, evaluation: { disposition: 'present' as const, branchId: value.draft.branchId, clauseIds: ['clause-1'], evidence: value.evidence } }));
   const helper = createCreativePartnerProviderStagesV1({ localStages: local,
     host: { sourceIsCovered: () => live, attemptIsCurrent: () => live, contextIsCurrent: () => live },
-    capture: async (value, role, frame) => { const partId = `part-${++captureId}`; return {
+    capture: async (value, role, frame) => { const refusal = captureRefusals.get(role);
+      if (refusal) return { code: 'refused' as const, reason: refusal };
+      const partId = `part-${++captureId}`; return {
       part: { partId, role, source: { ...value.attempt.source }, branchId: role === 'derived' ? frame?.branchId ?? value.currentDraft?.branchId ?? 'candidate' : 'reference-branch', frameId: role === 'derived' ? frame?.frameId ?? 'current-frame' : 'reference-frame', digest, width: 1, height: 1, bytes: png.length },
       capture: { partId, dataUrl: 'data:image/png;base64,' + btoa(String.fromCharCode(...png)) }, isCurrent: () => live,
     }; },
@@ -50,7 +54,8 @@ async function fixture(twoCandidates = false) {
     evaluateModel: evaluate, onCoverageChanged: vi.fn(),
   });
   const approve = async () => { const review = await helper.prepareSharing(request, { provider: 'openai', model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai }, new AbortController().signal); if ('code' in review) throw new Error(review.reason); expect(helper.approveSharing(review.token)).toBe(true); };
-  return { request, helper, fetcher, local, evaluate, approve, stale() { live = false; } };
+  return { request, helper, fetcher, local, evaluate, approve, stale() { live = false; },
+    refuseCapture(role: 'original' | 'reference' | 'derived', reason: CreativeAssignmentRefusalV1) { captureRefusals.set(role, reason); } };
 }
 const signal = () => new AbortController().signal;
 describe('CP07 actual stage composition', () => {
@@ -99,6 +104,32 @@ describe('CP07 actual stage composition', () => {
     const semantic = (evaluate.mock.calls[0] as unknown as [unknown, { code: string; request: { frameId: string; images: Array<{ role: string }> } }])[1];
     expect(semantic.code).toBe('received'); expect(semantic.request.frameId).toBe(rendered.frame.frameId);
     expect(semantic.request.images.map(part => part.role)).toEqual(['reference', 'derived']);
+  });
+  it('names the refused review instead of reporting an unavailable model, and spends nothing for it', async () => {
+    const { helper, request, fetcher, evaluate, approve, refuseCapture } = await fixture(); await approve();
+    const proposed = await helper.stages.propose(request, signal()); if (proposed.code !== 'proposed') throw new Error('proposal');
+    const draft = proposed.drafts[0]!;
+    const rendered = await helper.stages.render({ ...request, draft }, signal()); if (rendered.code !== 'draft-ready') throw new Error('render');
+    // The before/after pair is what a review is; refusing its reference is a specific missing-evidence
+    // reason, not an unreachable provider. Collapsing it would read as an unevaluated pass.
+    refuseCapture('reference', 'proof-unavailable');
+    expect(await helper.stages.evaluate({ ...request, ...rendered, draft }, signal())).toEqual({ code: 'refused', reason: 'proof-unavailable' });
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 1, modelAttemptsSpent: 1 });
+  });
+  it('still reports an unreachable model as unavailable, keeping the dispatched request charged', async () => {
+    const { helper, request, fetcher, evaluate, approve } = await fixture(); await approve();
+    const proposed = await helper.stages.propose(request, signal()); if (proposed.code !== 'proposed') throw new Error('proposal');
+    const draft = proposed.drafts[0]!;
+    const rendered = await helper.stages.render({ ...request, draft }, signal()); if (rendered.code !== 'draft-ready') throw new Error('render');
+    fetcher.mockImplementationOnce(async () => { throw new Error('the network is unreachable'); });
+    expect((await helper.stages.evaluate({ ...request, ...rendered, draft }, signal())).code).toBe('evaluated');
+    expect(evaluate).toHaveBeenCalledOnce();
+    expect((evaluate.mock.calls[0] as unknown as [unknown, { code: string }])[1]).toEqual({ code: 'unavailable' });
+    // Charge at transport start: an unanswered request is spent, never refunded or retried.
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 2, modelAttemptsSpent: 1 });
   });
   it('charges a model revision request and its render exactly once, refusing a second revision', async () => {
     const { helper, request, approve } = await fixture(); await approve();

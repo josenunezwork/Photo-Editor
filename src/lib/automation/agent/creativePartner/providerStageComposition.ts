@@ -1,12 +1,12 @@
 import { freezeDto } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import type { CreativeAssignmentCoveragePortV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
-import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
+import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
 import { createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, verifyCreativeAssignmentDraftV1 } from './assignmentCanonical';
 import { createCreativePartnerCoverageV1, type CreativePartnerCoverageHostV1, type CreativePartnerCoverageReviewV1, type CreativePartnerCoverageV1 } from './providerCoverage';
 import { requestCreativePartnerProviderV1, type CreativePartnerProviderTransportV1 } from './providerAdapter';
 import { prepareCreativePartnerProviderRequestV1, type CreativePartnerPreparedRequestV1 } from './providerRequest';
 import { canonicalCreativePartnerProviderV1 } from './providerValidation';
-import type { CreativePartnerContextDispatchV1, CreativePartnerProviderCaptureV1, CreativePartnerProviderImageV1, CreativePartnerProviderRequestV1, CreativePartnerProviderV1, CreativePartnerSharingScopeV1 } from './providerTypes';
+import type { CreativePartnerContextDispatchV1, CreativePartnerProviderCaptureV1, CreativePartnerProviderFailureV1, CreativePartnerProviderImageV1, CreativePartnerProviderRequestV1, CreativePartnerProviderV1, CreativePartnerSharingScopeV1 } from './providerTypes';
 
 type RenderRequest = Parameters<CreativeAssignmentStagePortsV1['render']>[0];
 type EvaluateRequest = Parameters<CreativeAssignmentStagePortsV1['evaluate']>[0];
@@ -33,9 +33,21 @@ export interface CreativePartnerProviderStageOptionsV1 {
 }
 const workKey = (attempt: CreativeAssignmentAttemptV1): string => { const { attemptId: _attemptId, ...work } = attempt; return canonicalCreativePartnerProviderV1(work); };
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => Object.freeze({ code: 'refused', reason });
-const stageFailure = (reason: string): CreativeAssignmentRefusedV1 => refused(reason === 'allowance-exhausted' || reason === 'expired' ? 'allowance-exhausted'
-  : reason === 'permission-required' ? 'permission-required' : reason === 'cancelled' ? 'cancelled' : reason === 'stale-context' ? 'stale-context'
-    : reason === 'stale-request' || reason === 'stale-attempt' ? 'stale-attempt' : 'provider-unavailable');
+const ASSIGNMENT_REFUSALS: ReadonlySet<string> = new Set<CreativeAssignmentRefusalV1>([
+  'invalid-input', 'unsupported', 'needs-source', 'needs-target', 'needs-clarification',
+  'stale-source', 'stale-attempt', 'stale-frame', 'stale-region', 'stale-context',
+  'ownership-changed', 'proof-unavailable', 'capacity', 'cancelled', 'busy',
+  'permission-required', 'allowance-exhausted', 'provider-unavailable',
+  'recovery-required', 'publication-refused',
+]);
+/**
+ * A stage reports the reason it actually has. Wire-only codes map onto the assignment vocabulary;
+ * an assignment reason a capture or coverage check already produced is kept verbatim, so a refused
+ * image or an uncovered request is never reported as an unavailable provider.
+ */
+const stageFailure = (reason: CreativeAssignmentRefusalV1 | CreativePartnerProviderFailureV1): CreativeAssignmentRefusedV1 =>
+  refused(reason === 'expired' ? 'allowance-exhausted' : reason === 'stale-request' ? 'stale-attempt'
+    : ASSIGNMENT_REFUSALS.has(reason) ? reason as CreativeAssignmentRefusalV1 : 'provider-unavailable');
 const noAllowance: CreativeAssignmentAllowanceV1 = Object.freeze({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 6, modelAttemptsSpent: 0, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1, activeMillisecondsSpent: 0, activeMillisecondsLimit: 120_000, expiresAt: null });
 
 /** Runtime-owned composition. Review/route selection never starts work; submitted stages do. */
@@ -167,7 +179,14 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     evaluate: (request, signal) => request.attempt.origin === 'local' ? options.localStages.evaluate(request, signal) : active(request, signal, async (token, stageSignal) => {
       const result = await send(request, 'review', token, stageSignal, request.frame);
       if (!current(request.attempt, stageSignal)) return refused('cancelled');
-      return options.evaluateModel(request, result.code === 'review-response' ? { code: 'received', request: result.request, reply: result.reply } : { code: 'unavailable' }, coverage!.port.getSnapshot());
+      if (result.code === 'review-response') return options.evaluateModel(request, { code: 'received', request: result.request, reply: result.reply }, coverage!.port.getSnapshot());
+      // CP2 §7: every evidence channel carries its own missing-evidence reason. Only a model that
+      // could be asked and answered nothing usable is `unavailable`; a review this harness could not
+      // capture, cover or dispatch keeps its named reason so the runtime can state it. Neither
+      // outcome admits semantic evidence, so a refused review still never reads as support.
+      const failure = result.code === 'refused' ? stageFailure(result.reason) : refused('invalid-input');
+      if (failure.reason !== 'provider-unavailable') return failure;
+      return options.evaluateModel(request, { code: 'unavailable' }, coverage!.port.getSnapshot());
     }),
     dismissPreview: () => options.localStages.dismissPreview(),
     ...(options.localStages.showRetained ? { async showRetained(request, signal) {
