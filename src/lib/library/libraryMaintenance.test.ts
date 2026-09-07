@@ -88,8 +88,10 @@ describe('offline project deletion with an unreachable cleanup chunk', () => {
     expect(await library.loadProjectsStrict()).toEqual([]);
     // Hydration reads this projection; it must stay readable without the chunk.
     expect(await library.loadPendingProjectSeriesCleanupV1()).toEqual([{ operationId: expect.any(String), projectId: project.id }]);
+    // Still offline: the retry refuses on its own terms rather than handing a
+    // deferred descriptor to the deleter as if it were a capture receipt.
     expect(await library.retryPendingProjectSeriesCleanupV1()).toMatchObject({ completed: 0, pending: 1,
-      failures: [{ operationId: expect.any(String), cause: expect.any(Error) }] });
+      failures: [{ operationId: expect.any(String), cause: new Error('The series cleanup module is still unavailable.') }] });
     expect(await withSeriesDrafts('readonly', store => store.get('draft'))).toBeDefined();
 
     vi.doUnmock(SERIES_PERSISTENCE);
@@ -112,6 +114,29 @@ describe('offline project deletion with an unreachable cleanup chunk', () => {
     expect(await library.loadPendingProjectSeriesCleanupV1()).toEqual([]);
     expect(await withSeriesDrafts('readonly', store => store.get('draft'))).toMatchObject({ projectIncarnation: recreated });
     expect((await library.loadProjectStrict(project.id))?.name).toBe('Recreated');
+  });
+
+  it('refuses a deferred journal row whose descriptor does not own its key', async () => {
+    const { library, project } = await offlineLibrary();
+    await expect(library.deleteProjectWithTileIntegrity(project.id)).rejects.toThrow('needs a retry');
+    const [pending] = await library.loadPendingProjectSeriesCleanupV1();
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gimpshop-library');
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('projects', 'readwrite');
+      tx.objectStore('projects').put({ id: ['series-cleanup-v1', pending!.operationId],
+        capture: { version: 'series-draft-cleanup-deferred-v1', projectId: project.id,
+          projectIncarnation: 'some-incarnation', operationId: 'forged-operation' } });
+      tx.oncomplete = () => { db.close(); resolve(); }; tx.onabort = () => reject(tx.error);
+    });
+
+    vi.doUnmock(SERIES_PERSISTENCE);
+    expect(await library.retryPendingProjectSeriesCleanupV1()).toMatchObject({ completed: 0, pending: 1,
+      failures: [{ operationId: pending!.operationId, cause: new Error('The retained series cleanup record is malformed.') }] });
+    expect(await library.loadPendingProjectSeriesCleanupV1()).toEqual([{ operationId: pending!.operationId, projectId: null }]);
+    expect(await withSeriesDrafts('readonly', store => store.get('draft'))).toBeDefined();
   });
 
   it('keeps the bounded journal fail-closed: a full journal still refuses the offline delete', async () => {
