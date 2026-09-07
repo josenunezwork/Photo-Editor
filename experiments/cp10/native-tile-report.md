@@ -63,8 +63,40 @@ coverage, cancellation and native source SHA semantics are unchanged. The added
 regression changes reference/parent words in otherwise editable samples and requires
 separate correlations. The old byte-domain receipts remain preserved above.
 
-A matched native rerun is queued behind CP18/CP04. Until that completes, no browser
-speedup or <=50ms stage qualification is claimed for this optimization.
+## Fresh matched packed-word run
+
+The same command passed both backends in 36.7 seconds on
+2026-09-07T02:02Z (September 6 local), with the coordinated GPU slot exclusive.
+The implementation checkpoint is 49576434 (product through 54b2229c); relative to
+the baseline, packed-word correlation and the documented owner/count/reentrancy
+hardening changed. Fixture geometry, shader, capture path and yield strategy match.
+Raw results are receipts/native-tiles-v2-*.json. No failed or slow sample was removed.
+
+| Storage | Pixels | Total ms | Read ms | Numeric proof ms | Max tile stage ms | Reserved CPU peak bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| rgba8 | 92,160 | 43.0 | 17.5 | 18.9 | 24.8 | 2,088,960 |
+| rgba8 | 3,000,000 | 944.0 | 461.7 | 262.5 | 42.1 | 2,228,224 |
+| rgba8 | 12,000,000 | 3,111.1 | 1,218.8 | 972.7 | 18.7 | 2,228,224 |
+| rgba8 | 24,000,000 | 6,352.1 | 2,583.8 | 1,932.1 | 22.0 | 2,228,224 |
+| rgba16f-float32 | 92,160 | 60.4 | 15.0 | 33.1 | 34.1 | 7,987,200 |
+| rgba16f-float32 | 3,000,000 | 1,439.8 | 422.5 | 796.4 | 33.1 | 8,519,680 |
+| rgba16f-float32 | 12,000,000 | 5,872.6 | 1,799.0 | 3,151.1 | 35.9 | 8,519,680 |
+| rgba16f-float32 | 24,000,000 | 11,917.6 | 3,828.8 | 6,246.8 | 69.7 | 8,519,680 |
+
+The 24 MP float fixture total fell 51.4% (24,523.3 → 11,917.6 ms); its numerical
+proof phase fell 66.9% (18,882.5 → 6,246.8 ms). Native read time changed from
+3,685.0 to 3,828.8 ms, so the improvement is not a claim that readback became faster.
+The 24 MP byte fixture total fell 39.7% and its proof phase fell 62.1%.
+These are matched observations from one run per implementation, not stable device
+percentiles or a whole-application latency measurement.
+
+Seven of eight size/backend samples now have maximum observed tile stages below
+50 ms. **The 24 MP float maximum remains 69.7 ms, so the universal 50 ms stage target
+is still unqualified.** No cause is assigned to that long stage. Per-tile distribution,
+more repetitions, CPU worker qualification and real compositor workload measurement
+remain follow-ups; lowering tile dimensions casually could multiply native readback
+and recomposition overhead. Explicit buffer reservation peaks are unchanged.
+
 
 ## Native integration still required
 
@@ -83,3 +115,9 @@ SHA allocation/order problem still needs its own qualified native solution.
 A copied 24 MP regional graph's estimated 772,435,456 resident bytes fails the 512 MiB
 per-tab lifecycle allowance, although existing Keep's 1 GiB growth gate alone may
 admit it. The new preflight retains both that distinction and the 512 MiB proof ceiling.
+
+The current numeric HDR profiles intentionally retain the existing finite [0,16]
+channel envelope and opaque alpha. CP02's later native sharpen regression identified
+negative HDR values as an additional catalog question; these helpers do not silently
+widen that envelope. A filter-specific bound needs explicit native algorithm/parity
+qualification. Shape/format support in the fixture is not full filter-catalog support.

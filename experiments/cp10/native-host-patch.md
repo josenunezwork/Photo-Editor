@@ -39,7 +39,7 @@ ownership must prevent release/reuse until every tile finishes, aborting on
 context/source/graph drift. Do not hold four24MP copied textures opportunistically.
 
 CP02 owns role provenance, accepted mask identity and final frame/evidence ticket.
-The numerical helper's `cp-numerical-tiles-v1` correlation is neither a source SHA
+The numerical helper's `cp-numerical-tiles-v2` correlation is neither a source SHA
 nor native candidate SHA. Existing full-buffer sha256-native-source-v1 cannot be
 replaced with a tile checksum. Options needing explicit follow-up ownership are
 an additive canonical tiled SHA domain or a proven incremental raw SHA reader in
