@@ -392,8 +392,8 @@ photos.*
    example you just kept. Save the current edit as a Library version first if its saved photo is
    older.* Only local snapshots in a project with Cloud backup off qualify. Then **Open Series
    Review**.
-2. **Choose the Series Photos.** Tick **Consider this photo** for each one you want (up to 23
-   alongside the example). Photos shot under comparable light can be grouped — **Start a Lighting
+2. **Choose the Series Photos.** Tick each photo you want to consider — the checkbox is named
+   *Consider this photo* — up to 23 alongside the example. Photos shot under comparable light can be grouped — **Start a Lighting
    Group** on a photo begins one, **Use as Example** names its example, and **These photos have
    comparable lighting** is the confirmation you have to give per group. Mark any photo whose own
    colour should survive with **Preserve this photo’s color mood**. Ask states what this step does
