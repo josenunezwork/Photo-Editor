@@ -128,11 +128,33 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
     streamedTierQualification: CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1, admission: 'native-and-resource-qualified',
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 2000, height: 1500, precisionModes, evidenceCommit: '7da9302a', caseCount: 6 }),
   }),
+  /**
+   * CP2 §1: a row may advertise only a complete chain. Every link this row needs is now measured on
+   * both backends at the 3 MP bound it declares, so its 3 MP `resourceQualifiedPixels` is a receipt
+   * rather than a promise, and `hostEnabled` is the single switch — the private canvas host derives
+   * its native strategy, its protection admission and its region bound from this row through
+   * `regions/regionProtection.ts`, so there is no second flag to keep in step.
+   *
+   * - Native masked backdrop algebra (`Pi = mix(Pi-1, Li(Pi-1), mi)`), 24 cases on RGBA16F and RGBA8
+   *   at the compositor core: `f0763c32`, already named in `nativeEvidence` below.
+   * - Three ordered retained regions at 2000x1500 on both backends, with refinement, removal and
+   *   history: `9f8c8556`.
+   * - The frozen protected appearance's own retention, charged per proof path instead of one blanket
+   *   term, which is what qualifies float 3 MP protection under the unchanged proof-byte ceiling
+   *   (489,554,432 B of 536,870,912 B), with the reference bound to an independently retained freeze
+   *   digest: `2d8aee1d` and `f90e3f7c`.
+   * - The product path this row turns on — an ongoing protected appearance beside the reviewed area
+   *   that names it, released only explicitly: `9da023ba`.
+   *
+   * What this does NOT claim: `maximumPolicyPixels` stays 3 MP and no proof-byte ceiling moves. This
+   * row declares no streamed tier, so nothing here reaches 12 or 24 MP; a region or a protected
+   * appearance retains full frames per pixel and stays bounded at 3 MP by its own measured term.
+   */
   'masked-pointwise-v1': Object.freeze({
-    profileId: 'masked-pointwise-v1', hostEnabled: false, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
+    profileId: 'masked-pointwise-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
     wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1,
-    maximumRegionBindings: 3, maximumProtectedAppearances: 1, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: null,
-    streamedTierQualification: null, admission: 'pending-native-and-resource-qualification',
+    maximumRegionBindings: 3, maximumProtectedAppearances: 1, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: 3_000_000,
+    streamedTierQualification: null, admission: 'native-and-resource-qualified',
     nativeEvidence: Object.freeze({ boundary: 'compositor-core', width: 9, height: 5, precisionModes, evidenceCommit: 'f0763c32', caseCount: 24 }),
   }),
 });
@@ -142,9 +164,16 @@ export function creativeAssignmentReleaseProfileV1(profileId: CreativeAssignment
   return CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[profileId];
 }
 
-/** The finite release matrix chooses capabilities; native currentness/resources remain private. */
+/**
+ * The finite release matrix chooses capabilities; native currentness/resources remain private.
+ *
+ * A shape only reaches the masked row when it needs what that row alone qualifies: a protected
+ * appearance, or a second and third retained region. One region without a protection stays on the
+ * pre-existing W1 release, so promoting the masked row widens what is admitted and narrows nothing.
+ */
 export function creativeAssignmentDefaultReleaseProfileV1(graph: CreativeAssignmentGraphV1): CreativeAssignmentReleaseProfileIdV1 {
-  return graph.regions.length === 0 && graph.protection === null ? 'whole-photo-seven-v1' : 'w1-local-v1';
+  if (graph.regions.length === 0 && graph.protection === null) return 'whole-photo-seven-v1';
+  return graph.protection !== null || graph.regions.length > 1 ? 'masked-pointwise-v1' : 'w1-local-v1';
 }
 
 /** Compiler availability is separate from the native adapter's resource/pixel proof. */

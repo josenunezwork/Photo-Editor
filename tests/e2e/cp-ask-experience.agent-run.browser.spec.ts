@@ -28,10 +28,10 @@ test('CP18 public Ask: reviewed local Keep survives later global Keep and native
   expect(local.selection).toBe(false);
   expect(local.layers.some(layer => layer.hasMask)).toBe(true);
   expect(local.layers.map(layer => layer.effects.map(effect => effect.type))).toEqual([
-    ['color-temperature'], ['color-temperature', 'color-temperature'],
+    ['color-temperature'], ['color-temperature'],
   ]);
   expect(local.layers[0]!.effects[0]!.params.temperature).toBeGreaterThan(0);
-  expect(local.layers[1]!.effects[1]!.params.temperature).toBeLessThan(0);
+  expect(local.layers[1]!.effects[0]!.params.temperature).toBeLessThan(0);
   expect(local.layers[0]!.sourceHash).toBe(source.layers[0]!.sourceHash);
   const localCanvas = await canvasArtifact(page, testInfo, 'cp-local-kept');
   await host.getByRole('button', { name: ASK_COPY.useWholePhoto, exact: true }).click();
@@ -40,10 +40,8 @@ test('CP18 public Ask: reviewed local Keep survives later global Keep and native
   const global = await keepPublicAsk(page, 2);
   expect(global.layers.map(layer => layer.id)).toEqual(local.layers.map(layer => layer.id));
   expect(global.layers.map(layer => layer.effects.filter(effect => effect.type !== 'exposure'))).toEqual(local.layers.map(layer => layer.effects));
-  for (const layer of global.layers) {
-    expect(layer.effects[0]!.type).toBe('exposure');
-    expect(layer.effects[0]!.params.exposure).toBeGreaterThan(0);
-  }
+  expect(global.layers[0]!.effects[0]!.type).toBe('exposure');
+  expect(global.layers[0]!.effects[0]!.params.exposure).toBeGreaterThan(0);
   expect(global.layers.filter(layer => layer.hasMask).map(layer => layer.mask)).toEqual(local.layers.filter(layer => layer.hasMask).map(layer => layer.mask));
   expect(global.layers[0]!.sourceHash).toBe(source.layers[0]!.sourceHash);
   const globalCanvas = await canvasArtifact(page, testInfo, 'cp-global-kept');

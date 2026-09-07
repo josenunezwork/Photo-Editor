@@ -22,15 +22,31 @@ describe('W1 capability release', () => {
     expect(creativeAssignmentOperationSupportV1({ ...input(), scope: { kind: 'region', regionId: 'region-1' } })).toBe('executable');
     expect(creativeAssignmentOperationSupportV1({ ...input(), scope: { kind: 'region', regionId: 'other' } })).toBe('needs-target');
   });
+  /**
+   * The masked row is qualified, and every number below is what a receipt bought — never what the
+   * strategy could in principle do. Its native algebra is `f0763c32`'s 24-case both-backend matrix;
+   * its three retained regions are `9f8c8556`'s 2000x1500 both-backend matrix; its frozen protected
+   * appearance is qualified at 3 MP on float by `2d8aee1d`/`f90e3f7c`'s per-path proof accounting
+   * under the unchanged proof-byte ceiling; the product path it switches on is `9da023ba`. The
+   * fail-closed direction still has teeth: `whole-photo-seven-v1` refuses the one-region fixture on
+   * its own zero-region bound, `resourceQualifiedPixels` must stay a number for the row to execute,
+   * and the policy ceiling and native fixture evidence are unchanged by the promotion.
+   */
   it('keeps native fixture evidence separate from resource qualification and runtime authority', () => {
     const whole = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1'), masked = creativeAssignmentReleaseProfileV1('masked-pointwise-v1');
     expect(whole.wholePhotoOperations).toHaveLength(7); expect(whole.nativeEvidence).toMatchObject({ width: 2000, height: 1500, boundary: 'factory', caseCount: 6 });
     expect(whole.resourceQualifiedPixels).toBe(3_000_000); expect(whole.hostEnabled).toBe(true);
     expect(masked.nativeEvidence).toMatchObject({ boundary: 'compositor-core', caseCount: 24 });
     expect(masked.maximumRegionBindings).toBe(3); expect(masked.maximumProtectedAppearances).toBe(1);
-    expect(masked.admission).toBe('pending-native-and-resource-qualification'); expect(masked.resourceQualifiedPixels).toBeNull();
+    expect(masked.admission).toBe('native-and-resource-qualified'); expect(masked.resourceQualifiedPixels).toBe(3_000_000);
+    expect(masked.hostEnabled).toBe(true); expect(masked.maximumPolicyPixels).toBe(3_000_000);
+    // No streamed tier on this row: a retained region or protection stays bounded at 3 MP.
+    expect(masked.streamedTierQualification).toBeNull();
     expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'whole-photo-seven-v1' })).toBe('guided');
-    expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'masked-pointwise-v1' })).toBe('guided');
+    expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'masked-pointwise-v1' })).toBe('executable');
+    // One pixel past the declared ceiling is guided again, and an unqualified row still cannot execute.
+    expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'masked-pointwise-v1',
+      source: { ...input().source, width: 2000, height: 1501 } })).toBe('guided');
     expect(Object.isFrozen(CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1)).toBe(true); expect(Object.isFrozen(masked.nativeEvidence)).toBe(true);
   });
   it('automatically admits qualified whole-photo sources while retaining native proof and scale limits', () => {
@@ -136,6 +152,12 @@ describe('W1 capability release', () => {
       { kind: 'sharpen' as const, stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0, instanceId: 'spatial', scope: { kind: 'whole-photo' as const } }, ...current.graph.operations.slice(2)] };
     expect(creativeAssignmentGraphSupportV1({ ...current, graph })).toMatchObject({ support: 'guided', nativeProofRequired: true });
     expect(creativeAssignmentGraphSupportV1({ ...current, graph: { ...current.graph, sourceDigest: 'malformed' } })).toMatchObject({ support: 'unsupported' });
-    expect(creativeAssignmentGraphSupportV1({ ...current, profileId: 'masked-pointwise-v1' })).toMatchObject({ support: 'guided' });
+    // The qualified masked row now carries the complete region graph (`9f8c8556`, `9da023ba`). Its
+    // local vocabulary is still W1's two operations, so an inherited regional form outside them is
+    // refused by the same preflight — the promotion widened the profile, not the region envelope.
+    expect(creativeAssignmentGraphSupportV1({ ...current, profileId: 'masked-pointwise-v1' })).toMatchObject({ support: 'executable' });
+    const regionalSpatial = { ...current.graph, operations: [...current.graph.operations,
+      { kind: 'clarity' as const, amountPermille: 100, radiusPixels: 4, instanceId: 'regional-spatial', scope: { kind: 'region' as const, regionId: 'region-1' } }] };
+    expect(creativeAssignmentGraphSupportV1({ ...current, graph: regionalSpatial, profileId: 'masked-pointwise-v1' })).toMatchObject({ support: 'guided' });
   });
 });
