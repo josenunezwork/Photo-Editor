@@ -154,8 +154,22 @@ function ModalHarness() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button onClick={() => setOpen(true)} type="button">
-        Open Agent Run
+      {/* The top bar's entry (`LocalAgentRunShortcut.tsx`), which is *not* the
+          opener here. It exists so the focus-restore case below stays
+          discriminating: the shell's last-resort restore takes
+          `[data-agent-run-topbar-shortcut]`, then `button[aria-label="Open Ask"]`,
+          and both would otherwise resolve to the opener itself and hide a broken
+          opener-tracking path. This entry comes first in document order, so any
+          fall through lands here instead of on the opener. Production really can
+          show two Ask entries at once. */}
+      <button aria-label={ASK_ENTRY_COPY.open} data-agent-run-topbar-shortcut type="button">
+        {ASK_ENTRY_COPY.label}
+      </button>
+      {/* The real opener, copied from the Hub entry at `ProjectHub.tsx:440`:
+          `aria-label={ASK_ENTRY_COPY.open}` ("Open Ask") over the visible
+          `ASK_ENTRY_COPY.label` ("Ask"), with `data-hub-open-ask`. */}
+      <button aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask onClick={() => setOpen(true)} type="button">
+        {ASK_ENTRY_COPY.label}
       </button>
       {open ? (
         <AgentWorkspaceShell
@@ -362,7 +376,10 @@ describe('AgentWorkspaceShell close guard', () => {
         <ModalHarness />
       </TooltipProvider>,
     );
-    const opener = screen.getByRole('button', { name: 'Open Agent Run' });
+    // Both entries carry the real accessible name; the Hub one is the opener.
+    const entries = screen.getAllByRole('button', { name: ASK_ENTRY_COPY.open });
+    expect(entries.map((entry) => entry.dataset['agentRunTopbarShortcut'] === undefined)).toEqual([false, true]);
+    const opener = entries[1]!;
     await user.click(opener);
 
     const dialog = await screen.findByRole('dialog', { name: 'Agent Run' });
