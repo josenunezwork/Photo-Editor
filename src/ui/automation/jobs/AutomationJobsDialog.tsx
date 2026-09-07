@@ -703,13 +703,18 @@ function MissionScopeDetails({
 
 // ── 4. Job Row Orchestration ──────────────────────────────────────────────────
 
+const AUTOMATION_JOB_CONTROL_SAVE_FAILED =
+  'This local change could not be saved. Retry after refreshing Jobs.';
+
 function JobRow({
+  cancelNotice,
   clipboardBusy,
   isClipboardBusy,
   job,
   onClipboardBusyChange,
   onOpenProject,
   onContinueInteractiveAgentRun,
+  onRequestCancel,
   onResumed,
   onReviewed,
   queuePosition,
@@ -717,12 +722,15 @@ function JobRow({
   scopeProjects,
   scopeRevalidationStatus,
 }: {
+  /** R107: the cancel sentence is held by the dialog, not by this row. */
+  cancelNotice: string | null;
   clipboardBusy: boolean;
   isClipboardBusy: () => boolean;
   job: AutomationJobRecord;
   onClipboardBusyChange: (busy: boolean) => void;
   onOpenProject?: (projectId: string) => void;
   onContinueInteractiveAgentRun: (job: AutomationJobRecord) => Promise<void>;
+  onRequestCancel: (jobId: string, copy: AutomationJobCancelCopy) => void;
   onResumed: (job: AutomationJobRecord) => void;
   onReviewed: (job: AutomationJobRecord) => void;
   queuePosition?: number;
@@ -836,36 +844,7 @@ function JobRow({
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
   const criticSummary = useAutomationJobTerminalCriticSummary(job, displayName);
-  const [confirmCancel, setConfirmCancel] = useState(false);
-  const saveFailedFeedback =
-    'This local change could not be saved. Retry after refreshing Jobs.';
-  const runControl = async (action: 'pause' | 'cancel' | 'resume') => {
-    if (action === 'cancel') {
-      // Close the nested confirmation synchronously before its row can be
-      // reclassified/unmounted by a durable mutation. This keeps Radix from
-      // treating the outer Jobs dialog as the returning focus destination.
-      setConfirmCancel(false);
-      // R107 — the cancel record queues behind the runner's own IndexedDB
-      // transactions on a live batch (14.1 s measured on the shipped
-      // artifact). Nothing on this surface may wait on that write: the request
-      // is acknowledged now and left un-`pending`, so every other control on
-      // the row stays usable, and the settled record replaces the sentence
-      // with what actually happened. Pressing again while it settles is
-      // harmless — a repeated cancel is idempotent in the ledger.
-      setFeedback(AUTOMATION_JOB_LATE_CANCEL_COPY.requested);
-      void requestJobControl(job.id, 'cancel').then(
-        (result) => {
-          setFeedback(
-            result.status === 'updated'
-              ? (automationJobLateCancelNotice(result.job) ??
-                  'Cancel request recorded.')
-              : automationJobControlError(result.status),
-          );
-        },
-        () => setFeedback(saveFailedFeedback),
-      );
-      return;
-    }
+  const runControl = async (action: 'pause' | 'resume') => {
     setPending(action);
     setFeedback(null);
     try {
@@ -882,7 +861,7 @@ function JobRow({
           : automationJobControlError(result.status),
       );
     } catch {
-      setFeedback(saveFailedFeedback);
+      setFeedback(AUTOMATION_JOB_CONTROL_SAVE_FAILED);
     } finally {
       setPending(null);
     }
@@ -1313,7 +1292,7 @@ function JobRow({
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong"
             disabled={pending !== null || job.control.kind === 'cancel'}
-            onClick={() => setConfirmCancel(true)}
+            onClick={() => onRequestCancel(job.id, cancelCopy)}
             type="button"
           >
             <Square className="h-3.5 w-3.5" />
@@ -1443,9 +1422,9 @@ function JobRow({
             : 'Pausing after the current target reaches a safe checkpoint.'}
         </p>
       ) : null}
-      {feedback ? (
+      {(feedback ?? cancelNotice) ? (
         <p className="mt-2 text-[11px] text-secondary" role="status">
-          {feedback}
+          {feedback ?? cancelNotice}
         </p>
       ) : null}
       <details className="mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
@@ -1530,17 +1509,6 @@ function JobRow({
           </button>
         </details>
       ) : null}
-      {cancelCopy ? (
-        <ConfirmDialog
-          body={cancelCopy.body}
-          cancelLabel={cancelCopy.cancelLabel}
-          confirmLabel={cancelCopy.confirmLabel}
-          onConfirm={() => void runControl('cancel')}
-          onOpenChange={setConfirmCancel}
-          open={confirmCancel}
-          title={cancelCopy.title}
-        />
-      ) : null}
     </article>
   );
 }
@@ -1571,6 +1539,52 @@ export function AutomationJobsDialog({
   const hydrate = useAutomationJobsStore((state) => state.hydrate);
   const refresh = useAutomationJobsStore((state) => state.refresh);
   const sections = useMemo(() => automationJobSections(jobs), [jobs]);
+  const { requestJobControl } = useAutomationJobCoordinator();
+  // R107 — the Cancel confirmation and its sentence live HERE, not on the row.
+  // A row is re-parented when its job changes section, which unmounts it: a
+  // batch that settles while the confirmation is open would take the whole
+  // confirmation away mid-decision, and the press that follows would land on
+  // nothing. Held at the dialog, the decision stays answerable and the sentence
+  // survives the reclassification that answering it causes.
+  const [cancelConfirmation, setCancelConfirmation] = useState<{
+    copy: AutomationJobCancelCopy;
+    jobId: string;
+  } | null>(null);
+  const [cancelNotice, setCancelNotice] = useState<{
+    jobId: string;
+    text: string;
+  } | null>(null);
+  const requestCancel = useCallback(
+    (jobId: string, copy: AutomationJobCancelCopy) => {
+      setCancelConfirmation({ copy, jobId });
+    },
+    [],
+  );
+  const confirmCancel = useCallback(() => {
+    if (!cancelConfirmation) return;
+    const { jobId } = cancelConfirmation;
+    setCancelConfirmation(null);
+    // The durable record queues behind the runner's own IndexedDB transactions
+    // on a live batch (14.1 s measured on the shipped artifact). Nothing here
+    // waits on that write: the request is acknowledged now, no control is left
+    // pending, and the settled record replaces the sentence with what actually
+    // happened. Pressing again meanwhile is harmless — a repeated cancel is
+    // idempotent in the ledger.
+    setCancelNotice({ jobId, text: AUTOMATION_JOB_LATE_CANCEL_COPY.requested });
+    void requestJobControl(jobId, 'cancel').then(
+      (result) => {
+        setCancelNotice({
+          jobId,
+          text:
+            result.status === 'updated'
+              ? (automationJobLateCancelNotice(result.job) ??
+                'Cancel request recorded.')
+              : automationJobControlError(result.status),
+        });
+      },
+      () => setCancelNotice({ jobId, text: AUTOMATION_JOB_CONTROL_SAVE_FAILED }),
+    );
+  }, [cancelConfirmation, requestJobControl]);
   const planningReceipts = useMemo(
     () => automationJobPlanningReceiptsSummary(jobs),
     [jobs],
@@ -2241,6 +2255,11 @@ export function AutomationJobsDialog({
                           <div className="space-y-3">
                             {section.jobs.map((job, index) => (
                               <JobRow
+                                cancelNotice={
+                                  cancelNotice?.jobId === job.id
+                                    ? cancelNotice.text
+                                    : null
+                                }
                                 clipboardBusy={clipboardBusy}
                                 isClipboardBusy={() => clipboardBusyRef.current}
                                 job={job}
@@ -2250,6 +2269,7 @@ export function AutomationJobsDialog({
                                   continueInteractiveAgentRun
                                 }
                                 onOpenProject={onOpenProject}
+                                onRequestCancel={requestCancel}
                                 onResumed={(resumedJob) => {
                                   setHealthRefreshFeedback(null);
                                   setResumeHandoff(
@@ -2468,6 +2488,11 @@ export function AutomationJobsDialog({
                           <div className="space-y-3">
                             {section.jobs.map((job) => (
                               <JobRow
+                                cancelNotice={
+                                  cancelNotice?.jobId === job.id
+                                    ? cancelNotice.text
+                                    : null
+                                }
                                 clipboardBusy={clipboardBusy}
                                 isClipboardBusy={() => clipboardBusyRef.current}
                                 job={job}
@@ -2477,6 +2502,7 @@ export function AutomationJobsDialog({
                                   continueInteractiveAgentRun
                                 }
                                 onOpenProject={onOpenProject}
+                                onRequestCancel={requestCancel}
                                 onResumed={(resumedJob) => {
                                   setHealthRefreshFeedback(null);
                                   setResumeHandoff(
@@ -2509,6 +2535,19 @@ export function AutomationJobsDialog({
               </Dialog.Close>
             </footer>
           </main>
+          {cancelConfirmation ? (
+            <ConfirmDialog
+              body={cancelConfirmation.copy.body}
+              cancelLabel={cancelConfirmation.copy.cancelLabel}
+              confirmLabel={cancelConfirmation.copy.confirmLabel}
+              onConfirm={confirmCancel}
+              onOpenChange={(nextOpen) => {
+                if (!nextOpen) setCancelConfirmation(null);
+              }}
+              open
+              title={cancelConfirmation.copy.title}
+            />
+          ) : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

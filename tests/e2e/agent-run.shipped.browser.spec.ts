@@ -1592,6 +1592,33 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
     `this case must act on a live job; observed: ${observed.join(' → ')}`,
   ).toContain('Running');
 
+  // The durable ledger, read with a plain browser API (never a `/src/**`
+  // import): a red run has to say what the record actually holds, not only what
+  // the row failed to show.
+  const durable = await page.evaluate(async () => {
+    const open = indexedDB.open('gimpshop-automation-jobs', 5);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error ?? new Error('open failed'));
+    });
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction('jobs').objectStore('jobs').getAll();
+      request.onsuccess = () => resolve(request.result as unknown[]);
+      request.onerror = () => reject(request.error ?? new Error('read failed'));
+    });
+    db.close();
+    return rows.map((row) => {
+      const record = row as { id?: unknown; status?: unknown; control?: unknown };
+      return { id: String(record.id), status: String(record.status), control: JSON.stringify(record.control) };
+    });
+  });
+  // The finding is about elapsed time; every run reports its own.
+  console.log(
+    `[R107] confirmation closed in ${confirmationClosedMs.toString()} ms; `
+    + `settled ${settled} ${settledMs.toString()} ms after the press; `
+    + `observed: ${observed.join(' → ')}; durable: ${JSON.stringify(durable)}`,
+  );
+
   if (settled === 'Succeeded') {
     // The runner outran the request. The row must say so; without it the press
     // is a silent no-op, which is the finding.
@@ -1601,13 +1628,6 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
     await expect(row).not.toContainText(AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished);
     await expect(row.getByRole('button', { exact: true, name: 'Resume' })).toHaveCount(0);
   }
-  // The finding is about elapsed time; every run reports its own.
-  console.log(
-    `[R107] confirmation closed in ${confirmationClosedMs.toString()} ms; `
-    + `settled ${settled} ${settledMs.toString()} ms after the press; `
-    + `observed: ${observed.join(' → ')}`,
-  );
-
   await page.keyboard.press('Escape');
   await expect(jobs).toHaveCount(0);
 

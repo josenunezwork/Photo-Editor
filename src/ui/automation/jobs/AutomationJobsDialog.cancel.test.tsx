@@ -171,6 +171,29 @@ describe('cancelling a live batch', () => {
     );
   });
 
+  it('keeps the confirmation answerable when the batch settles while it is open', async () => {
+    // Without this the terminal record takes the whole confirmation away
+    // mid-decision and the press that follows lands on nothing.
+    requestJobControl.mockResolvedValue({ status: 'updated', job: batch('succeeded') });
+    useAutomationJobsStore.setState({ jobs: [batch('running')] });
+    render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    });
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+
+    await act(async () => {
+      useAutomationJobsStore.setState({ jobs: [batch('succeeded')] });
+    });
+
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel Batch' }));
+    });
+    expect(requestJobControl).toHaveBeenCalledWith('batch-job', 'cancel');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('keeps the outrun request on the row after the transient acknowledgement is gone', () => {
     // The durable half: a reader who never pressed anything, and the person who
     // did after a reload, both see why nothing was cancelled.
