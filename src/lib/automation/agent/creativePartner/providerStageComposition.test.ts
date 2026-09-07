@@ -228,7 +228,7 @@ it('releasing a failed alternative leaves its sibling available for the next cou
 it('a further sharing review supersedes preparation without tearing down the retained native draft', async () => {
   const { helper, request, local, approve } = await fixture(); await approve();
   let renderSignal: AbortSignal | null = null;
-  local.render.mockImplementationOnce(async (value, activeSignal) => { renderSignal = activeSignal;
+  vi.mocked(local.render).mockImplementationOnce(async (value, activeSignal) => { renderSignal = activeSignal;
     return { code: 'draft-ready', draft: value.draft, evidence: [],
       frame: { frameId: `frame-${value.draft.branchId}`, branchId: value.draft.branchId, graphDigest: value.draft.graphDigest,
         attempt: value.attempt, renderGeneration: 1, quality: 'exact' } }; });
