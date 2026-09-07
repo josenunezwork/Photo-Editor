@@ -405,8 +405,10 @@ const adjustmentMixFragmentShader = [
   'in vec2 vUv;',
   'uniform sampler2D uBase;',
   'uniform sampler2D uAdjusted;',
+  'uniform sampler2D uMask;',
   'uniform sampler2D uClipBase;',
   'uniform float uOpacity;',
+  'uniform int uHasMask;',
   'uniform int uHasClipBase;',
   blendIfUniformsGLSL,
   'out vec4 outColor;',
@@ -415,12 +417,18 @@ const adjustmentMixFragmentShader = [
   'void main() {',
   '  vec4 base = texture(uBase, vUv);',
   '  vec4 adjusted = texture(uAdjusted, vUv);',
+  '  float mask = (uHasMask == 1) ? texture(uMask, vUv).r : 1.0;',
   '  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;',
   // An adjustment layer's "This Layer" band tests its own adjusted result and "Underlying Layer"
   // the backdrop it sits on, matching what Photoshop tests for an adjustment layer. This program
   // does not go through blend_rgba, so the factor is folded in here by hand.
   '  float blendIf = blend_if_factor(uHasBlendIf, uBlendIfChannel, uBlendIfThis, uBlendIfUnder, adjusted.rgb, base.rgb);',
-  '  outColor = mix(base, adjusted, clamp(uOpacity * clipBase * blendIf, 0.0, 1.0));',
+  // Mask the completed stack once, in document space. Exact endpoints also retain native
+  // negative/HDR values without cancellation from evaluating an unnecessary interpolation.
+  '  float coverage = clamp(uOpacity * clipBase * blendIf * mask, 0.0, 1.0);',
+  '  if (coverage == 0.0) { outColor = base; return; }',
+  '  if (coverage == 1.0) { outColor = adjusted; return; }',
+  '  outColor = mix(base, adjusted, coverage);',
   '}',
 ].join('\n');
 
@@ -2712,6 +2720,10 @@ export class Compositor {
     }
 
     const result = this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, this.selectionClip(document, layer, true));
+    const mask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
+    // Document-aligned coverage uses nearest sampling. Finish filter changes before sampler
+    // bindings: Texture.setFilter may bind unit 0 when a previous draw changed the filter.
+    mask?.setFilter(this.gl.NEAREST);
     target.bind();
     this.adjustmentMixProgram.use();
     base.texture.bind(0);
@@ -2727,6 +2739,14 @@ export class Compositor {
       this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
     } else {
       this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
+    }
+
+    if (mask) {
+      mask.bind(3);
+      this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 3 });
+      this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
+    } else {
+      this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 0 });
     }
 
     this.quad.drawFullscreen(this.adjustmentMixProgram);
