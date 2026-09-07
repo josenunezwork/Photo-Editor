@@ -466,6 +466,9 @@ src/ui/automation/agentRun/creative/partner/    persistent Ask presentation and 
 src/ui/automation/agentRun/creative/partner/regions/ detached region review and display overlays
 src/ui/automation/agentRun/creative/partner/taste/ explicit local comparisons and preference review
 src/ui/automation/agentRun/creative/partner/context/ included, consumed and saved context presentation
+src/ui/automation/agentRun/creative/partner/series/ target, group and exact subset review
+src/ui/automation/agentRun/creative/partner/activity/ factual live assignment and durable job outcomes
+src/ui/automation/agentRun/creative/partner/demonstration/ explicit manual-edit interpretation review
 src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
@@ -485,6 +488,8 @@ src/lib/automation/agent/creativePlanner/      bounded model proposals and compa
 src/lib/automation/agent/creativePartner/      finite assignment graphs, contracts and capability admission
 src/lib/automation/agent/creativePartner/regions/ detached region staging and reviewed mask algebra
 src/lib/automation/agent/creativePartner/taste/ bounded comparison experiments and attribute borrowing
+src/lib/automation/agent/creativePartner/resources/ bounded buffers, exhaustive coverage and proof accounting
+src/lib/automation/agent/creativePartner/demonstration/ exact settled spans and inert absolute interpretation
 src/lib/automation/agent/creativePartner/series/ draft series persistence and compatibility
 src/lib/automation/agent/delegation/           assignments, profiles, track records
 src/lib/automation/agent/execution/            admission, exact gates, witnesses, cross-document work

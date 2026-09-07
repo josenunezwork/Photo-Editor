@@ -128,6 +128,9 @@ src/
             regions/  # detached region review and display overlays
             taste/    # explicit local comparisons and retained preferences
             context/  # included, consumed, and saved project context
+            series/   # controlled target, group, and exact subset review
+            activity/ # factual assignment and durable job outcomes
+            demonstration/ # explicit manual-edit interpretation review
         hooks/        # Agent Run policy, keyboard, receipt, rewind, and candidate hooks
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review
@@ -154,6 +157,8 @@ src/
         creativePartner/ # finite assignment graphs, contracts, and capability admission
           regions/    # detached region staging and reviewed mask algebra
           taste/      # bounded comparison experiments and attribute borrowing
+          resources/  # bounded buffers, exhaustive tile coverage, and proof accounting
+          demonstration/ # exact settled manual spans and inert absolute interpretation
           series/     # draft series persistence and compatibility
         delegation/   # assignments, delegation profiles, persistence, and track records
         execution/    # canvas admission, exact command gates, publication witnesses, and cross-document execution
