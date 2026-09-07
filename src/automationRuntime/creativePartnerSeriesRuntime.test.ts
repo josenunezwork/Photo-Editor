@@ -74,6 +74,7 @@ async function fixture() {
     readContext: vi.fn<CreativePartnerSeriesRuntimeDepsV1['readContext']>(async () => ({ status: 'current', manifest: context, ticket: {} as ProjectContextTicketV1 })),
     saveSnapshot: vi.fn<CreativePartnerSeriesRuntimeDepsV1['saveSnapshot']>(async (_snapshot, id) => ({ tileDocumentId: id, estimatedBytes: 100, fidelity: 'editable' })),
     discardSnapshot: vi.fn(async () => ({ status: 'deleted' as const })),
+    read: async id => rows.get(id) ?? null, restore: vi.fn<CreativePartnerSeriesRuntimeDepsV1['restore']>(),
     publish, put, id: () => `id-${++sequence}`, now: () => now++,
   };
   const runtime = createCreativePartnerSeriesRuntimeV1(deps);
@@ -181,6 +182,25 @@ describe('application-owned draft-first series runtime', () => {
     expect(f.runtime.getSnapshot().preparation).toEqual(previous);
     expect(f.rows.get(previous.scope.seriesId)?.payload).toEqual(previous);
     f.runtime.dispose(); expect(f.native.dispose).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves unselected ready drafts visible and admits them only through a new explicit remaining preparation', async () => {
+    const f = await fixture(); expect(await f.runtime.prepare(f.configuration)).toBe(true);
+    expect(await f.runtime.prepareKeep(['target-1'])).toBe(true); expect(await f.runtime.keep()).toBe(true);
+    expect(f.runtime.getSnapshot().manifest?.targets[1]?.disposition).toBe('ready');
+    expect(f.runtime.getSnapshot().remainingRefIds).toEqual(['target-2']);
+    const configuration = { ...f.configuration, targetRefIds: ['target-2'], excludedRefIds: [],
+      groups: [{ groupId: 'remaining-group', anchorRefId: 'target-2', targetRefIds: ['target-2'] }] };
+    const child = f.runtime.createRemaining(configuration)!;
+    expect(await child.prepare(configuration)).toBe(true); expect(await child.prepareKeep(['target-2'])).toBe(true);
+    expect(await child.keep()).toBe(true); expect(f.deps.publish).toHaveBeenCalledTimes(2);
+    expect(f.runtime.getSnapshot().journal?.targets).toHaveLength(1); f.runtime.dispose();
+  });
+
+  it('refuses publishing to a target opened after review', async () => {
+    const f = await fixture(); await prepareReview(f);
+    vi.mocked(f.deps.isOpen).mockImplementation((_projectId, refId) => refId === 'target-1');
+    expect(await f.runtime.keep()).toBe(false); expect(f.deps.publish).not.toHaveBeenCalled(); f.runtime.dispose();
   });
 
   it('durable initial budget reservation failure prevents native dispatch', async () => {

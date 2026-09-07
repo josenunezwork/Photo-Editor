@@ -1,3 +1,4 @@
+import { seriesPutBackMayReplaceV1 } from './seriesPutBack';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { assertDurableAutomationMetadataSafe } from '@/lib/automation/project/jobs/types';
@@ -105,7 +106,8 @@ export function seriesDraftStorageMayCollectV1(value: unknown, now: number, rete
 
 export type SeriesDraftPayloadV1 = import('@/lib/automation/agent/creativePartner/assignmentTypes').SeriesPreparationStateV1
   | import('@/lib/automation/agent/creativePartner/assignmentTypes').SeriesDraftManifestV1
-  | import('@/lib/automation/agent/creativePartner/assignmentTypes').SeriesPublicationJournalV1;
+  | import('@/lib/automation/agent/creativePartner/assignmentTypes').SeriesPublicationJournalV1
+  | import('./seriesPutBack').SeriesPutBackJournalV1;
 export interface SeriesDraftRecordV1 {
   readonly storageVersion: 1; readonly id: string; readonly projectId: string; readonly projectIncarnation: string;
   readonly incarnation: string; readonly revision: number; readonly updatedAt: number; readonly retiredAt: number | null;
@@ -118,12 +120,13 @@ export async function verifySeriesDraftPayloadV1(value: unknown): Promise<Series
   try { snapshot = JSON.parse(boundedStorageJson(value)); } catch { return null; }
   const { parseSeriesPreparationStateV1 } = await import('@/lib/automation/agent/creativePartner/assignmentValidation');
   const { verifySeriesDraftManifestV1, verifySeriesPublicationJournalV1 } = await import('@/lib/automation/agent/creativePartner/assignmentCanonical');
-  return parseSeriesPreparationStateV1(snapshot) ?? await verifySeriesDraftManifestV1(snapshot) ?? await verifySeriesPublicationJournalV1(snapshot);
+  const { verifySeriesPutBackJournalV1 } = await import('./seriesPutBack');
+  return parseSeriesPreparationStateV1(snapshot) ?? await verifySeriesDraftManifestV1(snapshot) ?? await verifySeriesPublicationJournalV1(snapshot) ?? await verifySeriesPutBackJournalV1(snapshot);
 }
 
 export function seriesDraftPayloadProjectV1(value: SeriesDraftPayloadV1): string {
   return value.version === 'series-preparation-state-v1' ? value.scope.projectId
-    : value.version === 'series-draft-manifest-v1' ? value.scope.projectId : value.manifest.scope.projectId;
+    : value.version === 'series-draft-manifest-v1' ? value.scope.projectId : value.version === 'series-put-back-journal-v1' ? value.projectId : value.manifest.scope.projectId;
 }
 
 export async function verifySeriesDraftRecordV1(value: unknown): Promise<SeriesDraftRecordV1 | null> {
@@ -139,7 +142,8 @@ export async function verifySeriesDraftRecordV1(value: unknown): Promise<SeriesD
   const payload = await verifySeriesDraftPayloadV1(snapshot.payload);
   if (!payload || seriesDraftPayloadProjectV1(payload) !== snapshot.projectId
     || payload.version === 'series-draft-manifest-v1' && payload.projectIncarnation !== snapshot.projectIncarnation
-    || payload.version === 'series-publication-journal-v1' && payload.manifest.projectIncarnation !== snapshot.projectIncarnation) return null;
+    || payload.version === 'series-publication-journal-v1' && payload.manifest.projectIncarnation !== snapshot.projectIncarnation
+    || payload.version === 'series-put-back-journal-v1' && payload.projectIncarnation !== snapshot.projectIncarnation) return null;
   try { assertDurableAutomationMetadataSafe(snapshot); } catch { return null; }
   return Object.freeze({ storageVersion: 1, id: snapshot.id, projectId: snapshot.projectId, projectIncarnation: snapshot.projectIncarnation,
     incarnation: snapshot.incarnation, revision: snapshot.revision as number, updatedAt: snapshot.updatedAt as number,
@@ -161,6 +165,7 @@ export function seriesDraftPayloadMayReplaceV1(previous: SeriesDraftPayloadV1, n
         && updated.rebuildAttemptsSpent >= target.rebuildAttemptsSpent && updated.activeMillisecondsSpent >= target.activeMillisecondsSpent;
     });
   }
+  if (previous.version === 'series-put-back-journal-v1' && next.version === 'series-put-back-journal-v1') return seriesPutBackMayReplaceV1(previous, next);
   if (previous.version !== 'series-publication-journal-v1' || next.version !== 'series-publication-journal-v1') return false;
   if (previous.jobId !== next.jobId || previous.createdAt !== next.createdAt || previous.updatedAt > next.updatedAt
     || JSON.stringify(previous.manifest) !== JSON.stringify(next.manifest) || JSON.stringify(previous.review) !== JSON.stringify(next.review)

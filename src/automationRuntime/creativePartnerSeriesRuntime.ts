@@ -8,9 +8,10 @@ import { createSeriesPreparationV1, reduceSeriesPreparationV1, type SeriesPrepar
 import { projectSeriesTemplateValuesV1, seriesGroupsMatchScopeV1 } from '@/lib/automation/agent/creativePartner/series/seriesIntent';
 import { createSeriesArtifactRegistryV1 } from '@/lib/automation/agent/creativePartner/series/seriesArtifactRegistry';
 import { createSeriesKeepReviewOwnerV1 } from '@/lib/automation/agent/creativePartner/series/seriesKeepReview';
-import type { SeriesDraftPayloadV1, SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
+import { seriesDraftPayloadProjectV1, type SeriesDraftPayloadV1, type SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
+import { createSeriesPutBackOwnerV1, type SeriesPutBackJournalV1 } from '@/lib/automation/agent/creativePartner/series/seriesPutBack';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { loadProjectStrict, readProjectIncarnationV1 } from '@/lib/library/libraryDb';
+import { loadProjectStrict, readProjectIncarnationV1, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import { readProjectContextV1, pushProjectDocumentVersionWithCurrentContextV1, type ProjectContextSelectionV1 } from '@/lib/library/creativeContinuityDb';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AuthoritativeSavedProjectDocumentSnapshot, ProjectDocumentSnapshotInput } from '@/lib/library/projectDocuments';
@@ -24,6 +25,7 @@ export interface SeriesPreparationConfigurationV1 {
   readonly contextSelection: ProjectContextSelectionV1;
 }
 export interface CreativePartnerSeriesSnapshotV1 {
+  readonly putBackReview: SeriesPutBackJournalV1 | null; readonly putBackJournals: readonly SeriesPutBackJournalV1[];
   readonly preparation: SeriesPreparationStateV1 | null; readonly manifest: SeriesDraftManifestV1 | null;
   readonly journal: SeriesPublicationJournalV1 | null; readonly review: SeriesKeepReviewV1 | null;
   readonly previewUrls: Readonly<Record<string, string>>; readonly refusal: CreativeAssignmentRefusalV1 | null; readonly busy: boolean; readonly stopRequested: boolean; readonly remainingRefIds: readonly string[];
@@ -32,6 +34,7 @@ export interface CreativePartnerSeriesRuntimeV1 {
   getSnapshot(): CreativePartnerSeriesSnapshotV1; subscribe(listener: () => void): () => void;
   prepare(configuration: SeriesPreparationConfigurationV1): Promise<boolean>;
   prepareKeep(selectedRefIds: readonly string[]): Promise<boolean>; keep(): Promise<boolean>;
+  preparePutBack(documentRefId: string): Promise<boolean>; putBack(): Promise<boolean>;
   createRemaining(configuration: SeriesPreparationConfigurationV1): CreativePartnerSeriesRuntimeV1 | null;
   stop(): void; dispose(): void;
 }
@@ -44,6 +47,7 @@ export interface CreativePartnerSeriesRuntimeDepsV1 {
   readContext: typeof readProjectContextV1; publish: typeof pushProjectDocumentVersionWithCurrentContextV1;
   saveSnapshot(input: ProjectDocumentSnapshotInput, id: string): Promise<AuthoritativeSavedProjectDocumentSnapshot>;
   discardSnapshot: typeof import('@/lib/library/projectDocuments').discardFreshProjectDocumentSnapshotV1;
+  read: typeof automationJobsDatabase.readSeriesDraftRecordV1; restore: (...args: Parameters<typeof restoreProjectDocumentVersion>) => ReturnType<typeof restoreProjectDocumentVersion>;
   put: typeof automationJobsDatabase.putSeriesDraftRecordV1;
   id(): string; now(): number;
 }
@@ -71,20 +75,25 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
       const { discardFreshProjectDocumentSnapshotV1 } = await import('@/lib/library/projectDocuments');
       return discardFreshProjectDocumentSnapshotV1(receipt);
     },
+    read: id => automationJobsDatabase.readSeriesDraftRecordV1(id), restore: restoreProjectDocumentVersion,
     put: value => automationJobsDatabase.putSeriesDraftRecordV1(value), id: () => crypto.randomUUID(), now: () => Date.now(), ...input,
   };
-  let state: CreativePartnerSeriesSnapshotV1 = Object.freeze({ preparation: null, manifest: null, journal: null, review: null, previewUrls: Object.freeze({}), refusal: null, busy: false, stopRequested: false, remainingRefIds: Object.freeze([]) });
+  let state: CreativePartnerSeriesSnapshotV1 = Object.freeze({ putBackReview: null, putBackJournals: Object.freeze([]), preparation: null, manifest: null, journal: null, review: null, previewUrls: Object.freeze({}), refusal: null, busy: false, stopRequested: false, remainingRefIds: Object.freeze([]) });
   const children = new Set<CreativePartnerSeriesRuntimeV1>(); const failedWithoutPublication = new Set<string>();
   const listeners = new Set<() => void>(); const records = new Map<string, SeriesDraftRecordV1>();
   const artifacts = createSeriesArtifactRegistryV1(deps.native.evidence); const handles = new Map<string, object>();
   let disposed = false; let stopped = false; let abort: AbortController | null = null;
+  let putBackToken: object | null = null;
   let config: SeriesPreparationConfigurationV1 | null = null; let reviewToken: object | null = null;
   const emit = (patch: Partial<CreativePartnerSeriesSnapshotV1>) => {
     const next = { ...state, ...patch };
-    const eligible = next.busy || !next.manifest || next.journal && next.journal.status !== 'stopped' ? []
+    const eligible = next.busy || !next.manifest || next.journal && !['stopped', 'settled'].includes(next.journal.status) ? []
       : next.preparation?.scope.targetRefIds.filter(id => {
-        if (next.journal) return next.journal.targets.find(target => target.documentRefId === id)?.status === 'not-dispatched'
-          && next.preparation?.budget.targets.find(target => target.documentRefId === id)?.rebuildAttemptsSpent === 0;
+        if (next.journal) {
+          const target = next.journal.targets.find(target => target.documentRefId === id);
+          return (!target && next.manifest?.targets.find(target => target.documentRefId === id)?.disposition === 'ready' || target?.status === 'not-dispatched')
+            && next.preparation?.budget.targets.find(target => target.documentRefId === id)?.rebuildAttemptsSpent === 0;
+        }
         return next.preparation?.targets.find(target => target.documentRefId === id)?.phase === 'not-started' || failedWithoutPublication.has(id);
       }) ?? [];
     state = Object.freeze({ ...next, remainingRefIds: Object.freeze(eligible) });
@@ -93,8 +102,7 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
   const refuse = (reason: CreativeAssignmentRefusalV1) => { emit({ refusal: reason }); return false; };
   const persist = async (id: string, payload: SeriesDraftPayloadV1, projectIncarnation: string): Promise<boolean> => {
     const before = records.get(id);
-    const projectId = payload.version === 'series-preparation-state-v1' ? payload.scope.projectId
-      : payload.version === 'series-draft-manifest-v1' ? payload.scope.projectId : payload.manifest.scope.projectId;
+    const projectId = seriesDraftPayloadProjectV1(payload);
     const result = await deps.put({ id, payload, projectId, projectIncarnation,
       expected: before ? { incarnation: before.incarnation, revision: before.revision } : null });
     if (result.status !== 'stored') return false;
@@ -110,6 +118,8 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
     const context = await deps.readContext(config.contextSelection);
     return !disposed && context.status === 'current' && context.manifest.manifestDigest === manifest.context?.manifestDigest;
   };
+  const putBackOwner = createSeriesPutBackOwnerV1({ database: { readSeriesDraftRecordV1: deps.read, putSeriesDraftRecordV1: deps.put },
+    readProject: deps.readProject, readIncarnation: deps.readIncarnation, restore: deps.restore, isOpen: deps.isOpen, id: deps.id, now: deps.now });
   const reviewOwner = createSeriesKeepReviewOwnerV1({ registry: artifacts, isCurrent: current });
   const timed = async <T>(milliseconds: number, operation: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const controller = new AbortController(); abort = controller;
@@ -346,6 +356,27 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
       } catch { return refuse('recovery-required'); }
       finally { emit({ busy: false }); }
     },
+    async preparePutBack(documentRefId) {
+      if (disposed || state.busy || !state.journal) return refuse('busy');
+      putBackToken = null; emit({ busy: true, putBackReview: null, refusal: null });
+      try {
+        const prepared = await putBackOwner.prepare(state.journal.jobId, documentRefId);
+        if (!prepared) return refuse('stale-source');
+        putBackToken = prepared.token; emit({ putBackReview: prepared.review }); return true;
+      } catch { return refuse('recovery-required'); }
+      finally { emit({ busy: false }); }
+    },
+    async putBack() {
+      if (disposed || state.busy || !putBackToken) return refuse('busy');
+      const token = putBackToken; putBackToken = null; emit({ busy: true, putBackReview: null, refusal: null });
+      try {
+        const outcome = await putBackOwner.execute(token);
+        if (!outcome) return refuse('stale-source');
+        emit({ putBackJournals: Object.freeze([...state.putBackJournals, outcome.journal]) });
+        return outcome.durable && outcome.journal.status === 'restored' || refuse(outcome.journal.status === 'refused' ? 'publication-refused' : 'recovery-required');
+      } catch { return refuse('recovery-required'); }
+      finally { emit({ busy: false }); }
+    },
     createRemaining(configuration) {
       if (disposed || state.busy || children.size !== 0 || !state.preparation || !config || !state.remainingRefIds.length) return null;
       let owned: SeriesPreparationConfigurationV1;
@@ -360,11 +391,11 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
         previousAllowanceId: state.preparation.budget.allowanceId, providerAllowanceId: state.preparation.budget.providerAllowanceId });
       children.add(child); return child;
     },
-    stop() { stopped = true; abort?.abort(); reviewToken = null; reviewOwner.cancel(); emit({ review: null, stopRequested: true }); },
+    stop() { stopped = true; abort?.abort(); putBackToken = null; putBackOwner.cancel(); reviewToken = null; reviewOwner.cancel(); emit({ review: null, putBackReview: null, stopRequested: true }); },
     dispose() {
       if (disposed) return; disposed = true; stopped = true; abort?.abort(); reviewToken = null;
       for (const child of children) child.dispose(); children.clear();
-      reviewOwner.dispose(); artifacts.dispose(); deps.native.dispose(); listeners.clear();
+      putBackOwner.dispose(); reviewOwner.dispose(); artifacts.dispose(); deps.native.dispose(); listeners.clear();
     },
   };
 }

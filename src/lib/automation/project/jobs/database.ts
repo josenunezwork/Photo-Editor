@@ -2162,6 +2162,7 @@ export class AutomationJobsDatabase {
     if (expected === null ? before !== undefined : !previous || previous.incarnation !== expected.incarnation || previous.revision !== expected.revision
       || previous.projectId !== candidate.projectId || previous.projectIncarnation !== candidate.projectIncarnation || previous.retiredAt !== null
       || !seriesDraftPayloadMayReplaceV1(previous.payload, candidate.payload)) return { status: 'refused' };
+    if (!previous && candidate.payload.version === 'series-put-back-journal-v1' && candidate.payload.status !== 'not-dispatched') return { status: 'refused' };
     if (!previous && (candidate.payload.version === 'series-publication-journal-v1'
       && (candidate.payload.status !== 'running' || candidate.payload.targets.some(target => target.status !== 'not-dispatched'))
       || candidate.payload.version === 'series-preparation-state-v1'
@@ -2252,7 +2253,8 @@ export class AutomationJobsDatabase {
     const record = await verifySeriesDraftRecordV1(raw);
     if (!record || record.incarnation !== identity.incarnation || record.revision !== identity.revision
       || record.payload.version === 'series-publication-journal-v1' && ['running', 'stopping', 'uncertain'].includes(record.payload.status)
-      || record.payload.version === 'series-preparation-state-v1' && ['preparing', 'stopping'].includes(record.payload.status)) return false;
+      || record.payload.version === 'series-preparation-state-v1' && ['preparing', 'stopping'].includes(record.payload.status)
+      || record.payload.version === 'series-put-back-journal-v1' && ['dispatching', 'uncertain'].includes(record.payload.status)) return false;
     const updatedAt = Math.max(this.now, record.updatedAt);
     const retired = await verifySeriesDraftRecordV1({ ...record, revision: record.revision + 1, updatedAt, retiredAt: updatedAt });
     if (!retired) return false;

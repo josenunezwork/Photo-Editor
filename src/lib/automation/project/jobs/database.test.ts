@@ -20,6 +20,7 @@ import {
 } from './types';
 import * as libraryDb from '@/lib/library/libraryDb';
 import { seriesPreparationStateFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { digestSeriesPutBackReviewV1, type SeriesPutBackJournalV1 } from '@/lib/automation/agent/creativePartner/series/seriesPutBack';
 import { reduceSeriesPreparationV1 } from '@/lib/automation/agent/creativePartner/series/seriesPreparation';
 import { fingerprintAdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope } from './adaptiveResolver';
@@ -1254,6 +1255,29 @@ describe('AutomationJobsDatabase', () => {
       expect(await database.listSeriesDraftRecordsV1('project-1')).toEqual({ status: 'unavailable' });
       incarnation.mockResolvedValue(null);
       expect(await database.listSeriesDraftRecordsV1('project-1')).toEqual({ status: 'unavailable' });
+    } finally { incarnation.mockRestore(); }
+  });
+
+  it('stores Put Back as one create-only intent and never retires or restarts an uncertain restore', async () => {
+    const incarnation = vi.spyOn(libraryDb, 'readProjectIncarnationV1').mockResolvedValue('generation');
+    try {
+      const seed: SeriesPutBackJournalV1 = { version: 'series-put-back-journal-v1', operationId: 'restore-1', jobId: 'job-1', manifestDigest: 'a'.repeat(64),
+        documentRefId: 'target-1', projectId: 'project-1', projectIncarnation: 'generation', publicationId: 'publication-1', versionId: 'version-1',
+        expectedProjectUpdatedAt: 100, expectedHeadTileDocumentId: 'library/current', expectedHeadRevisionAtAdd: 2,
+        expectedVersionTileDocumentId: 'library/previous', expectedVersionRevisionAtSave: 1, expectedVersionSavedAt: 90,
+        archiveVersionId: 'archive-1', savedAt: 110, reviewDigest: '0'.repeat(64), status: 'not-dispatched', projectUpdatedAtAfter: null, reason: null };
+      const payload = { ...seed, reviewDigest: (await digestSeriesPutBackReviewV1(seed))! };
+      const request = { id: seed.operationId, projectId: seed.projectId, projectIncarnation: 'generation', payload, expected: null };
+      expect(await database.putSeriesDraftRecordV1({ ...request, payload: { ...payload, status: 'restored', projectUpdatedAtAfter: 111 } })).toEqual({ status: 'refused' });
+      const initial = await database.putSeriesDraftRecordV1(request);
+      if (initial.status !== 'stored') throw new Error('Expected initial restore intent.');
+      expect(await database.putSeriesDraftRecordV1(request)).toEqual({ status: 'refused' });
+      const dispatched = await database.putSeriesDraftRecordV1({ ...request, payload: { ...payload, status: 'dispatching' }, expected: { incarnation: initial.record.incarnation, revision: 0 } });
+      if (dispatched.status !== 'stored') throw new Error('Expected dispatch intent.');
+      const uncertain = await database.putSeriesDraftRecordV1({ ...request, payload: { ...payload, status: 'uncertain', reason: 'recovery-required' }, expected: { incarnation: initial.record.incarnation, revision: 1 } });
+      expect(uncertain.status).toBe('stored');
+      expect(await database.retireSeriesDraftRecordV1(request.id, { incarnation: initial.record.incarnation, revision: 2 })).toBe(false);
+      expect(await database.putSeriesDraftRecordV1({ ...request, payload: { ...payload, status: 'dispatching' }, expected: { incarnation: initial.record.incarnation, revision: 2 } })).toEqual({ status: 'refused' });
     } finally { incarnation.mockRestore(); }
   });
 
