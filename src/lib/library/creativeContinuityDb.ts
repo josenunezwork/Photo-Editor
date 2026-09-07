@@ -5,8 +5,8 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { digestProjectContextManifestV1, digestProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { parseProjectContextMaterialV1, parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { LibraryProject, LibraryProjectBriefV1 } from './types';
 import { creativeContinuityMetadataUsageV1, creativeContinuityProjectIdV1, pushProjectDocumentVersionIfCapacityV1, runCreativeExampleTransactionV1 } from './libraryDb';
 import { commitPreparedCreativeExampleSaveV1, prepareCreativeExampleSaveV1, inspectCreativeExampleStorageV1, loadCreativeExamplesV1, type CreativeExampleTotalsV1,
@@ -312,6 +312,47 @@ export async function withCurrentProjectContextV1<T>(ticket: ProjectContextTicke
       : started ? { status: 'action-result-unavailable', reason: invalidAsync ? 'async-action' : 'threw' }
         : { status: 'revocation-uncertain', reason: 'storage-unavailable' };
   }
+}
+
+
+export type ProjectContextMaterialReadV1 =
+  | Readonly<{ status: 'current'; material: ProjectContextMaterialV1 }>
+  | Readonly<{ status: 'stale' | 'unavailable' | 'revocation-uncertain'; reason: ProjectContextRefusalV1 }>;
+
+/** Resolve explicitly included metadata from checked private storage evidence; this is never a grant. */
+export async function resolveProjectContextMaterialV1(ticket: ProjectContextTicketV1,
+  expectedManifestDigest: string): Promise<ProjectContextMaterialReadV1> {
+  const state = tickets.get(ticket);
+  if (!state || state.manifest.manifestDigest !== expectedManifestDigest) return { status: 'unavailable', reason: 'invalid' };
+  const entries: ProjectContextMaterialV1['entries'][number][] = [];
+  let standingBrief: ProjectContextMaterialV1['standingBrief'] = null;
+  for (const dependency of state.manifest.dependencies) {
+    if (dependency.kind === 'project-brief') {
+      if (!state.capture.brief) return { status: 'unavailable', reason: 'invalid' };
+      standingBrief = { dependency, brief: state.capture.brief };
+      continue;
+    }
+    const record = state.capture.parsed.records.find(row => row.recordId === dependency.id && row.revision === dependency.revision);
+    if (!record) return { status: 'unavailable', reason: 'invalid' };
+    const payload = record.payload;
+    let temperaturePermille: number | null = null;
+    if (payload.kind === 'direction' || 'origin' in payload && payload.origin === 'compared') {
+      const reference = state.capture.examples.examples.find(row => row.example.id === payload.reference.exampleId
+        && row.example.previewDigest === payload.reference.previewDigest);
+      const treatment = reference?.example.treatment;
+      if (treatment?.templateId === 'temperature-v1' || treatment?.templateId === 'exposure-temperature-v1') temperaturePermille = treatment.temperaturePermille;
+    }
+    entries.push({ dependency, payload, temperaturePermille });
+  }
+  // The parser copies the private capture before any material is exposed to host callers.
+  const material = parseProjectContextMaterialV1({ version: 'project-context-material-v1', manifestDigest: expectedManifestDigest,
+    standingBrief, entries }, state.manifest);
+  if (!material) return { status: 'unavailable', reason: 'invalid' };
+  const checked = await withCurrentProjectContextV1(ticket, expectedManifestDigest, () => material);
+  if (checked.status === 'action-ran') return checked.storage === 'completed' ? { status: 'current', material: checked.value }
+    : { status: 'revocation-uncertain', reason: 'storage-unavailable' };
+  if (checked.status === 'action-result-unavailable') return { status: 'revocation-uncertain', reason: 'storage-unavailable' };
+  return checked;
 }
 
 

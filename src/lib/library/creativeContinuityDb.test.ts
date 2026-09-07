@@ -5,7 +5,7 @@ import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/c
 import { pngFixture } from '@/lib/referenceImages/testFixtures';
 import { appendCreativeMemoryEventV1, loadCreativeExamplesV1, deleteCreativeExampleV1, revokeCreativeMemorySettlementV1, saveCreativeExampleV1 } from './creativeExampleDb';
 import { clearCreativeExampleDataV1, readProjectIncarnationV1, loadProjectStrict, runCreativeExampleTransactionV1, mutateProject, saveProject } from './libraryDb';
-import { deleteProjectContextRecordV1, loadProjectContextV1, pushProjectDocumentVersionWithCurrentContextV1, readProjectContextV1, withCurrentProjectContextV1, saveProjectDirectionWithExampleV1, saveProjectContextRecordV1, type ProjectContextTicketV1, type SaveProjectContextRecordV1 } from './creativeContinuityDb';
+import { deleteProjectContextRecordV1, loadProjectContextV1, pushProjectDocumentVersionWithCurrentContextV1, readProjectContextV1, resolveProjectContextMaterialV1, withCurrentProjectContextV1, saveProjectDirectionWithExampleV1, saveProjectContextRecordV1, type ProjectContextTicketV1, type SaveProjectContextRecordV1 } from './creativeContinuityDb';
 
 let example: CreativeProjectExampleV1;
 const request = (id = 'direction'): SaveProjectContextRecordV1 => ({ projectId: 'project', id, assignmentId: null,
@@ -200,6 +200,83 @@ describe('process-local context tickets and the synchronous final fence', () => 
     expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, async () => { action(); return 'late'; })).toEqual({ status: 'unavailable', reason: 'invalid' });
     expect(action).not.toHaveBeenCalled();
     expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, () => { throw new Error('Native result lost'); })).toEqual({ status: 'action-result-unavailable', reason: 'threw' });
+  });
+});
+
+
+describe('checked selected project context material', () => {
+  it('resolves checked temperature and the exact included brief without carrying preview bytes', async () => {
+    await saveProjectContextRecordV1(request());
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 2, records: [{ id: 'direction', revision: 1 }], briefRevision: 1 });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    const resolved = await resolveProjectContextMaterialV1(read.ticket, read.manifest.manifestDigest);
+    expect(resolved).toMatchObject({ status: 'current', material: { version: 'project-context-material-v1', manifestDigest: read.manifest.manifestDigest,
+      standingBrief: { dependency: { kind: 'project-brief', id: 'project', revision: 1 }, brief: { objective: 'Natural light' } },
+      entries: [{ dependency: { id: 'direction', revision: 1 }, payload: request().payload, temperaturePermille: 180 }] } });
+    expect(JSON.stringify(resolved)).not.toContain('blob');
+    expect(JSON.stringify(resolved)).not.toContain('data:image');
+  });
+
+  it('does not include ambient records or a standing brief that was not selected', async () => {
+    await saveProjectContextRecordV1(request());
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 2, records: [], briefRevision: null });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    expect(await resolveProjectContextMaterialV1(read.ticket, read.manifest.manifestDigest))
+      .toMatchObject({ status: 'current', material: { standingBrief: null, entries: [] } });
+  });
+
+  it.each(['veto', 'unresolved-choice'] as const)('preserves written %s as unresolved material even when it references a temperature example', async kind => {
+    const payload: SaveProjectContextRecordV1['payload'] = kind === 'veto'
+      ? { version: 'project-context-payload-v1', scope: 'project', kind, origin: 'written', text: 'Use 400 warmth', reference: { exampleId: example.id, previewDigest: example.previewDigest } }
+      : { version: 'project-context-payload-v1', scope: 'project', kind, text: 'Use 400 warmth', status: 'unresolved', reference: { exampleId: example.id, previewDigest: example.previewDigest } };
+    await saveProjectContextRecordV1({ ...request(), payload });
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 2, records: [{ id: 'direction', revision: 1 }], briefRevision: null });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    expect(await resolveProjectContextMaterialV1(read.ticket, read.manifest.manifestDigest))
+      .toMatchObject({ status: 'current', material: { entries: [{ payload, temperaturePermille: null }] } });
+  });
+
+  it('retains unsupported checked treatment as explicit unresolved material', async () => {
+    const unsupported: CreativeProjectExampleV1 = { ...example, id: 'exposure-example', treatment: { templateId: 'exposure-v1', exposureMilliEv: 100 } };
+    await saveCreativeExampleV1(unsupported, pngFixture());
+    await saveProjectContextRecordV1({ ...request(), payload: { ...request().payload, reference: { exampleId: unsupported.id, previewDigest: unsupported.previewDigest } } });
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 2, records: [{ id: 'direction', revision: 1 }], briefRevision: null });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    expect(await resolveProjectContextMaterialV1(read.ticket, read.manifest.manifestDigest))
+      .toMatchObject({ status: 'current', material: { entries: [{ dependency: { id: 'direction' }, temperaturePermille: null }] } });
+  });
+
+  it('refuses copied tickets, wrong digests and an erased ticket at the final read', async () => {
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: 1 });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    expect(await resolveProjectContextMaterialV1({} as ProjectContextTicketV1, read.manifest.manifestDigest)).toEqual({ status: 'unavailable', reason: 'invalid' });
+    expect(await resolveProjectContextMaterialV1(read.ticket, '0'.repeat(64))).toEqual({ status: 'unavailable', reason: 'invalid' });
+    await clearCreativeExampleDataV1();
+    expect(await resolveProjectContextMaterialV1(read.ticket, read.manifest.manifestDigest)).toEqual({ status: 'stale', reason: 'stale' });
+  });
+
+  it('reports revocation uncertainty if the final material read transaction aborts', async () => {
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: 1 });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    const getAll = IDBObjectStore.prototype.getAll;
+    vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['getAll']>) {
+      const request = getAll.apply(this, args);
+      if (this.name === 'creativeContinuity') request.addEventListener('success', () => queueMicrotask(() => this.transaction.abort()));
+      return request;
+    });
+    expect(await resolveProjectContextMaterialV1(read.ticket, read.manifest.manifestDigest))
+      .toEqual({ status: 'revocation-uncertain', reason: 'storage-unavailable' });
+  });
+
+  it('does not expose mutable private ticket payloads through returned material', async () => {
+    await saveProjectContextRecordV1(request());
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 2, records: [{ id: 'direction', revision: 1 }], briefRevision: 1 });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    const first = await resolveProjectContextMaterialV1(read.ticket, read.manifest.manifestDigest);
+    if (first.status !== 'current') throw new Error('Expected material');
+    try { Reflect.set(first.material.entries[0].payload, 'name', 'Changed by caller'); } catch { /* Frozen parser output is also isolated. */ }
+    expect(await resolveProjectContextMaterialV1(read.ticket, read.manifest.manifestDigest))
+      .toMatchObject({ status: 'current', material: { entries: [{ payload: { name: 'Warm daylight' } }] } });
   });
 });
 
