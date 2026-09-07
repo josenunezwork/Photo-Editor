@@ -112,8 +112,10 @@ describe('CanvasView transient-document preview wiring', () => {
     expect(transientIndex).toBeLessThan(effectSoloIndex);
   });
 
-  it('adds the neutral seam and gains no new agent-library edge', () => {
+  it('keeps the neutral seam free of new agent runtime edges', () => {
     expect(importSpecifiers).toContain('@/lib/shell/transientDocumentPreview');
+    // CP19 adds only this erased overlay-controller type; runtime implementation stays lazy.
+    expect(source).toContain("import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';");
 
     // CanvasView already carried these nine agent-library modules before CR1
     // (canvas capability, image inspection, colour range and colour
@@ -133,6 +135,7 @@ describe('CanvasView transient-document preview wiring', () => {
       '@/lib/automation/agent/agentImageInspection',
       '@/lib/automation/agent/agentObservationContractV2',
       '@/lib/automation/agent/agentRasterTransform',
+      '@/lib/automation/agent/creativePartner/regions/regionReviewController',
       '@/lib/automation/agent/execution/agentCanvasCapability',
       '@/lib/automation/agent/execution/agentExactResourceCommand',
       '@/lib/automation/agent/selection/agentColorRangeSelection',
@@ -146,6 +149,13 @@ describe('CanvasView transient-document preview wiring', () => {
       // Agent Run UI specifically: the shared editor-command registry under
       // `ui/automation/shared` is a pre-existing cross-lane surface and is not
       // what this boundary is about.
+      if (specifier === '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay') {
+        expect(source.split('\n').filter(line => line.startsWith('import ') && line.includes(specifier)))
+          .toEqual(["import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';"]);
+        expect(source.lastIndexOf(`import('${specifier}')`)).toBeGreaterThan(source.indexOf('const createCreativePartnerSession:'));
+        expect(source.indexOf('const createCreativePartnerSession:')).toBeGreaterThan(-1);
+        continue;
+      }
       expect(specifier, 'the eager Canvas must not import Agent Run UI').not.toMatch(
         /^@\/ui\/automation\/agentRun\//u,
       );

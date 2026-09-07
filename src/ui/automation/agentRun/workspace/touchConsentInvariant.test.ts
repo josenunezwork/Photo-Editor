@@ -200,6 +200,8 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
     '../canvas/editor-coach-lazy/EditorGuardLine.tsx',
     uiSurface('../canvas/editor-coach-lazy/EditorGuardLine.tsx'),
   ],
+  ['agentRun/creative/partner/AskCanvasStatus.tsx', reviewSurface('agentRun/creative/partner/AskCanvasStatus.tsx')],
+  ['agentRun/creative/partner/AskDecisionSlot.tsx', reviewSurface('agentRun/creative/partner/AskDecisionSlot.tsx')],
 ] as const;
 
 const surface = (name: string): string => {
@@ -258,9 +260,12 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   // `onClose=`/`onOpenChange=` are the confirm dialog's own props, and
   // `onRequestSheetMode=` is a presentation request, not a decision: it can
   // change modality and nothing else.
+  'agentRun/creative/partner/AskCanvasStatus.tsx': ['onClick='],
+  'agentRun/creative/partner/AskDecisionSlot.tsx': ['onClick='],
   'agentRun/workspace/AgentWorkspaceShell.tsx': [
     'onClick=',
     'onClose=',
+    'onLegacy=',
     'onOpenChange=',
     'onRequestSheetMode=',
   ],
@@ -671,7 +676,7 @@ describe('the touch-consent invariant (clause 9: the second peek owner asks, it 
     // whole handler vocabulary is `onClick`/`onClose`/`onOpenChange`/
     // `onRequestSheetMode`; this pins that none of them decides the owner.
     expect(shell).toContain('const peekOwner = agentWorkspacePeekOwnerV1(peekRegistrations);');
-    expect(shell).toContain('const peekRequested = sheetPresentation && peekOwner !== null;');
+    expect(shell).toContain('const peekRequested = (sheetPresentation || manualPresentation) && peekOwner !== null;');
     expect(
       shell.match(/agentWorkspacePeekOwnerV1\(/gu),
       'one precedence call site, so no handler can pick a different owner',
@@ -1134,6 +1139,7 @@ describe('the touch-consent invariant (clause 17: the post-edit marks seat has o
     const source = surface(CONTEXT);
     expect(source).toContain(`const AGENT_WORKSPACE_PEEK_OWNER_PRECEDENCE_V1: readonly AgentWorkspacePeekOwnerKind[] = [
   'canvas-reply',
+  'creative-partner',
   'creative-session',
   'run-history',
   'look-marks',
@@ -1294,5 +1300,26 @@ describe('the touch-consent invariant (clause 18: a reading supplies, it never a
     expect(findings).toContain(
       '{...(frameMeasurements === undefined ? {} : { frameMeasurements })}',
     );
+  });
+});
+
+
+describe('Creative Partner retains one labelled Keep and identity-only peek', () => {
+  it('returns to legacy through presentation state and adds no action to the peek owner', () => {
+    expect(surface('agentRun/workspace/AgentWorkspaceShell.tsx')).toContain("onLegacy={() => setSurface('legacy')}");
+    const context = surface('agentRun/workspace/AgentWorkspacePeekContext.tsx');
+    const owner = context.slice(context.indexOf('export interface AgentWorkspaceCreativePartnerPeekOwnerV1'), context.indexOf('export type AgentWorkspacePeekRegistration'));
+    expect(owner).toContain("readonly kind: 'creative-partner';");
+    expect(owner).not.toContain('=>');
+    expect(owner.match(/readonly\s+\w+/gu)).toEqual(['readonly kind']);
+  });
+  it('keeps publication in the decision button and exposes no Keep in the status portal', () => {
+    const status = surface('agentRun/creative/partner/AskCanvasStatus.tsx');
+    const decision = surface('agentRun/creative/partner/AskDecisionSlot.tsx');
+    expect(status).not.toContain('onKeep');
+    expect(status).toContain('onClick={onRequestReview}');
+    expect(decision.match(/onClick=\{keep\}/gu)).toHaveLength(1);
+    expect(decision).toContain('const result = onKeep(review);');
+    for (const code of [status, decision]) expect(code).not.toMatch(/on(?:Touch|Pointer|DoubleClick|Drag)\w*=/u);
   });
 });

@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
  * script's arm C reads.
  */
 const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
+const lifecycle = readFileSync(new URL('./transientResourceLifecycle.ts', import.meta.url), 'utf8');
 const actionsSource = readFileSync(new URL('./CanvasActionsContext.tsx', import.meta.url), 'utf8');
 
 /** The action body, from its declaration to the successful return. */
@@ -60,39 +61,38 @@ describe('CanvasView transient-resource plane wiring', () => {
     expect(action).toContain("if (transientResourcePlaneRef.current) return { code: 'stale' };");
   });
 
-  it('validates before the first bridge call, and reports rejection without installing', () => {
-    const planIndex = action.indexOf('planTransientResources(');
-    for (const call of ['bridge.duplicateLayer(', 'bridge.createMask(', 'bridge.uploadMask('] as const) {
-      expect(action.indexOf(call), `${call} must follow validation`).toBeGreaterThan(planIndex);
-    }
+  it('validates before the bounded installer and refuses without allocating', () => {
+    expect(action.indexOf('installTransientResources(')).toBeGreaterThan(action.indexOf('planTransientResources('));
     expect(action).toContain("if (!planned) return { code: 'rejected' };");
+    expect(action).toContain('resourceAbsent: id => compositor.layerResourceAbsent(id)');
+    expect(lifecycle.indexOf('!options.resourceAbsent(resource.layerId)')).toBeLessThan(lifecycle.indexOf('options.bridge.duplicateLayer('));
   });
 
-  it('installs a duplicate before its mask and uploads bytes with the mask it just created', () => {
-    expect(action.indexOf('bridge.duplicateLayer(')).toBeLessThan(action.indexOf('bridge.createMask('));
-    expect(action.indexOf('bridge.createMask(')).toBeLessThan(action.indexOf('bridge.uploadMask('));
-    // The created mask is recorded before its upload, so a throwing upload
-    // still releases the entry it allocated.
-    const maskArm = action.slice(action.indexOf('bridge.createMask('), action.indexOf('bridge.uploadMask('));
-    expect(maskArm).toContain("installed.push({ layerId: resource.layerId, kind: 'mask' })");
+  it('records allocation ownership before either allocator and uploads only after mask creation', () => {
+    const record = lifecycle.indexOf('installed.push({ layerId: resource.layerId, release: ownsLayer ?');
+    expect(record).toBeGreaterThan(-1);
+    expect(record).toBeLessThan(lifecycle.indexOf('options.bridge.duplicateLayer('));
+    expect(record).toBeLessThan(lifecycle.indexOf('options.bridge.createMask('));
+    expect(lifecycle.indexOf('options.bridge.createMask(')).toBeLessThan(lifecycle.indexOf('options.bridge.uploadMask('));
+    expect(lifecycle).toContain("resource.kind === 'duplicate-raster' && ownsLayer");
   });
 
-  it('re-checks the bridge identity after every call and releases what it already installed', () => {
-    expect(action).toContain('if (useEditorStore.getState().resourceBridge !== bridge)');
-    expect(action).toContain('releasePartialInstall();');
-    expect(action).toContain("return { code: 'unavailable' };");
+  it('re-checks exact bridge, renderer and lease around allocation and frees partial installs', () => {
+    expect(action).toContain('useEditorStore.getState().resourceBridge === bridge');
+    expect(action).toContain('compositorRef.current === compositor');
+    expect(action).toContain('transientDocumentPreviewRef.current === lease');
+    expect(lifecycle.match(/if \(!options.isCurrent\(\)\)/gu)).toHaveLength(2);
+    expect(lifecycle).toContain('releaseTransientResources(options.bridge, installed);');
+    expect(action).toContain("if (!installed) return { code: 'unavailable' };");
   });
 
-  it('releases exactly its own ids, in reverse order, on the bridge it installed against', () => {
-    expect(release).toContain('for (let index = current.installed.length - 1; index >= 0; index -= 1)');
-    expect(release).toContain("if (entry.kind === 'mask') bridge.deleteMask(entry.layerId);");
-    expect(release).toContain('else bridge.disposeLayer(entry.layerId);');
-    // A rotated bridge does not hold these entries; the list is dropped, never
-    // replayed onto a stranger's resources.
+  it('releases only recorded resources in reverse order on their exact original bridge', () => {
+    expect(release).toContain('releaseTransientResources(bridge, current.installed);');
+    expect(lifecycle).toContain('for (let index = installed.length - 1; index >= 0; index -= 1)');
+    expect(lifecycle).toContain("if (entry.release === 'mask') bridge.deleteMask(entry.layerId);");
+    expect(lifecycle).toContain('else bridge.disposeLayer(entry.layerId);');
     expect(release).toContain('if (bridge === current.bridge)');
     expect(release).toContain('dirtyRef.current = true;');
-    // The ref is nulled before any bridge call, so a throwing free cannot
-    // leave a plane the next install would refuse as already present.
     expect(release.indexOf('transientResourcePlaneRef.current = null'))
       .toBeLessThan(release.indexOf('useEditorStore.getState().resourceBridge'));
   });
@@ -114,7 +114,7 @@ describe('CanvasView transient-resource plane wiring', () => {
   });
 
   it('never writes the store, History, a checkpoint or a receipt from the plane', () => {
-    const planeCode = `${action}\n${release}`;
+    const planeCode = `${action}\n${release}\n${lifecycle}`;
     for (const banned of [
       'executeCommand',
       'setDocumentFromCommand',
@@ -138,6 +138,8 @@ describe('CanvasView transient-resource plane wiring', () => {
       ...source.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/gu),
     ].map((match) => match[1]!);
     expect(importSpecifiers).toContain('@/lib/shell/transientResourcePlane');
+    expect(source).toContain("import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';");
+    expect(lifecycle).not.toMatch(/(?:from|import)\s*(?:\()?['"]@\/(?:automationRuntime|lib\/automation\/agent|ui\/automation)\//u);
     // CR1's pinned inventory of agent-library edges, unchanged by Cut 0.
     expect(
       [...new Set(importSpecifiers.filter((specifier) => specifier.startsWith('@/lib/automation/agent/')))].sort(),
@@ -149,6 +151,7 @@ describe('CanvasView transient-resource plane wiring', () => {
       '@/lib/automation/agent/agentImageInspection',
       '@/lib/automation/agent/agentObservationContractV2',
       '@/lib/automation/agent/agentRasterTransform',
+      '@/lib/automation/agent/creativePartner/regions/regionReviewController',
       '@/lib/automation/agent/execution/agentCanvasCapability',
       '@/lib/automation/agent/execution/agentExactResourceCommand',
       '@/lib/automation/agent/selection/agentColorRangeSelection',
