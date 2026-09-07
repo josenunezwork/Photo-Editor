@@ -780,7 +780,8 @@ test('ships the whole staged Creative Studio, and cancelling it leaves the sourc
   // Document decision": the entire staged workflow, references, creation,
   // cancellation and recovery. Studio is independent of the Agent flag, so it
   // must keep working in the artifact — this is the first case that proves it
-  // outside the dev server.
+  // outside the dev server. It walks the References stage but does not admit a
+  // reference file; local reference admission stays dev-only evidence.
   test.setTimeout(180_000);
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
