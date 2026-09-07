@@ -42,7 +42,6 @@ import {
   TILE_DELETE_LEASE_MS,
   TILE_EXPLICIT_DELETE_GRACE_MS,
   TILE_PROVISIONING_GRACE_MS,
-  TILE_REPAIR_ORPHAN_GRACE_MS,
   collectProjectTileIds,
   collectProjectsTileIds,
   createTileMaintenanceRecord,
@@ -50,7 +49,6 @@ import {
   isReservedLibraryProjectId,
   sameTileIdSet,
   tileMaintenanceId,
-  tileRetryDelayMs,
   withTileIntegrityLock,
   type TileMaintenanceReason,
   type TileMaintenanceRecord,
@@ -62,7 +60,7 @@ import {
 //   3. Project Validation and Row Transactions — Record admission and cross-tab row mutation preserve project invariants.
 //   4. Tile Integrity Primitives            — Reference claims, journals, maintenance, and replacement share tile ownership rules.
 //   5. Project CRUD and Versioning          — Project writes, document membership, remote materialization, and versions stay transactional.
-//   6. Project Loads, Deletion, and Maintenance — Tolerant reads, deletion claims, reconciliation, and maintenance share corruption policy.
+//   6. Project Loads, Deletion, and Maintenance — Eager reads/fences compose deferred local maintenance through private ports.
 //   7. Recent Asset Persistence             — Recents keep their bounded non-JSON side-table lifecycle in this database.
 //   8. Provider Key Access and Record Guards — Store access and strict legacy-record decoders close the durable data boundary.
 // Search for "── N." to jump. Readers that parse this file as text: none.
@@ -791,60 +789,6 @@ function journalDroppedTiles(
     delete candidate.expiresAt;
     store.put(candidate);
   }
-}
-
-/**
- * Journals and leases an explicit project's newly unreferenced tiles in the
- * same transaction as metadata deletion. No maintenance worker can win a gap
- * between the durable delete and the eager drain.
- */
-function claimDroppedProjectTiles(
-  store: IDBObjectStore,
-  rows: ProjectRows,
-  dropped: ReadonlySet<string>,
-  referencedAfter: ReadonlySet<string>,
-  leaseOwner: string,
-  now: number,
-): TileDeletionClaim[] {
-  const claims: TileDeletionClaim[] = [];
-  for (const tileDocumentId of dropped) {
-    if (referencedAfter.has(tileDocumentId)) {
-      store.delete(tileMaintenanceId(tileDocumentId));
-      continue;
-    }
-    const existing = rows.maintenance.get(tileDocumentId);
-    if (existing?.phase === 'deleting' && (existing.expiresAt ?? 0) > now) {
-      continue;
-    }
-    const candidate = existing ?? createTileMaintenanceRecord(
-      tileDocumentId,
-      'candidate',
-      'project-delete',
-      now,
-      now,
-    );
-    const expiresAt = now + TILE_DELETE_LEASE_MS;
-    const deleting: TileMaintenanceRecord = {
-      ...candidate,
-      phase: 'deleting',
-      reason: 'project-delete',
-      updatedAt: now,
-      notBefore: now,
-      fence: candidate.fence + 1,
-      leaseOwner,
-      expiresAt,
-    };
-    store.put(deleting);
-    claims.push({
-      tileDocumentId,
-      fence: deleting.fence,
-      leaseOwner,
-      expiresAt,
-      reason: deleting.reason,
-      attemptCount: deleting.attemptCount,
-    });
-  }
-  return claims;
 }
 
 function replaceProjectInRows(projects: readonly LibraryProject[], next: LibraryProject): LibraryProject[] {
@@ -1709,7 +1653,6 @@ export async function deleteProject(id: string): Promise<void> {
   }
 }
 
-type SeriesCleanup = import('@/lib/automation/agent/creativePartner/series/seriesPersistence').SeriesDraftCleanupV1;
 
 const projectIncarnationKey = (id: string) => ['project-incarnation-v1', id];
 const seriesCleanupKey = (operationId: string) => ['series-cleanup-v1', operationId];
@@ -1745,13 +1688,6 @@ export class ProjectDeletionCleanupPendingError extends Error {
   }
 }
 
-async function completeProjectSeriesCleanup(capture: SeriesCleanup): Promise<void> {
-  const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
-  const outcome = await automationJobsDatabase.deleteCapturedSeriesDraftsV1(capture);
-  if (outcome.status !== 'completed') throw new Error('The captured series cleanup fence is unavailable.');
-  await runStore(PROJECTS_STORE, 'readwrite', store => store.delete(seriesCleanupKey(capture.operationId)));
-}
-
 /** Content-free pending cleanup inventory for reopening and explicit Retry UI. */
 export async function loadPendingProjectSeriesCleanupV1(): Promise<readonly {
   operationId: string; projectId: string | null;
@@ -1760,154 +1696,7 @@ export async function loadPendingProjectSeriesCleanupV1(): Promise<readonly {
   const markers = (values as unknown[]).filter(value => isRecord(value) && Array.isArray(value.id)
     && value.id.length === 2 && value.id[0] === 'series-cleanup-v1');
   if (markers.length === 0) return [];
-  const { parseSeriesDraftCleanupV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
-  return markers.flatMap(value => {
-    if (!isRecord(value) || !Array.isArray(value.id) || value.id.length !== 2 || value.id[0] !== 'series-cleanup-v1') return [];
-    const capture = parseSeriesDraftCleanupV1(value.capture);
-    return [{ operationId: String(value.id[1]), projectId: capture && value.id[1] === capture.operationId ? capture.projectId : null }];
-  });
-}
-
-/** Replay immutable captures only; a same-ID replacement is never a retry target. */
-export async function retryPendingProjectSeriesCleanupV1(operationIds?: readonly string[]): Promise<{
-  completed: number; pending: number; failures: readonly { operationId: string; cause: unknown }[];
-}> {
-  const { parseSeriesDraftCleanupV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
-  const values = await runStore(PROJECTS_STORE, 'readonly', store => store.getAll());
-  let completed = 0;
-  const failures: { operationId: string; cause: unknown }[] = [];
-  for (const value of values as unknown[]) {
-    if (!isRecord(value) || !Array.isArray(value.id) || value.id.length !== 2 || value.id[0] !== 'series-cleanup-v1') continue;
-    if (operationIds !== undefined && !operationIds.includes(String(value.id[1]))) continue;
-    const capture = parseSeriesDraftCleanupV1(value.capture);
-    if (!capture || value.id[1] !== capture.operationId) {
-      failures.push({ operationId: String(value.id[1]), cause: new Error('The retained series cleanup record is malformed.') });
-      continue;
-    }
-    try { await completeProjectSeriesCleanup(capture); completed += 1; }
-    catch (cause) { failures.push({ operationId: capture.operationId, cause }); }
-  }
-  return { completed, pending: failures.length, failures };
-}
-
-function journalProjectSeriesCleanup(rows: ProjectRows, store: IDBObjectStore, id: string,
-  incarnation: string, capture: SeriesCleanup): void {
-  if (projectIncarnation(rows, id) !== incarnation) throw new Error('The project changed identity before deletion.');
-  const pending = rows.values.filter(value => isRecord(value) && Array.isArray(value.id) && value.id[0] === 'series-cleanup-v1');
-  if (pending.length >= 100 || pending.reduce<number>((bytes, value) => bytes + creativeContinuityJsonBytes(value), 0)
-    + creativeContinuityJsonBytes({ id: seriesCleanupKey(capture.operationId), capture }) > 1024 * 1024) {
-    throw new Error('Retry pending local series cleanup before deleting another project.');
-  }
-  store.delete(projectIncarnationKey(id));
-  store.put({ id: seriesCleanupKey(capture.operationId), capture });
-}
-
-interface ProjectDeletionCommit {
-  project: LibraryProject;
-  claims: TileDeletionClaim[];
-}
-
-async function commitProjectDeletionWithClaims(
-  id: string,
-  leaseOwner: string,
-  now: number,
-  incarnation: string,
-  capture: SeriesCleanup,
-): Promise<ProjectDeletionCommit | null> {
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
-    const project = rows.projects.find((candidate) => candidate.id === id);
-    if (!project) return null;
-    const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
-    const dropped = collectProjectTileIds(project);
-    const referencedAfter = collectProjectsTileIds(projectsAfter);
-    journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
-    store.delete(id);
-    const claims = claimDroppedProjectTiles(
-      store,
-      rows,
-      dropped,
-      referencedAfter,
-      leaseOwner,
-      now,
-    );
-    return { project, claims };
-  }, id));
-}
-
-async function commitProjectDeletionWithJournal(
-  id: string,
-  now: number,
-  incarnation: string,
-  capture: SeriesCleanup,
-): Promise<LibraryProject | null> {
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
-    const project = rows.projects.find((candidate) => candidate.id === id);
-    if (!project) return null;
-    const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
-    journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
-    store.delete(id);
-    journalDroppedTiles(
-      store,
-      rows,
-      collectProjectTileIds(project),
-      collectProjectsTileIds(projectsAfter),
-      'project-delete',
-      now,
-    );
-    return project;
-  }, id));
-}
-
-/** Deletes metadata, journals dropped heads/versions, then eagerly drains their physical tiles. */
-export async function deleteProjectWithTileIntegrity(id: string, now = Date.now()): Promise<LibraryProject | null> {
-  const incarnation = await readProjectIncarnationV1(id);
-  if (incarnation === null) return null;
-  const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
-  const capture = await automationJobsDatabase.captureSeriesDraftCleanupV1(id, incarnation);
-  let project: LibraryProject | null;
-  try { project = await deleteProjectWithCapturedCleanup(id, now, incarnation, capture); }
-  catch (error) {
-    try { await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture); }
-    catch (cause) { throw Object.assign(new Error('Project deletion did not commit and its series fence could not be released.'), { deletionCause: error, cleanupCause: cause }); }
-    throw error;
-  }
-  if (!project) { await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture); return null; }
-  try { await completeProjectSeriesCleanup(capture); }
-  catch (cause) { throw new ProjectDeletionCleanupPendingError(project, capture.operationId, cause); }
-  return project;
-}
-
-async function deleteProjectWithCapturedCleanup(id: string, now: number, incarnation: string,
-  capture: SeriesCleanup): Promise<LibraryProject | null> {
-
-  let queueProjectSnapshotDeletion:
-    | typeof import('./projectDocuments').withProjectSnapshotDeletionQueue
-    | undefined;
-  try {
-    const projectDocuments = await import('./projectDocuments');
-    queueProjectSnapshotDeletion = projectDocuments.withProjectSnapshotDeletionQueue;
-  } catch {
-    return commitProjectDeletionWithJournal(id, now, incarnation, capture);
-  }
-  if (typeof queueProjectSnapshotDeletion !== 'function') {
-    return commitProjectDeletionWithJournal(id, now, incarnation, capture);
-  }
-
-  let committedProject: LibraryProject | undefined;
-  try {
-    return await queueProjectSnapshotDeletion(async (deleteSnapshotNow) => {
-      const claimNow = Date.now();
-      const leaseOwner = `project-delete:${id}:${claimNow}`;
-      const deletion = await commitProjectDeletionWithClaims(id, leaseOwner, claimNow, incarnation, capture);
-      if (!deletion) return null;
-      committedProject = deletion.project;
-      await drainProjectTileDeletions(deletion.claims, deleteSnapshotNow);
-      return deletion.project;
-    });
-  } catch (error) {
-    if (committedProject) return committedProject;
-    throw error;
-  }
+  return (await loadLibraryMaintenance()).inspectPendingSeriesCleanup(markers);
 }
 
 export interface TileDeletionClaim {
@@ -1919,170 +1708,6 @@ export interface TileDeletionClaim {
   attemptCount: number;
 }
 
-/**
- * Leases one due, durably unreferenced tile. The durable reference scan and
- * fence increment happen in the same transaction as the lease write.
- */
-export async function claimTileDeletion(
-  leaseOwner: string,
-  now = Date.now(),
-): Promise<TileDeletionClaim | null> {
-  if (!leaseOwner) throw new Error('A tile deletion claim requires a lease owner.');
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
-    const referenced = collectProjectsTileIds(rows.projects);
-    const eligible: TileMaintenanceRecord[] = [];
-    for (const record of rows.maintenance.values()) {
-      if (referenced.has(record.tileDocumentId)) {
-        store.delete(record.id);
-        continue;
-      }
-      if (record.phase === 'deleting') {
-        if ((record.expiresAt ?? 0) <= now) eligible.push(record);
-      } else if (
-        record.notBefore <= now
-        && (record.phase === 'candidate'
-          || (record.phase === 'provisioning' && record.reason === 'snapshot-provision'))
-      ) {
-        eligible.push(record);
-      }
-    }
-    eligible.sort((a, b) => (a.notBefore - b.notBefore)
-      || (a.firstObservedAt - b.firstObservedAt)
-      || a.tileDocumentId.localeCompare(b.tileDocumentId));
-    const selected = eligible[0];
-    if (!selected) return null;
-    const deleting: TileMaintenanceRecord = {
-      ...selected,
-      phase: 'deleting',
-      updatedAt: now,
-      fence: selected.fence + 1,
-      leaseOwner,
-      expiresAt: now + TILE_DELETE_LEASE_MS,
-    };
-    store.put(deleting);
-    return {
-      tileDocumentId: deleting.tileDocumentId,
-      fence: deleting.fence,
-      leaseOwner,
-      expiresAt: deleting.expiresAt as number,
-      reason: deleting.reason,
-      attemptCount: deleting.attemptCount,
-    };
-  }));
-}
-
-export async function completeTileDeletion(
-  tileDocumentId: string,
-  fence: number,
-): Promise<boolean> {
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
-    const record = rows.maintenance.get(tileDocumentId);
-    if (!record || record.phase !== 'deleting' || record.fence !== fence) return false;
-    store.delete(record.id);
-    return true;
-  }));
-}
-
-/** Returns a matching lease to candidate state with capped exponential backoff. */
-export async function failTileDeletion(
-  tileDocumentId: string,
-  fence: number,
-  now = Date.now(),
-): Promise<boolean> {
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
-    const record = rows.maintenance.get(tileDocumentId);
-    if (!record || record.phase !== 'deleting' || record.fence !== fence) return false;
-    const nextAttempt = record.attemptCount + 1;
-    const candidate: TileMaintenanceRecord = {
-      ...record,
-      phase: 'candidate',
-      updatedAt: now,
-      attemptCount: nextAttempt,
-      notBefore: now + tileRetryDelayMs(record.attemptCount),
-    };
-    delete candidate.leaseOwner;
-    delete candidate.expiresAt;
-    store.put(candidate);
-    return true;
-  }));
-}
-
-async function renewTileDeletionClaims(
-  claims: readonly TileDeletionClaim[],
-  now = Date.now(),
-): Promise<TileDeletionClaim[]> {
-  if (claims.length === 0) return [];
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
-    const referenced = collectProjectsTileIds(rows.projects);
-    const renewed: TileDeletionClaim[] = [];
-    for (const claim of claims) {
-      const record = rows.maintenance.get(claim.tileDocumentId);
-      if (referenced.has(claim.tileDocumentId)) {
-        if (record) store.delete(record.id);
-        continue;
-      }
-      if (
-        !record
-        || record.phase !== 'deleting'
-        || record.fence !== claim.fence
-        || record.leaseOwner !== claim.leaseOwner
-      ) {
-        continue;
-      }
-      const deleting: TileMaintenanceRecord = {
-        ...record,
-        updatedAt: now,
-        expiresAt: now + TILE_DELETE_LEASE_MS,
-      };
-      store.put(deleting);
-      renewed.push({
-        ...claim,
-        expiresAt: deleting.expiresAt as number,
-      });
-    }
-    return renewed;
-  }));
-}
-
-/**
- * Best-effort post-commit drain for an explicit project deletion. The metadata
- * transaction above is already authoritative, so a physical-store or chunk
- * failure must leave retryable maintenance rather than reject a deletion that
- * durably happened. Hydration reconciliation remains the crash-recovery path.
- */
-async function drainProjectTileDeletions(
-  claims: readonly TileDeletionClaim[],
-  deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
-): Promise<void> {
-  let pending = [...claims];
-  while (pending.length > 0) {
-    let renewed: TileDeletionClaim[];
-    try {
-      renewed = await renewTileDeletionClaims(pending, Date.now());
-    } catch {
-      return;
-    }
-    const claim = renewed[0];
-    if (!claim) return;
-    pending = renewed.slice(1);
-    try {
-      await deleteSnapshotNow(claim.tileDocumentId);
-    } catch {
-      try {
-        await failTileDeletion(claim.tileDocumentId, claim.fence, Date.now());
-      } catch {
-        return;
-      }
-      continue;
-    }
-    try {
-      await completeTileDeletion(claim.tileDocumentId, claim.fence);
-    } catch {
-      return;
-    }
-  }
-}
-
 export interface TileIntegrityReconcileReport {
   referencedTileIds: string[];
   missingReferencedTileIds: string[];
@@ -2090,53 +1715,64 @@ export interface TileIntegrityReconcileReport {
   corruptMaintenanceRecords: number;
 }
 
+type LibraryMaintenance = ReturnType<typeof import('./libraryMaintenance').createLibraryMaintenance>;
+let libraryMaintenance: LibraryMaintenance | undefined;
+async function loadLibraryMaintenance(): Promise<LibraryMaintenance> {
+  if (libraryMaintenance) return libraryMaintenance;
+  const { createLibraryMaintenance } = await import('./libraryMaintenance');
+  libraryMaintenance = createLibraryMaintenance({
+    transact: (action, deleteCreativeProjectId) => withTileIntegrityLock(() => transactProjectRows(action, deleteCreativeProjectId)),
+    readRows: () => runStore<unknown[]>(PROJECTS_STORE, 'readonly', store => store.getAll()),
+    deleteCleanupMarker: async operationId => { await runStore(PROJECTS_STORE, 'readwrite', store => store.delete(seriesCleanupKey(operationId))); },
+    projectIncarnation, readProjectIncarnation: readProjectIncarnationV1, projectIncarnationKey, seriesCleanupKey,
+    jsonBytes: creativeContinuityJsonBytes, journalDroppedTiles,
+    pendingError: (project, operationId, cause) => new ProjectDeletionCleanupPendingError(project, operationId, cause),
+  });
+  return libraryMaintenance;
+}
+
+export async function retryPendingProjectSeriesCleanupV1(operationIds?: readonly string[]): Promise<{
+  completed: number; pending: number; failures: readonly { operationId: string; cause: unknown }[];
+}> {
+  return (await loadLibraryMaintenance()).retryPendingProjectSeriesCleanupV1(operationIds);
+}
+
+export async function deleteProjectWithTileIntegrity(id: string, now = Date.now()): Promise<LibraryProject | null> {
+  return (await loadLibraryMaintenance()).deleteProjectWithTileIntegrity(id, now);
+}
+
+/**
+ * Leases one due, durably unreferenced tile. The durable reference scan and
+ * fence increment happen in the same transaction as the lease write.
+ */
+export async function claimTileDeletion(leaseOwner: string, now = Date.now()): Promise<TileDeletionClaim | null> {
+  if (!leaseOwner) throw new Error('A tile deletion claim requires a lease owner.');
+  // Fresh Hub hydration must not fetch maintenance code for an empty inventory.
+  if (!libraryMaintenance && await withTileIntegrityLock(() => transactProjectRows(rows => rows.maintenance.size === 0))) return null;
+  return (await loadLibraryMaintenance()).claimTileDeletion(leaseOwner, now);
+}
+
+export async function completeTileDeletion(tileDocumentId: string, fence: number): Promise<boolean> {
+  return (await loadLibraryMaintenance()).completeTileDeletion(tileDocumentId, fence);
+}
+
+export async function failTileDeletion(tileDocumentId: string, fence: number, now = Date.now()): Promise<boolean> {
+  return (await loadLibraryMaintenance()).failTileDeletion(tileDocumentId, fence, now);
+}
+
 /**
  * Reconciles physical inventory against authoritative metadata. Missing
  * referenced tiles are reported only; they are never turned into deletions.
  * Legacy orphans need two observations and the 24-hour grace before claim.
  */
-export async function reconcileTileIntegrity(
-  physicalTileIds: readonly string[],
-  now = Date.now(),
-): Promise<TileIntegrityReconcileReport> {
-  const physical = new Set(physicalTileIds);
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
-    const referenced = collectProjectsTileIds(rows.projects);
-    const missingReferencedTileIds = [...referenced].filter((id) => !physical.has(id)).sort();
-    const orphanTileIds = [...physical].filter((id) => !referenced.has(id)).sort();
-
-    for (const tileId of referenced) store.delete(tileMaintenanceId(tileId));
-    for (const [tileId, record] of rows.maintenance) {
-      if (!physical.has(tileId) && !referenced.has(tileId)) store.delete(record.id);
-    }
-    for (const tileId of orphanTileIds) {
-      const existing = rows.maintenance.get(tileId);
-      if (!existing) {
-        store.put(createTileMaintenanceRecord(
-          tileId,
-          'provisioning',
-          'repair-orphan',
-          now,
-          now + TILE_REPAIR_ORPHAN_GRACE_MS,
-        ));
-        continue;
-      }
-      if (existing.reason === 'repair-orphan' && existing.phase === 'provisioning') {
-        store.put({
-          ...existing,
-          phase: 'candidate',
-          updatedAt: now,
-          notBefore: Math.max(existing.notBefore, existing.firstObservedAt + TILE_REPAIR_ORPHAN_GRACE_MS),
-        } satisfies TileMaintenanceRecord);
-      }
-    }
-    return {
-      referencedTileIds: [...referenced].sort(),
-      missingReferencedTileIds,
-      orphanTileIds,
-      corruptMaintenanceRecords: rows.corruptMaintenanceCount,
-    };
-  }));
+export async function reconcileTileIntegrity(physicalTileIds: readonly string[], now = Date.now()): Promise<TileIntegrityReconcileReport> {
+  // The fast path observes the same authoritative row transaction as a full reconciliation.
+  if (!libraryMaintenance && physicalTileIds.length === 0) {
+    const empty = await withTileIntegrityLock(() => transactProjectRows(rows => rows.maintenance.size === 0 && collectProjectsTileIds(rows.projects).size === 0
+      ? { referencedTileIds: [], missingReferencedTileIds: [], orphanTileIds: [], corruptMaintenanceRecords: rows.corruptMaintenanceCount } : null));
+    if (empty) return empty;
+  }
+  return (await loadLibraryMaintenance()).reconcileTileIntegrity(physicalTileIds, now);
 }
 
 /** Diagnostic loader; malformed tagged rows are intentionally excluded. */
