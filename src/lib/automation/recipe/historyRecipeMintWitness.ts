@@ -139,3 +139,20 @@ export function readHistoryRecipeMintWitnessV1(witness: unknown, command: Comman
   return record?.consumedBy === command && command.recipeMintWitness === witness && record.successor
     ? deepFreeze({ step: clone(record.step), lineage: cloneLineage(record.lineage) }) : null;
 }
+
+/** Private native host inspection for an explicitly selected settled history
+ * span. These exact document references stay local; this does not mint a
+ * replay, operation, publication ticket, or serializable proof. */
+export function readHistoryRecipeMintTransitionV1(witness: unknown, command: Command): Readonly<{
+  before: Document;
+  successor: Document;
+  lineage: HistoryRecipeMintLineageV1;
+  step: AutomationRecipeStep;
+}> | null {
+  if (!witness || typeof witness !== 'object') return null;
+  const record = records.get(witness);
+  if (!record || record.consumedBy !== command || command.recipeMintWitness !== witness || !record.successor
+    || record.before.revision !== record.revisionBefore || record.successor.revision !== record.revisionBefore + 1) return null;
+  return Object.freeze({ before: record.before, successor: record.successor,
+    lineage: cloneLineage(record.lineage), step: deepFreeze(clone(record.step)) });
+}

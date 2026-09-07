@@ -371,6 +371,14 @@
         "src/ui/automation/agentRun/creative/partner/activity/activityProjection.test.ts",
         "src/ui/automation/agentRun/creative/partner/activity/activityCopy.ts"
       ]
+    },
+    "ROOT": {
+      "agent": "root",
+      "worktree": "/private/tmp/creative-partner",
+      "files": [
+        "src/lib/automation/recipe/historyRecipeMintWitness.ts",
+        "src/lib/automation/recipe/historyRecipeMintWitness.test.ts"
+      ]
     }
   }
 }
