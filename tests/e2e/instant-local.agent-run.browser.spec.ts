@@ -64,6 +64,7 @@ import {
   getStatus,
   libraryApi,
   openFreshEditor,
+  openLegacyAgentRunWorkspace,
 } from './helpers';
 
 function agentRunWorkspace(page: Page) {
@@ -194,7 +195,7 @@ async function openInstantEligibleAgentRun(page: Page, name: string): Promise<vo
     const editor = await import('/src/state/editorStore.ts');
     editor.useEditorStore.getState().setExperienceMode('pro');
   });
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   await expect(agentRunWorkspace(page)).toBeVisible();
 }
 
@@ -282,7 +283,7 @@ async function openInstantEligibleRampFixture(page: Page, name: string): Promise
     const editor = await import('/src/state/editorStore.ts');
     editor.useEditorStore.getState().setExperienceMode('pro');
   });
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   await expect(agentRunWorkspace(page)).toBeVisible();
 }
 

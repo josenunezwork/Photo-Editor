@@ -4,6 +4,7 @@ import {
   collectBrowserErrors,
   openFreshEditor,
   openLayeredSample,
+  openLegacyAgentRunWorkspace,
 } from './helpers';
 
 const LOCAL_AI_PREFIX = '/__gimpshop/local-ai/';
@@ -224,19 +225,12 @@ async function openV3(
   layered = false,
 ): Promise<Locator> {
   await openV3Document(page, name, layered);
-  // IMP30 moved Agent Run out of the Pro dock into its own workspace. The
-  // top-bar entry (exact name — the Automation panel keeps a longer-named
-  // draft button) opens it in every presentation: a column beside the canvas
-  // at ≥900 px, a modal sheet below that. The viewport, not the route,
-  // selects the presentation, so narrow tests need no separate path.
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
-    .click();
-  const workspace: Locator = page.getByRole('region', {
-    exact: true,
-    name: 'Interactive Agent Run',
-  });
-  await expect(workspace).toBeVisible();
+  // IMP30 moved Agent Run out of the Pro dock into its own workspace behind a
+  // top-bar entry; CP17 made that entry Ask, so the specialized legacy
+  // workspace is reached through Ask's explicit `Advanced Details` exit. The
+  // viewport, not the route, still selects the presentation, so narrow tests
+  // need no separate path.
+  const workspace: Locator = await openLegacyAgentRunWorkspace(page);
   await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
   const procedure = workspace.getByRole('region', {
     name: 'Reviewed Procedure',

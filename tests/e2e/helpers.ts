@@ -4,6 +4,9 @@ import { expect, type Locator, type Page, type TestInfo } from '@playwright/test
 import { PNG } from 'pngjs';
 
 import type { AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 
 export interface CanaryStatus {
   activeLayer: {
@@ -460,4 +463,101 @@ export async function assertNoViewportOverflow(page: Page): Promise<void> {
 
   expect(overflow.body).toBeLessThanOrEqual(0);
   expect(overflow.root).toBeLessThanOrEqual(0);
+}
+
+/**
+ * Positive actionability proof for a control: it is visible, enabled, and the
+ * point at its own centre actually hits it. `toBeVisible()` alone passes for a
+ * button that a fixed overlay (the phone peek strip, a canvas capture surface)
+ * covers, and the click then lands on the overlay.
+ */
+export async function expectHitTarget(locator: Locator): Promise<void> {
+  await locator.scrollIntoViewIfNeeded();
+  await expect(locator).toBeVisible();
+  await expect(locator).toBeEnabled();
+  await expect.poll(() => locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return target !== null && (target === element || element.contains(target));
+  })).toBe(true);
+}
+
+/**
+ * The editor top bar's single Agent entry. Its accessible name is `Open Ask`
+ * since the CP17 route migration; the old `Open Agent Run` name no longer
+ * exists anywhere in the product, which is why every legacy opener that still
+ * asked for it timed out at the suite's 120 s budget.
+ *
+ * Scope by the entry's own stable marker rather than by name: `Open Ask` also
+ * names Ask's peek-strip return control, and `.first()` would silently pick
+ * whichever happened to mount first.
+ */
+export function askEntryButton(page: Page): Locator {
+  return page.locator('[data-agent-run-topbar-shortcut]');
+}
+
+/** The Ask host element; it stays mounted (hidden) behind the legacy workspace. */
+export function askHost(page: Page): Locator {
+  return page.locator('[data-creative-partner-host="true"]');
+}
+
+/** The specialized legacy Agent Run workspace's own region. */
+export function legacyAgentRunWorkspace(page: Page): Locator {
+  return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+}
+
+/** Click the public Ask entry without waiting for what it opens. */
+export async function clickAskEntry(page: Page): Promise<Locator> {
+  const entry = askEntryButton(page);
+  await expect(entry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
+  await expectHitTarget(entry);
+  await entry.click();
+  return entry;
+}
+
+/** Ask is ready once its own composer is displayed, not merely mounted. */
+export async function expectAskReady(page: Page): Promise<Locator> {
+  const host = askHost(page);
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  return host;
+}
+
+export async function openAskFromTopBar(page: Page): Promise<Locator> {
+  await clickAskEntry(page);
+  return expectAskReady(page);
+}
+
+/**
+ * The public route to the *specialized legacy* Agent Run workspace: Ask's own
+ * `Advanced Details` disclosure, then its explicit `End Ask & Open Agent Run`
+ * exit. Returns once the legacy workspace is displayed.
+ *
+ * The Ask host is NOT unmounted by that exit — since `524c2233`
+ * AgentWorkspaceShell keeps it mounted behind `hidden` while the legacy surface
+ * owns the visible workspace — so the contract asserted here is "Ask is no
+ * longer displayed and the legacy workspace is", not "the host element is gone".
+ */
+export async function endAskAndOpenLegacyAgentRun(page: Page): Promise<Locator> {
+  const host = askHost(page);
+  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
+  await expectHitTarget(advanced);
+  await advanced.click();
+  const legacy = host.getByRole('button', { exact: true, name: CREATIVE_PARTNER_HOST_COPY.legacy });
+  await expectHitTarget(legacy);
+  await legacy.click();
+  await expect(host).toBeHidden();
+  const workspace = legacyAgentRunWorkspace(page);
+  await expect(workspace).toHaveCount(1);
+  await expect(workspace).toBeVisible();
+  return workspace;
+}
+
+/**
+ * One hop from the editor to the legacy Agent Run workspace through the public
+ * route. Every legacy Agent Run spec opens the workspace through this helper;
+ * no build exposes a direct opener any more.
+ */
+export async function openLegacyAgentRunWorkspace(page: Page): Promise<Locator> {
+  await openAskFromTopBar(page);
+  return endAskAndOpenLegacyAgentRun(page);
 }

@@ -32,6 +32,7 @@ import {
   mainCanvas,
   openFreshEditor,
   openLayeredSample,
+  openLegacyAgentRunWorkspace,
   settleRender,
 } from './helpers';
 
@@ -176,10 +177,8 @@ async function installReadyCompanion(
 async function openAgentRunOnCompactFixture(page: Page, fixture: CompactAgentFixture): Promise<Locator> {
   await openFreshEditor(page);
   await openCompactAgentDocument(page, 'Phone interaction fixture', fixture);
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
-  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  const workspace = await openLegacyAgentRunWorkspace(page);
   await expect(workspace).toHaveCount(1);
-  await expect(workspace).toBeVisible();
   return workspace;
 }
 
@@ -193,15 +192,8 @@ async function openAgentRunOnLayeredSample(page: Page): Promise<Locator> {
   const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
   if (await restore.isVisible())
     await restore.getByRole('button', { name: 'Discard' }).click();
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
-    .click();
-  const workspace = page.getByRole('region', {
-    exact: true,
-    name: 'Interactive Agent Run',
-  });
+  const workspace = await openLegacyAgentRunWorkspace(page);
   await expect(workspace).toHaveCount(1);
-  await expect(workspace).toBeVisible();
   return workspace;
 }
 
@@ -303,13 +295,8 @@ async function openAgentRunOnTouchRasterFixture(page: Page): Promise<Locator> {
     transparentBorder: true,
     opaqueCenter: true,
   });
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
-  const workspace = page.getByRole('region', {
-    exact: true,
-    name: 'Interactive Agent Run',
-  });
+  const workspace = await openLegacyAgentRunWorkspace(page);
   await expect(workspace).toHaveCount(1);
-  await expect(workspace).toBeVisible();
   return workspace;
 }
 
@@ -1121,9 +1108,7 @@ async function openLookEligibleTouchEditor(page: Page): Promise<Locator> {
       return editor.useEditorStore.getState().document?.layers.length ?? 0;
     }))
     .toBe(1);
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
-  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
-  await expect(workspace).toBeVisible();
+  const workspace = await openLegacyAgentRunWorkspace(page);
   return workspace;
 }
 
@@ -1706,9 +1691,7 @@ async function openCriticFixtureTouchEditor(page: Page): Promise<Locator> {
       return editor.useEditorStore.getState().document?.layers.length ?? 0;
     }))
     .toBe(1);
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
-  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
-  await expect(workspace).toBeVisible();
+  const workspace = await openLegacyAgentRunWorkspace(page);
   return workspace;
 }
 

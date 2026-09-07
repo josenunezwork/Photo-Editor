@@ -11,6 +11,9 @@ import { AGENT_RUN_DISPATCH_MIN_INTERVAL_MS } from '../../src/lib/automation/age
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../../src/lib/automation/agent/agentRunProtocol';
 import { getOpDefinition } from '../../src/engine/ops/registry';
 import { LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE } from '../../scripts/agent-run-live-admission';
+import { ASK_ENTRY_COPY } from '../../src/lib/shell/askEntryCopy';
+import { ASK_COPY } from '../../src/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from '../../src/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 
 const TURN_PATH = '/__gimpshop/local-ai/agent/turn';
 const STATUS_PATH = '/__gimpshop/local-ai/agent/status';
@@ -166,10 +169,23 @@ async function openLiveAgentRun(
     await api.openImageDataUrl({ dataUrl, name: 'live-agent-fixture.png' });
     editor.useEditorStore.getState().setExperienceMode('pro');
   }, liveAgentFixtureDataUrl());
-  // IMP30 moved Agent Run out of the Pro dock; the top-bar "Open Agent Run"
-  // (exact) is the only live entry point — the old Automation-panel route is
-  // dead. Mirrors openAgentRunWorkspace in agent-run.browser.spec.ts.
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  // IMP30 moved Agent Run out of the Pro dock into a top-bar entry; CP17 made
+  // that entry Ask, so the only live route into the specialized legacy
+  // workspace is Ask's explicit `Advanced Details` -> `End Ask & Open Agent
+  // Run` exit. Mirrors `openLegacyAgentRunWorkspace` in `tests/e2e/helpers.ts`,
+  // written out here because this billed spec keeps its own relative imports.
+  //
+  // MIGRATED, NOT RUN: this file is the billed live-provider evaluation and is
+  // invoked only through the admission wrapper. Nothing in this lane executed
+  // it, so the route below is source-migrated and unproven on this artifact.
+  const entry = page.locator('[data-agent-run-topbar-shortcut]');
+  await expect(entry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
+  await entry.click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await host.getByRole('button', { exact: true, name: CREATIVE_PARTNER_HOST_COPY.legacy }).click();
+  await expect(host).toBeHidden();
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await expect(workspace).toBeVisible();
   // The 2026-08-12 app auto-selected the companion; today's workspace defaults

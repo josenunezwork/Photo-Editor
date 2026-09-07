@@ -4,6 +4,9 @@ import { writeFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { CREATIVE_SESSION_COPY as COPY } from '@/ui/automation/agentRun/creative/creativeSessionCopy';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 
 import { creativeRegionPixelFixtureV1 } from './creative-region-fixtures';
 
@@ -100,8 +103,21 @@ test('CC shipped: local photo correction reaches proven Keep and exact visible U
   await importOpaquePhoto(page);
   const toggle = page.locator('button[data-experience-mode="essentials"]');
   if (await toggle.isVisible()) await toggle.click();
-  await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
+  // CP17 route, proven on the SHIPPED artifact: the top bar's Agent entry is
+  // Ask, and the specialized legacy workspace is behind Ask's own explicit
+  // `Advanced Details` -> `End Ask & Open Agent Run` exit. Written out here
+  // rather than imported from `helpers.ts`: this file deliberately loads no
+  // dev-suite helper, only runner-side copy modules.
+  const entry = page.locator('[data-agent-run-topbar-shortcut]');
+  await expect(entry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
+  await entry.click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true }).click();
+  await expect(host).toBeHidden();
   const workspace = page.getByRole('region', { name: 'Interactive Agent Run', exact: true });
+  await expect(workspace).toBeVisible();
   const disclosure = workspace.getByTestId('agent-run-source-disclosure');
   await disclosure.locator('summary').click();
   const local = disclosure.getByTestId('agent-run-source-local-planner');

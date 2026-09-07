@@ -31,6 +31,7 @@ import {
   libraryApi,
   openFreshEditor,
   openLayeredSample,
+  openLegacyAgentRunWorkspace,
 } from './helpers';
 
 /** The one goal whose local plan mints a step the closed compiler accepts. */
@@ -118,7 +119,7 @@ async function openProjectWithThreePhotos(
     'snapshot',
   ]);
 
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   await expect(agentRunWorkspace(page)).toBeVisible();
   return project.id;
 }
@@ -380,7 +381,7 @@ test(story === 'changed-anchor' ? 'refuses fresh remaining acceptance when the e
     const { loadProjectStrict } = await import('/src/lib/library/libraryDb.ts');
     return (await loadProjectStrict(id))?.documents.at(-1)?.source;
   }, created.id);
-  await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
+  await openLegacyAgentRunWorkspace(page);
   await bindProjectAssignment(page, created.id);
   const workspace = agentRunWorkspace(page); await runAndKeepExposureLook(page, workspace);
   const { PROJECT_SERIES_INTENT_COPY: INTENT, PROJECT_SERIES_MANIFEST_COPY: MANIFEST } = await import('@/ui/automation/agentRun/project/projectSeriesManifestCopy');

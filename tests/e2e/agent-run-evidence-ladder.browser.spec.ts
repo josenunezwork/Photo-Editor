@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { createMountedEvidenceArtifactV1 } from '../../scripts/agent-run-mounted-evidence';
-import { libraryApi, openFreshEditor } from './helpers';
+import { libraryApi, openFreshEditor, openLegacyAgentRunWorkspace } from './helpers';
 
 const LOCAL_AI_PREFIX = '/__gimpshop/local-ai/';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -49,15 +49,10 @@ async function openReviewedProcedure(page: Page): Promise<MountedProcedureSessio
   const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
   if (await restore.isVisible().catch(() => false)) await restore.getByRole('button', { name: 'Discard' }).click();
   await page.getByText('Mounted evidence procedure', { exact: true }).click();
-  // IMP30: Agent Run lives in its own workspace; the top-bar entry (exact
-  // name) opens it, and the dock's Automation panel only keeps a draft button.
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
-    .click();
-  const workspace = page.getByRole('region', {
-    exact: true,
-    name: 'Interactive Agent Run',
-  });
+  // IMP30 gave Agent Run its own workspace behind a top-bar entry; CP17 made
+  // that entry Ask. The specialized legacy workspace is reached from Ask's
+  // `Advanced Details` disclosure through its explicit exit.
+  const workspace = await openLegacyAgentRunWorkspace(page);
   await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
   const procedure = workspace.getByRole('region', { name: 'Reviewed Procedure' });
   await procedure.getByRole('textbox', { name: 'Reviewed procedure JSON' }).fill(JSON.stringify({

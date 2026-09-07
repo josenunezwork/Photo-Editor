@@ -281,6 +281,11 @@ describe('AgentProjectBriefEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
 
     expect(await screen.findByText(/brief reached the goal, but Agent Run could not open/i)).not.toBeNull();
+    // The recovery instruction has to name a route that exists. CP17 made Ask
+    // the top bar's Agent entry and put the specialized legacy workspace behind
+    // Ask's own Advanced Details exit, so telling the reader to "Open Agent Run"
+    // pointed at a control the product no longer has.
+    expect(await screen.findByText(/Open Ask from the top bar, then use Advanced Details to reopen Agent Run/)).not.toBeNull();
     expect(editorState.setHubOpen).not.toHaveBeenCalled();
   });
 

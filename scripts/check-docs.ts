@@ -201,7 +201,7 @@ const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'scripts/agent-run-live-browser-eval.ts': '6992e13d70168224ece123fca2c249cf5f47451d9afeb6364a81da159f294248',
   'tests/e2e/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
   'tests/e2e/agent-run-live-score.ts': '351b7b99c8169b1a21e36386dccd7df7c5a46dadeb84eafafdeb66118cdf5b5a',
-  'tests/e2e/agent-run.live-gemini.spec.ts': 'b530b3f1690a7f55eb8e3277e4d840a8dd2b535804662a264eb957150b9d19f7',
+  'tests/e2e/agent-run.live-gemini.spec.ts': '77262b76f11a16ea50c44561ceb3aea39ece4d1f6eb4a8d151431ca7aa799dce',
   'tests/e2e/live-gemini-evidence-publication.ts': 'aa218258539cd08b9fe89f7e0ef5d90476ee37c8163ba33e96c8f2d1e3cd9f93',
 });
 const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({

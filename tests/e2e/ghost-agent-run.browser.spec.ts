@@ -4,6 +4,7 @@ import { AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY } from '@/ui/automation/agentR
 import {
   collectBrowserErrors,
   openFreshEditor,
+  openLegacyAgentRunWorkspace,
   settleRender,
 } from './helpers';
 
@@ -36,14 +37,7 @@ async function openGhostComposer(
   if (await restore.isVisible())
     await restore.getByRole('button', { name: 'Discard' }).click();
   await page.getByText(document.name, { exact: true }).click();
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
-    .click();
-  const workspace = page.getByRole('region', {
-    exact: true,
-    name: 'Interactive Agent Run',
-  });
-  await expect(workspace).toBeVisible();
+  const workspace = await openLegacyAgentRunWorkspace(page);
   const source = workspace.getByTestId('agent-run-source-disclosure');
   await source.locator("summary[aria-label='Run source']").click();
   const local = workspace.getByTestId('agent-run-source-local-planner');

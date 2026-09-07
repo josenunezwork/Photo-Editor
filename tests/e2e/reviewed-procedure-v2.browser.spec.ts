@@ -4,6 +4,7 @@ import {
   collectBrowserErrors,
   openFreshEditor,
   openLayeredSample,
+  openLegacyAgentRunWorkspace,
   settleRender,
 } from './helpers';
 
@@ -111,15 +112,13 @@ async function openProcedureV2(
   // dock consume that publication before querying the freshly rendered panel
   // trigger; this is intentionally not a forced click over a detaching node.
   await settleRender(page);
-  // IMP30 moved Agent Run out of the Pro dock into its own workspace. The
-  // top-bar entry (exact name — the Automation panel keeps a longer-named
-  // draft button) opens it in every presentation: a column beside the canvas
-  // at ≥900 px, a modal sheet below that. The old Inspector-drawer and dock
-  // routes died with the panel mount; `_options.narrow` is now inert — the
-  // caller's viewport, not this helper, selects the narrow presentation.
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
-  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
-  await expect(workspace).toBeVisible();
+  // IMP30 moved Agent Run out of the Pro dock into its own workspace behind a
+  // top-bar entry; CP17 made that entry Ask, so the specialized legacy
+  // workspace is reached through Ask's explicit `Advanced Details` exit. Both
+  // presentations are unchanged — a column beside the canvas at >=900 px, a
+  // modal sheet below that — and `_options.narrow` stays inert: the caller's
+  // viewport, not this helper, selects the presentation.
+  const workspace = await openLegacyAgentRunWorkspace(page);
   await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
   const procedure = workspace.getByRole('region', { name: 'Reviewed Procedure' });
   await expect(procedure).toBeVisible();

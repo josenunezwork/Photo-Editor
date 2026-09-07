@@ -53,14 +53,19 @@ import {
   agentRunDirectProviderConsentSentenceV1,
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import {
+  askEntryButton,
   canvasArtifact,
   collectBrowserErrors,
+  endAskAndOpenLegacyAgentRun,
+  expectAskReady,
   expectCanvasArtifactsEqual,
   expectStableAcrossFrames,
   getStatus,
   openFreshEditor,
   openLayeredSample,
+  openLegacyAgentRunWorkspace,
   settleRender,
   sha256,
 } from './helpers';
@@ -302,21 +307,14 @@ async function openAgentRun(
   layered: boolean | CompactAgentFixture = false,
 ): Promise<void> {
   await prepareAgentRunEditor(page, name, layered);
-  // IMP30 moved Agent Run out of the Pro dock into its own workspace. The
-  // top-bar entry point (accessible name "Open Agent Run", exact — the
-  // Automation panel keeps a longer-named draft button) opens it in every
-  // presentation: a resizable column beside the canvas at ≥900 px, a modal
-  // sheet below that. The old Inspector-drawer/dock routes died with the
-  // panel mount.
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
-    .click();
-  const workspace = page.getByRole('region', {
-    exact: true,
-    name: 'Interactive Agent Run',
-  });
-  await expect(workspace).toHaveCount(1);
-  await expect(workspace).toBeVisible();
+  // IMP30 moved Agent Run out of the Pro dock into its own workspace, opened
+  // from a top-bar entry. CP17 then made *Ask* that entry: the button's
+  // accessible name is `Open Ask` and no control named `Open Agent Run`
+  // exists any more. The specialized legacy workspace this file exercises is
+  // reached from Ask's own `Advanced Details` disclosure, through the explicit
+  // `End Ask & Open Agent Run` exit. Both presentations are unchanged — a
+  // resizable column beside the canvas at ≥900 px, a modal sheet below that.
+  await openLegacyAgentRunWorkspace(page);
 }
 
 /**
@@ -586,9 +584,7 @@ async function closeAgentWorkspaceAndAssertAdjustmentLayer(
   await expect(close).toBeVisible();
   await expect(close).toBeEnabled();
   await close.click();
-  await expect(
-    page.getByRole('button', { exact: true, name: 'Open Agent Run' }),
-  ).toBeVisible();
+  await expect(askEntryButton(page)).toBeVisible();
   const adjustmentLayer = page.locator(
     '[role="row"][data-layer-name="Brightness-Contrast"]',
   );
@@ -629,10 +625,7 @@ test('keeps a cold first Agent Run open honest and focusable while its lazy chun
     await route.continue();
   });
 
-  const opener = page.getByRole('button', {
-    exact: true,
-    name: 'Open Agent Run',
-  });
+  const opener = askEntryButton(page);
   await opener.click();
 
   try {
@@ -658,11 +651,14 @@ test('keeps a cold first Agent Run open honest and focusable while its lazy chun
     ).toBe(true);
 
     releaseRequest();
-    const workspace = page.getByRole('region', {
-      exact: true,
-      name: 'Interactive Agent Run',
-    });
-    await expect(workspace).toBeVisible();
+    // The held chunk is the shell's, and the shell is what the entry opens.
+    // CP17 made Ask the entry's destination, so the resolved shell displays
+    // Ask; the specialized legacy workspace this file exercises is one
+    // explicit `End Ask & Open Agent Run` exit further on. The subject here —
+    // the cold lazy-load boundary is honest, inert-scoped and focusable —
+    // belongs to the shell either way.
+    await expectAskReady(page);
+    const workspace = await endAskAndOpenLegacyAgentRun(page);
     const goal = workspace.getByRole('textbox', { name: 'Agent Run goal' });
     await expect(goal).toBeFocused();
 
@@ -693,10 +689,7 @@ test('keeps Agent Run contained in a real modal focus scope at a 720 CSS-pixel v
   await openAgentRun(page, 'Agent Run narrow-sheet proof');
 
   const sheet = page.getByRole('dialog', { name: 'Agent Run' });
-  const opener = page.getByRole('button', {
-    exact: true,
-    name: 'Open Agent Run',
-  });
+  const opener = askEntryButton(page);
   const goal = sheet.getByRole('textbox', { name: 'Agent Run goal' });
   await expect(sheet).toBeVisible();
   await expect(sheet).toHaveAttribute('aria-modal', 'true');
@@ -826,8 +819,12 @@ test('keeps Agent Run contained in a real modal focus scope at a 720 CSS-pixel v
     });
   });
   expect(commandResult.outcome).toBe('opened-ui');
+  // CP17 renamed the command centre to `Search Commands`; the dialog's
+  // accessible name comes from `ASK_ENTRY_COPY.searchTitle`, so read it from
+  // the copy module rather than matching a sentence this suite invented.
   const commandDialog = page.getByRole('dialog', {
-    name: /Command (?:center|palette)/i,
+    exact: true,
+    name: ASK_ENTRY_COPY.searchTitle,
   });
   await expect(commandDialog).toBeVisible();
   await expect
@@ -1960,9 +1957,7 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
 
   // A plain close with no live run stays one click: the reopened workspace
   // is idle, so Close needs no confirmation.
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
-    .click();
+  await openLegacyAgentRunWorkspace(page);
   await expect(sheet).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Agent Run' })).toBeVisible();
   await sheet
@@ -2045,9 +2040,7 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
 
   // Mounting the workspace drains the recovery locator: the parked goal
   // comes back as a draft and nothing else does.
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
-    .click();
+  await openLegacyAgentRunWorkspace(page);
   const reopened = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -2634,9 +2627,7 @@ test('flips the layered sample active raster through the checked resource bridge
   });
   await settleRender(page);
   // IMP30: the workspace opens from the top bar, not the dock accordion.
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
-    .click();
+  await openLegacyAgentRunWorkspace(page);
   await expect(
     page.getByRole('region', { exact: true, name: 'Interactive Agent Run' }),
   ).toBeVisible();
@@ -5934,7 +5925,7 @@ test('applies exact opacity to a fresh transparent Quick Canvas without inventin
   });
   expect(initial).toEqual({ opacity: 1, revision: 1, undo: 0 });
 
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -6152,7 +6143,7 @@ test('stops one unavailable image-dependent check truthfully on a transparent Qu
   await expect(page.locator('#project-hub')).toBeHidden();
   await settleRender(page);
 
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -7057,7 +7048,7 @@ test('renders and releases one exact unplanned keyless strength on the displayed
   await expect(page.locator('#project-hub')).toBeHidden();
   await settleRender(page);
 
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -7420,7 +7411,7 @@ async function openLookEligibleEditor(page: Page, name: string): Promise<void> {
     const editor = await import('/src/state/editorStore.ts');
     editor.useEditorStore.getState().setExperienceMode('pro');
   });
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   await expect(agentRunWorkspaceRegion(page)).toBeVisible();
 }
 
@@ -7883,7 +7874,7 @@ test('a keyless local adjustment over an existing selection auditions, approves 
   // against this baseline rather than an absolute.
   expect(beforeLayers.masked).toHaveLength(1);
 
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await expect(workspace).toBeVisible();
   await chooseLocalPlanner(workspace);
@@ -8201,7 +8192,7 @@ async function openCriticFixtureEditor(page: Page, name: string): Promise<void> 
   }, `${name}.png`);
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
   await settleRender(page);
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   await expect(agentRunWorkspaceRegion(page)).toBeVisible();
 }
 
@@ -8345,9 +8336,7 @@ test('measures a keyless hand edit on the canvas and leaves every provider seat 
     .getByRole('row', { exact: true, name: 'Base gradient plate' })
     .click();
   await settleRender(page);
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
-    .click();
+  await openLegacyAgentRunWorkspace(page);
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -8520,7 +8509,7 @@ test.describe('CR8-evidence: a Look audition carries the critics’ reading', ()
       const editor = await import('/src/state/editorStore.ts');
       editor.useEditorStore.getState().setExperienceMode('pro');
     });
-    await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+    await openLegacyAgentRunWorkspace(page);
     await expect(agentRunWorkspaceRegion(page)).toBeVisible();
   }
 

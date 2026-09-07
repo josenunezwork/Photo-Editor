@@ -69,6 +69,7 @@ import {
   mainCanvas,
   openFreshEditor,
   openLayeredSample,
+  openLegacyAgentRunWorkspace,
   settleRender,
 } from './helpers';
 
@@ -116,7 +117,7 @@ async function openCircleItEditor(page: Page): Promise<Locator> {
   });
   const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
   if (await restore.isVisible()) await restore.getByRole('button', { name: 'Discard' }).click();
-  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
+  await openLegacyAgentRunWorkspace(page);
   const workspace = agentRunWorkspace(page);
   await expect(workspace).toBeVisible();
   await chooseLocalPlanner(workspace);

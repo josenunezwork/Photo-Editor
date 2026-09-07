@@ -320,7 +320,7 @@ export function AgentProjectBriefEditor({
     if (result.code === 'draft-published-open-failed') {
       setNotice({
         tone: 'error',
-        text: 'The brief reached the goal, but Agent Run could not open. Open Agent Run to review it; nothing started.',
+        text: 'The brief reached the goal, but Agent Run could not open. Open Ask from the top bar, then use Advanced Details to reopen Agent Run and review it; nothing started.',
       });
       setPublishBusy(false);
       return;

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+
 import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
 
 /**
@@ -99,7 +101,9 @@ test.describe('the palette agent offer loads its verdict on first use', () => {
     });
     expect(opened.outcome).toBe('opened-ui');
 
-    const dialog = page.getByRole('dialog', { name: /Command (?:center|palette)/i });
+    // CP17 renamed the command centre to `Search Commands`; its dialog name is
+    // `ASK_ENTRY_COPY.searchTitle`, imported rather than re-typed here.
+    const dialog = page.getByRole('dialog', { exact: true, name: ASK_ENTRY_COPY.searchTitle });
     await expect(dialog).toBeVisible();
     const palette = dialog.getByRole('combobox');
     await expect(palette).toBeVisible();

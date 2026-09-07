@@ -5,7 +5,7 @@ import { PNG } from 'pngjs';
 import { CREATIVE_SESSION_COPY as COPY } from '@/ui/automation/agentRun/creative/creativeSessionCopy';
 
 import { creativeRegionPixelFixtureV1 } from './creative-region-fixtures';
-import { getStatus, mainCanvas } from './helpers';
+import { expectHitTarget, getStatus, mainCanvas, openLegacyAgentRunWorkspace } from './helpers';
 
 export type CcFixtureSize = 'interaction' | 'full';
 
@@ -123,14 +123,7 @@ export type CcDocumentEvidence = NonNullable<Awaited<ReturnType<typeof readCcDoc
 
 /** Positive actionability proof for controls near canvas pointer-capture/phone overlays. */
 export async function expectCcHitTarget(locator: Locator) {
-  await locator.scrollIntoViewIfNeeded();
-  await expect(locator).toBeVisible();
-  await expect(locator).toBeEnabled();
-  await expect.poll(() => locator.evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-    return target !== null && (target === element || element.contains(target));
-  })).toBe(true);
+  await expectHitTarget(locator);
 }
 
 export async function ccNativeUndo(page: Page, expectedUndo: number) {
@@ -141,10 +134,11 @@ export async function ccNativeUndo(page: Page, expectedUndo: number) {
 }
 
 export async function openCcLocalWorkspace(page: Page) {
-  // Existing public shell names have no copy-module exports at this baseline.
-  await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
-  const workspace = page.getByRole('region', { name: 'Interactive Agent Run', exact: true });
-  await expect(workspace).toBeVisible();
+  // CP17 made Ask the editor's Agent entry; the specialized legacy workspace
+  // these CC journeys exercise is reached through Ask's own explicit
+  // `Advanced Details` -> `End Ask & Open Agent Run` exit. The legacy
+  // workspace's own region name is still a literal in AgentRunWorkspace.
+  const workspace = await openLegacyAgentRunWorkspace(page);
   const disclosure = workspace.getByTestId('agent-run-source-disclosure');
   await disclosure.locator('summary').click();
   const local = workspace.getByTestId('agent-run-source-local-planner');
