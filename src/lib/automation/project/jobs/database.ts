@@ -71,6 +71,38 @@ export const AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE = 'interactiveRunCheck
 export const AUTOMATION_SERIES_DRAFTS_STORE = 'seriesDrafts';
 export const AGENT_SHIFT_NOT_BEFORE_HORIZON_MS = 7 * 24 * 60 * 60 * 1_000;
 
+/**
+ * Identity-only stand-in for a cleanup capture that could not be taken because
+ * the cleanup parsers live in an on-demand chunk install precache excludes. It
+ * carries no targets and no fence: a deferred cleanup has touched nothing, so
+ * it is never a receipt for deletion — only a durable instruction to capture
+ * later, bound to the exact project incarnation the Library deleted.
+ */
+export interface DeferredSeriesDraftCleanupV1 {
+  readonly version: 'series-draft-cleanup-deferred-v1';
+  readonly projectId: string;
+  readonly projectIncarnation: string;
+  readonly operationId: string;
+}
+
+const boundedCleanupIdentity = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 128;
+
+/**
+ * Deliberately pure and dependency-free: the Library reads deferred journal
+ * rows on the same offline path that could not fetch the capture parsers, so
+ * this recognizer must never reach the on-demand chunk itself.
+ */
+export function parseDeferredSeriesDraftCleanupV1(value: unknown): DeferredSeriesDraftCleanupV1 | null {
+  if (!isExactDataRecord(value)
+    || Object.keys(value).sort().join(',') !== 'operationId,projectId,projectIncarnation,version'
+    || value.version !== 'series-draft-cleanup-deferred-v1'
+    || !boundedCleanupIdentity(value.projectId) || !boundedCleanupIdentity(value.projectIncarnation)
+    || !boundedCleanupIdentity(value.operationId)) return null;
+  return Object.freeze({ version: 'series-draft-cleanup-deferred-v1', projectId: value.projectId,
+    projectIncarnation: value.projectIncarnation, operationId: value.operationId });
+}
+
 type InteractiveRunCheckpointModule = typeof import('./interactiveRunCheckpoint');
 let interactiveRunCheckpointModule: Promise<InteractiveRunCheckpointModule> | null = null;
 
@@ -2039,9 +2071,21 @@ export class AutomationJobsDatabase {
   }
 
   /** Fence/capture precedes Library deletion. Stamping legacy rows is inert metadata only. */
-  async captureSeriesDraftCleanupV1(projectId: string, projectIncarnation: string): Promise<SeriesDraftCleanupV1> {
-    const { parseSeriesDraftCleanupV1, parseSeriesDraftCleanupFenceV1, seriesDraftCleanupKeyV1, inspectSeriesDraftStorageValueV1, SERIES_DRAFT_STORAGE_LIMITS_V1 } =
-      await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+  async captureSeriesDraftCleanupV1(projectId: string, projectIncarnation: string): Promise<SeriesDraftCleanupV1 | DeferredSeriesDraftCleanupV1> {
+    let persistence: typeof import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    try { persistence = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence'); }
+    catch {
+      // These parsers ship in an on-demand chunk that install precache excludes,
+      // so a cold-installed offline client cannot fetch them. Deleting a project
+      // is a durable local act and must never be refused for a missing fetch:
+      // hand the Library an identity-only descriptor it journals with the same
+      // delete transaction, and let its explicit retry capture once online.
+      const deferred = parseDeferredSeriesDraftCleanupV1({ version: 'series-draft-cleanup-deferred-v1',
+        projectId, projectIncarnation, operationId: crypto.randomUUID() });
+      if (!deferred) throw new Error('Bounded project and incarnation identities are required.');
+      return deferred;
+    }
+    const { parseSeriesDraftCleanupV1, parseSeriesDraftCleanupFenceV1, seriesDraftCleanupKeyV1, inspectSeriesDraftStorageValueV1, SERIES_DRAFT_STORAGE_LIMITS_V1 } = persistence;
     const operationId = crypto.randomUUID();
     if (!parseSeriesDraftCleanupV1({ version: 'series-draft-cleanup-v1', projectId, projectIncarnation, operationId, targets: [] }))
       throw new Error('Bounded project and incarnation identities are required.');

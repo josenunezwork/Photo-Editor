@@ -3,6 +3,7 @@ import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
 import type { TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
 import type { SeriesDraftCleanupV1 as SeriesCleanup } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
+import type { DeferredSeriesDraftCleanupV1 as DeferredCleanup } from '@/lib/automation/project/jobs/database';
 import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectProjectTileIds, collectProjectsTileIds,
   createTileMaintenanceRecord, tileMaintenanceId, tileRetryDelayMs, type TileMaintenanceRecord, type TileMaintenanceReason } from './tileIntegrity';
 
@@ -27,12 +28,26 @@ interface MaintenancePort {
 
 /** Module-private composition: importing maintenance alone confers no database access. */
 export function createLibraryMaintenance(port: MaintenancePort) {
+  /**
+   * The exact-capture parser ships in an on-demand chunk install precache
+   * excludes. Hydration reads this projection on every boot, so its absence
+   * must degrade to unattributed markers, never fail the Library.
+   */
+  async function loadCapturedCleanupParser(): Promise<((value: unknown) => SeriesCleanup | null) | null> {
+    try { return (await import('@/lib/automation/agent/creativePartner/series/seriesPersistence')).parseSeriesDraftCleanupV1; }
+    catch { return null; }
+  }
+
   async function inspectPendingSeriesCleanup(markers: readonly unknown[]): Promise<readonly { operationId: string; projectId: string | null }[]> {
-    const { parseSeriesDraftCleanupV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    const { parseDeferredSeriesDraftCleanupV1 } = await import('@/lib/automation/project/jobs/database');
+    const parseSeriesDraftCleanupV1 = await loadCapturedCleanupParser();
     return markers.flatMap(value => {
       if (!isRecord(value) || !Array.isArray(value.id) || value.id.length !== 2 || value.id[0] !== 'series-cleanup-v1') return [];
-      const capture = parseSeriesDraftCleanupV1(value.capture);
-      return [{ operationId: String(value.id[1]), projectId: capture && value.id[1] === capture.operationId ? capture.projectId : null }];
+      const operationId = String(value.id[1]);
+      const deferred = parseDeferredSeriesDraftCleanupV1(value.capture);
+      if (deferred) return [{ operationId, projectId: deferred.operationId === operationId ? deferred.projectId : null }];
+      const capture = parseSeriesDraftCleanupV1?.(value.capture) ?? null;
+      return [{ operationId, projectId: capture && operationId === capture.operationId ? capture.projectId : null }];
     });
   }
 
@@ -97,20 +112,49 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     await port.deleteCleanupMarker(capture.operationId);
   }
 
+  /**
+   * A deferred cleanup never touched the sidecar store, so its retry captures
+   * first — under the exact incarnation the delete recorded. A project
+   * recreated at the same id owns a fresh incarnation, so its rows are skipped
+   * by the same fence that protects an online capture.
+   */
+  async function completeDeferredProjectSeriesCleanup(deferred: DeferredCleanup): Promise<void> {
+    const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+    const capture = await automationJobsDatabase.captureSeriesDraftCleanupV1(deferred.projectId, deferred.projectIncarnation);
+    if (capture.version !== 'series-draft-cleanup-v1') throw new Error('The series cleanup module is still unavailable.');
+    const outcome = await automationJobsDatabase.deleteCapturedSeriesDraftsV1(capture);
+    if (outcome.status !== 'completed') throw new Error('The captured series cleanup fence is unavailable.');
+    await port.deleteCleanupMarker(deferred.operationId);
+  }
+
   /** Replay immutable captures only; a same-ID replacement is never a retry target. */
   async function retryPendingProjectSeriesCleanupV1(operationIds?: readonly string[]): Promise<{
     completed: number; pending: number; failures: readonly { operationId: string; cause: unknown }[];
   }> {
-    const { parseSeriesDraftCleanupV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    const { parseDeferredSeriesDraftCleanupV1 } = await import('@/lib/automation/project/jobs/database');
+    const parseSeriesDraftCleanupV1 = await loadCapturedCleanupParser();
     const values = await port.readRows();
     let completed = 0;
     const failures: { operationId: string; cause: unknown }[] = [];
     for (const value of values as unknown[]) {
       if (!isRecord(value) || !Array.isArray(value.id) || value.id.length !== 2 || value.id[0] !== 'series-cleanup-v1') continue;
-      if (operationIds !== undefined && !operationIds.includes(String(value.id[1]))) continue;
-      const capture = parseSeriesDraftCleanupV1(value.capture);
-      if (!capture || value.id[1] !== capture.operationId) {
-        failures.push({ operationId: String(value.id[1]), cause: new Error('The retained series cleanup record is malformed.') });
+      const operationId = String(value.id[1]);
+      if (operationIds !== undefined && !operationIds.includes(operationId)) continue;
+      const deferred = parseDeferredSeriesDraftCleanupV1(value.capture);
+      if (deferred) {
+        if (deferred.operationId !== operationId) {
+          failures.push({ operationId, cause: new Error('The retained series cleanup record is malformed.') });
+          continue;
+        }
+        try { await completeDeferredProjectSeriesCleanup(deferred); completed += 1; }
+        catch (cause) { failures.push({ operationId, cause }); }
+        continue;
+      }
+      const capture = parseSeriesDraftCleanupV1?.(value.capture) ?? null;
+      if (!capture || operationId !== capture.operationId) {
+        failures.push({ operationId, cause: new Error(parseSeriesDraftCleanupV1
+          ? 'The retained series cleanup record is malformed.'
+          : 'The series cleanup module is unavailable.') });
         continue;
       }
       try { await completeProjectSeriesCleanup(capture); completed += 1; }
@@ -120,7 +164,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   }
 
   function journalProjectSeriesCleanup(rows: MaintenanceRows, store: IDBObjectStore, id: string,
-    incarnation: string, capture: SeriesCleanup): void {
+    incarnation: string, capture: SeriesCleanup | DeferredCleanup): void {
     if (port.projectIncarnation(rows, id) !== incarnation) throw new Error('The project changed identity before deletion.');
     const pending = rows.values.filter(value => isRecord(value) && Array.isArray(value.id) && value.id[0] === 'series-cleanup-v1');
     if (pending.length >= 100 || pending.reduce<number>((bytes, value) => bytes + port.jsonBytes(value), 0)
@@ -141,7 +185,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     leaseOwner: string,
     now: number,
     incarnation: string,
-    capture: SeriesCleanup,
+    capture: SeriesCleanup | DeferredCleanup,
   ): Promise<ProjectDeletionCommit | null> {
     return port.transact((rows, store) => {
       const project = rows.projects.find((candidate) => candidate.id === id);
@@ -167,7 +211,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     id: string,
     now: number,
     incarnation: string,
-    capture: SeriesCleanup,
+    capture: SeriesCleanup | DeferredCleanup,
   ): Promise<LibraryProject | null> {
     return port.transact((rows, store) => {
       const project = rows.projects.find((candidate) => candidate.id === id);
@@ -193,21 +237,33 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     if (incarnation === null) return null;
     const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
     const capture = await automationJobsDatabase.captureSeriesDraftCleanupV1(id, incarnation);
+    // A deferred capture wrote no fence and stamped no row, so there is nothing
+    // to cancel on an abort and nothing to drain on a commit.
+    const deferred = capture.version === 'series-draft-cleanup-deferred-v1';
     let project: LibraryProject | null;
     try { project = await deleteProjectWithCapturedCleanup(id, now, incarnation, capture); }
     catch (error) {
+      if (deferred) throw error;
       try { await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture); }
       catch (cause) { throw Object.assign(new Error('Project deletion did not commit and its series fence could not be released.'), { deletionCause: error, cleanupCause: cause }); }
       throw error;
     }
-    if (!project) { await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture); return null; }
+    if (!project) {
+      if (!deferred) await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture);
+      return null;
+    }
+    // The deletion is committed and journaled. Report it as the same typed
+    // post-commit outcome an unreachable sidecar store produces, so the caller
+    // shows the project as deleted with an explicit retryable cleanup.
+    if (deferred) throw port.pendingError(project, capture.operationId,
+      new Error('The series cleanup module could not be fetched; its cleanup is deferred.'));
     try { await completeProjectSeriesCleanup(capture); }
     catch (cause) { throw port.pendingError(project, capture.operationId, cause); }
     return project;
   }
 
   async function deleteProjectWithCapturedCleanup(id: string, now: number, incarnation: string,
-    capture: SeriesCleanup): Promise<LibraryProject | null> {
+    capture: SeriesCleanup | DeferredCleanup): Promise<LibraryProject | null> {
 
     let queueProjectSnapshotDeletion:
       | typeof import('./projectDocuments').withProjectSnapshotDeletionQueue

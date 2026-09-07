@@ -10,6 +10,8 @@ import {
   AUTOMATION_JOBS_STORE,
   AUTOMATION_SERIES_DRAFTS_STORE,
   AutomationJobsDatabase,
+  parseDeferredSeriesDraftCleanupV1,
+  type DeferredSeriesDraftCleanupV1,
 } from './database';
 import {
   decodeAutomationJobArtifact,
@@ -21,6 +23,7 @@ import {
 import * as libraryDb from '@/lib/library/libraryDb';
 import { seriesPreparationStateFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { digestSeriesPutBackReviewV1, type SeriesPutBackJournalV1 } from '@/lib/automation/agent/creativePartner/series/seriesPutBack';
+import type { SeriesDraftCleanupV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import { reduceSeriesPreparationV1 } from '@/lib/automation/agent/creativePartner/series/seriesPreparation';
 import { fingerprintAdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope } from './adaptiveResolver';
@@ -59,6 +62,21 @@ function plan(overrides: Partial<AutomationJobPlan> = {}): AutomationJobPlan {
 
 function submission(dedupeKey: string, overrides: Partial<AutomationJobSubmission> = {}): AutomationJobSubmission {
   return { id: `job-${dedupeKey}`, dedupeKey, plan: plan(), ...overrides };
+}
+
+/** Online, every capture must be exact; a deferred one is a failure, not a value. */
+async function exactCapture(
+  pending: Promise<SeriesDraftCleanupV1 | DeferredSeriesDraftCleanupV1>,
+): Promise<SeriesDraftCleanupV1> {
+  const capture = await pending;
+  if (capture.version !== 'series-draft-cleanup-v1') throw new Error('The cleanup capture was deferred.');
+  return capture;
+}
+
+/** The chunk install precache excludes; offline its fetch rejects like this. */
+const SERIES_PERSISTENCE = '@/lib/automation/agent/creativePartner/series/seriesPersistence';
+function unreachableOnDemandChunk(): never {
+  throw new TypeError('Failed to fetch dynamically imported module: http://127.0.0.1:4239/agent-project-lazy/agent-project-D3f4ult.js');
 }
 
 function inertSeriesEnvelope(id: string, projectId = 'project-1', retiredAt: number | null = null) {
@@ -1136,6 +1154,47 @@ describe('AutomationJobsDatabase', () => {
     expect(await database.garbageCollectSeriesDraftsV1()).toBe(0);
   });
 
+  it('defers the cleanup capture when the on-demand cleanup module cannot be fetched', async () => {
+    await database.list();
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('a'));
+    vi.doMock(SERIES_PERSISTENCE, unreachableOnDemandChunk);
+    try {
+      // Install precache deliberately excludes `agent-project-lazy/`, so a
+      // cold-installed offline client cannot fetch the cleanup parsers. Deletion
+      // is a durable local act and must not be refused because of that fetch.
+      expect(await database.captureSeriesDraftCleanupV1('project-1', 'project-generation-a')).toEqual({
+        version: 'series-draft-cleanup-deferred-v1', projectId: 'project-1',
+        projectIncarnation: 'project-generation-a', operationId: expect.any(String),
+      });
+    } finally { vi.doUnmock(SERIES_PERSISTENCE); }
+    // The deferred descriptor stamped no row and wrote no fence, so the online
+    // retry is the first writer and still deletes under the same incarnation.
+    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 1, unknownRecords: 0 });
+    const capture = await database.captureSeriesDraftCleanupV1('project-1', 'project-generation-a');
+    expect(await database.deleteCapturedSeriesDraftsV1(capture)).toEqual({ status: 'completed', deleted: 1, preserved: 0 });
+  });
+
+  it('refuses a deferred capture whose project identity is unbounded', async () => {
+    vi.doMock(SERIES_PERSISTENCE, unreachableOnDemandChunk);
+    try {
+      await expect(database.captureSeriesDraftCleanupV1('p'.repeat(129), 'project-generation-a'))
+        .rejects.toThrow('Bounded project and incarnation identities are required.');
+      await expect(database.captureSeriesDraftCleanupV1('project-1', ''))
+        .rejects.toThrow('Bounded project and incarnation identities are required.');
+    } finally { vi.doUnmock(SERIES_PERSISTENCE); }
+  });
+
+  it('reads a deferred cleanup descriptor back and rejects every neighbouring shape', async () => {
+    const deferred = { version: 'series-draft-cleanup-deferred-v1', projectId: 'project-1',
+      projectIncarnation: 'project-generation-a', operationId: 'operation-1' };
+    expect(parseDeferredSeriesDraftCleanupV1(deferred)).toEqual(deferred);
+    expect(parseDeferredSeriesDraftCleanupV1({ ...deferred, version: 'series-draft-cleanup-v1' })).toBeNull();
+    expect(parseDeferredSeriesDraftCleanupV1({ ...deferred, targets: [] })).toBeNull();
+    expect(parseDeferredSeriesDraftCleanupV1({ ...deferred, projectIncarnation: 'i'.repeat(129) })).toBeNull();
+    expect(parseDeferredSeriesDraftCleanupV1({ version: 'series-draft-cleanup-deferred-v1', projectId: 'project-1', operationId: 'operation-1' })).toBeNull();
+    expect(parseDeferredSeriesDraftCleanupV1(null)).toBeNull();
+  });
+
   it('deletes all matching project sidecars including unknown payloads without changing Jobs or another project', async () => {
     await database.submit(submission('retained-job'));
     await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('a'));
@@ -1172,7 +1231,7 @@ describe('AutomationJobsDatabase', () => {
   it('fences captured creation identities and preserves same-ID recreation during a delayed cleanup retry', async () => {
     await database.list();
     await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('same-id'));
-    const capture = await database.captureSeriesDraftCleanupV1('project-1', 'old-project-generation');
+    const capture = await exactCapture(database.captureSeriesDraftCleanupV1('project-1', 'old-project-generation'));
     expect(capture.targets).toHaveLength(1);
     expect(capture.targets[0]?.incarnation).toBeTruthy();
     // Same id/timestamp/payload, different creation identity; timestamp/digest matching is insufficient.
@@ -1187,7 +1246,7 @@ describe('AutomationJobsDatabase', () => {
     expect(await database.deleteCapturedSeriesDraftsV1(capture)).toEqual({ status: 'completed', deleted: 0, preserved: 1 });
     expect(await database.deleteCapturedSeriesDraftsV1({ ...capture, targets: [{ id: 'same-id', incarnation: 'new-row-incarnation' }] })).toEqual({ status: 'refused' });
     expect(await database.deleteCapturedSeriesDraftsV1({ ...capture, operationId: 'forged-operation' })).toEqual({ status: 'refused' });
-    const oldGeneration = await database.captureSeriesDraftCleanupV1('project-1', 'old-project-generation');
+    const oldGeneration = await exactCapture(database.captureSeriesDraftCleanupV1('project-1', 'old-project-generation'));
     expect(oldGeneration.targets).toEqual([]);
     const fresh = await database.captureSeriesDraftCleanupV1('project-1', 'new-project-generation');
     expect(await database.deleteCapturedSeriesDraftsV1(fresh)).toEqual({ status: 'completed', deleted: 1, preserved: 0 });
@@ -1198,7 +1257,7 @@ describe('AutomationJobsDatabase', () => {
     await database.list();
     await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('remaining'));
     const captures = [];
-    for (let index = 0; index < 100; index++) captures.push(await database.captureSeriesDraftCleanupV1('project-1', 'generation'));
+    for (let index = 0; index < 100; index++) captures.push(await exactCapture(database.captureSeriesDraftCleanupV1('project-1', 'generation')));
     await expect(database.captureSeriesDraftCleanupV1('project-1', 'generation')).rejects.toThrow('capacity is exhausted');
     const first = captures[0]!;
     await expect(database.cancelSeriesDraftCleanupV1({ ...first, targets: [{ id: 'remaining', incarnation: 'changed' }] })).rejects.toThrow('fence changed');
@@ -1210,7 +1269,7 @@ describe('AutomationJobsDatabase', () => {
     const replacement = await database.captureSeriesDraftCleanupV1('project-1', 'generation');
     expect(await database.deleteCapturedSeriesDraftsV1(replacement)).toEqual({ status: 'completed', deleted: 1, preserved: 0 });
     // A project without sidecars creates no retained fence, even at capacity.
-    const empty = await database.captureSeriesDraftCleanupV1('project-1', 'generation');
+    const empty = await exactCapture(database.captureSeriesDraftCleanupV1('project-1', 'generation'));
     expect(empty.targets).toEqual([]);
     expect(await database.deleteCapturedSeriesDraftsV1(empty)).toEqual({ status: 'completed', deleted: 0, preserved: 0 });
     await database.cancelSeriesDraftCleanupV1(empty);

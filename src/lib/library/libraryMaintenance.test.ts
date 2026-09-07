@@ -1,8 +1,31 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+/** The cleanup parsers live in `agent-project-lazy/`, which install precache excludes. */
+const SERIES_PERSISTENCE = '@/lib/automation/agent/creativePartner/series/seriesPersistence';
+function unreachableOnDemandChunk(): never {
+  throw new TypeError('Failed to fetch dynamically imported module: http://127.0.0.1:4239/agent-project-lazy/agent-project-D3f4ult.js');
+}
+const draftRow = (overrides: Record<string, unknown> = {}) => ({ storageVersion: 1, id: 'draft', projectId: 'project',
+  updatedAt: 1, retiredAt: null, payload: { version: 'unqualified-fixture', note: 'Inert compatibility fixture.' }, ...overrides });
+
+/** Raw sidecar access: every typed reader lives behind the unreachable chunk. */
+function withSeriesDrafts<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const open = indexedDB.open('gimpshop-automation-jobs');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('seriesDrafts', mode);
+      const request = work(tx.objectStore('seriesDrafts'));
+      tx.oncomplete = () => { db.close(); resolve(request.result); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
 beforeEach(() => { vi.resetModules(); vi.stubGlobal('indexedDB', new IDBFactory()); });
-afterEach(() => { vi.doUnmock('./libraryMaintenance'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.doUnmock('./libraryMaintenance'); vi.doUnmock(SERIES_PERSISTENCE); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('deferred Library maintenance residency', () => {
   it('does not import maintenance on an empty Hub or a project with no tile inventory', async () => {
@@ -39,5 +62,70 @@ describe('deferred Library maintenance residency', () => {
     await expect(library.deleteProjectWithTileIntegrity(project.id)).rejects.toThrow();
     expect(await library.loadProjectStrict(project.id)).toEqual(project);
     expect(await library.loadPendingProjectSeriesCleanupV1()).toEqual([]);
+  });
+});
+
+describe('offline project deletion with an unreachable cleanup chunk', () => {
+  async function offlineLibrary() {
+    vi.doMock(SERIES_PERSISTENCE, unreachableOnDemandChunk);
+    const library = await import('./libraryDb');
+    const jobs = await import('@/lib/automation/project/jobs/database');
+    const project = { id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] };
+    await library.saveProject(project);
+    await jobs.automationJobsDatabase.list();
+    await withSeriesDrafts('readwrite', store => store.put(draftRow()));
+    return { library, project };
+  }
+
+  it('commits the delete and journals a retryable cleanup the online retry completes', async () => {
+    const { library, project } = await offlineLibrary();
+
+    await expect(library.deleteProjectWithTileIntegrity(project.id)).rejects.toMatchObject({
+      name: 'ProjectDeletionCleanupPendingError', project: { id: project.id }, operationId: expect.any(String),
+    });
+
+    expect(await library.loadProjectStrict(project.id)).toBeNull();
+    expect(await library.loadProjectsStrict()).toEqual([]);
+    // Hydration reads this projection; it must stay readable without the chunk.
+    expect(await library.loadPendingProjectSeriesCleanupV1()).toEqual([{ operationId: expect.any(String), projectId: project.id }]);
+    expect(await library.retryPendingProjectSeriesCleanupV1()).toMatchObject({ completed: 0, pending: 1,
+      failures: [{ operationId: expect.any(String), cause: expect.any(Error) }] });
+    expect(await withSeriesDrafts('readonly', store => store.get('draft'))).toBeDefined();
+
+    vi.doUnmock(SERIES_PERSISTENCE);
+    expect(await library.retryPendingProjectSeriesCleanupV1()).toEqual({ completed: 1, pending: 0, failures: [] });
+    expect(await library.loadPendingProjectSeriesCleanupV1()).toEqual([]);
+    expect(await withSeriesDrafts('readonly', store => store.get('draft'))).toBeUndefined();
+  });
+
+  it('binds the deferred cleanup to the deleted incarnation and spares a recreated project', async () => {
+    const { library, project } = await offlineLibrary();
+    await expect(library.deleteProjectWithTileIntegrity(project.id)).rejects.toThrow('needs a retry');
+
+    await library.saveProject({ ...project, name: 'Recreated' });
+    const recreated = await library.readProjectIncarnationV1(project.id);
+    expect(recreated).not.toBeNull();
+    await withSeriesDrafts('readwrite', store => store.put(draftRow({ projectIncarnation: recreated, incarnation: 'row-incarnation' })));
+
+    vi.doUnmock(SERIES_PERSISTENCE);
+    expect(await library.retryPendingProjectSeriesCleanupV1()).toEqual({ completed: 1, pending: 0, failures: [] });
+    expect(await library.loadPendingProjectSeriesCleanupV1()).toEqual([]);
+    expect(await withSeriesDrafts('readonly', store => store.get('draft'))).toMatchObject({ projectIncarnation: recreated });
+    expect((await library.loadProjectStrict(project.id))?.name).toBe('Recreated');
+  });
+
+  it('keeps the bounded journal fail-closed: a full journal still refuses the offline delete', async () => {
+    const { library, project } = await offlineLibrary();
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gimpshop-library');
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('projects', 'readwrite');
+      for (let index = 0; index < 100; index++) tx.objectStore('projects').put({ id: ['series-cleanup-v1', String(index)] });
+      tx.oncomplete = () => { db.close(); resolve(); }; tx.onabort = () => reject(tx.error);
+    });
+    await expect(library.deleteProjectWithTileIntegrity(project.id)).rejects.toThrow('Retry pending');
+    expect(await library.loadProjectStrict(project.id)).toEqual(project);
   });
 });
