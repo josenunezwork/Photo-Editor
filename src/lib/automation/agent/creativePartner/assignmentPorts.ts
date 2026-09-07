@@ -8,20 +8,39 @@ import type {
   CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1,
 } from './assignmentTypes';
 
-/** Native IDs are allocated locally, separately from stable semantic instance IDs. */
-export interface CreativeAssignmentNativeIdsV1 {
+export type CreativeAssignmentNativeStrategyV1 = 'raster-carrier-v1' | 'masked-adjustment-v1';
+export interface CreativeAssignmentNativeEffectIdV1 { readonly instanceId: string; readonly effectId: string }
+interface CreativeAssignmentNativeIdsBaseV1 {
   /** Source raster identity; does not by itself claim ownership of user raster metadata. */
   readonly baseLayerId: string;
-  /** S0/S1/S2 null; qualified S3 whole-photo backend requires a locally allocated ID. */
+  /** Qualified whole-photo backdrop backend's locally allocated global adjustment ID. */
   readonly adjustmentLayerId: string | null;
-  readonly globalEffects: readonly Readonly<{ instanceId: string; effectId: string }>[];
-  readonly regionCarriers: readonly Readonly<{
-    regionId: string;
-    layerId: string;
-    inheritedEffects: readonly Readonly<{ instanceId: string; effectId: string }>[];
-    localEffects: readonly Readonly<{ instanceId: string; effectId: string }>[];
-  }>[];
+  readonly globalEffects: readonly CreativeAssignmentNativeEffectIdV1[];
 }
+/** Native IDs are allocated locally. The strategy cannot be inferred from field presence,
+ * and admitting a strategy requires the compiler and private native capability checks. */
+export type CreativeAssignmentNativeIdsV1 = CreativeAssignmentNativeIdsBaseV1 & (
+  | Readonly<{
+    strategy: 'raster-carrier-v1';
+    regionCarriers: readonly Readonly<{ regionId: string; layerId: string; inheritedEffects: readonly CreativeAssignmentNativeEffectIdV1[]; localEffects: readonly CreativeAssignmentNativeEffectIdV1[] }>[];
+    regionAdjustments: readonly [];
+    protectionLayerId: null;
+  }>
+  | Readonly<{
+    strategy: 'masked-adjustment-v1';
+    regionCarriers: readonly [];
+    /** Ordered local stacks; each mask is applied once after its entire stack. */
+    regionAdjustments: readonly Readonly<{ regionId: string; layerId: string; effects: readonly CreativeAssignmentNativeEffectIdV1[] }>[];
+    /** Optional last opaque frozen-reference raster, separately proven by the native owner. */
+    protectionLayerId: string | null;
+  }>
+);
+/** Finite private resource requests. No pixels, resource handles or arbitrary role documents. */
+export type CreativeAssignmentResourcePlanEntryV1 =
+  | Readonly<{ kind: 'copy-region'; sourceLayerId: string; targetLayerId: string; regionId: string }>
+  | Readonly<{ kind: 'mask-only'; targetLayerId: string; regionId: string }>
+  | Readonly<{ kind: 'frozen-reference'; targetLayerId: string; regionId: string; referenceBranchId: string; referenceFrameId: string; referenceGraphDigest: string }>;
+export interface CreativeAssignmentProofStageV1 { readonly regionId: string; readonly adjustmentLayerId: string }
 export interface CreativeAssignmentCompileInputV1 {
   readonly sourceDocument: Document;
   readonly anchorDocument: Document;
@@ -31,8 +50,12 @@ export interface CreativeAssignmentCompileInputV1 {
 }
 export interface CreativeAssignmentCompiledV1 {
   readonly code: 'compiled';
+  readonly strategy: CreativeAssignmentNativeStrategyV1;
   readonly document: Document;
-  readonly resourcePlan: readonly Readonly<{ kind: 'copy-region'; sourceLayerId: string; targetLayerId: string; regionId: string }>[];
+  readonly resourcePlan: readonly CreativeAssignmentResourcePlanEntryV1[];
+  /** Ordered stages are derived from this exact compiled graph. CP02 derives prefix and
+   * unmasked-stage proof views itself; callers cannot supply arbitrary proof documents. */
+  readonly proofStages: readonly CreativeAssignmentProofStageV1[];
   readonly affectedLayerIds: readonly string[];
   readonly affectedEffectIds: readonly string[];
   readonly nativeNodeCount: number;
