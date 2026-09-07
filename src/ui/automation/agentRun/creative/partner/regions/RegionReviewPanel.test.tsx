@@ -2,18 +2,18 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { createRegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
+import { createRegionReviewControllerV1, type RegionReviewControllerOptionsV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { RegionReviewPanel } from './RegionReviewPanel';
 import { REGION_REVIEW_COPY as COPY } from './regionCopy';
 
 afterEach(cleanup);
-function setup() {
+function setup(overrides: Partial<RegionReviewControllerOptionsV1> = {}) {
   const frame: CreativeAssignmentFrameV1 = { frameId: 'frame', branchId: 'branch', graphDigest: 'graph', renderGeneration: 1, quality: 'exact',
     attempt: { sessionId: 'session', assignmentId: 'assignment', attemptId: 'attempt', intentRevision: 1, workEpoch: 1, parentBranchId: null, origin: 'local',
       source: { documentId: 'doc', revision: 1, replacementEpoch: 1, historyEpoch: 1, resourceGeneration: 1, rendererGeneration: 1,
         width: 4, height: 4, sourceDigest: 'source', sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' } } };
   const adopt = vi.fn(async ({ region }: Parameters<Parameters<typeof createRegionReviewControllerV1>[0]['adoptRegion']>[0]) => ({ code: 'accepted' as const, region }));
-  const controller = createRegionReviewControllerV1({ frame, retainedRegionCount: 0, allocateId: kind => kind, isFrameCurrent: () => true, adoptRegion: adopt, releaseRegion: vi.fn() });
+  const controller = createRegionReviewControllerV1({ frame, retainedRegionCount: 0, allocateId: kind => kind, isFrameCurrent: () => true, adoptRegion: adopt, releaseRegion: vi.fn(), ...overrides });
   const onAccepted = vi.fn(); const onCancel = vi.fn();
   render(<RegionReviewPanel controller={controller} onAccepted={onAccepted} onCancel={onCancel} />);
   return { controller, adopt, onAccepted, onCancel };
@@ -47,5 +47,36 @@ describe('detached area decision', () => {
     expect(f.controller.getView().phase).toBe('cancelled');
     expect(outer).not.toHaveBeenCalled();
     expect(f.adopt).not.toHaveBeenCalled();
+  });
+  it('controls a detached brush and local undo without introducing another acceptance step', async () => {
+    const f = setup(); fireEvent.click(screen.getByRole('button', { name: COPY.previewRectangle }));
+    const drawn = f.controller.getPreviewMask();
+    fireEvent.click(screen.getByRole('button', { name: COPY.refine }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.subtract }));
+    fireEvent.change(screen.getByRole('slider', { name: COPY.brushSize }), { target: { value: '1' } });
+    fireEvent.change(screen.getByRole('slider', { name: COPY.edgeSoftness }), { target: { value: '0' } });
+    expect(f.controller.getView().refinement?.settings).toEqual({ mode: 'subtract', size: 1, softness: 0 });
+    act(() => { f.controller.beginStroke(-1, { x: 0.5, y: 0.5, pressure: 1 }, 'keyboard'); f.controller.endStroke(-1); });
+    expect(f.controller.getPreviewMask()).not.toEqual(drawn);
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoBoundary }));
+    expect(f.controller.getPreviewMask()).toEqual(drawn);
+    fireEvent.click(screen.getByRole('button', { name: COPY.redoBoundary }));
+    expect(f.adopt).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button', { name: COPY.useArea })).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.useArea })); });
+    expect(f.onAccepted).toHaveBeenCalledWith(expect.objectContaining({ provenance: 'refined' }));
+  });
+  it('proposes honest local candidate labels without accepting on match or radio selection', async () => {
+    const alpha8 = new Uint8Array(16); alpha8[0] = 255;
+    const match = vi.fn<NonNullable<RegionReviewControllerOptionsV1['localMatcher']>['match']>(async () => ({
+      code: 'matched', candidates: [{ kind: 'skin', alpha8, ringCoverageBps: 2500 }], suggested: null,
+    }));
+    const f = setup({ localMatcher: { match, dispose: vi.fn() } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.previewRectangle })); expect(match).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.findMatch })); });
+    expect(screen.getByText(COPY.skinExplanation)).toBeTruthy(); expect(screen.getByText(COPY.noMatch)).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: COPY.skin })); expect(f.adopt).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.useArea })); });
+    expect(f.onAccepted).toHaveBeenCalledWith(expect.objectContaining({ provenance: 'local-match' }));
   });
 });

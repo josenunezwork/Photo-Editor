@@ -1,10 +1,20 @@
 import type { PointShape, RectShape } from '@/model/Selection';
-import type { CreativeAssignmentFrameV1, CreativeAssignmentRefusedV1, CreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { BrushSample } from '@/tools/paint/brush';
+import type { CreativeAssignmentFrameV1, CreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentRegionAdoptionPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { regionDescriptorMatchesMaskV1, regionMaskIsAdmittedV1, regionSourcesMatchV1 } from './regionAdmission';
 import { regionGridIsAdmittedV1, regionMaskSupportV1, regionRectangleMaskV1, regionRingMaskV1 } from './regionMaskAlgebra';
+import { createRegionRefinementV1, type RegionBrushSettingsV1, type RegionRefinementV1, type RegionStrokeInputV1 } from './regionRefinement';
 
-export type RegionReviewPhaseV1 = 'marking' | 'reviewing' | 'accepting' | 'accepted' | 'cancelled' | 'stale' | 'unavailable' | 'capacity';
+export type RegionLocalCandidateKindV1 = 'subject' | 'background' | 'skin' | 'sky-estimate';
+export interface RegionLocalMatchPortV1 {
+  match(ring: Uint8Array, signal: AbortSignal): Promise<Readonly<{ code: 'matched'; candidates: readonly Readonly<{
+    kind: RegionLocalCandidateKindV1; alpha8: Uint8Array; ringCoverageBps: number;
+  }>[]; suggested: RegionLocalCandidateKindV1 | null }> | Readonly<{ code: 'stale' }> | Readonly<{ code: 'unavailable' }>>;
+  dispose(): void;
+}
+export type RegionReviewPhaseV1 = 'marking' | 'reviewing' | 'matching' | 'refining' | 'accepting' | 'accepted' | 'cancelled' | 'stale' | 'unavailable' | 'capacity';
 export interface RegionReviewViewV1 {
   readonly phase: RegionReviewPhaseV1;
   readonly width: number;
@@ -13,15 +23,18 @@ export interface RegionReviewViewV1 {
   readonly canAccept: boolean;
   readonly invalidGeometry: boolean;
   readonly support: ReturnType<typeof regionMaskSupportV1> | null;
+  readonly matchAvailable: boolean;
+  readonly matchStatus: 'idle' | 'ready' | 'no-match' | 'unavailable';
+  readonly candidates: readonly Readonly<{ kind: RegionLocalCandidateKindV1; ringCoverageBps: number }>[];
+  readonly chosenCandidate: RegionLocalCandidateKindV1 | 'ring';
+  readonly refinement: ReturnType<RegionRefinementV1['getState']> | null;
 }
-export interface RegionReviewControllerOptionsV1 {
+export interface RegionReviewControllerOptionsV1 extends CreativeAssignmentRegionAdoptionPortV1 {
   /** Exact object returned by the native host. Never clone this private lookup key. */
   readonly frame: CreativeAssignmentFrameV1;
   readonly retainedRegionCount: number;
   readonly allocateId: (kind: 'region' | 'acceptance') => string;
-  readonly isFrameCurrent: (frame: CreativeAssignmentFrameV1) => boolean;
-  readonly adoptRegion: (input: Readonly<{ region: CreativeAssignmentRegionV1; alpha8: Uint8Array; frame: CreativeAssignmentFrameV1 }>, signal: AbortSignal) => Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1 }> | CreativeAssignmentRefusedV1>;
-  readonly releaseRegion: (region: CreativeAssignmentRegionV1) => void;
+  readonly localMatcher?: RegionLocalMatchPortV1;
 }
 
 /** This controller has no editor store, selection command, history or publication port. */
@@ -32,6 +45,12 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
     renderGeneration: frame.renderGeneration, attemptId: frame.attempt.attemptId, workEpoch: frame.attempt.workEpoch,
     intentRevision: frame.attempt.intentRevision, assignmentId: frame.attempt.assignmentId, sessionId: frame.attempt.sessionId };
   let mask: Uint8Array | null = null;
+  let ring: Uint8Array | null = null;
+  let provenance: CreativeAssignmentRegionV1['provenance'] = 'drawn';
+  let refinement: RegionRefinementV1 | null = null;
+  let refineOriginalProvenance: CreativeAssignmentRegionV1['provenance'] = 'drawn';
+  let matching: AbortController | null = null;
+  const candidates = new Map<RegionLocalCandidateKindV1, Uint8Array>();
   let pending: AbortController | null = null;
   let disposed = false;
   const listeners = new Set<() => void>();
@@ -39,7 +58,8 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
     ? 'unavailable' : options.retainedRegionCount >= 1 ? 'capacity'
       : !regionGridIsAdmittedV1(source.width, source.height) || frame.quality !== 'exact' ? 'unavailable' : 'marking';
   let view: RegionReviewViewV1 = Object.freeze({ phase, width: source.width, height: source.height,
-    maskGeneration: 0, canAccept: false, invalidGeometry: false, support: null });
+    maskGeneration: 0, canAccept: false, invalidGeometry: false, support: null,
+    matchAvailable: Boolean(options.localMatcher), matchStatus: 'idle', candidates: [], chosenCandidate: 'ring', refinement: null });
   const emit = (next: Partial<RegionReviewViewV1>) => {
     view = Object.freeze({ ...view, ...next });
     for (const listener of listeners) listener();
@@ -51,8 +71,10 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
     && frame.attempt.assignmentId === frameStamp.assignmentId && frame.attempt.sessionId === frameStamp.sessionId
     && options.isFrameCurrent(frame);
   const stop = (next: 'cancelled' | 'stale') => {
-    pending?.abort(); pending = null; mask = null;
-    emit({ phase: next, canAccept: false, support: null });
+    pending?.abort(); pending = null; matching?.abort(); matching = null;
+    mask = null; ring = null; candidates.clear(); refinement?.dispose(); refinement = null;
+    options.localMatcher?.dispose();
+    emit({ phase: next, canAccept: false, support: null, candidates: [], refinement: null });
   };
   const stage = (candidate: Uint8Array | null): boolean => {
     if (disposed || !['marking', 'reviewing'].includes(view.phase)) return false;
@@ -62,21 +84,106 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
       mask = null; emit({ phase: 'marking', canAccept: false, support: null, invalidGeometry: true }); return false;
     }
     mask = candidate.slice();
+    ring = candidate.slice(); provenance = 'drawn'; candidates.clear();
     emit({ phase: 'reviewing', maskGeneration: view.maskGeneration + 1, canAccept: true,
-      invalidGeometry: false, support: regionMaskSupportV1(mask) }); return true;
+      invalidGeometry: false, support: regionMaskSupportV1(mask), candidates: [], chosenCandidate: 'ring', matchStatus: 'idle' }); return true;
+  };
+  const refreshRefinement = () => {
+    if (!refinement) return;
+    emit({ maskGeneration: view.maskGeneration + 1, refinement: refinement.getState(),
+      canAccept: !refinement.getState().activeStroke, invalidGeometry: false });
   };
   return Object.freeze({
     getView: () => view,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    getPreviewMask: (): Uint8Array | null => mask?.slice() ?? null,
+    getPreviewMask: (): Uint8Array | null => refinement?.getSnapshot() ?? mask?.slice() ?? null,
     beginMark(): void {
-      if (!disposed && (view.phase === 'marking' || view.phase === 'reviewing')) {
-        mask = null; emit({ phase: 'marking', canAccept: false, invalidGeometry: false, support: null });
+      if (!disposed && ['marking', 'reviewing', 'matching'].includes(view.phase)) {
+        matching?.abort(); matching = null; mask = null; ring = null; candidates.clear();
+        emit({ phase: 'marking', canAccept: false, invalidGeometry: false, support: null, candidates: [], chosenCandidate: 'ring', matchStatus: 'idle' });
       }
     },
     stageRing: (points: readonly PointShape[]): boolean => stage(regionRingMaskV1(points, source.width, source.height)),
     stageRectangle: (rect: RectShape): boolean => stage(regionRectangleMaskV1(rect, source.width, source.height)),
+    async findLocalMatch(): Promise<void> {
+      if (disposed || view.phase !== 'reviewing' || !ring || !options.localMatcher) return;
+      if (!current()) { stop('stale'); return; }
+      const controller = new AbortController(); matching = controller;
+      candidates.clear(); mask = ring.slice(); provenance = 'drawn';
+      emit({ phase: 'matching', canAccept: false, candidates: [], chosenCandidate: 'ring',
+        maskGeneration: view.maskGeneration + 1, support: regionMaskSupportV1(mask) });
+      try {
+        const result = await options.localMatcher.match(ring.slice(), controller.signal);
+        if (matching !== controller || controller.signal.aborted || disposed) return;
+        if (!current() || result.code === 'stale') { stop('stale'); return; }
+        if (result.code === 'unavailable') { emit({ phase: 'reviewing', canAccept: true, matchStatus: 'unavailable' }); return; }
+        const rows: { kind: RegionLocalCandidateKindV1; ringCoverageBps: number }[] = [];
+        for (const candidate of result.candidates.slice(0, 4)) {
+          if (candidates.has(candidate.kind) || !regionMaskIsAdmittedV1(candidate.alpha8, source.width, source.height)) continue;
+          candidates.set(candidate.kind, candidate.alpha8.slice());
+          rows.push(Object.freeze({ kind: candidate.kind, ringCoverageBps: candidate.ringCoverageBps }));
+        }
+        const suggested = result.suggested && candidates.get(result.suggested);
+        mask = suggested ? suggested.slice() : ring!.slice(); provenance = suggested ? 'local-match' : 'drawn';
+        emit({ phase: 'reviewing', canAccept: true, candidates: Object.freeze(rows),
+          chosenCandidate: suggested ? result.suggested! : 'ring', matchStatus: suggested ? 'ready' : 'no-match',
+          maskGeneration: view.maskGeneration + 1, support: regionMaskSupportV1(mask) });
+      } catch { if (matching === controller && !disposed) {
+        if (!current()) stop('stale'); else emit({ phase: 'reviewing', canAccept: true, matchStatus: 'unavailable' });
+      } }
+      finally { if (matching === controller) matching = null; }
+    },
+    cancelMatching(): void {
+      if (view.phase !== 'matching') return;
+      matching?.abort(); matching = null; emit({ phase: 'reviewing', canAccept: Boolean(mask), matchStatus: 'idle' });
+    },
+    chooseCandidate(kind: RegionLocalCandidateKindV1 | 'ring'): boolean {
+      if (disposed || view.phase !== 'reviewing') return false;
+      if (!current()) { stop('stale'); return false; }
+      const selected = kind === 'ring' ? ring : candidates.get(kind);
+      if (!selected) return false;
+      mask = selected.slice(); provenance = kind === 'ring' ? 'drawn' : 'local-match';
+      emit({ chosenCandidate: kind, maskGeneration: view.maskGeneration + 1, support: regionMaskSupportV1(mask), canAccept: true }); return true;
+    },
+    beginRefinement(): boolean {
+      if (disposed || view.phase !== 'reviewing' || !mask) return false;
+      if (!current()) { stop('stale'); return false; }
+      refinement = createRegionRefinementV1(mask, source.width, source.height);
+      if (!refinement) return false;
+      refineOriginalProvenance = provenance;
+      emit({ phase: 'refining', canAccept: true, refinement: refinement.getState() }); return true;
+    },
+    configureBrush(settings: RegionBrushSettingsV1): boolean {
+      const changed = refinement?.configure(settings) ?? false; if (changed) refreshRefinement(); return changed;
+    },
+    beginStroke(pointerId: number, point: BrushSample, input: RegionStrokeInputV1): boolean {
+      if (!current()) { stop('stale'); return false; }
+      const changed = refinement?.begin(pointerId, point, input) ?? false; refreshRefinement(); return changed;
+    },
+    extendStroke(pointerId: number, point: BrushSample): boolean {
+      if (!current()) { stop('stale'); return false; }
+      const changed = refinement?.extend(pointerId, point) ?? false; if (changed) refreshRefinement(); return changed;
+    },
+    endStroke(pointerId: number): boolean {
+      if (!current()) { stop('stale'); return false; }
+      const changed = refinement?.end(pointerId) ?? false; if (changed) provenance = 'refined'; refreshRefinement(); return changed;
+    },
+    cancelStroke(): void { refinement?.cancelStroke(); refreshRefinement(); },
+    undoBoundary(): void { if (refinement?.undo()) { provenance = 'refined'; refreshRefinement(); } },
+    redoBoundary(): void { if (refinement?.redo()) { provenance = 'refined'; refreshRefinement(); } },
+    resetBoundary(): void { if (refinement?.reset()) { provenance = refineOriginalProvenance; refreshRefinement(); } },
+    cancelRefinement(): void {
+      if (!refinement) return;
+      refinement.dispose(); refinement = null; provenance = refineOriginalProvenance;
+      emit({ phase: 'reviewing', canAccept: Boolean(mask), refinement: null, maskGeneration: view.maskGeneration + 1 });
+    },
     async accept(): Promise<CreativeAssignmentRegionV1 | null> {
+      if (view.phase === 'refining' && refinement && !refinement.getState().activeStroke) {
+        const revised = refinement.getSnapshot();
+        if (!revised || !regionMaskIsAdmittedV1(revised, source.width, source.height)) { emit({ invalidGeometry: true, canAccept: false }); return null; }
+        mask = revised; refinement.dispose(); refinement = null;
+        emit({ phase: 'reviewing', canAccept: true, refinement: null });
+      }
       if (disposed || view.phase !== 'reviewing' || !view.canAccept || !mask) return null;
       if (!current()) { stop('stale'); return null; }
       const alpha8 = mask.slice();
@@ -85,7 +192,7 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
       const region: CreativeAssignmentRegionV1 = Object.freeze({ regionId: options.allocateId('region'),
         acceptanceId: options.allocateId('acceptance'), source, referenceBranchId: frame.branchId, referenceFrameId: frame.frameId,
         width: source.width, height: source.height, mapping: 'identity-v1', maskGeneration: view.maskGeneration,
-        maskDigest: digest, provenance: 'drawn', polarity: 'edit-inside' });
+        maskDigest: digest, provenance, polarity: 'edit-inside' });
       if (!region.regionId || !region.acceptanceId) { emit({ phase: 'unavailable', canAccept: false }); return null; }
       const controller = new AbortController(); pending = controller;
       emit({ phase: 'accepting', canAccept: false });
@@ -105,7 +212,7 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
           if (!controller.signal.aborted && !disposed) stop('stale');
           return null;
         }
-        mask = null; emit({ phase: 'accepted', canAccept: false, support: null }); return result.region;
+        mask = null; ring = null; candidates.clear(); emit({ phase: 'accepted', canAccept: false, support: null, candidates: [] }); return result.region;
       } catch {
         if (!controller.signal.aborted && !disposed) emit({ phase: 'unavailable', canAccept: false });
         return null;
@@ -113,7 +220,8 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
     },
     cancel() { if (!disposed && view.phase !== 'accepted') stop('cancelled'); },
     invalidate() { if (!disposed && view.phase !== 'accepted') stop('stale'); },
-    dispose() { if (!disposed) { disposed = true; pending?.abort(); pending = null; mask = null; listeners.clear(); } },
+    dispose() { if (!disposed) { disposed = true; pending?.abort(); pending = null; matching?.abort(); matching = null;
+      mask = null; ring = null; candidates.clear(); refinement?.dispose(); refinement = null; options.localMatcher?.dispose(); listeners.clear(); } },
   });
 }
 export type RegionReviewControllerV1 = ReturnType<typeof createRegionReviewControllerV1>;

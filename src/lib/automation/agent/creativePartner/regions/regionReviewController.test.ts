@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CreativeAssignmentFrameV1, CreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { createRegionReviewControllerV1, type RegionReviewControllerOptionsV1 } from './regionReviewController';
+import { createRegionReviewControllerV1, type RegionLocalMatchPortV1, type RegionReviewControllerOptionsV1 } from './regionReviewController';
 
 function fixture(overrides: Partial<RegionReviewControllerOptionsV1> = {}) {
   const source = { documentId: 'doc', revision: 1, replacementEpoch: 1, historyEpoch: 1, resourceGeneration: 1,
@@ -82,5 +82,40 @@ describe('one-area detached review lifecycle', () => {
     const f = fixture({ isFrameCurrent: () => false });
     expect(f.controller.stageRectangle(rect)).toBe(false);
     expect(await f.controller.accept()).toBeNull();
+  });
+  it('runs matching only explicitly; candidate choice is not acceptance and keeps a drawn fallback', async () => {
+    const alpha8 = new Uint8Array(12); alpha8[0] = 255;
+    const match = vi.fn<RegionLocalMatchPortV1['match']>(async () => ({ code: 'matched', candidates: [{ kind: 'skin', alpha8, ringCoverageBps: 7500 }], suggested: 'skin' }));
+    const f = fixture({ localMatcher: { match, dispose: vi.fn() } }); f.controller.stageRectangle(rect);
+    expect(match).not.toHaveBeenCalled();
+    await f.controller.findLocalMatch(); alpha8.fill(255);
+    expect(f.controller.getPreviewMask()![11]).toBe(0);
+    expect(f.controller.getView().chosenCandidate).toBe('skin');
+    expect(f.adoptRegion).not.toHaveBeenCalled();
+    f.controller.chooseCandidate('ring'); expect(f.controller.getPreviewMask()![1]).toBe(255);
+    f.controller.chooseCandidate('skin'); expect((await f.controller.accept())?.provenance).toBe('local-match');
+  });
+  it('discards matcher completion after a new ring without disturbing the new boundary', async () => {
+    let finish!: (value: Awaited<ReturnType<RegionLocalMatchPortV1['match']>>) => void;
+    const f = fixture({ localMatcher: { match: () => new Promise(resolve => { finish = resolve; }), dispose: vi.fn() } });
+    f.controller.stageRectangle(rect); const matching = f.controller.findLocalMatch();
+    f.controller.beginMark(); f.controller.stageRectangle({ x: 2, y: 1, w: 1, h: 1 });
+    const latest = f.controller.getPreviewMask();
+    finish({ code: 'unavailable' }); await matching;
+    expect(f.controller.getPreviewMask()).toEqual(latest); expect(f.controller.getView().matchStatus).toBe('idle');
+  });
+  it('cancels refinement to the original candidate and adopts refined bytes only from Use This Area', async () => {
+    const f = fixture(); f.controller.stageRectangle(rect); const drawn = f.controller.getPreviewMask();
+    f.controller.beginRefinement(); f.controller.configureBrush({ mode: 'subtract', size: 1, softness: 0 });
+    f.controller.beginStroke(1, { x: 0.5, y: 0.5, pressure: 1 }, 'pen');
+    expect(await f.controller.accept()).toBeNull();
+    f.controller.endStroke(1); const refined = f.controller.getPreviewMask();
+    expect(refined).not.toEqual(drawn); expect(f.adoptRegion).not.toHaveBeenCalled();
+    f.controller.cancelRefinement(); expect(f.controller.getPreviewMask()).toEqual(drawn);
+    f.controller.beginRefinement(); f.controller.configureBrush({ mode: 'subtract', size: 1, softness: 0 });
+    f.controller.beginStroke(-1, { x: 0.5, y: 0.5, pressure: 1 }, 'keyboard'); f.controller.endStroke(-1);
+    expect(f.controller.getView().refinement?.lastInput).toBe('keyboard');
+    const accepted = await f.controller.accept(); expect(accepted?.provenance).toBe('refined');
+    expect(f.adoptRegion.mock.calls[0]![0].alpha8).toEqual(refined);
   });
 });

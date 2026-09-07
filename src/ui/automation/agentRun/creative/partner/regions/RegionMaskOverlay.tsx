@@ -1,29 +1,125 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
+import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { REGION_REVIEW_COPY as COPY } from './regionCopy';
 
+export interface RegionNavigationGestureV1 {
+  readonly phase: 'start' | 'move' | 'end';
+  readonly pointers: readonly Readonly<{ pointerId: number; clientX: number; clientY: number }>[];
+}
+const noSubscribe = () => () => {};
+const noView = () => null;
+
 /** Incidental mask UI only. CP19 places this plane in the document viewport transform. */
-export function RegionMaskOverlay({ alpha8, width, height }: {
+export function RegionMaskOverlay({ alpha8, width, height, controller, onNavigationGesture }: {
   readonly alpha8: Uint8Array | null;
   readonly width: number;
   readonly height: number;
+  readonly controller?: RegionReviewControllerV1;
+  readonly onNavigationGesture?: (gesture: RegionNavigationGestureV1) => void;
 }) {
+  const view = useSyncExternalStore(controller?.subscribe ?? noSubscribe, controller?.getView ?? noView, controller?.getView ?? noView);
+  const mask = useMemo(() => controller && view ? controller.getPreviewMask() : alpha8, [alpha8, controller, view]);
+  const refining = view?.phase === 'refining';
   const canvas = useRef<HTMLCanvasElement>(null);
+  const pointers = useRef(new Map<number, { pointerId: number; clientX: number; clientY: number }>());
+  const navigating = useRef(false);
+  const keyboardDown = useRef(false);
+  const [cursor, setCursor] = useState({ x: Math.floor(width / 2) + 0.5, y: Math.floor(height / 2) + 0.5 });
+  const point = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(width, (event.clientX - rect.left) * width / rect.width)),
+      y: Math.max(0, Math.min(height, (event.clientY - rect.top) * height / rect.height)), pressure: event.pointerType === 'pen' ? event.pressure : 1 };
+  };
+  useEffect(() => () => { controller?.cancelStroke(); }, [controller]);
+  useEffect(() => {
+    if (refining) return;
+    keyboardDown.current = false; pointers.current.clear();
+    if (navigating.current) onNavigationGesture?.({ phase: 'end', pointers: [] });
+    navigating.current = false;
+  }, [refining, onNavigationGesture]);
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
     const context = element.getContext('2d');
     if (!context) return;
     context.clearRect(0, 0, element.width, element.height);
-    if (!alpha8 || !regionGridIsAdmittedV1(width, height) || alpha8.length !== width * height) return;
+    if (!mask || !regionGridIsAdmittedV1(width, height) || mask.length !== width * height) return;
     element.width = width; element.height = height;
     const image = context.createImageData(width, height);
-    for (let pixel = 0; pixel < alpha8.length; pixel += 1) {
+    for (let pixel = 0; pixel < mask.length; pixel += 1) {
       const offset = pixel * 4;
       image.data[offset] = 255; image.data[offset + 1] = 255; image.data[offset + 2] = 255;
-      image.data[offset + 3] = Math.round(alpha8[pixel]! * 0.35);
+      image.data[offset + 3] = Math.round(mask[pixel]! * 0.35);
     }
     context.putImageData(image, 0, 0);
-  }, [alpha8, width, height]);
-  return <canvas ref={canvas} role="img" aria-label={COPY.overlay} className="pointer-events-none absolute inset-0 h-full w-full" />;
+  }, [mask, width, height]);
+  return <div className={`absolute inset-0 ${refining ? 'pointer-events-auto touch-none focus-ring' : 'pointer-events-none'}`}
+    role={refining ? 'application' : undefined} tabIndex={refining ? 0 : undefined} aria-label={refining ? COPY.keyboardRefinement : undefined}
+    onPointerDown={event => {
+      if (!refining || !controller) return;
+      event.stopPropagation(); event.preventDefault(); event.currentTarget.focus();
+      pointers.current.set(event.pointerId, { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY });
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      if (pointers.current.size > 1) {
+        controller.cancelStroke(); navigating.current = true;
+        onNavigationGesture?.({ phase: 'start', pointers: [...pointers.current.values()] }); return;
+      }
+      if (!navigating.current) {
+        const next = point(event); setCursor(next);
+        controller.beginStroke(event.pointerId, next, event.pointerType === 'touch' ? 'touch' : event.pointerType === 'pen' ? 'pen' : 'mouse');
+      }
+    }}
+    onPointerMove={event => {
+      if (!refining || !controller || !pointers.current.has(event.pointerId)) return;
+      event.stopPropagation();
+      pointers.current.set(event.pointerId, { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY });
+      if (navigating.current) { onNavigationGesture?.({ phase: 'move', pointers: [...pointers.current.values()] }); return; }
+      const next = point(event); setCursor(next); controller.extendStroke(event.pointerId, next);
+    }}
+    onPointerUp={event => {
+      if (!refining || !controller || !pointers.current.has(event.pointerId)) return;
+      event.stopPropagation(); pointers.current.delete(event.pointerId);
+      if (!navigating.current) controller.endStroke(event.pointerId);
+      else if (!pointers.current.size) { navigating.current = false; onNavigationGesture?.({ phase: 'end', pointers: [] }); }
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    }}
+    onPointerCancel={event => {
+      if (!refining) return;
+      event.stopPropagation(); controller?.cancelStroke(); pointers.current.clear();
+      if (navigating.current) onNavigationGesture?.({ phase: 'end', pointers: [] }); navigating.current = false;
+    }}
+    onLostPointerCapture={event => {
+      if (!pointers.current.has(event.pointerId)) return;
+      controller?.cancelStroke(); pointers.current.clear();
+      if (navigating.current) onNavigationGesture?.({ phase: 'end', pointers: [] }); navigating.current = false;
+    }}
+    onBlur={() => { keyboardDown.current = false; if (refining) controller?.cancelStroke(); }}
+    onKeyDown={event => {
+      if (!refining || !controller) return;
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation(); keyboardDown.current = false;
+        if (view?.refinement?.activeStroke) controller.cancelStroke(); else controller.cancelRefinement(); return;
+      }
+      if (event.key.startsWith('Arrow')) {
+        event.preventDefault(); event.stopPropagation(); const step = event.shiftKey ? 10 : 1;
+        const next = { x: Math.max(0.5, Math.min(width - 0.5, cursor.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0))),
+          y: Math.max(0.5, Math.min(height - 0.5, cursor.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0))) };
+        setCursor(next); if (keyboardDown.current) controller.extendStroke(-1, { ...next, pressure: 1 }); return;
+      }
+      if (event.key === ' ') {
+        event.preventDefault(); event.stopPropagation();
+        if (!keyboardDown.current) keyboardDown.current = controller.beginStroke(-1, { ...cursor, pressure: 1 }, 'keyboard');
+      }
+    }}
+    onKeyUp={event => {
+      if (event.key === ' ' && keyboardDown.current) { event.preventDefault(); event.stopPropagation(); keyboardDown.current = false; controller?.endStroke(-1); }
+    }}>
+    <canvas ref={canvas} role="img" aria-label={COPY.overlay} className="pointer-events-none absolute inset-0 h-full w-full" />
+    {refining ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${width} ${height}`}>
+      <circle cx={cursor.x} cy={cursor.y} r={(view?.refinement?.settings.size ?? 1) / 2} fill="none" stroke="white" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <path d={`M${cursor.x - 3} ${cursor.y}h6 M${cursor.x} ${cursor.y - 3}v6`} stroke="black" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+    </svg> : null}
+  </div>;
 }
