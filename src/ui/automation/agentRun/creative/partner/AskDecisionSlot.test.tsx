@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskDecisionSlot, type AskDecisionSlotProps } from './AskDecisionSlot';
-import { ASK_COPY, ASK_DECISION_COPY } from './askCopy';
+import { ASK_COPY, ASK_DECISION_COPY, ASK_REFUSAL_COPY } from './askCopy';
 
 afterEach(cleanup);
 
@@ -106,6 +106,67 @@ describe('Ask single decision and exact review presentation', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.noChangeAction }));
     expect(input.onUseCurrentPhoto).toHaveBeenCalledTimes(1);
     expect(input.onKeep).toHaveBeenCalledTimes(1);
+  });
+
+  it('a displayed progressive draft states why Keep is unavailable and never enables it', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    // Deliberately inconsistent input: the runtime view still claims an enabled exact Keep.
+    // A displayed progressive frame is not a checked frame, so presentation refuses anyway.
+    const progressive = { displayId: 'display-1', branchId: checked.currentDraft!.branchId, graphDigest: checked.currentDraft!.graphDigest };
+    const input = props(checked, { progressive });
+    render(<AskDecisionSlot {...input} />);
+    const keep = screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
+    expect(keep.disabled).toBe(true);
+    fireEvent.click(keep);
+    expect(input.onKeep).not.toHaveBeenCalled();
+    expect(screen.getByText(ASK_REFUSAL_COPY['proof-unavailable'])).not.toBeNull();
+  });
+
+  it('offers the unavailable Keep and its reason while the first draft is still being checked', () => {
+    const rendering = creativeAssignmentViewFixtureV1({ execution: 'rendering' });
+    const input = props(rendering, { progressive: { displayId: 'display-2', branchId: 'branch-9', graphDigest: 'e'.repeat(64) } });
+    const rendered = render(<AskDecisionSlot {...input} />);
+    expect((screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(ASK_REFUSAL_COPY['proof-unavailable'])).not.toBeNull();
+    // Without a displayed draft there is no review seat at all: nothing to decide yet.
+    rendered.rerender(<AskDecisionSlot {...input} progressive={null} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+  });
+
+  it('a committed Keep leaves a receipt and a change summary, not a Keep that can only refuse', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const kept: CreativeAssignmentViewV1 = { ...checked, publication: 'committed', publicationReview: null, displayedFrame: null,
+      presentation: 'live-document', announcement: { id: 'announcement-kept', code: 'committed' },
+      brief: { ...checked.brief!, clauses: checked.brief!.clauses.map(clause => ({ ...clause, assessment: 'mechanically-verified' as const })) },
+      actions: { ...checked.actions, keep: { enabled: false, reason: 'proof-unavailable' } } };
+    const input = props(kept);
+    const rendered = render(<AskDecisionSlot {...input} />);
+    expect(screen.getByRole('heading', { name: ASK_COPY.kept })).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.keptReceipt)).not.toBeNull();
+    expect(screen.getByText(kept.brief!.clauses[0]!.wording)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+    expect(screen.queryByText(ASK_REFUSAL_COPY['proof-unavailable'])).toBeNull();
+    // The receipt describes the version, never witness or proof accounting.
+    expect(screen.queryByText(/proofDigest|witness|resourceGeneration/i)).toBeNull();
+
+    // It clears when the person changes the photo themselves …
+    rendered.rerender(<AskDecisionSlot {...input} view={{ ...kept, sourceStatus: 'changed' }} />);
+    expect(screen.queryByText(ASK_COPY.keptReceipt)).toBeNull();
+    // … and when the next draft starts.
+    rendered.rerender(<AskDecisionSlot {...input} view={{ ...kept, publication: 'none', execution: 'rendering' }} />);
+    expect(screen.queryByText(ASK_COPY.keptReceipt)).toBeNull();
+  });
+
+  it('a partial Keep receipt keeps the partial disposition', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const unmet = { ...checked.brief!.clauses[0]!, clauseId: 'clause-unsupported', wording: 'Remove the car',
+      support: 'unsupported' as const, assessment: 'unserved' as const, operation: null };
+    const input = props({ ...checked, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
+      brief: { ...checked.brief!, clauses: [{ ...checked.brief!.clauses[0]!, assessment: 'mechanically-verified' as const }, unmet] } });
+    render(<AskDecisionSlot {...input} />);
+    expect(screen.getByRole('heading', { name: ASK_COPY.partial })).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.keptReceipt)).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: ASK_COPY.kept })).toBeNull();
   });
 
   it('a rejected Keep reports failure without claiming an edit was saved', async () => {

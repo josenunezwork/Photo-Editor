@@ -23,6 +23,18 @@ export interface AskMessage {
   readonly text: string;
 }
 
+/**
+ * A displayed full-resolution draft whose exact proof is still running (CP1 §7
+ * "Progressive render", CP2 §9). Presentation-only: it carries no frame, review or
+ * publication token, so no code path can turn it into Keep authority.
+ */
+export interface AskProgressiveDisplay {
+  /** One id per settled display, so the shared status region announces it once. */
+  readonly displayId: string;
+  readonly branchId: string;
+  readonly graphDigest: string;
+}
+
 export interface AskSlots {
   /** Explicit source/history review actions; the host owns their eligibility and lifetime. */
   readonly sourceActions?: ReactNode;
@@ -56,6 +68,8 @@ export interface AskExperienceProps {
   readonly sourceLabel?: string;
   /** A photo exists but has not been captured. Submit lets the host admit it explicitly. */
   readonly canAdmitCurrentPhoto?: boolean;
+  /** The live displayed progressive draft, if one is on screen right now. */
+  readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];
   readonly slots?: AskSlots;
   readonly composerRef?: Ref<HTMLTextAreaElement>;

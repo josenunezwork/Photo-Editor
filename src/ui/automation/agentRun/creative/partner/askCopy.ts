@@ -1,4 +1,4 @@
-import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentAssessmentV1, CreativeAssignmentClauseV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
@@ -24,6 +24,9 @@ export const ASK_COPY = Object.freeze({
   readyToAdmit: 'Ready to check this photo when you send your request.',
   interpretation: 'Working Understanding', user: 'You', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
+  draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…',
+  progressiveShown: 'A draft preview is showing while this draft is checked.',
+  kept: 'Kept', keptReceipt: 'Kept. You can continue from this version.', keptChanges: 'What Changed',
   keep: 'Keep', keepDetail: 'Keep applies this checked draft as one editable change. You can undo it in History.',
   keepPartialDetail: 'Keep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
@@ -62,7 +65,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'stale-attempt': 'The work changed. Review the current direction before continuing.',
   'stale-frame': 'The displayed draft is no longer current. Review the current draft before keeping it.',
   'stale-region': 'Review this area again on the current photo.',
-  'stale-context': ASK_COPY.staleDraft,
+  'stale-context': 'The saved context this draft used changed, so the draft was withdrawn. Your words are kept.',
   'ownership-changed': 'The editable photo changed. Continue from its current state.',
   'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
   capacity: 'This photo or draft exceeds the currently supported resource limit.',
@@ -107,12 +110,22 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
   if (!view.source) return ASK_COPY.noSource;
   if (view.sourceStatus === 'unavailable') return ASK_COPY.sourceUnavailable;
   const phases: Readonly<Record<CreativeAssignmentViewV1['execution'], string>> = {
-    idle: view.presentation === 'progressive-draft' ? 'Draft Preview' : view.presentation === 'exact-draft' ? 'Checked Draft' : 'Ready for your next direction.',
+    idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.checkedDraft : 'Ready for your next direction.',
     interpreting: 'Understanding Your Request…', proposing: 'Preparing a Direction…', rendering: 'Preparing Your Draft…',
-    evaluating: 'Checking Draft…', 'awaiting-choice': 'Your Choice', 'pause-requested': 'Pausing after this step…',
+    evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your Choice', 'pause-requested': 'Pausing after this step…',
     paused: 'Work Paused', stopping: 'Stopping…', stopped: 'Work Stopped',
   };
   return phases[view.execution];
+}
+
+/**
+ * The changes a kept version actually made, taken from the brief the person wrote —
+ * never from witness, proof or resource accounting (CP1 §11).
+ */
+export function askKeptChanges(view: CreativeAssignmentViewV1): readonly CreativeAssignmentClauseV1[] {
+  return view.brief?.clauses.filter(clause => clause.support === 'executable'
+    && (clause.assessment === 'mechanically-verified' || clause.assessment === 'visually-supported'
+      || clause.assessment === 'human-confirmed')) ?? [];
 }
 
 export function askCharacterCount(length: number, limit: number): string {

@@ -205,6 +205,51 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
   });
 
+  it('labels a displayed progressive draft, announces it politely once, and flips on the exact frame', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const draft = checked.currentDraft!;
+    const rendering: CreativeAssignmentViewV1 = { ...checked, displayedFrame: null, publicationReview: null, presentation: 'live-document',
+      execution: 'rendering', announcement: { id: 'announcement-working', code: 'working' },
+      actions: { ...checked.actions, keep: { enabled: false, reason: 'proof-unavailable' } } };
+    const progressive = { displayId: 'display-1', branchId: draft.branchId, graphDigest: draft.graphDigest };
+    const input = props({ view: rendering, progressive });
+    const rendered = render(<AskExperience {...input} />);
+    expect(screen.getByText(ASK_COPY.draftPreview)).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.checkingDraft)).not.toBeNull();
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe(ASK_COPY.progressiveShown);
+    const announced = status.firstElementChild;
+    // A newer view revision over the same settled display re-announces nothing.
+    rendered.rerender(<AskExperience {...input} view={{ ...rendering, viewRevision: rendering.viewRevision + 1 }} />);
+    expect(screen.getByRole('status').firstElementChild).toBe(announced);
+    // The exact frame for this same draft is the flip: label off, checked stage, Keep offered.
+    rendered.rerender(<AskExperience {...input} view={checked} />);
+    expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
+    expect(screen.getByText(ASK_COPY.checkedDraft)).not.toBeNull();
+    expect((screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
+    expect(input.onKeep).not.toHaveBeenCalled();
+  });
+
+  it('gives context invalidation its own reason and renders any blocking reason exactly once', () => {
+    const base = creativeAssignmentViewFixtureV1();
+    // R31: this reason is about the withdrawn draft, not about words written against an older view.
+    expect(ASK_REFUSAL_COPY['stale-context']).not.toBe(ASK_COPY.staleDraft);
+    const view: CreativeAssignmentViewV1 = { ...base, refusal: 'stale-context',
+      actions: { ...base.actions, submit: { enabled: false, reason: 'stale-context' }, steer: { enabled: false, reason: 'stale-context' } } };
+    const input = props({ view, draft: { text: 'warmer overall', context: view.inputContext } });
+    const rendered = render(<AskExperience {...input} />);
+    expect(screen.getAllByText(ASK_REFUSAL_COPY['stale-context'])).toHaveLength(1);
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe(ASK_REFUSAL_COPY['stale-context']);
+    const field = screen.getByRole('textbox');
+    expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(status.id);
+    // With nothing announced, the composer still states its own reason in its own words.
+    rendered.rerender(<AskExperience {...input} view={{ ...view, refusal: null, viewRevision: view.viewRevision + 1 }} />);
+    const only = screen.getAllByText(ASK_REFUSAL_COPY['stale-context']);
+    expect(only).toHaveLength(1);
+    expect(only[0]!.closest('form')).not.toBeNull();
+  });
+
   it('shows an asynchronous runtime refusal after the original submission was accepted', () => {
     const view = creativeAssignmentViewFixtureV1();
     const input = props({ view, draft: { text: 'more detail', context: view.inputContext }, onInput: vi.fn(() => ({ code: 'accepted' as const })) });

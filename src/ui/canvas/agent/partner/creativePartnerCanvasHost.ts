@@ -27,6 +27,34 @@ import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHo
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
 
+/**
+ * One settled progressive display: the actual full-resolution displayed pixels are
+ * on screen and exact proof is still pending (CP2 §9, CP1 §7 "Progressive render").
+ *
+ * It deliberately carries no frame, no review and no publication token. Presentation
+ * can label the visual and say why Keep is unavailable; it cannot mint Keep authority
+ * from this record, because there is nothing here for `keep()` to consume — the only
+ * Keep path stays `preparePublicationReview` → the exact frame → `session.keep`.
+ */
+export interface CreativePartnerProgressiveDisplayV1 {
+  /** Stable for one settled state, so presentation announces it politely once. */
+  readonly displayId: string;
+  readonly attemptId: string;
+  readonly branchId: string;
+  readonly graphDigest: string;
+}
+
+/** The displayed-preview channel is additive; every existing session member is unchanged. */
+export interface CreativePartnerCanvasProgressiveChannelV1 {
+  /** Null once the exact frame settles, the attempt is superseded, or the source moves. */
+  get(): CreativePartnerProgressiveDisplayV1 | null;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface CreativePartnerCanvasSessionWithProgressiveV1 extends CreativePartnerCanvasSessionV1 {
+  readonly progressive: CreativePartnerCanvasProgressiveChannelV1;
+}
+
 export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
   'readEnvironment' | 'previewTransientDocument' | 'previewTransientResources' | 'awaitDisplayedTransientFrame' | 'liveFrame' | 'markDirty'> {
   readonly reviewRegion?: (controller: RegionReviewControllerV1 | null) => void;
@@ -41,7 +69,7 @@ const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignm
 
 
 /** One private composition. Opening it captures nothing; explicit admission binds a real source. */
-export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionV1 {
+export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionWithProgressiveV1 {
   const invalidationListeners = new Set<() => void>();
   const notifyInvalidation = () => { for (const listener of invalidationListeners) listener(); };
   let native: CreativePartnerCandidateAdapterV1 | null = null;
@@ -65,7 +93,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let tasteReview: CreativePartnerTasteReviewV1 | null = null;
   let tasteAnswers = 0;
   const clearTaste = () => { tasteCaptures.clear(); tasteReview = null; };
+  type HeldProgressive = CreativePartnerProgressiveDisplayV1 & Readonly<{ isCurrent: () => boolean }>;
+  let progressive: HeldProgressive | null = null;
+  const progressiveListeners = new Set<() => void>();
+  const notifyProgressive = () => { for (const listener of [...progressiveListeners]) listener(); };
+  const clearProgressive = () => { if (!progressive) return; progressive = null; notifyProgressive(); };
   const registerFrame = (attempt: CreativeAssignmentAttemptV1, frame: CreativeAssignmentFrameV1) => {
+    // The exact frame settled: the label flips off the progressive state on this frame,
+    // not on a timer and not on a later view revision.
+    clearProgressive();
     for (const [id, prior] of frames) if (prior.frame.branchId === frame.branchId) frames.delete(id);
     frames.set(frame.frameId, { attempt, frame });
   };
@@ -93,6 +129,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     invalidationAvailable = available;
     admission += 1;
     nativeReview = null; reviewFrameId = null;
+    clearProgressive();
     clearRegion(); clearTaste(); provider.invalidate();
     controller.host.notify({ type: 'source-invalidated', available });
   };
@@ -107,8 +144,35 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return raw && native?.isFrameCurrent(raw.frame) ? raw : null;
   };
 
+  /**
+   * CP02's displayed-preview port. It fires once per preparation, after the displayed
+   * lease has settled on the real full-resolution pixels and before exact proof runs.
+   *
+   * Three things this must not do, in the order they were specified:
+   *  - create Keep authority — the record has no frame, review or ticket to consume;
+   *  - survive supersession — a late callback from an overtaken attempt is dropped on
+   *    the adapter's own `isCurrent`, which is false the moment a newer visit claims
+   *    the candidate, and the getter re-checks it on every read;
+   *  - announce every frame — one record per (attempt, branch, graph), so a repeated
+   *    display of the same settled state keeps the same `displayId`.
+   */
+  const displayedPreview: NonNullable<CreativePartnerCandidateAdapterDependenciesV1['onDisplayedPreview']> = input => {
+    if (disposed || recovering || publishing || !input.isCurrent() || !environmentCurrent()) return;
+    if (progressive && progressive.attemptId === input.attempt.attemptId
+      && progressive.branchId === input.draft.branchId && progressive.graphDigest === input.draft.graphDigest) return;
+    progressive = Object.freeze({ displayId: createId('creative-partner-progressive'), attemptId: input.attempt.attemptId,
+      branchId: input.draft.branchId, graphDigest: input.draft.graphDigest, isCurrent: input.isCurrent });
+    notifyProgressive();
+  };
+  const liveProgressive = (): CreativePartnerProgressiveDisplayV1 | null => {
+    const held = progressive;
+    if (!held) return null;
+    if (disposed || recovering || publishing || !environmentCurrent() || !held.isCurrent()) return null;
+    return Object.freeze({ displayId: held.displayId, attemptId: held.attemptId, branchId: held.branchId, graphDigest: held.graphDigest });
+  };
+
   const context = createCreativePartnerContextHostV1({ assignment: () => controller,
-    changed: () => { nativeReview = null; reviewFrameId = null; clearRegion(); clearTaste(); provider.invalidate(); },
+    changed: () => { nativeReview = null; reviewFrameId = null; clearProgressive(); clearRegion(); clearTaste(); provider.invalidate(); },
   });
   const stages: CreativeAssignmentStagePortsV1 = {
     async observe(request, signal) {
@@ -163,7 +227,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       native?.native.release(raw?.attempt ?? attempt);
       for (const [id, frame] of frames) if (frame.attempt.attemptId === attempt.attemptId) frames.delete(id);
     },
-    dismissPreview() { native?.dismissPreview(); nativeReview = null; reviewFrameId = null; },
+    dismissPreview() { native?.dismissPreview(); nativeReview = null; reviewFrameId = null; clearProgressive(); },
   };
   const provider = createCreativePartnerProviderHostV1({ localStages: stages,
     contextIsCurrent: context.contextIsCurrent, contextDispatch: context.contextDispatch,
@@ -306,10 +370,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       || operation?.kind !== 'temperature' || operation.scope.kind !== 'whole-photo' || operation.tintPermille !== 0) return null;
     return { raw, draft, operation };
   };
-  const session: CreativePartnerCanvasSessionV1 = {
+  const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
+    /** Presentation-only display state. Reading it neither renders, proves nor keeps anything. */
+    progressive: Object.freeze({ get: liveProgressive,
+      subscribe(listener: () => void) { progressiveListeners.add(listener); return () => { progressiveListeners.delete(listener); }; } }),
     client: Object.freeze({ ...controller.client, dispatch(input: CreativeAssignmentInputV1) {
       const result = controller.client.dispatch(input);
-      if (result.code !== 'refused' && input.type === 'stop') { publicationAbort?.abort(); provider.invalidate(); clearTaste(); }
+      if (result.code !== 'refused' && input.type === 'stop') { publicationAbort?.abort(); provider.invalidate(); clearTaste(); clearProgressive(); }
       if (result.code === 'accepted' && input.type === 'start-taste') { clearTaste(); tasteAnswers = 0; }
       if (result.code === 'accepted' && input.type === 'answer-taste') tasteAnswers++;
       return result;
@@ -346,12 +413,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const sequence = ++admission;
       const next = await createCreativePartnerCandidateAdapterV1({ ...ports, capturePublicationContext: context.capturePublicationContext, expectedDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
         ownerToken: createId('creative-partner-canvas'), presentation: { visualLabel: COPY.draftPreview, announceShown: COPY.draftShown, announceCleared: COPY.draftCleared },
+        onDisplayedPreview: displayedPreview,
         onRecovery: () => { recovering = true; } });
       if (disposed || sequence !== admission) { next?.dispose(); return refused('stale-source'); }
       if (!next) return refused('unsupported');
       const live = read();
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
-      notifyInvalidation(); clearRegion(); clearTaste(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
+      notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       native = next; bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
       const source = next.getSource();
       provider.bindSource(source);
@@ -367,7 +435,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         || JSON.stringify(parseCreativeAssignmentPublicationReviewV1(original)) !== JSON.stringify(review)) {
         return { code: 'refused' as const, reviewId: review.reviewId, reason: 'stale-frame' as const };
       }
-      publishing = true; nativeReview = null;
+      publishing = true; nativeReview = null; clearProgressive();
       publicationAbort = new AbortController();
       controller.host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
       try {
@@ -439,6 +507,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       disposed = true; admission += 1; publicationAbort?.abort();
       unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
       releaseSeriesSource(); demonstration.dispose(); invalidationListeners.clear();
+      progressive = null; progressiveListeners.clear();
       context.dispose(); clearRegion(); clearTaste(); controller.host.dispose(); provider.dispose(); native?.dispose(); frames.clear();
     },
   };

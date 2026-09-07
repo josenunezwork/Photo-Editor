@@ -74,7 +74,7 @@ function fixture() {
     await vi.waitFor(() => expect(session.client.getView().publicationReview).not.toBeNull());
     return session.client.getView().publicationReview!;
   };
-  return { session, adapter, document, environment, ready, setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; }, originalReview: () => originalReview };
+  return { session, adapter, document, environment, ready, deps: () => candidateDeps, setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; }, originalReview: () => originalReview };
 }
 
 describe('private Creative Partner host boundaries (mock native adapter)', () => {
@@ -290,5 +290,63 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(signal?.aborted).toBe(true);
     expect(await keeping).toMatchObject({ code: 'refused', reason: 'cancelled' });
     expect(f.session.client).not.toHaveProperty('keep');
+  });
+});
+
+describe('CP02 displayed progressive preview (R6)', () => {
+  const progressiveFrame = (attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1, frameId: string): CreativeAssignmentFrameV1 =>
+    ({ frameId, branchId: draft.branchId, graphDigest: draft.graphDigest, attempt, renderGeneration: 1, quality: 'progressive' });
+
+  it('publishes one settled display per draft, grants no Keep, and flips off on the exact frame', async () => {
+    const f = fixture();
+    await f.session.admitSource(f.document);
+    const seen: (ReturnType<typeof f.session.progressive.get>)[] = [];
+    const stop = f.session.progressive.subscribe(() => seen.push(f.session.progressive.get()));
+    let settle: (() => void) | undefined;
+    const prepared = vi.mocked(f.adapter.native.prepare).getMockImplementation()!;
+    vi.mocked(f.adapter.native.prepare).mockImplementationOnce(async (attempt, draft, signal) => {
+      const deps = f.deps()!;
+      // The real adapter fires once per preparation, after the displayed lease settles
+      // and before proof. A second callback for the same settled state must not announce.
+      deps.onDisplayedPreview!({ attempt, draft, frame: progressiveFrame(attempt, draft, 'visible-1'), isCurrent: () => true });
+      deps.onDisplayedPreview!({ attempt, draft, frame: progressiveFrame(attempt, draft, 'visible-2'), isCurrent: () => true });
+      await new Promise<void>(resolve => { settle = resolve; });
+      return prepared(attempt, draft, signal);
+    });
+    expect(f.session.client.dispatch({ type: 'submit', text: 'Warmer overall', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.progressive.get()).not.toBeNull());
+    const shown = f.session.progressive.get()!;
+    expect(seen).toEqual([shown]);
+    const displaying = f.session.client.getView();
+    expect(displaying.publicationReview).toBeNull();
+    expect(displaying.actions.keep.enabled).toBe(false);
+    expect(displaying.displayedFrame).toBeNull();
+    expect(f.adapter.preparePublicationReview).not.toHaveBeenCalled();
+    settle!();
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    expect(f.session.progressive.get()).toBeNull();
+    expect(f.session.client.getView().displayedFrame?.quality).toBe('exact');
+    expect(seen).toEqual([shown, null]);
+    stop();
+  });
+
+  it('drops a displayed preview the adapter no longer reports as current', async () => {
+    const f = fixture();
+    await f.ready();
+    const view = f.session.client.getView();
+    const attempt = view.displayedFrame!.attempt, draft = view.currentDraft!;
+    f.deps()!.onDisplayedPreview!({ attempt, draft, frame: progressiveFrame(attempt, draft, 'late-1'), isCurrent: () => false });
+    expect(f.session.progressive.get()).toBeNull();
+  });
+
+  it('withdraws a live display when the source stops being current', async () => {
+    const f = fixture();
+    await f.ready();
+    const view = f.session.client.getView();
+    const attempt = view.displayedFrame!.attempt, draft = view.currentDraft!;
+    f.deps()!.onDisplayedPreview!({ attempt, draft, frame: progressiveFrame(attempt, draft, 'live-1'), isCurrent: () => true });
+    expect(f.session.progressive.get()).not.toBeNull();
+    f.setAdmissionAvailable(false);
+    expect(f.session.progressive.get()).toBeNull();
   });
 });

@@ -25,7 +25,7 @@ function sameInputSource(a: CreativeAssignmentInputContextV1 | null, b: Creative
 export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onReconcileSource, onMarkArea, sourceLabel, messages, slots, composerRef,
-    canAdmitCurrentPhoto = false } = props;
+    progressive = null, canAdmitCurrentPhoto = false } = props;
   const id = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -77,6 +77,16 @@ export function AskExperience(props: AskExperienceProps) {
   const markedEligible = view.execution === 'idle' && view.sourceStatus === 'current' && view.presentation === 'exact-draft'
     && view.displayedFrame?.quality === 'exact' && view.publication !== 'committing' && view.publication !== 'uncertain';
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : failure?.revision === view.viewRevision ? failure.message : null;
+  // The label flips on the exact frame itself: the same draft, displayed at exact quality.
+  const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
+    && view.displayedFrame.branchId === progressive.branchId && view.displayedFrame.graphDigest === progressive.graphDigest;
+  const showProgressive = progressive !== null && !settled && view.sourceStatus === 'current'
+    && view.publication !== 'committing' && view.publication !== 'uncertain';
+  // R32: one render site for a reason sentence. When the composer's reason is the very
+  // sentence the shared status region is already announcing, the composer points at that
+  // region through `aria-describedby` instead of printing the same words a second time.
+  const statusId = `${id}-status`;
+  const duplicateReason = disabledReason !== null && disabledReason === currentFailure;
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`}
@@ -86,10 +96,14 @@ export function AskExperience(props: AskExperienceProps) {
       titleId={`${id}-title`} bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
     body={<>
       <div className="grid shrink-0 gap-2 px-3 pt-3">
-        <p className="text-[12px] leading-5 text-secondary">{unboundAdmission ? ASK_COPY.readyToAdmit : askStageCopy(view)}</p>
-        <div role="status" aria-live="polite" aria-atomic="true" className={currentFailure ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {currentFailure ? <span key={`refusal-${view.viewRevision.toString()}`}>{currentFailure}</span> : view.announcement
-            ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
+        <p className="text-[12px] leading-5 text-secondary">{unboundAdmission ? ASK_COPY.readyToAdmit : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view)}</p>
+        {showProgressive ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
+        {/* The one live status source for this workspace (CP1 §12). Everything else that
+            needs to state a reason references this region rather than repeating it. */}
+        <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={currentFailure ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
+          {currentFailure ? <span key={`refusal-${view.viewRevision.toString()}`}>{currentFailure}</span>
+            : showProgressive ? <span key={progressive.displayId}>{ASK_COPY.progressiveShown}</span>
+            : view.announcement ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
         </div>
         {view.successor ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
@@ -134,10 +148,12 @@ export function AskExperience(props: AskExperienceProps) {
       </div>
     </>}
     decision={<AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
+      progressive={showProgressive ? progressive : null}
       onChooseDirection={emit}
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
-    composer={<AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit} disabledReason={disabledReason}
+    composer={<AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
+      disabledReason={duplicateReason ? null : disabledReason} reasonId={duplicateReason ? statusId : undefined}
       primary={view.decision === null && view.publicationReview === null}
       submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
       onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}

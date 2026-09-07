@@ -16,7 +16,7 @@ import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creati
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationWorkspaceControllerV1, DemonstrationWorkspaceViewV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import { FOLLOW_THIS_EDIT_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy';
-import type { AskDraft } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import type { AskDraft, AskProgressiveDisplay } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { seriesDraftManifestFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
@@ -381,5 +381,42 @@ describe('Ask production workspace host', () => {
     expect(admitSource).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect((composer as HTMLTextAreaElement).value).toBe('Warmer overall, and brighter');
+  });
+});
+
+describe('CP02 displayed progressive preview, mounted on the real Ask surface', () => {
+  function withProgressiveChannel(session: CreativePartnerCanvasSessionV1) {
+    const listeners = new Set<() => void>();
+    let display: AskProgressiveDisplay | null = null;
+    Object.assign(session, { progressive: { get: () => display,
+      subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; } } });
+    return (next: AskProgressiveDisplay | null) => { act(() => { display = next; for (const listener of [...listeners]) listener(); }); };
+  }
+
+  it('shows the displayed draft label and the unavailable Keep, then withdraws both', async () => {
+    const live = liveSessionFixture();
+    const publish = withProgressiveChannel(live.session);
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+    expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
+
+    publish({ displayId: 'display-1', branchId: 'branch-1', graphDigest: 'a'.repeat(64) });
+    expect(screen.getByText(ASK_COPY.draftPreview)).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.checkingDraft)).not.toBeNull();
+    const keep = screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
+    expect(keep.disabled).toBe(true);
+    fireEvent.click(keep);
+    expect(live.session.keep).not.toHaveBeenCalled();
+
+    publish(null);
+    expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+  });
+
+  it('mounts a session that publishes no displayed-preview channel at all', async () => {
+    liveSessionFixture();
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+    expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
   });
 });

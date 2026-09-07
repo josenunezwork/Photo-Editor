@@ -17,7 +17,8 @@ import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activit
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import type { AskBodyView, AskDraft, AskMessage, AskPresentation } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import type { AskBodyView, AskDraft, AskMessage, AskPresentation, AskProgressiveDisplay } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { SeriesWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
 import { SeriesContactSheet } from '@/ui/automation/agentRun/creative/partner/series/SeriesContactSheet';
@@ -89,6 +90,18 @@ Readonly<{ used: boolean; refusal: CreativeAssignmentRefusalV1 | null }> {
     ? { type: 'steer', text: value, context } : { type: 'submit', text: value, context });
   if (result.code === 'refused') return { used: false, refusal: result.reason };
   return { used: result.code === 'accepted' || result.code === 'queued', refusal: null };
+}
+
+/**
+ * The Canvas session actually publishes CP02's displayed-preview channel; the shared
+ * `CreativePartnerCanvasSessionV1` contract that the gateway declares does not name it
+ * yet (that file belongs to another owner this wave, so the addition is proposed rather
+ * than made here). Reading it defensively keeps a session without the channel working.
+ */
+export function askProgressiveChannelV1(session: CreativePartnerCanvasSessionV1 | null):
+CreativePartnerCanvasSessionWithProgressiveV1['progressive'] | null {
+  const channel = (session as Partial<CreativePartnerCanvasSessionWithProgressiveV1> | null)?.progressive;
+  return typeof channel?.get === 'function' && typeof channel.subscribe === 'function' ? channel : null;
 }
 
 export interface CreativePartnerWorkspaceHostProps {
@@ -194,6 +207,18 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     const refresh = () => { activityUpdatedAt.current = Date.now(); setView(session.client.getView()); };
     refresh();
     return session.client.subscribe(refresh);
+  }, [session]);
+
+  // A displayed progressive frame changes nothing in the assignment view, so it needs its
+  // own subscription. It is presentation state and stays presentation state: it is handed
+  // straight to Ask and never near `keep`.
+  const [progressive, setProgressive] = useState<AskProgressiveDisplay | null>(null);
+  useEffect(() => {
+    const channel = askProgressiveChannelV1(session);
+    if (!channel) { setProgressive(null); return; }
+    const refresh = () => { setProgressive(channel.get()); };
+    refresh();
+    return channel.subscribe(refresh);
   }, [session]);
 
   const compact = active && (presentation === 'editor-panels' || peekRequested);
@@ -353,6 +378,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     </div> : <>
       {failure || checking ? <p role="status" className="px-3 py-2 text-[12px] leading-5 text-secondary">{checking ? COPY.sourceChecking : failure}</p> : null}
       <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={onInput}
+        progressive={progressive}
         canAdmitCurrentPhoto={currentDocument !== null && !checking}
         onKeep={async review => {
           const live = sessionRef.current;

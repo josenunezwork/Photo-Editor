@@ -8,6 +8,8 @@ export interface AskComposerProps {
   readonly submitLabel: string;
   readonly canSubmit: boolean;
   readonly disabledReason: string | null;
+  /** Id of an element that already states the reason, so the composer never repeats it. */
+  readonly reasonId?: string;
   readonly onChange: (text: string) => void;
   readonly onSubmit: () => void;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
@@ -15,15 +17,16 @@ export interface AskComposerProps {
 }
 
 /** This component never becomes read-only merely because work is pending. */
-export function AskComposer({ text, continuation, submitLabel, canSubmit, disabledReason, onChange, onSubmit, inputRef, primary = true }: AskComposerProps) {
+export function AskComposer({ text, continuation, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit, inputRef, primary = true }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
+  const describedReason = disabledReason ? `${id}-reason` : reasonId ?? null;
   return <form className="grid shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]"
     onSubmit={(event) => { event.preventDefault(); if (canSubmit && !composing.current) onSubmit(); }}>
     <label className="text-[13px] font-medium text-primary" htmlFor={id}>{continuation ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel}</label>
     <textarea id={id} ref={inputRef} data-ask-composer="true" data-creative-session-composer="true"
       className="focus-ring min-h-20 w-full resize-y rounded border border-control-border bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted"
-      aria-describedby={`${id}-hint${disabledReason ? ` ${id}-reason` : ''}`}
+      aria-describedby={`${id}-hint${describedReason ? ` ${describedReason}` : ''}`}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
       placeholder={continuation ? ASK_COPY.correctionPlaceholder : ASK_COPY.initialPlaceholder}
       onChange={(event) => onChange(event.currentTarget.value)}
