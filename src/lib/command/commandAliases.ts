@@ -13,6 +13,8 @@
  * titles do not collide.
  */
 
+import { joinCommandKeywords } from './commandPaletteCore';
+
 function normalizeTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -355,12 +357,5 @@ export function commandAliasKeywords(title: string): string | undefined {
  * callers can leave `PaletteCommand.keywords` unset.
  */
 export function mergeCommandKeywords(title: string, base?: string): string | undefined {
-  const aliases = commandAliasKeywords(title);
-  const parts = `${base ?? ''} ${aliases ?? ''}`.trim().split(/\s+/).filter(Boolean);
-
-  if (parts.length === 0) {
-    return undefined;
-  }
-
-  return [...new Set(parts)].join(' ');
+  return joinCommandKeywords(base, commandAliasKeywords(title));
 }

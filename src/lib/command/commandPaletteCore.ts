@@ -20,6 +20,25 @@ export interface PaletteCommand {
   humanOnly?: boolean;
 }
 
+/**
+ * Join a command's base keywords with its curated aliases, de-duplicated and
+ * space-joined; `undefined` when nothing applies so callers can leave
+ * `PaletteCommand.keywords` unset.
+ *
+ * It lives in this eager seam rather than beside the alias table because
+ * MenuBar merges keywords on every render while the ~24 kB alias table itself
+ * is a first-use import — the merge must not drag the table onto the boot path.
+ */
+export function joinCommandKeywords(base?: string, aliases?: string): string | undefined {
+  const parts = `${base ?? ''} ${aliases ?? ''}`.trim().split(/\s+/).filter(Boolean);
+
+  if (parts.length === 0) {
+    return undefined;
+  }
+
+  return [...new Set(parts)].join(' ');
+}
+
 export type MatchRange = readonly [number, number];
 
 export interface FuzzyMatch {

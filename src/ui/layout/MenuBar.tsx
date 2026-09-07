@@ -27,8 +27,7 @@ import {
   TOOL_SHORTCUTS,
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
-import { commandAliasKeywords, mergeCommandKeywords } from '@/lib/command/commandAliases';
-import { commandPaletteLauncherMeta, type PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { commandPaletteLauncherMeta, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { contextualActionBarVisibilityMeta, runContextualActionBarSuggestion } from '@/lib/shell/contextualActionBar';
 import { resolveContextualCommands } from '@/lib/shell/contextualCommands';
 import {
@@ -141,6 +140,15 @@ const ExportDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/Ex
 // from cold boot. `recentCommands.ts` intentionally remains eager because the
 // contextual action bar shares its MRU persistence contract.
 const CommandPalette = lazy(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }));
+
+// The curated synonym table is ~24 kB of pure search data that only ranks
+// command palette matches — nothing renders it and nothing outside search reads
+// it. It loads on the first palette open, and on idle before that, so a cold
+// boot no longer carries it. Until it resolves, every command is still
+// searchable by title, group and its own base keywords; `paletteCommands`
+// recomputes with the synonyms the moment the table lands.
+export type CommandAliasLookup = (title: string) => string | undefined;
+const importCommandAliases = () => import('@/lib/command/commandAliases');
 
 export class CommandPaletteLoadBoundary extends Component<{ children: ReactNode; onFailure: () => void }, { error: Error | null }> {
   state = { error: null };
@@ -568,6 +576,7 @@ export function MenuBar() {
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandPaletteLoadFailed, setCommandPaletteLoadFailed] = useState(false);
+  const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
   const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(false);
   const [contextualActionBarPortal, setContextualActionBarPortal] = useState<HTMLElement | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
@@ -700,6 +709,39 @@ export function MenuBar() {
   useEffect(() => {
     prefetchMenuBarDialogs();
   }, []);
+
+  // Resolve the palette's curated synonyms once: immediately when the palette
+  // is opening, otherwise on idle so the first open already has them. A failed
+  // fetch leaves title/group search intact rather than breaking the menu bar.
+  useEffect(() => {
+    if (commandAliasKeywords) {
+      return;
+    }
+
+    let cancelled = false;
+    const load = (): void => {
+      void importCommandAliases()
+        .then((module) => {
+          if (!cancelled) {
+            setCommandAliasKeywords(() => module.commandAliasKeywords);
+          }
+        })
+        .catch(() => undefined);
+    };
+
+    if (commandPaletteOpen) {
+      load();
+      return () => { cancelled = true; };
+    }
+
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(load, { timeout: 2000 });
+      return () => { cancelled = true; window.cancelIdleCallback(handle); };
+    }
+
+    const handle = window.setTimeout(load, 300);
+    return () => { cancelled = true; window.clearTimeout(handle); };
+  }, [commandAliasKeywords, commandPaletteOpen]);
 
   useEffect(() => {
     setContextualActionBarPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
@@ -3367,10 +3409,10 @@ export function MenuBar() {
           title,
           group: menu.label,
           shortcut: item.shortcut,
-          keywords: mergeCommandKeywords(
-            title,
+          keywords: joinCommandKeywords(
             item.commandId === 'editor.window.agent-run' ? 'agent run local automation'
-              : item.commandAliasTitle ? commandAliasKeywords(item.commandAliasTitle) : undefined,
+              : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
+            commandAliasKeywords?.(title),
           ),
           enabled: !item.disabled,
           ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
@@ -3385,7 +3427,7 @@ export function MenuBar() {
         title: TOOL_LABELS[toolId],
         group: 'Tools',
         shortcut: TOOL_SHORTCUTS[toolId],
-        keywords: mergeCommandKeywords(TOOL_LABELS[toolId], 'tool select'),
+        keywords: joinCommandKeywords('tool select', commandAliasKeywords?.(TOOL_LABELS[toolId])),
         enabled: true,
         run: () => setActiveTool(toolId),
       });
@@ -3396,7 +3438,7 @@ export function MenuBar() {
         id: `tool-options:picker:${option.id}`,
         title: option.title,
         group: 'Tool Options',
-        keywords: commandAliasKeywords(option.title),
+        keywords: commandAliasKeywords?.(option.title),
         enabled: true,
         run: () => {
           setActiveTool('picker');
@@ -3435,7 +3477,7 @@ export function MenuBar() {
     return paletteCommands;
   }, [
     applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
-    canApplyTextStylePreset, customLayerStylePresets, customPresets, customTextStylePresets,
+    canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
     menusWithDisabledReasons, setActiveTool, updateToolOptions,
   ]);
 
