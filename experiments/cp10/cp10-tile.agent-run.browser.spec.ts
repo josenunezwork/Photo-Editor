@@ -87,6 +87,20 @@ for (const fallback of [false, true]) test(`CP10 captured compositor raw SHA par
     const check = (condition: unknown, label: string) => { if (!condition) throw new Error(label); };
     const nativeSha = async (bytes: Uint8Array | Float32Array) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)))].map(value => value.toString(16).padStart(2, '0')).join('');
     for (const [width, height] of [[257, 259], [2000, 1500]]) {
+      // Census actual allocation calls, with format-derived bytes rather than driver VRAM telemetry.
+      const allocations = new Map<WebGLTexture, number>(); let allocatedBytes = 0, peakAllocatedBytes = 0, peakTextures = 0, unclassifiedAllocations = 0;
+      const image2d = gl.texImage2D.bind(gl), image3d = gl.texImage3D.bind(gl), deleteTexture = gl.deleteTexture.bind(gl);
+      const formats = new Map([[gl.RGBA8, 4], [gl.RGBA16F, 8], [gl.RGBA32F, 16], [gl.R8, 1], [gl.R16F, 2], [gl.R32F, 4], [gl.RGB32F, 12], [gl.RG8, 2]]);
+      const allocated = (args: unknown[], depth: boolean) => {
+        const texture = gl.getParameter(depth ? gl.TEXTURE_BINDING_3D : gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+        const pixelBytes = formats.get(args[2] as number), width = args[3], height = args[4], layers = depth ? args[5] : 1;
+        if (!texture || args[1] !== 0 || !pixelBytes || typeof width !== 'number' || typeof height !== 'number' || typeof layers !== 'number') { unclassifiedAllocations += 1; return; }
+        allocatedBytes -= allocations.get(texture) ?? 0; const bytes = width * height * layers * pixelBytes;
+        allocations.set(texture, bytes); allocatedBytes += bytes; peakAllocatedBytes = Math.max(peakAllocatedBytes, allocatedBytes); peakTextures = Math.max(peakTextures, allocations.size);
+      };
+      gl.texImage2D = ((...args: unknown[]) => { Reflect.apply(image2d, gl, args); allocated(args, false); }) as typeof gl.texImage2D;
+      gl.texImage3D = ((...args: unknown[]) => { Reflect.apply(image3d, gl, args); allocated(args, true); }) as typeof gl.texImage3D;
+      gl.deleteTexture = texture => { if (texture) { allocatedBytes -= allocations.get(texture) ?? 0; allocations.delete(texture); } deleteTexture(texture); };
       const renderer = new Compositor(canvas), layer = createRasterLayer({ id: 'photo', name: 'Photo', width, height });
       const source = createDocument({ id: 'capture-photo', name: 'Capture photo', width, height, layers: [layer], activeLayerId: layer.id });
       const pixels = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : 19 + (Math.floor(index / 4 / width) * 13 + index * 37) % 211);
@@ -139,13 +153,16 @@ for (const fallback of [false, true]) test(`CP10 captured compositor raw SHA par
       const cancelled = await renderer.openCreativeNativeCapture(source, { signal: controller.signal, isCurrent: () => true, maxRetainedBytes: 512 * 1024 * 1024 });
       check(cancelled, 'cancellation capture unavailable'); controller.abort(); check(!renderer.creativeNativeCaptureIsCurrent(cancelled!), 'abort did not revoke capture');
       samples.push({ width, height, storage: first!.storage, captureMs, sourceDigestMs, candidateDigestMs, sourceDigest: firstDigest, candidateDigest: secondDigest, allocation,
-        peakReservedCpuBytes: pool.snapshot().peakReservedBytes, parity: true, stateRestored: true, compositesForTwoHashes: 2 });
+        peakReservedCpuBytes: pool.snapshot().peakReservedBytes, textureCensus: { allocatedBytes, peakAllocatedBytes, textures: allocations.size, peakTextures, unclassifiedAllocations },
+        parity: true, stateRestored: true, compositesForTwoHashes: 2 });
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindVertexArray(null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
       gl.pixelStorei(gl.PACK_ALIGNMENT, 4); gl.pixelStorei(gl.PACK_ROW_LENGTH, 0); gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
       gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true);
       gl.deleteFramebuffer(read); gl.deleteFramebuffer(draw); gl.deleteVertexArray(vao); gl.deleteBuffer(packBuffer); gl.deleteBuffer(unpackBuffer);
       pool.dispose(); renderer.dispose(); check(renderer.creativeNativeAllocationStats().estimatedMainTextureBytes === 0, 'renderer dispose left accounted allocations');
+      check(allocatedBytes === 0 && allocations.size === 0, 'renderer dispose left observed GL allocations');
+      gl.texImage2D = image2d; gl.texImage3D = image3d; gl.deleteTexture = deleteTexture;
     }
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     return { observedAt: new Date().toISOString(), gpu, fallback, samples, qualification: 'Real Compositor source/candidate raw SHA parity and private ownership only; public adapter scale admission is separate.' };

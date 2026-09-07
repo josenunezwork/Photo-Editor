@@ -1,0 +1,128 @@
+{
+  "observedAt": "2026-09-07T02:45:59.780Z",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)",
+  "fallback": false,
+  "samples": [
+    {
+      "width": 257,
+      "height": 259,
+      "storage": "rgba16f-float32",
+      "captureMs": 107.60000002384186,
+      "sourceDigestMs": 103.39999997615814,
+      "candidateDigestMs": 18.399999976158142,
+      "sourceDigest": {
+        "sourceDigestAlgorithm": "sha256-native-source-v1",
+        "sourceDigest": "a6204a518e0e6ae39e0d765a85f4aed48fb80608b99a8afabc6e5a00275d15bc",
+        "examinedBytes": 1065008,
+        "examinedChannels": 266252,
+        "tileCount": 4,
+        "reservedWorkingBytes": 2102272
+      },
+      "candidateDigest": {
+        "sourceDigestAlgorithm": "sha256-native-source-v1",
+        "sourceDigest": "7dbe6d7f9d046eba5b08a08c9b73979610505d06a4fafd35eebd029414ea4440",
+        "examinedBytes": 1065008,
+        "examinedChannels": 266252,
+        "tileCount": 4,
+        "reservedWorkingBytes": 2102272
+      },
+      "allocation": {
+        "resources": {
+          "textures": 1,
+          "sourceBytes": 532504,
+          "maskBytes": 0,
+          "selectionBytes": 0,
+          "estimatedTextureBytes": 532504,
+          "unclassifiedTextures": 0
+        },
+        "pool": {
+          "acquired": 0,
+          "idle": 1,
+          "acquiredBytes": 0,
+          "idleBytes": 532504,
+          "estimatedTextureBytes": 532504
+        },
+        "captures": {
+          "captures": 2,
+          "retainedBytes": 1065008,
+          "disposed": false
+        },
+        "accumulatorBytes": 532504,
+        "effectCacheBytes": 0,
+        "estimatedMainTextureBytes": 2662520
+      },
+      "peakReservedCpuBytes": 2102272,
+      "textureCensus": {
+        "allocatedBytes": 1597512,
+        "peakAllocatedBytes": 2662520,
+        "textures": 3,
+        "peakTextures": 5,
+        "unclassifiedAllocations": 0
+      },
+      "parity": true,
+      "stateRestored": true,
+      "compositesForTwoHashes": 2
+    },
+    {
+      "width": 2000,
+      "height": 1500,
+      "storage": "rgba16f-float32",
+      "captureMs": 8.800000071525574,
+      "sourceDigestMs": 609.2999999523163,
+      "candidateDigestMs": 490.5,
+      "sourceDigest": {
+        "sourceDigestAlgorithm": "sha256-native-source-v1",
+        "sourceDigest": "7ce22c17ab03d054ef18ed6401f084f4ad83efb030a8396efc538934f6798530",
+        "examinedBytes": 48000000,
+        "examinedChannels": 12000000,
+        "tileCount": 48,
+        "reservedWorkingBytes": 9241600
+      },
+      "candidateDigest": {
+        "sourceDigestAlgorithm": "sha256-native-source-v1",
+        "sourceDigest": "ca92e3e7f0077f821f518d6f0e4c151f4e72fe3a8ac3fd1b9f7ffcc5217da0c2",
+        "examinedBytes": 48000000,
+        "examinedChannels": 12000000,
+        "tileCount": 48,
+        "reservedWorkingBytes": 9241600
+      },
+      "allocation": {
+        "resources": {
+          "textures": 1,
+          "sourceBytes": 24000000,
+          "maskBytes": 0,
+          "selectionBytes": 0,
+          "estimatedTextureBytes": 24000000,
+          "unclassifiedTextures": 0
+        },
+        "pool": {
+          "acquired": 0,
+          "idle": 1,
+          "acquiredBytes": 0,
+          "idleBytes": 24000000,
+          "estimatedTextureBytes": 24000000
+        },
+        "captures": {
+          "captures": 2,
+          "retainedBytes": 48000000,
+          "disposed": false
+        },
+        "accumulatorBytes": 24000000,
+        "effectCacheBytes": 0,
+        "estimatedMainTextureBytes": 120000000
+      },
+      "peakReservedCpuBytes": 9241600,
+      "textureCensus": {
+        "allocatedBytes": 72000000,
+        "peakAllocatedBytes": 120000000,
+        "textures": 3,
+        "peakTextures": 5,
+        "unclassifiedAllocations": 0
+      },
+      "parity": true,
+      "stateRestored": true,
+      "compositesForTwoHashes": 2
+    }
+  ],
+  "qualification": "Real Compositor source/candidate raw SHA parity and private ownership only; public adapter scale admission is separate."
+}
