@@ -1,11 +1,11 @@
-import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { pngFixture } from '@/lib/referenceImages/testFixtures';
 import { appendCreativeMemoryEventV1, deleteCreativeExampleV1, revokeCreativeMemorySettlementV1, saveCreativeExampleV1 } from './creativeExampleDb';
-import { clearCreativeExampleDataV1, runCreativeExampleTransactionV1, saveProject } from './libraryDb';
-import { deleteProjectContextRecordV1, loadProjectContextV1, saveProjectContextRecordV1, type SaveProjectContextRecordV1 } from './creativeContinuityDb';
+import { clearCreativeExampleDataV1, readProjectIncarnationV1, loadProjectStrict, runCreativeExampleTransactionV1, mutateProject, saveProject } from './libraryDb';
+import { deleteProjectContextRecordV1, loadProjectContextV1, pushProjectDocumentVersionWithCurrentContextV1, readProjectContextV1, withCurrentProjectContextV1, saveProjectContextRecordV1, type ProjectContextTicketV1, type SaveProjectContextRecordV1 } from './creativeContinuityDb';
 
 let example: CreativeProjectExampleV1;
 const request = (id = 'direction'): SaveProjectContextRecordV1 => ({ projectId: 'project', id, assignmentId: null,
@@ -105,5 +105,129 @@ describe('explicit canonical project context persistence', () => {
     expect(await clearCreativeExampleDataV1()).toBe(true);
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [], brief: { objective: 'Natural light' } });
     expect(await saveProjectContextRecordV1(request())).toEqual({ code: 'refused', reason: 'reference-unavailable' });
+  });
+});
+
+
+describe('process-local context tickets and the synchronous final fence', () => {
+  it('binds exact inspected revisions and refuses a reconstructed ticket', async () => {
+    await saveProjectContextRecordV1(request());
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 2,
+      records: [{ id: 'direction', revision: 1 }], briefRevision: 1 });
+    expect(read.status).toBe('current');
+    if (read.status !== 'current') throw new Error('Expected current context');
+    expect(read.manifest.dependencies.map(row => row.kind)).toEqual(['direction', 'project-brief']);
+    const action = vi.fn(() => 'native-result');
+    expect(await withCurrentProjectContextV1({} as ProjectContextTicketV1, 'a'.repeat(64), action)).toEqual({ status: 'unavailable', reason: 'invalid' });
+    expect(action).not.toHaveBeenCalled();
+    expect(await withCurrentProjectContextV1(read.ticket, 'f'.repeat(64), action)).toEqual({ status: 'unavailable', reason: 'invalid' });
+    expect(action).not.toHaveBeenCalled();
+    expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, action)).toEqual({ status: 'action-ran', value: 'native-result', storage: 'completed' });
+    expect(await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 2,
+      records: [{ id: 'direction', revision: 2 }], briefRevision: null })).toMatchObject({ status: 'stale' });
+  });
+
+  it('blocks an old ticket after Delete without calling its native tail', async () => {
+    await saveProjectContextRecordV1(request());
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 2, records: [{ id: 'direction', revision: 1 }], briefRevision: null });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    await deleteProjectContextRecordV1({ projectId: 'project', id: 'direction', expectedProjectRevision: 2, expectedRevision: 1 });
+    const action = vi.fn(() => 'native-result');
+    expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, action)).toMatchObject({ status: 'stale' });
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it('binds both Erase epochs even when an explicit saved brief remains byte-identical', async () => {
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: 1 });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    await clearCreativeExampleDataV1();
+    const action = vi.fn(() => 'native-result');
+    expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, action)).toMatchObject({ status: 'stale' });
+    expect(action).not.toHaveBeenCalled();
+    const fresh = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: 1 });
+    if (fresh.status !== 'current') throw new Error('Expected fresh explicit inclusion');
+    expect(fresh.manifest.lifecycleDigest).not.toBe(read.manifest.lifecycleDigest);
+  });
+
+  it('orders the synchronous action before a competing included-brief edit', async () => {
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: 1 });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    const order: string[] = [];
+    let write: Promise<unknown> | undefined;
+    expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, () => {
+      write = mutateProject('project', project => {
+        order.push('brief-write');
+        return { ...project, brief: { objective: 'Cool light', keep: [], avoid: [], successChecks: [], updatedAt: 2 } };
+      });
+      order.push('native-tail');
+      return 'native-result';
+    })).toMatchObject({ status: 'action-ran' });
+    await write;
+    expect(order).toEqual(['native-tail', 'brief-write']);
+    expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, () => 'unexpected')).toMatchObject({ status: 'stale' });
+  });
+
+  it('preserves an already returned native receipt if the read transaction subsequently aborts', async () => {
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: 1 });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    const transaction = IDBDatabase.prototype.transaction;
+    let active: IDBTransaction | undefined;
+    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+      const tx = transaction.apply(this, args);
+      if (tx.objectStoreNames.contains('creativeContinuity')) active = tx;
+      return tx;
+    });
+    expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, () => {
+      active?.abort(); return { native: 'proven' };
+    })).toEqual({ status: 'action-ran', value: { native: 'proven' }, storage: 'failed-after-action' });
+  });
+
+  it('refuses async callbacks and reports a thrown tail without promising no dispatch', async () => {
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: 1 });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    const action = vi.fn();
+    // @ts-expect-error -- The host tail must not return a Promise, even if incorrectly supplied at runtime.
+    expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, async () => { action(); return 'late'; })).toEqual({ status: 'unavailable', reason: 'invalid' });
+    expect(action).not.toHaveBeenCalled();
+    expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, () => { throw new Error('Native result lost'); })).toEqual({ status: 'action-result-unavailable', reason: 'threw' });
+  });
+});
+
+
+describe('Library archive-head context transaction join', () => {
+  it('archives the exact old head before a queued context erase and refuses reuse afterward', async () => {
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [{ id: 'doc', title: 'Photo',
+      width: 2, height: 2, layerCount: 1, thumbnail: '', source: { kind: 'snapshot', tileDocumentId: 'old-head' }, addedAt: 1 }] });
+    const incarnation = await readProjectIncarnationV1('project');
+    if (!incarnation) throw new Error('Expected project identity');
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: null });
+    if (read.status !== 'current') throw new Error('Expected context ticket');
+    let erase: Promise<boolean> | undefined;
+    const options = { expectedHeadTileDocumentId: 'old-head', expectedHeadRevisionAtAdd: null, expectedVersionCount: 0,
+      expectedProjectUpdatedAt: 1, expectedProjectIncarnation: incarnation, contextTicket: read.ticket, expectedContextManifestDigest: read.manifest.manifestDigest,
+      assertMaySave: () => { erase = clearCreativeExampleDataV1(); return true; } };
+    const result = await pushProjectDocumentVersionWithCurrentContextV1('project', 'doc', { tileDocumentId: 'new-head', estimatedBytes: 16 }, 'version', 2, options);
+    expect(result).toMatchObject({ status: 'changed', project: { documents: [{ source: { tileDocumentId: 'new-head' }, versions: [{ tileDocumentId: 'old-head' }] }] } });
+    await erase;
+    expect(await pushProjectDocumentVersionWithCurrentContextV1('project', 'doc', { tileDocumentId: 'late-head', estimatedBytes: 16 }, 'late-version', 3,
+      { ...options, expectedHeadTileDocumentId: 'new-head', expectedVersionCount: 1, expectedProjectUpdatedAt: 2, assertMaySave: () => true }))
+      .toEqual({ status: 'refused', reason: 'context-moved' });
+    expect((await loadProjectStrict('project'))?.documents[0].source).toMatchObject({ tileDocumentId: 'new-head' });
+  });
+
+  it('refuses a changed source revision or project incarnation before archiving any version', async () => {
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [{ id: 'doc', title: 'Photo',
+      width: 2, height: 2, layerCount: 1, thumbnail: '', source: { kind: 'snapshot', tileDocumentId: 'old-head' }, addedAt: 1, revisionAtAdd: 2 }] });
+    const incarnation = await readProjectIncarnationV1('project');
+    if (!incarnation) throw new Error('Expected project identity');
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: null });
+    if (read.status !== 'current') throw new Error('Expected context ticket');
+    const options = { expectedHeadTileDocumentId: 'old-head', expectedHeadRevisionAtAdd: 1, expectedVersionCount: 0,
+      expectedProjectUpdatedAt: 1, expectedProjectIncarnation: incarnation, contextTicket: read.ticket, expectedContextManifestDigest: read.manifest.manifestDigest, assertMaySave: () => true };
+    expect(await pushProjectDocumentVersionWithCurrentContextV1('project', 'doc', { tileDocumentId: 'new-head', estimatedBytes: 16 }, 'version', 2, options))
+      .toEqual({ status: 'refused', reason: 'head-moved' });
+    expect(await pushProjectDocumentVersionWithCurrentContextV1('project', 'doc', { tileDocumentId: 'new-head', estimatedBytes: 16 }, 'version', 2,
+      { ...options, expectedHeadRevisionAtAdd: 2, expectedProjectIncarnation: crypto.randomUUID() })).toEqual({ status: 'refused', reason: 'context-moved' });
+    expect((await loadProjectStrict('project'))?.documents[0].versions).toBeUndefined();
   });
 });

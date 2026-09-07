@@ -1,10 +1,12 @@
 /** Project-local intent persistence. Stored rows never grant execution or sharing authority. */
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import type { ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { sha256Text } from '@/lib/automation/core/digest';
+import { digestProjectContextManifestV1, digestProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
-import type { LibraryProjectBriefV1 } from './types';
-import { creativeContinuityMetadataUsageV1, creativeContinuityProjectIdV1, runCreativeExampleTransactionV1 } from './libraryDb';
+import type { LibraryProject, LibraryProjectBriefV1 } from './types';
+import { creativeContinuityMetadataUsageV1, creativeContinuityProjectIdV1, pushProjectDocumentVersionIfCapacityV1, runCreativeExampleTransactionV1 } from './libraryDb';
 import { inspectCreativeExampleStorageV1, loadCreativeExamplesV1, type CreativeExampleTotalsV1,
   type CreativeExampleSnapshotResultV1 } from './creativeExampleDb';
 
@@ -190,4 +192,149 @@ export async function deleteProjectContextRecordV1(input: Readonly<{
       return { code: 'deleted', projectRevision, revision: row.revision };
     });
   } catch { return refused('storage-unavailable'); }
+}
+
+export interface ProjectContextSelectionV1 {
+  readonly projectId: string; readonly expectedProjectRevision: number;
+  readonly records: readonly Readonly<{ id: string; revision: number }>[];
+  readonly briefRevision: number | null;
+}
+declare const ticketBrand: unique symbol;
+/** Process-local identity only; JSON, manifest digests and reconstructed objects are not tickets. */
+export interface ProjectContextTicketV1 { readonly [ticketBrand]: true }
+export type ProjectContextReadV1 =
+  | Readonly<{ status: 'current'; manifest: ProjectContextManifestV1; ticket: ProjectContextTicketV1 }>
+  | Readonly<{ status: 'stale' | 'unavailable' | 'revocation-uncertain'; reason: ProjectContextRefusalV1 }>;
+interface ContextCapture {
+  fingerprint: string; epochs: string; parsed: ParsedContext; examples: ReadyExamples; brief: LibraryProjectBriefV1 | null;
+}
+interface ContextTicketState { selection: ProjectContextSelectionV1; capture: ContextCapture; manifest: ProjectContextManifestV1 }
+const tickets = new WeakMap<ProjectContextTicketV1, ContextTicketState>();
+
+function captureContext(selection: ProjectContextSelectionV1, projects: readonly LibraryProject[],
+  values: readonly unknown[], continuity: readonly unknown[]): ContextCapture | null {
+  const project = projects.find(project => project.id === selection.projectId);
+  const parsed = parseContext(continuity, selection.projectId);
+  const examples = inspectCreativeExampleStorageV1(selection.projectId, projects, values, continuity);
+  if (!project || !parsed || parsed.paused || examples.code !== 'ready' || parsed.revision !== selection.expectedProjectRevision) return null;
+  if (selection.briefRevision !== null && (!project.brief || project.brief.updatedAt !== selection.briefRevision)) return null;
+  for (const selected of selection.records) {
+    const row = parsed.records.find(row => row.recordId === selected.id && row.revision === selected.revision);
+    if (!row || parsed.revoked.has(row.recordId)) return null;
+    const status = disposition(row.payload, examples);
+    if (status === 'missing-reference' || status === 'revoked') return null;
+  }
+  const localContext = continuity.filter(value => isExactDataRecord(value) && (value.id === 'lifecycle'
+    || typeof value.id === 'string' && creativeContinuityProjectIdV1(value.id) === selection.projectId));
+  const legacyLifecycle = values.find(value => isExactDataRecord(value) && value.id === 'lifecycle');
+  const contextLifecycle = continuity.find(value => isExactDataRecord(value) && value.id === 'lifecycle');
+  const epochs = canonicalStableJson({ legacy: isExactDataRecord(legacyLifecycle) ? legacyLifecycle.epoch : null,
+    context: isExactDataRecord(contextLifecycle) ? contextLifecycle.epoch : null }, canonicalBudget);
+  const brief = selection.briefRevision === null ? null : project.brief ?? null;
+  return { parsed, examples, brief, epochs,
+    fingerprint: canonicalStableJson({ projectId: selection.projectId, brief, epochs, localContext, examples }, canonicalBudget) };
+}
+
+/** Explicit inclusion snapshot, never an execution or provider-sharing grant. */
+export async function readProjectContextV1(input: ProjectContextSelectionV1): Promise<ProjectContextReadV1> {
+  if (!validId(input.projectId) || !positive(input.expectedProjectRevision) || !Array.isArray(input.records)
+    || input.records.length > 24 || input.records.some(record => !validId(record.id) || record.id === 'state' || !positive(record.revision))
+    || new Set(input.records.map(record => record.id)).size !== input.records.length
+    || !(input.briefRevision === null || Number.isSafeInteger(input.briefRevision) && input.briefRevision >= 0)) {
+    return { status: 'unavailable', reason: 'invalid' };
+  }
+  const selection = Object.freeze({ ...input, records: Object.freeze(input.records.map(record => Object.freeze({ ...record }))) });
+  try {
+    const checked = await loadCreativeExamplesV1(selection.projectId);
+    if (checked.code !== 'ready') return { status: 'unavailable', reason: 'reference-unavailable' };
+    const capture = await runCreativeExampleTransactionV1('readonly', (projects, values, _store, continuity) =>
+      captureContext(selection, projects, values, continuity));
+    if (!capture || !same(capture.examples, checked)) return { status: 'stale', reason: 'stale' };
+    const dependencies: ContextDependencyV1[] = [];
+    for (const selected of selection.records) {
+      const row = capture.parsed.records.find(row => row.recordId === selected.id);
+      if (!row) return { status: 'stale', reason: 'stale' };
+      const digest = await digestProjectContextPayloadV1(row.payload);
+      if (!digest) return { status: 'unavailable', reason: 'invalid' };
+      dependencies.push({ kind: row.payload.kind, id: row.recordId, revision: row.revision, digest });
+    }
+    if (capture.brief) dependencies.push({ kind: 'project-brief', id: selection.projectId, revision: capture.brief.updatedAt,
+      digest: await sha256Text(canonicalStableJson(capture.brief, canonicalBudget), { domain: 'project-context-brief-v1' }) });
+    dependencies.sort((left, right) => left.kind.localeCompare(right.kind) || left.id.localeCompare(right.id));
+    const candidate: ProjectContextManifestV1 = { version: 'project-context-manifest-v1', projectId: selection.projectId,
+      projectRevision: capture.parsed.revision, lifecycleDigest: await sha256Text(capture.epochs, { domain: 'project-context-lifecycle-v1' }),
+      dependencies: Object.freeze(dependencies.map(value => Object.freeze(value))), manifestDigest: '0'.repeat(64) };
+    const manifestDigest = await digestProjectContextManifestV1(candidate);
+    if (!manifestDigest) return { status: 'unavailable', reason: 'invalid' };
+    const manifest = Object.freeze({ ...candidate, manifestDigest });
+    return await runCreativeExampleTransactionV1('readonly', (projects, values, _store, continuity) => {
+      const current = captureContext(selection, projects, values, continuity);
+      if (!current || current.fingerprint !== capture.fingerprint) return { status: 'stale', reason: 'stale' };
+      const ticket = Object.freeze({}) as ProjectContextTicketV1;
+      tickets.set(ticket, { selection, capture, manifest });
+      return { status: 'current', manifest, ticket };
+    });
+  } catch { return { status: 'revocation-uncertain', reason: 'storage-unavailable' }; }
+}
+
+export type ProjectContextActionResultV1<T> =
+  | Readonly<{ status: 'action-ran'; value: T; storage: 'completed' | 'failed-after-action' }>
+  | Readonly<{ status: 'stale' | 'unavailable' | 'revocation-uncertain'; reason: ProjectContextRefusalV1 }>
+  | Readonly<{ status: 'action-result-unavailable'; reason: 'threw' | 'async-action' }>;
+
+/** Host composition only: invoke a checked synchronous native tail while context writers are excluded. */
+export async function withCurrentProjectContextV1<T>(ticket: ProjectContextTicketV1, expectedManifestDigest: string,
+  action: () => T & (T extends PromiseLike<unknown> ? never : unknown)): Promise<ProjectContextActionResultV1<T>> {
+  const state = tickets.get(ticket);
+  if (!state || state.manifest.manifestDigest !== expectedManifestDigest || action.constructor.name === 'AsyncFunction') return { status: 'unavailable', reason: 'invalid' };
+  let started = false;
+  let invalidAsync = false;
+  let ran = false;
+  let value: T;
+  try {
+    return await runCreativeExampleTransactionV1('readonly', (projects, values, _store, continuity) => {
+      const current = captureContext(state.selection, projects, values, continuity);
+      if (!current || current.fingerprint !== state.capture.fingerprint) return { status: 'stale', reason: 'stale' };
+      started = true;
+      value = action();
+      if (value !== null && (typeof value === 'object' || typeof value === 'function') && 'then' in value) {
+        invalidAsync = true;
+        throw new Error('A project-context commit tail must be synchronous.');
+      }
+      ran = true;
+      return { status: 'action-ran', value, storage: 'completed' };
+    });
+  } catch {
+    // A later IDB abort does not undo native pixels/history already settled by the action.
+    return ran ? { status: 'action-ran', value: value!, storage: 'failed-after-action' }
+      : started ? { status: 'action-result-unavailable', reason: invalidAsync ? 'async-action' : 'threw' }
+        : { status: 'revocation-uncertain', reason: 'storage-unavailable' };
+  }
+}
+
+
+/** Library transaction seam only. A boolean projection is not a publication witness. */
+export function projectContextTicketMatchesStorageV1(ticket: ProjectContextTicketV1, projectId: string, expectedManifestDigest: string,
+  projects: readonly LibraryProject[], examples: readonly unknown[], continuity: readonly unknown[]): boolean {
+  const state = tickets.get(ticket);
+  if (!state || state.selection.projectId !== projectId || state.manifest.manifestDigest !== expectedManifestDigest) return false;
+  try { return captureContext(state.selection, projects, examples, continuity)?.fingerprint === state.capture.fingerprint; }
+  catch { return false; }
+}
+
+/** Final Keep only: archive and install atomically with all three context stores in the write transaction. */
+export async function pushProjectDocumentVersionWithCurrentContextV1(
+  projectId: string, refId: string, next: Parameters<typeof pushProjectDocumentVersionIfCapacityV1>[2],
+  versionId: string, savedAt: number, options: Readonly<{
+    expectedHeadTileDocumentId: string; expectedHeadRevisionAtAdd: number | null; expectedVersionCount: number;
+    expectedProjectUpdatedAt: number; expectedProjectIncarnation: string; contextTicket: ProjectContextTicketV1; expectedContextManifestDigest: string;
+    assertMaySave: () => boolean;
+  }>,
+): ReturnType<typeof pushProjectDocumentVersionIfCapacityV1> {
+  return pushProjectDocumentVersionIfCapacityV1(projectId, refId, next, versionId, savedAt, {
+    mode: 'archive-head', expectedHeadTileDocumentId: options.expectedHeadTileDocumentId,
+    expectedHeadRevisionAtAdd: options.expectedHeadRevisionAtAdd, expectedVersionCount: options.expectedVersionCount,
+    expectedProjectUpdatedAt: options.expectedProjectUpdatedAt, assertMaySave: options.assertMaySave,
+    projectContext: { ticket: options.contextTicket, incarnation: options.expectedProjectIncarnation, manifestDigest: options.expectedContextManifestDigest },
+  });
 }

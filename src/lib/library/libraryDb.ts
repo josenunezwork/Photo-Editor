@@ -371,6 +371,8 @@ export type ProjectMutationResult =
 
 interface ProjectRows {
   values: readonly unknown[];
+  creativeExamples?: readonly unknown[];
+  creativeContinuity?: readonly unknown[];
   projects: LibraryProject[];
   maintenance: Map<string, TileMaintenanceRecord>;
   corruptMaintenanceCount: number;
@@ -404,20 +406,27 @@ function requireIdb(operation: string): void {
 async function transactProjectRows<T>(
   work: (rows: ProjectRows, store: IDBObjectStore) => T,
   deleteCreativeProjectId?: string,
+  readContext = false,
 ): Promise<T> {
   requireIdb('maintain Library projects');
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
-    const tx = db.transaction(deleteCreativeProjectId === undefined
+    const tx = db.transaction(deleteCreativeProjectId === undefined && !readContext
       ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE], 'readwrite');
     const store = tx.objectStore(PROJECTS_STORE);
     const request = store.getAll();
     let result: T | undefined;
     let hasResult = false;
     let operationError: unknown;
-    request.onsuccess = () => {
+    const contextReads = readContext ? [tx.objectStore(CREATIVE_EXAMPLES_STORE).getAll(), tx.objectStore(CREATIVE_CONTINUITY_STORE).getAll()] : [];
+    let reads = 0;
+    const ready = () => {
+      reads += 1;
+      if (reads !== 1 + contextReads.length) return;
       try {
-        result = work(classifyProjectRows(request.result as unknown[]), store);
+        const rows = classifyProjectRows(request.result as unknown[]);
+        if (readContext) { rows.creativeExamples = contextReads[0].result as unknown[]; rows.creativeContinuity = contextReads[1].result as unknown[]; }
+        result = work(rows, store);
         if (deleteCreativeProjectId !== undefined) {
           const companions = tx.objectStore(CREATIVE_EXAMPLES_STORE);
           const lifecycle = companions.get('lifecycle');
@@ -452,6 +461,8 @@ async function transactProjectRows<T>(
         tx.abort();
       }
     };
+    request.onsuccess = ready;
+    for (const contextRead of contextReads) contextRead.onsuccess = ready;
     request.onerror = () => {
       operationError = request.error ?? new Error('Failed to scan Library project rows.');
     };
@@ -1056,10 +1067,16 @@ export async function mutateProjectTileReferences(
   transform: (project: LibraryProject) => LibraryProject | null,
   reason: TileMaintenanceReason,
   now = Date.now(),
+  context?: { ticket: import('./creativeContinuityDb').ProjectContextTicketV1; incarnation: string; manifestDigest: string; refused: () => void },
 ): Promise<ProjectMutationResult> {
+  const check = context ? (await import('./creativeContinuityDb')).projectContextTicketMatchesStorageV1 : null;
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const project = rows.projects.find((candidate) => candidate.id === projectId);
     if (!project) return { status: 'missing' } as const;
+    if (context && (projectIncarnation(rows, projectId) !== context.incarnation || !check?.(context.ticket, projectId, context.manifestDigest,
+      rows.projects, rows.creativeExamples ?? [], rows.creativeContinuity ?? []))) {
+      context.refused(); return { status: 'no-op', project } as const;
+    }
     const next = transform(project);
     if (!next || next === project) return { status: 'no-op', project } as const;
     if (next.id !== projectId) throw new Error('A library project mutation cannot change the project id.');
@@ -1074,7 +1091,7 @@ export async function mutateProjectTileReferences(
     cancelMaintenanceForReferences(store, afterIds);
     journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
     return { status: 'changed', project: next } as const;
-  }));
+  }, undefined, context !== undefined));
 }
 
 /**
@@ -1189,6 +1206,7 @@ export async function pushProjectDocumentVersion(
 export type CapacitySafeVersionRefusalV1 =
   | 'version-slots-full'
   | 'source-moved'
+  | 'context-moved'
   | 'ref-not-snapshot'
   // CR9 § 3A — the compare-and-swap refusals. Each one names exactly which
   // expectation moved under the caller between reservation and commit.
@@ -1233,6 +1251,8 @@ export interface CapacitySafeVersionOptionsV1 {
   readonly mode: 'archive-head' | 'preserve-head' | 'install-head';
   /** The head tile this caller believes is installed right now. */
   readonly expectedHeadTileDocumentId?: string;
+  readonly expectedHeadRevisionAtAdd?: number | null;
+  readonly projectContext?: Readonly<{ ticket: import('./creativeContinuityDb').ProjectContextTicketV1; incarnation: string; manifestDigest: string }>;
   /** The number of retained versions this caller believes exists right now. */
   readonly expectedVersionCount?: number;
   /** The project `updatedAt` this caller believes is current right now. */
@@ -1259,7 +1279,7 @@ export async function pushProjectDocumentVersionIfCapacityV1(
   options?: CapacitySafeVersionOptionsV1,
 ): Promise<CapacitySafeVersionResultV1> {
   // Freeze the supplied expectations before waiting for the lock/transaction.
-  options = options ? { ...options } : undefined;
+  options = options ? { ...options, ...(options.projectContext ? { projectContext: { ...options.projectContext } } : {}) } : undefined;
   next = { ...next };
   const mode = options?.mode ?? 'archive-head';
   // The transform runs exactly once, inside the transaction, so this closure is
@@ -1285,6 +1305,9 @@ export async function pushProjectDocumentVersionIfCapacityV1(
         && options.expectedHeadTileDocumentId !== ref.source.tileDocumentId) {
         refusal = 'head-moved';
         return null;
+      }
+      if (options.expectedHeadRevisionAtAdd !== undefined && options.expectedHeadRevisionAtAdd !== (ref.revisionAtAdd ?? null)) {
+        refusal = 'head-moved'; return null;
       }
       if (options.expectedVersionCount !== undefined && options.expectedVersionCount !== retained.length) {
         refusal = 'version-count-moved';
@@ -1389,7 +1412,7 @@ export async function pushProjectDocumentVersionIfCapacityV1(
       updatedAt: Math.max(savedAt, project.updatedAt + 1),
       documents: project.documents.map((document) => (document.id === refId ? updatedRef : document)),
     };
-  }, 'version-eviction', savedAt);
+  }, 'version-eviction', savedAt, options?.projectContext ? { ...options.projectContext, refused: () => { refusal = 'context-moved'; } } : undefined);
 
   if (result.status === 'changed') return { status: 'changed', project: result.project };
   // A refusal survives a `no-op`; a missing project or ref does not set one.
