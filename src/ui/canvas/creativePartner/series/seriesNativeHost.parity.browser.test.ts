@@ -1,0 +1,101 @@
+import { chromium } from '@playwright/test';
+import { describe, expect, it } from 'vitest';
+import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
+
+/** Detached native proof/rebuild qualification; mounted Library Keep remains a separate gate. */
+describe('detached series native parity', () => {
+  it.each([false, true])('preserves S0/S2/S3 source resources and rebuilds exact native evidence (RGBA8=%s)', async forceRgba8 => {
+    const { server, url } = await startModuleBrowserServer();
+    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    try {
+      const page = await browser.newPage(); await page.goto(url);
+      const results = await page.evaluate(async fallback => {
+        const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+        const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+        const native = await (0, eval)('import("/src/ui/canvas/creativePartner/series/seriesNativeHost.ts")') as typeof import('./seriesNativeHost');
+        const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
+        const digest = await (0, eval)('import("/src/lib/automation/core/digest.ts")') as typeof import('@/lib/automation/core/digest');
+        const originalGetContext = HTMLCanvasElement.prototype.getContext;
+        if (fallback) {
+          HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof originalGetContext>) {
+            const context = Reflect.apply(originalGetContext, this, args);
+            if (args[0] === 'webgl2' && context) {
+              const gl = context as WebGL2RenderingContext; const getExtension = gl.getExtension.bind(gl);
+              gl.getExtension = name => name === 'EXT_color_buffer_float' ? null : getExtension(name);
+            }
+            return context;
+          } as typeof originalGetContext;
+        }
+        const rows = [];
+        try {
+          for (const tier of ['S0', 'S2', 'S3'] as const) {
+            const width = 64; const height = 32;
+            const base = layers.createRasterLayer({ id: 'base', name: 'Base', width, height });
+            if (tier === 'S2') base.effects.push({ id: 'existing-exposure', type: 'exposure', enabled: true, params: { exposure: -0.25 } });
+            const source = docs.createDocument({ id: `source-${tier}`, name: 'Source', width, height, layers: [base], activeLayerId: base.id });
+            if (tier === 'S3') source.layers.push({ ...layers.createRasterLayer({ id: 'upper', name: 'Upper', width, height }), opacity: 0.4, hasMask: true, maskEnabled: true });
+            const originalModel = JSON.stringify(source);
+            const pixels = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : 60 + (Math.floor(index / 4) + index % 4 * 13) % 80);
+            const upper = Uint8Array.from(pixels, (value, index) => index % 4 === 3 ? 160 : value + 8);
+            const mask = Uint8Array.from({ length: pixels.length }, (_, index) => index % 4 === 3 ? 255 : Math.floor(index / 4) % 2 ? 64 : 192);
+            const resources = new Map([['base-resource', pixels], ['upper-resource', upper], ['mask-resource', mask]]);
+            const project: import('@/lib/library/types').LibraryProject = { id: 'project-1', name: 'Photos', createdAt: 1, updatedAt: 2,
+              documents: [{ id: 'target-1', title: 'Photo', width, height, layerCount: source.layers.length, thumbnail: null,
+                source: { kind: 'snapshot', tileDocumentId: 'library/source' }, addedAt: 1, revisionAtAdd: 3 }] };
+            const head = { documentRefId: 'target-1', headTileDocumentId: 'library/source', headRevisionAtAdd: 3, versionCount: 0 };
+            const host = native.createSeriesNativeHostV1({ readProject: async () => project, readIncarnation: async () => 'generation',
+              readHeader: async () => ({ fidelity: 'editable', document: source, resourceIds: [...resources.keys()],
+                layerSourceResourceIds: new Map(source.layers.map(layer => [layer.id, `${layer.id}-resource`])), layerMaskResourceIds: new Map(tier === 'S3' ? [['upper', 'mask-resource']] : []) }),
+              readResource: async (_tile, resourceId) => { const data = resources.get(resourceId); return data ? { width, height, data: new Uint8Array(data) } : null; } });
+            const request = { mode: 'initial' as const, projectId: project.id, projectIncarnation: 'generation', head,
+              assignmentId: 'assignment-1', draftId: `draft-${tier}`, intentRevision: 1, values: [{ kind: 'exposure' as const, exposureMilliEv: 250 }, { kind: 'temperature' as const, temperaturePermille: 40, tintPermille: 0 }], anchor: null };
+            try {
+              const prepared = await host.preparation.prepare(request, new AbortController().signal);
+              if (prepared.code !== 'prepared') throw new Error(`${tier} Prepare: ${prepared.reason}`);
+              let saves = 0;
+              const unavailable = await host.publication.withSnapshot(prepared.token, new AbortController().signal, async () => { saves++; return true; });
+              const rebuilt = await host.publication.rebuild({ mode: 'exact-rebuild', projectId: project.id, projectIncarnation: 'generation', head,
+                draft: prepared.draft, evidence: prepared.evidence }, new AbortController().signal);
+              if (rebuilt.code !== 'prepared') throw new Error(`${tier} Rebuild: ${rebuilt.reason}`);
+              const oracle = await host.publication.withSnapshot(rebuilt.token, new AbortController().signal, async snapshot => {
+                saves++;
+                const renderer = new engine.Compositor(document.createElement('canvas'));
+                try {
+                  for (const layer of snapshot.document.layers) {
+                    const resource = snapshot.readLayerPixels(layer);
+                    if (resource) {
+                      renderer.uploadPixelsToLayer(layer.id, width, height, resource.data);
+                      if (!renderer.captureLayerResourceWitness(layer.id, width, height)) throw new Error('Oracle source upload failed');
+                    }
+                    const storedMask = snapshot.readMaskPixels?.(layer);
+                    if (storedMask) renderer.resources.uploadMaskData(layer.id, width, height, Float32Array.from({ length: width * height }, (_, index) => storedMask.data[index * 4]! / 255));
+                  }
+                  const raw = renderer.captureCreativeNativeSnapshot(snapshot.document);
+                  if (!raw) throw new Error('Oracle native frame unavailable');
+                  const outputDigest = await digest.sha256Bytes(new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength).slice());
+                  const output = renderer.readCompositePixelsSrgb(snapshot.document);
+                  return { outputDigest, storage: raw.storage, compositeMatches: output.data.every((value, index) => value === snapshot.composite.data[index]),
+                    basePixelsMatch: snapshot.readLayerPixels(snapshot.document.layers[0]!)!.data.every((value, index) => value === pixels[index]),
+                    nativeLayerCount: snapshot.document.layers.length, originalLayerCount: source.layers.length };
+                } finally { renderer.dispose(); }
+              });
+              const repeated = await host.publication.withSnapshot(rebuilt.token, new AbortController().signal, async () => { saves++; return true; });
+              rows.push({ tier, sourceUnchanged: JSON.stringify(source) === originalModel, unavailable, repeated, saves,
+                evidenceMatches: JSON.stringify(prepared.evidence) === JSON.stringify(rebuilt.evidence), expectedDigest: rebuilt.evidence.outputDigest, oracle });
+            } finally { host.dispose(); }
+          }
+        } finally { HTMLCanvasElement.prototype.getContext = originalGetContext; }
+        return rows;
+      }, forceRgba8);
+      expect(results).toHaveLength(3);
+      for (const result of results) {
+        expect(result.sourceUnchanged).toBe(true); expect(result.evidenceMatches).toBe(true);
+        expect(result.unavailable).toBeNull(); expect(result.repeated).toBeNull(); expect(result.saves).toBe(1);
+        expect(result.oracle?.outputDigest).toBe(result.expectedDigest);
+        expect(result.oracle?.compositeMatches).toBe(true); expect(result.oracle?.basePixelsMatch).toBe(true);
+        expect(result.oracle?.storage).toBe(forceRgba8 ? 'rgba8' : 'rgba16f-float32');
+        expect(result.oracle?.nativeLayerCount).toBe(result.tier === 'S3' ? 3 : 1);
+      }
+    } finally { await browser.close(); await server.close(); }
+  }, 60_000);
+});
