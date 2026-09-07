@@ -2080,7 +2080,8 @@
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
-                "label": "Agent Run…",
+                "label": "Ask…",
+                "disabled": false,
                 "commandId": "editor.window.agent-run"
               },
               {
@@ -4272,7 +4273,8 @@
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
-                "label": "Agent Run…",
+                "label": "Ask…",
+                "disabled": false,
                 "commandId": "editor.window.agent-run"
               },
               {
@@ -6423,7 +6425,8 @@
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
-                "label": "Agent Run…",
+                "label": "Ask…",
+                "disabled": false,
                 "commandId": "editor.window.agent-run"
               },
               {
