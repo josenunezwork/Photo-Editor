@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
 import { BriefcaseBusiness, Loader2 } from 'lucide-react';
 
-import { isNarrowAgentWorkspace, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { agentWorkspaceUsesSheet, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -61,18 +61,22 @@ export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean,
     : 'bottom-3 right-3 sm:bottom-4 sm:right-4';
 }
 
-/** Mirrors AppShell's own agent breakpoint reading; presentation only. */
-function useNarrowAgentViewport(): boolean {
-  const [narrow, setNarrow] = useState(
-    () => typeof window !== 'undefined' && isNarrowAgentWorkspace(window.innerWidth),
+/**
+ * Mirrors AppShell's own agent presentation reading — both axes (R72/R95); presentation only.
+ * The band this feeds is owed only while Ask is the desktop column; a sheet chosen for a short
+ * viewport covers the corner exactly as one chosen for a narrow viewport does.
+ */
+function useAgentSheetViewport(): boolean {
+  const [sheet, setSheet] = useState(
+    () => typeof window !== 'undefined' && agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight),
   );
   useEffect(() => {
-    const update = () => setNarrow(isNarrowAgentWorkspace(window.innerWidth));
+    const update = () => setSheet(agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight));
     update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
-  return narrow;
+  return sheet;
 }
 
 function useAutomationJobsLauncherAskColumnBand(): boolean {
@@ -81,7 +85,7 @@ function useAutomationJobsLauncherAskColumnBand(): boolean {
   const editorPanelsVisible = useAgentWorkspaceStore((state) => state.editorPanelsVisible);
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const zenMode = useEditorStore((state) => state.zenMode);
-  const narrowViewport = useNarrowAgentViewport();
+  const narrowViewport = useAgentSheetViewport();
   return automationJobsLauncherAskColumnBandV1({
     editorPanelsVisible, hubOpen, narrowViewport, surface, workspaceOpen, zenMode,
   });
