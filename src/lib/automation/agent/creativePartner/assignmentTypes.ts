@@ -1,0 +1,195 @@
+/** CP revision 1. Inert descriptions never carry source, resource or execution authority. */
+export const CREATIVE_ASSIGNMENT_VERSION_V1 = 'creative-assignment-v1' as const;
+export const CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1 = 'creative-assignment-graph-v1' as const;
+export const CREATIVE_ASSIGNMENT_LIMITS_V1 = Object.freeze({ briefCharacters: 2000, clauses: 8, operations: 8, regions: 3, candidates: 3 });
+
+export type CreativeAssignmentInvolvementV1 = 'guide' | 'collaborate' | 'finish-draft';
+export type CreativeAssignmentSourceTierV1 = 'S0' | 'S1' | 'S2' | 'S3';
+export interface CreativeAssignmentSourceV1 {
+  readonly documentId: string;
+  readonly revision: number;
+  readonly replacementEpoch: number;
+  readonly historyEpoch: number;
+  readonly resourceGeneration: number;
+  readonly rendererGeneration: number;
+  readonly width: number;
+  readonly height: number;
+  readonly sourceDigest: string;
+  /** Domain/version is explicit; a future streamed tile digest must not impersonate it. */
+  readonly sourceDigestAlgorithm: 'sha256-native-source-v1';
+  readonly sourceTier: CreativeAssignmentSourceTierV1;
+}
+export type CreativeAssignmentScopeV1 = Readonly<{ kind: 'whole-photo' }> | Readonly<{ kind: 'region'; regionId: string }>;
+export type CreativeAssignmentOperationValueV1 =
+  | Readonly<{ kind: 'exposure'; exposureMilliEv: number }>
+  | Readonly<{ kind: 'temperature'; temperaturePermille: number; tintPermille: number }>
+  | Readonly<{ kind: 'brightness-contrast'; brightnessPermille: number; contrastPermille: number }>
+  | Readonly<{ kind: 'vibrance'; vibrancePermille: number; saturationPermille: number }>
+  | Readonly<{ kind: 'clarity'; amountPermille: number; radiusPixels: number }>
+  | Readonly<{ kind: 'gaussian-blur'; stdDevMilliPixels: number }>
+  | Readonly<{ kind: 'sharpen'; stdDevMilliPixels: number; scalePermille: number; thresholdPermille: number }>;
+/** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
+export type CreativeAssignmentOperationV1 = CreativeAssignmentOperationValueV1 & Readonly<{
+  instanceId: string;
+  scope: CreativeAssignmentScopeV1;
+}>;
+export interface CreativeAssignmentRegionV1 {
+  readonly regionId: string;
+  readonly acceptanceId: string;
+  readonly source: CreativeAssignmentSourceV1;
+  readonly referenceBranchId: string;
+  readonly referenceFrameId: string;
+  readonly width: number;
+  readonly height: number;
+  readonly mapping: 'identity-v1';
+  readonly maskGeneration: number;
+  readonly maskDigest: string;
+  readonly provenance: 'drawn' | 'local-match' | 'refined';
+  readonly polarity: 'edit-inside' | 'protect-inside';
+}
+export interface CreativeAssignmentProtectionV1 {
+  readonly regionId: string;
+  readonly referenceBranchId: string;
+  readonly referenceFrameId: string;
+  readonly referenceGraphDigest: string;
+}
+export interface CreativeAssignmentGraphV1 {
+  readonly version: typeof CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1;
+  readonly sourceDigest: string;
+  readonly operations: readonly CreativeAssignmentOperationV1[];
+  readonly regions: readonly CreativeAssignmentRegionV1[];
+  readonly protection: CreativeAssignmentProtectionV1 | null;
+}
+export interface CreativeAssignmentDraftV1 {
+  readonly assignmentId: string;
+  readonly branchId: string;
+  readonly parentBranchId: string | null;
+  readonly intentRevision: number;
+  readonly sourceDigest: string;
+  readonly graphDigest: string;
+  readonly graph: CreativeAssignmentGraphV1;
+}
+export interface CreativeAssignmentCommitAnchorV1 {
+  readonly currentSource: CreativeAssignmentSourceV1;
+  readonly publicationId: string | null;
+  readonly commandId: string | null;
+  readonly ownedGraphDigest: string;
+}
+export interface CreativeAssignmentAttemptV1 {
+  readonly sessionId: string;
+  readonly assignmentId: string;
+  readonly intentRevision: number;
+  readonly workEpoch: number;
+  readonly attemptId: string;
+  readonly source: CreativeAssignmentSourceV1;
+  readonly parentBranchId: string | null;
+  readonly origin: 'local' | 'model';
+}
+export interface CreativeAssignmentFrameV1 {
+  readonly frameId: string;
+  readonly branchId: string;
+  readonly graphDigest: string;
+  readonly attempt: CreativeAssignmentAttemptV1;
+  readonly renderGeneration: number;
+  readonly quality: 'progressive' | 'exact';
+}
+export type CreativeAssignmentSupportV1 = 'executable' | 'needs-target' | 'needs-clarification' | 'guided' | 'unsupported' | 'already-satisfied';
+export type CreativeAssignmentAssessmentV1 = 'unattempted' | 'mechanically-verified' | 'visually-supported' | 'needs-human-judgment' | 'contradicted' | 'unserved';
+export interface CreativeAssignmentClauseV1 {
+  readonly clauseId: string;
+  readonly wording: string;
+  readonly operation: CreativeAssignmentOperationValueV1 | null;
+  readonly scope: CreativeAssignmentScopeV1;
+  readonly support: CreativeAssignmentSupportV1;
+  readonly assessment: CreativeAssignmentAssessmentV1;
+  readonly dependsOn: readonly string[];
+  readonly conflictsWith: readonly string[];
+}
+export interface ContextDependencyV1 {
+  readonly kind: 'project-brief' | 'direction' | 'preference' | 'veto' | 'unresolved-choice';
+  readonly id: string;
+  readonly revision: number;
+  readonly digest: string;
+}
+export interface ProjectContextManifestV1 {
+  readonly version: 'project-context-manifest-v1';
+  readonly projectId: string;
+  readonly projectRevision: number;
+  readonly dependencies: readonly ContextDependencyV1[];
+  readonly manifestDigest: string;
+}
+export interface CreativeAssignmentBriefV1 {
+  readonly version: typeof CREATIVE_ASSIGNMENT_VERSION_V1;
+  readonly assignmentId: string;
+  readonly originalText: string;
+  readonly intentRevision: number;
+  readonly clauses: readonly CreativeAssignmentClauseV1[];
+  readonly context: ProjectContextManifestV1 | null;
+  readonly involvement: CreativeAssignmentInvolvementV1;
+}
+export interface CreativeAssignmentInputContextV1 {
+  readonly sourceDigest: string;
+  readonly intentRevision: number;
+  readonly workEpoch: number;
+  readonly parentBranchId: string | null;
+  readonly decisionId: string | null;
+}
+export type CreativeAssignmentRefusalV1 =
+  | 'invalid-input' | 'unsupported' | 'needs-source' | 'needs-target' | 'needs-clarification'
+  | 'stale-source' | 'stale-attempt' | 'stale-frame' | 'stale-region' | 'stale-context'
+  | 'ownership-changed' | 'proof-unavailable' | 'capacity' | 'cancelled' | 'busy'
+  | 'permission-required' | 'allowance-exhausted' | 'provider-unavailable'
+  | 'recovery-required' | 'publication-refused';
+export type CreativeAssignmentRefusedV1 = Readonly<{ code: 'refused'; reason: CreativeAssignmentRefusalV1 }>;
+export interface CreativeAssignmentEvidenceV1 {
+  readonly evidenceId: string;
+  readonly branchId: string;
+  readonly frameId: string;
+  readonly sourceDigest: string;
+  readonly graphDigest: string;
+  readonly kind: 'whole-photo-exact' | 'preserve-complement' | 'protected-reference' | 'technical-diagnostic' | 'semantic-observation' | 'human-decision';
+  readonly clauseIds: readonly string[];
+  readonly verdict: 'verified' | 'supports' | 'tradeoff' | 'uncertain' | 'contradicted';
+  readonly digest: string;
+}
+/** Accounting is a read-only projection; currentness and permission remain CP07-private. */
+export interface CreativeAssignmentAllowanceV1 {
+  readonly allowanceId: string | null;
+  readonly status: 'none' | 'current' | 'expired' | 'revoked' | 'closed' | 'unknown';
+  readonly requestsSpent: number;
+  readonly requestsLimit: number;
+  readonly modelAttemptsSpent: number;
+  readonly modelAttemptsLimit: number;
+  readonly automaticRevisionsSpent: number;
+  readonly automaticRevisionsLimit: number;
+  readonly activeMillisecondsSpent: number;
+  readonly activeMillisecondsLimit: number;
+  readonly expiresAt: number | null;
+}
+export interface CreativeAssignmentPublicationReviewV1 {
+  readonly reviewId: string;
+  readonly branchId: string;
+  readonly graphDigest: string;
+  readonly source: CreativeAssignmentSourceV1;
+  readonly finalFrameId: string;
+  readonly proofDigests: readonly string[];
+  readonly destination: 'active-document';
+  readonly count: 1;
+}
+export type CreativeAssignmentPublicationOutcomeV1 =
+  | Readonly<{ code: 'committed'; reviewId: string; branchId: string; anchor: CreativeAssignmentCommitAnchorV1 }>
+  | Readonly<{ code: 'refused'; reviewId: string; reason: CreativeAssignmentRefusalV1 }>
+  | Readonly<{ code: 'uncertain'; reviewId: string }>;
+export type CreativeAssignmentDecisionKindV1 = 'meaningful-local' | 'taste' | 'clarification' | 'permission' | 'target' | 'constraint' | 'keep-review' | 'partial' | 'no-change' | 'recovery';
+export interface CreativeAssignmentDecisionV1 {
+  readonly decisionId: string;
+  readonly kind: CreativeAssignmentDecisionKindV1;
+  readonly attempt: CreativeAssignmentAttemptV1;
+  readonly branchIds: readonly string[];
+  readonly clauseIds: readonly string[];
+  readonly delegatedResolutionAllowed: boolean;
+}
+export type CreativeAssignmentEvaluationV1 =
+  | Readonly<{ disposition: 'ask'; decision: CreativeAssignmentDecisionV1; evidence: readonly CreativeAssignmentEvidenceV1[] }>
+  | Readonly<{ disposition: 'revise'; branchId: string; clauseIds: readonly string[]; graph: CreativeAssignmentGraphV1; evidence: readonly CreativeAssignmentEvidenceV1[] }>
+  | Readonly<{ disposition: 'present' | 'no-change' | 'stop'; branchId: string | null; clauseIds: readonly string[]; evidence: readonly CreativeAssignmentEvidenceV1[] }>;
