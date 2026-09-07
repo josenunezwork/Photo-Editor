@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+
 import {
   assertNoViewportOverflow,
   canvasArtifact,
@@ -415,9 +417,13 @@ test('Cmd and Ctrl K stay with an editable layer search instead of opening Comma
   await openLayeredSample(page);
 
   const layerSearch = page.getByRole('searchbox', { name: 'Search layers' });
-  const commandCenter = page.locator(
-    '[role="dialog"][aria-label="Command center"]',
-  );
+  // CP17 renamed the palette's public identity to Search Commands; import it
+  // rather than pinning the retired literal, which matched nothing and let the
+  // negative half of this canary pass vacuously.
+  const commandCenter = page.getByRole('dialog', {
+    name: ASK_ENTRY_COPY.searchTitle,
+    exact: true,
+  });
   await expect(layerSearch).toBeVisible();
   await layerSearch.fill('foreground');
 

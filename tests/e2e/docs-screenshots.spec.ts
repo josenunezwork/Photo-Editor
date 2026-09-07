@@ -4,6 +4,11 @@ import { createHash } from 'node:crypto';
 
 import { expect, test, type Page, type Request } from '@playwright/test';
 
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { contextualActionBarMoreActionsMeta } from '@/lib/shell/contextualActionBar';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+
 import {
   canonicalScreenshotNames,
   type CanonicalScreenshotName,
@@ -22,6 +27,40 @@ import {
 } from './helpers';
 
 const screenshotDirectory = resolve('docs/screenshots');
+const moreActionsLabelPattern = new RegExp(
+  '^' + contextualActionBarMoreActionsMeta(0, '').ariaLabel.split(',')[0] + ',',
+  'u',
+);
+
+/**
+ * Ask is the public general entry now. This documented journey is the
+ * specialized legacy Agent Run workflow, so it takes Ask's own explicit exit
+ * rather than assuming a top-bar control that opens the legacy workspace.
+ */
+async function openLegacyAgentRunThroughAsk(page: Page): Promise<void> {
+  const entry = page.locator('[data-agent-run-topbar-shortcut]');
+  await expect(entry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
+  await entry.click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await expect(host).toBeVisible();
+  const legacy = host.getByRole('button', {
+    name: CREATIVE_PARTNER_HOST_COPY.legacy,
+    exact: true,
+  });
+  // A live session keeps the exit inside Advanced Details, whose closed
+  // <details> hides it from the accessibility tree entirely; the host's own
+  // loading/failure state offers the same exit directly.
+  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
+  await expect
+    .poll(async () => (await advanced.count()) + (await legacy.count()))
+    .toBeGreaterThan(0);
+  if ((await advanced.count()) > 0) {
+    await advanced.click();
+  }
+  await expect(legacy).toBeEnabled();
+  await legacy.click();
+  await expect(host).toBeHidden();
+}
 async function capture(page: Page, directory: string, name: CanonicalScreenshotName): Promise<void> {
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
   await settleRender(page);
@@ -150,8 +189,11 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'essentials-workspace.jpg');
 
-  await page.getByRole('button', { name: /^Open command center,/ }).click();
-  const commandCenter = page.getByRole('dialog', { name: 'What do you want to do?', exact: true });
+  // The contextual bar's label carries a live command count, so pin the copy
+  // module's stable prefix instead of a retired literal; CP17 also renamed the
+  // palette's public identity to Search Commands.
+  await page.getByRole('button', { name: moreActionsLabelPattern }).click();
+  const commandCenter = page.getByRole('dialog', { name: ASK_ENTRY_COPY.searchTitle, exact: true });
   await expect(commandCenter).toBeVisible();
   await expect(page.locator('[data-command-center-home="true"]')).toBeVisible();
   await expect(commandCenter.getByRole('button', { name: /^Run suggested action Focus Inspector Panel\./ })).toBeVisible();
@@ -382,7 +424,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
     }
   };
   page.on('request', observeAgentRunRequest);
-  await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
+  await openLegacyAgentRunThroughAsk(page);
   const agentWorkspace = page.getByRole('region', { name: 'Interactive Agent Run', exact: true });
   await expect(agentWorkspace).toBeVisible();
   const agentResizeHandle = page.getByRole('separator', {
@@ -484,7 +526,8 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect.poll(async () => (await getStatus(page)).activeLayer?.opacity).toBe(0);
   await settleRender(page);
   await libraryApi(page).runEditorCommand('editor.window.focus-history-panel');
-  const opacityHistoryRow = page.getByRole('button', {
+  // The History timeline is a listbox; its rows carry role="option".
+  const opacityHistoryRow = page.getByRole('option', {
     name: 'Current state: Change layer opacity',
     exact: true,
   });
@@ -496,13 +539,17 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect.poll(async () => (await getStatus(page)).activeLayer?.opacity).toBe(1);
   await settleRender(page);
   await libraryApi(page).runEditorCommand('editor.window.focus-history-panel');
-  await expect(page.getByRole('button', { name: 'Current state: Change layer opacity', exact: true })).toBeVisible();
-  const retainedOpacityRow = page.getByRole('button', {
+  await expect(page.getByRole('option', { name: 'Current state: Change layer opacity', exact: true })).toBeVisible();
+  const retainedOpacityRow = page.getByRole('option', {
     name: 'Undo to this state: Change layer opacity',
     exact: true,
   });
   const historyRevision = (await getStatus(page)).document?.revision;
-  await retainedOpacityRow.focus();
+  // Roving timeline navigation (d7b73b40) made focus a navigation-only gesture
+  // and left the read-only scrub preview on hover — which is the gesture this
+  // block always described. Keyboard scrub is a press-and-hold that also jumps,
+  // so it cannot stand in for a read-only overlay capture.
+  await retainedOpacityRow.hover();
   await expect(page.locator('#canvas-workspace')).toHaveAttribute('data-history-scrub-active', 'true');
   await expect(page.locator('[data-history-scrub-preview="true"]')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -512,6 +559,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(2);
   await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'history-scrubber.jpg');
+  await page.mouse.move(4, 4);
   await page.locator('#canvas-workspace').focus();
   await expect(page.locator('#canvas-workspace')).toHaveAttribute('data-history-scrub-active', 'false');
 
