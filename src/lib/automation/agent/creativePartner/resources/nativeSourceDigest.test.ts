@@ -39,7 +39,7 @@ function fixture(storage: 'rgba8' | 'rgba16f-float32', width = 257, height = 259
       tiles.push(tile.index);
       for (let row = 0; row < tile.height; row += 1) for (let x = 0; x < tile.width; x += 1) for (let c = 0; c < 4; c += 1)
         target[(row * tile.width + x) * 4 + c] = raw[((tile.glY + row) * width + tile.x + x) * 4 + c]!;
-      return true;
+      return tile.width * tile.height;
     } };
   return { input, raw, tiles, pool, controller, stale: () => { live = false; } };
 }
@@ -54,22 +54,23 @@ describe('bounded native-order source digest', () => {
   it('refuses insufficient reservations, incomplete reads, nonopaque and nonfinite carriers', async () => {
     const capacity = fixture('rgba8'); expect(await digestCreativePartnerNativeSourceV1({ ...capacity.input, pool: createCreativePartnerProofBufferPoolV1(100)! })).toBeNull();
     const read = fixture('rgba8'); expect(await digestCreativePartnerNativeSourceV1({ ...read.input, readTileInto: async () => false })).toBeNull(); expect(read.pool.snapshot().reservedBytes).toBe(0);
+    const nonsense = fixture('rgba8'); expect(await digestCreativePartnerNativeSourceV1({ ...nonsense.input,
+      readTileInto: async (tile, target) => { await nonsense.input.readTileInto(tile, target); return 1.5; } })).toBeNull();
     for (const [index, value] of [[3, 0.5], [0, NaN], [0, Infinity]]) {
       const h = fixture('rgba16f-float32'); h.raw[index!] = value!; expect(await digestCreativePartnerNativeSourceV1(h.input)).toBeNull(); expect(h.pool.snapshot().reservedBytes).toBe(0);
     }
   });
   /**
-   * R81. The completeness tally at the end of `digestCreativePartnerNativeSourceV1` is the fence that
-   * a partially covered source can never produce a digest. These cases pin the coverage contract it
-   * enforces across every tile shape the edge produces — exact tile counts, exact examined bytes and
-   * channels, strict bottom-up row order — so a loop that stopped covering the frame changes an
+   * R81/R88. The completeness tally at the end of `digestCreativePartnerNativeSourceV1` is the fence
+   * that a partially covered source can never produce a digest. These cases pin the coverage contract
+   * it enforces across every tile shape the edge produces — exact tile counts, exact examined bytes
+   * and channels, strict bottom-up row order — so a loop that stopped covering the frame changes an
    * asserted number rather than only a hash.
    *
-   * The tally itself cannot be driven red from this seam: `examinedBytes` and `tileCount` are summed
-   * by the loop from the same `width`/`height` the guard compares them against, so no `readTileInto`
-   * behaviour can make them disagree. Giving the guard a real red path needs the read port to report
-   * what it covered; that is CP10's source and is proposed rather than changed here (see
-   * `proposals/tier-enablement-nativeSourceDigest.md`).
+   * `examinedBytes` and `tileCount` are still summed by the same loop that the guard compares them
+   * against, so they remain a structural fence against a future loop refactor rather than a
+   * seam-reachable check. The `readPixels` term added for R88 is different: the read port reports
+   * what it wrote, and the two cases below drive both halves of that report red.
    */
   it.each([[1, 1], [256, 256], [257, 1], [1, 257], [300, 260], [512, 513]])('tallies complete bottom-up coverage at %ix%i', async (width, height) => {
     for (const storage of ['rgba8', 'rgba16f-float32'] as const) {
@@ -91,10 +92,10 @@ describe('bounded native-order source digest', () => {
   it('separates what the digest itself refuses from what only the caller\'s SHA comparison can catch', async () => {
     const honestDigest = (await digestCreativePartnerNativeSourceV1(fixture('rgba8', 300, 260).input))?.sourceDigest;
     expect(honestDigest).toEqual(expect.any(String));
-    // A read that reports success without writing leaves an unwritten carrier, and the alpha fence —
-    // not the digest's own comparison — is what refuses it.
+    // A read that reports a complete tile without writing leaves an unwritten carrier, and the alpha
+    // fence — not the digest's own comparison — is what refuses it.
     const unwritten = fixture('rgba8', 300, 260);
-    expect(await digestCreativePartnerNativeSourceV1({ ...unwritten.input, readTileInto: async () => true })).toBeNull();
+    expect(await digestCreativePartnerNativeSourceV1({ ...unwritten.input, readTileInto: async tile => tile.width * tile.height })).toBeNull();
     expect(unwritten.pool.snapshot().reservedBytes).toBe(0);
     // A read that succeeds with complete, opaque, finite bytes from the WRONG place is not detectable
     // here at all: coverage is nominally complete and every channel is valid. It produces a different
@@ -106,7 +107,7 @@ describe('bounded native-order source digest', () => {
       (honest: Read): Read => async (tile, target) => {
         await honest(tile, target);
         for (let index = 0; index < target.length; index += 4) target[index] = (target[index]! + 1) & 255;
-        return true;
+        return tile.width * tile.height;
       },
     ]) {
       const h = fixture('rgba8', 300, 260);
@@ -118,9 +119,43 @@ describe('bounded native-order source digest', () => {
     }
   });
 
+  /**
+   * R88's red path, which R81 could not reach. The read port now reports the pixels it wrote, so the
+   * two ways that report can be wrong are separately refusable, and each is refused by its own term:
+   * a read claiming more than the tile holds is caught on the spot, and a read that quietly covers
+   * less than it should leaves the frame short and is caught by the completeness tally.
+   */
+  it('refuses a read that succeeds while covering fewer pixels than the frame', async () => {
+    const short = fixture('rgba8', 300, 260);
+    const honest = short.input.readTileInto;
+    // Every tile is filled honestly and reported one pixel short: the per-tile check does not fire
+    // (nothing is over-claimed), the alpha fence does not fire (the bytes are complete and opaque),
+    // and only `readPixels !== width * height` refuses.
+    expect(await digestCreativePartnerNativeSourceV1({ ...short.input,
+      readTileInto: async (tile, target) => await honest(tile, target) && tile.width * tile.height - 1 })).toBeNull();
+    expect(short.pool.snapshot().reservedBytes).toBe(0);
+  });
+
+  it('refuses a read reporting more pixels than the tile it was handed', async () => {
+    const over = fixture('rgba8', 300, 260);
+    const honest = over.input.readTileInto;
+    // Reporting a whole extra row claims storage the digest never allocated. It is refused per tile,
+    // before the frame total could be made to add up by under-reporting somewhere else.
+    expect(await digestCreativePartnerNativeSourceV1({ ...over.input,
+      readTileInto: async (tile, target) => await honest(tile, target) && tile.width * (tile.height + 1) })).toBeNull();
+    expect(over.pool.snapshot().reservedBytes).toBe(0);
+    // Compensating reports still refuse: the over-claim is caught even though the frame total is exact.
+    const compensating = fixture('rgba8', 300, 260);
+    const source = compensating.input.readTileInto;
+    let index = 0;
+    expect(await digestCreativePartnerNativeSourceV1({ ...compensating.input,
+      readTileInto: async (tile, target) => await source(tile, target)
+        && tile.width * tile.height + (index++ === 0 ? 1 : -1) })).toBeNull();
+  });
+
   it('rechecks source drift after native capture and releases cancelled pending reads', async () => {
-    const stale = fixture('rgba8'); expect(await digestCreativePartnerNativeSourceV1({ ...stale.input, readTileInto: async () => { stale.stale(); return true; } })).toBeNull();
-    const cancelled = fixture('rgba8'); const pending = digestCreativePartnerNativeSourceV1({ ...cancelled.input, readTileInto: () => new Promise<boolean>(() => undefined) });
+    const stale = fixture('rgba8'); expect(await digestCreativePartnerNativeSourceV1({ ...stale.input, readTileInto: async tile => { stale.stale(); return tile.width * tile.height; } })).toBeNull();
+    const cancelled = fixture('rgba8'); const pending = digestCreativePartnerNativeSourceV1({ ...cancelled.input, readTileInto: () => new Promise<number | false>(() => undefined) });
     cancelled.controller.abort(); expect(await pending).toBeNull(); expect(cancelled.pool.snapshot().reservedBytes).toBe(0);
   });
 });

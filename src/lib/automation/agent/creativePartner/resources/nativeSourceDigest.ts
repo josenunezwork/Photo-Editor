@@ -76,7 +76,14 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   pool: CreativePartnerProofBufferPoolV1;
   signal: AbortSignal;
   isCurrent: () => boolean;
-  readTileInto: (tile: CreativePartnerTileRectV1, target: CreativePartnerNativePixelsV1, lease: CreativePartnerBufferLeaseV1) => Promise<boolean>;
+  /**
+   * Resolves the number of pixels the read actually wrote into `target`, or `false` when it failed.
+   * R88: the coverage tally below is a cross-check between this report and the extent the capture
+   * declared, not a restatement of the loop's own arithmetic. A read reporting more than the tile
+   * holds is refused on the spot (it is claiming storage the digest never allocated), and a read
+   * reporting less leaves the total short, which the completeness tally refuses.
+   */
+  readTileInto: (tile: CreativePartnerTileRectV1, target: CreativePartnerNativePixelsV1, lease: CreativePartnerBufferLeaseV1) => Promise<number | false>;
   yieldTask?: () => Promise<void>;
 }>): Promise<CreativePartnerNativeSourceDigestV1 | null> {
   const { capture, pool, signal, isCurrent, readTileInto } = input;
@@ -105,7 +112,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
     if (!current()) return null;
     channel = customYield || typeof MessageChannel === 'undefined' ? null : new MessageChannel();
     const strip = new Uint8Array(stripBytes), tileBuffer = new ArrayBuffer(tileBytes), sha = createCreativePartnerRawSha256V1();
-    let examinedBytes = 0, examinedChannels = 0, tileCount = 0, deadline = performance.now() + 8;
+    let examinedBytes = 0, examinedChannels = 0, tileCount = 0, readPixels = 0, deadline = performance.now() + 8;
     for (let tileRow = rows - 1; tileRow >= 0; tileRow -= 1) {
       const y = tileRow * edge, rowHeight = Math.min(edge, height - y), usedBytes = width * rowHeight * bytesPerPixel;
       for (let column = 0; column < columns; column += 1) {
@@ -113,7 +120,10 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
         const x = column * edge, tileWidth = Math.min(edge, width - x);
         const tile = Object.freeze({ index: tileRow * columns + column, x, y, width: tileWidth, height: rowHeight, glY: height - y - rowHeight });
         const target = storage === 'rgba8' ? new Uint8Array(tileBuffer, 0, tileWidth * rowHeight * 4) : new Float32Array(tileBuffer, 0, tileWidth * rowHeight * 4);
-        if (!await Promise.race([readTileInto(tile, target, tileLease), cancelled]) || !current()) return null;
+        const written = await Promise.race([readTileInto(tile, target, tileLease), cancelled]);
+        if (written === false || written === null || !Number.isSafeInteger(written) || written < 0
+          || written > tile.width * tile.height || !current()) return null;
+        readPixels += written;
         const bytes = new Uint8Array(tileBuffer, 0, tileWidth * rowHeight * bytesPerPixel), rowBytes = tileWidth * bytesPerPixel;
         for (let row = 0; row < rowHeight; row += 1) strip.set(bytes.subarray(row * rowBytes, (row + 1) * rowBytes), (row * width + x) * bytesPerPixel);
         tileCount += 1;
@@ -131,7 +141,8 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
         if (performance.now() >= deadline) { await Promise.race([yieldTask(), cancelled]); if (!current()) return null; deadline = performance.now() + 8; }
       }
     }
-    if (!current() || examinedBytes !== width * height * bytesPerPixel || tileCount !== rows * columns) return null;
+    if (!current() || readPixels !== width * height
+      || examinedBytes !== width * height * bytesPerPixel || tileCount !== rows * columns) return null;
     const sourceDigest = sha.finish();
     return sourceDigest && current() ? Object.freeze({ sourceDigestAlgorithm: 'sha256-native-source-v1', sourceDigest, examinedBytes, examinedChannels, tileCount, reservedWorkingBytes: workingBytes }) : null;
   } catch { return null; }
