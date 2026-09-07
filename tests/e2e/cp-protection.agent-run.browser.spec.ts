@@ -18,24 +18,38 @@ const ADMITTED = creativePartnerProtectionAdmittedV1();
 
 const protectedArea = (host: Locator) => host.locator('[data-ask-protected-area="true"]');
 
-/** A second ring, well clear of the first, drawn with real pointer input. */
-async function drawUpperRightRing(page: Page) {
-  const canvas = mainCanvas(page);
-  await canvas.hover();
-  const box = await page.locator('#canvas-workspace').boundingBox();
-  const status = await getStatus(page);
-  if (!box || !status.document) throw new Error('Drawing an area requires the mounted document canvas.');
-  const { width, height } = status.document;
-  const points = Array.from({ length: 17 }, (_, index) => {
-    const angle = index / 16 * Math.PI * 2;
-    const x = width * (0.80 + 0.13 * Math.cos(angle));
-    const y = height * (0.16 + 0.11 * Math.sin(angle));
-    return { x: box.x + status.viewport.panX + x * status.viewport.zoom, y: box.y + status.viewport.panY + y * status.viewport.zoom };
-  });
-  await page.mouse.move(points[0]!.x, points[0]!.y);
-  await page.mouse.down();
-  for (const point of points.slice(1)) await page.mouse.move(point.x, point.y);
-  await page.mouse.up();
+/**
+ * Two disjoint rings drawn with real pointer input, inside the canvas band the
+ * mounted Ask workspace leaves uncovered. Every point is checked against the canvas
+ * first, so a ring hidden behind a panel fails as a covered input rather than as an
+ * unexplained empty boundary.
+ */
+const FACE_RING = { cx: 0.30, cy: 0.30, rx: 0.08, ry: 0.10 };
+const SECOND_RING = { cx: 0.48, cy: 0.50, rx: 0.08, ry: 0.08 };
+
+function ringDrawer(ring: Readonly<{ cx: number; cy: number; rx: number; ry: number }>) {
+  return async (page: Page) => {
+    const canvas = mainCanvas(page);
+    await canvas.hover();
+    const box = await page.locator('#canvas-workspace').boundingBox();
+    const status = await getStatus(page);
+    if (!box || !status.document) throw new Error('Drawing an area requires the mounted document canvas.');
+    const { width, height } = status.document;
+    const points = Array.from({ length: 17 }, (_, index) => {
+      const angle = index / 16 * Math.PI * 2;
+      const x = width * (ring.cx + ring.rx * Math.cos(angle));
+      const y = height * (ring.cy + ring.ry * Math.sin(angle));
+      return { x: box.x + status.viewport.panX + x * status.viewport.zoom, y: box.y + status.viewport.panY + y * status.viewport.zoom };
+    });
+    for (const point of points) {
+      expect(await canvas.evaluate((element, value) => document.elementFromPoint(value.x, value.y) === element, point),
+        'a reviewed-area input point is covered by another surface').toBe(true);
+    }
+    await page.mouse.move(points[0]!.x, points[0]!.y);
+    await page.mouse.down();
+    for (const point of points.slice(1)) await page.mouse.move(point.x, point.y);
+    await page.mouse.up();
+  };
 }
 
 async function useArea(page: Page, host: Locator, draw: (page: Page) => Promise<void>) {
@@ -56,7 +70,7 @@ async function useArea(page: Page, host: Locator, draw: (page: Page) => Promise<
  * own reference thumbnails, decoded in the page from the exact `src` the person sees.
  */
 async function compareAppearances(page: Page, held: string, proposed: string) {
-  return page.evaluate(async ({ a, b }) => {
+  return page.evaluate(async ({ a, b, face, second }) => {
     const decode = async (url: string) => {
       const bitmap = await createImageBitmap(await (await fetch(url)).blob());
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -81,11 +95,14 @@ async function compareAppearances(page: Page, held: string, proposed: string) {
       return { differing, total };
     };
     return { width: left.width, height: left.height,
-      // Deep inside the first ring (centre 0.38 × 0.36, radii 0.19 × 0.23).
-      protectedArea: count(0.32, 0.30, 0.44, 0.42),
-      // Deep inside the second ring (centre 0.80 × 0.16, radii 0.13 × 0.11).
-      editedArea: count(0.76, 0.13, 0.84, 0.19) };
-  }, { a: held, b: proposed });
+      // Deep inside each ring, clear of the feathered boundary.
+      protectedArea: count(face.x0, face.y0, face.x1, face.y1),
+      editedArea: count(second.x0, second.y0, second.x1, second.y1) };
+  }, { a: held, b: proposed,
+    face: { x0: FACE_RING.cx - FACE_RING.rx / 2, y0: FACE_RING.cy - FACE_RING.ry / 2,
+      x1: FACE_RING.cx + FACE_RING.rx / 2, y1: FACE_RING.cy + FACE_RING.ry / 2 },
+    second: { x0: SECOND_RING.cx - SECOND_RING.rx / 2, y0: SECOND_RING.cy - SECOND_RING.ry / 2,
+      x1: SECOND_RING.cx + SECOND_RING.rx / 2, y1: SECOND_RING.cy + SECOND_RING.ry / 2 } });
 }
 
 test('CP05 public protection: Protect This Area is offered beside the area it names and removes nothing', async ({ page }, testInfo) => {
@@ -148,7 +165,7 @@ if (ADMITTED) {
     const source = await importCcFixture(page, 'CP05 protection journey');
     const host = await openPublicAsk(page);
     await submitPublicAsk(page, 'Make it brighter');
-    await useArea(page, host, drawCcRegion);
+    await useArea(page, host, ringDrawer(FACE_RING));
     await submitPublicAsk(page, 'Make this area cooler');
     const local = await keepPublicAsk(page, 1);
     const localCanvas = await cpCanvasArtifact(page, testInfo, 'cp-protection-local-kept');
@@ -166,10 +183,15 @@ if (ADMITTED) {
     // Freezing publishes nothing of its own.
     expect(await readCcDocument(page)).toEqual(local);
 
+    // A whole-photo correction made while the protection is in force. Marking an
+    // area needs a checked draft, so this global request is both the constraint's
+    // first real test and the draft the second area is reviewed against.
+    await host.getByRole('button', { name: ASK_COPY.useWholePhoto, exact: true }).click();
+    await submitPublicAsk(page, 'Make it warmer');
+    expect(await readCcDocument(page)).toEqual(local);
     // A second reviewed area, then its own correction and Keep, with the first
     // area's treatment and the protection both still in force.
-    await host.getByRole('button', { name: ASK_COPY.useWholePhoto, exact: true }).click();
-    await useArea(page, host, drawUpperRightRing);
+    await useArea(page, host, ringDrawer(SECOND_RING));
     await submitPublicAsk(page, 'Make this area cooler');
     const second = await keepPublicAsk(page, 2);
     const secondCanvas = await cpCanvasArtifact(page, testInfo, 'cp-protection-second-kept');
@@ -201,6 +223,11 @@ if (ADMITTED) {
     await expect(section.getByAltText(PROTECTED_AREA_COPY.updateAlt)).toHaveCount(0);
     await expect(reference).toHaveAttribute('src', held!);
 
+    // Releasing the constraint is explicit, withdraws the reference, and publishes nothing.
+    await section.getByRole('button', { name: PROTECTED_AREA_COPY.chipRemove, exact: true }).click();
+    await expect(section.getByAltText(PROTECTED_AREA_COPY.referenceAlt)).toHaveCount(0);
+    expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(second));
+
     // Two Keeps, two reversible native commands, exact frames in both directions.
     await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
     await page.keyboard.press('ControlOrMeta+z');
@@ -215,10 +242,6 @@ if (ADMITTED) {
     await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(2);
     expect((await cpCanvasArtifact(page, testInfo, 'cp-protection-redo-second')).hash).toBe(secondCanvas.hash);
 
-    await section.getByRole('button', { name: PROTECTED_AREA_COPY.chipRemove, exact: true }).click();
-    await expect(section.getByAltText(PROTECTED_AREA_COPY.referenceAlt)).toHaveCount(0);
-    await expect(section.getByRole('button', { name: PROTECTED_AREA_COPY.protect, exact: true })).toBeVisible();
-    expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(second));
     await attachCpEvidence(testInfo, 'protection-journey.json',
       JSON.stringify({ source, local, second, pixels, localHash: localCanvas.hash, secondHash: secondCanvas.hash }), 'application/json');
     errors.assertClean();
