@@ -1,51 +1,48 @@
-# CP10 native join proposal (root-owned Compositor; no shared edit)
+# CP10 private native capture join
 
-Pure helpers: f025b787. The bounded native readback module exports
-`readCreativePartnerNativeTileV1(input): boolean` with `gl`, private `texture`, exact
-256-grid `tile`, caller-owned `target`, shared `pool`/exact `lease`, `signal`, and
-`isCurrent`. It allocates an FBO but no pixels. Destination bytes are erased on
-failure. It keeps READ/DRAW framebuffer state separate and restores PACK alignment,
-row length, row/pixel skips and pixel pack buffer. It checks texture generation,
-context, exact storage and currentness around synchronous readback.
+The earlier per-tile recomposition proposal is superseded and must not be used.
+Commit dcd50b60 implements one real composition per private captured frame, then
+bounded readback into caller-owned buffers. No full-frame CPU carrier is created.
 
-The minimal root-owned Compositor patch is an **async, lazy-imported** method next
-to captureCreativeNativeSnapshot. Its shape is:
+`Compositor.openCreativeNativeCapture(document, { signal, isCurrent,
+maxRetainedBytes })` asynchronously loads the engine-private capture implementation,
+settles the graph once and transfers ownership of its exact accumulator FBO. The
+compositor creates its missing accumulator only when later rendering requires it.
+The ticket exposes dimensions, native storage and retained allocation bytes, never
+a texture or framebuffer. Capture state is restored around composition.
 
-```ts
-async captureCreativeNativeTileInto(
-  document: Document,
-  input: Omit<CreativePartnerTileReadbackInputV1, 'gl' | 'texture'>,
-  sourceLayerId?: string,
-): Promise<boolean> {
-  const { readCreativePartnerNativeTileV1 } = await import('./gl/creativePartnerTileReadback');
-  if (input.signal.aborted || !input.isCurrent() || this.isContextLost()) return false;
-  const texture = sourceLayerId ? this.resources.getTexture(sourceLayerId) : this.composite(document).texture;
-  return texture !== null && readCreativePartnerNativeTileV1({ ...input, gl: this.gl, texture });
-}
-```
+`readCreativeNativeCaptureTileInto(ticket, { tile, target, pool, lease, signal,
+isCurrent })` restores READ framebuffer and pixel pack state, reads an exact tile
+of at most 256 by 256 into reused storage, and erases rejected output. It performs
+no composition. The registry checks exact ticket identity, native texture mutation,
+source witness, context and caller currentness. Abort, compositor invalidation,
+clear and disposal revoke captured allocations; explicit release is idempotent.
+Intentional graph-role compositions must not invalidate between held captures.
 
-`CreativePartnerTileReadbackInputV1` is a type-only import. Catch native failures
-at this method or the existing CP02 refusal boundary. The exact type of a missing
-composite texture should be reflected in the boolean branch. Root must check that
-the async entry remains lazy in the installed artifact graph.
+At most four captures and 512 MiB of captured texture storage may be retained.
+This independent capture bound is not a total GPU ceiling. Existing document/tab
+512 MiB, session/history 1 GiB and proof CPU 512 MiB admission remain separate.
+Four 24 MP float captures need 768 MB and are refused. Whole-photo and regional
+qualification must remain separate; the adapter owns exact actual resource joins.
 
-This minimal seam safely recomposites before each requested tile. **It is not a
-performance claim:** four roles across384 tiles can mean1536 full composites on
-a24MP document. Qualification must measure that cost. The performant follow-up
-needs private retained role targets with concrete GPU reservations, or bounded
-native scissor/region compositing proved equivalent to the full compositor. A
-retained Texture reference alone does not prevent FBO-pool reuse; resource
-ownership must prevent release/reuse until every tile finishes, aborting on
-context/source/graph drift. Do not hold four24MP copied textures opportunistically.
+The lazy Agent module `resources/nativeSourceDigest.ts` streams standard SHA-256
+in the existing native global lower-left byte order. It reassembles each grid row
+into one full-width strip, hashes bounded chunks, yields cooperatively and checks
+cancellation/currentness around every await. No metadata framing or tile checksum
+is substituted: the algorithm remains `sha256-native-source-v1`. At 6000 by 4000
+float readback the explicit strip, tile and hash-state reservations total
+25,625,600 bytes. This is allocation accounting, not process RSS or GPU telemetry.
+Opaque alpha and finite native values are checked exhaustively. Negative finite
+source HDR values remain supported; regional numerical proof retains its separate
+closed envelope.
 
-CP02 owns role provenance, accepted mask identity and final frame/evidence ticket.
-The numerical helper's `cp-numerical-tiles-v2` correlation is neither a source SHA
-nor native candidate SHA. Existing full-buffer sha256-native-source-v1 cannot be
-replaced with a tile checksum. Options needing explicit follow-up ownership are
-an additive canonical tiled SHA domain or a proven incremental raw SHA reader in
-exact global native byte order. A bounded row strip can preserve raw SHA ordering,
-but its bytes and conversion/scratch must be charged to the same working pool.
+`creativeNativeAllocationStats()` reports main resource/history textures, masks,
+selection, pool, remaining accumulators, effect cache and retained captures without
+exposing handles. Estimates use dimensions and native formats and are queried only
+on demand. Driver overhead and incidental presentation allocations remain separate.
 
-Native browser experiment planned here qualifies actual tile readback and numeric
-coverage only. Source/graph publication,24MP full editor lifecycle, Keep/Undo/Redo,
-new source algorithms and resource-tier promotion remain separate release gates.
+35 focused unit tests pass for capture ownership, independent SHA vectors, partial
+tile byte order, cancellation, allocation admission and accounting. Real compositor
+parity and product 3/12/24 MP lifecycle proof are subsequent qualification gates.
+CP02 owns source/frame/mask witnesses and final native proof/Keep tickets; CP10
+numerical correlation is never source SHA or native candidate SHA.

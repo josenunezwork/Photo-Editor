@@ -5,7 +5,7 @@ import { createCreativePartnerProofBufferPoolV1 } from './proofBufferPool';
 import { createCreativePartnerRawSha256V1, digestCreativePartnerNativeSourceV1 } from './nativeSourceDigest';
 
 describe('exact native raw SHA-256', () => {
-  it.each(['', 'abc', 'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq', 'a'.repeat(1000000)])('matches the standard SHA byte stream (length %i)', text => {
+  it.each(['', 'abc', 'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq', 'a'.repeat(1000000)].map(text => ({ text, length: text.length })))('matches the standard SHA byte stream (length $length)', ({ text }) => {
     const bytes = new TextEncoder().encode(text), expected = createHash('sha256').update(bytes).digest('hex');
     for (const chunk of [1, 55, 64, 129, 65536]) {
       // The million-byte vector needs only large chunks; tiny chunk boundaries are covered by the other vectors.

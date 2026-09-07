@@ -66,3 +66,90 @@ for (const storage of ['rgba8', 'rgba16f-float32'] as const) test(`CP10 native b
   for (const sample of receipt.results) { expect(sample.summary.examinedPixels).toBe(sample.width * sample.height); expect(sample.summary.examinedChannels).toBe(sample.width * sample.height * 4); expect(sample.peakReservedCpuBytes).toBeLessThan(9 * 1024 * 1024); }
   await writeFile(`/private/tmp/cp10-evidence/native-tiles-v2-${storage}.json`, `${JSON.stringify(receipt, null, 2)}\n`);
 });
+
+for (const fallback of [false, true]) test(`CP10 captured compositor raw SHA parity RGBA8=${fallback}`, async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  const receipt = await page.evaluate(async fallback => {
+    const { Compositor } = await import('/src/engine/Compositor.ts');
+    const { createDocument } = await import('/src/model/Document.ts');
+    const { createRasterLayer, createAdjustmentLayer } = await import('/src/model/Layer.ts');
+    const { createCreativePartnerProofBufferPoolV1 } = await import('/src/lib/automation/agent/creativePartner/resources/proofBufferPool.ts');
+    const { digestCreativePartnerNativeSourceV1 } = await import('/src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts');
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false })!;
+    if (!gl) throw new Error('WebGL2 unavailable');
+    const extension = gl.getExtension.bind(gl);
+    if (fallback) gl.getExtension = name => name === 'EXT_color_buffer_float' ? null : extension(name);
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    const samples = [];
+    const check = (condition: unknown, label: string) => { if (!condition) throw new Error(label); };
+    const nativeSha = async (bytes: Uint8Array | Float32Array) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)))].map(value => value.toString(16).padStart(2, '0')).join('');
+    for (const [width, height] of [[257, 259], [2000, 1500]]) {
+      const renderer = new Compositor(canvas), layer = createRasterLayer({ id: 'photo', name: 'Photo', width, height });
+      const source = createDocument({ id: 'capture-photo', name: 'Capture photo', width, height, layers: [layer], activeLayerId: layer.id });
+      const pixels = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : 19 + (Math.floor(index / 4 / width) * 13 + index * 37) % 211);
+      renderer.uploadPixelsToLayer(layer.id, width, height, pixels);
+      const candidate = { ...source, layers: [...source.layers, createAdjustmentLayer({ id: 'exposure', name: 'Exposure', width, height, effects: [{ id: 'exposure-node', type: 'exposure', enabled: true, params: { exposure: 0.25, blackLevel: 0 } }] })] };
+      const sourceRaw = renderer.captureCreativeNativeSnapshot(source, layer.id)!;
+      const sourceExpected = await nativeSha(sourceRaw.data);
+      const compositeExpected = await nativeSha(renderer.captureCreativeNativeSnapshot(source)!.data);
+      check(sourceExpected === compositeExpected, 'identity composite differs from historical raw source SHA');
+      const candidateExpected = await nativeSha(renderer.captureCreativeNativeSnapshot(candidate)!.data);
+      check(candidateExpected !== sourceExpected, 'candidate did not change native pixels');
+      let composites = 0;
+      const composite = renderer.composite.bind(renderer);
+      renderer.composite = doc => { composites += 1; return composite(doc); };
+      const controller = new AbortController(), pool = createCreativePartnerProofBufferPoolV1()!;
+      const draw = gl.createFramebuffer(), read = gl.createFramebuffer(), vao = gl.createVertexArray();
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
+      gl.bindVertexArray(vao); gl.viewport(3, 5, 37, 41); gl.scissor(7, 9, 11, 13); gl.enable(gl.SCISSOR_TEST);
+      gl.colorMask(false, true, false, true); gl.clearColor(0.125, 0.25, 0.5, 1);
+      const unpackBuffer = gl.createBuffer(), packBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, unpackBuffer); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, packBuffer);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 8); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 17); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 3);
+      gl.pixelStorei(gl.PACK_ALIGNMENT, 8); gl.pixelStorei(gl.PACK_ROW_LENGTH, 19); gl.pixelStorei(gl.PACK_SKIP_PIXELS, 2);
+      gl.activeTexture(gl.TEXTURE3);
+      const state = () => [gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) === read, gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) === draw,
+        gl.getParameter(gl.VERTEX_ARRAY_BINDING) === vao, gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING) === unpackBuffer,
+        gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) === packBuffer, gl.getParameter(gl.ACTIVE_TEXTURE) === gl.TEXTURE3,
+        JSON.stringify([...gl.getParameter(gl.VIEWPORT)]) === '[3,5,37,41]', JSON.stringify([...gl.getParameter(gl.SCISSOR_BOX)]) === '[7,9,11,13]',
+        gl.isEnabled(gl.SCISSOR_TEST), JSON.stringify(gl.getParameter(gl.COLOR_WRITEMASK)) === '[false,true,false,true]',
+        gl.getParameter(gl.UNPACK_ALIGNMENT) === 8, gl.getParameter(gl.UNPACK_ROW_LENGTH) === 17, gl.getParameter(gl.UNPACK_SKIP_ROWS) === 3,
+        gl.getParameter(gl.PACK_ALIGNMENT) === 8, gl.getParameter(gl.PACK_ROW_LENGTH) === 19, gl.getParameter(gl.PACK_SKIP_PIXELS) === 2];
+      const start = performance.now();
+      const first = await renderer.openCreativeNativeCapture(source, { signal: controller.signal, isCurrent: () => true, maxRetainedBytes: 512 * 1024 * 1024 });
+      check(first, 'source capture unavailable'); check(state().every(Boolean), `capture GL state: ${state()}`);
+      const second = await renderer.openCreativeNativeCapture(candidate, { signal: controller.signal, isCurrent: () => true, maxRetainedBytes: 512 * 1024 * 1024 });
+      check(second, 'candidate capture unavailable'); check(composites === 2, 'capture did not compose exactly once per graph');
+      check(renderer.creativeNativeCaptureIsCurrent(first!), 'second graph invalidated retained source');
+      const captureMs = performance.now() - start, allocation = renderer.creativeNativeAllocationStats();
+      const sourceDigestStart = performance.now();
+      const digest = async (ticket: NonNullable<typeof first>) => digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal,
+        isCurrent: () => renderer.creativeNativeCaptureIsCurrent(ticket), readTileInto: (tile, target, lease) => renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) });
+      const firstDigest = await digest(first!); const sourceDigestMs = performance.now() - sourceDigestStart;
+      const candidateDigestStart = performance.now(); const secondDigest = await digest(second!); const candidateDigestMs = performance.now() - candidateDigestStart;
+      check(firstDigest?.sourceDigest === sourceExpected, 'streamed source SHA mismatch'); check(secondDigest?.sourceDigest === candidateExpected, 'streamed candidate SHA mismatch');
+      check(state().every(Boolean), `read GL state: ${state()}`); check(composites === 2, 'tile read recomposed graph');
+      check(!renderer.creativeNativeCaptureIsCurrent({ ...first! }), 'forged capture accepted');
+      renderer.releaseCreativeNativeCapture(second!); check(renderer.creativeNativeAllocationStats().captures.captures === 1, 'release did not remove capture');
+      renderer.invalidate(); check(!renderer.creativeNativeCaptureIsCurrent(first!), 'mutation did not revoke capture');
+      check(renderer.creativeNativeAllocationStats().captures.retainedBytes === 0, 'revocation leaked captured allocation');
+      const cancelled = await renderer.openCreativeNativeCapture(source, { signal: controller.signal, isCurrent: () => true, maxRetainedBytes: 512 * 1024 * 1024 });
+      check(cancelled, 'cancellation capture unavailable'); controller.abort(); check(!renderer.creativeNativeCaptureIsCurrent(cancelled!), 'abort did not revoke capture');
+      samples.push({ width, height, storage: first!.storage, captureMs, sourceDigestMs, candidateDigestMs, sourceDigest: firstDigest, candidateDigest: secondDigest, allocation,
+        peakReservedCpuBytes: pool.snapshot().peakReservedBytes, parity: true, stateRestored: true, compositesForTwoHashes: 2 });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindVertexArray(null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+      gl.pixelStorei(gl.PACK_ALIGNMENT, 4); gl.pixelStorei(gl.PACK_ROW_LENGTH, 0); gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+      gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true);
+      gl.deleteFramebuffer(read); gl.deleteFramebuffer(draw); gl.deleteVertexArray(vao); gl.deleteBuffer(packBuffer); gl.deleteBuffer(unpackBuffer);
+      pool.dispose(); renderer.dispose(); check(renderer.creativeNativeAllocationStats().estimatedMainTextureBytes === 0, 'renderer dispose left accounted allocations');
+    }
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return { observedAt: new Date().toISOString(), gpu, fallback, samples, qualification: 'Real Compositor source/candidate raw SHA parity and private ownership only; public adapter scale admission is separate.' };
+  }, fallback);
+  expect(receipt.samples).toHaveLength(2);
+  await writeFile(`/private/tmp/cp10-evidence/compositor-capture-${fallback ? 'rgba8' : 'rgba16f'}.json`, `${JSON.stringify(receipt, null, 2)}\n`);
+});

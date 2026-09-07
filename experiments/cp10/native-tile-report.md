@@ -100,16 +100,16 @@ and recomposition overhead. Explicit buffer reservation peaks are unchanged.
 
 ## Native integration still required
 
-See native-host-patch.md for the root-owned Compositor patch. A minimal per-tile
-capture safely recomposites each role but does not qualify its performance. Efficient
-role capture requires private retained targets under real GPU reservations or
-proven region/scissor compositor semantics. The diagnostic's analytic shader is not
-the application's full graph or effect catalog.
+The W1 measurements above are historical analytical native-tile measurements.
+They do not qualify the application's full graph or effect catalog. The earlier
+per-tile recomposition proposal is superseded by the private retained FBO capture
+seam in dcd50b60; see native-host-patch.md. It composes once per role and streams
+exact legacy raw SHA with a bounded row strip. Focused unit proof is complete;
+real compositor parity and the CP02 product lifecycle join are still pending.
 
-CP02 must bind actual graph-role captures, source/mask/context witnesses, final exact
-display and private evidence tickets. `correlationDigest` is never sourceDigest or
-nativeDigest; raw sha256-native-source-v1 remains unchanged. The full-buffer native
-SHA allocation/order problem still needs its own qualified native solution.
+CP02 must bind graph-role captures, source/mask/context witnesses, exact display and
+private evidence tickets. Numerical `correlationDigest` is never `sourceDigest` or
+`nativeDigest`; the raw `sha256-native-source-v1` algorithm remains unchanged.
 
 24MP whole-photo pointwise qualification remains separate from regional tiers.
 A copied 24 MP regional graph's estimated 772,435,456 resident bytes fails the 512 MiB

@@ -14,6 +14,7 @@ describe('private captured framebuffer ownership', () => {
   it('owns one exact allocation without copying or lending it to a cloned token', () => {
     const h = setup(), ticket = h.registry.retain(h.native, h.options)!;
     expect(ticket.retainedBytes).toBe(800); expect(h.registry.isCurrent({ ...ticket })).toBe(false);
+    expect(h.registry.retain(h.native, h.options)).toBeNull(); expect(h.registry.snapshot().captures).toBe(1);
     const read = vi.fn(() => true); expect(h.registry.withTexture(ticket, read)).toBe(true); expect(read).toHaveBeenCalledWith(h.texture);
     expect(h.registry.release(ticket)).toBe(true); expect(h.registry.release(ticket)).toBe(false); expect(h.framebuffer.destroy).toHaveBeenCalledTimes(1);
   });
@@ -21,6 +22,14 @@ describe('private captured framebuffer ownership', () => {
     const h = setup(); expect(h.registry.retain(h.native, { ...h.options, maxRetainedBytes: 799 })).toBeNull(); expect(h.framebuffer.destroy).not.toHaveBeenCalled();
     for (let i = 0; i < 4; i += 1) expect(h.registry.retain({ ...h.native, texture: { ...h.texture, handle: {} }, destroy: vi.fn() } as unknown as Framebuffer, h.options)).not.toBeNull();
     expect(h.registry.retain(h.native, h.options)).toBeNull(); expect(h.registry.canRetain(513 * 1024 * 1024, 1024 * 1024 * 1024)).toBe(false); h.registry.dispose();
+  });
+  it('rechecks capture admission after a reentrant currentness callback', () => {
+    const h = setup();
+    expect(h.registry.retain(h.native, { ...h.options, isCurrent: () => {
+      for (let i = 0; i < 4; i += 1) h.registry.retain({ ...h.native, texture: { ...h.texture, handle: {} }, destroy: vi.fn() } as unknown as Framebuffer, h.options);
+      return true;
+    } })).toBeNull();
+    expect(h.registry.snapshot().captures).toBe(4); expect(h.framebuffer.destroy).not.toHaveBeenCalled(); h.registry.dispose();
   });
   it.each(['abort', 'mutation', 'context', 'dispose', 'reentrant'] as const)('revokes and releases on %s', reason => {
     const h = setup(); let revoke = false;
