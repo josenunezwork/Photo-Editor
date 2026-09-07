@@ -154,11 +154,12 @@ describe('persist -> load round-trip', () => {
   });
 
   it('ignores localStorage write failures', () => {
-    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('quota');
     });
     try {
       expect(() => persistCustomPresets([])).not.toThrow();
+      expect(setItem).toHaveBeenCalledExactlyOnceWith(CUSTOM_PRESETS_KEY, '[]');
     } finally {
       setItem.mockRestore();
     }

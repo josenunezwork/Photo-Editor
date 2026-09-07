@@ -430,7 +430,7 @@
       "files": [
         "src/lib/automation/recipe/historyRecipeMintWitness.ts",
         "src/lib/automation/recipe/historyRecipeMintWitness.test.ts",
-        "src/lib/automation/recipe/editorCommandCatalogPin.ts"
+        "src/engine/ops/presets.test.ts"
       ]
     },
     "CP19-cleanup": {
@@ -480,7 +480,9 @@
         "src/ui/layout/commandPaletteCore.ts",
         "src/ui/layout/commandPaletteCore.test.ts",
         "src/lib/command/commandPalette.ts",
-        "src/lib/command/commandPalette.test.ts"
+        "src/lib/command/commandPalette.test.ts",
+        "src/ui/layout/MenuBar.test.tsx",
+        "src/lib/automation/recipe/editorCommandCatalogPin.ts"
       ]
     },
     "CP19-rollback": {
