@@ -181,7 +181,7 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       if (!draft || draft.sourceDigest !== sourceDigest || draft.graph.regions.length !== 0 || draft.graph.protection !== null
         || draft.graph.operations.some(value => value.scope.kind !== 'whole-photo' || value.kind !== 'exposure' && (value.kind !== 'temperature' || value.tintPermille !== 0)) || !active()) return refused('stale-source');
       const compiled = compileCreativeAssignmentGraphV1({ sourceDocument: source, anchorDocument: source, graph: draft.graph, regions: [],
-        ownedIds: { baseLayerId: source.layers[0]!.id, adjustmentLayerId: topology?.code === 'topology-supported' && topology.tier === 'S3' ? createId('cp-series-adjustment') : null,
+        ownedIds: { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: source.layers[0]!.id, adjustmentLayerId: topology?.code === 'topology-supported' && topology.tier === 'S3' ? createId('cp-series-adjustment') : null,
           globalEffects: draft.graph.operations.map(operation => ({ instanceId: operation.instanceId, effectId: createId('cp-series-effect') })), regionCarriers: [] } });
       if (compiled.code !== 'compiled') return compiled;
       const afterReadback = renderer.composite(compiled.document);
