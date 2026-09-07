@@ -11,7 +11,7 @@ const seams = vi.hoisted(() => ({ key: vi.fn() }));
 vi.mock('@/lib/library/providerKeyStore', () => ({ getProviderKey: seams.key }));
 vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', async original => ({ ...await original<typeof import('@/lib/automation/provider/agentBrowserProviderTurn')>(), agentBrowserProviderTurnAvailable: () => true }));
 beforeEach(() => seams.key.mockReset().mockResolvedValue(['cp', 'stage', 'test', 'credential'].join('-')));
-async function fixture() {
+async function fixture(twoCandidates = false) {
   const png = encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([120, 110, 100, 255]) });
   const digest = await sha256Bytes(png);
   let captureId = 0, live = true;
@@ -33,7 +33,7 @@ async function fixture() {
     const tool = body.tools[0]!; const requestId = tool.parameters.properties.requestId.enum[0];
     const reply = tool.name === 'creative_partner_review'
       ? { version: 'creative-partner-semantic-review-v1', requestId, judgments: [{ clauseId: 'clause-1', verdict: 'supports', inspectedPartIds: tool.parameters.properties.judgments.items.properties.inspectedPartIds.items.enum, observation: 'The requested adjustment is visible.' }] }
-      : { version: 'creative-partner-proposal-v1', requestId, candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: 180, tintPermille: 0 }] }] };
+      : { version: 'creative-partner-proposal-v1', requestId, candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: 180, tintPermille: 0 }] }, ...(twoCandidates ? [{ operations: [{ kind: 'temperature', temperaturePermille: 80, tintPermille: 0 }] }] : [])] };
     return new Response(JSON.stringify({ output: [{ type: 'function_call', call_id: 'call-1', name: tool.name, arguments: JSON.stringify(reply) }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
   const evaluate = vi.fn(async (value: Parameters<CreativeAssignmentStagePortsV1['evaluate']>[0]) => ({ code: 'evaluated' as const, evaluation: { disposition: 'present' as const, branchId: value.draft.branchId, clauseIds: ['clause-1'], evidence: value.evidence } }));
@@ -109,4 +109,16 @@ it('admits a coordinator-owned alternative attempt within the same work and coun
   expect(helper.coverage.getSnapshot()).toMatchObject({ modelAttemptsSpent: 1, requestsSpent: 1 });
   expect((await helper.stages.render({ ...request, attempt, draft: proposed.drafts[0]! }, signal())).code).toBe('refused');
   expect(local.render).toHaveBeenCalledOnce();
+});
+
+it('releasing a failed alternative leaves its sibling available for the next counted native render', async () => {
+  const { helper, request, local, approve } = await fixture(true); await approve();
+  const proposed = await helper.stages.propose(request, signal()); if (proposed.code !== 'proposed') throw new Error('proposal');
+  expect(proposed.drafts).toHaveLength(2);
+  const first = { ...request.attempt, attemptId: 'alternative-first' }, second = { ...request.attempt, attemptId: 'alternative-second' };
+  vi.mocked(local.render).mockResolvedValueOnce({ code: 'refused', reason: 'capacity' });
+  expect((await helper.stages.render({ ...request, attempt: first, draft: proposed.drafts[0]! }, signal())).code).toBe('refused');
+  helper.stages.release(first);
+  expect((await helper.stages.render({ ...request, attempt: second, draft: proposed.drafts[1]! }, signal())).code).toBe('draft-ready');
+  expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 1, modelAttemptsSpent: 2 });
 });

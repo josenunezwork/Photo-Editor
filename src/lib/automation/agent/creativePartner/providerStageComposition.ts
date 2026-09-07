@@ -46,7 +46,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
   const activeAborters = new Set<() => void>();
   const abortStages = () => { for (const abort of activeAborters) abort(); };
   const captures = new Map<string, CreativePartnerStageCaptureV1>();
-  const drafts = new Map<string, { digest: string; attempt: string; purpose: 'proposal' | 'revision' | 'deterministic-revision'; requestId: string | null }>();
+  const drafts = new Map<string, { digest: string; attempt: string; purpose: 'proposal' | 'revision' | 'deterministic-revision'; requestId: string | null; creationAttemptId: string; renderAttemptId: string | null }>();
   const id = (kind: string) => `cp-${kind}-${++serial}`;
   const safe = (read: () => boolean) => { try { return read() === true; } catch { return false; } };
   const notify = () => { try { options.onCoverageChanged(); } catch { /* Presentation cannot mint or roll back coverage. */ } };
@@ -132,7 +132,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
         if ('code' in graph) return graph;
         const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: id('branch'), parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph });
         if (!draft || !current(request.attempt, activeSignal)) return refused('stale-attempt');
-        drafts.set(draft.branchId, { digest: draft.graphDigest, attempt: workKey(request.attempt), purpose, requestId: result.request.requestId });
+        drafts.set(draft.branchId, { digest: draft.graphDigest, attempt: workKey(request.attempt), purpose, requestId: result.request.requestId, creationAttemptId: request.attempt.attemptId, renderAttemptId: null });
         built.push(draft);
       }
       return Object.freeze({ code: 'proposed' as const, drafts: Object.freeze(built) });
@@ -145,6 +145,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
         || !await verifyCreativeAssignmentDraftV1(request.draft)) return refused('invalid-input');
       if (!coverage!.beginModelAttempt(request.attempt, request.draft.branchId, { automaticRevision: registered.purpose !== 'proposal',
         ...(registered.purpose === 'revision' ? { revisionRequestId: registered.requestId! } : {}) })) return refused('allowance-exhausted');
+      registered.renderAttemptId = request.attempt.attemptId;
       return options.localStages.render(request, activeSignal);
     });
   }
@@ -159,7 +160,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       return options.evaluateModel(request, result.code === 'review-response' ? { code: 'received', request: result.request, reply: result.reply } : { code: 'unavailable' }, coverage!.port.getSnapshot());
     }),
     dismissPreview: () => options.localStages.dismissPreview(),
-    release(attempt) { const key = workKey(attempt); for (const [branchId, draft] of drafts) if (draft.attempt === key) drafts.delete(branchId); options.localStages.release(attempt); },
+    release(attempt) { const key = workKey(attempt); for (const [branchId, draft] of drafts) if (draft.attempt === key && (draft.renderAttemptId === attempt.attemptId || draft.renderAttemptId === null && draft.creationAttemptId === attempt.attemptId)) drafts.delete(branchId); options.localStages.release(attempt); },
   });
   return Object.freeze({
     stages, coverage: port,
@@ -194,7 +195,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     proposeRevision: (request: CreativeAssignmentStageRequestV1, signal: AbortSignal) => propose(request, signal, 'revision'),
     async renderRevision(request: RenderRequest, signal: AbortSignal): Promise<CreativeAssignmentNativeResultV1> {
       if (request.attempt.origin !== 'model' || drafts.has(request.draft.branchId) || !await verifyCreativeAssignmentDraftV1(request.draft)) return refused('invalid-input');
-      drafts.set(request.draft.branchId, { digest: request.draft.graphDigest, attempt: workKey(request.attempt), purpose: 'deterministic-revision', requestId: null });
+      drafts.set(request.draft.branchId, { digest: request.draft.graphDigest, attempt: workKey(request.attempt), purpose: 'deterministic-revision', requestId: null, creationAttemptId: request.attempt.attemptId, renderAttemptId: null });
       return render(request, signal);
     },
     dispose(): void { disposed = true; abortStages(); preparationEpoch++; coverage?.close(); pendingImages = []; captures.clear(); drafts.clear(); notify(); },
