@@ -307,7 +307,9 @@ local-development-only; the separate `agentic` artifact may additionally expose 
 BYO-key sources. For the authoritative statement of what it may and may not do, see
 [Capability Matrix](../CAPABILITY_MATRIX.md); this section is only about operating it.
 
-Open it from the **Agent Run** button in the top bar or **Window ▸ Panels ▸ Agent Run…**.
+Reach it from the **Ask** button in the top bar (accessible name **Open Ask**) or
+**Window ▸ Panels ▸ Ask…**, then, in Ask, open **Advanced Details** and choose **End Ask & Open
+Agent Run**.
 
 ### It fences off the editor keymap, deliberately
 

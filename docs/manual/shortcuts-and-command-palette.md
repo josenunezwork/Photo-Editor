@@ -472,8 +472,9 @@ Some keys belong to whatever you have focused rather than to the app.
 ## The Agent Run shortcut set
 
 Agent Run has its own full-height workspace with three regions — **Ask**, **Watch**, **Decide** —
-and a **Ledger** drawer along the bottom. Open it from the **Agent Run** button in the top bar or
-**Window ▸ Panels ▸ Agent Run…**. Opening it changes exactly one thing: the workspace opens. It does not switch
+and a **Ledger** drawer along the bottom. Reach it from the **Ask** button in the top bar (accessible
+name **Open Ask**) or **Window ▸ Panels ▸ Ask…**, then, in Ask, **Advanced Details ▸ End Ask &
+Open Agent Run**. Opening it changes exactly one thing: the workspace opens. It does not switch
 you to the Pro workspace, does not force the panel dock open, and does not rearrange your panels.
 Closing it changes exactly that one thing back; your dock and panels are untouched throughout, and
 Essentials stays Essentials.

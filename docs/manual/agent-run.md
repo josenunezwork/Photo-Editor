@@ -90,7 +90,7 @@ the image to show text about the image would be the wrong surface.
 Close the workspace with the **Close the Agent workspace** button (the X in the workspace header).
 
 The workspace is not shown while the **Project Hub** is open or while you are in **Zen mode**; the
-top-bar **Agent Run** button is likewise hidden behind the Project Hub. Leaving either brings the
+top-bar **Ask** button is likewise hidden behind the Project Hub. Leaving either brings the
 workspace back if it was open.
 
 ### The Ledger drawer toggle

@@ -177,7 +177,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
   then File, Edit, Image, Layer, Select, Filter, View, Window, Help. At very narrow widths this
   strip scrolls horizontally while the workspace and command-center controls stay fixed and
   reachable, and the canvas/panel grid itself stays contained to the viewport. On the right: the
-  **Agent Run** button, the hosted account button
+  **Ask** button (accessible name **Open Ask**), the hosted account button
   (hosted builds), the Essentials/Pro control, the editor-handoff button (Pro only), the command
   center launcher, and a document status chip reading the active document title and zoom.
 - **Tool options bar** — the options for the current tool.

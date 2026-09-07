@@ -113,8 +113,10 @@ See [The Project Hub](project-hub.md), [Agent Run](agent-run.md), and
 
 **Outcome:** describe a bounded edit while retaining explicit review and native Undo.
 
-1. Open **Agent Run** from the top-bar **Agent Run** button, **Window ▸ Panels ▸ Agent Run…**, or
-   `Cmd/Ctrl+K` and search **Agent Run**.
+1. Open **Ask** from the top-bar **Ask** button (accessible name **Open Ask**),
+   **Window ▸ Panels ▸ Ask…**, or `Cmd/Ctrl+K` and search **Ask** — *agent run* still matches it.
+   Then, in Ask, open **Advanced Details** and choose **End Ask & Open Agent Run**: the steps below
+   are that workspace's **Ask**, **Watch** and **Decide** regions, not the Ask surface you came from.
 2. In **Ask**, enter a concrete goal, such as “Increase the active layer’s brightness slightly.”
 3. Choose **Prepare Exact Preview**, inspect the preview, and acknowledge the local-planner segment.
 4. Choose **Ask Local Planner For A Proposal**.

@@ -137,9 +137,10 @@ describes the dedicated full-height workspace correctly.
   Automation panel"; it is behind **Local Region Treatment**. Confirmed: `AutomationPanel.tsx` has
   zero references to `LocalSegmentation`, while `LocalRegionCleanupWorkspace.tsx:105` imports the
   mask panel. `overview.md` corrected.
-- **The Agent Run menu path.** Two chapters said **Window ▸ Agent Run…**. `MenuBar.tsx:3333` puts
-  `agentRunItem()` inside the `Panels` submenu, so **Window ▸ Panels ▸ Agent Run…** is right. Both
-  corrected.
+- **The Agent Run menu path.** Two chapters said **Window ▸ Agent Run…**. `MenuBar.tsx:3259` puts
+  `agentRunItem()` inside the `Panels` submenu, so the two-level path is right. The item's label is
+  now **Ask…** (`MenuBar.tsx:2168`, `ASK_ENTRY_COPY.menu`), so the path reads
+  **Window ▸ Panels ▸ Ask…**. Both corrected.
 
 ### 3. Surfaces with no chapter at all
 
