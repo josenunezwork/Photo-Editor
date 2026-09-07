@@ -188,6 +188,7 @@ Findings ledger R1–R93 (`/private/tmp/cp-claude-evidence/root-findings.md`). *
 5. **R72 — CP1 §3 is amended:** the compact sheet header rule applies by viewport height as well as width, so the Ask header at 1440 × 500 no longer scrolls its secondary selector. Implemented from the measured proposal.
 6. **Live-model and human quality rows stay pending.** They need provider credentials and human raters that only the owner can supply; the evidence report keeps them as not claimed rather than filled by a stand-in.
 7. **R85 — the TypeScript lib target rises to ES2022** so `Array.prototype.at` compiles (root change, both typechecks and the build clean).
+8. **CP0 §35 amended (R101/R102, recorded after lane clause-disposition):** the eight-clause bound is per submission; up to eight further unmet clauses carried from earlier submissions are retained on the brief until explicitly withdrawn through the new **Withdraw** control, and a carried clause never spends a new submission's budget. The brief's canonical list therefore holds 16, no clause is evicted, and a ninth carried clause is refused with its own reason.
 
 Backlog dispatched as seven Opus lanes on this decision commit, one worktree each, exact file ownership, root audit and one landing gate: test-hardening (R93, R66), adapter-retire (R90, R88, R91), artifact-defects (R73, R74), parity-coverage (R75), clause-carryover (R70, R71, R83), short-viewport-header (R72), docs-ask (R64, R65). Nothing here is a completion claim.
 

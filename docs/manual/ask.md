@@ -23,7 +23,8 @@ dial, the Ledger drawer or Reviewed Procedures, that is the chapter you want.
 - Non-destructive and reversible. One Keep is one editable change with one entry in History.
   Drafts you never keep add nothing to History, and nothing is flattened.
 - Honest about what it could not do. Parts of a request Ask cannot make stay listed as
-  **Still to Address** rather than being silently dropped.
+  **Still to Address** rather than being silently dropped, and each one carries a **Withdraw**
+  control, which is the only way one leaves.
 
 **It is not:**
 
@@ -195,7 +196,14 @@ If some of what you asked for cannot be done, Ask does not quietly ship the rest
 reads **Partial Draft**, the Keep control becomes **Keep Supported Changes**, and its explanation
 is *Keep applies the supported changes as one editable change. The parts of your request that were
 not made stay listed here.* The unmet parts stay visible under **Still to Address** in the
-conversation, and the result is still labelled **Partial Draft** after you keep it.
+conversation, and a result that really was partial keeps that label after you keep it.
+
+A part left over from an earlier request stays listed there too, but it does not make your next
+request partial: that request is reviewed and kept under **Review This Draft** and **Keep**.
+Each listed part Ask could not make carries **Withdraw**, which removes only that part, announces
+*That part of your request was withdrawn. Everything else is unchanged.*, changes no pixels and
+keeps nothing. Parts Ask did make have no Withdraw; those are undone in History. Carried parts
+never count against a new request's eight-clause limit.
 
 If nothing should change, Ask says so instead of inventing an edit: **No Change Recommended**,
 *No change is recommended for this request. The current photo remains unchanged.*, with
