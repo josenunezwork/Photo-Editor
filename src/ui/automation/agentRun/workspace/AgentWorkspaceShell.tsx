@@ -833,6 +833,7 @@ export function AgentWorkspaceShell({
       >
         <div hidden={surface === 'ask'} className={surface === 'ask' ? 'hidden' : 'contents'}>
         <AgentRunWorkspace
+          recipientActive={surface === 'legacy'}
           executionAvailable={executionAvailable}
           presentation="workspace"
         />

@@ -906,8 +906,11 @@ export function AgentRunWorkspace({
   now = Date.now,
   outcomeMemory,
   presentation = 'boxed',
+  recipientActive = true,
 }: {
   executionAvailable: boolean;
+  /** A hidden legacy recipient retains its pending draft without taking composer focus. */
+  recipientActive?: boolean;
   /** Test seam; defaults to the shared local IndexedDB-backed store. */
   historyStore?: AgentRunWorkspaceHistoryStore;
   /** Injectable clock for telemetry and history timestamps. */
@@ -9123,7 +9126,7 @@ export function AgentRunWorkspace({
     (state) => state.pending?.seq ?? 0,
   );
   useEffect(() => {
-    if (pendingGoalDraftSeq === 0 || goalLocked) return;
+    if (!recipientActive || pendingGoalDraftSeq === 0 || goalLocked) return;
     const drafted = consumeAgentWorkspaceGoalDraft();
     if (drafted === null) return;
     updateGoal(drafted);
@@ -9131,7 +9134,7 @@ export function AgentRunWorkspace({
     // `updateGoal` is stable by content over refs/setters and `focus` is the
     // stable registry; sequence and lock changes are the only mailbox triggers.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Adding render-local updateGoal would consume the same pending draft again after unrelated renders.
-  }, [pendingGoalDraftSeq, goalLocked]);
+  }, [pendingGoalDraftSeq, goalLocked, recipientActive]);
   const startContinuation = () => {
     if (!availableContinuationSeed) return;
     const handoff = availableSegmentHandoff;

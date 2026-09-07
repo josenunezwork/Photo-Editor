@@ -392,6 +392,22 @@ describe('Agent Run workspace — goal composer seam', () => {
     expect(useAgentWorkspaceGoalDraftStore.getState().pending).toBeNull();
   });
 
+  it('retains a hidden recipient draft without taking focus until legacy navigation succeeds', async () => {
+    const content = (recipientActive: boolean) => <TooltipProvider><CanvasActionsProvider><CanvasHarness actions={canvasActions()}>
+      <input aria-label="Other composer" /><AgentRunWorkspace executionAvailable recipientActive={recipientActive} />
+    </CanvasHarness></CanvasActionsProvider></TooltipProvider>;
+    const mounted = render(content(false));
+    const other = screen.getByRole('textbox', { name: 'Other composer' }); other.focus();
+    act(() => { publishAgentWorkspaceGoalDraft('Review this pending legacy request'); });
+    await act(async () => {});
+    expect(useAgentWorkspaceGoalDraftStore.getState().pending?.goalText).toBe('Review this pending legacy request');
+    expect(document.activeElement).toBe(other);
+    expect(goalBox().value).not.toBe('Review this pending legacy request');
+    mounted.rerender(content(true));
+    await waitFor(() => expect(goalBox().value).toBe('Review this pending legacy request'));
+    expect(useAgentWorkspaceGoalDraftStore.getState().pending).toBeNull();
+  });
+
   it('reports a mounted, unsent composer draft as occupied and clears it on unmount', async () => {
     const user = userEvent.setup();
     installDocument();
