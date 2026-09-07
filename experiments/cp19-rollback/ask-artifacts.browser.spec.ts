@@ -5,6 +5,7 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
+import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 
 const output = '/private/tmp/cp19-final-artifact-evidence';
 const artifactRoot = process.env.CP19_FINAL_ARTIFACTS ?? '/private/tmp/cp19-final-artifacts-output';
@@ -427,47 +428,79 @@ test('cold installed standalone saves and reconciles a project offline without w
 });
 
 /**
- * KNOWN DEFECT (found by this run, not fixed here — the owning files are outside
- * this experiment). Offline project deletion is refused on the cold-installed
- * standalone artifact.
- *
- * `deleteProject` → `libraryMaintenance.deleteProjectWithTileIntegrity` →
- * `automationJobsDatabase.captureSeriesDraftCleanupV1`
- * (`src/lib/automation/project/jobs/database.ts:2042`) awaits
+ * The 2026-09-07 run of this file found offline project deletion refused on the
+ * cold-installed standalone artifact: `deleteProject` →
+ * `libraryMaintenance.deleteProjectWithTileIntegrity` →
+ * `automationJobsDatabase.captureSeriesDraftCleanupV1` awaited
  * `@/lib/automation/agent/creativePartner/series/seriesPersistence`, which
- * `vite.config.ts:610` pins into the `agent-project` chunk and therefore emits
- * under `agent-project-lazy/` — a root `buildPrecacheManifest` deliberately
- * excludes from install precache. That `await import(...)` is unguarded (the
- * sibling `./projectDocuments` import on the same path IS guarded), so offline
- * the fetch rejects, the delete never commits, and the project row survives.
+ * `vite.config.ts` pins into the `agent-project` chunk and therefore emits under
+ * `agent-project-lazy/` — a root `buildPrecacheManifest` deliberately excludes
+ * from install precache. The unguarded `await import(...)` rejected, the delete
+ * never committed and the project row survived.
  *
- * This test asserts the behaviour as it is today, so it goes RED the moment the
- * defect is fixed. When that happens, replace it with the positive claim: the
- * project row and its tiles are gone after an offline delete.
+ * That import is now guarded and the case states the positive claim: offline the
+ * delete COMMITS. The chunk stays out of install precache, so the assertions
+ * below also pin that nothing was fixed by routing the chunk into every install:
+ * no `agent-project-lazy/` request may succeed during the journey.
  */
-test('KNOWN DEFECT: offline project delete is refused by an un-precached on-demand chunk', async ({ browser }) => {
+test('offline project delete commits on the cold-installed artifact and leaves a retryable cleanup', async ({ browser }) => {
   const context: BrowserContext = await browser.newContext();
   const page = await context.newPage();
+  const attempted: string[] = [];
+  const completed: string[] = [];
+  page.on('request', request => attempted.push(request.url()));
+  page.on('requestfinished', request => completed.push(request.url()));
   try {
     await page.goto(origins.standalone);
     await expect(page.locator('#project-hub')).toBeVisible();
     await controlled(page);
+    // The chunk the delete path reaches for is still excluded from install
+    // precache; the fix must come from the guard, not from shipping it eagerly.
+    expect(await page.evaluate(async () => {
+      const urls = (await Promise.all((await caches.keys()).map(async key =>
+        (await (await caches.open(key)).keys()).map(request => request.url)))).flat();
+      return urls.filter(url => url.includes('/agent-project-lazy/'));
+    })).toEqual([]);
     await context.setOffline(true);
     await page.reload();
     const projectId = await createOfflineProject(page, 'Offline delete probe');
+    const before = await nativeLibrary(page);
+    expect((before['gimpshop-library']?.stores.projects ?? [])
+      .filter(row => (row as { id?: unknown }).id === projectId)).toHaveLength(1);
+
     await page.locator('[data-project-detail-delete]').click();
     await page.getByRole('alertdialog', { name: 'Delete Project' }).getByRole('button', { name: 'Delete Project', exact: true }).click();
-    const dialog = page.getByRole('alertdialog', { name: 'Delete Project' });
-    await expect(dialog).toContainText('Failed to fetch dynamically imported module');
-    const text = await dialog.innerText();
-    expect(text).toContain('/agent-project-lazy/');
-    // Storage, not the grid: while the detail pane is open no cards render at
-    // all, so a card count here would read as success either way.
+
+    // The dialog and the detail pane both close: the delete is not refused.
+    await expect(page.getByRole('alertdialog', { name: 'Delete Project' })).toHaveCount(0);
+    await expect(page.locator('[data-project-detail]')).toHaveCount(0);
+    await expect(page.locator(`[data-project-card="${projectId}"]`)).toHaveCount(0);
+
+    // The committed fact is storage, not the grid: the project row is gone.
     const after = await nativeLibrary(page);
-    expect((after['gimpshop-library']?.stores.projects ?? [])
-      .filter(row => (row as { id?: unknown }).id === projectId)).toHaveLength(1);
-    await expect(page.locator('[data-project-detail]')).toHaveCount(1);
-    receipt('cold-offline-delete-defect', { projectId, dialogText: text,
-      projects: after['gimpshop-library']?.stores.projects, sha: matrix().sha });
+    const projects = after['gimpshop-library']?.stores.projects ?? [];
+    expect(projects.filter(row => (row as { id?: unknown }).id === projectId)).toHaveLength(0);
+
+    // The cleanup it could not capture is journaled as an explicit retry, named
+    // by the shipped copy module rather than a sentence quoted into this file.
+    const journal = projects.filter(row => Array.isArray((row as { id?: unknown }).id)
+      && ((row as { id: unknown[] }).id)[0] === 'series-cleanup-v1');
+    expect(journal).toHaveLength(1);
+    expect(journal[0]).toMatchObject({ capture: { version: 'series-draft-cleanup-deferred-v1', projectId } });
+    const notice = page.getByRole('region', { name: PROJECT_CLEANUP_COPY.label });
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText(PROJECT_CLEANUP_COPY.pending(1));
+    await expect(notice.getByRole('button', { name: PROJECT_CLEANUP_COPY.retry })).toBeVisible();
+
+    // The delete survives a reload — hydration reads the deferred journal row
+    // on the same offline path that wrote it.
+    await page.reload();
+    await openHubProjects(page);
+    await expect(page.locator(`[data-project-card="${projectId}"]`)).toHaveCount(0);
+    // No on-demand request COMPLETED. The delete path may still reach for the
+    // chunk (and fail); what it must never do is depend on that fetch.
+    expect(completed.filter(url => url.includes('/agent-project-lazy/'))).toEqual([]);
+    receipt('cold-offline-delete-commits', { projectId, journal, projects, sha: matrix().sha,
+      onDemandAttempted: attempted.filter(url => url.includes('/agent-project-lazy/')) });
   } finally { await context.close(); }
 });
