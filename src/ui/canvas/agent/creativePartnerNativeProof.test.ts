@@ -7,7 +7,9 @@ import { creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creati
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { creativePartnerMaskedFramesMatchV1, creativePartnerMaskedSampleBoundV1, proveCreativePartnerNativeGraphV1 } from './creativePartnerNativeProof';
+import { canonicalStableJson } from '@/lib/automation/core';
+import { creativePartnerEditCoverageV1, creativePartnerMaskedFramesMatchV1, creativePartnerMaskedSampleBoundV1,
+  creativePartnerProtectedFramesMatchV1, creativePartnerProtectionBindingsMatchV1, proveCreativePartnerNativeGraphV1 } from './creativePartnerNativeProof';
 
 function fixture() {
   const source = createDocument({ id: 'document-1', name: 'Proof', width: 2, height: 2,
@@ -81,5 +83,51 @@ describe('Creative Partner masked native arithmetic', () => {
   });
   it.each([NaN, Infinity, -Infinity, 65505])('refuses non-native output %s', value => {
     expect(creativePartnerMaskedFramesMatchV1(frame(0), frame(1), frame(value), new Uint8Array([128]))).toBe(false);
+  });
+});
+
+describe('Creative Partner frozen protection semantics', () => {
+  const binding = { regionId: 'region', referenceBranchId: 'branch-4', referenceFrameId: 'cp-kept-frame-1', referenceGraphDigest: 'd'.repeat(64) };
+  // The canonical draft sorts its keys; the live binding is built in semantic order.
+  const canonical = JSON.parse(canonicalStableJson(binding, { maxDepth: 8, maxNodes: 64, maxStringCodeUnits: 4096, maxUtf8Bytes: 8192 })) as typeof binding;
+
+  it('matches the same frozen reference whatever order its keys were serialized in', () => {
+    expect(Object.keys(canonical)).not.toEqual(Object.keys(binding));
+    expect(JSON.stringify(canonical)).not.toEqual(JSON.stringify(binding));
+    expect(creativePartnerProtectionBindingsMatchV1(binding, canonical)).toBe(true);
+    expect(creativePartnerProtectionBindingsMatchV1(null, null)).toBe(true);
+  });
+  it.each(['regionId', 'referenceBranchId', 'referenceFrameId', 'referenceGraphDigest'] as const)('refuses a binding naming another %s', field => {
+    expect(creativePartnerProtectionBindingsMatchV1(binding, { ...canonical, [field]: 'other-value' })).toBe(false);
+    expect(creativePartnerProtectionBindingsMatchV1(binding, null)).toBe(false);
+    expect(creativePartnerProtectionBindingsMatchV1(null, canonical)).toBe(false);
+  });
+
+  const frame = (value: number): RawTextureSnapshot => ({ version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 1, height: 1,
+    storage: 'rgba8', data: Uint8Array.from([value, value, value, 255]) });
+  it('reads protected coverage p as edit coverage 255 - p exactly once', () => {
+    expect(creativePartnerEditCoverageV1(255)).toBe(0);
+    expect(creativePartnerEditCoverageV1(0)).toBe(255);
+    expect(creativePartnerEditCoverageV1(170)).toBe(85);
+    for (const invalid of [-1, 256, 0.5, NaN]) expect(Number.isNaN(creativePartnerEditCoverageV1(invalid))).toBe(true);
+  });
+  it('holds the frozen reference exactly where edit coverage is zero', () => {
+    expect(creativePartnerProtectedFramesMatchV1(frame(40), frame(200), frame(200), new Uint8Array([255]))).toBe(true);
+    expect(creativePartnerProtectedFramesMatchV1(frame(40), frame(200), frame(199), new Uint8Array([255]))).toBe(false);
+    expect(creativePartnerProtectedFramesMatchV1(frame(40), frame(200), frame(40), new Uint8Array([255]))).toBe(false);
+  });
+  it('preserves the edited stack exactly where the area is unprotected', () => {
+    expect(creativePartnerProtectedFramesMatchV1(frame(40), frame(200), frame(40), new Uint8Array([0]))).toBe(true);
+    expect(creativePartnerProtectedFramesMatchV1(frame(40), frame(200), frame(41), new Uint8Array([0]))).toBe(false);
+  });
+  it('blends feathered protection toward the reference as coverage rises', () => {
+    // Protected coverage p = 32 leaves edit coverage 223: reference * (1 - 223/255) + edited * 223/255.
+    const expected = Math.round(200 * (32 / 255) + 40 * (223 / 255));
+    expect(creativePartnerProtectedFramesMatchV1(frame(40), frame(200), frame(expected), new Uint8Array([32]))).toBe(true);
+    // Reading p as the edit's coverage over the reference, rather than 255 - p, is a different appearance.
+    expect(creativePartnerMaskedFramesMatchV1(frame(200), frame(40), frame(expected), new Uint8Array([32]))).toBe(false);
+    // Exchanging the frozen reference for the edited stack is likewise a different appearance.
+    expect(creativePartnerProtectedFramesMatchV1(frame(200), frame(40), frame(expected), new Uint8Array([32]))).toBe(false);
+    expect(creativePartnerProtectedFramesMatchV1(frame(40), frame(200), frame(expected + 8), new Uint8Array([32]))).toBe(false);
   });
 });

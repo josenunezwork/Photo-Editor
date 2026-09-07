@@ -115,6 +115,46 @@ export function creativePartnerMaskedFramesMatchV1(outside: RawTextureSnapshot, 
   return true;
 }
 
+/**
+ * Two protection bindings name the same independent frozen reference. Compare the four exact fields:
+ * the canonical draft sorts its keys and the live binding does not, so a serialized comparison of the
+ * same reference disagrees on key order alone.
+ */
+export function creativePartnerProtectionBindingsMatchV1(
+  left: CreativeAssignmentGraphV1['protection'], right: CreativeAssignmentGraphV1['protection']): boolean {
+  if (left === null || right === null) return left === right;
+  return left.regionId === right.regionId && left.referenceBranchId === right.referenceBranchId
+    && left.referenceFrameId === right.referenceFrameId && left.referenceGraphDigest === right.referenceGraphDigest;
+}
+
+/**
+ * Protected alpha8 coverage `p`; the edit's coverage is `255 − p`. Defined once, here, for every
+ * protection check. A value outside the closed byte range has no coverage and returns NaN.
+ */
+export function creativePartnerEditCoverageV1(protectedAlpha8: number): number {
+  return Number.isInteger(protectedAlpha8) && protectedAlpha8 >= 0 && protectedAlpha8 <= 255 ? 255 - protectedAlpha8 : NaN;
+}
+
+/**
+ * One protected native stage against the independent frozen reference. `edited` is the current edited
+ * stack beneath the protection layer, `reference` the frozen reference it restores and `candidate` the
+ * composited result. Exact protection holds where edit coverage is zero: the candidate equals the
+ * reference byte for byte. The edited stack is preserved exactly where edit coverage is complete.
+ * Feathered coverage in between uses the same weighted-blend oracle and renderer-derived tolerance as
+ * an ordinary masked stage.
+ */
+export function creativePartnerProtectedFramesMatchV1(edited: RawTextureSnapshot, reference: RawTextureSnapshot,
+  candidate: RawTextureSnapshot, protectedAlpha8: Uint8Array): boolean {
+  if (!(protectedAlpha8 instanceof Uint8Array)) return false;
+  const edit = new Uint8Array(protectedAlpha8.length);
+  for (let index = 0; index < protectedAlpha8.length; index++) {
+    const coverage = creativePartnerEditCoverageV1(protectedAlpha8[index]!);
+    if (!Number.isInteger(coverage)) return false;
+    edit[index] = coverage;
+  }
+  return creativePartnerMaskedFramesMatchV1(reference, edited, candidate, edit);
+}
+
 /** Separate CP backend: literal globals, then one masked native adjustment per ordered region. */
 export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
   renderer: Compositor; sourceDocument: Document; compiled: CreativeAssignmentCompiledV1; draft: CreativeAssignmentDraftV1;
@@ -126,7 +166,7 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
   const { width, height } = input.sourceDocument;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
   const protection = input.protection ?? null;
-  if (compiled.strategy !== 'masked-adjustment-v1' || JSON.stringify(protection?.binding ?? null) !== JSON.stringify(draft.graph.protection) || masks.length > 3
+  if (compiled.strategy !== 'masked-adjustment-v1' || !creativePartnerProtectionBindingsMatchV1(protection?.binding ?? null, draft.graph.protection) || masks.length > 3
     || compiled.resourcePlan.length !== compiled.proofStages.length + (protection ? 1 : 0) || compiled.proofStages.length > 3
     || !input.isCurrent() || !creativePreservationAllocationBudgetV1(width, height, storage, width * height * (4 + masks.length) + (protection?.pixels.data.byteLength ?? 0) * 2 + 32 * 1024 * 1024).allowed) return null;
   const capture = (document: Document) => { renderer.invalidate(); return renderer.captureCreativeNativeSnapshot(document); };
@@ -166,7 +206,7 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
       renderer.invalidate(); const installed = renderer.captureCreativeNativeSnapshot(compiled.document, layer.id);
       if (!maskedFrameValid(installed, width, height, storage) || installed.data.some((value, index) => value !== protection.pixels.data[index])) return null;
       const outside = capture({ ...compiled.document, layers: compiled.document.layers.slice(0, -1) });
-      if (!outside || !input.isCurrent() || !creativePartnerMaskedFramesMatchV1(outside, protection.pixels, final, mask.alpha8)) return null;
+      if (!outside || !input.isCurrent() || !creativePartnerProtectedFramesMatchV1(outside, protection.pixels, final, mask.alpha8)) return null;
     }
     const nativeDigest = await sha256Bytes(new Uint8Array(final.data.buffer, final.data.byteOffset, final.data.byteLength).slice());
     if (!input.isCurrent()) return null;
