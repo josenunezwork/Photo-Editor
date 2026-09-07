@@ -28,6 +28,19 @@ export interface CreativePartnerWorkspaceHostProps {
   readonly onLegacy: () => void;
 }
 
+/**
+ * An explicit successful Use This Direction adopted a new native anchor. Preserved
+ * words keep their exact text and are rebound to that anchor's input context only.
+ * A captured session that is no longer the live one never rebinds anything: its
+ * view describes an assignment these words were not written against.
+ */
+export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePartnerCanvasSessionV1,
+  live: CreativePartnerCanvasSessionV1 | null): AskDraft {
+  if (live !== captured) return draft;
+  if (draft.text.length === 0) return draft;
+  return { text: draft.text, context: live.client.getView().inputContext };
+}
+
 /** Presentation owns unsent words; the Canvas session owns all native work. */
 export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }: CreativePartnerWorkspaceHostProps) {
   const actions = useCanvasActions();
@@ -162,6 +175,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     }
     return result;
   };
+  const adoptDemonstratedDirection = (captured: CreativePartnerCanvasSessionV1) => {
+    setDraft(current => rebindDemonstratedDraftV1(current, captured, sessionRef.current));
+  };
   const markRegion = (review: CreativePartnerRegionReviewV1) => {
     const live = sessionRef.current;
     if (!live) return;
@@ -239,7 +255,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             canCaptureDirection={session.context.canCaptureDirection()} captureUnavailableReason={COPY.directionUnavailable}
             consumedManifest={consumedContext?.manifest ?? null}
             consumedDependencies={consumedContext?.dependencies ?? []}
-            onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session && <DemonstrationHistoryPanel controller={session.demonstration} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
+            onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session && <DemonstrationHistoryPanel controller={session.demonstration}
+          onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
           onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button></>, activity: <ActivityPanel cards={view.brief ? [projectAssignmentActivity(view, {
           title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
         })] : []} onOpenReview={target => {

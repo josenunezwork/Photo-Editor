@@ -117,8 +117,9 @@ export function AskExperience(props: AskExperienceProps) {
       </div>
       <div id={`${id}-body-context`} hidden={activeBody !== 'context'} className={activeBody === 'context' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         <h3 ref={activeBody === 'context' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.context}</h3>
-        {slots?.context ?? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.contextUnavailable}</p>}
-        <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button>
+        {/* A composed Context body owns its own return control; two identical ones are a duplication. */}
+        {slots?.context ?? <><p className="text-[12px] leading-5 text-secondary">{ASK_COPY.contextUnavailable}</p>
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button></>}
       </div>
       <div id={`${id}-body-activity`} hidden={activeBody !== 'activity'} className={activeBody === 'activity' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         <h3 ref={activeBody === 'activity' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.activity}</h3>

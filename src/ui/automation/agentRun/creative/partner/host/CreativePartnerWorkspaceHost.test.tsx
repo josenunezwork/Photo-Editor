@@ -12,7 +12,12 @@ import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWor
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { DemonstrationWorkspaceControllerV1, DemonstrationWorkspaceViewV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
+import { FOLLOW_THIS_EDIT_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy';
+import type { AskDraft } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { CreativePartnerWorkspaceHost, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
 
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
@@ -49,6 +54,112 @@ function sessionFixture() {
   actions.createCreativePartnerSession.mockResolvedValue(session);
   return { session, dispatch, admitSource };
 }
+
+/** A controlled Follow This Edit surface: the propose step alone decides when a direction lands. */
+function demonstrationStub(onPrepared: () => void): DemonstrationWorkspaceControllerV1 {
+  const example = { code: 'classified' as const, source: creativeAssignmentSourceFixtureV1(), instanceId: 'instance-1',
+    scope: { kind: 'whole-photo' as const }, before: { kind: 'exposure' as const, exposureMilliEv: 250 },
+    after: { kind: 'exposure' as const, exposureMilliEv: 500 }, commandCount: 1, changed: true };
+  const listeners = new Set<() => void>();
+  let state: DemonstrationWorkspaceViewV1 = { open: false, history: null, selectedCount: null, checking: false, refusal: null,
+    review: { phase: 'idle', reviewId: null, example: null, explanation: '', refusal: null } };
+  const set = (next: Partial<DemonstrationWorkspaceViewV1>) => { state = { ...state, ...next }; for (const listener of [...listeners]) listener(); };
+  return {
+    getView: () => state,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    open() { set({ open: true, history: { listId: 'list-1', rows: [{ commandId: 'command-1', label: 'Exposure', count: 1 }] },
+      selectedCount: 1, review: { phase: 'review', reviewId: 'review-1', example, explanation: '', refusal: null } }); },
+    close() { set({ open: false, history: null, selectedCount: null, review: { phase: 'idle', reviewId: null, example: null, explanation: '', refusal: null } }); },
+    select: async () => undefined,
+    explain: () => undefined,
+    async propose(reviewId: string) {
+      set({ review: { phase: 'preparing', reviewId, example, explanation: '', refusal: null } });
+      // The native anchor is adopted before the review settles, exactly as CP16 orders it.
+      onPrepared();
+      set({ review: { phase: 'proposed', reviewId, example, explanation: '', refusal: null } });
+    },
+    stop: () => undefined,
+    dispose: () => undefined,
+  };
+}
+
+/** A session whose view really changes and notifies, so the host observes native adoption. */
+function liveSessionFixture(demonstration?: DemonstrationWorkspaceControllerV1) {
+  const providerView = { route: 'local' as const, provider: 'openai' as const, model: 'test', available: false, status: 'idle' as const, failure: null, review: null };
+  const listeners = new Set<() => void>();
+  let view = creativeAssignmentViewFixtureV1();
+  const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  const client = {
+    getView: () => view,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    dispatch,
+  };
+  const session: CreativePartnerCanvasSessionV1 = {
+    getTasteReview: () => null,
+    context: { getConsumed: () => null, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
+    demonstration: demonstration ?? createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null,
+      subscribeInvalidation: () => () => undefined, reconciled: () => false,
+      assignment: { client, host: { notify: vi.fn(), dispose: vi.fn() } } }),
+    provider: { getView: () => providerView, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: vi.fn(() => false), cancel: vi.fn() },
+    client,
+    admitSource: vi.fn(async () => ({ code: 'admitted' as const })),
+    keep: vi.fn(async review => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const })),
+    createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(), dispose: vi.fn(),
+  };
+  actions.createCreativePartnerSession.mockResolvedValue(session);
+  const adoptAnchor = () => {
+    const source = { ...view.source!, sourceDigest: 'f'.repeat(64) };
+    view = { ...view, viewRevision: view.viewRevision + 1, source,
+      inputContext: { ...view.inputContext!, sourceDigest: source.sourceDigest, intentRevision: view.inputContext!.intentRevision + 1 } };
+    for (const listener of [...listeners]) listener();
+  };
+  return { session, dispatch, adoptAnchor, current: () => view };
+}
+
+describe('Follow This Edit host rebinding', () => {
+  const context = (sourceDigest: string): CreativeAssignmentInputContextV1 =>
+    ({ sourceDigest, intentRevision: 1, workEpoch: 1, parentBranchId: null, decisionId: null });
+
+  it('ignores a direction prepared by a session that is no longer the live one', () => {
+    const captured = { client: { getView: () => ({ inputContext: context('b'.repeat(64)) }) } } as unknown as CreativePartnerCanvasSessionV1;
+    const replaced = { client: { getView: () => ({ inputContext: context('c'.repeat(64)) }) } } as unknown as CreativePartnerCanvasSessionV1;
+    const draft: AskDraft = { text: 'Make it a little warmer', context: context('a'.repeat(64)) };
+    expect(rebindDemonstratedDraftV1(draft, captured, replaced)).toBe(draft);
+    expect(rebindDemonstratedDraftV1(draft, captured, null)).toBe(draft);
+    expect(rebindDemonstratedDraftV1(draft, captured, captured)).toEqual({ text: draft.text, context: context('b'.repeat(64)) });
+  });
+
+  it('preserves the exact unsent words and rebinds only their context after Use This Direction', async () => {
+    let adopt = () => undefined as void;
+    const demonstration = demonstrationStub(() => { adopt(); });
+    const live = liveSessionFixture(demonstration);
+    adopt = live.adoptAnchor;
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel }) as HTMLTextAreaElement;
+    const pendingWords = 'Make it a little warmer';
+    fireEvent.change(composer, { target: { value: pendingWords } });
+    const submit = screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    act(() => { demonstration.open(); });
+    fireEvent.click(screen.getByRole('button', { name: FOLLOW_THIS_EDIT_COPY.propose }));
+    await waitFor(() => { expect(screen.getByText(FOLLOW_THIS_EDIT_COPY.proposed)).toBeTruthy(); });
+    expect(composer.value).toBe(pendingWords);
+    expect(live.dispatch).not.toHaveBeenCalled();
+    expect(live.current().source?.sourceDigest).toBe('f'.repeat(64));
+    expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(ASK_COPY.staleDraft)).toBeNull();
+  });
+
+  it('leaves the words unsendable when the adopted anchor is never rebound', async () => {
+    const live = liveSessionFixture();
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel }) as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: 'Make it a little warmer' } });
+    act(() => { live.adoptAnchor(); });
+    expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(ASK_COPY.staleDraft)).toBeTruthy();
+  });
+});
 
 describe('Ask production workspace host', () => {
   it('keeps one composer and its words across body and presentation changes', async () => {

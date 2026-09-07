@@ -79,6 +79,16 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
   });
 
+  it('leaves exactly one return control in a composed Context body', () => {
+    const composed = render(<AskExperience {...props()} activeBody="context"
+      slots={{ context: <button type="button">{ASK_COPY.returnToConversation}</button> }} />);
+    expect(screen.getAllByRole('button', { name: ASK_COPY.returnToConversation })).toHaveLength(1);
+    composed.unmount();
+    render(<AskExperience {...props()} activeBody="context" />);
+    expect(screen.getByText(ASK_COPY.contextUnavailable)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: ASK_COPY.returnToConversation })).toHaveLength(1);
+  });
+
   it('preserves the textarea, selection and conversation scroll across Context and Activity', () => {
     function Controlled() {
       const [body, setBody] = useState<AskBody>('conversation');
