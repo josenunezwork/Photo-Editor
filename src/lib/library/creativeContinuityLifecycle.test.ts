@@ -90,6 +90,17 @@ describe('CP12 compatible cleanup without positive context influence', () => {
     expect((await snapshot()).continuity).toEqual([]);
   });
 
+  it('does not import the series parser when an empty Hub has no cleanup markers', async () => {
+    const parserModule = vi.fn(() => { throw new Error('Unexpected Agent module import'); });
+    vi.doMock('@/lib/automation/agent/creativePartner/series/seriesPersistence', parserModule);
+    try {
+      expect(await loadPendingProjectSeriesCleanupV1()).toEqual([]);
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      expect(await loadPendingProjectSeriesCleanupV1()).toEqual([]);
+      expect(parserModule).not.toHaveBeenCalled();
+    } finally { vi.doUnmock('@/lib/automation/agent/creativePartner/series/seriesPersistence'); }
+  });
+
   it('actual project deletion removes populated Jobs series and drains its durable cleanup receipt', async () => {
     await withSeriesStore('readwrite', store => store.put(series('series')));
     expect(await deleteProjectWithTileIntegrity(projectId)).toMatchObject({ id: projectId });

@@ -1697,9 +1697,12 @@ async function completeProjectSeriesCleanup(capture: SeriesCleanup): Promise<voi
 export async function loadPendingProjectSeriesCleanupV1(): Promise<readonly {
   operationId: string; projectId: string | null;
 }[]> {
-  const { parseSeriesDraftCleanupV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
   const values = await runStore(PROJECTS_STORE, 'readonly', store => store.getAll());
-  return (values as unknown[]).flatMap(value => {
+  const markers = (values as unknown[]).filter(value => isRecord(value) && Array.isArray(value.id)
+    && value.id.length === 2 && value.id[0] === 'series-cleanup-v1');
+  if (markers.length === 0) return [];
+  const { parseSeriesDraftCleanupV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+  return markers.flatMap(value => {
     if (!isRecord(value) || !Array.isArray(value.id) || value.id.length !== 2 || value.id[0] !== 'series-cleanup-v1') return [];
     const capture = parseSeriesDraftCleanupV1(value.capture);
     return [{ operationId: String(value.id[1]), projectId: capture && value.id[1] === capture.operationId ? capture.projectId : null }];
