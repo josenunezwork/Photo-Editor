@@ -62,8 +62,16 @@ test('CP18 public Ask: reviewed local Keep survives later global Keep and native
 });
 
 test('CP18 public Ask: no-photo words and the same composer survive editor panels and explicit import', async ({ page }, testInfo) => {
+  const agentRequests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/\/src\/(?:lib\/automation\/agent\/|ui\/automation\/agentRun\/|ui\/canvas\/agent\/|automationRuntime\/creativePartner\/)/u.test(path)) agentRequests.push(path);
+  });
   await openFreshEditor(page);
-  const host = await openPublicAsk(page);
+  await expect.poll(() => page.evaluate(async () => (await import('/src/state/libraryStore.ts')).useLibraryStore.getState().hydrated)).toBe(true);
+  expect(agentRequests).toEqual([]);
+  await attachCpEvidence(testInfo, 'empty-hub-agent-requests.json', JSON.stringify(agentRequests), 'application/json');
+  const host = await openPublicAsk(page, 'hub');
   const composer = host.locator('[data-ask-composer="true"]');
   const node = await composer.elementHandle();
   await composer.fill('Make it warmer');

@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, type Page, type TestInfo } from '@playwright/test';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { ccBytesHash, ccSourceFixture, expectCcHitTarget, readCcDocument } from './cc-fixtures';
@@ -32,13 +33,19 @@ export async function openCpFixtureAsDocument(page: Page, name: string) {
 }
 
 /** Public entry only; document observations below grant no session authority. */
-export async function openPublicAsk(page: Page) {
-  const launcher = page.getByRole('button', { name: 'Open Agent Run', exact: true });
-  await expect(launcher).toBeVisible();
-  await launcher.click();
-  const entry = page.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.openPilot, exact: true });
-  await expectCcHitTarget(entry);
-  await entry.click();
+export async function openPublicAsk(page: Page, entryPoint: 'editor' | 'hub' = 'editor') {
+  if (entryPoint === 'hub') {
+    const entry = page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true });
+    await expectCcHitTarget(entry);
+    await entry.click();
+  } else {
+    const launcher = page.getByRole('button', { name: 'Open Agent Run', exact: true });
+    await expect(launcher).toBeVisible();
+    await launcher.click();
+    const entry = page.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.openPilot, exact: true });
+    await expectCcHitTarget(entry);
+    await entry.click();
+  }
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
   return host;
