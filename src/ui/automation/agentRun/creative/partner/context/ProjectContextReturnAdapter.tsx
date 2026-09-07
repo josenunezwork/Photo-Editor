@@ -56,6 +56,8 @@ export function ProjectContextReturnMount({ project, onNavigateToAsk, askAvailab
       {ready && inventory.records.map(record => <p key={record.id} className="text-[12px] text-secondary">
         {record.payload.kind === 'direction' ? record.payload.name : 'text' in record.payload ? record.payload.text : COPY.kind[record.payload.kind]}
         {' · '}{COPY.disposition[record.disposition]}</p>)}
+      {/* An empty list after Forget is stated, never left ambiguous. */}
+      {ready && inventory.fence && inventory.records.length === 0 && <p className="text-[12px] text-secondary">{COPY.forgottenState}</p>}
       {inventory?.code === 'refused' && <p className="text-[12px] text-secondary">{COPY.storageFailure[inventory.reason]}</p>}
       {status && <p role="status" className="text-[12px] text-secondary">{status}</p>}
       {!askAvailable && <p className="text-[12px] text-secondary">{COPY.askUnavailable}</p>}
@@ -88,6 +90,8 @@ export function ProjectContextReturnAdapter({ controller, activeAssignment, onPr
       {state.inventory?.code === 'ready' && state.inventory.records.map(record => <p key={record.id} className="text-[12px] text-secondary">
         {record.payload.kind === 'direction' ? record.payload.name : 'text' in record.payload ? record.payload.text : COPY.kind[record.payload.kind]}
         {' · '}{COPY.disposition[record.disposition]}</p>)}
+      {state.inventory?.code === 'ready' && state.inventory.fence && state.inventory.records.length === 0
+        && <p className="text-[12px] text-secondary">{COPY.forgottenState}</p>}
       {state.failure && <p role="status" className="text-[12px] text-secondary">{COPY.storageFailure[state.failure]}</p>}
     </div>} />;
 }

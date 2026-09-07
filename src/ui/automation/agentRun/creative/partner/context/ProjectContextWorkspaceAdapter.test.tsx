@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pngFixture } from '@/lib/referenceImages/testFixtures';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
-import { loadCreativeExamplesV1 } from '@/lib/library/creativeExampleDb';
+import { loadCreativeExamplesV1, saveCreativeExampleV1 } from '@/lib/library/creativeExampleDb';
 import { loadProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
@@ -121,11 +121,31 @@ describe('mounted context adapter with real persistence', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.include }));
     await waitFor(() => expect(input.install).toHaveBeenCalledOnce());
     expect(screen.getByText(COPY.notConsumed)).not.toBeNull();
-    expect(screen.getByText(COPY.deleteDirectionMeaning)).not.toBeNull();
+    // This direction created its own preview, so the card says the preview goes with it.
+    expect(screen.getByText(COPY.deleteOwnedDirectionMeaning)).not.toBeNull();
+    expect(screen.queryByText(COPY.deleteDirectionMeaning)).toBeNull();
     await waitFor(() => expect((screen.getByRole('button', { name: COPY.deleteSavedDirection }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: COPY.deleteSavedDirection }));
     await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [] });
+    expect(screen.getByText(COPY.deletedPreview.deleted)).not.toBeNull();
+  });
+
+  it('keeps a shared preview and says so when an independent Save Example claimed it', async () => {
+    await setup();
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveDirectionOpen }));
+    const field = await screen.findByRole('textbox', { name: COPY.directionName });
+    fireEvent.change(field, { target: { value: 'Soft amber' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await screen.findByRole('article', { name: COPY.record('Soft amber') });
+    // An explicit standalone Save Example is an independent claim on the same pixels.
+    expect(await saveCreativeExampleV1(example, pngFixture())).toMatchObject({ code: 'unchanged' });
+    fireEvent.click(screen.getByRole('button', { name: COPY.refresh }));
+    await waitFor(() => expect(screen.getByText(COPY.deleteDirectionMeaning)).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: COPY.deleteSavedDirection }));
+    await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
+    expect(screen.getByText(COPY.deletedPreview['retained-shared'])).not.toBeNull();
     expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [{ example }] });
   });
 
@@ -205,5 +225,118 @@ describe('mounted context adapter with real persistence', () => {
     if (inventory.code !== 'ready') throw new Error('Missing inventory');
     expect(inventory.records).toHaveLength(1);
     expect(useForEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe('CP13 project Forget and live preference leaf actions', () => {
+  async function saveNote(text: string) {
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveNote }));
+    fireEvent.change(await screen.findByRole('textbox', { name: COPY.note }), { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    return screen.findByRole('article', { name: COPY.record(COPY.kind['unresolved-choice']) });
+  }
+  async function saveWrittenVeto(text: string) {
+    fireEvent.click(screen.getByRole('button', { name: COPY.writeVeto }));
+    fireEvent.change(await screen.findByRole('textbox', { name: COPY.writtenIntention }), { target: { value: text } });
+    fireEvent.click(screen.getByRole('radio', { name: COPY.thisProject }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    return screen.findByRole('article', { name: COPY.record(COPY.kind.veto) });
+  }
+  const openForget = () => fireEvent.click(screen.getByText(COPY.forgetTitle));
+
+  it('names what survives, requires an explicit confirmation and then forgets only this project', async () => {
+    await setup();
+    await saveNote('Review the evening sky');
+    openForget();
+    expect(screen.getByText(COPY.forgetMeaning)).not.toBeNull();
+    expect(screen.getByText(COPY.forgetOnlyProject)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.forgetConfirm })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.forgetAction }));
+    // The first press only asks; nothing has been destroyed yet.
+    expect(await screen.findByRole('button', { name: COPY.forgetConfirm })).not.toBeNull();
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ id: expect.any(String) }] });
+    fireEvent.click(screen.getByRole('button', { name: COPY.forgetCancel }));
+    expect(screen.queryByRole('button', { name: COPY.forgetConfirm })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.forgetAction }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.forgetConfirm }));
+    await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
+    expect(screen.getByText(COPY.forgotten(1, 0))).not.toBeNull();
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [], fence: { revision: 3 } });
+    // The project itself and its human-authored brief are untouched.
+    expect((await loadProjectStrict('project'))?.brief).toMatchObject({ objective: 'Natural light' });
+  });
+
+  it('deletes the direction preview it owns when the whole project is forgotten', async () => {
+    await setup();
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveDirectionOpen }));
+    fireEvent.change(await screen.findByRole('textbox', { name: COPY.directionName }), { target: { value: 'Soft amber' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await screen.findByRole('article', { name: COPY.record('Soft amber') });
+    openForget();
+    fireEvent.click(screen.getByRole('button', { name: COPY.forgetAction }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.forgetConfirm }));
+    await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
+    expect(screen.getByText(COPY.forgotten(1, 1))).not.toBeNull();
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [] });
+  });
+
+  it('previews the exact project brief change before saving it through the canonical brief path', async () => {
+    await setup();
+    await saveWrittenVeto('No orange skin');
+    fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.useAsInstruction }));
+    const diff = await screen.findByTestId('project-instruction-diff');
+    // A veto proposes the Avoid list, and the exact resulting lines are shown before any save.
+    expect((screen.getByRole('radio', { name: COPY.instructionAvoid }) as HTMLInputElement).checked).toBe(true);
+    expect(diff.querySelector(`ul[aria-label="${COPY.instructionBefore}"]`)?.textContent).toBe('');
+    expect(diff.querySelector(`ul[aria-label="${COPY.instructionAfter}"]`)?.textContent).toContain('No orange skin');
+    expect((await loadProjectStrict('project'))?.brief?.avoid).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: COPY.instructionSave }));
+    await waitFor(async () => expect((await loadProjectStrict('project'))?.brief?.avoid).toEqual(['No orange skin']));
+    expect(await screen.findByText(COPY.instructionSaved)).not.toBeNull();
+    // Saving a brief instruction does not remove or duplicate the saved context record.
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ payload: { text: 'No orange skin' } }] });
+  });
+
+  it('refuses to duplicate a line that is already a project instruction', async () => {
+    await setup();
+    await useLibraryStore.getState().setProjectBrief('project', { objective: 'Natural light', keep: [], avoid: ['No orange skin'], successChecks: [] });
+    await saveWrittenVeto('No orange skin');
+    fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.useAsInstruction }));
+    await screen.findByTestId('project-instruction-diff');
+    expect((screen.getByRole('button', { name: COPY.instructionSave }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: COPY.instructionKeep }));
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.instructionSave }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('uses a saved written intention in the current edit through the host callback only', async () => {
+    const onUseWrittenIntentionForEdit = vi.fn(() => true);
+    await setup({ onUseWrittenIntentionForEdit });
+    await saveWrittenVeto('No orange skin');
+    fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.useForThisEdit }));
+    expect(onUseWrittenIntentionForEdit).toHaveBeenCalledExactlyOnceWith('No orange skin');
+    // Using it live changes no durable record.
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ payload: { text: 'No orange skin' } }] });
+  });
+
+  it('says so honestly when the host refuses to use a saved intention live', async () => {
+    await setup({ onUseWrittenIntentionForEdit: vi.fn(() => false) });
+    await saveWrittenVeto('No orange skin');
+    fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.useForThisEdit }));
+    expect(await screen.findByText(COPY.thisEditUnavailable)).not.toBeNull();
+  });
+
+  it('marks an explicitly saved unresolved choice resolved', async () => {
+    await setup();
+    await saveNote('Review the evening sky');
+    // The card's own status and the authoritative disposition both read Needs Interpretation.
+    expect(screen.getAllByText(COPY.unresolved)).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.markResolved }));
+    await waitFor(() => expect(screen.getByText(COPY.resolved)).not.toBeNull());
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ payload: { status: 'resolved' } }] });
   });
 });

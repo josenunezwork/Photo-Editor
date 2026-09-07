@@ -11,6 +11,8 @@ export interface ContextRecordPresentation {
   readonly previewUrl: string | null;
   /** Authoritative resolver's explanation, including missing/revoked/unresolved evidence. */
   readonly disposition: ReactNode;
+  /** Storage's answer to whether Delete would also destroy this record's preview. */
+  readonly ownsPreview?: boolean;
   readonly inspect: CreativeAssignmentActionAvailabilityV1;
   readonly include: CreativeAssignmentActionAvailabilityV1;
   readonly remove: CreativeAssignmentActionAvailabilityV1;

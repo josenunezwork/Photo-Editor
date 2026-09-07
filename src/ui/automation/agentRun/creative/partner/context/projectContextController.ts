@@ -4,11 +4,12 @@ import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { digestProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { loadProjectContextV1, readProjectContextV1, resolveProjectContextMaterialV1, withCurrentProjectContextV1, saveProjectContextRecordV1,
-  saveProjectDirectionWithExampleV1, deleteProjectContextRecordV1, type ProjectContextSnapshotV1,
+import { forgetProjectContextV1, loadProjectContextV1, readProjectContextV1, resolveProjectContextMaterialV1, withCurrentProjectContextV1, saveProjectContextRecordV1,
+  saveProjectDirectionWithExampleV1, deleteProjectContextRecordV1, type ProjectContextForgetCountsV1, type ProjectContextSnapshotV1,
   type ProjectContextTicketV1, type ProjectContextRecordV1, type ProjectContextWriteResultV1, type ProjectContextRefusalV1 } from '@/lib/library/creativeContinuityDb';
 import { readCreativeExamplePreviewV1, deleteCreativeExampleV1 } from '@/lib/library/creativeExampleDb';
-import { clearCreativeExampleDataV1, loadProjectStrict } from '@/lib/library/libraryDb';
+import { clearCreativeExampleDataV1, loadProjectStrict, MAX_PROJECT_BRIEF_LINE_CHARS, MAX_PROJECT_BRIEF_LINES } from '@/lib/library/libraryDb';
+import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject, LibraryProjectBriefV1 } from '@/lib/library/types';
 import type { ProjectContextSelectionV1 } from '@/lib/shell/projectContextHandoff';
 
@@ -34,7 +35,9 @@ export interface ProjectContextControllerSnapshot {
   readonly busy: boolean;
   readonly failure: ProjectContextRefusalV1 | null;
   readonly outcome: ProjectContextWriteResultV1 | null;
-  readonly notice: 'fresh' | 'erased' | 'reference-deleted' | null;
+  readonly notice: 'fresh' | 'erased' | 'reference-deleted' | 'forgotten' | 'instruction-saved' | null;
+  /** Factual counts from the last Forget; never a claim about what remains elsewhere. */
+  readonly forgotten: ProjectContextForgetCountsV1 | null;
   readonly inspectedRecordId: string | null;
   readonly direction: Extract<ProjectContextPayloadV1, { kind: 'direction' }> | null;
   readonly directionPreviewUrl: string | null;
@@ -52,7 +55,7 @@ export function createProjectContextController(options: ProjectContextController
   const listeners = new Set<() => void>();
   let snapshot: ProjectContextControllerSnapshot = Object.freeze({ project: null, inventory: null, dependencies: {}, previewUrls: {},
     includedManifest: null, selectedRecordIds: [], includeBrief: false, busy: false, failure: null, outcome: null, notice: null,
-    inspectedRecordId: null, direction: null, directionPreviewUrl: null, localReference: null, localReferenceUrl: null });
+    forgotten: null, inspectedRecordId: null, direction: null, directionPreviewUrl: null, localReference: null, localReferenceUrl: null });
   const update = (patch: Partial<ProjectContextControllerSnapshot>) => {
     if (disposed) return;
     snapshot = Object.freeze({ ...snapshot, ...patch });
@@ -141,7 +144,7 @@ export function createProjectContextController(options: ProjectContextController
   async function write(action: () => Promise<ProjectContextWriteResultV1 | null>): Promise<boolean> {
     if (disposed || snapshot.busy) return false;
     invalidate(); const currentEpoch = epoch;
-    update({ busy: true, failure: null, outcome: null, notice: null });
+    update({ busy: true, failure: null, outcome: null, notice: null, forgotten: null });
     try {
       const outcome = await action();
       if (disposed || epoch !== currentEpoch) return false;
@@ -239,6 +242,62 @@ export function createProjectContextController(options: ProjectContextController
         id: `direction-${crypto.randomUUID()}`, expectedProjectRevision: inventory.projectRevision, expectedRevision: null, payload }, captured.example, captured.preview));
       if (saved) { directionCapture = null; revokeUrl(snapshot.directionPreviewUrl); update({ direction: null, directionPreviewUrl: null }); }
       return saved;
+    },
+    /**
+     * Forget this project's companion context. Photos, saved versions, the project
+     * and its brief are untouched here; the storage layer keeps a content-free fence.
+     */
+    async forgetProjectContext() {
+      if (snapshot.inventory?.code !== 'ready') return false;
+      const expectedProjectRevision = snapshot.inventory.projectRevision;
+      let counts: ProjectContextForgetCountsV1 | null = null;
+      const done = await write(async () => {
+        const result = await forgetProjectContextV1({ projectId: options.projectId, expectedProjectRevision });
+        if (result.code === 'refused') return { code: 'refused', reason: result.reason };
+        counts = result.removed;
+        return null;
+      });
+      if (done && counts) update({ selectedRecordIds: [], includeBrief: false, notice: 'forgotten', forgotten: counts });
+      return done;
+    },
+    /** Marks an explicitly saved unresolved choice resolved; it never becomes a rule. */
+    async resolveUnresolvedChoice(dependency: ContextDependencyV1) {
+      const inventory = snapshot.inventory, current = snapshot.dependencies[dependency.id];
+      if (inventory?.code !== 'ready' || !current || current.digest !== dependency.digest || current.revision !== dependency.revision) {
+        update({ failure: 'stale' }); return false;
+      }
+      const record = inventory.records.find(item => item.id === dependency.id);
+      if (record?.payload.kind !== 'unresolved-choice' || record.payload.status === 'resolved') return false;
+      const payload = { ...record.payload, status: 'resolved' as const };
+      return write(() => saveProjectContextRecordV1({ projectId: options.projectId, assignmentId: record.assignmentId, id: record.id,
+        expectedProjectRevision: inventory.projectRevision, expectedRevision: record.revision, payload }));
+    },
+    /**
+     * The reviewed Use as Project Instruction… shortcut. It writes through the same
+     * canonical Library brief path the brief editor uses; the brief stays canonical
+     * and saved context is not changed by it.
+     */
+    async saveProjectInstruction(list: 'keep' | 'avoid', text: string): Promise<'saved' | 'unchanged' | 'too-long' | 'full' | 'failed'> {
+      const inventory = snapshot.inventory;
+      if (disposed || snapshot.busy || inventory?.code !== 'ready') return 'failed';
+      const line = text.trim();
+      if (!line || line.length > MAX_PROJECT_BRIEF_LINE_CHARS) return 'too-long';
+      const brief = inventory.brief;
+      const fields = { objective: brief?.objective ?? '', keep: [...(brief?.keep ?? [])],
+        avoid: [...(brief?.avoid ?? [])], successChecks: [...(brief?.successChecks ?? [])] };
+      if (fields[list].includes(line)) return 'unchanged';
+      if (fields[list].length >= MAX_PROJECT_BRIEF_LINES) return 'full';
+      fields[list] = [...fields[list], line];
+      update({ busy: true, failure: null, outcome: null, notice: null, forgotten: null });
+      try {
+        await useLibraryStore.getState().setProjectBrief(options.projectId, fields);
+      } catch { update({ busy: false, failure: 'storage-unavailable' }); return 'failed'; }
+      update({ busy: false });
+      await refresh();
+      const after = snapshot.inventory;
+      if (after?.code !== 'ready' || !after.brief?.[list].includes(line)) { update({ failure: 'storage-unavailable' }); return 'failed'; }
+      update({ notice: 'instruction-saved' });
+      return 'saved';
     },
     async eraseAllCompanionContext() {
       return write(async () => {

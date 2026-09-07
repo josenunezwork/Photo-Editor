@@ -84,3 +84,20 @@ it('keeps saved context inspectable while Agent-disabled configuration prevents 
   expect(navigate).not.toHaveBeenCalled();
   expect(useProjectContextHandoffStore.getState().pending).toBeNull();
 });
+
+it('states the forgotten context honestly on the return card instead of an ambiguous empty list', async () => {
+  expect(await owner.forgetProjectContext()).toBe(true);
+  render(<ProjectContextReturnAdapter controller={owner} activeAssignment={false} onPreview={vi.fn()} onEditContext={vi.fn()}
+    onStartFresh={vi.fn()} onReturnToActive={vi.fn()} />);
+  expect(screen.queryByText(/Keep the sky\?/)).toBeNull();
+  expect(screen.getByText(COPY.forgottenState)).not.toBeNull();
+  // The project objective is a human-authored brief and survives Forget.
+  expect(screen.getByText('Natural light')).not.toBeNull();
+});
+
+it('shows the forgotten state in Project Detail’s own return mount after reload', async () => {
+  expect(await owner.forgetProjectContext()).toBe(true);
+  render(<ProjectContextReturnMount project={{ id: 'project', name: 'Evening Portraits' }} onNavigateToAsk={vi.fn()} askAvailable />);
+  expect(await screen.findByText(COPY.forgottenState)).not.toBeNull();
+  expect(screen.queryByText(/Keep the sky\?/)).toBeNull();
+});

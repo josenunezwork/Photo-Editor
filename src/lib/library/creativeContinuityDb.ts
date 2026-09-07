@@ -19,6 +19,8 @@ export interface ProjectContextRecordV1 {
   readonly revision: number; readonly createdAt: number; readonly updatedAt: number;
   readonly payload: ProjectContextPayloadV1;
   readonly disposition: 'usable' | 'unresolved' | 'missing-reference' | 'revoked';
+  /** True only when deleting this record would also destroy its preview bytes. */
+  readonly ownsPreview?: boolean;
 }
 export type ProjectContextRefusalV1 = 'invalid' | 'project-missing' | 'stale' | 'quota' | 'corrupt-store'
   | 'context-paused' | 'reference-unavailable' | 'provenance-unavailable' | 'record-revoked' | 'storage-unavailable';
@@ -206,6 +208,7 @@ export async function loadProjectContextV1(projectId: string): Promise<ProjectCo
         totals: examples.totals, paused: parsed.paused, fence: parsed.fence, records: parsed.records.map(row => ({
           id: row.recordId, projectId, assignmentId: row.assignmentId, revision: row.revision,
           createdAt: row.createdAt, updatedAt: row.updatedAt, payload: row.payload,
+          ownsPreview: exclusivelyOwnedPreview(parsed, row.recordId, projectId, values) !== null,
           disposition: parsed.paused || parsed.revoked.has(row.recordId) ? 'revoked' : disposition(row.payload, examples),
         })) };
     });

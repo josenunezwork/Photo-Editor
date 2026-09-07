@@ -14,7 +14,8 @@ export function ContextRecordCard({ record, included, consumed, onInspect, onSet
       ? <p className="text-[12px] text-secondary">{COPY.supportedMeaning}</p> : null}
     {'origin' in payload && <p className="text-[12px] text-secondary">{payload.origin === 'compared' ? COPY.comparedMeaning : COPY.writtenMeaning}</p>}
     {'text' in payload && <p className="whitespace-pre-wrap break-words text-[12px] text-primary">{payload.text}</p>}
-    {payload.kind === 'direction' && <p className="text-[12px] text-secondary">{COPY.deleteDirectionMeaning}</p>}
+    {payload.kind === 'direction' && <p className="text-[12px] text-secondary">
+      {record.ownsPreview ? COPY.deleteOwnedDirectionMeaning : COPY.deleteDirectionMeaning}</p>}
     {payload.kind === 'unresolved-choice' && <p className="text-[12px] text-secondary">{payload.status === 'resolved' ? COPY.resolved : COPY.unresolved}</p>}
     {payload.reference && <>
       {record.referenceLabel && <p className="break-words text-[12px] text-secondary">{COPY.reference(record.referenceLabel)}</p>}
