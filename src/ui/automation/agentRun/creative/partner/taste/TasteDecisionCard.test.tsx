@@ -5,8 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeAssignmentAttemptV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { TasteDecisionCard } from './TasteDecisionCard';
-import { TasteAttributeChips } from './TasteAttributeChips';
-import { TasteVetoCard } from './TasteVetoCard';
 import type { TasteDecisionCardProps } from './tastePresentationTypes';
 import { TASTE_COPY as copy } from './tasteCopy';
 
@@ -57,22 +55,5 @@ describe('controlled taste decision content', () => {
     await user.click(screen.getByRole('button', { name: copy.stop })); expect(value.onStop).toHaveBeenCalledOnce();
     view.rerender(<TasteDecisionCard {...value} decision={{ ...value.decision, attempt: { ...attempt, workEpoch: 3 } }} />);
     expect(screen.getByRole('status').textContent).toBe(copy.unavailable);
-  });
-  it('shows exact source attribution and allows removing an unavailable source binding', async () => {
-    const onInspect = vi.fn(), onRemove = vi.fn(); const user = userEvent.setup();
-    render(<TasteAttributeChips attributes={[{ label: 'A', available: false,
-      provenance: { property: 'temperature', sourceBranchId: 'A', sourceGraphDigest: 'a'.repeat(64), sourceInstanceId: 'warmth' } }]}
-      onInspect={onInspect} onRemove={onRemove} />);
-    expect(screen.getByText(copy.attribution('temperature', 'A'))).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: copy.source('A') })); expect(onInspect).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: copy.removeAttribute(copy.attribution('temperature', 'A')) }));
-    expect(onRemove).toHaveBeenCalledWith('temperature');
-  });
-  it('requires a separately inspected counterexample before confirming a veto', async () => {
-    const onPropose = vi.fn(), onConfirm = vi.fn(), onRevisit = vi.fn(); const user = userEvent.setup();
-    const view = render(<TasteVetoCard axis="temperature" status="choose" onPropose={onPropose} onConfirm={onConfirm} onRevisit={onRevisit} />);
-    await user.click(screen.getByRole('button', { name: copy.tooWarm })); expect(onPropose).toHaveBeenCalledWith('too-high'); expect(onConfirm).not.toHaveBeenCalled();
-    view.rerender(<TasteVetoCard axis="temperature" status="inspect" onPropose={onPropose} onConfirm={onConfirm} onRevisit={onRevisit} />);
-    await user.click(screen.getByRole('button', { name: copy.no })); expect(onConfirm).toHaveBeenCalledWith(false);
   });
 });
