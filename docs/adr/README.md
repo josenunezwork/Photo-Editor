@@ -86,3 +86,9 @@ not a lost file — do not reuse the number.
 | 0077 | [Model-Authored Values for Closed Creative Candidate Templates](0077-creative-model-candidate-values.md) |
 | 0078 | [Explicit Project-Local Creative Examples and Suggestion Memory](0078-creative-project-examples.md) |
 | 0079 | [Reviewed Per-Target Creative Adaptation Manifests](0079-creative-adaptive-series.md) |
+| 0080 | [Continuous Creative Partner Graphs and Exact Keep](0080-creative-partner-continuous-graphs.md) |
+| 0081 | [Finite Covered Creative Exploration](0081-creative-partner-covered-exploration.md) |
+| 0082 | [Composed Photographic Operations and Reviewed Regions](0082-creative-partner-operations-and-regions.md) |
+| 0083 | [Explicit Local Creative Context and Revocation](0083-creative-partner-local-context.md) |
+| 0084 | [Detached Series Drafts and Exact Set Keep](0084-creative-partner-draft-series.md) |
+| 0085 | [Explicit Bounded Manual Demonstration](0085-creative-partner-manual-demonstration.md) |
