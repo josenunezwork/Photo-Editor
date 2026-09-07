@@ -23,7 +23,7 @@ import type { SeriesNativeArtifactEvidenceV1 } from '@/lib/automation/agent/crea
 import { projectSeriesRehearsalSampleV1 } from '@/ui/automation/agentRun/project/projectSeriesRehearsalAdapter';
 import { proveCreativePartnerNativeGraphV1, type CreativePartnerNativeProofV1 } from '@/ui/canvas/agent/creativePartnerNativeProof';
 
-interface SeriesNativeSourceV1 { readonly projectId: string; readonly projectIncarnation: string; readonly head: SeriesSourceHeadV1 }
+export interface SeriesNativeSourceV1 { readonly projectId: string; readonly projectIncarnation: string; readonly head: SeriesSourceHeadV1 }
 export type SeriesNativeRequestV1 = SeriesNativeSourceV1 & (
   | Readonly<{ mode: 'initial'; assignmentId: string; draftId: string; intentRevision: number; values: readonly CreativeAssignmentOperationValueV1[]; anchor: ProjectSeriesMeasurementsV1 | null }>
   | Readonly<{ mode: 'exact-rebuild'; draft: CreativeAssignmentDraftV1; evidence: SeriesPreparedEvidenceV1 }>
@@ -32,6 +32,7 @@ export type SeriesNativeResultV1 = Readonly<{ code: 'refused'; reason: CreativeA
   code: 'prepared'; token: object; draft: CreativeAssignmentDraftV1; evidence: SeriesPreparedEvidenceV1;
   measurements: ProjectSeriesMeasurementsV1 | null; unchanged: boolean;
 }>;
+export type SeriesNativeInspectionV1 = Readonly<{ code: 'refused'; reason: CreativeAssignmentRefusalV1 }> | Readonly<{ code: 'inspected'; sourceDigest: string; measurements: ProjectSeriesMeasurementsV1 | null }>;
 export interface SeriesNativeRendererV1 {
   install(layer: Layer, pixels: PixelBuffer): boolean;
   installMask(layer: Layer, pixels: PixelBuffer): boolean;
@@ -112,13 +113,13 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       && ref.source.tileDocumentId === request.head.headTileDocumentId && (ref.revisionAtAdd ?? null) === request.head.headRevisionAtAdd
       && (ref.versions?.length ?? 0) === request.head.versionCount;
   };
-  const prepare = async (input: SeriesNativeRequestV1, signal: AbortSignal): Promise<SeriesNativeResultV1> => {
+  const execute = async (input: SeriesNativeRequestV1 | (SeriesNativeSourceV1 & { mode: 'inspect' }), signal: AbortSignal): Promise<SeriesNativeResultV1 | SeriesNativeInspectionV1> => {
     if (disposed || busy || saving || signal.aborted || [...tickets.values()].some(entry => entry.snapshot !== null)) return refused('busy');
-    let request: SeriesNativeRequestV1;
-    try { request = JSON.parse(canonicalStableJson(input, { maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 })) as SeriesNativeRequestV1; }
+    let request: typeof input;
+    try { request = JSON.parse(canonicalStableJson(input, { maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 })) as typeof input; }
     catch { return refused('invalid-input'); }
-    if (!['initial', 'exact-rebuild'].includes(request.mode)) return refused('invalid-input');
-    if (tickets.size >= (request.mode === 'exact-rebuild' ? 24 : 23)) return refused('capacity');
+    if (!['initial', 'exact-rebuild', 'inspect'].includes(request.mode)) return refused('invalid-input');
+    if (request.mode !== 'inspect' && tickets.size >= (request.mode === 'exact-rebuild' ? 24 : 23)) return refused('capacity');
     busy = true;
     let renderer: SeriesNativeRendererV1 | null = null; let previewUrl: string | null = null;
     const active = () => !disposed && !signal.aborted && !renderer?.lost();
@@ -165,6 +166,10 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       const before = { width: beforeReadback.width, height: beforeReadback.height, data: new Uint8Array(beforeReadback.data) };
       if (!validPixels(before, width, height)) return refused('proof-unavailable');
       const measurements = measureProjectSeriesV1({ width, height, pixels: before.data });
+      if (request.mode === 'inspect') {
+        if (!active() || !await current(request) || !active()) return refused('stale-source');
+        return { code: 'inspected', sourceDigest, measurements };
+      }
       let draft: CreativeAssignmentDraftV1 | null;
       if (request.mode === 'exact-rebuild') draft = await verifyCreativeAssignmentDraftV1(request.draft);
       else {
@@ -209,8 +214,15 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
     } catch { return refused(active() ? 'proof-unavailable' : 'cancelled'); }
     finally { if (previewUrl) deps.revokeUrl(previewUrl); disposeRenderer(renderer); if (activeRenderer === renderer) activeRenderer = null; busy = false; }
   };
+  const prepare = async (input: SeriesNativeRequestV1, signal: AbortSignal): Promise<SeriesNativeResultV1> => {
+    const result = await execute(input, signal);
+    return result.code === 'inspected' ? refused('invalid-input') : result;
+  };
   return {
-    preparation: { prepare: (input: Extract<SeriesNativeRequestV1, { mode: 'initial' }>, signal: AbortSignal) => prepare(input, signal), release },
+    preparation: { inspectSource: async (input: SeriesNativeSourceV1, signal: AbortSignal): Promise<SeriesNativeInspectionV1> => {
+      const result = await execute({ ...input, mode: 'inspect' }, signal);
+      return result.code === 'prepared' ? { code: 'refused', reason: 'invalid-input' } : result;
+    }, prepare: (input: Extract<SeriesNativeRequestV1, { mode: 'initial' }>, signal: AbortSignal) => prepare(input, signal), release },
     publication: {
       rebuild: (input: Extract<SeriesNativeRequestV1, { mode: 'exact-rebuild' }>, signal: AbortSignal) => prepare(input, signal),
       async withSnapshot<T>(token: object, signal: AbortSignal, save: (snapshot: ProjectDocumentSnapshotInput) => Promise<T>): Promise<T | null> {

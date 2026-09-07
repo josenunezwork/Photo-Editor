@@ -1241,6 +1241,22 @@ describe('AutomationJobsDatabase', () => {
     } finally { incarnation.mockRestore(); }
   });
 
+  it('lists bounded current sidecars without hiding unknown rows or reviving deleted incarnations', async () => {
+    const incarnation = vi.spyOn(libraryDb, 'readProjectIncarnationV1').mockResolvedValue('generation');
+    try {
+      const request = { id: 'state-1', projectId: 'project-1', projectIncarnation: 'generation', payload: seriesPreparationStateFixtureV1(), expected: null };
+      expect((await database.putSeriesDraftRecordV1(request)).status).toBe('stored');
+      await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, { id: 'unknown', projectId: 'project-1', payload: null });
+      expect(await database.listSeriesDraftRecordsV1('project-1')).toMatchObject({ status: 'ready', records: [{ id: 'state-1' }], unknownRecords: 1 });
+      incarnation.mockResolvedValue('recreated');
+      expect(await database.listSeriesDraftRecordsV1('project-1')).toEqual({ status: 'ready', records: [], unknownRecords: 1 });
+      incarnation.mockResolvedValueOnce('generation').mockResolvedValueOnce('recreated');
+      expect(await database.listSeriesDraftRecordsV1('project-1')).toEqual({ status: 'unavailable' });
+      incarnation.mockResolvedValue(null);
+      expect(await database.listSeriesDraftRecordsV1('project-1')).toEqual({ status: 'unavailable' });
+    } finally { incarnation.mockRestore(); }
+  });
+
   it('fences old project writers and self-cleans a write raced by committed deletion', async () => {
     const incarnation = vi.spyOn(libraryDb, 'readProjectIncarnationV1').mockResolvedValue('generation');
     try {

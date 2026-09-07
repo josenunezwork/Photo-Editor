@@ -2221,6 +2221,28 @@ export class AutomationJobsDatabase {
     return record && record.retiredAt === null && await readProjectIncarnationV1(record.projectId) === record.projectIncarnation ? record : null;
   }
 
+  /** Bounded metadata-only Activity read. No record can hydrate execution or a native review ticket. */
+  async listSeriesDraftRecordsV1(projectId: string): Promise<Readonly<{ status: 'ready'; records: readonly SeriesDraftRecordV1[]; unknownRecords: number }> | Readonly<{ status: 'unavailable' }>> {
+    try {
+      const { verifySeriesDraftRecordV1, parseSeriesDraftCleanupFenceV1, SERIES_DRAFT_STORAGE_LIMITS_V1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+      const { readProjectIncarnationV1 } = await import('@/lib/library/libraryDb');
+      const incarnation = await readProjectIncarnationV1(projectId);
+      if (!incarnation) return { status: 'unavailable' };
+      const values: unknown[] = await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readonly', async ({ store }) =>
+        requestResult(store(AUTOMATION_SERIES_DRAFTS_STORE).index('byProjectId').getAll(projectId, SERIES_DRAFT_STORAGE_LIMITS_V1.maxRecords + 1)));
+      if (values.length > SERIES_DRAFT_STORAGE_LIMITS_V1.maxRecords) return { status: 'unavailable' };
+      const records: SeriesDraftRecordV1[] = []; let unknownRecords = 0;
+      for (const value of values) {
+        if (parseSeriesDraftCleanupFenceV1(value)) continue;
+        const record = await verifySeriesDraftRecordV1(value);
+        if (!record) { unknownRecords++; continue; }
+        if (record.projectId === projectId && record.projectIncarnation === incarnation && record.retiredAt === null) records.push(record);
+      }
+      if (await readProjectIncarnationV1(projectId) !== incarnation) return { status: 'unavailable' };
+      return { status: 'ready', records: Object.freeze(records.sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id))), unknownRecords };
+    } catch { return { status: 'unavailable' }; }
+  }
+
   /** Explicit discard retires only the displayed creation/revision; GC may later reclaim it. */
   async retireSeriesDraftRecordV1(id: string, expected: Readonly<{ incarnation: string; revision: number }>): Promise<boolean> {
     const identity = { incarnation: expected.incarnation, revision: expected.revision };

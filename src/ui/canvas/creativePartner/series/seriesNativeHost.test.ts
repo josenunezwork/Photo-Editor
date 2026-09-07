@@ -35,6 +35,15 @@ function fixture(width = 64, height = 32) {
 const signal = () => new AbortController().signal;
 
 describe('detached CP series native host', () => {
+  it('inspects the exact saved example without allocating a candidate or save ticket', async () => {
+    const f = fixture(); const host = createSeriesNativeHostV1(f.deps);
+    const inspected = await host.preparation.inspectSource(f.request, signal());
+    expect(inspected).toEqual({ code: 'inspected', sourceDigest: await sha256Bytes(f.data), measurements: expect.objectContaining({ valid: 2048 }) });
+    expect(f.composite).toHaveBeenCalledTimes(1);
+    expect(f.revokeUrl).not.toHaveBeenCalled();
+    host.dispose(); expect(f.dispose).toHaveBeenCalledTimes(1);
+  });
+
   it('prepares full native graph evidence without changing source or exposing a save from Prepare', async () => {
     const f = fixture(); const before = structuredClone(f.source); const host = createSeriesNativeHostV1(f.deps);
     const result = await host.preparation.prepare(f.request, signal());
