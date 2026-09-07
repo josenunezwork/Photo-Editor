@@ -4,7 +4,8 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { createCreativePartnerProviderStagesV1, type CreativePartnerProviderStageOptionsV1 } from '@/lib/automation/agent/creativePartner/providerStageComposition';
 import { canonicalCreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerValidation';
-import { applyCreativeAssignmentOperationValuesV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { applyCreativeAssignmentOperationValuesV1, interpretCreativeAssignmentForModelV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { applyCreativeAssignmentContextV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { evaluateCreativeAssignmentModelV1 } from '@/lib/automation/agent/creativePartner/assignmentSemanticReview';
 import { agentBrowserProviderTurnAvailable, AGENT_BROWSER_PROVIDER_MODELS_V1 } from '@/lib/automation/provider/agentBrowserProviderTurn';
 import { runCreativePartnerBrowserTurnV1 } from '@/lib/automation/provider/creativePartnerBrowserTurn';
@@ -31,11 +32,21 @@ export function createCreativePartnerProviderHostV1(options: Readonly<{
   const sources: CreativeAssignmentSourceV1[] = [];
   const listeners = new Set<() => void>();
   const equal = (a: unknown, b: unknown) => canonicalCreativePartnerProviderV1(a) === canonicalCreativePartnerProviderV1(b);
+  const cancelled = Object.freeze({ code: 'refused', reason: 'cancelled' } as const);
   const composition = createCreativePartnerProviderStagesV1({
     localStages: options.localStages, capture: options.capture,
     transport: runCreativePartnerBrowserTurnV1, contextDispatch: options.contextDispatch,
     applyOperations: applyCreativeAssignmentOperationValuesV1,
     evaluateModel: evaluateCreativeAssignmentModelV1,
+    // The model route reads the same bounded photographic vocabulary and the same checked
+    // Context projection as the local path. Interpretation stays inert: only a separately
+    // reviewed provider proposal can enter the native graph.
+    async interpretModel(request, signal) {
+      if (signal.aborted) return cancelled;
+      const interpreted = interpretCreativeAssignmentForModelV1(request);
+      if (interpreted.code !== 'interpreted') return interpreted;
+      return signal.aborted ? cancelled : applyCreativeAssignmentContextV1({ ...request, brief: interpreted.brief, graph: interpreted.graph });
+    },
     host: {
       sourceIsCovered(source, roots) {
         return options.isCurrent() && sources.some(held => equal(held, source))
