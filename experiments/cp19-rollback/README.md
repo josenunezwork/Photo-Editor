@@ -71,21 +71,26 @@ Hub Ask control, no top-bar shortcut and no `editor.window.agent-run` in the com
 - **Library.** Offline project creation, document save and post-reload reconciliation all work, and
   the `library-maintenance` chunk is install-precached in every non-hosted artifact.
 
-### Defect found: offline project delete is refused
+### Defect found and fixed: offline project delete is refused
 
-Offline **delete** does not work. `deleteProject` →
+The 2026-09-07 run found offline **delete** refused. `deleteProject` →
 `libraryMaintenance.deleteProjectWithTileIntegrity` →
-`automationJobsDatabase.captureSeriesDraftCleanupV1`
-(`src/lib/automation/project/jobs/database.ts:2042`) awaits
-`@/lib/automation/agent/creativePartner/series/seriesPersistence`, which `vite.config.ts:610` pins
+`automationJobsDatabase.captureSeriesDraftCleanupV1` awaited
+`@/lib/automation/agent/creativePartner/series/seriesPersistence`, which `vite.config.ts` pins
 into the `agent-project` chunk and therefore emits under `agent-project-lazy/` — a root
-`buildPrecacheManifest` deliberately excludes from install precache. That `await import(...)` is
-unguarded, unlike the sibling `./projectDocuments` import on the same path. Offline the fetch
-rejects, the confirmation dialog shows `Failed to fetch dynamically imported module:
-…/agent-project-lazy/agent-project-*.js`, the delete never commits and the project row survives.
-The same delete succeeds with the network up. `ask-artifacts.browser.spec.ts` pins this as a named
-KNOWN DEFECT case that goes red the moment it is fixed; nothing here was changed to hide it. The
-owning files are outside this experiment.
+`buildPrecacheManifest` deliberately excludes from install precache. That `await import(...)` was
+unguarded, unlike the sibling `./projectDocuments` import on the same path, so offline the fetch
+rejected, the confirmation dialog showed `Failed to fetch dynamically imported module:
+…/agent-project-lazy/agent-project-*.js`, the delete never committed and the project row survived.
+
+Lane `offline-delete` guarded that import. When it rejects, the capture returns an identity-only
+`series-draft-cleanup-deferred-v1` descriptor bound to the deleted project incarnation; the Library
+journals it in the same transaction as the row delete and reports the existing typed post-commit
+`ProjectDeletionCleanupPendingError`, so the delete commits and the sidecar cleanup becomes an
+explicit retry through the shipped Project cleanup notice. No chunk routing changed: the standalone
+precache is still 78 URLs with no `agent-project` entry. `ask-artifacts.browser.spec.ts` now states
+the positive claim, qualified on a served standalone artifact built at `ca890bca` and shown red
+against the pre-fix artifact `e9fd3d56` (the Delete Project alertdialog stays open there).
 
 ### Schema-5 rollback
 
@@ -112,7 +117,7 @@ real project UI reopened the retained native history snapshot. Receipts and scre
 | M1 | Append `sk-` + 28 chars to `assets/library-maintenance-*.js` in the standalone artifact | `privacy:inspect:dist` fails with "embeds a provider credential"; the rule recorded in `matrix.json` is byte-equal to the build's and flags the same file; restored to sha256 `0ffb7966…`, passes again |
 | M2 | Point the Agent-disabled case at the standalone origin | red: `[data-hub-open-ask]` expected 0, received 1 |
 | M3 | `setOffline(false)` in the cold-offline Ask case | red: "Ask Could Not Load" region never appears |
-| M4 | `setOffline(false)` in the delete-defect case | red: the delete succeeds and no error dialog remains — the defect is offline-specific |
+| M4 | Serve the pre-fix artifact `e9fd3d56` where the guarded build belongs | red: `getByRole('alertdialog', { name: 'Delete Project' })` expected 0, received 1 — the delete is still refused there |
 | M5 | Serve the candidate artifact where the rollback belongs | red on the documented rollback SHA pin |
 | M6 | Stub out `saveProjectDirectionWithExampleV1` in the candidate probe | red: zero `context-owned-preview` rows |
 
