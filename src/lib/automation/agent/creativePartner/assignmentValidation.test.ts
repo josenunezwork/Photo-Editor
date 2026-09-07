@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
-import { parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextManifestV1 } from './assignmentValidation';
+import { seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
+import { parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextPayloadV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
 
 describe('Creative Partner finite detached contracts', () => {
   it('detaches and recursively freezes a native-order global/local graph', () => {
@@ -26,7 +26,7 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseCreativeAssignmentGraphV1(Object.assign(Object.create(null), graph))).toEqual(graph);
   });
   it('rejects nonfinite, out-of-range and nonintegral parameters without clamping', () => {
-    for (const exposureMilliEv of [NaN, Infinity, 2001, -2001, 0.25]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'exposure', exposureMilliEv })).toBeNull();
+    for (const exposureMilliEv of [NaN, Infinity, 2001, -2001, 0.25, -0]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'exposure', exposureMilliEv })).toBeNull();
     expect(parseCreativeAssignmentOperationValueV1({ kind: 'temperature', temperaturePermille: 0, tintPermille: 0 })).not.toBeNull();
     expect(parseCreativeAssignmentOperationValueV1({ kind: 'sharpen', stdDevMilliPixels: 239, scalePermille: 100, thresholdPermille: 0 })).toBeNull();
   });
@@ -120,6 +120,43 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseCreativeAssignmentPublicationReviewV1({ ...review, proofDigests: [] })).toBeNull();
     expect(parseCreativeAssignmentPublicationReviewV1({ ...review, count: 2 })).toBeNull();
     expect(parseCreativeAssignmentPublicationReviewV1({ ...review, grant: 'x' })).toBeNull();
+  });
+
+  it('accepts only explicit local context payload variants, never stored operation or permission bags', () => {
+    const reference = { exampleId: 'example-1', previewDigest: 'a'.repeat(64) };
+    const direction = { version: 'project-context-payload-v1', scope: 'project', kind: 'direction', name: 'Warm favorite', property: 'temperature', reference };
+    expect(parseProjectContextPayloadV1(direction)).toEqual(direction);
+    expect(parseProjectContextPayloadV1({ ...direction, property: 'execute' })).toBeNull();
+    expect(parseProjectContextPayloadV1({ ...direction, operation: { kind: 'exposure', exposureMilliEv: 100 } })).toBeNull();
+    const compared = { version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'compared', property: 'temperature', reference, eventId: 'event-1', settlementId: 'settlement-1', sourceDigest: 'b'.repeat(64) };
+    expect(parseProjectContextPayloadV1(compared)).toEqual(compared);
+    expect(parseProjectContextPayloadV1({ ...compared, origin: 'written' })).toBeNull();
+    expect(parseProjectContextPayloadV1({ version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'written', text: 'Avoid very warm skin', reference: null })).not.toBeNull();
+    expect(parseProjectContextPayloadV1({ ...direction, reference: { exampleId: 'https://remote.example/image', previewDigest: 'a'.repeat(64) } })).toBeNull();
+  });
+  it('binds series scope, order and cumulative costs while retaining observed time overruns', () => {
+    const state = seriesPreparationStateFixtureV1();
+    expect(parseSeriesPreparationStateV1(state)).toEqual(state);
+    expect(parseSeriesPreparationScopeV1({ ...state.scope, targetRefIds: ['example-1'] })).toBeNull();
+    expect(parseSeriesPreparationScopeV1({ ...state.scope, targetRefIds: Array.from({ length: 24 }, (_, i) => `target-${i}`) })).toBeNull();
+    expect(parseSeriesPreparationStateV1({ ...state, targets: [...state.targets].reverse() })).toBeNull();
+    expect(parseSeriesPreparationStateV1({ ...state, budget: { ...state.budget, scopeRevision: 2 } })).toBeNull();
+    const budget = { ...state.budget, activeMillisecondsSpent: 70000, targets: [{ ...state.budget.targets[0]!, initialAttemptsSpent: 1, activeMillisecondsSpent: 70000 }, state.budget.targets[1]!] };
+    expect(parseSeriesWorkBudgetV1(budget)).toEqual(budget);
+    expect(parseSeriesWorkBudgetV1({ ...budget, activeMillisecondsSpent: 60000 })).toBeNull();
+    expect(parseSeriesWorkBudgetV1({ ...budget, initialAttemptsLimit: 2 })).toBeNull();
+    expect(parseSeriesWorkBudgetV1({ ...budget, previousAllowanceId: budget.allowanceId })).toBeNull();
+  });
+  it('requires evidence for unchanged/rebuild and exact no-dispatch correlation on failed preparation', () => {
+    const initial = seriesPreparationStateFixtureV1();
+    const budget = { ...initial.budget, targets: initial.budget.targets.map(item => ({ ...item, initialAttemptsSpent: 1 as const })) };
+    const noPublication = { version: 'series-no-publication-v1', seriesId: initial.scope.seriesId, scopeRevision: 1, documentRefId: 'target-1', attemptId: 'attempt-1', disposition: 'not-dispatched' };
+    const targets = [{ documentRefId: 'target-1', phase: 'failed', reason: 'capacity', noPublication }, { documentRefId: 'target-2', phase: 'unavailable', reason: 'needs-source' }];
+    expect(parseSeriesPreparationStateV1({ ...initial, budget, status: 'settled', targets })).not.toBeNull();
+    expect(parseSeriesPreparationStateV1({ ...initial, budget, status: 'settled', targets: [{ ...targets[0], noPublication: { ...noPublication, scopeRevision: 2 } }, targets[1]] })).toBeNull();
+    expect(parseSeriesPreparationStateV1({ ...initial, budget, status: 'settled', targets: [{ documentRefId: 'target-1', phase: 'unchanged' }, targets[1]] })).toBeNull();
+    expect(parseSeriesPreparationStateV1({ ...initial, budget, status: 'preparing', targets: [{ documentRefId: 'target-1', phase: 'preparing', attemptId: 'attempt-1', kind: 'exact-rebuild', retainedEvidence: null }, targets[1]] })).toBeNull();
+    expect(parseSeriesPreparationStateV1({ ...initial, publicationGrant: 'anything' })).toBeNull();
   });
 
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalCreativeAssignmentGraphV1, createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, digestProjectContextManifestV1, verifyCreativeAssignmentDraftV1, verifyProjectContextManifestV1 } from './assignmentCanonical';
+import { digestProjectContextPayloadV1, canonicalCreativeAssignmentGraphV1, createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, digestProjectContextManifestV1, verifyCreativeAssignmentDraftV1, verifyProjectContextManifestV1 } from './assignmentCanonical';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
 
 describe('Creative Partner canonical graph identity', () => {
@@ -45,6 +45,13 @@ describe('Creative Partner canonical graph identity', () => {
     expect(view.publicationReview!.graphDigest).toBe(view.currentDraft!.graphDigest);
     expect(view.publicationReview!.finalFrameId).toBe(view.displayedFrame!.frameId);
     expect(await verifyCreativeAssignmentDraftV1(view.currentDraft)).toEqual(view.currentDraft);
+  });
+
+  it('binds written context text and local references in a separate canonical digest domain', async () => {
+    const payload = { version: 'project-context-payload-v1', scope: 'project', kind: 'unresolved-choice', text: 'Choose a warmer direction', reference: null, status: 'unresolved' };
+    expect(await digestProjectContextPayloadV1(payload)).toMatch(/^[a-f0-9]{64}$/);
+    expect(await digestProjectContextPayloadV1({ ...payload, text: 'Choose a cooler direction' })).not.toBe(await digestProjectContextPayloadV1(payload));
+    expect(await digestProjectContextPayloadV1({ ...payload, status: 'resolved' })).not.toBe(await digestProjectContextPayloadV1(payload));
   });
 
 });

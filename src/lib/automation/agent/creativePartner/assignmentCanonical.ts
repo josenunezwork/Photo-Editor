@@ -3,7 +3,7 @@ import { sha256Text } from '@/lib/automation/core/digest';
 import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, ProjectContextManifestV1 } from './assignmentTypes';
 import {
   CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentDraftV1,
-  parseCreativeAssignmentGraphV1, parseProjectContextManifestV1,
+  parseCreativeAssignmentGraphV1, parseProjectContextManifestV1, parseProjectContextPayloadV1,
 } from './assignmentValidation';
 
 /** Stable semantic order is retained; keys are canonicalized, operations never reordered. */
@@ -23,6 +23,7 @@ export async function createCreativeAssignmentDraftV1(input: Readonly<{
   let candidate: CreativeAssignmentDraftV1 | null;
   try {
     const snapshot: unknown = JSON.parse(canonicalStableJson(input, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1));
+    if (!parseCreativeAssignmentGraphV1(input.graph) || Object.is(input.intentRevision, -0)) return null;
     const record = snapshot as typeof input;
     if (Object.keys(record).length !== 5) return null;
     candidate = parseCreativeAssignmentDraftV1({ ...record, sourceDigest: record.graph.sourceDigest, graphDigest: '0'.repeat(64) });
@@ -47,4 +48,13 @@ export async function verifyProjectContextManifestV1(value: unknown): Promise<Pr
   const manifest = parseProjectContextManifestV1(value);
   if (!manifest) return null;
   return await digestProjectContextManifestV1(manifest) === manifest.manifestDigest ? manifest : null;
+}
+
+export function canonicalProjectContextPayloadV1(value: unknown): string | null {
+  const payload = parseProjectContextPayloadV1(value);
+  return payload ? canonicalStableJson(payload, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) : null;
+}
+export async function digestProjectContextPayloadV1(value: unknown): Promise<string | null> {
+  const canonical = canonicalProjectContextPayloadV1(value);
+  return canonical === null ? null : sha256Text(canonical, { domain: 'project-context-payload-v1' });
 }

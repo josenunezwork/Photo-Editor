@@ -208,3 +208,52 @@ export type CreativeAssignmentEvaluationV1 =
   | Readonly<{ disposition: 'ask'; decision: CreativeAssignmentDecisionV1; evidence: readonly CreativeAssignmentEvidenceV1[] }>
   | Readonly<{ disposition: 'revise'; branchId: string; clauseIds: readonly string[]; graph: CreativeAssignmentGraphV1; evidence: readonly CreativeAssignmentEvidenceV1[] }>
   | Readonly<{ disposition: 'present' | 'no-change' | 'stop'; branchId: string | null; clauseIds: readonly string[]; evidence: readonly CreativeAssignmentEvidenceV1[] }>;
+
+export interface ProjectContextReferenceV1 { readonly exampleId: string; readonly previewDigest: string }
+interface ProjectContextPayloadBaseV1 { readonly version: 'project-context-payload-v1'; readonly scope: 'project' }
+interface ProjectContextComparedV1 {
+  readonly origin: 'compared'; readonly property: 'temperature'; readonly reference: ProjectContextReferenceV1;
+  readonly eventId: string; readonly settlementId: string; readonly sourceDigest: string;
+}
+/** Stored intent is inert. CP12 resolves live references and evidence before any influence is admitted. */
+export type ProjectContextPayloadV1 = ProjectContextPayloadBaseV1 & (
+  | Readonly<{ kind: 'direction'; name: string; property: 'temperature'; reference: ProjectContextReferenceV1 }>
+  | (Readonly<{ kind: 'preference' | 'veto' }> & ProjectContextComparedV1)
+  | Readonly<{ kind: 'veto'; origin: 'written'; text: string; reference: ProjectContextReferenceV1 | null }>
+  | Readonly<{ kind: 'unresolved-choice'; text: string; reference: ProjectContextReferenceV1 | null; status: 'unresolved' | 'resolved' }>
+);
+export interface SeriesPreparationScopeV1 {
+  readonly version: 'series-preparation-scope-v1'; readonly seriesId: string; readonly assignmentId: string;
+  readonly scopeRevision: number; readonly projectId: string; readonly exampleRefId: string; readonly targetRefIds: readonly string[];
+}
+export interface SeriesTargetWorkV1 {
+  readonly documentRefId: string; readonly initialAttemptsSpent: 0 | 1; readonly rebuildAttemptsSpent: 0 | 1; readonly activeMillisecondsSpent: number;
+}
+export interface SeriesWorkBudgetV1 {
+  readonly version: 'series-work-budget-v1'; readonly seriesId: string; readonly scopeRevision: number;
+  readonly allowanceId: string; readonly previousAllowanceId: string | null; readonly providerAllowanceId: string | null;
+  readonly initialAttemptsLimit: 1; readonly rebuildAttemptsLimit: 1; readonly targetActiveMillisecondsLimit: 60000; readonly setActiveMillisecondsLimit: 1200000;
+  /** Observed costs may exceed a limit; parsing never clamps an overrun or replenishes spending. */
+  readonly activeMillisecondsSpent: number; readonly targets: readonly SeriesTargetWorkV1[];
+}
+/** Factual descriptor only. Fresh retry also requires private proof that publication was never dispatched. */
+export interface SeriesNoPublicationV1 {
+  readonly version: 'series-no-publication-v1'; readonly seriesId: string; readonly scopeRevision: number;
+  readonly documentRefId: string; readonly attemptId: string; readonly disposition: 'not-dispatched';
+}
+export interface SeriesPreparedEvidenceV1 {
+  readonly draftId: string; readonly graphDigest: string; readonly outputDigest: string; readonly proofDigest: string; readonly sourceDigest: string;
+}
+export type SeriesTargetPreparationStateV1 = Readonly<{ documentRefId: string }> & (
+  | Readonly<{ phase: 'not-started' | 'excluded' }>
+  | Readonly<{ phase: 'preparing'; attemptId: string; kind: 'initial'; retainedEvidence: null }>
+  | Readonly<{ phase: 'preparing'; attemptId: string; kind: 'exact-rebuild'; retainedEvidence: SeriesPreparedEvidenceV1 }>
+  | Readonly<{ phase: 'ready' | 'unchanged'; evidence: SeriesPreparedEvidenceV1 }>
+  | Readonly<{ phase: 'unavailable' | 'needs-decision'; reason: CreativeAssignmentRefusalV1 }>
+  | Readonly<{ phase: 'failed'; reason: CreativeAssignmentRefusalV1; noPublication: SeriesNoPublicationV1 }>
+);
+/** Preparation contains no publication event, queue reservation or executable command payload. */
+export interface SeriesPreparationStateV1 {
+  readonly version: 'series-preparation-state-v1'; readonly scope: SeriesPreparationScopeV1; readonly budget: SeriesWorkBudgetV1;
+  readonly status: 'idle' | 'preparing' | 'stopping' | 'stopped' | 'settled'; readonly targets: readonly SeriesTargetPreparationStateV1[];
+}

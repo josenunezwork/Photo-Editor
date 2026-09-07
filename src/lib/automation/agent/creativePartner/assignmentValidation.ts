@@ -5,7 +5,7 @@ import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDraftV1,
   CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
   CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
-  ProjectContextManifestV1,
+  ProjectContextManifestV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1,
 } from './assignmentTypes';
 
 export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 });
@@ -32,7 +32,11 @@ function freeze<T>(value: T): T {
 /** Snapshot before inspecting fields: getters, aliases, cycles and hidden properties are rejected. */
 function parse<T>(value: unknown, check: (data: unknown) => boolean): T | null {
   try {
-    const detached: unknown = JSON.parse(canonicalStableJson(value, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1));
+    const canonical = canonicalStableJson(value, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+    // Canonical JSON normalizes signed zero. Check the already descriptor-validated original
+    // as well, so the finite integer grammar rejects -0 instead of silently rewriting it.
+    if (!check(value)) return null;
+    const detached: unknown = JSON.parse(canonical);
     return check(detached) ? freeze(detached as T) : null;
   } catch { return null; }
 }
@@ -158,6 +162,7 @@ function input(value: unknown): boolean {
   switch (value.type) {
     case 'submit': return fields(value, 'type text context') && text(value.text, 2000) && (value.context === null || inputContext(value.context));
     case 'steer': return fields(value, 'type text context') && text(value.text, 2000) && inputContext(value.context);
+    case 'answer-taste': return fields(value, 'type decisionId answer context') && id(value.decisionId) && oneOf(value.answer, 'prefer-a|prefer-b|neither|too-similar') && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'choose-direction': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'accept-region': return fields(value, 'type region context') && region(value.region) && inputContext(value.context);
     case 'set-scope': return fields(value, 'type scope context') && scope(value.scope) && inputContext(value.context);
@@ -167,6 +172,8 @@ function input(value: unknown): boolean {
     default: return false;
   }
 }
+
+const REFUSALS = 'invalid-input|unsupported|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused';
 
 function evidence(value: unknown): boolean {
   if (!isExactDataRecord(value)) return false;
@@ -181,7 +188,7 @@ function evidence(value: unknown): boolean {
     case 'mechanical':
       return oneOf(value.kind, 'whole-photo-exact|preserve-complement|protected-reference|resource-currentness|source-currentness|alpha|declared-numerical')
         && oneOf(value.status, 'proven|failed|unavailable') && (value.proofDigest === null || digest(value.proofDigest))
-        && (value.reason === null || oneOf(value.reason, 'invalid-input|unsupported|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused'))
+        && (value.reason === null || oneOf(value.reason, REFUSALS))
         && (value.status !== 'proven' || binding.quality === 'exact' && digest(value.proofDigest) && value.reason === null);
     case 'semantic': return id(value.requestId) && oneOf(value.verdict, 'supports|tradeoff|uncertain') && ids(value.inspectedPartIds, 32) && value.inspectedPartIds.length > 0 && text(value.observation, 2000);
     case 'human': return id(value.decisionId) && oneOf(value.kind, 'selected|rejected|neither|too-similar|correction|veto') && oneOf(value.scope, 'assignment|project');
@@ -207,6 +214,75 @@ function evaluation(value: unknown): boolean {
   return fields(value, 'disposition branchId clauseIds evidence') && oneOf(value.disposition, 'present|no-change|stop') && optionalId(value.branchId) && ids(value.clauseIds, 8);
 }
 
+function contextReference(value: unknown): boolean { return fields(value, 'exampleId previewDigest') && id(value.exampleId) && digest(value.previewDigest); }
+function contextPayload(value: unknown): boolean {
+  if (!isExactDataRecord(value) || value.version !== 'project-context-payload-v1' || value.scope !== 'project') return false;
+  const base = 'version scope kind';
+  if (value.kind === 'direction') return fields(value, `${base} name property reference`) && text(value.name, 80) && value.property === 'temperature' && contextReference(value.reference);
+  if ((value.kind === 'preference' || value.kind === 'veto') && value.origin === 'compared') return fields(value, `${base} origin property reference eventId settlementId sourceDigest`)
+    && value.property === 'temperature' && contextReference(value.reference) && id(value.eventId) && id(value.settlementId) && digest(value.sourceDigest);
+  if (value.kind === 'veto' && value.origin === 'written') return fields(value, `${base} origin text reference`) && text(value.text, 240) && (value.reference === null || contextReference(value.reference));
+  return value.kind === 'unresolved-choice' && fields(value, `${base} text reference status`) && text(value.text, 240)
+    && (value.reference === null || contextReference(value.reference)) && oneOf(value.status, 'unresolved|resolved');
+}
+function seriesScope(value: unknown): boolean {
+  return fields(value, 'version seriesId assignmentId scopeRevision projectId exampleRefId targetRefIds') && value.version === 'series-preparation-scope-v1'
+    && id(value.seriesId) && id(value.assignmentId) && integer(value.scopeRevision) && id(value.projectId) && id(value.exampleRefId)
+    && ids(value.targetRefIds, 23) && value.targetRefIds.length > 0 && !value.targetRefIds.includes(value.exampleRefId);
+}
+function seriesBudget(value: unknown): boolean {
+  if (!fields(value, 'version seriesId scopeRevision allowanceId previousAllowanceId providerAllowanceId initialAttemptsLimit rebuildAttemptsLimit targetActiveMillisecondsLimit setActiveMillisecondsLimit activeMillisecondsSpent targets')
+    || value.version !== 'series-work-budget-v1' || !id(value.seriesId) || !integer(value.scopeRevision) || !id(value.allowanceId) || !optionalId(value.previousAllowanceId)
+    || value.previousAllowanceId === value.allowanceId || !optionalId(value.providerAllowanceId) || value.initialAttemptsLimit !== 1 || value.rebuildAttemptsLimit !== 1
+    || value.targetActiveMillisecondsLimit !== 60000 || value.setActiveMillisecondsLimit !== 1200000 || !integer(value.activeMillisecondsSpent)
+    || !list(value.targets, 23, item => fields(item, 'documentRefId initialAttemptsSpent rebuildAttemptsSpent activeMillisecondsSpent') && id(item.documentRefId)
+      && integer(item.initialAttemptsSpent, 0, 1) && integer(item.rebuildAttemptsSpent, 0, 1) && item.rebuildAttemptsSpent <= item.initialAttemptsSpent && integer(item.activeMillisecondsSpent)
+      && (item.initialAttemptsSpent !== 0 || item.activeMillisecondsSpent === 0))) return false;
+  const targets = value.targets as Data[];
+  return targets.length > 0 && new Set(targets.map(item => item.documentRefId)).size === targets.length
+    && targets.reduce((sum, item) => sum + (item.activeMillisecondsSpent as number), 0) === value.activeMillisecondsSpent;
+}
+function seriesPreparedEvidence(value: unknown): boolean {
+  return fields(value, 'draftId graphDigest outputDigest proofDigest sourceDigest') && id(value.draftId) && ['graphDigest', 'outputDigest', 'proofDigest', 'sourceDigest'].every(key => digest(value[key]));
+}
+function seriesNoPublication(value: unknown): boolean {
+  return fields(value, 'version seriesId scopeRevision documentRefId attemptId disposition') && value.version === 'series-no-publication-v1' && id(value.seriesId)
+    && integer(value.scopeRevision) && id(value.documentRefId) && id(value.attemptId) && value.disposition === 'not-dispatched';
+}
+function seriesTarget(value: unknown): boolean {
+  if (!isExactDataRecord(value) || !id(value.documentRefId)) return false;
+  switch (value.phase) {
+    case 'not-started': case 'excluded': return fields(value, 'documentRefId phase');
+    case 'preparing': return fields(value, 'documentRefId phase attemptId kind retainedEvidence') && id(value.attemptId)
+      && (value.kind === 'initial' && value.retainedEvidence === null || value.kind === 'exact-rebuild' && seriesPreparedEvidence(value.retainedEvidence));
+    case 'ready': case 'unchanged': return fields(value, 'documentRefId phase evidence') && seriesPreparedEvidence(value.evidence);
+    case 'unavailable': case 'needs-decision': return fields(value, 'documentRefId phase reason') && oneOf(value.reason, REFUSALS);
+    case 'failed': return fields(value, 'documentRefId phase reason noPublication') && oneOf(value.reason, REFUSALS) && seriesNoPublication(value.noPublication) && (value.noPublication as Data).documentRefId === value.documentRefId;
+    default: return false;
+  }
+}
+function seriesState(value: unknown): boolean {
+  if (!fields(value, 'version scope budget status targets') || value.version !== 'series-preparation-state-v1' || !seriesScope(value.scope) || !seriesBudget(value.budget)
+    || !oneOf(value.status, 'idle|preparing|stopping|stopped|settled') || !list(value.targets, 23, seriesTarget)) return false;
+  const scopeData = value.scope as Data; const budget = value.budget as Data;
+  const refs = scopeData.targetRefIds as string[]; const targets = value.targets as Data[]; const costs = budget.targets as Data[];
+  if (budget.seriesId !== scopeData.seriesId || budget.scopeRevision !== scopeData.scopeRevision || targets.length !== refs.length || costs.length !== refs.length) return false;
+  for (let index = 0; index < refs.length; index += 1) {
+    const target = targets[index]!; const cost = costs[index]!;
+    if (target.documentRefId !== refs[index] || cost.documentRefId !== refs[index]) return false;
+    if (target.phase === 'preparing' && (cost.initialAttemptsSpent !== 1 || target.kind === 'exact-rebuild' && cost.rebuildAttemptsSpent !== 1)) return false;
+    if (target.phase === 'not-started' && cost.initialAttemptsSpent !== 0) return false;
+    if (oneOf(target.phase, 'ready|unchanged|failed') && cost.initialAttemptsSpent !== 1) return false;
+    if (target.phase === 'failed') {
+      const noPublication = target.noPublication as Data;
+      if (noPublication.seriesId !== scopeData.seriesId || noPublication.scopeRevision !== scopeData.scopeRevision) return false;
+    }
+  }
+  const preparing = targets.filter(target => target.phase === 'preparing').length;
+  if (preparing > 1 || value.status === 'preparing' && preparing !== 1 || oneOf(value.status, 'idle|stopped|settled') && preparing !== 0) return false;
+  return value.status !== 'settled' || targets.every(target => target.phase !== 'not-started');
+}
+
 export function parseCreativeAssignmentSourceV1(value: unknown): CreativeAssignmentSourceV1 | null { return parse(value, source); }
 export function parseCreativeAssignmentOperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false)); }
 export function parseCreativeAssignmentRegionV1(value: unknown): CreativeAssignmentRegionV1 | null { return parse(value, region); }
@@ -225,3 +301,8 @@ export function parseCreativeAssignmentEvidenceV1(value: unknown): CreativeAssig
 
 export function parseCreativeAssignmentPublicationReviewV1(value: unknown): CreativeAssignmentPublicationReviewV1 | null { return parse(value, review); }
 export function parseCreativeAssignmentEvaluationV1(value: unknown): CreativeAssignmentEvaluationV1 | null { return parse(value, evaluation); }
+
+export function parseProjectContextPayloadV1(value: unknown): ProjectContextPayloadV1 | null { return parse(value, contextPayload); }
+export function parseSeriesPreparationScopeV1(value: unknown): SeriesPreparationScopeV1 | null { return parse(value, seriesScope); }
+export function parseSeriesWorkBudgetV1(value: unknown): SeriesWorkBudgetV1 | null { return parse(value, seriesBudget); }
+export function parseSeriesPreparationStateV1(value: unknown): SeriesPreparationStateV1 | null { return parse(value, seriesState); }
