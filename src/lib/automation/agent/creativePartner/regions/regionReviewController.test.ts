@@ -1,0 +1,86 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { CreativeAssignmentFrameV1, CreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { createRegionReviewControllerV1, type RegionReviewControllerOptionsV1 } from './regionReviewController';
+
+function fixture(overrides: Partial<RegionReviewControllerOptionsV1> = {}) {
+  const source = { documentId: 'doc', revision: 1, replacementEpoch: 1, historyEpoch: 1, resourceGeneration: 1,
+    rendererGeneration: 1, width: 4, height: 3, sourceDigest: 'source', sourceDigestAlgorithm: 'sha256-native-source-v1' as const, sourceTier: 'S0' as const };
+  const frame: CreativeAssignmentFrameV1 = { frameId: 'frame', branchId: 'branch', graphDigest: 'graph', renderGeneration: 1, quality: 'exact',
+    attempt: { sessionId: 'session', assignmentId: 'assignment', attemptId: 'attempt', intentRevision: 1, workEpoch: 1, source, parentBranchId: null, origin: 'local' } };
+  const adoptRegion = vi.fn<RegionReviewControllerOptionsV1['adoptRegion']>(async ({ region }) => ({ code: 'accepted', region: { ...region, source: { ...region.source } } }));
+  const releaseRegion = vi.fn();
+  const options: RegionReviewControllerOptionsV1 = { frame, retainedRegionCount: 0, allocateId: kind => kind,
+    isFrameCurrent: candidate => candidate === frame, adoptRegion, releaseRegion, ...overrides };
+  return { controller: createRegionReviewControllerV1(options), frame, source, adoptRegion, releaseRegion };
+}
+const rect = { x: 0, y: 0, w: 2, h: 2 };
+
+describe('one-area detached review lifecycle', () => {
+  it('stages without native calls and uses the original frame key only on explicit acceptance', async () => {
+    const f = fixture();
+    expect(f.controller.stageRectangle(rect)).toBe(true);
+    expect(f.adoptRegion).not.toHaveBeenCalled();
+    const returned = await f.controller.accept();
+    expect(returned).toMatchObject({ referenceBranchId: 'branch', referenceFrameId: 'frame', polarity: 'edit-inside', provenance: 'drawn' });
+    expect(f.adoptRegion.mock.calls[0]![0].frame).toBe(f.frame);
+    expect(await f.controller.accept()).toBeNull();
+    expect(f.adoptRegion).toHaveBeenCalledTimes(1);
+    expect(f.controller.getPreviewMask()).toBeNull();
+  });
+  it('returns copies for overlay access and prevents a proposed replacement accepting the old area', async () => {
+    const f = fixture(); f.controller.stageRectangle(rect);
+    f.controller.getPreviewMask()!.fill(255);
+    expect(f.controller.getPreviewMask()![11]).toBe(0);
+    f.controller.beginMark();
+    expect(await f.controller.accept()).toBeNull();
+    f.controller.stageRectangle(rect);
+    expect(f.controller.stageRectangle({ ...rect, w: 9 })).toBe(false);
+    expect(await f.controller.accept()).toBeNull();
+    expect(f.adoptRegion).not.toHaveBeenCalled();
+  });
+  it('rejects empty/full masks and the W1 second-area capacity without deleting existing work', async () => {
+    const f = fixture();
+    expect(f.controller.stageRectangle({ x: 0, y: 0, w: 4, h: 3 })).toBe(false);
+    const second = fixture({ retainedRegionCount: 1 });
+    expect(second.controller.getView().phase).toBe('capacity');
+    expect(second.controller.stageRectangle(rect)).toBe(false);
+    expect(await second.controller.accept()).toBeNull();
+    expect(second.releaseRegion).not.toHaveBeenCalled();
+  });
+  it.each(['revision', 'historyEpoch', 'replacementEpoch', 'resourceGeneration', 'rendererGeneration'] as const)('rejects changed %s with the same dimensions and digest', async key => {
+      const f = fixture(); f.controller.stageRectangle(rect); f.source[key] += 1;
+      expect(await f.controller.accept()).toBeNull();
+      expect(f.controller.getView().phase).toBe('stale');
+      expect(f.adoptRegion).not.toHaveBeenCalled();
+    });
+  it('rejects changed reference identity and progressive frames', async () => {
+    const f = fixture(); f.controller.stageRectangle(rect);
+    Object.assign(f.frame, { frameId: 'other' });
+    expect(await f.controller.accept()).toBeNull();
+    const progressive = fixture({ frame: { ...fixture().frame, quality: 'progressive' } });
+    expect(progressive.controller.getView().phase).toBe('unavailable');
+  });
+  it.each(['cancel', 'invalidate', 'dispose'] as const)('releases a late accepted mask after %s and never emits success', async action => {
+    let finish!: (value: Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1 }>) => void;
+    let input!: Parameters<RegionReviewControllerOptionsV1['adoptRegion']>[0];
+    const f = fixture({ adoptRegion: value => { input = value; return new Promise(resolve => { finish = resolve; }); } });
+    f.controller.stageRectangle(rect);
+    const pending = f.controller.accept();
+    expect(await f.controller.accept()).toBeNull();
+    f.controller[action]();
+    finish({ code: 'accepted', region: input.region });
+    expect(await pending).toBeNull();
+    expect(f.releaseRegion).toHaveBeenCalledWith(input.region);
+  });
+  it('refuses a native adapter that returns acceptance after mutating its supplied mask', async () => {
+    const f = fixture({ adoptRegion: async ({ region, alpha8 }) => { alpha8[0] = 0; return { code: 'accepted', region }; } });
+    f.controller.stageRectangle(rect);
+    expect(await f.controller.accept()).toBeNull();
+    expect(f.releaseRegion).toHaveBeenCalledTimes(1);
+  });
+  it('rejects private currentness failure even when inert frame fields still match', async () => {
+    const f = fixture({ isFrameCurrent: () => false });
+    expect(f.controller.stageRectangle(rect)).toBe(false);
+    expect(await f.controller.accept()).toBeNull();
+  });
+});
