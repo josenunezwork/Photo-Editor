@@ -19,6 +19,7 @@ export interface AssignmentLifecycleV1 {
   readonly publicationAttempt: Readonly<{ reviewId: string; branchId: string }> | null;
   readonly disposed: boolean;
   readonly tasteAvailable: boolean;
+  readonly contextCurrent: boolean;
 }
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
@@ -39,7 +40,7 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
   const stopped = view.execution === 'stopped' || view.execution === 'stopping';
   const unavailable: CreativeAssignmentRefusalV1 | null = state.disposed ? 'cancelled'
     : view.publication === 'uncertain' ? 'recovery-required'
-      : view.sourceStatus === 'unavailable' ? 'needs-source' : view.sourceStatus !== 'current' ? 'stale-source' : null;
+      : !state.contextCurrent ? 'stale-context' : view.sourceStatus === 'unavailable' ? 'needs-source' : view.sourceStatus !== 'current' ? 'stale-source' : null;
   function action(id: CreativeAssignmentActionV1): CreativeAssignmentActionAvailabilityV1 {
     const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentActionAvailabilityV1 => ({ enabled: false, reason });
     if (state.disposed) return refused('cancelled');
@@ -88,7 +89,7 @@ export function createAssignmentLifecycleV1(input: Readonly<{
 }>): AssignmentLifecycleV1 {
   const state: AssignmentLifecycleV1 = {
     graph: input.graph, workEpoch: 0, intentRevision: 0, lastInput: null, pendingInput: null,
-    publicationAttempt: null, disposed: false, tasteAvailable: input.tasteAvailable ?? false,
+    publicationAttempt: null, disposed: false, contextCurrent: true, tasteAvailable: input.tasteAvailable ?? false,
     view: {
       sessionId: input.sessionId, assignmentId: input.assignmentId, viewRevision: 0,
       brief: null, source: input.source, sourceStatus: input.source ? 'current' : 'unavailable',

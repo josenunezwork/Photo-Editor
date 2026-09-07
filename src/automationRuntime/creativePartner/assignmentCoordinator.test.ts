@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1,
@@ -36,7 +36,7 @@ function prepared(request: CreativeAssignmentStageRequestV1 & { draft: CreativeA
     renderGeneration: request.attempt.source.rendererGeneration, quality: 'exact' };
   const evidence: CreativeAssignmentEvidenceV1 = { evidenceId: `proof-${request.attempt.intentRevision}`,
     binding: { attempt: request.attempt, branchId: frame.branchId, graphDigest: frame.graphDigest,
-      frameId: frame.frameId, renderGeneration: frame.renderGeneration, quality: 'exact', contextManifestDigest: null },
+      frameId: frame.frameId, renderGeneration: frame.renderGeneration, quality: 'exact', contextManifestDigest: request.brief.context?.manifestDigest ?? null },
     clauseIds: [], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null };
   return { code: 'draft-ready', draft: request.draft, frame, evidence: [evidence] };
 }
@@ -951,6 +951,114 @@ describe('Creative Partner W1 local lifecycle', () => {
     f.controller.client.dispatch({ type: 'stop' });
     expect(f.controller.client.dispatch({ type: 'accept-demonstration', reviewId: 'demo-stop', context: review.inputContext! }).code).toBe('refused');
     expect(f.stages.render).toHaveBeenCalledTimes(1);
+  });
+
+  it('installs detached selected context without executing and snapshots it only for the explicit next intent', async () => {
+    const f = fixture();
+    const selected = await projectContextMaterialFixtureV1();
+    f.controller.host.notify({ type: 'context-installed', ...selected });
+    expect(f.stages.observe).not.toHaveBeenCalled();
+    const original = selected.material.entries[0]!.temperaturePermille;
+    (selected.material.entries[0] as { temperaturePermille: number }).temperaturePermille = 500;
+    f.send(); await finished(f.controller);
+    const request = f.stages.observe.mock.calls[0]![0];
+    expect(request.contextMaterial?.entries[0]?.temperaturePermille).toBe(original);
+    expect(request.brief.context?.manifestDigest).toBe(selected.manifest.manifestDigest);
+    expect(Object.isFrozen(request.contextMaterial?.entries)).toBe(true);
+  });
+
+  it('rejects a forged context payload digest before any native or provider stage', async () => {
+    const f = fixture(); const selected = await projectContextMaterialFixtureV1();
+    const material = { ...selected.material, entries: selected.material.entries.map(entry => ({ ...entry,
+      payload: { ...entry.payload, name: 'Forged direction' } })) };
+    f.controller.host.notify({ type: 'context-installed', manifest: selected.manifest, material });
+    f.send(); await until(f.controller, view => view.refusal === 'stale-context');
+    expect(f.stages.observe).not.toHaveBeenCalled();
+    expect(f.stages.render).not.toHaveBeenCalled();
+  });
+
+  it('fences stale selected context, ignores older invalidation and allows explicit clearing', async () => {
+    const f = fixture(); const selected = await projectContextMaterialFixtureV1();
+    f.controller.host.notify({ type: 'context-installed', ...selected });
+    f.controller.host.notify({ type: 'context-invalidated', manifestDigest: 'e'.repeat(64) });
+    expect(f.controller.client.getView().actions.submit.enabled).toBe(true);
+    f.controller.host.notify({ type: 'context-invalidated', manifestDigest: selected.manifest.manifestDigest });
+    expect(f.send().code).toBe('refused');
+    expect(f.controller.client.getView().actions.submit).toEqual({ enabled: false, reason: 'stale-context' });
+    f.controller.host.notify({ type: 'context-installed', manifest: null, material: null });
+    f.send(); await finished(f.controller);
+    expect(f.stages.observe.mock.calls[0]![0].contextMaterial).toBeNull();
+  });
+
+  it('withdraws unkept context influence and blocks queued words without restarting them', async () => {
+    const f = fixture(); const selected = await projectContextMaterialFixtureV1();
+    f.controller.host.notify({ type: 'context-installed', ...selected });
+    f.stages.interpret.mockImplementation(async request => ({ code: 'interpreted', graph: { ...request.graph,
+      operations: [{ instanceId: 'temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 180, tintPermille: 0 }] },
+      brief: { ...request.brief, clauses: [{ ...creativeAssignmentBriefFixtureV1().clauses[0]!,
+        contextDependencies: [{ ...selected.manifest.dependencies[0]! }] }] } }));
+    const render = deferred<CreativeAssignmentNativeResultV1>();
+    f.stages.render.mockImplementationOnce(() => render.promise);
+    f.send('Keep my words'); await until(f.controller, view => view.execution === 'rendering');
+    const oldRequest = f.stages.render.mock.calls[0]![0];
+    f.send('Latest pending words');
+    f.controller.host.notify({ type: 'context-installed', manifest: null, material: null });
+    render.resolve(prepared(oldRequest));
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    expect(f.stages.propose).toHaveBeenCalledTimes(1);
+    expect(f.controller.client.getView().successor?.text).toBe('Latest pending words');
+    expect(f.controller.client.getView().successor?.status).toBe('blocked');
+    expect(f.controller.client.getView().currentDraft).toBeNull();
+    expect(f.controller.client.getView().brief?.originalText).toBe('Keep my words');
+    expect(f.controller.client.getView().brief?.clauses).toEqual([]);
+    f.stages.interpret.mockImplementation(async request => ({ code: 'interpreted', brief: request.brief, graph: request.graph }));
+    f.send('Explicit new words'); await finished(f.controller);
+    expect(f.stages.observe.mock.calls[1]![0].graph.operations).toEqual([]);
+    expect(f.stages.observe.mock.calls[1]![0].contextMaterial).toBeNull();
+  });
+
+  it('preserves a proven late Keep and uses its graph as the new context baseline', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const keptGraph = f.controller.client.getView().currentDraft!.graph;
+    const review = beginKeep(f.controller);
+    f.send('Preserve these pending words');
+    const selected = await projectContextMaterialFixtureV1();
+    f.controller.host.notify({ type: 'context-installed', ...selected });
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    const view = f.controller.client.getView();
+    expect(view.publication).toBe('committed');
+    expect(view.source?.historyEpoch).toBe(1);
+    expect(view.currentDraft).toBeNull();
+    expect(view.successor?.status).toBe('blocked');
+    expect(view.actions.keep.enabled).toBe(false);
+    f.send('Continue explicitly'); await finished(f.controller);
+    expect(f.stages.observe.mock.calls[1]![0].graph).toEqual(keptGraph);
+    expect(f.stages.observe.mock.calls[1]![0].attempt.source.historyEpoch).toBe(1);
+    expect(f.stages.observe.mock.calls[1]![0].contextMaterial?.manifestDigest).toBe(selected.manifest.manifestDigest);
+  });
+
+  it('never resurrects an older kept graph over a freshly admitted manual photo on context change', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const review = beginKeep(f.controller);
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    f.controller.host.notify({ type: 'source-invalidated', available: true });
+    const manual = { ...f.controller.client.getView().source!, sourceDigest: 'f'.repeat(64), revision: 4, historyEpoch: 4 };
+    f.controller.host.notify({ type: 'source-changed', source: manual });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source: manual }).code).toBe('accepted');
+    const selected = await projectContextMaterialFixtureV1();
+    f.controller.host.notify({ type: 'context-installed', ...selected });
+    f.send(); await finished(f.controller);
+    expect(f.stages.observe.mock.calls[1]![0].graph.sourceDigest).toBe(manual.sourceDigest);
+    expect(f.stages.observe.mock.calls[1]![0].graph.operations).toEqual([]);
+  });
+
+  it('rejects an interpreter that silently drops the accepted context snapshot', async () => {
+    const f = fixture(); const selected = await projectContextMaterialFixtureV1();
+    f.controller.host.notify({ type: 'context-installed', ...selected });
+    f.stages.interpret.mockImplementation(async request => ({ code: 'interpreted', brief: { ...request.brief, context: null }, graph: request.graph }));
+    f.send(); await until(f.controller, view => view.refusal === 'invalid-input');
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.stages.render).not.toHaveBeenCalled();
   });
 
 });

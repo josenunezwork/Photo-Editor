@@ -3,8 +3,9 @@ import {
   parseCreativeAssignmentFrameV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1,
   parseCreativeAssignmentSourceV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentEvaluationV1,
   parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentDemonstrationV1,
+  parseProjectContextManifestV1, parseProjectContextMaterialV1,
 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
-import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1, verifyProjectContextMaterialV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativeAssignmentHostEventV1, CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentCoveragePortV1, CreativeAssignmentDispatchResultV1,
@@ -13,7 +14,7 @@ import type {
 import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDraftV1, CreativeAssignmentDecisionV1, CreativeAssignmentDemonstrationV1,
   CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1,
-  CreativeAssignmentRefusalV1, CreativeAssignmentSourceV1,
+  CreativeAssignmentRefusalV1, CreativeAssignmentSourceV1, ProjectContextManifestV1, ProjectContextMaterialV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createTasteActivityV1, offerTasteQuestionV1, answerTasteQuestionV1, widenTasteActivityV1, finishTasteActivityV1, type TasteAnswerV1, type TasteActivityV1 } from '@/lib/automation/agent/creativePartner/taste/tasteDecision';
@@ -56,6 +57,8 @@ type CreativeAssignmentRevisionAdmissionV1 = Readonly<{
   capability: 'admitted' | 'refused'; protection: 'compatible' | 'conflict' | 'unavailable';
 }>;
 
+type AssignmentContextSnapshotV1 = Readonly<{ manifest: ProjectContextManifestV1; material: ProjectContextMaterialV1 }> | null;
+
 interface RetainedCandidate {
   readonly attempt: CreativeAssignmentAttemptV1;
   readonly draft: CreativeAssignmentDraftV1;
@@ -94,6 +97,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   let resumeStage: ((resume: boolean) => void) | null = null;
   let publicationSourceChange: CreativeAssignmentSourceV1 | null | undefined;
   let publicationInvalidation: boolean | null = null;
+  let selectedContext: AssignmentContextSnapshotV1 = null;
+  let acceptedContext: AssignmentContextSnapshotV1 = null;
+  let publicationContextChange: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' | 'context-invalidated' }> | null = null;
+  let baselineGraph = graph;
   let sourceAdmissionFresh = source !== null;
   let pendingDemonstration: CreativeAssignmentDemonstrationV1 | null = null;
   let lastDirectGraph: CreativeAssignmentGraphV1 | null = null;
@@ -131,7 +138,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     return !state.disposed && state.workEpoch === attempt.workEpoch
       && state.view.sourceStatus === 'current' && state.view.source !== null
       && assignmentSourcesMatchV1(state.view.source, attempt.source)
-      && state.view.publication !== 'uncertain' && interruption.isCurrent(attempt);
+      && state.contextCurrent && state.view.publication !== 'uncertain' && interruption.isCurrent(attempt);
   }
   function context() {
     return Object.freeze({ sourceDigest: state.view.source!.sourceDigest, intentRevision: state.intentRevision,
@@ -232,7 +239,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   async function showRetained(candidate: RetainedCandidate, signal: AbortSignal): Promise<RetainedCandidate | null> {
     if (!options.stages.showRetained || !state.view.brief) return null;
     const result = await options.stages.showRetained({ attempt: candidate.attempt, brief: state.view.brief,
-      graph: candidate.draft.graph, currentDraft: state.view.currentDraft, scope: state.view.scope,
+      graph: candidate.draft.graph, currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: acceptedContext?.material ?? null,
       draft: candidate.draft, frame: candidate.frame }, signal);
     if (signal.aborted || state.disposed || state.workEpoch !== candidate.attempt.workEpoch
       || state.view.sourceStatus !== 'current' || !state.view.source
@@ -276,16 +283,21 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     } catch { if (current(candidate.attempt)) stageRefused('proof-unavailable'); }
     finally { interruption.settle(candidate.attempt); drain(); }
   }
-  async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null): Promise<void> {
+  async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1): Promise<void> {
     const workAttempts: CreativeAssignmentAttemptV1[] = [attempt];
     let keptResources = false;
     try {
       if (!state.graph) return;
+      if (contextSnapshot && !await verifyProjectContextMaterialV1(contextSnapshot.material, contextSnapshot.manifest)) {
+        if (current(attempt)) stageRefused('stale-context');
+        return;
+      }
+      if (!current(attempt)) return;
       const initialBrief: CreativeAssignmentBriefV1 = Object.freeze({ version: 'creative-assignment-v1',
         assignmentId: attempt.assignmentId, originalText: state.view.brief?.originalText ?? input.text, intentRevision: attempt.intentRevision,
-        clauses: state.view.brief?.clauses ?? [], context: state.view.brief?.context ?? null,
+        clauses: state.view.brief?.clauses ?? [], context: contextSnapshot?.manifest ?? null,
         involvement: state.view.involvement.effective });
-      let request: CreativeAssignmentStageRequestV1 = { attempt, brief: initialBrief, graph: state.graph, currentDraft: state.view.currentDraft, scope: state.view.scope };
+      let request: CreativeAssignmentStageRequestV1 = { attempt, brief: initialBrief, graph: state.graph, currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: contextSnapshot?.material ?? null };
       if (!await boundary(attempt)) return;
       const observed = await options.stages.observe(request, signal);
       if (!await boundary(attempt)) return;
@@ -310,7 +322,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const brief = parseCreativeAssignmentBriefV1(interpreted.brief);
       const interpretedGraph = parseCreativeAssignmentGraphV1(interpreted.graph);
       if (!brief || !interpretedGraph || brief.assignmentId !== attempt.assignmentId
-        || brief.intentRevision !== attempt.intentRevision || interpretedGraph.sourceDigest !== request.graph.sourceDigest) {
+        || brief.intentRevision !== attempt.intentRevision || interpretedGraph.sourceDigest !== request.graph.sourceDigest
+        || JSON.stringify(brief.context) !== JSON.stringify(contextSnapshot?.manifest ?? null)) {
         stageRefused('invalid-input'); return;
       }
       request = { ...request, brief, graph: interpretedGraph };
@@ -601,7 +614,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           update({ execution: 'rendering', announcement: announce('working') });
           if (!current(attempt)) return;
           const result = await local.render({ attempt: branchAttempt, draft, brief: state.view.brief!, graph: draft.graph,
-            currentDraft: favorite.draft, scope: state.view.scope }, signal);
+            currentDraft: favorite.draft, scope: state.view.scope, contextMaterial: acceptedContext?.material ?? null }, signal);
           if (!await boundary(attempt)) return;
           if (result.code === 'refused') { stageRefused(result.reason); return; }
           const renderedDraft = await verifyCreativeAssignmentDraftV1(result.draft);
@@ -733,6 +746,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   }
   function start(input: AssignmentWorkInputV1, directGraph: CreativeAssignmentGraphV1 | null = null, directParent: string | null = null): void {
     if (state.disposed || interruption.hasPending() || state.publicationAttempt || !state.view.source || !state.graph) return;
+    if (!state.contextCurrent) return;
+    acceptedContext = selectedContext;
+    const contextSnapshot = acceptedContext;
     const nextEpoch = state.workEpoch + 1;
     const attempt = parseCreativeAssignmentAttemptV1({ sessionId: state.view.sessionId, assignmentId: state.view.assignmentId,
       intentRevision: state.intentRevision + 1, workEpoch: nextEpoch, attemptId: `attempt-${++attemptSerial}`,
@@ -747,12 +763,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       inputContext: Object.freeze({ sourceDigest: attempt.source.sourceDigest, intentRevision: attempt.intentRevision,
         workEpoch: nextEpoch, parentBranchId: attempt.parentBranchId, decisionId: null }) },
     { workEpoch: nextEpoch, intentRevision: attempt.intentRevision, lastInput: input, pendingInput: null });
-    void run(input, attempt, signal, directGraph);
+    void run(input, attempt, signal, directGraph, contextSnapshot);
   }
   function drain(): void {
     if (state.disposed || interruption.hasPending() || state.publicationAttempt || state.view.sourceStatus !== 'current'
       || state.view.publication === 'uncertain' || state.view.execution === 'stopped'
-      || state.view.execution === 'stopping' || state.view.execution === 'paused') return;
+      || state.view.execution === 'stopping' || state.view.execution === 'paused' || !state.contextCurrent || state.view.successor?.status === 'blocked') return;
     const pending = state.pendingInput;
     if (pending) start({ ...pending, context: context() });
   }
@@ -798,6 +814,50 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       allowance: options.coverage.getSnapshot(), refusal: available ? 'stale-source' : 'needs-source',
       announcement: announce('source-changed') }, { workEpoch: state.workEpoch + 1 });
   }
+  function installContext(event: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' | 'context-invalidated' }>, afterPublication = false): void {
+    let next = selectedContext;
+    if (event.type === 'context-invalidated') {
+      if (event.manifestDigest !== selectedContext?.manifest.manifestDigest) return;
+    } else if (event.manifest === null && event.material === null) next = null;
+    else {
+      const manifest = parseProjectContextManifestV1(event.manifest);
+      const material = manifest && parseProjectContextMaterialV1(event.material, manifest);
+      if (!manifest || !material) return;
+      next = Object.freeze({ manifest, material });
+    }
+    if (state.publicationAttempt) {
+      selectedContext = next;
+      publicationContextChange = event.type === 'context-invalidated' ? Object.freeze({ type: 'context-invalidated', manifestDigest: event.manifestDigest })
+        : next ? Object.freeze({ type: 'context-installed', manifest: next.manifest, material: next.material })
+          : Object.freeze({ type: 'context-installed', manifest: null, material: null });
+      options.coverage.revoke(); syncAllowance(); return;
+    }
+    if (!afterPublication && event.type === 'context-installed' && state.contextCurrent
+      && next?.manifest.manifestDigest === selectedContext?.manifest.manifestDigest) return;
+    const hadWork = state.view.brief !== null || interruption.hasPending();
+    selectedContext = next;
+    acceptedContext = null;
+    pendingDemonstration = null; lastDirectGraph = null; lastDirectParent = null;
+    interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null;
+    options.coverage.revoke(); options.stages.dismissPreview();
+    for (const candidate of retained.values()) release(candidate.attempt);
+    retained.clear();
+    const ordinaryClauses = state.view.brief?.clauses.filter(clause => !clause.contextDependencies?.length) ?? [];
+    const ordinaryIds = new Set(ordinaryClauses.map(clause => clause.clauseId));
+    const brief = state.view.brief ? Object.freeze({ ...state.view.brief, context: null,
+      clauses: Object.freeze(ordinaryClauses.map(clause => Object.freeze({ ...clause,
+        dependsOn: Object.freeze(clause.dependsOn.filter(id => ordinaryIds.has(id))),
+        conflictsWith: Object.freeze(clause.conflictsWith.filter(id => ordinaryIds.has(id))), assessment: 'unattempted' as const }))) }) : null;
+    const nextEpoch = state.workEpoch + 1;
+    update({ brief, currentDraft: null, displayedFrame: null, retainedDrafts: [], publicationReview: null,
+      presentation: 'live-document', decision: null, execution: state.view.execution === 'stopped' || state.view.execution === 'stopping'
+        ? interruption.hasPending() ? 'stopping' : 'stopped' : 'idle',
+      inputContext: state.view.inputContext && state.view.source ? Object.freeze({ ...context(), workEpoch: nextEpoch, parentBranchId: null, decisionId: null }) : null,
+      successor: state.view.successor ? Object.freeze({ ...state.view.successor, status: 'blocked' }) : null,
+      allowance: options.coverage.getSnapshot(), refusal: hadWork || event.type === 'context-invalidated' ? 'stale-context' : null,
+      announcement: announce('idle') }, { graph: baselineGraph, workEpoch: nextEpoch, pendingInput: null, lastInput: null,
+      contextCurrent: event.type === 'context-installed' });
+  }
   function stop(): void {
     pendingDemonstration = null;
     interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null;
@@ -819,7 +879,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           || !assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');
         if (interruption.hasPending() || state.publicationAttempt) return refused('busy');
         if (!state.view.brief) return refused('invalid-input');
-        pendingDemonstration = null; sourceAdmissionFresh = true;
+        pendingDemonstration = null; sourceAdmissionFresh = true; baselineGraph = demonstration.graph;
         for (const candidate of retained.values()) release(candidate.attempt);
         retained.clear();
         update({ source: demonstration.currentSource, sourceStatus: 'current', decision: null, currentDraft: null, displayedFrame: null, retainedDrafts: [],
@@ -900,6 +960,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const nextGraph = parseCreativeAssignmentGraphV1({ version: 'creative-assignment-graph-v1', sourceDigest: input.source.sourceDigest,
           operations: [], regions: [], protection: null });
         if (!nextGraph) return refused('invalid-input');
+        baselineGraph = nextGraph;
         update({ sourceStatus: 'current', currentDraft: null, retainedDrafts: [], displayedFrame: null,
           publication: 'none', publicationReview: null, successor: null, decision: null, scope: Object.freeze({ kind: 'whole-photo' }),
           brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze([]) }) : null,
@@ -956,6 +1017,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (!demonstration || !base || !state.view.source || !state.view.brief || state.publicationAttempt || interruption.hasPending()
           || !assignmentSourcesMatchV1(demonstration.previousSource, state.view.source)
           || demonstration.graph.sourceDigest !== base.draft.sourceDigest) return;
+        baselineGraph = demonstration.graph;
         pendingDemonstration = demonstration; sourceAdmissionFresh = false; options.coverage.revoke(); options.stages.dismissPreview();
         const decision: CreativeAssignmentDecisionV1 = Object.freeze({ decisionId: demonstration.reviewId, kind: 'demonstration',
           attempt: Object.freeze({ ...base.attempt, source: demonstration.currentSource }), branchIds: Object.freeze([demonstration.baseBranchId]),
@@ -966,6 +1028,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             workEpoch: state.workEpoch, parentBranchId: demonstration.baseBranchId, decisionId: demonstration.reviewId }), announcement: announce('choice-required') });
         break;
       }
+      case 'context-installed': case 'context-invalidated': installContext(event); break;
       case 'source-changed': sourceChanged(event.source ? parseCreativeAssignmentSourceV1(event.source) : null); break;
       case 'source-invalidated': invalidateSource(event.available); break;
       case 'coverage-changed': syncAllowance(); break;
@@ -1030,6 +1093,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             update({ publication: 'uncertain', publicationReview: null, announcement: announce('recovery-required') }, { publicationAttempt: null });
             break;
           }
+          baselineGraph = state.view.currentDraft!.graph;
           update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null,
             presentation: 'live-document', displayedFrame: null, execution: stopped ? 'stopped' : 'idle',
             inputContext: Object.freeze({ ...context(), sourceDigest: anchor.sourceDigest }),
@@ -1047,6 +1111,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (publicationInvalidation !== null) invalidateSource(publicationInvalidation);
         publicationSourceChange = undefined;
         publicationInvalidation = null;
+        if (publicationContextChange) {
+          const change = publicationContextChange; publicationContextChange = null;
+          installContext(change, true);
+        }
         applyPendingMode();
         drain();
         break;
