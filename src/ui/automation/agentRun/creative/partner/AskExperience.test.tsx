@@ -1,0 +1,180 @@
+// @vitest-environment jsdom
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { AskExperience, type AskExperienceProps } from './AskExperience';
+import { AskCanvasStatus } from './AskCanvasStatus';
+import type { AskBody, AskDraft } from './askPresentationTypes';
+import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+
+afterEach(cleanup);
+
+function props(overrides: Partial<AskExperienceProps> = {}): AskExperienceProps {
+  return { view: creativeAssignmentViewFixtureV1(), draft: { text: '', context: null }, onDraftChange: vi.fn(), onInput: vi.fn(), onKeep: vi.fn(),
+    presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(), onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(), ...overrides };
+}
+
+function noSource(): CreativeAssignmentViewV1 {
+  const view = creativeAssignmentViewFixtureV1({ source: null, sourceStatus: 'unavailable', inputContext: null, brief: null });
+  return { ...view, actions: { ...view.actions, submit: { enabled: false, reason: 'needs-source' }, steer: { enabled: false, reason: 'needs-source' } } };
+}
+
+describe('Ask controlled continuity and admission', () => {
+  it('retains words through cancelled subject selection and does not submit on photo arrival', () => {
+    const onOpenPhoto = vi.fn();
+    const input = props({ view: noSource(), draft: { text: 'less glare', context: null }, onOpenPhoto });
+    const rendered = render(<AskExperience {...input} />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    expect((screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openPhoto }));
+    expect(onOpenPhoto).toHaveBeenCalledTimes(1);
+    expect(field.value).toBe(input.draft.text);
+    rendered.rerender(<AskExperience {...input} canAdmitCurrentPhoto sourceLabel="Portrait" />);
+    expect(screen.getByRole('textbox')).toBe(field);
+    expect(input.onInput).not.toHaveBeenCalled();
+    expect(input.onDraftChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: 'less glare', context: null });
+    expect(field.value).toBe('less glare');
+  });
+
+  it('the unbound host admission flag does not override recovery or unrelated refusals', () => {
+    const input = props({ view: noSource(), canAdmitCurrentPhoto: true, draft: { text: 'brighter', context: null } });
+    const blocked = { ...input.view, actions: { ...input.view.actions, submit: { enabled: false as const, reason: 'capacity' as const } } };
+    const rendered = render(<AskExperience {...input} view={blocked} />);
+    expect((screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement).disabled).toBe(true);
+    rendered.rerender(<AskExperience {...input} view={{ ...input.view, publication: 'uncertain' }} />);
+    expect((screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement).disabled).toBe(true);
+    expect(input.onInput).not.toHaveBeenCalled();
+  });
+
+  it('captures input context when words begin and keeps it through later frames and busy typing', () => {
+    const view = creativeAssignmentViewFixtureV1();
+    const input = props({ view });
+    const rendered = render(<AskExperience {...input} />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'less' } });
+    expect(input.onDraftChange).toHaveBeenCalledWith({ text: 'less', context: view.inputContext });
+    const newer = { ...view, execution: 'rendering' as const, viewRevision: 4,
+      inputContext: { ...view.inputContext!, intentRevision: 4, workEpoch: 6, parentBranchId: 'newer-branch' } };
+    rendered.rerender(<AskExperience {...input} view={newer} draft={{ text: 'less', context: view.inputContext }} />);
+    fireEvent.change(field, { target: { value: 'less warmth everywhere' } });
+    expect(input.onDraftChange).toHaveBeenLastCalledWith({ text: 'less warmth everywhere', context: view.inputContext });
+    expect(field.readOnly).toBe(false);
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'steer', text: 'less', context: view.inputContext });
+  });
+
+  it('submits a short answer with its decision context and never turns yes into Keep', async () => {
+    const ready = await creativeAssignmentCheckedViewFixtureV1();
+    const decision = { decisionId: 'question-1', kind: 'clarification' as const, attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: ['clause-1'], delegatedResolutionAllowed: false };
+    const context = { ...ready.inputContext!, decisionId: decision.decisionId };
+    const input = props({ view: { ...ready, decision, inputContext: context }, draft: { text: 'yes', context } });
+    render(<AskExperience {...input} />);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', metaKey: true });
+    expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'steer', text: 'yes', context });
+    expect(input.onKeep).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+  });
+
+  it('preserves the textarea, selection and conversation scroll across Context and Activity', () => {
+    function Controlled() {
+      const [body, setBody] = useState<AskBody>('conversation');
+      const [draft, setDraft] = useState<AskDraft>({ text: 'keep this light', context: null });
+      return <AskExperience {...props()} activeBody={body} onBodyChange={setBody} draft={draft} onDraftChange={setDraft}
+        slots={{ context: <p>Context slot</p>, activity: <p>Activity slot</p> }} />;
+    }
+    const rendered = render(<Controlled />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    field.focus(); field.setSelectionRange(1, 8, 'backward');
+    const scroll = rendered.container.querySelector<HTMLElement>('[data-ask-conversation-scroll]')!;
+    scroll.scrollTop = 80;
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.context }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: ASK_COPY.context }));
+    expect(screen.getByRole('textbox')).toBe(field);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: ASK_COPY.activity }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.returnToConversation }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: ASK_COPY.conversation }));
+    expect([field.selectionStart, field.selectionEnd, field.selectionDirection]).toEqual([1, 8, 'backward']);
+    expect(scroll.scrollTop).toBe(80);
+  });
+
+  it('keeps the same input through peek and editor panels without requesting any runtime action', () => {
+    const input = props({ draft: { text: 'cooler', context: null } });
+    const rendered = render(<AskExperience {...input} />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    field.focus(); field.setSelectionRange(2, 4);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }));
+    expect(input.onShowEditorPanels).toHaveBeenCalledTimes(1);
+    rendered.rerender(<AskExperience {...input} presentation="editor-panels" />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(rendered.container.querySelector('textarea')).toBe(field);
+    rendered.rerender(<AskExperience {...input} presentation="sheet-peek" />);
+    expect(rendered.container.querySelector('textarea')).toBe(field);
+    rendered.rerender(<AskExperience {...input} presentation="sheet-review" />);
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([2, 4]);
+    expect(input.onInput).not.toHaveBeenCalled();
+  });
+
+  it('reopens to the blocking decision without moving focus for ordinary progress', () => {
+    const view = creativeAssignmentViewFixtureV1({ decision: { decisionId: 'question-1', kind: 'clarification', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: [], clauseIds: ['clause-1'], delegatedResolutionAllowed: false } });
+    const input = props({ view, presentation: 'sheet-peek' });
+    const rendered = render(<AskExperience {...input} />);
+    rendered.rerender(<AskExperience {...input} presentation="sheet-review" />);
+    const heading = rendered.container.querySelector('[data-agent-run-sheet-focus-target]');
+    expect(document.activeElement).toBe(heading);
+    const field = screen.getByRole('textbox'); field.focus();
+    rendered.rerender(<AskExperience {...input} view={{ ...view, viewRevision: 3, execution: 'rendering' }} presentation="sheet-review" />);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('retains unmet requirements after a partial Keep and exposes source reconciliation explicitly', async () => {
+    const ready = await creativeAssignmentCheckedViewFixtureV1();
+    const unmet = { ...ready.brief!.clauses[0], wording: 'Remove the car', clauseId: 'unsupported-1', support: 'unsupported' as const, assessment: 'unserved' as const, operation: null };
+    const view = { ...ready, publication: 'committed' as const, brief: { ...ready.brief!, clauses: [...ready.brief!.clauses, unmet] } };
+    const onReconcileSource = vi.fn();
+    const input = props({ view, draft: { text: 'keep the framing', context: ready.inputContext }, onReconcileSource });
+    const rendered = render(<AskExperience {...input} />);
+    expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText(unmet.wording)).not.toBeNull();
+    rendered.rerender(<AskExperience {...input} view={{ ...view, sourceStatus: 'changed', actions: { ...view.actions, 'reconcile-source': { enabled: true } } }} />);
+    expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.reconcile }));
+    expect(onReconcileSource).toHaveBeenCalledTimes(1);
+    expect(input.onInput).not.toHaveBeenCalled();
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(input.draft.text);
+  });
+
+  it('scope changes are explicit typed inputs and preserve the words', () => {
+    const view = creativeAssignmentViewFixtureV1({ scope: { kind: 'region', regionId: 'region-1' } });
+    const input = props({ view, draft: { text: 'less warmth', context: view.inputContext } });
+    render(<AskExperience {...input} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.useWholePhoto }));
+    expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext });
+    expect(input.onDraftChange).not.toHaveBeenCalled();
+  });
+
+  it('shows a refused short reply without dropping text or pretending new work happened', () => {
+    const view = creativeAssignmentViewFixtureV1();
+    const input = props({ view, draft: { text: 'that one', context: view.inputContext }, onInput: vi.fn(() => ({ code: 'refused' as const, reason: 'needs-clarification' as const })) });
+    render(<AskExperience {...input} />);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
+    expect(screen.getByText(ASK_REFUSAL_COPY['needs-clarification'])).not.toBeNull();
+    expect(input.onDraftChange).not.toHaveBeenCalled();
+    expect(input.onKeep).not.toHaveBeenCalled();
+  });
+
+  it('the canvas status has no duplicate composer or publication action', () => {
+    const input = props({ view: creativeAssignmentViewFixtureV1({ execution: 'rendering' }) });
+    render(<AskCanvasStatus view={input.view} onInput={input.onInput} onRequestReview={input.onRequestReview} />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openAsk }));
+    expect(input.onRequestReview).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.stop }));
+    expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
+  });
+});

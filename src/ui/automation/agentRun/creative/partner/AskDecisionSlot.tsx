@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskSlots } from './askPresentationTypes';
@@ -23,9 +23,10 @@ export interface AskDecisionSlotProps {
   readonly external?: AskSlots['decision'];
   readonly onUseCurrentPhoto: () => void;
   readonly onReply: () => void;
+  readonly headingRef?: Ref<HTMLHeadingElement>;
 }
 
-export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onReply }: AskDecisionSlotProps) {
+export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onReply, headingRef }: AskDecisionSlotProps) {
   const id = useId();
   const pendingRef = useRef<string | null>(null);
   const [pendingReview, setPendingReview] = useState<string | null>(null);
@@ -62,7 +63,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
 
   return <section aria-labelledby={`${id}-title`} data-ask-decision={recovery ? 'recovery' : decision?.kind ?? 'keep-review'}
     className={`grid shrink-0 gap-2 border-t border-border px-3 py-3 ${recovery ? 'bg-warn-surface' : 'bg-panel'}`}>
-    <h3 id={`${id}-title`} tabIndex={-1} data-agent-run-sheet-focus-target="true" className="text-[12px] font-medium text-primary outline-none">
+    <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className="text-[12px] font-medium text-primary outline-none">
       {recovery ? ASK_DECISION_COPY.recovery : view.publication === 'committing' ? ASK_COPY.keeping
         : decision ? ASK_DECISION_COPY[decision.kind] : partial ? ASK_COPY.partial : ASK_DECISION_COPY['keep-review']}
     </h3>

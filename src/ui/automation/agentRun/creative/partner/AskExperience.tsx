@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { AskComposer } from './AskComposer';
@@ -29,21 +29,26 @@ export function AskExperience(props: AskExperienceProps) {
   const id = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const decisionHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const conversationButtonRef = useRef<HTMLButtonElement | null>(null);
   const priorBody = useRef(activeBody);
   const priorPresentation = useRef(presentation);
   const [failure, setFailure] = useState<Readonly<{ revision: number; message: string }> | null>(null);
+  const bindComposer = useCallback((node: HTMLTextAreaElement | null) => {
+    inputRef.current = node; assignRef(composerRef, node);
+  }, [composerRef]);
+  const decisionId = view.decision?.decisionId;
 
   useLayoutEffect(() => {
     const returning = (priorPresentation.current === 'sheet-peek' || priorPresentation.current === 'editor-panels')
       && presentation !== 'sheet-peek' && presentation !== 'editor-panels';
-    if (returning) inputRef.current?.focus({ preventScroll: true });
+    if (returning) (decisionId ? decisionHeadingRef.current : inputRef.current)?.focus({ preventScroll: true });
     else if (priorBody.current !== activeBody) {
       if (activeBody === 'conversation') conversationButtonRef.current?.focus({ preventScroll: true });
       else bodyHeadingRef.current?.focus({ preventScroll: true });
     }
     priorBody.current = activeBody; priorPresentation.current = presentation;
-  }, [activeBody, presentation]);
+  }, [activeBody, decisionId, presentation]);
 
   const emit = (input: CreativeAssignmentInputV1) => {
     setFailure(null);
@@ -119,9 +124,11 @@ export function AskExperience(props: AskExperienceProps) {
       </div>
     </>}
     decision={<AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
+      headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
     composer={<AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit} disabledReason={disabledReason}
+      primary={view.decision === null && view.publicationReview === null}
       submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
       onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
-      onSubmit={submit} inputRef={node => { inputRef.current = node; assignRef(composerRef, node); }} />} />;
+      onSubmit={submit} inputRef={bindComposer} />} />;
 }

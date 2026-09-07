@@ -16,6 +16,9 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
       <div className="min-w-0"><h2 id={titleId} className="text-[13px] font-semibold text-primary">{ASK_COPY.title}</h2>
         <p className="text-[11px] text-secondary">{!view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto}</p>
       </div>
+      {view.scope.kind === 'region' ? <button type="button" className={ASK_CONTROL_CLASS}
+        disabled={!view.actions['set-scope'].enabled || view.inputContext === null}
+        onClick={() => { if (view.actions['set-scope'].enabled && view.inputContext) onInput({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext }); }}>{ASK_COPY.useWholePhoto}</button> : null}
       {onClose ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{ASK_COPY.close}</button> : null}
     </div>
     {sourceLabel ? <p className="break-words text-[11px] text-secondary" aria-label={ASK_COPY.source}>{sourceLabel}</p> : null}

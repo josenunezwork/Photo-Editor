@@ -8,6 +8,7 @@ export const ASK_COPY = Object.freeze({
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
   wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
+  useWholePhoto: 'Use Whole Photo',
   source: 'Assignment photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask', advanced: 'Advanced Details',
   markArea: 'Mark Area', markUnavailable: 'Prepare a checked draft before marking an area.',

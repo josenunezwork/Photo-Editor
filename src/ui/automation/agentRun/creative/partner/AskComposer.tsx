@@ -1,6 +1,6 @@
 import { useId, useRef, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount } from './askCopy';
 
 export interface AskComposerProps {
   readonly text: string;
@@ -11,10 +11,11 @@ export interface AskComposerProps {
   readonly onChange: (text: string) => void;
   readonly onSubmit: () => void;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
+  readonly primary?: boolean;
 }
 
 /** This component never becomes read-only merely because work is pending. */
-export function AskComposer({ text, continuation, submitLabel, canSubmit, disabledReason, onChange, onSubmit, inputRef }: AskComposerProps) {
+export function AskComposer({ text, continuation, submitLabel, canSubmit, disabledReason, onChange, onSubmit, inputRef, primary = true }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
   return <form className="grid shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]"
@@ -36,7 +37,7 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span aria-hidden="true" className="numeric text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span>
-      <button className={ASK_PRIMARY_CLASS} type="submit" disabled={!canSubmit}>{submitLabel}</button>
+      <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!canSubmit}>{submitLabel}</button>
     </div>
     <p id={`${id}-hint`} className="text-[11px] text-muted">{ASK_COPY.shortcut}</p>
   </form>;
