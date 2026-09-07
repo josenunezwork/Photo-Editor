@@ -696,8 +696,8 @@ describe('libraryDb projects', () => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    expect(db.version).toBe(4);
-    expect([...db.objectStoreNames].sort()).toEqual(['creativeExamples', 'projects', 'providerKeys', 'recentAssets']);
+    expect(db.version).toBe(5);
+    expect([...db.objectStoreNames].sort()).toEqual(['creativeContinuity', 'creativeExamples', 'projects', 'providerKeys', 'recentAssets']);
     db.close();
   });
 });

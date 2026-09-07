@@ -1,5 +1,5 @@
 /**
- * `gimpshop-library` — the client-side Home & Library database (IMP6). Four
+ * `gimpshop-library` — the client-side Home & Library database (IMP6). Five
  * in-line-keyed object stores back the durable local-first library:
  *
  *   - `projects`      persistent, unbounded {@link LibraryProject} collections.
@@ -9,6 +9,8 @@
  *                     only the store's existence and its connection plumbing.
  *   - `creativeExamples` explicit project examples and suggestion events (ADR
  *                     0078); the on-demand creativeExampleDb adapter owns data.
+ *   - `creativeContinuity` ADR 0083 context sidecars; this compatibility layer
+ *                     owns envelopes/cleanup only, never positive influence.
  *
  * This is the third hand-rolled IndexedDB database in the app. It deliberately
  * copies `sessionRecovery.ts`'s open-with-timeout / `onblocked` race handling
@@ -74,10 +76,13 @@ const DB_NAME = 'gimpshop-library';
 // Version 3 (FA1, ADR 0046) adds the empty `providerKeys` store and rewrites no
 // record, so a v1/v2 `projects` or `recentAssets` row is already a valid v3 one.
 // Version 4 (ADR 0078) adds the client-only creative example companion store.
-// Rollback disables its readers/writers; never downgrade or rewrite old rows.
-const DB_VERSION = 4;
+// Version 5 (ADR 0083) adds the separate context companion store without backfill.
+// Rollback requires this v5-compatible opener/cleanup/accounting; a v4 binary
+// cannot open an installed v5 database. Never downgrade or rewrite old rows.
+const DB_VERSION = 5;
 const PROJECTS_STORE = 'projects';
 const CREATIVE_EXAMPLES_STORE = 'creativeExamples';
+const CREATIVE_CONTINUITY_STORE = 'creativeContinuity';
 const RECENT_ASSETS_STORE = 'recentAssets';
 const PROVIDER_KEYS_STORE = 'providerKeys';
 const KEY_PATH = 'id';
@@ -163,11 +168,11 @@ function openDb(): Promise<IDBDatabase> {
       const db = request.result;
 
       // Every upgrade this database has ever needed is additive: v2 only added
-      // *optional* fields to existing records; v3 and v4 add empty stores,
-      // so there is nothing to migrate — a v1 record is already a valid v4
+      // *optional* fields to existing records; v3 through v5 add empty stores,
+      // so there is nothing to migrate — a v1 record is already a valid v5
       // record. We therefore run the same idempotent, oldVersion-agnostic
       // store-creation as the initial install (guarded by `contains`), which
-      // covers a fresh v4 install and an in-place open from any older
+      // covers a fresh v5 install and an in-place open from any older
       // version with one code path.
       if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
         db.createObjectStore(PROJECTS_STORE, { keyPath: KEY_PATH });
@@ -182,6 +187,11 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(CREATIVE_EXAMPLES_STORE)) {
         const store = db.createObjectStore(CREATIVE_EXAMPLES_STORE, { keyPath: KEY_PATH });
+        store.createIndex('projectId', 'projectId');
+        store.createIndex('assignmentId', 'assignmentId');
+      }
+      if (!db.objectStoreNames.contains(CREATIVE_CONTINUITY_STORE)) {
+        const store = db.createObjectStore(CREATIVE_CONTINUITY_STORE, { keyPath: KEY_PATH });
         store.createIndex('projectId', 'projectId');
         store.createIndex('assignmentId', 'assignmentId');
       }
@@ -398,7 +408,7 @@ async function transactProjectRows<T>(
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
     const tx = db.transaction(deleteCreativeProjectId === undefined
-      ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE], 'readwrite');
+      ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE], 'readwrite');
     const store = tx.objectStore(PROJECTS_STORE);
     const request = store.getAll();
     let result: T | undefined;
@@ -416,6 +426,14 @@ async function transactProjectRows<T>(
               companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
                 ...(isRecord(prior) && prior.memoryClosed === true ? { memoryClosed: true } : {}) });
             } catch (error) { operationError = error; tx.abort(); }
+          };
+          const continuity = tx.objectStore(CREATIVE_CONTINUITY_STORE);
+          const contextCursor = continuity.openKeyCursor();
+          contextCursor.onsuccess = () => {
+            const entry = contextCursor.result;
+            if (!entry) return;
+            if (creativeContinuityProjectIdV1(entry.primaryKey) === deleteCreativeProjectId) continuity.delete(entry.primaryKey);
+            entry.continue();
           };
           const cursor = tx.objectStore(CREATIVE_EXAMPLES_STORE).openKeyCursor();
           cursor.onsuccess = () => {
@@ -461,25 +479,28 @@ async function transactProjectRows<T>(
  */
 export async function runCreativeExampleTransactionV1<T>(
   mode: IDBTransactionMode,
-  work: (projects: readonly LibraryProject[], records: readonly unknown[], store: IDBObjectStore) => T,
+  work: (projects: readonly LibraryProject[], records: readonly unknown[], store: IDBObjectStore,
+    continuityRecords: readonly unknown[], continuityStore: IDBObjectStore) => T,
 ): Promise<T> {
   if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is unavailable; cannot access creative examples.');
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
     let tx: IDBTransaction;
-    try { tx = db.transaction(['projects', 'creativeExamples'], mode); }
+    try { tx = db.transaction([PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE], mode); }
     catch (error) { db.close(); reject(error); return; }
     const store = tx.objectStore('creativeExamples');
     const projects = tx.objectStore('projects').getAll();
     const examples = store.getAll();
+    const continuityStore = tx.objectStore(CREATIVE_CONTINUITY_STORE);
+    const continuity = continuityStore.getAll();
     let completedReads = 0;
     let result: T;
     let operationError: unknown;
     const ready = () => {
       completedReads += 1;
-      if (completedReads !== 2) return;
+      if (completedReads !== 3) return;
       try {
-        result = work((projects.result as unknown[]).filter(isLibraryProject), examples.result as unknown[], store);
+        result = work((projects.result as unknown[]).filter(isLibraryProject), examples.result as unknown[], store, continuity.result as unknown[], continuityStore);
       } catch (error) {
         operationError = error;
         tx.abort();
@@ -487,6 +508,7 @@ export async function runCreativeExampleTransactionV1<T>(
     };
     projects.onsuccess = ready;
     examples.onsuccess = ready;
+    continuity.onsuccess = ready;
     tx.oncomplete = () => { db.close(); resolve(result); };
     tx.onabort = () => {
       db.close();
@@ -506,6 +528,79 @@ function creativeCompanionProjectId(key: IDBValidKey): string | null {
       && parts.every((part) => typeof part === 'string' && part.length > 0)
       && JSON.stringify(parts) === key ? parts[1] as string : null;
   } catch { return null; }
+}
+
+/** Canonical ownership survives corrupt payloads/index fields during cleanup. */
+export function creativeContinuityProjectIdV1(key: IDBValidKey): string | null {
+  if (typeof key !== 'string') return null;
+  try {
+    const parts: unknown = JSON.parse(key);
+    return Array.isArray(parts) && ((parts.length === 3 && (parts[0] === 'context' || parts[0] === 'context-revoked'))
+      || (parts.length === 2 && parts[0] === 'context-closed'))
+      && parts.every((part) => typeof part === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(part))
+      && JSON.stringify(parts) === key ? parts[1] as string : null;
+  } catch { return null; }
+}
+
+/** Metadata only: binary values, non-JSON objects, cycles and excessive nesting
+ * are never counted as an empty JSON object. Payload admission stays on-demand. */
+function creativeContinuityJsonBytes(value: unknown, ancestors = new Set<object>()): number {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean'
+    || typeof value === 'number' && Number.isFinite(value)) return new TextEncoder().encode(JSON.stringify(value)).length;
+  if (typeof value !== 'object' || ancestors.has(value) || ancestors.size >= 32) return Infinity;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return Infinity;
+  ancestors.add(value);
+  let bytes = 2;
+  const entries = Object.entries(value);
+  if (Array.isArray(value) && entries.length !== value.length) { ancestors.delete(value); return Infinity; }
+  for (let index = 0; index < entries.length; index += 1) {
+    const [key, child] = entries[index]!;
+    if (Array.isArray(value) && key !== String(index)) { ancestors.delete(value); return Infinity; }
+    bytes += (index ? 1 : 0) + (Array.isArray(value) ? 0 : new TextEncoder().encode(JSON.stringify(key)).length + 1)
+      + creativeContinuityJsonBytes(child, ancestors);
+  }
+  ancestors.delete(value);
+  return bytes;
+}
+
+/** Compatibility accounting only: this must never parse/activate CP payloads.
+ * Reserves a project pause and fixed global fence before any positive write. */
+export function creativeContinuityMetadataUsageV1(values: readonly unknown[], projectId?: string): { totalBytes: number; projectBytes: number } {
+  if (values.length === 0) return { totalBytes: 0, projectBytes: 0 };
+  let totalBytes = 0;
+  let projectBytes = 0;
+  let lifecycleBytes = 0;
+  let globalClosed = false;
+  const projects = new Set<string>();
+  const closed = new Set<string>();
+  for (const value of values) {
+    if (!isRecord(value) || typeof value.id !== 'string') return { totalBytes: Infinity, projectBytes: Infinity };
+    const bytes = creativeContinuityJsonBytes(value);
+    totalBytes += bytes;
+    if (value.id === 'lifecycle') {
+      if (typeof value.epoch !== 'string' || !/^[a-f0-9-]{36}$/.test(value.epoch)
+        || Object.keys(value).some((key) => !['id', 'epoch', 'contextClosed'].includes(key))
+        || !(value.contextClosed === undefined || value.contextClosed === true)) return { totalBytes: Infinity, projectBytes: Infinity };
+      lifecycleBytes = bytes;
+      globalClosed = value.contextClosed === true;
+      continue;
+    }
+    const owner = creativeContinuityProjectIdV1(value.id);
+    if (owner === null || owner !== value.projectId) return { totalBytes: Infinity, projectBytes: Infinity };
+    projects.add(owner);
+    if (value.id === JSON.stringify(['context-closed', owner])) closed.add(owner);
+    if (owner === projectId) projectBytes += bytes;
+  }
+  const globalReserve = creativeContinuityJsonBytes({ id: 'lifecycle', epoch: '0'.repeat(36), contextClosed: true });
+  totalBytes += Math.max(0, globalReserve - lifecycleBytes);
+  if (!globalClosed) for (const owner of projects) {
+    if (closed.has(owner)) continue;
+    const reserve = creativeContinuityJsonBytes({ id: JSON.stringify(['context-closed', owner]), projectId: owner });
+    totalBytes += reserve;
+    if (owner === projectId) projectBytes += reserve;
+  }
+  return { totalBytes, projectBytes };
 }
 
 /** Fixed fallback capacity; a UUID epoch plus one global stop bit, no project IDs. */
@@ -547,7 +642,10 @@ async function cleanupCreativeAssignments(assignmentId: string | null): Promise<
   if (!idbAvailable()) return;
   const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
   if (assignmentId !== null && !validId(assignmentId)) throw new Error('Invalid Assignment identity.');
-  await runCreativeExampleTransactionV1('readwrite', (projects, values, store) => {
+  await runCreativeExampleTransactionV1('readwrite', (projects, values, store, continuity, continuityStore) => {
+    const contextRemoved = continuity.filter((value) => isRecord(value) && value.id !== 'lifecycle'
+      && typeof value.id === 'string' && (assignmentId === null ? value.assignmentId !== null && value.assignmentId !== undefined : value.assignmentId === assignmentId));
+    const contextNext = continuity.filter((value) => !contextRemoved.includes(value));
     const retiredIds = new Set<string>(assignmentId === null ? [] : [assignmentId]);
     const next: unknown[] = [];
     const writes: Record<string, unknown>[] = [];
@@ -586,8 +684,9 @@ async function cleanupCreativeAssignments(assignmentId: string | null): Promise<
     let bytes = final.reduce<number>((sum, value) => sum + new TextEncoder().encode(JSON.stringify(
       isRecord(value) && value.kind === 'example' ? { ...value, blob: undefined } : value,
     )).length, 0);
-    bytes += creativeMemoryReservationBytesV1(final).totalBytes;
+    bytes += creativeMemoryReservationBytesV1(final).totalBytes + creativeContinuityMetadataUsageV1(contextNext).totalBytes;
     if (bytes > 1024 * 1024) throw new Error('Creative cleanup metadata capacity exceeded.');
+    for (const row of contextRemoved) if (isRecord(row) && typeof row.id === 'string') continuityStore.delete(row.id);
     for (const id of deletions) store.delete(id);
     for (const row of writes) store.put(row);
     store.put(lifecycle);
@@ -606,15 +705,17 @@ export function clearCreativeAssignmentDataV1(): Promise<void> {
 /** The on-demand creative adapter shares this database's versioned opener. */
 export function openCreativeExampleDatabaseV1(): Promise<IDBDatabase> { return openDb(); }
 
-/** Erase only ADR 0078's side table; durable Library projects remain intact. */
+/** Erase creative companion content (ADRs 0078/0083), preserving saved projects. */
 export async function clearCreativeExampleDataV1(): Promise<boolean> {
   if (!idbAvailable()) return true;
   try {
-    await runStore(CREATIVE_EXAMPLES_STORE, 'readwrite', (store) => {
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _values, store, _continuity, continuityStore) => {
       store.clear();
-      // No user content survives. This opaque fence prevents a decode that
-      // started before Erase from restoring its private bytes afterward.
-      return store.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() });
+      continuityStore.clear();
+      // Both content-free epochs fence work captured before Erase. Saved Library
+      // projects, including their human-authored brief, intentionally survive.
+      store.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() });
+      continuityStore.put({ id: 'lifecycle', epoch: crypto.randomUUID() });
     });
     return true;
   } catch {

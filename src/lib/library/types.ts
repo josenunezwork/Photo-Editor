@@ -180,18 +180,9 @@ export interface LibraryDocumentPlaceholderSource {
 /**
  * Operator-authored standing context for future work on one Library project.
  *
- * AX15a shipped this record, its `libraryDb` validation, and its `libraryStore`
- * actions with **no UI mounted**: nothing a person can reach writes or reads a
- * brief today. Its consumer is AX15b (the project-surface editor and run-time
- * inheritance), which is deferred. These modules are boot-resident because the
- * Library store is, so they cost every user ~0.77 kB gzip before first paint --
- * the reason boot was repriced 522 -> 524 kB on 2026-08-28, and the debt recorded
- * against that constant in `scripts/check-bundle-budget.ts`.
- *
- * So: if AX15b ships, this is paid for. **If AX15b is abandoned, delete this
- * record and its validation rather than leaving it resident.** Do not cite its
- * presence as precedent for landing further unreachable code on the boot path --
- * `AGENTS.md` now forbids exactly that.
+ * Project Detail mounts the lazy standing-brief editor; its explicit handoff
+ * compiles this record into the visible Agent Run goal. Creative Partner reuses
+ * this canonical intent rather than introducing another project brief.
  */
 export interface LibraryProjectBriefV1 {
   readonly objective: string;

@@ -6,7 +6,7 @@ import { sha256Blob } from '@/lib/automation/core/digest';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { validateEncodedImage } from '@/lib/referenceImages/encodedImage';
 
-import { creativeMemoryReservationBytesV1, runCreativeExampleTransactionV1 } from './libraryDb';
+import { creativeContinuityProjectIdV1, creativeContinuityMetadataUsageV1, creativeMemoryReservationBytesV1, runCreativeExampleTransactionV1 } from './libraryDb';
 
 export { runCreativeExampleTransactionV1, deleteCreativeAssignmentDataV1, clearCreativeAssignmentDataV1 } from './libraryDb';
 
@@ -119,7 +119,7 @@ function rowsFrom(values: readonly unknown[]): StoredRow[] | null {
   return rows;
 }
 
-function totals(rows: readonly StoredRow[], projectId: string): CreativeExampleTotalsV1 {
+function totals(rows: readonly StoredRow[], projectId: string, continuity: readonly unknown[]): CreativeExampleTotalsV1 {
   const result = { projectExamples: 0, projectEvents: 0, projectMetadataBytes: 0, totalImageBytes: 0, totalMetadataBytes: 0 };
   for (const row of rows) {
     const bytes = new TextEncoder().encode(JSON.stringify(row.kind === 'example' ? { ...row, blob: undefined } : row)).length;
@@ -133,6 +133,9 @@ function totals(rows: readonly StoredRow[], projectId: string): CreativeExampleT
   const reserved = creativeMemoryReservationBytesV1(rows, projectId);
   result.totalMetadataBytes += reserved.totalBytes;
   result.projectMetadataBytes += reserved.projectBytes;
+  const context = creativeContinuityMetadataUsageV1(continuity, projectId);
+  result.totalMetadataBytes += context.totalBytes;
+  result.projectMetadataBytes += context.projectBytes;
   return result;
 }
 
@@ -194,7 +197,7 @@ export async function saveCreativeExampleV1(
   try { image = await validatePreview(preview); } catch { return refusal('invalid-preview'); }
   if (!image) return refusal('invalid-preview');
   if (await sha256Blob(image.blob) !== example.previewDigest) return refusal('invalid-preview');
-  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (projects, values, store) => {
+  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (projects, values, store, continuity) => {
     const rows = rowsFrom(values);
     if (!rows) return refusal('corrupt-store');
     if (event && globalMemoryClosed(rows)) return refusal('memory-paused');
@@ -220,7 +223,7 @@ export async function saveCreativeExampleV1(
         next.push(newEvent);
       }
     }
-    const counted = totals(next, example.projectId);
+    const counted = totals(next, example.projectId, continuity);
     if (!withinQuota(counted)) return refusal('quota');
     if (!existing) store.put(row);
     if (newEvent) store.put(newEvent);
@@ -231,7 +234,7 @@ export async function saveCreativeExampleV1(
 export async function appendCreativeMemoryEventV1(projectId: string, assignmentId: string, input: CreativeMemoryEventV1): Promise<CreativeExampleWriteResultV1> {
   const event = parseCreativeMemoryEventV1(input);
   if (!event || event.verdict === 'revoked' || !creativeIdentifierIsValidV1(assignmentId)) return refusal('invalid');
-  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (projects, values, store) => {
+  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (projects, values, store, continuity) => {
     const rows = rowsFrom(values);
     if (!rows) return refusal('corrupt-store');
     if (!projects.some((project) => project.id === projectId)) return refusal('project-missing');
@@ -243,9 +246,9 @@ export async function appendCreativeMemoryEventV1(projectId: string, assignmentI
     const prior = rows.find((row): row is EventRow => row.kind === 'event' && row.projectId === projectId
       && (row.event.eventId === event.eventId || row.event.settlementId === event.settlementId));
     if (prior) return equal(prior.event, event) && prior.assignmentId === assignmentId
-      ? { code: 'unchanged', revision: prior.revision, totals: totals(rows, projectId) } : refusal('conflict');
+      ? { code: 'unchanged', revision: prior.revision, totals: totals(rows, projectId, continuity) } : refusal('conflict');
     const row: EventRow = { id: key('event', projectId, event.eventId), kind: 'event', projectId, assignmentId, event, revision: 1 };
-    const counted = totals([...rows, row], projectId);
+    const counted = totals([...rows, row], projectId, continuity);
     if (!withinQuota(counted)) return refusal('quota');
     store.put(row);
     return { code: 'saved', revision: 1, totals: counted };
@@ -254,16 +257,16 @@ export async function appendCreativeMemoryEventV1(projectId: string, assignmentI
 
 export async function revokeCreativeMemorySettlementV1(projectId: string, assignmentId: string, settlementId: string): Promise<CreativeExampleWriteResultV1> {
   if (![projectId, assignmentId, settlementId].every(creativeIdentifierIsValidV1)) return refusal('invalid');
-  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (projects, values, store) => {
+  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (projects, values, store, continuity) => {
     const rows = rowsFrom(values);
     if (!rows) return refusal('corrupt-store');
     if (!projects.some((project) => project.id === projectId)) return refusal('project-missing');
     if (retired(rows, assignmentId)) return refusal('assignment-deleted');
-    if (memoryClosed(rows, projectId)) return { code: 'unchanged', revision: 0, totals: totals(rows, projectId), memoryPaused: true };
+    if (memoryClosed(rows, projectId)) return { code: 'unchanged', revision: 0, totals: totals(rows, projectId, continuity), memoryPaused: true };
     const prior = rows.find((row): row is EventRow => row.kind === 'event' && row.projectId === projectId
       && row.assignmentId === assignmentId && row.event.settlementId === settlementId);
     if (settlementRevoked(rows, projectId, assignmentId, settlementId)) {
-      return { code: 'unchanged', revision: prior?.revision ?? 0, totals: totals(rows, projectId) };
+      return { code: 'unchanged', revision: prior?.revision ?? 0, totals: totals(rows, projectId, continuity) };
     }
     // The negative identity survives example/event deletion, so a delayed append
     // cannot resurrect an old verdict after the example is saved again.
@@ -271,7 +274,7 @@ export async function revokeCreativeMemorySettlementV1(projectId: string, assign
       kind: 'settlement-revoked', projectId, assignmentId, settlementId };
     const revoked: EventRow | null = prior ? { ...prior, event: { ...prior.event, verdict: 'revoked' }, revision: prior.revision + 1 } : null;
     const next = [...rows.map((row) => row === prior && revoked ? revoked : row), tombstone];
-    const counted = totals(next, projectId);
+    const counted = totals(next, projectId, continuity);
     if (!withinQuota(counted)) {
       // One bounded durable stop replaces influence, never explicitly saved
       // examples. The ordinary writer reserved these exact bytes already.
@@ -279,13 +282,13 @@ export async function revokeCreativeMemorySettlementV1(projectId: string, assign
         && (row.kind === 'event' || row.kind === 'settlement-revoked'));
       const closed = memoryClosedRow(projectId);
       const closedRows = [...rows.filter((row) => !removed.includes(row)), closed];
-      const closedTotals = totals(closedRows, projectId);
+      const closedTotals = totals(closedRows, projectId, continuity);
       if (!withinQuota(closedTotals)) {
         // Project identity capacity can be exhausted. The fixed global stop
         // uses its reserved lifecycle bytes and never deletes another project.
         const lifecycle: LifecycleRow = { id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(), memoryClosed: true };
         const globalRows = [...rows.filter((row) => row.kind !== 'lifecycle'), lifecycle];
-        const globalTotals = totals(globalRows, projectId);
+        const globalTotals = totals(globalRows, projectId, continuity);
         if (!withinQuota(globalTotals)) return refusal('quota');
         store.put(lifecycle);
         return { code: 'revoked', revision: 0, totals: globalTotals, memoryPaused: true };
@@ -302,15 +305,15 @@ export async function revokeCreativeMemorySettlementV1(projectId: string, assign
 
 export async function loadCreativeExamplesV1(projectId: string): Promise<CreativeExampleSnapshotResultV1> {
   let capturedEpoch: string | null = null;
-  const result = await runCreativeExampleTransactionV1<CreativeExampleSnapshotResultV1>('readonly', (projects, values) => {
+  const result = await runCreativeExampleTransactionV1<CreativeExampleSnapshotResultV1>('readonly', (projects, values, _store, continuity) => {
     const rows = rowsFrom(values);
-    if (!rows || !withinQuota(totals(rows, projectId))) return { code: 'refused', reason: 'corrupt-store' };
+    if (!rows || !withinQuota(totals(rows, projectId, continuity))) return { code: 'refused', reason: 'corrupt-store' };
     if (!projects.some((project) => project.id === projectId)) return { code: 'refused', reason: 'project-missing' };
     capturedEpoch = epoch(rows);
     return { code: 'ready', examples: rows.filter((row): row is ExampleRow => row.kind === 'example' && row.projectId === projectId)
       .map(({ example, width, height, revision }) => ({ example, width, height, revision })),
       events: memoryClosed(rows, projectId) ? [] : rows.filter((row): row is EventRow => row.kind === 'event' && row.projectId === projectId).map((row) => row.event),
-      totals: totals(rows, projectId), memoryPaused: memoryClosed(rows, projectId) };
+      totals: totals(rows, projectId, continuity), memoryPaused: memoryClosed(rows, projectId) };
   });
   if (result.code !== 'ready') return result;
   // A metadata row alone does not establish that the saved comparison still
@@ -318,14 +321,15 @@ export async function loadCreativeExamplesV1(projectId: string): Promise<Creativ
   for (const entry of result.examples) {
     if (!(await readCreativeExamplePreviewV1(projectId, entry.example.id))) return { code: 'refused', reason: 'preview-unavailable' };
   }
-  return runCreativeExampleTransactionV1<CreativeExampleSnapshotResultV1>('readonly', (projects, values) => {
+  return runCreativeExampleTransactionV1<CreativeExampleSnapshotResultV1>('readonly', (projects, values, _store, continuity) => {
     const rows = rowsFrom(values);
     if (!rows) return { code: 'refused', reason: 'corrupt-store' };
     if (!projects.some((project) => project.id === projectId) || epoch(rows) !== capturedEpoch) return { code: 'refused', reason: 'stale' };
     const currentEvents = memoryClosed(rows, projectId) ? [] : rows.filter((row): row is EventRow => row.kind === 'event' && row.projectId === projectId).map((row) => row.event);
     const currentExamples = rows.filter((row): row is ExampleRow => row.kind === 'example' && row.projectId === projectId)
       .map(({ example, width, height, revision }) => ({ example, width, height, revision }));
-    return result.memoryPaused === memoryClosed(rows, projectId) && equal(result.events, currentEvents) && equal(result.examples, currentExamples) ? result : { code: 'refused', reason: 'stale' };
+    return result.memoryPaused === memoryClosed(rows, projectId) && equal(result.totals, totals(rows, projectId, continuity))
+      && equal(result.events, currentEvents) && equal(result.examples, currentExamples) ? result : { code: 'refused', reason: 'stale' };
   });
 }
 
@@ -348,16 +352,20 @@ export async function readCreativeExamplePreviewV1(projectId: string, exampleId:
 }
 
 export async function deleteCreativeExampleV1(projectId: string, exampleId: string): Promise<CreativeExampleWriteResultV1> {
-  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (_projects, values, store) => {
+  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (_projects, values, store, continuity, continuityStore) => {
     // A corrupt target is still deletable by its exact owned key. Its sibling
     // events are removed by linkage without trusting their influence grammar.
     const removed = values.filter((value) => isExactDataRecord(value) && (value.id === key('example', projectId, exampleId)
       || (value.kind === 'event' && value.projectId === projectId && isExactDataRecord(value.event) && value.event.exampleId === exampleId)));
     const rows = rowsFrom(values.filter((value) => !removed.includes(value)));
     if (!rows) return refusal('corrupt-store');
+    const ownedContext = continuity.filter((value) => isExactDataRecord(value) && typeof value.id === 'string'
+      && creativeContinuityProjectIdV1(value.id) === projectId && value.exampleId === exampleId);
+    const retainedContext = continuity.filter((value) => !ownedContext.includes(value));
+    for (const row of ownedContext) if (isExactDataRecord(row) && typeof row.id === 'string') continuityStore.delete(row.id);
     for (const row of removed) if (isExactDataRecord(row) && typeof row.id === 'string') store.delete(row.id);
     const lifecycle = advanceLifecycle(store, rows);
-    return { code: removed.length ? 'deleted' : 'unchanged', revision: 0,
-      totals: totals([...rows.filter((row) => row.kind !== 'lifecycle'), lifecycle], projectId) };
+    return { code: removed.length || ownedContext.length ? 'deleted' : 'unchanged', revision: 0,
+      totals: totals([...rows.filter((row) => row.kind !== 'lifecycle'), lifecycle], projectId, retainedContext) };
   });
 }
