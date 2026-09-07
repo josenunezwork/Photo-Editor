@@ -26,7 +26,7 @@ CP10 fresh M5 Pro/ANGLE Metal profile: four scenarios pass. Five plain warm samp
 
 ## Initial exact production ownership
 
-The [machine-readable exact file manifest](cp-ownership.json) reserves 234 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
+The [machine-readable exact file manifest](cp-ownership.json) reserves 243 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
 
 CP01 alone owns these files under `src/lib/automation/agent/creativePartner/`: `assignmentTypes.ts`, `assignmentValidation.ts`, `assignmentCanonical.ts`, `assignmentEvents.ts`, `assignmentView.ts`, `assignmentPorts.ts`, `assignmentFixtures.ts`, `assignmentValidation.test.ts`, `assignmentCanonical.test.ts`. Fixtures are test-only. CP00 owns the native proof test named above.
 
@@ -46,7 +46,7 @@ Root owns docs/index/ADR/PLAN/CHANGELOG/build/bundle configuration. Before later
 | CP08 | cp_evaluation | Evidence policy after cd35ff5b/manifest |
 | CP09 | creative_directions | Taste seam ready for CP01/02/06 |
 | CP10 | latency_presence | Fresh profile passes; streaming follows native ports |
-| CP11 | Pending dispatch | S2/S3 whole-photo inventory ready; native proof remains |
+| CP11 | cp_graphs | S2/S3 whole-photo inventory ready; native proof remains |
 | CP12 | memory_continuity | Storage prototype ready for CP01/0083 |
 | CP13 | journey | Context UI ready for CP01/12 |
 | CP14 | series_delegation | Draft-first design ready for CP01/0084 |

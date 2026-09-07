@@ -27,7 +27,11 @@
         "src/lib/automation/agent/creative/creativePartnerNativeKeep.ts",
         "src/lib/automation/agent/creative/creativePartnerNativeKeep.test.ts",
         "src/lib/automation/agent/creative/creativePartnerNativePorts.ts",
-        "src/lib/automation/agent/creative/creativePartnerNativePorts.test.ts"
+        "src/lib/automation/agent/creative/creativePartnerNativePorts.test.ts",
+        "src/ui/canvas/agent/creativePartnerNativeProof.ts",
+        "src/ui/canvas/agent/creativePartnerNativeProof.test.ts",
+        "src/lib/automation/agent/creative/creativePartnerNativeResources.ts",
+        "src/lib/automation/agent/creative/creativePartnerNativeResources.test.ts"
       ]
     },
     "CP03": {
@@ -229,7 +233,8 @@
         "src/lib/automation/agent/creativePartner/series/seriesPersistence.ts",
         "src/lib/automation/agent/creativePartner/series/seriesPersistence.test.ts",
         "src/automationRuntime/creativePartnerSeriesRuntime.ts",
-        "src/automationRuntime/creativePartnerSeriesRuntime.test.ts"
+        "src/automationRuntime/creativePartnerSeriesRuntime.test.ts",
+        "src/lib/automation/project/jobs/interactiveRunDatabase.test.ts"
       ]
     },
     "CP16": {
@@ -331,6 +336,16 @@
         "src/lib/automation/agent/creativePartner/assignmentCompleteness.test.ts",
         "src/lib/automation/agent/creativePartner/assignmentRevisionPolicy.ts",
         "src/lib/automation/agent/creativePartner/assignmentRevisionPolicy.test.ts"
+      ]
+    },
+    "CP11": {
+      "agent": "cp_graphs",
+      "worktree": "/private/tmp/cp11-graphs",
+      "files": [
+        "src/lib/automation/agent/creativePartner/existingGraphAdmission.ts",
+        "src/lib/automation/agent/creativePartner/existingGraphAdmission.test.ts",
+        "src/lib/automation/agent/creativePartner/existingGraphSnapshot.ts",
+        "src/lib/automation/agent/creativePartner/existingGraphSnapshot.test.ts"
       ]
     }
   }
