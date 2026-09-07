@@ -96,7 +96,7 @@ function parseClause(wording: string, request: CreativeAssignmentStageRequestV1)
 }
 
 /** Pure interpretation only; no renderer, provider, resource, publication, or mask authority. */
-export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>): Result {
+function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>, route: 'local' | 'model'): Result {
   const attempt = parseCreativeAssignmentAttemptV1(input.attempt), brief = parseCreativeAssignmentBriefV1(input.brief), graph = parseCreativeAssignmentGraphV1(input.graph);
   if (!attempt || !brief || !graph || typeof input.text !== 'string' || input.text.trim().length === 0 || input.text.length > 2000
     || attempt.assignmentId !== brief.assignmentId || attempt.intentRevision !== brief.intentRevision) return { code: 'refused', reason: 'invalid-input' };
@@ -104,6 +104,7 @@ export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentSt
   const scopeProbe = parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ clauseId: 'scope-probe', wording: 'scope', required: true, acceptanceMethod: 'human', operation: null,
     scope: input.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [] }] });
   if (!scopeProbe) return { code: 'refused', reason: 'invalid-input' };
+  if (route === 'model' && attempt.origin !== 'model') return { code: 'refused', reason: 'invalid-input' };
   const request = { ...input, attempt, brief, graph, scope: scopeProbe.clauses[0]!.scope };
   const words = input.text.split(/\s+(?:and|but|then)\s+|[;,\n]+/iu).map(piece => piece.trim()).filter(Boolean);
   if (words.length === 0 || words.length > 8) return { code: 'refused', reason: 'capacity' };
@@ -118,10 +119,11 @@ export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentSt
     const support = duplicate ? 'needs-clarification' : item.support;
     const previous = item.operation ? clauses.findIndex(clause => clause.operation?.kind === item.operation!.kind && sameScope(clause.scope, item.scope)) : -1;
     const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index}`;
-    const clause: CreativeAssignmentClauseV1 = { clauseId, wording: item.wording, required: true, acceptanceMethod: 'mechanical', operation: item.operation, scope: { ...item.scope }, support,
+    const acceptanceMethod = route === 'model' && (item.operation === null || !/[0-9]/u.test(item.wording)) ? 'semantic-advisory' as const : 'mechanical' as const;
+    const clause: CreativeAssignmentClauseV1 = { clauseId, wording: item.wording, required: true, acceptanceMethod, operation: item.operation, scope: { ...item.scope }, support,
       assessment: support === 'executable' ? 'unattempted' : 'unserved', dependsOn: [], conflictsWith: [] };
     if (previous >= 0 && !duplicate) clauses[previous] = clause; else clauses.push(clause);
-    if (support !== 'executable' || !item.operation) continue;
+    if (route === 'model' || support !== 'executable' || !item.operation) continue;
     const slot = operations.findIndex(operation => operation.kind === item.operation!.kind && sameScope(operation.scope, item.scope));
     const instanceId = slot >= 0 ? operations[slot]!.instanceId : `owned-${attempt.intentRevision}-${index}`;
     const operation: CreativeAssignmentOperationV1 = { ...item.operation, scope: { ...item.scope }, instanceId };
@@ -133,6 +135,20 @@ export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentSt
   const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, operations }), nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses });
   if (!nextGraph || !nextBrief) return { code: 'refused', reason: 'invalid-input' };
   return { code: 'interpreted', brief: nextBrief, graph: nextGraph };
+}
+
+export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>): Result {
+  return interpretCreativeAssignmentV1(input, 'local');
+}
+
+/**
+ * The explicit model route reuses the bounded photographic vocabulary. Qualitative
+ * goals require visual review; numeric instructions retain mechanical acceptance.
+ * Operation values are inert intent descriptors here: only a separately reviewed
+ * provider proposal can enter the native graph. Unsupported meaning stays visible.
+ */
+export function interpretCreativeAssignmentForModelV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>): Result {
+  return interpretCreativeAssignmentV1(input, 'model');
 }
 
 /** Inert model/template values share local scope and slot semantics; they never claim clause completion. */

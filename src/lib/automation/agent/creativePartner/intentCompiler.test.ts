@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { parseCreativePartnerProviderProposalV1 } from './providerResponse';
+import type { CreativePartnerProviderRequestV1 } from './providerTypes';
+import type { CreativeAssignmentFrameV1, CreativeAssignmentEvidenceV1 } from './assignmentTypes';
+import { createCreativeAssignmentDraftV1 } from './assignmentCanonical';
+import { seekCreativeAssignmentRevisionV1 } from './assignmentRevisionPolicy';
+import { projectCreativeAssignmentCompletenessV1 } from './assignmentCompleteness';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
-import { applyCreativeAssignmentOperationValuesV1, interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
+import { applyCreativeAssignmentOperationValuesV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1 } from './intentCompiler';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
   return { attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [] },
@@ -143,5 +149,65 @@ describe('inert model or template operation application', () => {
     expect(applyCreativeAssignmentOperationValuesV1(input, [value, { ...value }], ['one', 'two'])).toMatchObject({ code: 'refused' });
     expect(applyCreativeAssignmentOperationValuesV1(input, [{ kind: 'clarity', amountPermille: 100, radiusPixels: 8 }], ['new'])).toMatchObject({ operations: [{ kind: 'clarity', instanceId: 'new' }] });
     expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, sourceTier: 'S1' } } }, [value], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
+  });
+});
+
+describe('explicit model intent interpretation', () => {
+  function model(text: string) {
+    const input = request(text);
+    return { ...input, attempt: { ...input.attempt, origin: 'model' as const } };
+  }
+  function interpretModel(input: ReturnType<typeof model>) {
+    const result = interpretCreativeAssignmentForModelV1(input);
+    expect(result.code).toBe('interpreted');
+    if (result.code !== 'interpreted') throw new Error(result.reason);
+    return result;
+  }
+  it('makes the actual public qualitative request advisory without pre-applying a guessed native treatment', () => {
+    const input = model('Make it warmer'), before = structuredClone(input), result = interpretModel(input);
+    expect(result.brief.clauses).toMatchObject([{ wording: input.text, acceptanceMethod: 'semantic-advisory', support: 'executable', assessment: 'unattempted', operation: { kind: 'temperature' } }]);
+    expect(result.graph).toEqual(input.graph); expect(input).toEqual(before);
+    expect(interpretCreativeAssignmentForModelV1(request(input.text))).toEqual({ code: 'refused', reason: 'invalid-input' });
+  });
+  it('keeps explicit numeric instructions mechanical and unsupported requests visible without a warmth fallback', () => {
+    const result = interpretModel(model('Set exposure to 0.5 EV and remove the wires and make it cinematic'));
+    expect(result.brief.clauses.map(clause => [clause.acceptanceMethod, clause.support, clause.operation?.kind ?? null])).toEqual([
+      ['mechanical', 'executable', 'exposure'], ['semantic-advisory', 'guided', null], ['semantic-advisory', 'unsupported', null],
+    ]);
+    expect(result.graph.operations).toHaveLength(0);
+    expect(projectCreativeAssignmentCompletenessV1(result.brief, null)).toMatchObject({ status: 'unevaluated', clauses: [{ fulfilled: false }, { fulfilled: false, reason: 'guided' }, { fulfilled: false, reason: 'unsupported' }] });
+    const target = interpretModel(model('Make the sky warmer'));
+    expect(target.brief.clauses[0]).toMatchObject({ operation: null, support: 'needs-target' });
+  });
+  it('joins published strict proposals to the existing single semantic revision policy', async () => {
+    const input = model('Make it warmer'), interpreted = interpretModel(input), clauseId = interpreted.brief.clauses[0]!.clauseId;
+    const wire: CreativePartnerProviderRequestV1 = { version: 'creative-partner-provider-request-v1', requestId: 'request-1', purpose: 'proposal',
+      attempt: structuredClone(input.attempt), provider: 'openai', model: 'model-1', scope: { kind: 'whole-photo' }, graphDigest: 'b'.repeat(64), frameId: null,
+      context: null, text: input.text, clauses: [{ clauseId, text: input.text }], operations: ['temperature'],
+      images: [{ partId: 'original-1', role: 'original', source: structuredClone(input.attempt.source), branchId: null, frameId: null, digest: 'c'.repeat(64), width: 9, height: 5, bytes: 100 }] };
+    const reply = { version: 'creative-partner-proposal-v1', requestId: wire.requestId, candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: 180, tintPermille: 0 }] }] };
+    const proposal = parseCreativePartnerProviderProposalV1(reply, wire)!;
+    expect(proposal).not.toBeNull();
+    expect(parseCreativePartnerProviderProposalV1({ ...reply, candidates: [{ operations: [{ ...reply.candidates[0]!.operations[0], nativeId: 'invented' }] }] }, wire)).toBeNull();
+    const graph = applyCreativeAssignmentOperationValuesV1({ ...input, ...interpreted }, proposal.candidates[0]!.operations, ['native-independent-temperature']);
+    if ('code' in graph) throw new Error(graph.reason);
+    const draft = await createCreativeAssignmentDraftV1({ assignmentId: input.attempt.assignmentId, branchId: 'candidate', parentBranchId: null, intentRevision: 1, graph });
+    if (!draft) throw new Error('Expected canonical draft');
+    const frame: CreativeAssignmentFrameV1 = { attempt: input.attempt, branchId: draft.branchId, graphDigest: draft.graphDigest, frameId: 'after-1', renderGeneration: 1, quality: 'exact' };
+    const binding = { attempt: input.attempt, branchId: draft.branchId, graphDigest: draft.graphDigest, frameId: frame.frameId, renderGeneration: 1, quality: 'exact' as const, contextManifestDigest: null };
+    const evidence: CreativeAssignmentEvidenceV1[] = [
+      { evidenceId: 'native-1', binding, clauseIds: [], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null },
+      { evidenceId: 'review-1', binding: structuredClone(binding), clauseIds: [clauseId], channel: 'semantic', requestId: 'review-request', verdict: 'uncertain', inspectedPartIds: ['before-1', 'after-1'], observation: 'The treatment warms the photo, but the result may be stronger than requested.' },
+    ];
+    const policy = { currentAttempt: input.attempt, brief: interpreted.brief, candidates: [{ draft, frame, evidence }], incumbentBranchId: draft.branchId,
+      allowance: { allowanceId: 'allowance', status: 'current' as const, requestsSpent: 2, requestsLimit: 6, modelAttemptsSpent: 1, modelAttemptsLimit: 3,
+        automaticRevisionsSpent: 0, automaticRevisionsLimit: 1, activeMillisecondsSpent: 1000, activeMillisecondsLimit: 120000, expiresAt: 1800000 },
+      now: 2000, decisionId: 'decision', stopReason: null, attemptedGraphDigests: [draft.graphDigest], reviewHistory: [], unchangedFromGraphDigest: null };
+    expect(seekCreativeAssignmentRevisionV1(policy)).toMatchObject({ code: 'seek-revision', clauseId });
+    expect(seekCreativeAssignmentRevisionV1({ ...policy, allowance: { ...policy.allowance, automaticRevisionsSpent: 1 } })).toEqual({ code: 'retain' });
+    const revisionRequest = { ...wire, requestId: 'revision-request', purpose: 'revision' as const };
+    const revision = parseCreativePartnerProviderProposalV1({ ...reply, requestId: revisionRequest.requestId, candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: 100, tintPermille: 0 }] }] }, revisionRequest)!;
+    const revised = applyCreativeAssignmentOperationValuesV1({ ...input, brief: interpreted.brief, graph }, revision.candidates[0]!.operations, ['new-slot']);
+    expect(revised).toMatchObject({ operations: [{ instanceId: 'native-independent-temperature', temperaturePermille: 100 }] });
   });
 });
