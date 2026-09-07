@@ -1,0 +1,92 @@
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import type { CreativeAssignmentActionAvailabilityV1, CreativeAssignmentActionV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type {
+  CreativeAssignmentAllowanceV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
+  CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSourceV1,
+} from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { isAssignmentStageActiveV1 } from './assignmentScheduling';
+
+export type AssignmentWorkInputV1 = Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>;
+
+/** CP03-private execution bookkeeping around the canonical CP01 view. No live grants are stored here. */
+export interface AssignmentLifecycleV1 {
+  readonly view: CreativeAssignmentViewV1;
+  readonly graph: CreativeAssignmentGraphV1 | null;
+  readonly workEpoch: number;
+  readonly intentRevision: number;
+  readonly lastInput: AssignmentWorkInputV1 | null;
+  readonly pendingInput: AssignmentWorkInputV1 | null;
+  readonly publicationAttempt: Readonly<{ reviewId: string; branchId: string }> | null;
+  readonly disposed: boolean;
+}
+
+const ACTIONS: readonly CreativeAssignmentActionV1[] = [
+  'submit', 'steer', 'choose-direction', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
+  'pause', 'continue', 'stop', 'reconcile-source', 'keep',
+];
+
+export function assignmentInputContextsMatchV1(left: CreativeAssignmentInputContextV1 | null, right: CreativeAssignmentInputContextV1 | null): boolean {
+  return left !== null && right !== null && left.sourceDigest === right.sourceDigest
+    && left.intentRevision === right.intentRevision && left.workEpoch === right.workEpoch
+    && left.parentBranchId === right.parentBranchId && left.decisionId === right.decisionId;
+}
+
+export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): CreativeAssignmentViewV1['actions'] {
+  const { view } = state;
+  const busy = isAssignmentStageActiveV1(view.execution);
+  const committing = view.publication === 'committing';
+  const stopped = view.execution === 'stopped' || view.execution === 'stopping';
+  const unavailable: CreativeAssignmentRefusalV1 | null = state.disposed ? 'cancelled'
+    : view.publication === 'uncertain' ? 'recovery-required'
+      : view.sourceStatus === 'unavailable' ? 'needs-source' : view.sourceStatus !== 'current' ? 'stale-source' : null;
+  function action(id: CreativeAssignmentActionV1): CreativeAssignmentActionAvailabilityV1 {
+    const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentActionAvailabilityV1 => ({ enabled: false, reason });
+    if (state.disposed) return refused('cancelled');
+    if (id === 'set-involvement' || id === 'dismiss-preview') return { enabled: true };
+    if (id === 'stop') return stopped && !committing ? refused('cancelled') : { enabled: true };
+    if (id === 'reconcile-source') return committing ? refused('busy') : view.publication === 'uncertain'
+      ? refused('recovery-required') : view.sourceStatus === 'current' ? refused('stale-source') : { enabled: true };
+    if (unavailable) return refused(unavailable);
+    if (id === 'continue') return busy || committing ? refused('busy')
+      : view.execution === 'paused' || view.execution === 'stopped' ? { enabled: true } : refused('busy');
+    if (stopped) return refused('cancelled');
+    if (id === 'submit' || id === 'steer') return { enabled: true };
+    if (id === 'pause') return busy && !committing && view.execution !== 'pause-requested'
+      ? { enabled: true } : refused('busy');
+    if (busy || committing || view.execution === 'paused') return refused('busy');
+    if (id === 'keep') return view.publicationReview !== null && view.currentDraft !== null && view.displayedFrame?.quality === 'exact'
+      && view.presentation === 'exact-draft' && view.publication !== 'committed'
+      && (!view.decision || view.decision.kind === 'keep-review' || view.decision.kind === 'partial')
+      ? { enabled: true } : refused('proof-unavailable');
+    if (id === 'choose-direction') return view.decision && (view.decision.kind === 'meaningful-local' || view.decision.kind === 'taste')
+      ? { enabled: true } : refused('needs-clarification');
+    return view.currentDraft !== null ? { enabled: true } : refused('needs-target');
+  }
+  return Object.freeze(Object.fromEntries(ACTIONS.map((id) => [id, Object.freeze(action(id))])) as Record<CreativeAssignmentActionV1, CreativeAssignmentActionAvailabilityV1>);
+}
+
+export function refreshAssignmentLifecycleV1(state: AssignmentLifecycleV1): AssignmentLifecycleV1 {
+  const view = Object.freeze({ ...state.view, actions: assignmentActionAvailabilityV1(state) });
+  return Object.freeze({ ...state, view });
+}
+
+export function createAssignmentLifecycleV1(input: Readonly<{
+  sessionId: string; assignmentId: string; source: CreativeAssignmentSourceV1 | null;
+  graph: CreativeAssignmentGraphV1 | null; allowance: CreativeAssignmentAllowanceV1;
+  involvement: CreativeAssignmentInvolvementV1;
+}>): AssignmentLifecycleV1 {
+  const state: AssignmentLifecycleV1 = {
+    graph: input.graph, workEpoch: 0, intentRevision: 0, lastInput: null, pendingInput: null,
+    publicationAttempt: null, disposed: false,
+    view: {
+      sessionId: input.sessionId, assignmentId: input.assignmentId, viewRevision: 0,
+      brief: null, source: input.source, sourceStatus: input.source ? 'current' : 'unavailable',
+      scope: Object.freeze({ kind: 'whole-photo' }), execution: 'idle', publication: 'none', presentation: 'live-document',
+      currentDraft: null, retainedDrafts: Object.freeze([]), displayedFrame: null, publicationReview: null, inputContext: null,
+      decision: null, successor: null, allowance: Object.freeze({ ...input.allowance }),
+      involvement: Object.freeze({ selected: input.involvement, effective: input.involvement, pending: null, revision: 0, qualified: Object.freeze(['guide'] as const) }),
+      actions: {} as CreativeAssignmentViewV1['actions'], announcement: null,
+    },
+  };
+  return refreshAssignmentLifecycleV1(state);
+}
