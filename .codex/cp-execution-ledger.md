@@ -109,3 +109,19 @@ Final completion still requires mounted Context/Series/Follow This Edit success 
 The owner paused this run due to usage limits. All agents were stopped and unfinished work was preserved in separate, clearly labelled checkpoints. Integration is clean at product/test `ad6ec06a`, with Node24 source typecheck exit0. The authoritative stopping inventory, known failures, isolated WIP SHAs, source locations and exact next tasks are in [the Claude handoff](cp-claude-handoff.md). This is not completion or deployment.
 
 After corrected source routing in `baa6a918`, static install-assets-to-Agent-lazy violations are resolved in the measured build, while byte gates remain red: boot536.06/524kB and Agent582.84/487kB gzip.43 routing tests pass. Later integration source has not been rebuilt. Latest frozen-protection WIP native run is14pass/2fail; positive neutral correction WIP is23pass/2fail. No remaining red outcome is waived by this handoff.
+
+## Claude continuation — Wave 1 dispatch (2026-09-06)
+
+Root resumed at `35e0f564` in `/private/tmp/creative-partner` under the owner's instruction “use opus for implementing”: Claude plans, integrates and verifies; seven Opus lanes implement in isolated worktrees rebased onto `35e0f564` (previous lane tips are tagged `cp-handoff/<worktree>`). Baseline public cohort at `35e0f564`: 8 pass / 6 fail (`/private/tmp/cp-claude-evidence/baseline-35e0f564-public-cohort.log`) — demonstration composer rebind, duplicated “Back to Conversation” inside the host, unscoped “Open Ask”, stale hidden-host legacy fixture, taste preview size, all attributed below.
+
+| Lane | Worktree / branch | Packet files | Reassignments recorded here (additive, owner-vacant) |
+|---|---|---|---|
+| host-composition | `/private/tmp/cp19-host`, `codex/cp-19-host` | CP19-host composition files | CP04 `AskExperience.tsx`, `askPresentationTypes.ts`, `askCopy.ts` (+tests) additive only; CP16 `cp-demonstration` spec minimal fixes; new `cp-host-*.agent-run.browser.spec.ts` |
+| host-provider-boundary | `/private/tmp/cp19-host-b`, `codex/cp-19-host-b` | `creativePartnerProviderHost.ts`, `AppShell.tsx` (+tests) | CP17 `AskWorkspaceLoadBoundary.*`, `askWorkspaceLoadCopy.ts`; the single CP18 agentic Ask case |
+| runtime-ack | `/private/tmp/cp03-runtime`, `codex/cp-03-runtime` (+`4049bdbd`) | CP03 files | CP01 `assignmentPorts.ts` additive context-installation result/host method only; root `PropertiesPanel.tsx` effect-opacity slider + new focused test |
+| native-protection | `/private/tmp/cp02-native`, `codex/cp-02-native` (+`65127018`) | CP02 files | run-only access to CP10/CP11 harnesses |
+| series-inspection | `/private/tmp/cp14-series`, `codex/cp-14-series-native24` (+`c600af43`, `fb5ee0c9`) | CP14 + CP15 files | new `cp-series-review.agent-run.browser.spec.ts` |
+| context-storage | `/private/tmp/cp12-context`, `codex/cp12-owned-preview-forget` | CP12 + CP13 files | new `cp-context-forget.agent-run.browser.spec.ts` |
+| public-evidence | `/private/tmp/cp18-evidence`, `codex/cp-18-evidence` | CP18 files | root `docs-screenshots.spec.ts`, `responsive-canary.spec.ts`; new `cp-intent`, `cp-source-integrity`, `cp-ui.editor-canary` specs |
+
+Dependencies: host-composition consumes runtime-ack's `installContext` after it lands; series-inspection's public spec runs after host-composition's Series mount lands. Shared Playwright ports are serialized by lane locks. Landing is by wave, in the order runtime-ack → host-composition → host-provider-boundary → native-protection → series-inspection → context-storage → public-evidence, followed by one root gate. Nothing in this section is a completion claim.
