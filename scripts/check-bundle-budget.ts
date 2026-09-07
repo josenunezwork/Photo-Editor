@@ -423,7 +423,25 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
 // Accept ceil(633.66 + 2.5) = 637 for build/hash churn. Entry, boot, install,
 // non-Agent and WASM budgets remain unchanged. Evidence:
 // .codex/cp-execution-ledger.md § final gate and closeout.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 637 * KB;
+//
+// Creative Partner wave 3, 2026-09-07: 637 -> 642 kB. Owner decision (“reprice
+// to 642”) after the wave-3 gate on c290711e measured Agent 639.16 kB gzip
+// (agent-lazy 575.69; the other five Agent chunks unchanged). Read-only
+// sourcemap attribution against the last push 07524bb1
+// (/private/tmp/cp-claude-evidence/final-gate-c290711e/bundle-attribution.log,
+// root-findings R90): +5.48 kB gzip-scaled, 489 -> 492 modules, zero removed,
+// zero duplicated — three new modules for the protected-area controls, copy
+// and registry (1.91), the canvas host’s protection and retained-draft wiring
+// (1.32), and the rest spread over the Ask surface and the Creative Partner
+// library (coverage preflight, stage composition, registry per-path admission,
+// proof accounting, series settlement). All of it is fetched only when Ask
+// opens. The one dormant candidate — the W1 raster-carrier native strategy
+// made unreachable by the masked-row promotion — is a source removal for a
+// follow-up lane, not a fence argument. Accept ceil(639.16 + 2.5) = 642 with
+// the same churn margin as the previous reprice. Entry (green), boot (green,
+// 524), install, non-Agent and WASM budgets remain unchanged. Evidence:
+// .codex/cp-execution-ledger.md § Wave 3 landed and final gate.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 642 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays

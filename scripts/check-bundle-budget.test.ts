@@ -565,7 +565,7 @@ describe('evaluateBundleBudget', () => {
     // root accepted ceil(actual + 2.5 kB churn) under delegated owner authority.
     // The constant records all five deltas, the no-duplication/source-boundary
     // audit and the unchanged entry/boot/install/non-Agent fences.
-    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(637 * KB);
+    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(642 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);
