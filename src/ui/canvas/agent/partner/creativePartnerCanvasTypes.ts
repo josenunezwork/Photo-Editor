@@ -7,12 +7,20 @@ import type {
   CreativeAssignmentAllowanceV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerProviderV1, CreativePartnerSharingScopeV1, CreativePartnerProviderImageV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
+import type { TastePreviewV1 } from '@/ui/automation/agentRun/creative/partner/taste/tastePresentationTypes';
 import type { Document } from '@/model/Document';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 
 export interface CreativePartnerRegionReviewV1 {
   readonly decisionId: string;
   readonly controller: RegionReviewControllerV1;
+}
+
+export interface CreativePartnerTasteReviewV1 {
+  readonly decisionId: string;
+  readonly axis: 'temperature' | 'exposure';
+  readonly previews: readonly [TastePreviewV1, TastePreviewV1];
+  readonly answeredQuestions: number;
 }
 
 export interface CreativePartnerProviderViewV1 {
@@ -44,6 +52,7 @@ export interface CreativePartnerProviderControlsV1 {
 export interface CreativePartnerCanvasSessionV1 {
   readonly client: CreativeAssignmentClientV1;
   readonly provider: CreativePartnerProviderControlsV1;
+  getTasteReview(decisionId: string): CreativePartnerTasteReviewV1 | null;
   /** Explicit first submission or Continue From This Photo; never on document-open alone. */
   admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | CreativeAssignmentRefusedV1>;
   /** Consumes only the exact live review prepared by the private native host. */

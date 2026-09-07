@@ -3,10 +3,13 @@ import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/crea
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1,
   CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { screenTasteComparisonV1 } from '@/lib/automation/agent/creativePartner/taste/tasteComparisonProjection';
+import { tasteCoordinateValueV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { createLocalRegionMatcherAdapterV1 } from '@/ui/automation/agentRun/creative/partner/regions/localRegionMatcherAdapter';
 import { createRegionReviewControllerV1, type RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { createId } from '@/model/Layer';
@@ -16,7 +19,7 @@ import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateA
   type CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
-import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from './creativePartnerCanvasTypes';
+import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
 
 export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
   'readEnvironment' | 'previewTransientDocument' | 'previewTransientResources' | 'awaitDisplayedTransientFrame' | 'liveFrame' | 'markDirty'> {
@@ -49,6 +52,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let regionAbort: AbortController | null = null;
   let unsubscribeRegion: (() => void) | null = null;
   const frames = new Map<string, NativeFrame>();
+  type CapturedTaste = Extract<Awaited<ReturnType<CreativePartnerCandidateAdapterV1['captureComparison']>>, { code: 'captured' }>;
+  const tasteCaptures = new Map<string, CapturedTaste & { draft: Parameters<CreativeAssignmentStagePortsV1['render']>[0]['draft'] }>();
+  let tasteReview: CreativePartnerTasteReviewV1 | null = null;
+  let tasteAnswers = 0;
+  const clearTaste = () => { tasteCaptures.clear(); tasteReview = null; };
   const registerFrame = (attempt: CreativeAssignmentAttemptV1, frame: CreativeAssignmentFrameV1) => {
     for (const [id, prior] of frames) if (prior.frame.branchId === frame.branchId) frames.delete(id);
     frames.set(frame.frameId, { attempt, frame });
@@ -77,7 +85,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     invalidationAvailable = available;
     admission += 1;
     nativeReview = null; reviewFrameId = null;
-    clearRegion(); provider.invalidate();
+    clearRegion(); clearTaste(); provider.invalidate();
     controller.host.notify({ type: 'source-invalidated', available });
   };
   const registeredFrameFor = (shown: CreativeAssignmentFrameV1 | null): NativeFrame | null => {
@@ -109,6 +117,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     async render(request, signal) {
       if (!native || !environmentCurrent()) return refused('stale-source');
+      const support = creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source, profileId: 'w1-local-v1' });
+      if (support.support !== 'executable') return refused(support.support === 'needs-target' ? 'needs-target' : 'unsupported');
       const result = await native.native.prepare(request.attempt, request.draft, signal);
       if (result.code === 'draft-ready') registerFrame(request.attempt, result.frame);
       return result;
@@ -118,6 +128,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!native || !raw || signal.aborted || !native.native.isCurrent(raw.attempt)
         || raw.attempt.attemptId !== request.attempt.attemptId || raw.frame.branchId !== request.draft.branchId
         || raw.frame.graphDigest !== request.draft.graphDigest) return refused(signal.aborted ? 'cancelled' : 'stale-frame');
+      if (creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source, profileId: 'w1-local-v1' }).support !== 'executable') return refused('unsupported');
       nativeReview = null; reviewFrameId = null;
       const result = await native.native.show(raw.attempt, request.draft.branchId, signal);
       if (result.code === 'draft-ready') registerFrame(raw.attempt, result.frame);
@@ -161,6 +172,39 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     getOrigin: provider.composition.getOrigin,
     onSharingNeeded: request => { void provider.sharingNeeded(request); },
     renderRevision: provider.composition.renderRevision,
+    taste: {
+      async render(request, signal) {
+        const result = await stages.render(request, signal);
+        if (result.code !== 'draft-ready' || !native) return result;
+        const retainedBytes = [...tasteCaptures.values()].reduce((total, capture) => total + capture.pixels.data.byteLength, 0);
+        const capture = await native.captureComparison(result.frame, signal, retainedBytes);
+        if (capture.code === 'captured' && !signal.aborted && environmentCurrent()) {
+          tasteCaptures.set(capture.frame.frameId, { ...capture, draft: request.draft });
+        }
+        return result;
+      },
+      async screen(decision, shown, signal) {
+        try {
+          if (signal.aborted || !environmentCurrent() || shown.length !== 2) return 'unavailable';
+          const a = tasteCaptures.get(shown[0]!.frameId), b = tasteCaptures.get(shown[1]!.frameId);
+          if (!a || !b || JSON.stringify(parseCreativeAssignmentFrameV1(a.frame)) !== JSON.stringify(shown[0]) || JSON.stringify(parseCreativeAssignmentFrameV1(b.frame)) !== JSON.stringify(shown[1])) return 'unavailable';
+          const screened = screenTasteComparisonV1(decision, [a, b]);
+          if (screened !== 'distinct') return screened;
+          const left = a.draft.graph.operations.find(operation => operation.scope.kind === 'whole-photo'
+            && (operation.kind === 'exposure' || operation.kind === 'temperature')
+            && JSON.stringify(operation) !== JSON.stringify(b.draft.graph.operations.find(other => other.instanceId === operation.instanceId)));
+          const right = left && b.draft.graph.operations.find(operation => operation.instanceId === left.instanceId);
+          if (!left || !right || (left.kind !== 'temperature' && left.kind !== 'exposure') || right.kind !== left.kind) return 'unavailable';
+          tasteReview = Object.freeze({ decisionId: decision.decisionId, axis: left.kind, answeredQuestions: tasteAnswers,
+            previews: Object.freeze([
+              { frame: a.frame, ...a.thumbnail, coordinate: tasteCoordinateValueV1(left) },
+              { frame: b.frame, ...b.thumbnail, coordinate: tasteCoordinateValueV1(right) },
+            ] as const),
+          });
+          return 'distinct';
+        } finally { tasteCaptures.clear(); }
+      },
+    },
   });
 
   const prepareReview = () => {
@@ -203,10 +247,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const session: CreativePartnerCanvasSessionV1 = {
     client: Object.freeze({ ...controller.client, dispatch(input: CreativeAssignmentInputV1) {
       const result = controller.client.dispatch(input);
-      if (result.code !== 'refused' && input.type === 'stop') { publicationAbort?.abort(); provider.invalidate(); }
+      if (result.code !== 'refused' && input.type === 'stop') { publicationAbort?.abort(); provider.invalidate(); clearTaste(); }
+      if (result.code === 'accepted' && input.type === 'start-taste') { clearTaste(); tasteAnswers = 0; }
+      if (result.code === 'accepted' && input.type === 'answer-taste') tasteAnswers++;
       return result;
     } }),
     provider: provider.controls,
+    getTasteReview: decisionId => controller.client.getView().decision?.decisionId === decisionId && tasteReview?.decisionId === decisionId ? tasteReview : null,
     async admitSource(expectedDocument) {
       if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
       if (publishing) return refused('busy');
@@ -218,7 +265,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!next) return refused('unsupported');
       const live = read();
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
-      clearRegion(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
+      clearRegion(); clearTaste(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       native = next; bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
       const source = next.getSource();
       provider.bindSource(source);
@@ -305,7 +352,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (disposed) return;
       disposed = true; admission += 1; publicationAbort?.abort();
       unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
-      clearRegion(); controller.host.dispose(); provider.dispose(); native?.dispose(); frames.clear();
+      clearRegion(); clearTaste(); controller.host.dispose(); provider.dispose(); native?.dispose(); frames.clear();
     },
   };
   return Object.freeze(session);

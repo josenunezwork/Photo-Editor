@@ -1,6 +1,7 @@
 export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   title: 'Ask',
   route: 'Editing Method',
+  compareTaste: 'Compare Two Treatments',
   local: 'On This Device',
   model: 'Use a Model',
   provider: 'Model Provider',

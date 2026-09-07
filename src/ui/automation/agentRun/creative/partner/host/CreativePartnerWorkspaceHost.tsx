@@ -15,6 +15,7 @@ import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCa
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskBody, AskDraft, AskMessage, AskPresentation } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
+import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/taste/TasteDecisionCard';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 
@@ -188,6 +189,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     onLegacy();
   };
 
+  const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;
+
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true">
     {!view ? <div className="grid gap-3 p-4">
       <p role="status" className="text-[12px] leading-5 text-secondary">{failure ?? COPY.loading}</p>
@@ -208,7 +211,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocument?.name}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ activity: <ActivityPanel cards={view.brief ? [projectAssignmentActivity(view, {
+        slots={{ sourceActions: <button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
+          onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button>, activity: <ActivityPanel cards={view.brief ? [projectAssignmentActivity(view, {
           title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
         })] : []} onOpenReview={target => {
           if (target.kind === 'assignment' && target.id === view.assignmentId) { setBody('conversation'); requestReview(); }
@@ -223,7 +227,15 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
               if (context) onInput({ type: 'accept-region', region, context });
               setRegionReview(null);
             }} onCancel={() => { sessionRef.current?.cancelRegionReview(regionReview); setRegionReview(null); requestReview(); }} />,
-        } : view.decision?.kind === 'permission' && session ? { decisionId: view.decision.decisionId,
+        } : view.decision?.kind === 'taste' && taste ? { decisionId: view.decision.decisionId,
+          content: <TasteDecisionCard decision={view.decision} axis={taste.axis} previews={taste.previews}
+            viewedBranchId={view.displayedFrame?.branchId ?? null} answeredQuestions={taste.answeredQuestions}
+            status={view.execution === 'awaiting-choice' ? 'ready' : 'preparing'} compact={presentation !== 'column'} viewport={{ zoom: 1, panX: 0, panY: 0 }}
+            onView={branchId => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'view-taste', decisionId: taste.decisionId, branchId, context }); }}
+            onAnswer={(decisionId, answer) => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'answer-taste', decisionId, answer, context }); }}
+            onDone={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'finish-taste', decisionId: taste.decisionId, context }); }}
+            onStop={() => { onInput({ type: 'stop' }); }} />,
+        } : view.decision?.kind === 'permission'  && session ? { decisionId: view.decision.decisionId,
           content: <CreativePartnerProviderControls controls={session.provider} assignment={view} sourceLabel={sourceLabel.current} mode="review"
             onCancel={() => { session.provider.cancel(); onInput({ type: 'stop' }); }} />,
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}

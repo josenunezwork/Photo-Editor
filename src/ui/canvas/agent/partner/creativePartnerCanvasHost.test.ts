@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createBlankDocument } from '@/model/Document';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
-import type { CreativeAssignmentFrameV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentFrameV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1 } from './creativePartnerCanvasHost';
@@ -20,6 +21,14 @@ function fixture() {
   const source = { ...creativeAssignmentSourceFixtureV1(), documentId: document.id, revision: document.revision };
   let frame: CreativeAssignmentFrameV1 | null = null;
   let originalReview: CreativeAssignmentPublicationReviewV1 | null = null;
+  let frameSerial = 0;
+  const retained = new Map<string, { attempt: CreativeAssignmentAttemptV1; draft: CreativeAssignmentDraftV1 }>();
+  const rendered = (attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1) => {
+    frame = { attempt, branchId: draft.branchId, frameId: `native-frame-${++frameSerial}`, graphDigest: draft.graphDigest, quality: 'exact' as const, renderGeneration: frameSerial };
+    return { code: 'draft-ready' as const, draft, frame, evidence: [{ evidenceId: 'native-proof', binding: {
+      attempt, branchId: draft.branchId, graphDigest: draft.graphDigest, frameId: frame.frameId, renderGeneration: frameSerial, quality: 'exact' as const, contextManifestDigest: null,
+    }, clauseIds: [], channel: 'mechanical' as const, kind: 'whole-photo-exact' as const, status: 'proven' as const, proofDigest: 'd'.repeat(64), reason: null }] };
+  };
   const adapter: CreativePartnerCandidateAdapterV1 = {
     readOnlyKeptGraph: () => null,
     admitDraftGraph: vi.fn<CreativePartnerCandidateAdapterV1['admitDraftGraph']>(async () => ({ code: 'refused', reason: 'unsupported' })),
@@ -29,12 +38,12 @@ function fixture() {
     adoptRegion: vi.fn<CreativePartnerCandidateAdapterV1['adoptRegion']>(async () => ({ code: 'refused', reason: 'unsupported' })), releaseRegion: vi.fn(),
     native: {
       prepare: vi.fn<CreativePartnerCandidateAdapterV1['native']['prepare']>(async (attempt, draft) => {
-        frame = { attempt, branchId: draft.branchId, frameId: 'native-frame', graphDigest: draft.graphDigest, quality: 'exact', renderGeneration: 1 };
-        return { code: 'draft-ready', draft, frame, evidence: [{ evidenceId: 'native-proof', binding: {
-          attempt, branchId: draft.branchId, graphDigest: draft.graphDigest, frameId: frame.frameId, renderGeneration: 1, quality: 'exact', contextManifestDigest: null,
-        }, clauseIds: [], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null }] };
+        retained.set(draft.branchId, { attempt, draft }); return rendered(attempt, draft);
       }),
-      show: vi.fn<CreativePartnerCandidateAdapterV1['native']['show']>(async () => ({ code: 'refused', reason: 'unsupported' })), dismissPreview: vi.fn(), release: vi.fn(), isCurrent: () => true,
+      show: vi.fn<CreativePartnerCandidateAdapterV1['native']['show']>(async (attempt, branchId) => {
+        const held = retained.get(branchId);
+        return held?.attempt === attempt ? rendered(attempt, held.draft) : { code: 'refused', reason: 'stale-attempt' };
+      }), dismissPreview: vi.fn(), release: vi.fn(), isCurrent: () => true,
     },
     preparePublicationReview: vi.fn<CreativePartnerCandidateAdapterV1['preparePublicationReview']>((attempt, branchId) => {
       if (!frame || attempt !== frame.attempt) return { code: 'refused', reason: 'stale-attempt' };
@@ -71,6 +80,39 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.client.dispatch({ type: 'submit', text: 'Warmer', context: null })).toEqual({ code: 'refused', reason: 'needs-source' });
     expect(f.adapter.native.prepare).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('screens captured local taste probes and exposes only their paired thumbnails', async () => {
+    const f = fixture(); await f.ready();
+    let captures = 0;
+    vi.mocked(f.adapter.captureComparison).mockImplementation(async nativeFrame => {
+      expect(f.adapter.isFrameCurrent(nativeFrame)).toBe(true);
+      const { width, height } = nativeFrame.attempt.source;
+      const data = new Uint8Array(width * height * 4);
+      const tone = ++captures % 2 ? 40 : 220;
+      for (let pixel = 0; pixel < width * height; pixel++) data.set([tone, tone, tone, 255], pixel * 4);
+      const png = encodeRgba8Png({ width, height, data });
+      return { code: 'captured', frame: nativeFrame, pixels: { width, height, data },
+        thumbnail: { imageUrl: 'data:image/png;base64,' + btoa(String.fromCharCode(...png)), width, height, coordinate: 'top-left' } };
+    });
+    const favorite = f.session.client.getView().currentDraft!.branchId;
+    const context = f.session.client.getView().inputContext!;
+    expect(f.session.client.dispatch({ type: 'start-taste', context }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('taste'));
+    const view = f.session.client.getView(), review = f.session.getTasteReview(view.decision!.decisionId);
+    expect(review?.axis).toBe('temperature'); expect(review?.previews).toHaveLength(2);
+    expect(review?.answeredQuestions).toBe(0); expect(captures).toBe(2);
+    expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+    expect(f.session.client.getView().publicationReview).toBeNull();
+    expect(f.session.getTasteReview('other-question')).toBeNull();
+    const branchId = view.decision!.branchIds[1]!;
+    expect(f.session.client.dispatch({ type: 'view-taste', decisionId: view.decision!.decisionId, branchId, context: view.inputContext! }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().displayedFrame?.branchId).toBe(branchId));
+    expect(f.session.getTasteReview(view.decision!.decisionId)?.answeredQuestions).toBe(0);
+    expect(f.session.client.dispatch({ type: 'finish-taste', decisionId: view.decision!.decisionId, context: f.session.client.getView().inputContext! }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().displayedFrame?.branchId).toBe(favorite));
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+    expect(captures).toBe(2);
   });
 
   it('rejects accessor-bearing inputs before the private Stop wrapper reads them', () => {
