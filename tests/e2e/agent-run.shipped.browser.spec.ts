@@ -1567,38 +1567,22 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
   const keepRunning = confirm.getByRole('button', { exact: true, name: 'Keep Running' });
   await expect(keepRunning).toBeFocused();
 
-  // The press is repeated until the product answers it, and the count is
-  // reported. This is not a retry around a flaky assertion: it is the only
-  // instrument that survives a page whose main thread the runner owns.
-  //   * A pointer press is hit-tested at the coordinates Playwright recorded.
-  //     This confirmation opens while a target is being processed, so its own
-  //     open animation stalls, Playwright reports the surface stable
-  //     mid-animation, and the dispatched press lands beside the button. Two
-  //     measured runs lost the press exactly that way: the confirmation stayed
-  //     open, focus never left Keep Running, and the ledger read below showed
-  //     `control: none`.
-  //   * The keyboard is not an alternative here, and that is a product defect
-  //     reported separately, not a test problem: while a batch runs, the editor
-  //     is document-isolated and `AppShell`'s isolation guard preventDefaults
-  //     every key except Tab whose target is outside an automation boundary.
-  //     The confirmation portals to `document.body`, a SIBLING of the Jobs
-  //     dialog's boundary, so Enter on its focused confirm control is
-  //     cancelled. A measured run proved it: `locator.press('Enter')` moved
-  //     focus to Cancel Batch and the confirmation stayed open, unchanged.
-  // Repeating an unanswered press is safe: a repeated cancel is idempotent in
-  // the ledger, and the confirmation now outlives its row, so a press taken
-  // after the batch settles is answered rather than lost.
+  // The confirmation is answered from the keyboard. A pointer press is hit-tested at
+  // the coordinates Playwright recorded, and this confirmation opens while a target is
+  // being processed: its own open animation stalls, Playwright reports the surface
+  // stable mid-animation, and the dispatched press lands beside the button (two
+  // measured runs lost it exactly that way — R117). A key needs no hit test: it lands
+  // on the focused control once the main thread gets to it. Until R116 the isolation
+  // guard cancelled that key, because the confirmation portals to `document.body`, a
+  // SIBLING of the Jobs dialog's boundary; a measured run showed `Enter` moving focus
+  // and the confirmation staying open. With the guard sharing the dialog boundary this
+  // single press is the proof: revert the guard and the confirmation never closes.
   const confirmButton = confirm.getByRole('button', { exact: true, name: 'Cancel Batch' });
   const pressedAt = Date.now();
-  let presses = 0;
-  for (let attempt = 0; attempt < 12 && (await confirm.count()) > 0; attempt += 1) {
-    presses += 1;
-    await confirmButton.click({ timeout: 20_000 }).catch(() => undefined);
-    // Short, so a repeat can still land while the batch is running: which side
-    // of the runner's last boundary the request reaches is the race this case
-    // exists to keep truthful, and both sides must stay reachable.
-    await expect(confirm).toHaveCount(0, { timeout: 1_500 }).catch(() => undefined);
-  }
+  const presses = 1;
+  await confirmButton.focus();
+  await expect(confirmButton).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(confirm).toHaveCount(0, live);
   const confirmationClosedMs = Date.now() - pressedAt;
 

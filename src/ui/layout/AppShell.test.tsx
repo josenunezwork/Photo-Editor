@@ -685,6 +685,25 @@ describe('AppShell accessibility helpers', () => {
     );
   });
 
+  it('lets a key inside a portaled confirmation through the isolation guard (R116)', () => {
+    // ConfirmDialog portals to document.body, a sibling of the automation boundary; a
+    // keyboard user answering Cancel Batch while a batch runs must not be cancelled.
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'alertdialog');
+    const confirm = document.createElement('button');
+    confirm.textContent = 'Cancel Batch';
+    dialog.append(confirm);
+    const plain = document.createElement('button');
+    document.body.append(dialog, plain);
+    try {
+      expect(shouldBlockAutomationIsolationKey({ key: 'Enter', target: confirm })).toBe(false);
+      expect(shouldBlockAutomationIsolationKey({ key: 'Enter', target: plain })).toBe(true);
+    } finally {
+      dialog.remove();
+      plain.remove();
+    }
+  });
+
   it('keeps recovery dialogs within the physical viewport margin and restores focus only after nested confirmation closes', () => {
     expect(recoveryDialogSurfaceStyle(375, 812, 2)).toEqual({
       width: 175.5,

@@ -1400,7 +1400,11 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
     .click();
   await expect(cancelRunning).not.toBeVisible();
   await running.getByRole('button', { name: 'Cancel' }).click();
-  await cancelRunning.getByRole('button', { name: 'Cancel Batch' }).click();
+  // R116: answer the confirmation from the keyboard. ConfirmDialog portals to document.body,
+  // a sibling of the automation boundary, and the isolation guard used to cancel Enter there.
+  await cancelRunning.getByRole('button', { name: 'Cancel Batch' }).focus();
+  await expect(cancelRunning.getByRole('button', { name: 'Cancel Batch' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(running).toContainText(
     'Cancel request pending at the next safe checkpoint.',
   );

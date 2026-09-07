@@ -61,7 +61,7 @@ import {
   useServiceWorkerUpdateStore,
 } from '@/lib/platform/swUpdate';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
+import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { useAutomationJobCoordinatorPublished } from '@/automationRuntime/automationJobCoordinatorStore';
 import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import {
@@ -185,7 +185,17 @@ export function recoveryDialogSurfaceStyle(
 export function shouldBlockAutomationIsolationKey(
   event: Pick<globalThis.KeyboardEvent, 'key' | 'target'>,
 ): boolean {
-  return event.key !== 'Tab' && !isAutomationWorkspaceTarget(event.target);
+  // A modal surface opened by automation portals to `document.body`, so it is a
+  // SIBLING of the automation boundary, not a descendant. Blocking its keys left
+  // a keyboard user unable to answer a confirmation while a batch runs (R116,
+  // measured on the shipped artifact: Enter on a focused Cancel Batch control was
+  // cancelled). The editor keymap already yields to these dialog roles, so
+  // nothing an isolated document owns becomes reachable by exempting them.
+  return (
+    event.key !== 'Tab' &&
+    !isAutomationWorkspaceTarget(event.target) &&
+    !isLocalShortcutBoundary(event.target)
+  );
 }
 
 const AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE =

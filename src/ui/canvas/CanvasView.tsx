@@ -131,7 +131,7 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
 import { stampVisibleSummary } from '@/lib/stampVisible';
-import { isAutomationWorkspaceTarget, SHORTCUTS } from '@/lib/shell/keymap';
+import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import {
   appendNotificationHistory,
@@ -1516,6 +1516,12 @@ export function CanvasView() {
       if (
         !tabOperationBusyRef.current
         || isAutomationWorkspaceTarget(event.target)
+        // R116: a modal confirmation opened by automation portals to document.body, a
+        // sibling of the automation boundary. Its keys and clicks cannot reach the
+        // isolated document (the dialog is modal and the editor keymap already yields
+        // to it), so cancelling them only left a keyboard user unable to answer
+        // Cancel Batch while a batch ran.
+        || isLocalShortcutBoundary(event.target)
         || isLocalBlobDownloadActivation(event)
       ) {
         return;
