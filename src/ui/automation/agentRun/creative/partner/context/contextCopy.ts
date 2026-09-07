@@ -43,6 +43,19 @@ export const CONTEXT_COPY = Object.freeze({
   noDerived: 'Derived drafts are not included in the selected sharing scope.',
   sharingMeaning: 'Only the reviewed material can be sent within the existing request allowance. Saving context does not add requests or apply edits.',
   reviewSharing: 'Review Sharing',
+  saveDirectionOpen: 'Save Direction…', refresh: 'Refresh Context', includeBrief: 'Include Project Brief in This Ask', closeBrief: 'Close Brief Editor',
+  independentReference: 'Deleting this context record retains the independently saved example. Delete the reference separately to remove its preview and dependent context.',
+  deleteReference: 'Delete Reference and Dependent Context', closeInspection: 'Close Inspection', referenceDeleted: 'The saved reference and its dependent context were deleted.',
+  eraseAllTitle: 'Erase Companion Context in All Projects…', eraseAllAction: 'Erase All Saved Companion Context',
+  eraseAllMeaning: 'Deletes saved companion examples, choices and context in every project. Saved project briefs and kept photo edits remain.',
+  disposition: { usable: 'Available to Propose', unresolved: 'Needs Interpretation', 'missing-reference': 'Reference Unavailable', revoked: 'Withdrawn' },
+  storageFailure: {
+    invalid: 'Review the context fields before saving.', 'project-missing': 'This project is no longer available.', stale: 'This context changed. Refresh and review it again.',
+    quota: 'There is not enough space for this saved context. Your input is retained.', 'corrupt-store': 'Saved context could not be read safely.',
+    'context-paused': 'Saved context is paused. Its influence is withheld.', 'reference-unavailable': 'This reference is unavailable or no longer current.',
+    'provenance-unavailable': 'The compared evidence is unavailable.', 'record-revoked': 'This saved record was withdrawn.',
+    'storage-unavailable': 'The storage operation could not be confirmed. Refresh before continuing.',
+  },
   kind: { 'project-brief': 'Project Brief', direction: 'Named Direction', preference: 'Saved Compared Choice', veto: 'Veto', 'unresolved-choice': 'Saved Choice' },
 });
 

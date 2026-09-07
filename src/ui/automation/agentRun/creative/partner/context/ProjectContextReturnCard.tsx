@@ -17,11 +17,14 @@ export interface ProjectContextReturnCardProps {
   readonly onStartFresh: () => void;
   readonly onReturnToActive: () => void;
   readonly onQueue?: (manifest: ProjectContextManifestV1) => void;
+  readonly onPreparePreview?: () => void;
+  readonly canPreparePreview?: boolean;
+  readonly onQueueProject?: () => void;
 }
 
 /** Opening/rendering is inert; the host alone owns queue, source capture and preview. */
 export function ProjectContextReturnCard({ projectName, objective, manifest, savedContext, availability, activeAssignment,
-  onPreview, onEditContext, onStartFresh, onReturnToActive, onQueue }: ProjectContextReturnCardProps) {
+  onPreview, onEditContext, onStartFresh, onReturnToActive, onQueue, onPreparePreview, canPreparePreview = false, onQueueProject }: ProjectContextReturnCardProps) {
   const canPreview = availability.enabled && manifest !== null && !activeAssignment;
   return <section aria-label={COPY.returnTitle} className="space-y-3 rounded border border-border bg-panel p-3" data-testid="project-context-return">
     <div><h2 className="text-[13px] font-medium text-primary">{COPY.returnTitle}</h2><p className="text-[12px] text-secondary">{projectName}</p></div>
@@ -29,16 +32,18 @@ export function ProjectContextReturnCard({ projectName, objective, manifest, sav
     {savedContext}
     <p className="text-[12px] text-secondary">{activeAssignment ? COPY.returnBusy : COPY.returnMeaning}</p>
     {!availability.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[availability.reason]}</p>}
-    {manifest === null && <p className="text-[12px] text-secondary">{COPY.unavailable}</p>}
+    {manifest === null && !canPreparePreview && <p className="text-[12px] text-secondary">{COPY.unavailable}</p>}
     <div className="flex flex-wrap gap-2">
       {activeAssignment ? <>
         <button type="button" className={ASK_PRIMARY_CLASS} onClick={onReturnToActive}>{COPY.returnActive}</button>
         {onQueue && <button type="button" className={ASK_CONTROL_CLASS} disabled={!availability.enabled || !manifest}
           onClick={() => { if (availability.enabled && manifest) onQueue(manifest); }}>{COPY.queue}</button>}
+        {!onQueue && onQueueProject && <button type="button" className={ASK_CONTROL_CLASS} disabled={!availability.enabled}
+          onClick={() => { if (availability.enabled) onQueueProject(); }}>{COPY.queue}</button>}
       </> : <>
-        <button type="button" className={ASK_PRIMARY_CLASS} disabled={!canPreview}
-          onClick={() => { if (canPreview && manifest) onPreview(manifest); }}>{COPY.preview}</button>
-        <button type="button" className={ASK_CONTROL_CLASS} onClick={onStartFresh}>{COPY.fresh}</button>
+        <button type="button" className={ASK_PRIMARY_CLASS} disabled={!canPreview && !(availability.enabled && canPreparePreview && onPreparePreview)}
+          onClick={() => { if (canPreview && manifest) onPreview(manifest); else if (availability.enabled && canPreparePreview) onPreparePreview?.(); }}>{COPY.preview}</button>
+        <button type="button" className={ASK_CONTROL_CLASS} disabled={!availability.enabled && availability.reason === 'busy'} onClick={onStartFresh}>{COPY.fresh}</button>
       </>}
       <button type="button" className={ASK_CONTROL_CLASS} onClick={onEditContext}>{COPY.editBrief}</button>
     </div>
