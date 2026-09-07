@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentGraphFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
-import { CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1, CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentOperationSupportV1, creativeAssignmentReleaseProfileV1 } from './capabilityRelease';
+import { CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1, CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentGraphSupportV1, creativeAssignmentOperationSupportV1, creativeAssignmentReleaseProfileV1 } from './capabilityRelease';
 
 describe('W1 capability release', () => {
   const input = () => ({ operation: { kind: 'temperature' as const, temperaturePermille: 180, tintPermille: 0 }, source: creativeAssignmentSourceFixtureV1(), graph: creativeAssignmentGraphFixtureV1(), scope: { kind: 'whole-photo' as const } });
@@ -31,5 +31,14 @@ describe('W1 capability release', () => {
     expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'whole-photo-seven-v1' })).toBe('guided');
     expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'masked-pointwise-v1' })).toBe('guided');
     expect(Object.isFrozen(CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1)).toBe(true); expect(Object.isFrozen(masked.nativeEvidence)).toBe(true);
+  });
+  it('checks the complete inherited graph rather than only the operation being changed', () => {
+    const current = input();
+    expect(creativeAssignmentGraphSupportV1(current)).toMatchObject({ support: 'executable', nativeProofRequired: true });
+    const graph = { ...current.graph, operations: [...current.graph.operations.slice(0, 2),
+      { kind: 'sharpen' as const, stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0, instanceId: 'spatial', scope: { kind: 'whole-photo' as const } }, ...current.graph.operations.slice(2)] };
+    expect(creativeAssignmentGraphSupportV1({ ...current, graph })).toMatchObject({ support: 'guided', nativeProofRequired: true });
+    expect(creativeAssignmentGraphSupportV1({ ...current, graph: { ...current.graph, sourceDigest: 'malformed' } })).toMatchObject({ support: 'unsupported' });
+    expect(creativeAssignmentGraphSupportV1({ ...current, profileId: 'masked-pointwise-v1' })).toMatchObject({ support: 'guided' });
   });
 });

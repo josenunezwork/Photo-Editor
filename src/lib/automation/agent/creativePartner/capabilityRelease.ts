@@ -1,6 +1,6 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 } from './treatmentMapping';
-import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentSourceV1 } from './assignmentValidation';
 
 export type CreativeAssignmentReleaseProfileIdV1 = 'w1-local-v1' | 'whole-photo-seven-v1' | 'masked-pointwise-v1';
 export interface CreativeAssignmentReleaseProfileV1 {
@@ -78,12 +78,35 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   profileId?: CreativeAssignmentReleaseProfileIdV1;
 }>): CreativeAssignmentSupportV1 {
   const { operation, source, graph, scope } = input;
-  if (!parseCreativeAssignmentOperationValueV1(operation)) return 'unsupported';
+  if (!parseCreativeAssignmentOperationValueV1(operation) || !parseCreativeAssignmentSourceV1(source)) return 'unsupported';
   const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? 'w1-local-v1'];
   if (!profile || !profile.hostEnabled) return 'guided';
-  if (source.sourceTier !== 'S0' || source.width * source.height > CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1.maximumPixels
-    || graph.protection !== null || graph.regions.length > 1) return 'guided';
-  if (operation.kind !== 'exposure' && operation.kind !== 'temperature' || operation.kind === 'temperature' && operation.tintPermille !== 0) return 'guided';
+  if (profile.admission !== 'existing-bounded-release' && profile.resourceQualifiedPixels === null) return 'guided';
+  const maximumPixels = Math.min(profile.maximumPolicyPixels, profile.resourceQualifiedPixels ?? profile.maximumPolicyPixels);
+  if (!profile.sourceTiers.includes(source.sourceTier) || source.width * source.height > maximumPixels
+    || (graph.protection === null ? 0 : 1) > profile.maximumProtectedAppearances || graph.regions.length > profile.maximumRegionBindings) return 'guided';
+  const operations = scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
+  if (!operations.includes(operation.kind) || operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1')) return 'guided';
   if (scope.kind === 'region' && !graph.regions.some(region => region.regionId === scope.regionId && region.polarity === 'edit-inside')) return 'needs-target';
   return 'executable';
+}
+
+/** Complete-graph preflight for the private host. It is not a resource or preservation witness. */
+export function creativeAssignmentGraphSupportV1(input: Readonly<{
+  graph: CreativeAssignmentGraphV1;
+  source: CreativeAssignmentSourceV1;
+  profileId?: CreativeAssignmentReleaseProfileIdV1;
+}>): Readonly<{ support: CreativeAssignmentSupportV1; profileId: CreativeAssignmentReleaseProfileIdV1; nativeProofRequired: true }> {
+  const profileId = input.profileId ?? 'w1-local-v1';
+  const graph = parseCreativeAssignmentGraphV1(input.graph), source = parseCreativeAssignmentSourceV1(input.source);
+  if (!graph || !source) return { support: 'unsupported', profileId, nativeProofRequired: true };
+  // Even an empty graph must meet the source, region, protection and profile envelope.
+  const probe = creativeAssignmentOperationSupportV1({ operation: { kind: 'exposure', exposureMilliEv: 0 }, scope: { kind: 'whole-photo' }, graph, source, profileId });
+  if (probe !== 'executable') return { support: probe, profileId, nativeProofRequired: true };
+  for (const operation of graph.operations) {
+    const { instanceId: _instance, scope, ...value } = operation;
+    const support = creativeAssignmentOperationSupportV1({ operation: value, scope, graph, source, profileId });
+    if (support !== 'executable') return { support, profileId, nativeProofRequired: true };
+  }
+  return { support: 'executable', profileId, nativeProofRequired: true };
 }
