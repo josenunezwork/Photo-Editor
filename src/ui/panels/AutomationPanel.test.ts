@@ -35,10 +35,16 @@ describe('AutomationPanel execution availability', () => {
   // workspace. The panel keeps the entry point — first, before the recipe
   // picker and the saved reports — so the surface is still findable from the
   // dock, and it opens the workspace without importing any agent code.
-  it('opens Agent Run from the operator-facing panel surface before saved reports', () => {
+  //
+  // `ecc55eda` made Ask the editing entry: the opener now calls `openAskEntry`
+  // from `@/lib/shell/askEntryRouting`, which selects the Ask surface before
+  // opening. That module is shell state whose only import is the same
+  // `agentWorkspaceLayout` store, so the no-agent-code boundary below still
+  // holds; the `data-agent-run-panel-opener` hook and its ordering are unchanged.
+  it('opens Ask from the operator-facing panel surface before saved reports', () => {
     expect(source).not.toContain("await import('@/ui/automation/agentRun/AgentRunWorkspace')");
     expect(source).not.toContain('<AgentRunWorkspace');
-    expect(source).toContain("import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';");
+    expect(source).toContain("import { openAskEntry } from '@/lib/shell/askEntryRouting';");
     expect(source).toContain('const agentRunAvailable = __AGENT_RUNS__;');
     const agentRun = source.indexOf('data-agent-run-panel-opener="true"');
     const recipe = source.indexOf('id="automation-recipe-select"');
