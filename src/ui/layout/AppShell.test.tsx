@@ -145,10 +145,6 @@ import {
 } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import {
-  requireCreativeStudioPublicationRecovery,
-  useCreativeStudioLayoutStore,
-} from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
 
 function setViewportWidth(width: number): void {
@@ -417,43 +413,6 @@ describe('AppShell Agent workspace lifetime', () => {
     ).toBeNull();
     expect(canvas?.closest('[inert]')).toBeNull();
     expect(menu?.closest('[inert]')).toBeNull();
-  });
-});
-
-/**
- * Placed ahead of the Studio-recovery suite on purpose: that suite arms a
- * deliberately terminal, un-resettable publication witness, after which every
- * later AppShell render mounts a modal that hides the rest of the tree from the
- * accessibility queries this case depends on.
- */
-describe('AppShell optional Ask workspace load failure', () => {
-  it('keeps the editor and its unsaved work usable when the optional Ask chunk never loads', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    setViewportWidth(720);
-    const opener = document.createElement('button');
-    opener.textContent = 'Open Ask';
-    document.body.append(opener);
-    opener.focus();
-    useEditorStore.setState({ hubOpen: false, zenMode: false });
-    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
-    agentShellLoad.failure = new TypeError('Failed to fetch dynamically imported module: /assets/agent-run-DEADBEEF.js');
-
-    render(<AppShell />);
-
-    const recovery = await screen.findByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
-    expect(within(recovery).getByRole('alert').textContent).toContain(ASK_WORKSPACE_LOAD_COPY.message);
-    // A module-scope React.lazy caches its rejection, so there is no honest retry
-    // and no forced reload of the unsaved editor behind this surface.
-    expect(within(recovery).queryByRole('button', { name: /reload|retry/iu })).toBeNull();
-    expect(screen.queryByTestId('mock-agent-workspace-shell')).toBeNull();
-    // The editor is outside the boundary and stays mounted throughout.
-    expect(document.querySelector('#canvas-workspace')).not.toBeNull();
-
-    fireEvent.click(within(recovery).getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor }));
-    await waitFor(() => expect(useAgentWorkspaceStore.getState().open).toBe(false));
-    await waitFor(() => expect(document.activeElement).toBe(opener));
-    expect(document.querySelector('#canvas-workspace')).not.toBeNull();
-    opener.remove();
   });
 });
 
@@ -798,23 +757,6 @@ describe('AppShell accessibility helpers', () => {
     expect(screen.queryByLabelText('Agent Run')).toBeNull();
   });
 
-  it('keeps the Studio recovery boundary after visible Zustand quarantine signals are cleared', async () => {
-    useEditorStore.setState({
-      studioPublicationTransitionQuarantine: null,
-      hubOpen: false,
-      showPanels: false,
-      zenMode: false,
-    });
-    requireCreativeStudioPublicationRecovery();
-    useCreativeStudioLayoutStore.setState({ publicationRecoveryRequired: false });
-    render(<AppShell />);
-
-    const recovery = await screen.findByRole('alertdialog', {
-      name: 'Creative Studio Recovery Required',
-    });
-    expect(recovery.textContent).toContain('Editing remains blocked');
-    expect(screen.queryByLabelText('Agent Run')).toBeNull();
-  });
 });
 
 describe('AppShell agent sheet peek', () => {
@@ -885,5 +827,45 @@ describe('AppShell agent sheet peek', () => {
     await waitFor(() => expect(shell.dataset.sheetMode).toBe('review'));
     const chrome = document.querySelector<HTMLElement>('.app-chrome');
     expect(chrome?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('0px');
+  });
+});
+
+/**
+ * R16 — this suite used to be pinned ahead of the Studio-recovery cases: one of
+ * them armed the terminal, un-resettable publication witness, after which every
+ * later AppShell render in this module mounted an alertdialog that
+ * `aria-hidden`s the rest of the tree, so these role queries found nothing. That
+ * case now lives in `AppShell.studioRecoveryWitness.test.tsx`, and this suite
+ * running last — role queries and all — is the proof that nothing here poisons
+ * the accessibility tree for what follows it.
+ */
+describe('AppShell optional Ask workspace load failure', () => {
+  it('keeps the editor and its unsaved work usable when the optional Ask chunk never loads', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    setViewportWidth(720);
+    const opener = document.createElement('button');
+    opener.textContent = 'Open Ask';
+    document.body.append(opener);
+    opener.focus();
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    agentShellLoad.failure = new TypeError('Failed to fetch dynamically imported module: /assets/agent-run-DEADBEEF.js');
+
+    render(<AppShell />);
+
+    const recovery = await screen.findByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
+    expect(within(recovery).getByRole('alert').textContent).toContain(ASK_WORKSPACE_LOAD_COPY.message);
+    // A module-scope React.lazy caches its rejection, so there is no honest retry
+    // and no forced reload of the unsaved editor behind this surface.
+    expect(within(recovery).queryByRole('button', { name: /reload|retry/iu })).toBeNull();
+    expect(screen.queryByTestId('mock-agent-workspace-shell')).toBeNull();
+    // The editor is outside the boundary and stays mounted throughout.
+    expect(document.querySelector('#canvas-workspace')).not.toBeNull();
+
+    fireEvent.click(within(recovery).getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor }));
+    await waitFor(() => expect(useAgentWorkspaceStore.getState().open).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(document.querySelector('#canvas-workspace')).not.toBeNull();
+    opener.remove();
   });
 });
