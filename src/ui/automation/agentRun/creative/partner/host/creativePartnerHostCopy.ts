@@ -7,7 +7,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   provider: 'Model Provider',
   providerModel: (provider: string, model: string) => `${provider} · ${model}`,
   modelUnavailable: 'Model requests are unavailable in this build.',
-  modelReviewFirst: 'Each request starts with a review of the photo, words, and provider you are sharing with.',
+  modelReviewFirst: 'Review the photo, words, and provider before starting model work.',
   sharingPreparing: 'Preparing the sharing review on this device…',
   originalImage: 'Original photo',
   referenceImage: 'Reviewed reference',

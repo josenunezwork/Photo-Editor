@@ -156,6 +156,8 @@ interface AgentWorkspaceLayoutState {
    * authority.
    */
   liveRunGuard: boolean;
+  /** Host-owned safe exit only; absent before Ask mounts. No editing or publication authority. */
+  askLegacyNavigation: (() => boolean) | null;
   /**
    * AX9. Whether a park — a deliberate safe-boundary checkpoint save before
    * closing — could actually be written right now. Published by
@@ -186,6 +188,7 @@ interface AgentWorkspaceLayoutActions {
   toggleLedger: () => void;
   setLedgerHost: (host: HTMLElement | null) => void;
   setLiveRunGuard: (liveRunGuard: boolean) => void;
+  setAskLegacyNavigation: (navigate: (() => boolean) | null) => void;
   setParkable: (parkable: boolean) => void;
   setParkRun: (parkRun: (() => Promise<'parked' | 'unavailable'>) | null) => void;
 }
@@ -202,6 +205,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   ledgerHost: null,
   focusRequest: 0,
   liveRunGuard: false,
+  askLegacyNavigation: null,
   parkable: false,
   parkRun: null,
   openWorkspace: () =>
@@ -211,6 +215,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   showEditorPanels: () => set((state) => state.open && state.surface === 'ask' ? { editorPanelsVisible: true } : {}),
   returnToWorkspace: () => set((state) => ({ editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   setLiveRunGuard: (liveRunGuard) => set({ liveRunGuard }),
+  setAskLegacyNavigation: (askLegacyNavigation) => set({ askLegacyNavigation }),
   setParkable: (parkable) => set({ parkable }),
   setParkRun: (parkRun) => set({ parkRun }),
   setWidth: (width) => {
@@ -241,6 +246,9 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
  * dock was already there.
  */
 export function openAgentWorkspace(): void {
+  const state = useAgentWorkspaceStore.getState();
+  if (state.surface === 'ask' && state.askLegacyNavigation && !state.askLegacyNavigation()) return;
+  if (useAgentWorkspaceStore.getState().surface !== 'legacy') useAgentWorkspaceStore.getState().setSurface('legacy');
   useAgentWorkspaceStore.getState().openWorkspace();
 }
 

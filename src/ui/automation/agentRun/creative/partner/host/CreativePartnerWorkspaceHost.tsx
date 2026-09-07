@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -177,9 +177,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       phase = next;
     });
   }, [regionReview]);
-  const endAndOpenLegacy = () => {
+  const endAndOpenLegacy = useCallback(() => {
     const publication = sessionRef.current?.client.getView().publication;
-    if (publication === 'committing' || publication === 'uncertain') return;
+    if (publication === 'committing' || publication === 'uncertain') return false;
     startSequence.current += 1;
     sessionRef.current?.dispose();
     sessionRef.current = null;
@@ -187,7 +187,16 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     setView(null);
     setPeekRequested(false);
     onLegacy();
-  };
+    return true;
+  }, [onLegacy]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    useAgentWorkspaceStore.getState().setAskLegacyNavigation(endAndOpenLegacy);
+    return () => {
+      const state = useAgentWorkspaceStore.getState();
+      if (state.askLegacyNavigation === endAndOpenLegacy) state.setAskLegacyNavigation(null);
+    };
+  }, [active, endAndOpenLegacy]);
 
   const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;
 

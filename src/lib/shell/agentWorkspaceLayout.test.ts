@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AGENT_WORKSPACE_DEFAULT_WIDTH,
@@ -23,6 +23,7 @@ import { useEditorStore } from '@/state/editorStore';
 beforeEach(() => {
   localStorage.clear();
   useAgentWorkspaceStore.setState({
+    askLegacyNavigation: null,
     ledgerHost: null,
     ledgerOpen: false,
     open: false,
@@ -137,7 +138,7 @@ describe('opening the agent workspace', () => {
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', editorPanelsVisible: true, parkRun });
     expect(useEditorStore.getState()).toMatchObject({ experienceMode: 'essentials', showPanels: false });
     const focus = useAgentWorkspaceStore.getState().focusRequest;
-    openAgentWorkspace();
+    useAgentWorkspaceStore.getState().returnToWorkspace();
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', editorPanelsVisible: false, parkRun, focusRequest: focus + 1 });
   });
 
@@ -170,6 +171,20 @@ describe('opening the agent workspace', () => {
 
     expect(second).toBe(first + 1);
     expect(useAgentWorkspaceStore.getState().focusRequest).toBe(first + 2);
+    expect(useAgentWorkspaceStore.getState().open).toBe(true);
+  });
+
+  it('selects the legacy recipient only after the mounted Ask host safely exits', () => {
+    const exit = vi.fn(() => false);
+    useAgentWorkspaceStore.setState({ surface: 'ask', open: true, askLegacyNavigation: exit });
+    const focus = useAgentWorkspaceStore.getState().focusRequest;
+    openAgentWorkspace();
+    expect(exit).toHaveBeenCalledOnce();
+    expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
+    expect(useAgentWorkspaceStore.getState().focusRequest).toBe(focus);
+    exit.mockReturnValue(true);
+    openAgentWorkspace();
+    expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
     expect(useAgentWorkspaceStore.getState().open).toBe(true);
   });
 

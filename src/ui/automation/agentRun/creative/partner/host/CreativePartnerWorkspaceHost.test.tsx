@@ -7,7 +7,7 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 
@@ -77,6 +77,27 @@ describe('Ask production workspace host', () => {
     expect(publishAskWorkspaceDraft('Replace hidden words')).toBe('occupied');
     mounted.unmount();
     expect(useAskWorkspaceDraftStore.getState().composerOccupied).toBe(false);
+  });
+
+  it('refuses legacy navigation during native publication and exits through the same safe disposer afterward', async () => {
+    const { session } = sessionFixture();
+    const onLegacy = vi.fn();
+    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={onLegacy} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    const original = session.client.getView();
+    const getView = vi.spyOn(session.client, 'getView');
+    getView.mockReturnValue({ ...original, publication: 'committing' });
+    act(openAgentWorkspace);
+    expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
+    expect(session.dispose).not.toHaveBeenCalled(); expect(onLegacy).not.toHaveBeenCalled();
+    getView.mockReturnValue({ ...original, publication: 'uncertain' });
+    act(openAgentWorkspace);
+    expect(session.dispose).not.toHaveBeenCalled();
+    getView.mockReturnValue(original);
+    act(openAgentWorkspace);
+    expect(session.dispose).toHaveBeenCalledOnce(); expect(onLegacy).toHaveBeenCalledOnce();
+    expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
   });
 
   it('does no source admission on open or file change and admits once on an explicit request', async () => {
