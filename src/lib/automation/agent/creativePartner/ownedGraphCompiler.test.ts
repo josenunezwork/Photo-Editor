@@ -23,7 +23,7 @@ const graph = (regional = false): CreativeAssignmentGraphV1 => ({ version: 'crea
   operations: [...globalOperations(), ...(regional ? [{ instanceId: 'area-warmth', scope: { kind: 'region' as const, regionId: 'area' }, kind: 'temperature' as const, temperaturePermille: -120, tintPermille: 0 }] : [])],
   regions: regional ? [region()] : [], protection: null,
 });
-const ids = (regional = false, prefix = 'preview'): CreativeAssignmentNativeIdsV1 => ({ baseLayerId: 'base', adjustmentLayerId: null,
+const ids = (regional = false, prefix = 'preview'): Extract<CreativeAssignmentNativeIdsV1, { strategy: 'raster-carrier-v1' }> => ({ strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'base', adjustmentLayerId: null,
   globalEffects: [{ instanceId: 'light', effectId: `${prefix}-e` }, { instanceId: 'warmth', effectId: `${prefix}-t` }],
   regionCarriers: regional ? [{ regionId: 'area', layerId: `${prefix}-area`, inheritedEffects: [{ instanceId: 'light', effectId: `${prefix}-ie` }, { instanceId: 'warmth', effectId: `${prefix}-it` }],
     localEffects: [{ instanceId: 'area-warmth', effectId: `${prefix}-local` }] }] : [],
@@ -106,7 +106,7 @@ describe('Creative Partner owned graph compiler', () => {
 
   it('represents an explicitly empty treatment without inventing a neutral node', () => {
     const request = input();
-    const result = compile({ ...request, graph: { ...request.graph, operations: [] }, ownedIds: { baseLayerId: 'base', adjustmentLayerId: null, globalEffects: [], regionCarriers: [] } });
+    const result = compile({ ...request, graph: { ...request.graph, operations: [] }, ownedIds: { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'base', adjustmentLayerId: null, globalEffects: [], regionCarriers: [] } });
     expect(result.document).toEqual(request.sourceDocument);
     expect(result.nativeNodeCount).toBe(0);
   });
@@ -147,7 +147,7 @@ describe('Creative Partner owned graph compiler', () => {
   });
 
   it('rejects duplicate native IDs, unused carrier slots and wrong inherited mappings', () => {
-    const request = input(true), original = request.ownedIds, carrier = original.regionCarriers[0]!;
+    const request = input(true), original = ids(true), carrier = original.regionCarriers[0]!;
     const wrong: CreativeAssignmentNativeIdsV1[] = [
       { ...original, baseLayerId: 'missing' },
       { ...original, adjustmentLayerId: 'unqualified-backdrop' },
@@ -294,6 +294,109 @@ describe('Creative Partner seven-operation compiler envelope', () => {
       const replacement: CreativeAssignmentOperationV1 = { ...value, instanceId: local.instanceId, scope: local.scope };
       expect(compileCreativeAssignmentGraphV1({ ...request, graph: { ...request.graph, operations: [...request.graph.operations.slice(0, 2), replacement] } }).code).toBe('refused');
     }
+  });
+});
+
+describe('Creative Partner ordered native masked adjustments', () => {
+  function masked(count = 3, protect = false, tier: 'S0' | 'S2' | 'S3' = 'S0', prefix = 'preview'): CreativeAssignmentCompileInputV1 {
+    const original = input(false, prefix);
+    if (tier !== 'S0') original.sourceDocument.layers[0]!.effects = [{ id: 'user-effect', type: 'exposure', params: { exposure: .4 }, enabled: false, opacity: .7 }];
+    if (tier === 'S3') {
+      const upper = createRasterLayer({ id: 'user-upper', name: 'Upper', width: 9, height: 5 });
+      upper.hasMask = true; upper.opacity = .4; upper.locked = true;
+      original.sourceDocument.layers.push(upper);
+    }
+    const regions: CreativeAssignmentRegionV1[] = Array.from({ length: count + (protect ? 1 : 0) }, (_, index) => ({ ...region(), regionId: `area-${index}`, acceptanceId: `accept-${index}`,
+      source: { ...region().source, sourceTier: tier }, polarity: index === count ? 'protect-inside' : 'edit-inside' }));
+    const locals: CreativeAssignmentOperationV1[] = regions.slice(0, count).map((region, index) => ({ kind: 'temperature', temperaturePermille: (index + 1) * -60, tintPermille: 0,
+      instanceId: `local-${index}`, scope: { kind: 'region', regionId: region.regionId } }));
+    const protection = protect ? { regionId: regions[count]!.regionId, referenceBranchId: 'reference', referenceFrameId: 'frame', referenceGraphDigest: 'c'.repeat(64) } : null;
+    const graph: CreativeAssignmentGraphV1 = { ...original.graph, operations: [...globalOperations(), ...locals], regions, protection };
+    const ownedIds: CreativeAssignmentNativeIdsV1 = { strategy: 'masked-adjustment-v1', baseLayerId: 'base', adjustmentLayerId: tier === 'S3' ? `${prefix}-global` : null,
+      globalEffects: original.ownedIds.globalEffects, regionCarriers: [],
+      regionAdjustments: locals.map((operation, index) => ({ regionId: regions[index]!.regionId, layerId: `${prefix}-area-${index}`, effects: [{ instanceId: operation.instanceId, effectId: `${prefix}-local-${index}` }] })),
+      protectionLayerId: protect ? `${prefix}-protected` : null };
+    return { ...original, graph, regions, ownedIds };
+  }
+
+  it.each(['S0', 'S2', 'S3'] as const)('emits three linear masked stacks on %s without duplicating global or user nodes', tier => {
+    const request = masked(3, false, tier), result = compile(request), sourceCount = request.sourceDocument.layers.length;
+    const firstLocal = sourceCount + (tier === 'S3' ? 1 : 0);
+    expect(result.strategy).toBe('masked-adjustment-v1');
+    expect(result.document.layers).toHaveLength(firstLocal + 3);
+    expect(result.document.layers.slice(firstLocal).map(layer => ({ type: layer.type, scope: layer.adjustmentScope, mask: layer.hasMask, effects: layer.effects.length })))
+      .toEqual(Array.from({ length: 3 }, () => ({ type: 'adjustment', scope: 'backdrop', mask: true, effects: 1 })));
+    expect(result.resourcePlan).toEqual([0, 1, 2].map(index => ({ kind: 'mask-only', targetLayerId: `preview-area-${index}`, regionId: `area-${index}` })));
+    expect(result.proofStages).toEqual([0, 1, 2].map(index => ({ regionId: `area-${index}`, adjustmentLayerId: `preview-area-${index}` })));
+    expect(result.nativeNodeCount).toBe(5);
+    if (tier === 'S3') expect(result.document.layers.slice(0, 2)).toEqual(request.sourceDocument.layers);
+    if (tier === 'S2') expect(result.document.layers[0]!.effects[0]).toEqual(request.sourceDocument.layers[0]!.effects[0]);
+  });
+
+  it('keeps the whole local exposure→temperature stack inside one native masked adjustment', () => {
+    const request = masked(1), scope = { kind: 'region' as const, regionId: 'area-0' };
+    if (request.ownedIds.strategy !== 'masked-adjustment-v1') throw new Error('Wrong fixture.');
+    const graph = { ...request.graph, operations: [...globalOperations(), { kind: 'exposure' as const, exposureMilliEv: 250, instanceId: 'local-light', scope },
+      { kind: 'temperature' as const, temperaturePermille: 0, tintPermille: 0, instanceId: 'local-warmth', scope: { ...scope } }] };
+    const ownedIds = { ...request.ownedIds, regionAdjustments: [{ regionId: 'area-0', layerId: 'local-stack', effects: [{ instanceId: 'local-light', effectId: 'local-e' }, { instanceId: 'local-warmth', effectId: 'local-t' }] }] };
+    const result = compile({ ...request, graph, ownedIds });
+    expect(result.document.layers[1]!.effects).toMatchObject([{ type: 'exposure', params: { exposure: .25 } }, { type: 'color-temperature', params: { temperature: 0 } }]);
+    expect(result.resourcePlan).toHaveLength(1); expect(result.nativeNodeCount).toBe(4);
+  });
+
+  it('appends one separate frozen-reference raster after every local adjustment and requests exact reference proof', () => {
+    const request = masked(2, true), result = compile(request), last = result.document.layers[result.document.layers.length - 1]!;
+    expect(last).toMatchObject({ id: 'preview-protected', type: 'raster', opacity: 1, hasMask: true, effects: [] });
+    expect(result.resourcePlan[2]).toEqual({ kind: 'frozen-reference', targetLayerId: last.id, ...request.graph.protection });
+    expect(result.proofRequirements).toEqual(['whole-photo-exact', 'preserve-complement', 'protected-reference']);
+    expect(result.proofStages).toHaveLength(2); expect(result.nativeNodeCount).toBe(4);
+  });
+
+  it('allows protection to reuse a treated binding while preserving its independent later frozen reference', () => {
+    const request = masked(3);
+    if (request.ownedIds.strategy !== 'masked-adjustment-v1') throw new Error('Wrong fixture.');
+    const protection = { regionId: 'area-1', referenceBranchId: 'kept-H1', referenceFrameId: 'frame-H1', referenceGraphDigest: 'd'.repeat(64) };
+    const result = compile({ ...request, graph: { ...request.graph, protection }, ownedIds: { ...request.ownedIds, protectionLayerId: 'frozen-last' } });
+    expect(result.proofStages).toHaveLength(3); expect(result.document.layers).toHaveLength(5);
+    expect(result.resourcePlan[3]).toEqual({ kind: 'frozen-reference', targetLayerId: 'frozen-last', ...protection });
+    expect(result.document.layers[2]!.effects[0]!.params.temperature).toBe(-.12);
+  });
+
+  it('rebuilds global steering against the immutable source while retaining ordered local slots and accepted references', () => {
+    const request = masked(3), first = compile(request), anchor = structuredClone(first.document); anchor.revision++;
+    const graph = { ...request.graph, operations: request.graph.operations.map(op => op.kind === 'temperature' && op.scope.kind === 'whole-photo' ? { ...op, temperaturePermille: 40 } : op) };
+    const next = compile({ ...request, anchorDocument: anchor, graph });
+    expect(next.document.layers.slice(1)).toEqual(first.document.layers.slice(1)); expect(next.proofStages).toEqual(first.proofStages);
+    expect(next.document.layers[0]!.effects[1]!.params.temperature).toBe(.04); expect(next.document.revision).toBe(anchor.revision);
+  });
+
+  it('accepts exact native remapping and rejects changed order, frozen references, masks, proof stages and resource roles', () => {
+    const before = masked(2, true), after = masked(2, true, 'S0', 'kept');
+    const preview = compile(before), committed = compile(after), remap = { from: before.ownedIds, to: after.ownedIds };
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, committed, remap)).toBe(true);
+    for (const change of ['order', 'mask', 'reference', 'proof-stage', 'resource-role', 'resource-extension'] as const) {
+      const changed = structuredClone(committed);
+      if (change === 'order') [changed.document.layers[1], changed.document.layers[2]] = [changed.document.layers[2]!, changed.document.layers[1]!];
+      if (change === 'mask') changed.document.layers[1]!.maskEnabled = false;
+      if (change === 'reference') Object.assign(changed.resourcePlan[2]!, { referenceFrameId: 'different-frame' });
+      if (change === 'proof-stage') Object.assign(changed.proofStages[0]!, { regionId: 'different-area' });
+      if (change === 'resource-role') Object.assign(changed.resourcePlan[0]!, { kind: 'copy-region', sourceLayerId: 'base' });
+      if (change === 'resource-extension') Object.assign(changed.resourcePlan[2]!, { opaque: true });
+      expect(creativeAssignmentPreparedGraphsMatchV1(preview, changed, remap)).toBe(false);
+    }
+  });
+
+  it('rejects mixed strategies, extra/missing/reordered adjustment IDs and mismatched protection presence', () => {
+    const request = masked(2, true);
+    if (request.ownedIds.strategy !== 'masked-adjustment-v1') throw new Error('Wrong fixture.');
+    const invalid: unknown[] = [
+      { ...request.ownedIds, strategy: 'arbitrary' }, { ...request.ownedIds, regionCarriers: ids(true).regionCarriers },
+      { ...request.ownedIds, regionAdjustments: [...request.ownedIds.regionAdjustments].reverse() },
+      { ...request.ownedIds, regionAdjustments: request.ownedIds.regionAdjustments.slice(1) },
+      { ...request.ownedIds, protectionLayerId: null }, { ...request.ownedIds, protectionLayerId: 'base' },
+    ];
+    for (const ownedIds of invalid) expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds: ownedIds as CreativeAssignmentNativeIdsV1 }).code).toBe('refused');
+    const oversized = masked(3, true); expect(compileCreativeAssignmentGraphV1(oversized).code).toBe('refused');
   });
 });
 
