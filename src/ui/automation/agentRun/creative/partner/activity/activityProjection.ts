@@ -1,5 +1,7 @@
-import type { SeriesPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { countSeriesTargets, projectSeriesTargets, type SeriesPublicationPresentation, type SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
+import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
+import { projectRecoveredSeriesJournalV1, projectRecoveredSeriesPreparationV1 } from '@/lib/automation/agent/creativePartner/series/seriesProjection';
+import type { SeriesDraftManifestV1, SeriesPublicationJournalV1, SeriesPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { countSeriesTargets, projectSavedSeriesManifestTargets, projectSeriesTargets, type SeriesTargetView, type SeriesPublicationPresentation, type SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
 import { seriesBudgetCopy, seriesCountCopy } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -115,4 +117,45 @@ export function groupActivityCards(cards: readonly ActivityCardView[]): Readonly
   for (const card of cards) result[card.section].push(card);
   for (const section of Object.values(result)) section.sort((a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key));
   return result;
+}
+
+export interface SavedSeriesReviewView {
+  readonly seriesId: string;
+  readonly targets: readonly SeriesTargetView[];
+  readonly card: ActivityCardView;
+}
+/** Inputs are the bounded, incarnation-verified metadata records returned by Jobs storage. */
+export async function projectSavedSeriesReviews(records: readonly SeriesDraftRecordV1[], identity: ActivityIdentity,
+  presentation: readonly SeriesTargetPresentation[]): Promise<readonly SavedSeriesReviewView[]> {
+  type Group = { updatedAt: number; state: SeriesPreparationStateV1 | null; manifest: SeriesDraftManifestV1 | null; journal: SeriesPublicationJournalV1 | null };
+  const groups = new Map<string, Group>();
+  for (const record of [...records].sort((a, b) => a.updatedAt - b.updatedAt)) {
+    const value = record.payload;
+    const scope = value.version === 'series-publication-journal-v1' ? value.manifest.scope : value.scope;
+    const group = groups.get(scope.seriesId) ?? { updatedAt: 0, state: null, manifest: null, journal: null };
+    group.updatedAt = Math.max(group.updatedAt, record.updatedAt);
+    if (value.version === 'series-preparation-state-v1') group.state = projectRecoveredSeriesPreparationV1(value);
+    else if (value.version === 'series-draft-manifest-v1') group.manifest = value;
+    else { group.journal = await projectRecoveredSeriesJournalV1(value); if (group.journal) group.manifest = group.journal.manifest; }
+    groups.set(scope.seriesId, group);
+  }
+  return [...groups].flatMap(([seriesId, group]) => {
+    // A journal embeds the exact complete manifest used for its selection.
+    const manifest = group.journal?.manifest ?? group.manifest;
+    const targets = manifest ? projectSavedSeriesManifestTargets(manifest, presentation, group.journal)
+      : group.state ? projectSeriesTargets(group.state, presentation.filter(item => group.state!.scope.targetRefIds.includes(item.documentRefId)), [])
+        .map(target => ({ ...target, thumbnailUrl: null, selected: false, canInspect: false, canSelect: false })) : [];
+    if (!targets.length) return [];
+    const counts = countSeriesTargets(targets);
+    const unknown = targets.filter(target => target.status === 'unknown').length;
+    const partial = counts.attention > 0 || counts.unavailable > 0 || counts.pending > 0;
+    const card: ActivityCardView = { ...identity, updatedAt: group.updatedAt, key: `series:${seriesId}`, review: { kind: 'series', id: seriesId },
+      origin: 'metadata', section: partial || counts.ready > 0 ? 'attention' : counts.saved + counts.unchanged > 0 ? 'completed' : 'parked',
+      status: unknown ? COPY.unknown : counts.attention ? COPY.needsDecision : counts.unavailable ? COPY.unavailable
+        : counts.ready ? COPY.draft : counts.saved ? COPY.saved : counts.unchanged ? COPY.unchanged : COPY.stopped,
+      progress: activityProgressCopy(counts.total - counts.pending - unknown, counts.total),
+      detail: seriesCountCopy(counts.total, 0, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready),
+      partial, snapshotsAvailable: false, canStop: false };
+    return [{ seriesId, targets, card }];
+  });
 }

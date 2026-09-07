@@ -1,8 +1,9 @@
+import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentViewFixtureV1, seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createInteractiveAgentRunJobPlan, type AutomationJobItem, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { ACTIVITY_COPY as COPY, activityProgressCopy } from './activityCopy';
-import { groupActivityCards, projectAssignmentActivity, projectJobActivity, projectSeriesActivity } from './activityProjection';
+import { groupActivityCards, projectAssignmentActivity, projectJobActivity, projectSeriesActivity, projectSavedSeriesReviews } from './activityProjection';
 const identity = { title: 'Portraits', project: 'Project', direction: null, updatedAt: 1 };
 function job(): AutomationJobRecord {
   return { schemaVersion: 1, id: 'job', dedupeKey: 'key', createdAt: 0, updatedAt: 1, pinned: false,
@@ -47,6 +48,22 @@ describe('Activity evidence projections', () => {
     const result = projectSeriesActivity(state, identity, [], { journal: { ...journal, targets: [uncertain] }, live: false });
     expect(result.status).toBe(COPY.unknown);
     expect(result.progress).toBe(activityProgressCopy(1, 2));
+  });
+  it('projects complete saved manifests with uncertainty and no historical execution or preview capability', async () => {
+    const journal = await seriesPublicationJournalFixtureV1();
+    const interrupted = { ...journal, targets: journal.targets.map((target, index) => index === 0
+      ? { ...target, status: 'dispatching' as const, expectedProjectUpdatedAt: journal.manifest.projectUpdatedAt, startedAt: journal.createdAt } : target) };
+    const record = (payload: SeriesDraftRecordV1['payload'], id: string): SeriesDraftRecordV1 => ({ storageVersion: 1, id, projectId: 'project-1',
+      projectIncarnation: journal.manifest.projectIncarnation, incarnation: id, revision: 1, updatedAt: 2, retiredAt: null, payload });
+    const views = await projectSavedSeriesReviews([record(journal.manifest, 'manifest'), record(interrupted, 'journal')], identity, []);
+    expect(views).toHaveLength(1);
+    expect(views[0]!.targets).toHaveLength(journal.manifest.scope.targetRefIds.length);
+    expect(views[0]!.targets[0]!.status).toBe('unknown');
+    expect(views[0]!.targets.every(target => !target.canInspect && !target.canSelect && target.thumbnailUrl === null)).toBe(true);
+    expect(views[0]!.card).toMatchObject({ section: 'attention', status: COPY.unknown, origin: 'metadata', canStop: false, snapshotsAvailable: false });
+    expect(interrupted.targets[0]!.status).toBe('dispatching');
+    const unselected = await projectSavedSeriesReviews([record(journal.manifest, 'manifest')], identity, []);
+    expect(unselected[0]!.targets.map(target => target.status)).toEqual(journal.manifest.targets.map(target => target.disposition));
   });
   it('partitions cards once in attention/current/parked/completed and sorts without changing inputs', () => {
     const views = [projectAssignmentActivity(creativeAssignmentViewFixtureV1({ execution: 'rendering' }), identity),

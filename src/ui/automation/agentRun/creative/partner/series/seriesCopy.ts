@@ -1,4 +1,8 @@
 export const SERIES_COPY = {
+  savedRecord: 'Saved series record', recovered: 'Saved Series Review',
+  recoveryScope: 'This view shows saved outcomes only. Historical previews and native draft resources are unavailable; opening the review does not restart work.',
+  savedActivityUnavailable: 'Saved series records are unavailable. Current session results remain visible.',
+  savedActivityLoading: 'Reading saved series records…',
   title: 'Series Review', savedSource: 'Saved Library photo', loading: 'Loading the reviewed project…',
   localSnapshotRequired: 'Choose an available local Library snapshot in a project with Cloud backup off.',
   outsideReviewedSet: 'Outside the reviewed set', projectUnavailable: 'The project is unavailable. Reopen it from the Library and try again.',
@@ -12,7 +16,7 @@ export const SERIES_COPY = {
   neutralNotQualified: 'Neutral-area correction and per-photo color-mood preservation are not available for this series yet.',
   remainingChooseAnchor: 'Review this new remaining set and choose a saved example in each lighting group. The earlier series and its results remain separate.', remainingUnavailable: 'The remaining set changed or contains an uncertain outcome. Return to its review before preparing another set.', remainingNotQualified: 'Remaining photos need a fresh runtime review before another preparation can start.',
   contextIncluded: 'The project context selected for this assignment is included in this series.', noContextSelected: 'No saved project context is included in this series.',
-  subsetSettled: 'This saved selection is closed. Unselected checked drafts remain available to inspect; saving another selection is not available yet.',
+  subsetSettled: 'This saved selection is closed. Unselected drafts remain visible; any additional saving requires a fresh review of remaining photos.',
   otherSeriesActive: 'A different series is active. Return to its review before opening this project series.',
  prepare: 'Prepare Series Drafts', stopPreparing: 'Stop Preparing', stopRemaining: 'Stop Remaining Work',
   stopping: 'Stopping…', reviewRemaining: 'Review Remaining Photos', cancel: 'Return to This Photo',
@@ -51,3 +55,5 @@ export const seriesBudgetCopy = (attempts: number, count: number, activeMs: numb
 export const seriesTargetLabel = (action: string, name: string): string => `${action}: “${name}”`;
 
 export const seriesGroupName = (index: number): string => `Lighting Group ${index + 1}`;
+
+export const seriesUnknownRecordsCopy = (count: number): string => `${count} saved series records could not be interpreted. Their outcomes remain unconfirmed.`;

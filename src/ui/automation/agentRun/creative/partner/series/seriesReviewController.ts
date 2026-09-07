@@ -1,3 +1,5 @@
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import type { createCreativePartnerSeriesRuntimeV1, CreativePartnerSeriesSnapshotV1, SeriesPreparationConfigurationV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
 import type { SeriesPreparationGroupV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
@@ -9,7 +11,7 @@ import { projectSeriesTargets, type SeriesFilter, type SeriesTargetPresentation,
 
 type Runtime = ReturnType<typeof createCreativePartnerSeriesRuntimeV1>;
 export interface SeriesReviewControllerView {
-  readonly phase: 'loading' | 'setup' | 'review' | 'activity' | 'unavailable';
+  readonly phase: 'loading' | 'setup' | 'review' | 'activity' | 'saved-review' | 'unavailable';
   readonly projectName: string;
   readonly exampleName: string;
   readonly targets: readonly SeriesTargetView[];
@@ -28,6 +30,10 @@ export interface SeriesReviewControllerView {
   readonly otherSeries: readonly CreativePartnerSeriesSnapshotV1[];
   readonly canReviewSelection: boolean;
   readonly canKeep: boolean;
+  readonly savedReviews: readonly SavedSeriesReviewView[];
+  readonly savedReview: SavedSeriesReviewView | null;
+  readonly savedStatus: 'idle' | 'loading' | 'ready' | 'unavailable';
+  readonly unknownSavedRecords: number;
 }
 export interface SeriesReviewControllerDeps {
   readonly runtime: Runtime;
@@ -36,6 +42,7 @@ export interface SeriesReviewControllerDeps {
   /** Explicit project context chosen by the existing Context surface, if supplied. */
   readonly contextSelection?: ProjectContextSelectionV1;
   readonly readProject?: (id: string) => Promise<LibraryProject | null>;
+  readonly readSaved?: typeof automationJobsDatabase.listSeriesDraftRecordsV1;
   readonly readContext?: (id: string) => Promise<ProjectContextSnapshotV1>;
 }
 
@@ -51,6 +58,8 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   let groups: SeriesPreparationGroupV1[] = []; let confirmed: string[] = [];
   let selected: string[] = []; let filter: SeriesFilter = 'all'; let inspectedId: string | null = null;
   let message: string | null = null;
+  let savedReviews: readonly SavedSeriesReviewView[] = []; let savedReviewId: string | null = null;
+  let savedStatus: SeriesReviewControllerView['savedStatus'] = 'idle'; let unknownSavedRecords = 0; let savedGeneration = 0;
   type Choices = { included: string[]; excluded: string[]; groups: SeriesPreparationGroupV1[]; confirmed: string[]; selected: string[] };
   const savedChoices = new Map<Runtime, Choices>();
   const captureChoices = (): Choices => ({ included: [...included], excluded: [...excluded], groups: [...groups], confirmed: [...confirmed], selected: [...selected] });
@@ -77,6 +86,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
       : presentations.map(item => ({ ...item, status: item.outsideScope?.status ?? (excluded.includes(item.documentRefId) ? 'excluded' : 'not-started'),
         reason: item.outsideScope?.reason ?? null, selected: false, canSelect: false, canInspect: false }));
     return Object.freeze({ phase, projectName: project?.name ?? '', exampleName: project?.documents.find(ref => ref.id === deps.exampleRefId)?.title ?? '',
+      savedReviews, savedReview: savedReviews.find(item => item.seriesId === savedReviewId) ?? null, savedStatus, unknownSavedRecords,
       targets, presentations, groups: displayedGroups, confirmedGroupIds: [...confirmed], selectedIds: [...selected], consideredIds: [...included], filter, snapshot, inspectedId,
       message: message ?? (snapshot.refusal ? ASK_REFUSAL_COPY[snapshot.refusal] : null), contextIncluded: !!context && (context.records.length > 0 || context.briefRevision !== null),
       reviewingRemaining: pendingRemaining !== null, otherSeries: [...savedChoices.keys()].filter(value => value !== runtime).map(value => value.getSnapshot()),
@@ -131,16 +141,35 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
     } catch { if (!disposed && ownedGeneration === generation) { unavailable = true; phase = 'unavailable'; message = COPY.projectUnavailable; } }
     finally { if (!disposed && ownedGeneration === generation) { loading = false; emit(); } }
   };
+  const refreshSaved = async () => {
+    if (disposed || !project) return;
+    const ownedGeneration = ++savedGeneration; savedStatus = 'loading'; emit();
+    try {
+      const result = await (deps.readSaved ?? (id => automationJobsDatabase.listSeriesDraftRecordsV1(id)))(deps.projectId);
+      if (disposed || ownedGeneration !== savedGeneration) return;
+      if (result.status !== 'ready') { savedStatus = 'unavailable'; savedReviews = []; return; }
+      const recovered = await projectSavedSeriesReviews(result.records,
+        { title: COPY.title, project: project.name, direction: null, updatedAt: 0 }, view.presentations);
+      if (disposed || ownedGeneration !== savedGeneration) return;
+      savedReviews = recovered; unknownSavedRecords = result.unknownRecords; savedStatus = 'ready';
+    } catch { if (!disposed && ownedGeneration === savedGeneration) { savedStatus = 'unavailable'; savedReviews = []; } }
+    finally { if (!disposed && ownedGeneration === savedGeneration) emit(); }
+  };
   return {
     getView: () => view,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     load,
-    showActivity() { if (!loading && !unavailable) { phase = 'activity'; emit(); } },
+    showActivity() { if (!loading && !unavailable) { phase = 'activity'; savedReviewId = null; emit(); void refreshSaved(); } },
+    refreshSaved,
     showReview(seriesId?: string) {
       if (disposed || loading || unavailable) return;
       if (seriesId && snapshot.preparation?.scope.seriesId !== seriesId) {
         const previous = [...savedChoices.keys()].find(value => value.getSnapshot().preparation?.scope.seriesId === seriesId);
-        if (!previous || snapshot.busy) return;
+        if (!previous) {
+          if (savedReviews.some(item => item.seriesId === seriesId)) { savedReviewId = seriesId; phase = 'saved-review'; filter = 'all'; emit(); }
+          return;
+        }
+        if (snapshot.busy) return;
         switchRuntime(previous);
       }
       if (pendingRemaining) { const choices = savedChoices.get(pendingRemaining); if (choices) restoreChoices(choices); pendingRemaining = null; }
@@ -221,7 +250,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
         ? [...savedChoices.keys()].find(value => value.getSnapshot().preparation?.scope.seriesId === seriesId) : runtime;
       target?.stop();
     },
-    dispose() { disposed = true; generation++; unsubscribe(); savedChoices.clear(); listeners.clear(); },
+    dispose() { disposed = true; generation++; savedGeneration++; unsubscribe(); savedChoices.clear(); listeners.clear(); },
   };
 }
 export type SeriesReviewController = ReturnType<typeof createSeriesReviewController>;

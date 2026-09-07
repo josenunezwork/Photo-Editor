@@ -15,7 +15,7 @@ function fixture(count = 3) {
       thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' } })) };
   const context: ProjectContextSnapshotV1 = { code: 'ready', projectId: project.id, projectRevision: 7, records: [], brief: null, paused: false,
     totals: { projectExamples: 0, projectEvents: 0, projectMetadataBytes: 0, totalImageBytes: 0, totalMetadataBytes: 0 } };
-  const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', readProject: async () => project, readContext: async () => context });
+  const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', readProject: async () => project, readContext: async () => context, readSaved: async () => ({ status: 'ready', records: [], unknownRecords: 0 }) });
   return { controller, runtime, project, update(patch: Partial<CreativePartnerSeriesSnapshotV1>) { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener(); } };
 }
 describe('Series UI controller intent boundaries', () => {

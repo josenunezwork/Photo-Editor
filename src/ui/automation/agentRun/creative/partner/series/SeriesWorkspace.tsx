@@ -1,9 +1,11 @@
 import { useId, useSyncExternalStore } from 'react';
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
 import { projectSeriesActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { SeriesContactSheet } from './SeriesContactSheet';
+import { SeriesResultReview } from './SeriesResultReview';
 import { SeriesGroupReview } from './SeriesGroupReview';
 import { SeriesReviewPanel } from './SeriesReviewPanel';
-import { SERIES_COPY as COPY, seriesGroupName, seriesTargetLabel } from './seriesCopy';
+import { SERIES_COPY as COPY, seriesGroupName, seriesTargetLabel, seriesUnknownRecordsCopy } from './seriesCopy';
 import type { SeriesReviewController } from './seriesReviewController';
 
 const CONTROL = 'focus-ring min-h-11 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
@@ -27,12 +29,23 @@ export function SeriesWorkspace({ controller, onReturn }: {
     <p role="status">{view.phase === 'loading' ? COPY.loading : view.message}</p>
     <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
   </section>;
-  if (view.phase === 'activity' && snapshot.preparation) return <div className="grid min-w-0 gap-3">
-    <ActivityPanel cards={[snapshot, ...view.otherSeries].flatMap(entry => entry.preparation ? [projectSeriesActivity(entry.preparation,
+  if (view.phase === 'saved-review' && view.savedReview) return <section className="grid min-w-0 gap-3 p-3 text-[12px] text-primary">
+    <h2 className="text-[13px] font-medium">{COPY.recovered}</h2><p>{COPY.recoveryScope}</p>
+    <p role="status">{view.savedReview.card.detail}</p>
+    <SeriesContactSheet targets={view.savedReview.targets} filter={view.filter} onFilter={controller.setFilter} onSelect={() => undefined} onInspect={() => undefined} />
+    <SeriesResultReview targets={view.savedReview.targets} partial={view.savedReview.card.partial} />
+    <button type="button" className={CONTROL} onClick={controller.showActivity}>{COPY.openActivity}</button>
+  </section>;
+  const liveSnapshots = [snapshot, ...view.otherSeries];
+  const liveIds = new Set(liveSnapshots.map(entry => entry.preparation?.scope.seriesId));
+  if (view.phase === 'activity') return <div className="grid min-w-0 gap-3">
+    <ActivityPanel cards={[...liveSnapshots.flatMap(entry => entry.preparation ? [projectSeriesActivity(entry.preparation,
       { title: COPY.title, project: view.projectName, direction: view.exampleName, updatedAt: entry.journal?.updatedAt ?? 0 }, view.presentations,
       entry.journal ? { journal: entry.journal, live: true } : undefined,
-      { live: true, canStop: entry.busy && !entry.stopRequested, snapshotsAvailable: Object.keys(entry.previewUrls).length > 0 })] : [])}
+      { live: true, canStop: entry.busy && !entry.stopRequested, snapshotsAvailable: Object.keys(entry.previewUrls).length > 0 })] : []), ...view.savedReviews.filter(entry => !liveIds.has(entry.seriesId)).map(entry => entry.card)]}
       onOpenReview={target => controller.showReview(target.id)} onStop={target => controller.stop(target.id)} />
+    {view.savedStatus === 'loading' || view.savedStatus === 'unavailable' ? <p role="status" className="px-3 text-[12px] text-secondary">{view.savedStatus === 'loading' ? COPY.savedActivityLoading : COPY.savedActivityUnavailable}</p> : null}
+    {view.unknownSavedRecords > 0 ? <p role="status" className="px-3 text-[12px] text-secondary">{seriesUnknownRecordsCopy(view.unknownSavedRecords)}</p> : null}
     <button type="button" className={`${CONTROL} mx-3`} onClick={() => controller.showReview()}>{COPY.returnReview}</button>
   </div>;
   if (view.phase === 'setup' || !snapshot.preparation) return <section aria-labelledby={id} className="grid min-w-0 gap-4 p-3 text-[12px] text-primary">
@@ -56,6 +69,7 @@ export function SeriesWorkspace({ controller, onReturn }: {
         disabled={snapshot.busy} onClick={() => controller.addGroup(target.documentRefId)}>{seriesTargetLabel(COPY.groupNew, target.name)}</button>)}</div> : null}
     <div className="flex flex-wrap gap-3">
       <button type="button" className={CONTROL} disabled={!view.canPrepare} onClick={() => { void controller.prepare(); }}>{COPY.prepare}</button>
+      <button type="button" className={CONTROL} onClick={controller.showActivity}>{COPY.openActivity}</button>
       <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
     </div>
   </section>;

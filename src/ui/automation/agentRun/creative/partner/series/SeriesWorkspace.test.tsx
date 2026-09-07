@@ -6,12 +6,12 @@ import { seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } fr
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectContextSnapshotV1 } from '@/lib/library/creativeContinuityDb';
 import { SeriesWorkspace } from './SeriesWorkspace';
-import { createSeriesReviewController } from './seriesReviewController';
-import { SERIES_COPY as COPY, seriesKeepCopy, seriesTargetLabel } from './seriesCopy';
+import { createSeriesReviewController, type SeriesReviewControllerDeps } from './seriesReviewController';
+import { SERIES_COPY as COPY, seriesKeepCopy, seriesTargetLabel, seriesUnknownRecordsCopy } from './seriesCopy';
 import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activity/activityCopy';
 afterEach(cleanup);
 
-async function setup() {
+async function setup(readSaved: SeriesReviewControllerDeps['readSaved'] = async () => ({ status: 'ready', records: [], unknownRecords: 0 })) {
   const journal = await seriesPublicationJournalFixtureV1();
   const preparation = seriesPreparationStateFixtureV1();
   let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [] };
@@ -28,7 +28,7 @@ async function setup() {
     id, title: id, width: 32, height: 32, layerCount: 1, thumbnail: `blob:${id}`, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' } })) };
   const context: ProjectContextSnapshotV1 = { code: 'ready', projectId: project.id, projectRevision: 1, records: [], brief: null, paused: false,
     totals: { projectExamples: 0, projectEvents: 0, projectMetadataBytes: 0, totalImageBytes: 0, totalMetadataBytes: 0 } };
-  const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', readProject: async () => project, readContext: async () => context });
+  const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', readProject: async () => project, readContext: async () => context, readSaved });
   await controller.load();
   return { controller, runtime, update };
 }
@@ -49,12 +49,30 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     expect(input.runtime.prepareKeep).toHaveBeenCalledExactlyOnceWith(['target-1']);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: seriesKeepCopy(1) })); });
     expect(input.runtime.keep).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: COPY.openActivity }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.openActivity })); });
     expect(screen.getByRole('heading', { name: ACTIVITY_COPY.title, level: 2 })).toBeTruthy();
     expect(screen.getByText(ACTIVITY_COPY.history)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: ACTIVITY_COPY.openReview }));
     expect(screen.getByRole('heading', { name: COPY.title, level: 2 })).toBeTruthy();
     expect(input.runtime.stop).not.toHaveBeenCalled(); expect(input.runtime.dispose).not.toHaveBeenCalled();
+  });
+  it('opens saved outcomes before preparing and never revives work from a saved running journal', async () => {
+    const journal = await seriesPublicationJournalFixtureV1();
+    const persisted = { ...journal, targets: journal.targets.map((target, index) => index === 0
+      ? { ...target, status: 'dispatching' as const, expectedProjectUpdatedAt: journal.manifest.projectUpdatedAt, startedAt: journal.createdAt } : target) };
+    const input = await setup(async () => ({ status: 'ready', unknownRecords: 2, records: [{ storageVersion: 1, id: 'saved', projectId: 'project-1',
+      projectIncarnation: journal.manifest.projectIncarnation, incarnation: 'row', revision: 1, updatedAt: 3, retiredAt: null, payload: persisted }] }));
+    render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.openActivity })); });
+    expect(await screen.findByText(ACTIVITY_COPY.unknown)).toBeTruthy();
+    expect(screen.getByText(seriesUnknownRecordsCopy(2))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: ACTIVITY_COPY.openReview }));
+    expect(screen.getByText(COPY.recoveryScope)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: COPY.recovered })).toBeTruthy();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: COPY.reviewSelected })).toBeNull();
+    expect(input.runtime.prepare).not.toHaveBeenCalled(); expect(input.runtime.prepareKeep).not.toHaveBeenCalled();
+    expect(input.runtime.keep).not.toHaveBeenCalled(); expect(input.runtime.stop).not.toHaveBeenCalled();
   });
   it('keeps the application runtime alive through view unmount and displays real Stop request state', async () => {
     const input = await setup(); const mounted = render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);

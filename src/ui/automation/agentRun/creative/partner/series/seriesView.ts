@@ -1,4 +1,4 @@
-import type { SeriesPreparationStateV1, SeriesPublicationJournalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { SeriesDraftManifestV1, SeriesPreparationStateV1, SeriesPublicationJournalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { SERIES_COPY as COPY } from './seriesCopy';
 
@@ -88,4 +88,22 @@ export function exactSeriesSelection(targets: readonly SeriesTargetView[], selec
 }
 export function seriesStatusCopy(status: SeriesDisplayStatus): string {
   return status === 'unchanged' ? COPY.unchangedResult : status === 'excluded' ? COPY.excludedResult : COPY[status];
+}
+
+/** Historical manifest facts only; no budget, source preview, or live capability is invented. */
+export function projectSavedSeriesManifestTargets(manifest: SeriesDraftManifestV1,
+  presentation: readonly SeriesTargetPresentation[], journal: SeriesPublicationJournalV1 | null): readonly SeriesTargetView[] {
+  const correlated = journal?.manifest.manifestId === manifest.manifestId && journal.manifest.manifestDigest === manifest.manifestDigest;
+  return manifest.targets.map(target => {
+    const metadata = presentation.find(item => item.documentRefId === target.documentRefId);
+    const receipt = correlated ? journal?.targets.find(item => item.documentRefId === target.documentRefId) : undefined;
+    const status: SeriesDisplayStatus = receipt?.status === 'uncertain' || receipt?.status === 'dispatching' ? 'unknown'
+      : receipt?.status === 'committed' ? 'saved' : receipt?.status === 'refused' ? 'save-refused'
+      : receipt?.status === 'not-dispatched' ? 'save-not-started' : target.disposition;
+    return { documentRefId: target.documentRefId, name: metadata?.name ?? target.documentRefId,
+      sourceLabel: COPY.savedRecord, thumbnailUrl: null, groupId: manifest.groups.find(group => group.targetRefIds.includes(target.documentRefId))?.groupId ?? null,
+      exampleName: null, changeSummary: null, preserveColorMood: false, status,
+      reason: receipt?.status === 'refused' ? ASK_REFUSAL_COPY[receipt.reason] : null,
+      selected: false, canSelect: false, canInspect: false };
+  });
 }
