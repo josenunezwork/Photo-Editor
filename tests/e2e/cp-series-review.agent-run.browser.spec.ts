@@ -24,7 +24,7 @@ interface SeededSeriesProject {
  */
 async function seedSeriesProject(page: Page): Promise<SeededSeriesProject> {
   const fixture = ccSourceFixture();
-  return page.evaluate(async ({ width, height, exampleRef, targetRefs }) => {
+  return page.evaluate(async ({ width, height, exampleRef, targetRefs, exampleBytes }) => {
     const { createBlankDocument } = await import('/src/model/Document.ts');
     const { saveProjectDocumentSnapshot } = await import('/src/lib/library/projectDocuments.ts');
     const { saveProject } = await import('/src/lib/library/libraryDb.ts');
@@ -41,11 +41,9 @@ async function seedSeriesProject(page: Page): Promise<SeededSeriesProject> {
       return { width, height, data };
     };
     const documents: unknown[] = [];
-    const exampleComposite = { width, height, data: new Uint8Array(width * height * 4) };
-    for (let index = 0; index < exampleComposite.data.length; index += 4) {
-      exampleComposite.data[index] = 204; exampleComposite.data[index + 1] = 204;
-      exampleComposite.data[index + 2] = 204; exampleComposite.data[index + 3] = 255;
-    }
+    // The saved example carries the imported photo's own pixels, so the kept assignment's
+    // source digest and this Library head describe the same photo.
+    const exampleComposite = { width, height, data: Uint8Array.from(exampleBytes) };
     const exampleTile = await saveProjectDocumentSnapshot({ document: live, composite: exampleComposite,
       readLayerPixels: () => exampleComposite, readMaskPixels: () => null });
     documents.push({ id: exampleRef, title: 'Saved example', width, height, layerCount: 1, thumbnail: null,
@@ -63,7 +61,8 @@ async function seedSeriesProject(page: Page): Promise<SeededSeriesProject> {
     rememberProjectDocumentLink(live.id, { projectId, refId: exampleRef });
     return { projectId, projectName: 'Reviewed Series', exampleTitle: 'Saved example',
       targetTitles: targetRefs.map((_value, ordinal) => `Series target ${ordinal + 1}`) };
-  }, { width: fixture.width, height: fixture.height, exampleRef: EXAMPLE_REF, targetRefs: [...TARGET_REFS] });
+  }, { width: fixture.width, height: fixture.height, exampleRef: EXAMPLE_REF, targetRefs: [...TARGET_REFS],
+    exampleBytes: Array.from(fixture.data) });
 }
 
 /** Factual Library observation only; reading versions grants nothing and starts no work. */
@@ -131,7 +130,7 @@ async function drawNeutralArea(page: Page, workspace: Locator) {
 
 async function keepAnExample(page: Page) {
   await openPublicAsk(page);
-  await submitPublicAsk(page, 'Warm this evening portrait slightly');
+  await submitPublicAsk(page, 'Make it warmer');
   const before = await readCcDocument(page);
   await keepPublicAsk(page, (before?.undo ?? 0) + 1);
 }
@@ -144,22 +143,24 @@ test('CP14/CP15 public series: Prepare writes no Library version and the exact s
   await keepAnExample(page);
 
   const workspace = await openSeriesReview(page, seeded);
-  // Scope: consider two targets, exclude the third, and confirm the lighting group.
-  for (const title of seeded.targetTitles.slice(0, 2)) {
+  // Scope: consider all three photos, then exclude the third from its own review card.
+  for (const title of seeded.targetTitles) {
     const include = workspace.getByRole('checkbox', { name: seriesTargetLabel(COPY.includeInSet, title) });
     await expectCcHitTarget(include);
     await include.check();
   }
-  const excluded = seeded.targetTitles[2]!;
-  const exclude = workspace.getByRole('button', { name: seriesTargetLabel(COPY.exclude, excluded) });
-  if (await exclude.count() > 0) await exclude.click();
-  await workspace.getByRole('checkbox', { name: COPY.groupConfirm }).first().check();
+  const excluded = workspace.getByRole('group', { name: seeded.targetTitles[2]! });
+  const exclude = excluded.getByRole('button', { name: COPY.exclude });
+  await expectCcHitTarget(exclude);
+  await exclude.click();
 
-  // One target gets an explicitly reviewed neutral area on its exact inspected source.
-  const chooseNeutral = workspace.getByRole('button', { name: COPY.neutral }).first();
+  // The first target gets an explicitly reviewed neutral area on its exact inspected source.
+  const chooseNeutral = workspace.getByRole('group', { name: seeded.targetTitles[0]! }).getByRole('button', { name: COPY.neutral });
   await expectCcHitTarget(chooseNeutral);
   await chooseNeutral.click();
   await drawNeutralArea(page, workspace);
+  // Accepting an area withdraws the confirmed lighting group, so confirm it last.
+  await workspace.getByRole('checkbox', { name: COPY.groupConfirm }).first().check();
 
   const beforePrepare = await readProjectVersions(page, seeded.projectId);
   const prepare = workspace.getByRole('button', { name: COPY.prepare });
