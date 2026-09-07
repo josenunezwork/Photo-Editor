@@ -1,0 +1,35 @@
+import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import type { ContextRecordCardProps } from './contextPresentationTypes';
+import { CONTEXT_COPY as COPY } from './contextCopy';
+
+export function ContextRecordCard({ record, included, consumed, onInspect, onSetIncluded, onDelete }: ContextRecordCardProps) {
+  const { payload, dependency } = record;
+  const inclusionAction = included ? record.remove : record.include;
+  const title = payload.kind === 'direction' ? payload.name : COPY.kind[payload.kind];
+  return <article aria-label={COPY.record(title)} className="space-y-2 rounded border border-border bg-panel p-3">
+    <h3 className="break-words text-[12px] font-medium text-primary">{title}</h3>
+    <p className="text-[12px] text-secondary">{COPY.saved} · {COPY.savedAt(record.savedAtLabel)}</p>
+    <div className="text-[12px] text-secondary"><p>{included ? COPY.included : COPY.notIncluded}</p><p>{consumed ? COPY.consumed : COPY.notConsumed}</p></div>
+    {payload.kind === 'direction' || ('origin' in payload && payload.origin === 'compared')
+      ? <p className="text-[12px] text-secondary">{COPY.supportedMeaning}</p> : null}
+    {'origin' in payload && <p className="text-[12px] text-secondary">{payload.origin === 'compared' ? COPY.comparedMeaning : COPY.writtenMeaning}</p>}
+    {'text' in payload && <p className="whitespace-pre-wrap break-words text-[12px] text-primary">{payload.text}</p>}
+    {payload.kind === 'unresolved-choice' && <p className="text-[12px] text-secondary">{payload.status === 'resolved' ? COPY.resolved : COPY.unresolved}</p>}
+    {payload.reference && <>
+      {record.referenceLabel && <p className="break-words text-[12px] text-secondary">{COPY.reference(record.referenceLabel)}</p>}
+      {record.previewUrl ? <img src={record.previewUrl} alt={record.referenceLabel ?? COPY.kind[payload.kind]} className="max-h-36 max-w-full rounded object-contain" />
+        : <p className="text-[12px] text-secondary">{COPY.previewUnavailable}</p>}
+    </>}
+    {record.disposition}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={ASK_CONTROL_CLASS} disabled={!record.inspect.enabled}
+        onClick={() => { if (record.inspect.enabled) onInspect(dependency); }}>{COPY.inspect}</button>
+      <button type="button" className={ASK_CONTROL_CLASS} disabled={!inclusionAction.enabled}
+        onClick={() => { if (inclusionAction.enabled) onSetIncluded(dependency, !included); }}>{included ? COPY.remove : COPY.include}</button>
+      <button type="button" className={ASK_CONTROL_CLASS} disabled={!record.delete.enabled}
+        onClick={() => { if (record.delete.enabled) onDelete(dependency); }}>{COPY.delete}</button>
+    </div>
+    {!inclusionAction.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[inclusionAction.reason]}</p>}
+    {!record.delete.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[record.delete.reason]}</p>}
+  </article>;
+}

@@ -1,0 +1,59 @@
+import type { ReactNode } from 'react';
+import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+
+/** Labels/assets are presentation only. Payloads and dependency identity stay canonical. */
+export interface ContextRecordPresentation {
+  readonly dependency: ContextDependencyV1;
+  readonly payload: ProjectContextPayloadV1;
+  readonly savedAtLabel: string;
+  readonly referenceLabel: string | null;
+  readonly previewUrl: string | null;
+  /** Authoritative resolver's explanation, including missing/revoked/unresolved evidence. */
+  readonly disposition: ReactNode;
+  readonly inspect: CreativeAssignmentActionAvailabilityV1;
+  readonly include: CreativeAssignmentActionAvailabilityV1;
+  readonly remove: CreativeAssignmentActionAvailabilityV1;
+  readonly delete: CreativeAssignmentActionAvailabilityV1;
+}
+
+export interface ContextRecordCardProps {
+  readonly record: ContextRecordPresentation;
+  readonly included: boolean;
+  readonly consumed: boolean;
+  readonly onInspect: (dependency: ContextDependencyV1) => void;
+  readonly onSetIncluded: (dependency: ContextDependencyV1, included: boolean) => void;
+  readonly onDelete: (dependency: ContextDependencyV1) => void;
+}
+
+export interface AskContextPanelProps {
+  readonly projectId: string | null;
+  readonly records: readonly ContextRecordPresentation[];
+  /** CP12 current selection; no manifest means no admitted inclusion. */
+  readonly includedManifest: ProjectContextManifestV1 | null;
+  /** CP03 supplies only the manifest actually consumed by the displayed current draft. */
+  readonly consumedManifest: ProjectContextManifestV1 | null;
+  readonly currentness: CreativeAssignmentActionAvailabilityV1;
+  readonly startFreshAvailability?: CreativeAssignmentActionAvailabilityV1;
+  readonly operationStatus?: ReactNode;
+  readonly brief?: ReactNode;
+  readonly sharing?: ReactNode;
+  readonly onInspect: ContextRecordCardProps['onInspect'];
+  readonly onSetIncluded: ContextRecordCardProps['onSetIncluded'];
+  readonly onDelete: ContextRecordCardProps['onDelete'];
+  readonly onStartFresh: (manifest: ProjectContextManifestV1) => void;
+  readonly onEditProjectBrief: () => void;
+  readonly onReturnToConversation: () => void;
+}
+
+export function contextContainsDependency(manifest: ProjectContextManifestV1 | null, projectId: string | null, dependency: ContextDependencyV1): boolean {
+  return manifest !== null && manifest.projectId === projectId && manifest.dependencies.some(item => item.kind === dependency.kind
+    && item.id === dependency.id && item.revision === dependency.revision && item.digest === dependency.digest);
+}
+
+/** Equality labels consumption, never authorizes a request or publication. */
+export function contextConsumptionIsCurrent(included: ProjectContextManifestV1 | null, consumed: ProjectContextManifestV1 | null): boolean {
+  return included !== null && consumed !== null && included.projectId === consumed.projectId
+    && included.projectRevision === consumed.projectRevision && included.lifecycleDigest === consumed.lifecycleDigest
+    && included.manifestDigest === consumed.manifestDigest;
+}
