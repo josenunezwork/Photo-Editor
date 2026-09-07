@@ -43,7 +43,7 @@ export interface CreativePartnerProviderStageOptionsV1 {
  * request — truthful history — so a later correction must carry its own wording instead. Hosts that
  * predate the runtime supplying it keep the earlier meaning.
  */
-const submittedText = (request: CreativeAssignmentStageRequestV1): string => {
+export const creativePartnerSubmittedTextV1 = (request: CreativeAssignmentStageRequestV1): string => {
   const supplied = (request as CreativeAssignmentStageRequestV1 & Readonly<{ text?: unknown }>).text;
   return typeof supplied === 'string' && supplied.trim().length > 0 ? supplied : request.brief.originalText;
 };
@@ -53,7 +53,7 @@ const submittedText = (request: CreativeAssignmentStageRequestV1): string => {
  * declare one selection while a later request carries another.
  */
 const sharingSelection = (request: CreativeAssignmentStageRequestV1): CreativePartnerCoverageSelectionV1 => Object.freeze({
-  selectedText: Object.freeze([...new Set([submittedText(request), ...request.brief.clauses.map(clause => clause.wording)])]),
+  selectedText: Object.freeze([...new Set([creativePartnerSubmittedTextV1(request), ...request.brief.clauses.map(clause => clause.wording)])]),
   operations: Object.freeze([...new Set(request.brief.clauses.flatMap(clause => clause.operation ? [clause.operation.kind] : []))]),
 });
 const workKey = (attempt: CreativeAssignmentAttemptV1): string => { const { attemptId: _attemptId, ...work } = attempt; return canonicalCreativePartnerProviderV1(work); };
@@ -181,7 +181,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
         version: 'creative-partner-provider-request-v1', requestId: id('request'), purpose,
         attempt: structuredClone(request.attempt), provider: approvedRecipient!.provider, model: approvedRecipient!.model,
         scope: structuredClone(request.scope), graphDigest: frame?.graphDigest ?? graphDigest, frameId: frame?.frameId ?? null,
-        context: structuredClone(request.brief.context), text: submittedText(request),
+        context: structuredClone(request.brief.context), text: creativePartnerSubmittedTextV1(request),
         clauses: request.brief.clauses.map(clause => ({ clauseId: clause.clauseId, text: clause.wording })), operations,
         images: held.map(image => structuredClone(image.part)),
       };

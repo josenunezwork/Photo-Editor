@@ -236,12 +236,10 @@ it('offers a revised sharing review for a correction, sends its own wording and 
   expect(new Set(prompts.map(prompt => prompt.requestId)).size).toBe(4);
   // The assignment's original wording is preserved as history, never re-sent as the instruction.
   expect(controller.client.getView().brief?.originalText).toBe('Make it warmer');
-  // Pinned defect, outside this lane's ownership: CP08's `evaluateCreativeAssignmentModelV1`
-  // correlates the dispatched descriptor with `sent.text === request.brief.originalText`, so a
-  // correction's semantic review is discarded and its clause stays unjudged. Patch proposal:
-  // scratchpad `proposals/model-route-coverage-assignmentSemanticReview.md`. This flips red — and
-  // must then become 'visually-supported' — the moment that one-line correlation is repaired.
-  expect(controller.client.getView().brief?.clauses.map(clause => clause.assessment)).toEqual(['needs-human-judgment']);
+  // R67 repaired: CP08 correlates the dispatched descriptor against the words this submission sent,
+  // so the correction's own semantic review is admitted and settles its clause instead of being
+  // discarded into `needs-human-judgment`. Settling it costs no extra request and refunds none.
+  expect(controller.client.getView().brief?.clauses.map(clause => clause.assessment)).toEqual(['visually-supported']);
   expect(controller.client.getView().allowance).toMatchObject({ requestsSpent: 4, modelAttemptsSpent: 2, automaticRevisionsSpent: 0 });
   expect(fetcher).toHaveBeenCalledTimes(4);
   controller.host.dispose(); helper.dispose();

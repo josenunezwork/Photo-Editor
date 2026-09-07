@@ -148,6 +148,21 @@ describe('actual model-stage evaluation composition', () => {
     expect(result).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'stop', branchId: 'branch-1', clauseIds: ['clause-1'] } });
     if (result.code === 'evaluated') expect(result.evaluation.evidence.map(row => row.channel)).toEqual(['mechanical']);
   });
+  it('correlates a correction against the wording that submission actually sent', async () => {
+    const { request, semantic, allowance } = modelStageFixture();
+    const correction = 'Warm it a little less';
+    expect(correction).not.toBe(request.brief.originalText);
+    const submitted: typeof request & Readonly<{ text: string }> = { ...request, text: correction };
+    const dispatched = { ...semantic, request: { ...semantic.request, text: correction } };
+    const result = await evaluateCreativeAssignmentModelV1(submitted, dispatched, allowance);
+    expect(result).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'present', branchId: 'branch-1', clauseIds: [] } });
+    if (result.code === 'evaluated') expect(result.evaluation.evidence.map(row => row.channel)).toEqual(['mechanical', 'semantic']);
+    // The assignment's first request is history, not this submission's instruction: a descriptor
+    // that carries it is not the descriptor for this correction, and cannot settle its clause.
+    const mismatched = await evaluateCreativeAssignmentModelV1(submitted, semantic, allowance);
+    expect(mismatched).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'stop', clauseIds: ['clause-1'] } });
+    if (mismatched.code === 'evaluated') expect(mismatched.evaluation.evidence.map(row => row.channel)).toEqual(['mechanical']);
+  });
   it('keeps incoming stale semantic rows from bypassing unavailable or malformed review', async () => {
     const { request, semantic, allowance } = modelStageFixture();
     const good = await evaluateCreativeAssignmentModelV1(request, semantic, allowance);

@@ -4,7 +4,7 @@ import { creativeAssignmentFrameMatchesWorkV1 } from './assignmentEvidence';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentEvidenceV1 } from './assignmentValidation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import type { CreativeAssignmentStagePortsV1 } from './assignmentPorts';
-import type { CreativePartnerSemanticTransportResultV1 } from './providerStageComposition';
+import { creativePartnerSubmittedTextV1, type CreativePartnerSemanticTransportResultV1 } from './providerStageComposition';
 import { decideCreativeAssignmentRevisionV1 } from './assignmentRevisionPolicy';
 
 /** CP07 projects an already-dispatched exact request here; this shape conveys no permission. */
@@ -110,7 +110,9 @@ export async function evaluateCreativeAssignmentModelV1(request: EvaluateRequest
         && sent.graphDigest === request.frame.graphDigest && sent.frameId === request.frame.frameId
         && request.frame.branchId === request.draft.branchId && request.frame.graphDigest === request.draft.graphDigest
         && sameData(sent.context, request.brief.context) && sameData(sent.scope, request.scope)
-        && sent.text === request.brief.originalText
+        // CP1 §5: `originalText` is the assignment's first request, kept as history. A correction
+        // dispatches its own wording, so correlate against the words this submission sent.
+        && sent.text === creativePartnerSubmittedTextV1(request)
         && sameData(sent.clauses, request.brief.clauses.map(clause => ({ clauseId: clause.clauseId, text: clause.wording })))
         && sent.images.length === 2 && before?.role === 'reference' && after?.role === 'derived'
         && before.source.sourceDigest === request.draft.sourceDigest
