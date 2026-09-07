@@ -37,10 +37,6 @@ function askDetails(host: Locator, summary: string) {
   return host.locator(`details:has(> summary:text-is(${JSON.stringify(summary)}))`);
 }
 
-function askInterpretation(host: Locator) {
-  return askDetails(host, ASK_COPY.interpretation).locator('li');
-}
-
 async function openAskInterpretation(host: Locator) {
   const details = askDetails(host, ASK_COPY.interpretation);
   await expect(details).toHaveCount(1);
