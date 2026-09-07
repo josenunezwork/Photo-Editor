@@ -12,27 +12,12 @@ import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasType
 
 /**
  * These cases prove the ongoing protected appearance (CP0 §3, CP1 §9) against a mocked
- * native adapter. One thing is deliberately doubled: the capability-release gate, which
- * at this checkpoint still refuses a protected graph because the masked profile is not
- * yet promoted. The double strips ONLY the protection from the graph the real gate
- * scores, so every other rule it enforces — operations, region count, source tier,
- * ordering — is the real one, and these cases keep their meaning after the promotion.
- * Whether the registry actually admits a protection is pinned separately, by
- * `regionProtection.test.ts`, and proved on the product path by the browser journey.
+ * native adapter. The capability-release gate is the real one: since the masked profile was
+ * promoted (`capabilityRelease.ts`, `masked-pointwise-v1`), a protected graph is admitted by the
+ * registry itself, so these cases would go red if that row were demoted again. Whether the
+ * registry admits a protection is also pinned by `regionProtection.test.ts` and proved on the
+ * product path by the `cp-protection` browser journey.
  */
-vi.mock('@/lib/automation/agent/creativePartner/capabilityRelease', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/lib/automation/agent/creativePartner/capabilityRelease')>();
-  const unprotected = <T extends { graph: CreativeAssignmentGraphV1 }>(input: T): T => ({ ...input, graph: { ...input.graph, protection: null } });
-  return { ...actual,
-    creativeAssignmentOperationSupportV1: (input: Parameters<typeof actual.creativeAssignmentOperationSupportV1>[0]) =>
-      actual.creativeAssignmentOperationSupportV1(unprotected(input)),
-    creativeAssignmentGraphSupportV1: (input: Parameters<typeof actual.creativeAssignmentGraphSupportV1>[0]) =>
-      actual.creativeAssignmentGraphSupportV1(unprotected(input)),
-    CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: { ...actual.CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1,
-      'masked-pointwise-v1': { ...actual.CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1['masked-pointwise-v1'],
-        hostEnabled: true, resourceQualifiedPixels: 3_000_000, admission: 'native-and-resource-qualified' as const } },
-  };
-});
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
