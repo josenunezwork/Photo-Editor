@@ -25,6 +25,7 @@ import {
   type AssignmentLifecycleV1, type AssignmentWorkInputV1,
 } from './assignmentLifecycle';
 import { assignmentModeWaitsForBoundaryV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
+import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { decideCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDraftV1, seekCreativeAssignmentRevisionV1 } from '@/lib/automation/agent/creativePartner/assignmentRevisionPolicy';
@@ -328,7 +329,16 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       request = { ...request, brief, graph: interpretedGraph };
       update({ brief, execution: 'proposing' });
-      if (!current(attempt) || !await sharingBoundary(request)) return;
+      if (!current(attempt)) return;
+      const contextConflicts = creativeAssignmentContextConflictClauseIdsV1(brief);
+      if (contextConflicts.length > 0) {
+        const decision: CreativeAssignmentDecisionV1 = Object.freeze({ decisionId: `${attempt.attemptId}:context-conflict`, kind: 'constraint',
+          attempt, branchIds: Object.freeze([]), clauseIds: contextConflicts, delegatedResolutionAllowed: false });
+        update({ decision, execution: 'awaiting-choice', publicationReview: null,
+          inputContext: Object.freeze({ ...context(), decisionId: decision.decisionId }), announcement: announce('choice-required') });
+        return;
+      }
+      if (!await sharingBoundary(request)) return;
       const directDraft = directGraph ? await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId,
         branchId: `${attempt.attemptId}:demonstrated`, parentBranchId: attempt.parentBranchId, intentRevision: attempt.intentRevision, graph: directGraph }) : null;
       if (!await boundary(attempt)) return;

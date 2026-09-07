@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { applyCreativeAssignmentContextV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
@@ -1059,6 +1060,29 @@ describe('Creative Partner W1 local lifecycle', () => {
     f.send(); await until(f.controller, view => view.refusal === 'invalid-input');
     expect(f.stages.propose).not.toHaveBeenCalled();
     expect(f.stages.render).not.toHaveBeenCalled();
+  });
+
+  it('asks about checked project-context conflicts before rendering or sharing in every mode', async () => {
+    const selected = await projectContextMaterialFixtureV1();
+    const onSharingNeeded = vi.fn();
+    const f = fixture(false, { getOrigin: () => 'model', onSharingNeeded });
+    f.controller.host.notify({ type: 'context-installed', ...selected });
+    f.stages.interpret.mockImplementation(async request => applyCreativeAssignmentContextV1({ ...request,
+      brief: { ...request.brief, clauses: [{ ...creativeAssignmentBriefFixtureV1().clauses[0]!, operation: {
+        kind: 'temperature', temperaturePermille: -200, tintPermille: 0 } }] },
+      graph: { ...request.graph, operations: [{ instanceId: 'temperature', scope: { kind: 'whole-photo' },
+        kind: 'temperature', temperaturePermille: -200, tintPermille: 0 }] } }));
+    f.send('Make it cooler'); await until(f.controller, view => view.decision?.kind === 'constraint');
+    const decision = f.controller.client.getView().decision;
+    expect(decision?.clauseIds).toContain('clause-1');
+    for (const involvement of ['guide', 'collaborate', 'finish-draft'] as const) {
+      f.controller.client.dispatch({ type: 'set-involvement', involvement });
+      expect(f.controller.client.getView().decision).toBe(decision);
+    }
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.stages.render).not.toHaveBeenCalled();
+    expect(onSharingNeeded).not.toHaveBeenCalled();
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
   });
 
 });
