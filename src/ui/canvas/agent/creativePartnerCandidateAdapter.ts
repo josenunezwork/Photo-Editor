@@ -64,6 +64,7 @@ export interface CreativePartnerCandidateAdapterV1 {
   /** Original/reference both mean the immutable admitted original, not a regional protection reference. */
   captureProviderImage(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; role: 'original' | 'reference' | 'derived'; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<CreativePartnerNativeProviderCaptureV1 | CreativeAssignmentRefusedV1>;
   captureComparison(frame: CreativeAssignmentFrameV1, signal: AbortSignal, retainedBytes: number): Promise<CreativePartnerComparisonCaptureV1 | CreativeAssignmentRefusedV1>;
+  admitDraftGraph(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; draft: CreativeAssignmentDraftV1 }>, signal: AbortSignal): Promise<Readonly<{ code: 'admitted'; capability: 'admitted'; protection: 'compatible' }> | CreativeAssignmentRefusedV1>;
   readOnlyKeptGraph(): CreativePartnerKeptGraphSnapshotV1 | null;
   getSource(): CreativeAssignmentSourceV1;
   isFrameCurrent(frame: CreativeAssignmentFrameV1): boolean;
@@ -424,6 +425,20 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return Object.freeze({ code: 'captured', frame, pixels: Object.freeze(pixels),
           thumbnail: Object.freeze({ imageUrl: pngDataUrl(png), width: thumb.width, height: thumb.height, coordinate: 'top-left' }) });
       } catch { return refused('proof-unavailable'); }
+    },
+    async admitDraftGraph(input, signal) {
+      const attempt = parseCreativeAssignmentAttemptV1(input.attempt);
+      const draft = await verifyCreativeAssignmentDraftV1(input.draft);
+      if (!attempt || !draft || signal.aborted || !anchorCurrent() || !same(attempt.source, source)
+        || draft.sourceDigest !== sourceDigest || draft.assignmentId !== attempt.assignmentId
+        || draft.intentRevision !== attempt.intentRevision || draft.parentBranchId !== attempt.parentBranchId) return refused('stale-attempt');
+      if (draft.graph.protection) return refused('proof-unavailable');
+      if (draft.graph.regions.some(region => !same(masks.get(region.acceptanceId)?.region, region))) return refused('stale-region');
+      const result = ports.compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: draft.graph,
+        ownedIds: ids(draft.graph, false), regions: draft.graph.regions });
+      if (result.code !== 'compiled') return result;
+      if (signal.aborted || !anchorCurrent()) return refused('stale-source');
+      return Object.freeze({ code: 'admitted', capability: 'admitted', protection: 'compatible' });
     },
     readOnlyKeptGraph() {
       if (!anchorCurrent() || !committedDraft || !committedPublicationId || !committedCommand) return null;

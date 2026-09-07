@@ -242,4 +242,13 @@ describe('Creative Partner private native candidate correlation', () => {
     expect((await h.adapter.keep(review)).code).toBe('committed'); h.adapter.dispose();
   });
 
+  it('admits a closed revision graph without minting display, proof or Keep authority', async () => {
+    const h = await harness(); const r = await h.request(1);
+    expect(await h.adapter.admitDraftGraph(r, r.controller.signal)).toEqual({ code: 'admitted', capability: 'admitted', protection: 'compatible' });
+    expect(h.waits.size).toBe(0); expect(h.ports.previewTransientDocument).not.toHaveBeenCalled();
+    expect(h.adapter.native.isCurrent(r.attempt)).toBe(false); expect(h.adapter.preparePublicationReview(r.attempt, r.draft.branchId)).toHaveProperty('code', 'refused');
+    expect((await h.adapter.admitDraftGraph({ ...r, draft: { ...r.draft, graphDigest: '0'.repeat(64) } }, r.controller.signal)).code).toBe('refused');
+    h.adapter.dispose();
+  });
+
 });
