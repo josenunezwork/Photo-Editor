@@ -116,6 +116,10 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision, evidence: [] })).not.toBeNull();
     expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision: { ...decision, delegatedResolutionAllowed: true }, evidence: [] })).toBeNull();
     expect(parseCreativeAssignmentEvaluationV1({ disposition: 'publish', branchId: 'branch-1', clauseIds: [], evidence: [] })).toBeNull();
+    const revision = { ...decision, decisionId: 'opaque-id', kind: 'revision-choice', branchIds: ['incumbent'], clauseIds: ['unmet-clause'], delegatedResolutionAllowed: true };
+    expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision: revision, evidence: [] })).not.toBeNull();
+    expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision: { ...revision, branchIds: [] }, evidence: [] })).toBeNull();
+    expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision: { ...revision, clauseIds: ['one', 'two'] }, evidence: [] })).toBeNull();
   });
   it('requires exact bounded publication review correlation without accepting serialized authority', () => {
     const review = { reviewId: 'review-1', branchId: 'branch-1', graphDigest: 'b'.repeat(64), source: creativeAssignmentSourceFixtureV1(), finalFrameId: 'frame-1', proofDigests: ['c'.repeat(64)], destination: 'active-document', count: 1 };

@@ -207,9 +207,10 @@ function evaluation(value: unknown): boolean {
   if (value.disposition === 'ask') {
     if (!fields(value, 'disposition decision evidence') || !fields(value.decision, 'decisionId kind attempt branchIds clauseIds delegatedResolutionAllowed')) return false;
     const decision = value.decision;
-    return id(decision.decisionId) && oneOf(decision.kind, 'meaningful-local|taste|clarification|permission|target|constraint|keep-review|partial|no-change|recovery')
+    return id(decision.decisionId) && oneOf(decision.kind, 'revision-choice|meaningful-local|taste|clarification|permission|target|constraint|keep-review|partial|no-change|recovery')
       && attempt(decision.attempt) && ids(decision.branchIds, 3) && ids(decision.clauseIds, 8) && typeof decision.delegatedResolutionAllowed === 'boolean'
-      && (!decision.delegatedResolutionAllowed || oneOf(decision.kind, 'meaningful-local|taste'));
+      && (!decision.delegatedResolutionAllowed || oneOf(decision.kind, 'revision-choice|meaningful-local|taste'))
+      && (decision.kind !== 'revision-choice' || decision.branchIds.length === 1 && decision.clauseIds.length === 1);
   }
   if (value.disposition === 'revise') return fields(value, 'disposition branchId clauseIds graph evidence') && id(value.branchId) && ids(value.clauseIds, 8) && value.clauseIds.length > 0 && graph(value.graph);
   return fields(value, 'disposition branchId clauseIds evidence') && oneOf(value.disposition, 'present|no-change|stop') && optionalId(value.branchId) && ids(value.clauseIds, 8);

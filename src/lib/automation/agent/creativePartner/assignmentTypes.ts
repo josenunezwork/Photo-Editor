@@ -195,7 +195,7 @@ export type CreativeAssignmentPublicationOutcomeV1 =
   | Readonly<{ code: 'committed'; reviewId: string; branchId: string; anchor: CreativeAssignmentCommitAnchorV1 }>
   | Readonly<{ code: 'refused'; reviewId: string; reason: CreativeAssignmentRefusalV1 }>
   | Readonly<{ code: 'uncertain'; reviewId: string }>;
-export type CreativeAssignmentDecisionKindV1 = 'meaningful-local' | 'taste' | 'clarification' | 'permission' | 'target' | 'constraint' | 'keep-review' | 'partial' | 'no-change' | 'recovery';
+export type CreativeAssignmentDecisionKindV1 = 'revision-choice' | 'meaningful-local' | 'taste' | 'clarification' | 'permission' | 'target' | 'constraint' | 'keep-review' | 'partial' | 'no-change' | 'recovery';
 export interface CreativeAssignmentDecisionV1 {
   readonly decisionId: string;
   readonly kind: CreativeAssignmentDecisionKindV1;
