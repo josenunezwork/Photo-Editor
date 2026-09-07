@@ -258,11 +258,20 @@ export function automationBridgeHealth(input: AutomationBridgeHealthInput): Auto
  *
  * ## Why it is absent from production
  * A person must never be able to wedge a runner. The entry point is installed
- * only under `import.meta.env.DEV`, both functions refuse outside it, and the
- * production build carries neither {@link SERIES_RUNNER_HOLD_DEV_ONLY} nor the
- * `__gimpshopSeriesRunnerHold` property name: with both call sites eliminated
- * as dead branches, the whole section is unreferenced and dropped. Grepping a
- * production bundle for either literal is the standing proof.
+ * only under `import.meta.env.DEV` and both functions refuse outside it, so
+ * with the install and the runner's read both eliminated as dead branches the
+ * whole section is unreferenced and Rollup drops it.
+ *
+ * The standing proof is a grep of a real build for `__gimpshopSeriesRunnerHold`,
+ * and that string specifically: it is a property of `window`, so no minifier
+ * renames it, and it is the only way into the hold from a page. Measured on
+ * 2026-09-07 — present in one chunk of a `NODE_ENV=development vite build`,
+ * absent from every file of a production `vite build` (102 chunks; the only
+ * residue anywhere is the identifier `awaitSeriesRunnerHold` in one hidden
+ * `.js.map` name table, which ships no code and which no chunk references,
+ * `sourcemap: 'hidden'`). {@link SERIES_RUNNER_HOLD_DEV_ONLY} is a source-level
+ * fail-closed refusal rather than a second grep target: its branch is dead in a
+ * development build and dropped from a production one, so it appears in neither.
  *
  * ## What it is NOT
  * It is not a product pause and grants no authority. It suspends the runner

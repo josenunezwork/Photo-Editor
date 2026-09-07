@@ -154,6 +154,22 @@ test is instead imported by that same pinned `scripts/agent-run-live-admission.t
 files beside the evaluator sources unless the pins and importer topology are deliberately revised;
 do not tidy this directory by extension.
 
+The same bridge module carries one **development-only** seam, added for R113 and absent from
+production builds: `holdSeriesRunner()` in `src/lib/automation/recipe/bridge.ts` returns a release
+function, and a series runner reads `awaitSeriesRunnerHold()` at every target boundary before it
+reads its stop flag. It exists for the one shape of case that cannot be made deterministic by
+waiting better — proving what a Stop preserves, which is only observable while work remains. Warming
+the press is not enough there: lane test-hardening measured a ~30x margin and the race still returned
+about one run in three, because the contended resource is the page's main thread, the same thread
+Playwright's actionability polling needs (root findings R93 and R113). A case takes the hold before
+the acceptance press, keeps the returned release in page scope (`page.evaluate` cannot return a
+function), presses Stop, then releases; the runner sees the stop flag first and parks. It is not a
+product pause and grants no authority — the hold is unreachable in production, where the install and
+every read are dead branches Rollup drops. Prove that before shipping any change to it: a production
+`vite build` must carry no `__gimpshopSeriesRunnerHold` (a `window` property, so no minifier renames
+it), while a `NODE_ENV=development vite build` carries it in one chunk. Nothing else may use the
+hold; a spec that reaches for it to paper over a missing signal is using it wrong.
+
 ## 2. Waiting: the non-negotiables
 
 - **No `waitForTimeout`, ever.** Wait on a real signal: a resolved value, an event, or a polled
