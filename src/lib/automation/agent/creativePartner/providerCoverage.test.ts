@@ -89,14 +89,22 @@ it('cannot promote unapproved replacement sharing through Continue; cancel resto
   expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
 });
 
-it('coarse propose preflight leaves the final revision and review to exact request admission', () => {
+it('admits a proposal only while the reserved remainder can still fund one', () => {
   const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
-  for (let index = 0; index < 4; index++) {
-    const token = coverage.reserve({ ...request(), requestId: `request-${index}` }, 'd'.repeat(64))!;
+  const spend = (requestId: string) => {
+    const token = coverage.reserve({ ...request(), requestId }, 'd'.repeat(64))!;
     coverage.beginDispatch(token); coverage.settle(token, 'completed');
-  }
+  };
+  for (let index = 0; index < 3; index++) spend(`request-${index}`);
+  // Three of six spent: CP0 §7's two requests held back for checking and revision still leave one.
   expect(coverage.port.admit(request().attempt, 'propose')).toEqual({ code: 'admitted' });
+  spend('request-3');
+  // The preflight now answers for the purpose the stage will actually reserve. Admitting a proposal
+  // here would raise a sharing review promising a request `reserve` then refuses.
+  expect(coverage.port.admit(request().attempt, 'propose')).toEqual({ code: 'refused', reason: 'allowance-exhausted' });
   expect(coverage.reserve({ ...request(), requestId: 'optional' }, 'd'.repeat(64))).toBeNull();
+  // Checking work already produced, and the single bounded revision, stay fundable and admitted.
+  expect(coverage.port.admit(request().attempt, 'evaluate')).toEqual({ code: 'admitted' });
   expect(coverage.reserve({ ...request(), requestId: 'revision', purpose: 'revision' }, 'd'.repeat(64))).not.toBeNull();
 });
 

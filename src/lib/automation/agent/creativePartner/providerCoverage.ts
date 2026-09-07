@@ -47,10 +47,17 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
   const invalidateHandles = () => { generation++; for (const lease of leases.values()) lease.controller.abort(); };
   const port: CreativeAssignmentCoveragePortV1 = {
     getSnapshot: () => ledger?.getSnapshot() ?? Object.freeze({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 6, modelAttemptsSpent: 0, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1, activeMillisecondsSpent: 0, activeMillisecondsLimit: 120_000, expiresAt: null }),
-    admit(attempt, _stage) {
+    /**
+     * CP0 §7 holds two requests back for checking and revision, so a proposal needs more remaining
+     * allowance than a review does. Answering every stage on the review threshold let the runtime
+     * raise a sharing review for a request `reserve` would then refuse — a review that cannot fund
+     * what it authorizes. Ask the ledger about the purpose this stage will actually reserve. This
+     * still grants nothing, reserves nothing and spends nothing.
+     */
+    admit(attempt, stage) {
       if (!current()) return { code: 'refused', reason: 'permission-required' };
       if (!attemptCurrent(attempt)) return { code: 'refused', reason: 'stale-attempt' };
-      return ledger!.canRequest('review') ? { code: 'admitted' } : { code: 'refused', reason: 'allowance-exhausted' };
+      return ledger!.canRequest(stage === 'propose' ? 'proposal' : 'review') ? { code: 'admitted' } : { code: 'refused', reason: 'allowance-exhausted' };
     },
     revoke() { live = false; invalidateHandles(); ledger?.stop(); },
     continue(source) {

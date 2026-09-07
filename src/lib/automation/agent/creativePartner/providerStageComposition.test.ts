@@ -131,6 +131,19 @@ describe('CP07 actual stage composition', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 2, modelAttemptsSpent: 1 });
   });
+  it('answers the preflight for the request a propose stage will actually reserve', async () => {
+    const { helper, request, approve } = await fixture(); await approve();
+    for (let index = 0; index < 4; index++) expect((await helper.stages.propose(request, signal())).code).toBe('proposed');
+    expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 4, requestsLimit: 6 });
+    // CP0 §7 holds the last two requests back for checking and revision. The runtime sees only this
+    // port, so an `admitted` here is what raises a sharing review the allowance cannot then fund.
+    expect(helper.coverage.admit(request.attempt, 'propose')).toEqual({ code: 'refused', reason: 'allowance-exhausted' });
+    // And the exact admission agrees: the request is never prepared, and nothing is spent for it.
+    expect((await helper.stages.propose(request, signal())).code).toBe('refused');
+    // Checking work already produced remains fundable, so that stage stays admitted.
+    expect(helper.coverage.admit(request.attempt, 'evaluate')).toEqual({ code: 'admitted' });
+    expect(helper.coverage.getSnapshot().requestsSpent).toBe(4);
+  });
   it('charges a model revision request and its render exactly once, refusing a second revision', async () => {
     const { helper, request, approve } = await fixture(); await approve();
     const revision = await helper.proposeRevision(request, signal()); expect(revision.code).toBe('proposed'); if (revision.code !== 'proposed') return;
