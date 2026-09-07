@@ -14,10 +14,11 @@ export interface CreativePartnerCoverageHostV1 {
 export interface CreativePartnerCoverageReviewV1 { readonly token: object; readonly scope: CreativePartnerSharingScopeV1; }
 /** Host-local authority. Only the explicitly reviewed approval activates this factory. */
 export function createCreativePartnerCoverageV1(input: unknown, host: CreativePartnerCoverageHostV1, clock?: CreativePartnerProviderClockV1) {
-  let scope = parseCreativePartnerSharingScopeV1(input);
-  if (!scope) return null;
-  const identity = scope;
-  let pending: CreativePartnerCoverageReviewV1 | null = Object.freeze({ token: Object.freeze({}), scope });
+  const initialScope = parseCreativePartnerSharingScopeV1(input);
+  if (!initialScope) return null;
+  const identity = initialScope;
+  let scope: CreativePartnerSharingScopeV1 | null = null;
+  let pending: CreativePartnerCoverageReviewV1 | null = Object.freeze({ token: Object.freeze({}), scope: initialScope });
   let live = false, closed = false, generation = 0;
   let ledger: ReturnType<typeof createCreativePartnerProviderLedgerV1> | null = null;
   const leases = new Map<object, { reservation: object; request: CreativePartnerProviderRequestV1; generation: number; controller: AbortController }>();
@@ -48,7 +49,7 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
     },
     revoke() { live = false; invalidateHandles(); ledger?.stop(); },
     continue(source) {
-      if (closed || !scopeCurrent() || !sourceCovered(source) || !ledger || !ledger.continue()) return { code: 'refused', reason: 'permission-required' };
+      if (closed || pending !== null || !scopeCurrent() || !sourceCovered(source) || !ledger || !ledger.continue()) return { code: 'refused', reason: 'permission-required' };
       live = true; return { code: 'covered' };
     },
   };
@@ -56,18 +57,25 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
     port: Object.freeze(port),
     getReview: () => pending,
     approve(token: object): boolean {
-      if (closed || !pending || token !== pending.token || !scopeCurrent() || !scope!.sources.every(sourceCovered)) return false;
-      // Consuming the only prepared token prevents repeated approval from resetting accounting.
-      pending = null;
+      const review = pending;
+      if (closed || !review || token !== review.token
+        || !safely(() => host.contextIsCurrent(review.scope.context))
+        || !review.scope.sources.every(source => safely(() => host.sourceIsCovered(source, review.scope.sources)))) return false;
+      // Install a replacement only after its own exact approval. Continue cannot promote a pending review.
       if (!ledger) ledger = createCreativePartnerProviderLedgerV1(identity.agreementId, clock);
       else if (ledger.getSnapshot().status === 'revoked' && !ledger.continue()) return false;
       if (ledger.getSnapshot().status !== 'current') return false;
+      scope = review.scope; pending = null;
       live = true; return true;
+    },
+    cancelScopeReview(): void {
+      pending = null;
+      // The old agreement remains stopped; explicit Continue can revalidate it.
     },
     prepareScope(replacement: unknown): CreativePartnerCoverageReviewV1 | null {
       const next = parseCreativePartnerSharingScopeV1(replacement);
       if (closed || !next || next.agreementId !== identity.agreementId || next.assignmentId !== identity.assignmentId || next.sessionId !== identity.sessionId) return null;
-      live = false; invalidateHandles(); ledger?.stop(); scope = next;
+      live = false; invalidateHandles(); ledger?.stop();
       pending = Object.freeze({ token: Object.freeze({}), scope: next }); return pending;
     },
     reserve(inputRequest: unknown, payloadDigest: string): object | null {

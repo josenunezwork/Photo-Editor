@@ -72,3 +72,19 @@ describe('private reviewed CP coverage', () => {
     coverage.close(); expect(coverage.port.continue(request().attempt.source).code).toBe('refused');
   });
 });
+
+it('cannot promote unapproved replacement sharing through Continue; cancel restores only old coverage', () => {
+  const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
+  const sent = coverage.reserve(request(), 'd'.repeat(64))!; coverage.beginDispatch(sent); coverage.settle(sent, 'completed');
+  const changed = { ...scope(), selectedText: ['Private additional text'], model: 'another-model' };
+  const review = coverage.prepareScope(changed)!;
+  expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'refused', reason: 'permission-required' });
+  const changedRequest = { ...request(), requestId: 'changed-request', text: changed.selectedText[0], model: changed.model, clauses: [{ clauseId: 'clause-1', text: changed.selectedText[0] }] };
+  expect(coverage.reserve(changedRequest, 'd'.repeat(64))).toBeNull();
+  coverage.cancelScopeReview();
+  expect(coverage.approve(review.token)).toBe(false);
+  expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'covered' });
+  expect(coverage.reserve(changedRequest, 'd'.repeat(64))).toBeNull();
+  expect(coverage.reserve({ ...request(), requestId: 'original-scope-request' }, 'd'.repeat(64))).not.toBeNull();
+  expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+});
