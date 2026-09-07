@@ -208,7 +208,7 @@ describe('Creative Partner native candidate, proof and history', () => {
             const frozen = await adapter.freezeProtection({ region: adopted.region, committedBranchId: treated.result.draft.branchId }, new AbortController().signal);
             if (frozen.code !== 'frozen') throw new Error(`Freeze: ${frozen.reason}`);
             const protectedDraft = await request(-200, regions, frozen.protection); await publish(protectedDraft);
-            const protectedDocument = store.useEditorStore.getState().document!; const protectedId = protectedDocument.layers.at(-1)!.id;
+            const protectedDocument = store.useEditorStore.getState().document!; const protectedId = protectedDocument.layers[protectedDocument.layers.length - 1]!.id;
             renderer.invalidate(); const protectedNative = renderer.captureCreativeNativeSnapshot(protectedDocument)!;
             renderer.invalidate(); const currentOutside = renderer.captureCreativeNativeSnapshot({ ...protectedDocument, layers: protectedDocument.layers.slice(0, -1) })!;
             let endpointExact = true; let outsideChanged = false;
