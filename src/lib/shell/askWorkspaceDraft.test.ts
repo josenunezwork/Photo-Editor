@@ -1,0 +1,46 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { publishAgentWorkspaceGoalDraft, consumeAgentWorkspaceGoalDraft, useAgentWorkspaceGoalDraftStore } from './agentWorkspaceGoalDraft';
+import { ASK_WORKSPACE_DRAFT_CHAR_CAP, consumeAskWorkspaceDraft, publishAskWorkspaceDraft, setAskWorkspaceComposerOccupied, useAskWorkspaceDraftStore } from './askWorkspaceDraft';
+
+beforeEach(() => {
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false, nextSequence: 1 });
+  useAgentWorkspaceGoalDraftStore.setState({ pending: null, composerOccupied: false });
+});
+
+describe('recipient-specific Ask drafts', () => {
+  it('consumes once for the exact recipient sequence while legacy drafts remain independent', () => {
+    publishAgentWorkspaceGoalDraft('legacy brief');
+    expect(publishAskWorkspaceDraft('  warmer, preserve framing  ')).toBe('published');
+    const first = useAskWorkspaceDraftStore.getState().pending!;
+    expect(consumeAskWorkspaceDraft(first.sequence + 1)).toBeNull();
+    expect(consumeAgentWorkspaceGoalDraft()).toBe('legacy brief');
+    expect(consumeAskWorkspaceDraft(first.sequence)).toBe('warmer, preserve framing');
+    expect(consumeAskWorkspaceDraft(first.sequence)).toBeNull();
+    expect(publishAskWorkspaceDraft('cooler')).toBe('published');
+    expect(useAskWorkspaceDraftStore.getState().pending!.sequence).toBeGreaterThan(first.sequence);
+    expect(consumeAskWorkspaceDraft(first.sequence)).toBeNull();
+    expect(consumeAgentWorkspaceGoalDraft()).toBeNull();
+  });
+
+  it('never overwrites an unsent composer or a pending request', () => {
+    setAskWorkspaceComposerOccupied(true);
+    expect(publishAskWorkspaceDraft('new request')).toBe('occupied');
+    expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+    setAskWorkspaceComposerOccupied(false);
+    expect(publishAskWorkspaceDraft('first request')).toBe('published');
+    const first = useAskWorkspaceDraftStore.getState().pending!;
+    expect(publishAskWorkspaceDraft('replacement')).toBe('pending');
+    setAskWorkspaceComposerOccupied(true);
+    expect(consumeAskWorkspaceDraft(first.sequence)).toBeNull();
+    expect(useAskWorkspaceDraftStore.getState().pending).toEqual(first);
+    setAskWorkspaceComposerOccupied(false);
+    expect(consumeAskWorkspaceDraft(first.sequence)).toBe(first.text);
+  });
+
+  it('rejects empty and oversized requests without silently dropping their ending', () => {
+    expect(publishAskWorkspaceDraft('  ')).toBe('empty');
+    expect(publishAskWorkspaceDraft('x'.repeat(ASK_WORKSPACE_DRAFT_CHAR_CAP + 1))).toBe('too-long');
+    expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+    expect(publishAskWorkspaceDraft('x'.repeat(ASK_WORKSPACE_DRAFT_CHAR_CAP))).toBe('published');
+  });
+});
