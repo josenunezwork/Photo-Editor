@@ -62,14 +62,12 @@ describe('Creative Partner native candidate, proof and history', () => {
             if ('kind' in request) return { code: 'released' };
             for (const resource of request.resources) {
               temporary.add(resource.layerId);
-              if (resource.kind === 'duplicate-raster') { if (!renderer.copyLayerTexture(resource.sourceLayerId, resource.layerId)) return { code: 'unavailable' }; }
-              else {
-                if (renderer.layerResourceAbsent(resource.layerId)) {
-                  const layer = preview?.layers.find(value => value.id === resource.layerId);
-                  if (!layer) return { code: 'unavailable' }; renderer.createMask(layer, 0);
-                }
-                renderer.resources.uploadMaskData(resource.layerId, resource.width, resource.height, resource.data);
+              if (resource.kind === 'duplicate-raster') throw new Error('Masked backend unexpectedly duplicated a raster carrier');
+              if (renderer.layerResourceAbsent(resource.layerId)) {
+                const layer = preview?.layers.find(value => value.id === resource.layerId);
+                if (!layer) return { code: 'unavailable' }; renderer.createMask(layer, 0);
               }
+              renderer.resources.uploadMaskData(resource.layerId, resource.width, resource.height, resource.data);
             }
             return { code: 'installed', installedLayerIds: [...temporary] };
           },

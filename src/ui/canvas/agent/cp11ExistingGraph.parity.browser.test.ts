@@ -149,9 +149,8 @@ async function runFixture(page: Page, scenario: Scenario) {
           if ('kind' in request) return { code: 'released' };
           for (const resource of request.resources) {
             temporary.add(resource.layerId);
-            if (resource.kind === 'duplicate-raster') {
-              if (!renderer.copyLayerTexture(resource.sourceLayerId, resource.layerId)) return { code: 'unavailable' };
-            } else renderer.resources.uploadMaskData(resource.layerId, resource.width, resource.height, resource.data);
+            if (resource.kind === 'duplicate-raster') throw new Error('Masked backend unexpectedly duplicated a raster carrier');
+            renderer.resources.uploadMaskData(resource.layerId, resource.width, resource.height, resource.data);
           }
           return { code: 'installed', installedLayerIds: [...temporary] };
         },
