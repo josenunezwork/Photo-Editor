@@ -361,7 +361,9 @@
         "src/ui/canvas/agent/partner/creativePartnerContextHost.test.ts",
         "src/ui/automation/agentRun/AgentRunWorkspace.tsx",
         "src/ui/automation/agentRun/AgentRunWorkspace.test.tsx",
-        "src/ui/automation/agentRun/AgentRunWorkspace.goalComposer.test.tsx"
+        "src/ui/automation/agentRun/AgentRunWorkspace.goalComposer.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost.ts",
+        "src/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost.test.ts"
       ]
     },
     "CP07": {
@@ -515,7 +517,11 @@
         "experiments/cp19-rollback/schema5-rollback.browser.spec.ts",
         "experiments/cp19-rollback/fixtureProbe.ts",
         "experiments/cp19-rollback/build-fixtures.mjs",
-        "experiments/cp19-rollback/serve-fixtures.mjs"
+        "experiments/cp19-rollback/serve-fixtures.mjs",
+        "experiments/cp19-rollback/build-final-artifacts.mjs",
+        "experiments/cp19-rollback/serve-final-artifacts.mjs",
+        "experiments/cp19-rollback/playwright.cp19-artifacts.config.ts",
+        "experiments/cp19-rollback/ask-artifacts.browser.spec.ts"
       ]
     }
   }
