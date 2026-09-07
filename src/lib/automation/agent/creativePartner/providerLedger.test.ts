@@ -63,6 +63,22 @@ describe('covered provider accounting', () => {
     ledger.stop(); ledger.continue();
     expect(ledger.getSnapshot()).toMatchObject({ modelAttemptsSpent: 3, automaticRevisionsSpent: 1 });
   });
+  it('refuses an uncheckable model render when all review capacity is spent or reserved', () => {
+    const { ledger } = fixture();
+    for (let index = 0; index < 5; index++) {
+      const token = ledger.reserve(`spent-${index}`, 'review', 'digest')!;
+      ledger.dispatch(token); ledger.settle(token, 'completed');
+    }
+    const last = ledger.reserve('last-review', 'review', 'digest')!;
+    expect(ledger.beginModelAttempt('no-check-capacity', true)).toBe(false);
+    expect(ledger.getSnapshot()).toMatchObject({ modelAttemptsSpent: 0, automaticRevisionsSpent: 0 });
+    ledger.settle(last, 'cancelled');
+    expect(ledger.beginModelAttempt('with-check-capacity', true)).toBe(true);
+    const check = ledger.reserve('actual-check', 'review', 'digest')!;
+    ledger.dispatch(check); ledger.settle(check, 'completed');
+    expect(ledger.beginModelAttempt('after-all-checks', false)).toBe(false);
+    expect(ledger.getSnapshot()).toMatchObject({ requestsSpent: 6, modelAttemptsSpent: 1, automaticRevisionsSpent: 1 });
+  });
   it('counts active work separately from waiting, expires while waiting, closes at 120 active seconds', () => {
     const first = fixture();
     const token = first.ledger.beginActiveStage()!;

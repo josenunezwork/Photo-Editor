@@ -70,7 +70,7 @@ export function createCreativePartnerProviderLedgerV1(allowanceId: string, clock
     beginModelAttempt(candidateId: string, automaticRevision: boolean, revisionRequestId?: string): boolean {
       const revisionAlreadyCharged = revisionRequestId !== undefined && revisionRequests.has(revisionRequestId);
       if (revisionRequestId !== undefined && !revisionAlreadyCharged) return false;
-      if (!room() || usedCandidates.has(candidateId) || modelAttemptsSpent >= LIMITS.modelAttempts
+      if (!room() || remaining() < 1 || usedCandidates.has(candidateId) || modelAttemptsSpent >= LIMITS.modelAttempts
         || automaticRevision && !revisionAlreadyCharged && automaticRevisionsSpent >= LIMITS.automaticRevisions) return false;
       usedCandidates.add(candidateId); modelAttemptsSpent++;
       if (automaticRevision && !revisionAlreadyCharged) automaticRevisionsSpent++;
