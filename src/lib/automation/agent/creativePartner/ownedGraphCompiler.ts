@@ -8,7 +8,7 @@ import type {
   CreativeAssignmentCompilerPortV1, CreativeAssignmentNativeIdsV1,
 } from './assignmentPorts';
 import type { CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
-import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
+import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 import { parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
 import { preservesCreativePartnerExistingGraphV1, snapshotCreativePartnerExistingGraphV1 } from './existingGraphSnapshot';
@@ -70,13 +70,15 @@ function sameModel(left: unknown, right: unknown, depth = 0): boolean {
   });
 }
 
-function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: readonly EffectId[]): AdjustmentNode[] | null {
-  if (operations.length !== ids.length || operations.length > 2) return null;
+function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: readonly EffectId[], regional = false): AdjustmentNode[] | null {
+  if (operations.length !== ids.length || operations.length > 7) return null;
   let previous = -1;
   const nodes: AdjustmentNode[] = [];
   for (let index = 0; index < operations.length; index++) {
     const operation = operations[index]!, id = ids[index]!;
-    const order = operation.kind === 'exposure' ? 0 : operation.kind === 'temperature' ? 1 : -1;
+    if (regional && operation.kind !== 'exposure' && operation.kind !== 'temperature') return null;
+    if (regional && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
+    const order = CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.indexOf(operation.kind);
     if (order <= previous || id.instanceId !== operation.instanceId) return null;
     const { instanceId: _instance, scope: _scope, ...value } = operation;
     const node = mapCreativeAssignmentTreatmentV1(value, id.effectId);
@@ -142,7 +144,7 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     if (locals.length > 0) {
       const carrier = ids.regionCarriers[0]!;
       if (carrier.regionId !== graph.regions[0]!.regionId) return refused('stale-region');
-      const inherited = mappedStage(globals, carrier.inheritedEffects), local = mappedStage(locals, carrier.localEffects);
+      const inherited = mappedStage(globals, carrier.inheritedEffects), local = mappedStage(locals, carrier.localEffects, true);
       if (!inherited || !local) return refused('ownership-changed');
       const layer = structuredClone(source.layers[0]!);
       layer.id = carrier.layerId; layer.hasMask = true; layer.maskEnabled = true; layer.maskLinked = true;

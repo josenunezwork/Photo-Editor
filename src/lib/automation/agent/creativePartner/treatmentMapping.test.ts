@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 
-describe('Creative Partner W1 native treatment mapping', () => {
+describe('Creative Partner native treatment mapping', () => {
   it('uses EV and temperature units without conflating two different native effects', () => {
     expect(mapCreativeAssignmentTreatmentV1({ kind: 'exposure', exposureMilliEv: 250 }, 'e')).toEqual({
       id: 'e', type: 'exposure', params: { exposure: .25, blackLevel: 0 }, enabled: true, opacity: 1,
@@ -27,12 +27,12 @@ describe('Creative Partner W1 native treatment mapping', () => {
     { kind: 'temperature', temperaturePermille: 601, tintPermille: 0 },
     { kind: 'temperature', temperaturePermille: -601, tintPermille: 0 },
     { kind: 'temperature', temperaturePermille: .1, tintPermille: 0 },
-    { kind: 'temperature', temperaturePermille: 0, tintPermille: 1 },
-    { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 100 },
-    { kind: 'vibrance', vibrancePermille: 100, saturationPermille: 0 },
-    { kind: 'clarity', amountPermille: 100, radiusPixels: 10 },
-    { kind: 'gaussian-blur', stdDevMilliPixels: 1000 },
-    { kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0 },
+    { kind: 'temperature', temperaturePermille: 0, tintPermille: 251 },
+    { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 301 },
+    { kind: 'vibrance', vibrancePermille: 401, saturationPermille: 0 },
+    { kind: 'clarity', amountPermille: 100, radiusPixels: 65 },
+    { kind: 'gaussian-blur', stdDevMilliPixels: 24001 },
+    { kind: 'sharpen', stdDevMilliPixels: 239, scalePermille: 600, thresholdPermille: 0 },
   ])('refuses unqualified or invalid values rather than clamping: %j', value => {
     expect(mapCreativeAssignmentTreatmentV1(value, 'e')).toBeNull();
   });
@@ -43,6 +43,17 @@ describe('Creative Partner W1 native treatment mapping', () => {
     first.params.exposure = 8;
     expect(mapCreativeAssignmentTreatmentV1(operation, 'e')!.params.exposure).toBe(.25);
     expect(operation.exposureMilliEv).toBe(250);
+  });
+
+  it.each<readonly [CreativeAssignmentOperationValueV1, string, Record<string, number>]>([
+    [{ kind: 'temperature', temperaturePermille: 600, tintPermille: -250 }, 'color-temperature', { temperature: .6, tint: -.25 }],
+    [{ kind: 'brightness-contrast', brightnessPermille: -300, contrastPermille: 300 }, 'brightness-contrast', { brightness: -.3, contrast: .3 }],
+    [{ kind: 'vibrance', vibrancePermille: -400, saturationPermille: 400 }, 'vibrance', { vibrance: -.4, saturation: .4 }],
+    [{ kind: 'clarity', amountPermille: -300, radiusPixels: 64 }, 'clarity', { amount: -.3, radius: 64 }],
+    [{ kind: 'gaussian-blur', stdDevMilliPixels: 24000 }, 'gaussian-blur', { stdDevX: 24, stdDevY: 24 }],
+    [{ kind: 'sharpen', stdDevMilliPixels: 240, scalePermille: 1500, thresholdPermille: 100 }, 'sharpen', { stdDev: .24, scale: 1.5, threshold: .1 }],
+  ])('maps bounded %j to its literal native units and parameters', (value, type, params) => {
+    expect(mapCreativeAssignmentTreatmentV1(value, 'node')).toEqual({ id: 'node', type, params, enabled: true, opacity: 1 });
   });
 
   it('uses the strict value parser before reading getter-bearing or extended records', () => {

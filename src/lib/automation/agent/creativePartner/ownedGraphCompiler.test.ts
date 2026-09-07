@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { CreativeAssignmentCompileInputV1, CreativeAssignmentCompiledV1, CreativeAssignmentNativeIdsV1 } from './assignmentPorts';
-import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentRegionV1 } from './assignmentTypes';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRegionV1 } from './assignmentTypes';
 import { compileCreativeAssignmentGraphV1, creativeAssignmentPreparedGraphsMatchV1 } from './ownedGraphCompiler';
 
 const sourceDigest = 'a'.repeat(64);
@@ -266,6 +266,33 @@ describe('Creative Partner existing graph preservation', () => {
     for (const tier of ['S2', 'S3'] as const) {
       const current = edited(tier), regional = graph(true);
       expect(compileCreativeAssignmentGraphV1({ ...current, graph: regional, regions: regional.regions }).code).toBe('refused');
+    }
+  });
+});
+
+describe('Creative Partner seven-operation compiler envelope', () => {
+  it.each(['gaussian-blur', 'sharpen'] as const)('builds exact ordered native nodes with %s while preserving an existing prefix', spatial => {
+    const request = input();
+    request.sourceDocument.layers[0]!.effects = [{ id: 'user-exposure', type: 'exposure', params: { exposure: .2 }, enabled: false }];
+    const values: readonly CreativeAssignmentOperationValueV1[] = [
+      { kind: 'exposure', exposureMilliEv: 250 }, { kind: 'brightness-contrast', brightnessPermille: 100, contrastPermille: -100 },
+      { kind: 'temperature', temperaturePermille: 180, tintPermille: 50 }, { kind: 'vibrance', vibrancePermille: 100, saturationPermille: -100 },
+      { kind: 'clarity', amountPermille: 100, radiusPixels: 8 }, spatial === 'gaussian-blur' ? { kind: 'gaussian-blur', stdDevMilliPixels: 1500 }
+        : { kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 20 },
+    ] as const;
+    const operations: CreativeAssignmentOperationV1[] = values.map((value, index) => ({ ...value, instanceId: `instance-${index}`, scope: { kind: 'whole-photo' } }));
+    const ownedIds = { ...request.ownedIds, globalEffects: operations.map((operation, index) => ({ instanceId: operation.instanceId, effectId: `native-${index}` })) };
+    const result = compile({ ...request, graph: { ...request.graph, operations }, ownedIds });
+    expect(result.document.layers[0]!.effects.map(effect => effect.type)).toEqual(['exposure', 'exposure', 'brightness-contrast', 'color-temperature', 'vibrance', 'clarity', spatial]);
+    expect(result.document.layers[0]!.effects[0]).toEqual(request.sourceDocument.layers[0]!.effects[0]);
+    expect(result.nativeNodeCount).toBe(6);
+  });
+
+  it('does not promote regional spatial filters or tint merely because their wire values parse', () => {
+    const request = input(true), local = request.graph.operations[2]!;
+    for (const value of [{ kind: 'clarity', amountPermille: 100, radiusPixels: 8 }, { kind: 'temperature', temperaturePermille: 100, tintPermille: 50 }] as const) {
+      const replacement: CreativeAssignmentOperationV1 = { ...value, instanceId: local.instanceId, scope: local.scope };
+      expect(compileCreativeAssignmentGraphV1({ ...request, graph: { ...request.graph, operations: [...request.graph.operations.slice(0, 2), replacement] } }).code).toBe('refused');
     }
   });
 });
