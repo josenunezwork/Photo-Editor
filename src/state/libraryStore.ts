@@ -23,6 +23,9 @@ import {
   deleteProjectWithTileIntegrity,
   duplicateProjectWithTileIntegrity,
   loadProjectsStrict,
+  loadPendingProjectSeriesCleanupV1,
+  ProjectDeletionCleanupPendingError,
+  retryPendingProjectSeriesCleanupV1,
   loadRecentAssetsStrict,
   MAX_LIBRARY_PROJECT_DECISIONS,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
@@ -143,6 +146,10 @@ interface LibraryState {
   projects: LibraryProject[];
   /** Recent-asset side-table records keyed by their deterministic id. */
   recentAssets: Record<string, RecentAsset>;
+  /** Durable cleanup journal projection; only explicit retry resumes its captured targets. */
+  pendingProjectCleanup: readonly { operationId: string; projectId: string | null }[];
+  projectCleanupStatus: 'idle' | 'retrying' | 'error';
+  retryProjectCleanup: () => Promise<void>;
 
   /**
    * Ephemeral (NOT persisted) Project Hub view state. `hubSection` is the active
@@ -438,11 +445,16 @@ function applyProjectMutation(
     : [...projects, result.project];
 }
 
+// Prevent a read begun before a committed deletion from resurrecting its cache row.
+let projectDeletionRevision = 0;
+
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,
   hydrationStatus: 'loading',
   projects: [],
   recentAssets: {},
+  pendingProjectCleanup: [],
+  projectCleanupStatus: 'idle',
   hubSection: 'projects',
   hubProjectId: null,
   projectAutomationProjectId: null,
@@ -452,19 +464,26 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   syncBusy: {},
 
   hydrateLibrary: async () => {
+    const cleanupAtStart = get().pendingProjectCleanup;
+    const deletionsAtStart = projectDeletionRevision;
     set({ hydrationStatus: 'loading' });
     try {
-      const [projects, recentAssets] = await Promise.all([loadProjectsStrict(), loadRecentAssetsStrict()]);
+      const [projects, recentAssets, pendingProjectCleanup] = await Promise.all([
+        loadProjectsStrict(), loadRecentAssetsStrict(), loadPendingProjectSeriesCleanupV1(),
+      ]);
       const byId: Record<string, RecentAsset> = {};
       for (const asset of recentAssets) {
         byId[asset.id] = asset;
       }
-      set({
+      set((state) => ({
         hydrated: true,
         hydrationStatus: 'ready',
-        projects: sortByUpdatedDesc(projects),
+        projects: projectDeletionRevision === deletionsAtStart ? sortByUpdatedDesc(projects) : state.projects,
         recentAssets: byId,
-      });
+        // A deletion/retry can settle while hydration reads an older journal.
+        pendingProjectCleanup: state.pendingProjectCleanup === cleanupAtStart
+          ? pendingProjectCleanup : state.pendingProjectCleanup,
+      }));
       // Tile DB unavailability must not turn successful metadata hydration into
       // a false Library error. Maintenance is deliberately nonblocking.
       if (typeof reconcileProjectDocumentTileIntegrity === 'function') {
@@ -529,14 +548,50 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   deleteProject: async (id) => {
-    await deleteProjectWithTileIntegrity(id);
+    let pending: { operationId: string; projectId: string } | null = null;
+    try {
+      await deleteProjectWithTileIntegrity(id);
+    } catch (error) {
+      // Only this typed post-commit outcome proves the project is already gone.
+      // Ordinary persistence failures retain the project and reject to its dialog.
+      if (!(error instanceof ProjectDeletionCleanupPendingError)) throw error;
+      pending = { operationId: error.operationId, projectId: error.project.id };
+    }
+    const cleanup = pending;
+    projectDeletionRevision += 1;
     set((state) => ({
       projects: state.projects.filter((project) => project.id !== id),
+      pendingProjectCleanup: cleanup
+        ? [...state.pendingProjectCleanup.filter((entry) => entry.operationId !== cleanup.operationId), cleanup]
+        : state.pendingProjectCleanup,
+      cullRequest: state.cullRequest?.projectId === id ? null : state.cullRequest,
       hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
       projectAutomationProjectId: state.projectAutomationProjectId === id
         ? null
         : state.projectAutomationProjectId,
     }));
+  },
+
+  retryProjectCleanup: async () => {
+    const current = get();
+    if (current.projectCleanupStatus === 'retrying' || current.pendingProjectCleanup.length === 0) return;
+    const operationIds = current.pendingProjectCleanup.map((entry) => entry.operationId);
+    set({ projectCleanupStatus: 'retrying' });
+    try {
+      const result = await retryPendingProjectSeriesCleanupV1(operationIds);
+      const pendingProjectCleanup = await loadPendingProjectSeriesCleanupV1();
+      set((state) => ({
+        // Preserve cleanup created by a different deletion while this read was pending.
+        pendingProjectCleanup: [...new Map([
+          ...pendingProjectCleanup,
+          ...state.pendingProjectCleanup.filter((entry) => !operationIds.includes(entry.operationId)),
+        ].map((entry) => [entry.operationId, entry])).values()],
+        projectCleanupStatus: result.failures.length > 0 ? 'error' : 'idle',
+      }));
+    } catch {
+      // Keep the inspected journal projection visible when storage cannot be read.
+      set({ projectCleanupStatus: 'error' });
+    }
   },
 
   addDocumentToProject: async (projectId, ref) => {

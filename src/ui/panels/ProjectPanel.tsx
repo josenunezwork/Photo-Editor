@@ -22,6 +22,7 @@ import {
 } from '@/ui/projects/projectDocumentLinkage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
+import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { ProjectSnapshotFallbackDialog } from '@/ui/projects/ProjectSnapshotFallbackDialog';
 import { editableSnapshotDecision, pendingSnapshotMatches } from '@/ui/projects/projectSnapshotModel';
 
@@ -116,11 +117,11 @@ export function ProjectPanel() {
     void renameProject(renameTarget.id, trimmedRenameName);
     setRenameTarget(null);
   };
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteTarget) {
       return;
     }
-    void deleteProject(deleteTarget.id);
+    await deleteProject(deleteTarget.id);
     setDeleteTarget(null);
   };
   const confirmRemoveDocument = () => {
@@ -314,6 +315,8 @@ export function ProjectPanel() {
           </button>
         </Tooltip>
       </div>
+
+      <ProjectCleanupNotice />
 
       {projects.length === 0 ? (
         <div

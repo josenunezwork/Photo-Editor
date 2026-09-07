@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +45,7 @@ function TestConfirmDialog({
   open: boolean;
   title: string;
 }) {
+  const [error, setError] = useState<string | null>(null);
   if (!open) {
     return null;
   }
@@ -51,10 +53,13 @@ function TestConfirmDialog({
   return (
     <div aria-label={title} role="alertdialog">
       <p>{body}</p>
+      {error ? <p role="alert">{error}</p> : null}
       <button onClick={() => onOpenChange(false)} type="button">Cancel</button>
       <button
         onClick={() => {
-          void Promise.resolve(onConfirm()).then(() => onOpenChange(false));
+          void Promise.resolve(onConfirm()).then(() => onOpenChange(false)).catch((failure: unknown) => {
+            setError(failure instanceof Error ? failure.message : PROJECT_CLEANUP_COPY.deleteFailed);
+          });
         }}
         type="button"
       >
@@ -223,6 +228,8 @@ beforeEach(() => {
     deleteProject,
     hydrated: true,
     hydrationStatus: 'ready',
+    pendingProjectCleanup: [],
+    projectCleanupStatus: 'idle',
     hydrateLibrary,
     projects: [],
     pushDocumentVersion,
@@ -471,5 +478,35 @@ describe('ProjectPanel', () => {
     await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledWith(ref));
     expect(mocks.downloadBlob).toHaveBeenCalledWith(file, 'Hero_final.png');
     expect(actions.showToast).toHaveBeenCalledWith('Exported 1 document.', 'success');
+  });
+});
+
+
+describe('ProjectPanel deletion disposition', () => {
+  it('retains the project and confirmation when deletion rejects', async () => {
+    const user = userEvent.setup();
+    useLibraryStore.setState({ projects: [project()] });
+    deleteProject.mockRejectedValue(new Error(PROJECT_CLEANUP_COPY.deleteFailed));
+    render(<ProjectPanel />);
+    await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete Project' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(PROJECT_CLEANUP_COPY.deleteFailed));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    expect(useLibraryStore.getState().projects).toHaveLength(1);
+  });
+
+  it('closes the deletion dialog and presents persistent cleanup after a committed delete', async () => {
+    const user = userEvent.setup();
+    useLibraryStore.setState({ projects: [project()] });
+    deleteProject.mockImplementation(async () => {
+      useLibraryStore.setState({ projects: [], pendingProjectCleanup: [{ operationId: 'cleanup-1', projectId: 'project-1' }] });
+    });
+    render(<ProjectPanel />);
+    await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete Project' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('status').textContent).toBe(PROJECT_CLEANUP_COPY.pending(1));
+    expect(screen.getByRole('button', { name: PROJECT_CLEANUP_COPY.retry })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

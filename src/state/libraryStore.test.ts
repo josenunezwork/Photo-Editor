@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as libraryDb from '@/lib/library/libraryDb';
 
 import {
   MAX_LIBRARY_PROJECT_DECISIONS,
@@ -62,6 +63,8 @@ function resetStore(): void {
     hydrationStatus: 'loading',
     projects: [],
     recentAssets: {},
+    pendingProjectCleanup: [],
+    projectCleanupStatus: 'idle',
     hubSection: 'projects',
     hubProjectId: null,
     projectAutomationProjectId: null,
@@ -73,6 +76,7 @@ function resetStore(): void {
 }
 
 describe('useLibraryStore', () => {
+  afterEach(() => vi.restoreAllMocks());
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
     deleteProjectDocumentSnapshot.mockClear();
@@ -1237,4 +1241,104 @@ describe('useLibraryStore', () => {
     registerProjectSyncBackend(null);
     expect(getProjectSyncBackend()).toBeNull();
   });
+});
+
+
+describe('project deletion cleanup disposition', () => {
+  beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); resetStore(); });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('removes a factually deleted project and closes its routes after a post-commit cleanup error', async () => {
+    const project = await useLibraryStore.getState().createProject('Deleted');
+    useLibraryStore.setState({ hubProjectId: project.id, projectAutomationProjectId: project.id,
+      cullRequest: { source: 'library', projectId: project.id, initialIndex: 0 } });
+    vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity').mockRejectedValue(
+      new libraryDb.ProjectDeletionCleanupPendingError(project, 'operation-1', new Error('Jobs unavailable')),
+    );
+    await expect(useLibraryStore.getState().deleteProject(project.id)).resolves.toBeUndefined();
+    expect(useLibraryStore.getState()).toMatchObject({ projects: [], hubProjectId: null,
+      projectAutomationProjectId: null, cullRequest: null,
+      pendingProjectCleanup: [{ operationId: 'operation-1', projectId: project.id }] });
+  });
+
+  it('preserves the project and routes for ordinary pre-commit deletion failure', async () => {
+    const project = await useLibraryStore.getState().createProject('Retained');
+    useLibraryStore.setState({ hubProjectId: project.id });
+    const failure = new Error('Library unavailable');
+    vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity').mockRejectedValue(failure);
+    await expect(useLibraryStore.getState().deleteProject(project.id)).rejects.toBe(failure);
+    expect(useLibraryStore.getState()).toMatchObject({ projects: [project], hubProjectId: project.id, pendingProjectCleanup: [] });
+  });
+
+  it('hydrates pending cleanup without retrying or deleting anything', async () => {
+    const pending = [{ operationId: 'old-operation', projectId: 'old-project' }];
+    vi.spyOn(libraryDb, 'loadPendingProjectSeriesCleanupV1').mockResolvedValue(pending);
+    const retry = vi.spyOn(libraryDb, 'retryPendingProjectSeriesCleanupV1');
+    const deletion = vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity');
+    await useLibraryStore.getState().hydrateLibrary();
+    expect(useLibraryStore.getState().pendingProjectCleanup).toEqual(pending);
+    useLibraryStore.getState().setHubSection('recents');
+    expect(useLibraryStore.getState().pendingProjectCleanup).toEqual(pending);
+    expect(retry).not.toHaveBeenCalled();
+    expect(deletion).not.toHaveBeenCalled();
+  });
+
+  it('retries only displayed operation IDs, retains failures, and removes successfully cleaned entries', async () => {
+    const pending = [{ operationId: 'old-operation', projectId: 'old-project' }];
+    useLibraryStore.setState({ pendingProjectCleanup: pending });
+    const retry = vi.spyOn(libraryDb, 'retryPendingProjectSeriesCleanupV1')
+      .mockResolvedValueOnce({ completed: 0, pending: 1, failures: [{ operationId: 'old-operation', cause: new Error('unavailable') }] })
+      .mockResolvedValueOnce({ completed: 1, pending: 0, failures: [] });
+    vi.spyOn(libraryDb, 'loadPendingProjectSeriesCleanupV1').mockResolvedValueOnce(pending).mockResolvedValueOnce([]);
+    const deletion = vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity');
+    await useLibraryStore.getState().retryProjectCleanup();
+    expect(useLibraryStore.getState()).toMatchObject({ pendingProjectCleanup: pending, projectCleanupStatus: 'error' });
+    await useLibraryStore.getState().retryProjectCleanup();
+    expect(useLibraryStore.getState()).toMatchObject({ pendingProjectCleanup: [], projectCleanupStatus: 'idle' });
+    expect(retry.mock.calls).toEqual([[['old-operation']], [['old-operation']]]);
+    expect(deletion).not.toHaveBeenCalled();
+  });
+
+  it('retains an actionable notice when retry rejects and never leaks rejection to the button', async () => {
+    const pending = [{ operationId: 'old-operation', projectId: 'old-project' }];
+    useLibraryStore.setState({ pendingProjectCleanup: pending });
+    vi.spyOn(libraryDb, 'retryPendingProjectSeriesCleanupV1').mockRejectedValue(new Error('unavailable'));
+    await expect(useLibraryStore.getState().retryProjectCleanup()).resolves.toBeUndefined();
+    expect(useLibraryStore.getState()).toMatchObject({ pendingProjectCleanup: pending, projectCleanupStatus: 'error' });
+  });
+
+  it('deduplicates in-flight retry gestures and leaves newly discovered operations for another click', async () => {
+    useLibraryStore.setState({ pendingProjectCleanup: [{ operationId: 'shown', projectId: 'deleted' }] });
+    let settle!: (value: Awaited<ReturnType<typeof libraryDb.retryPendingProjectSeriesCleanupV1>>) => void;
+    const retry = vi.spyOn(libraryDb, 'retryPendingProjectSeriesCleanupV1').mockImplementation(() => new Promise((resolve) => { settle = resolve; }));
+    vi.spyOn(libraryDb, 'loadPendingProjectSeriesCleanupV1').mockResolvedValue([{ operationId: 'new-unseen', projectId: 'other-deleted' }]);
+    const first = useLibraryStore.getState().retryProjectCleanup();
+    await useLibraryStore.getState().retryProjectCleanup();
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(useLibraryStore.getState().projectCleanupStatus).toBe('retrying');
+    settle({ completed: 1, pending: 0, failures: [] });
+    await first;
+    expect(useLibraryStore.getState().pendingProjectCleanup).toEqual([{ operationId: 'new-unseen', projectId: 'other-deleted' }]);
+    expect(retry).toHaveBeenCalledWith(['shown']);
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+
+  it('does not resurrect a deleted project or erase its notice with an older hydration result', async () => {
+    const project = await useLibraryStore.getState().createProject('Deleted during hydration');
+    vi.spyOn(libraryDb, 'loadProjectsStrict').mockResolvedValue([project]);
+    vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity').mockRejectedValue(
+      new libraryDb.ProjectDeletionCleanupPendingError(project, 'new-operation', new Error('Jobs unavailable')),
+    );
+    let finishRead!: (value: readonly { operationId: string; projectId: string | null }[]) => void;
+    vi.spyOn(libraryDb, 'loadPendingProjectSeriesCleanupV1').mockImplementation(() => new Promise((resolve) => { finishRead = resolve; }));
+    const hydration = useLibraryStore.getState().hydrateLibrary();
+    await useLibraryStore.getState().deleteProject(project.id);
+    const newlyPending = [{ operationId: 'new-operation', projectId: project.id }];
+    finishRead([]);
+    await hydration;
+    expect(useLibraryStore.getState().pendingProjectCleanup).toEqual(newlyPending);
+    expect(useLibraryStore.getState().projects).toEqual([]);
+  });
+
 });

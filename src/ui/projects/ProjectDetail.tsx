@@ -58,6 +58,7 @@ import {
 } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
+import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
@@ -458,25 +459,27 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   };
 
   const confirmDelete = async () => {
-    // Best-effort cloud delete first — a remote failure aborts the local delete so
-    // the user is not left with an orphaned cloud copy they meant to remove.
-    if (showCloudDeleteOption && alsoDeleteCloud) {
-      const backend = getProjectSyncBackend();
-      if (backend) {
-        setDeleteBusy(true);
-        try {
-          await backend.deleteRemoteProject(project.id);
-        } catch (error) {
-          setDeleteError(error instanceof Error ? error.message : 'Could not delete the cloud backup.');
-          setDeleteBusy(false);
-          return;
-        }
-        setDeleteBusy(false);
+    if (deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      // Remote deletion still precedes local deletion when explicitly selected.
+      if (showCloudDeleteOption && alsoDeleteCloud) {
+        await getProjectSyncBackend()?.deleteRemoteProject(project.id);
       }
+      // A committed local deletion resolves even when its cleanup remains pending.
+      await deleteProject(project.id);
+      setDeleteOpen(false);
+      onBack();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : PROJECT_CLEANUP_COPY.deleteFailed;
+      setDeleteError(message);
+      // The shared confirmation catches rejection itself; the custom cloud
+      // dialog renders deleteError and must never leak a rejected click promise.
+      if (!showCloudDeleteOption) throw new Error(message);
+    } finally {
+      setDeleteBusy(false);
     }
-    await deleteProject(project.id);
-    setDeleteOpen(false);
-    onBack();
   };
 
   const confirmRemoveDocument = () => {

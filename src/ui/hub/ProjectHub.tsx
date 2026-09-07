@@ -15,6 +15,7 @@ import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Spar
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
+import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { searchLibrary, type HubSearchResult } from '@/lib/library/hubSearch';
@@ -604,6 +605,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <ContinueStrip onContinue={handleContinue} tabs={continueTabs} />
+          <ProjectCleanupNotice />
 
           {hubSection === 'projects' || hubSection === 'review' ? (
             <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section={hubSection}>
