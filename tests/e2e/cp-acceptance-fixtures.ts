@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
-import { expectCcHitTarget, readCcDocument } from './cc-fixtures';
+import { ccBytesHash, ccSourceFixture, expectCcHitTarget, readCcDocument } from './cc-fixtures';
 import { canvasArtifact } from './helpers';
 
 /** Persist passing evidence too: list reporters alone discard body attachments. */
@@ -16,6 +16,19 @@ export async function cpCanvasArtifact(page: Page, testInfo: TestInfo, name: str
   const artifact = await canvasArtifact(page, testInfo, name);
   await attachCpEvidence(testInfo, `${name}.png`, artifact.bytes, 'image/png');
   return artifact;
+}
+
+/** The real Open input creates a document; dropping on an existing photo adds a layer. */
+export async function openCpFixtureAsDocument(page: Page, name: string) {
+  const priorId = (await readCcDocument(page))?.id;
+  const fixture = ccSourceFixture();
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: `${name}.png`, mimeType: 'image/png', buffer: fixture.png });
+  await expect.poll(async () => {
+    const document = await readCcDocument(page);
+    return document && document.id !== priorId ? { width: document.width, height: document.height, undo: document.undo,
+      redo: document.redo, selection: document.selection, layers: document.layers.length, sourceHash: document.layers[0]?.sourceHash } : null;
+  }).toEqual({ width: fixture.width, height: fixture.height, undo: 0, redo: 0, selection: false, layers: 1, sourceHash: ccBytesHash(fixture.data) });
+  return (await readCcDocument(page))!;
 }
 
 /** Public entry only; document observations below grant no session authority. */

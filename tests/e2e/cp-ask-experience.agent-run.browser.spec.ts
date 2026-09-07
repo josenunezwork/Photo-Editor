@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
-import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
 
 test('CP18 public Ask: reviewed local Keep survives later global Keep and native Undo/Redo', async ({ page }, testInfo) => {
@@ -138,7 +138,7 @@ test('CP18 public Ask: explicit second-photo admission recovers from a stale dra
   const host = await openPublicAsk(page);
   await submitPublicAsk(page, 'Make it warmer');
   await host.locator('[data-ask-composer="true"]').fill('Make it brighter');
-  const second = await importCcFixture(page, 'CP18 explicitly chosen second source');
+  const second = await openCpFixtureAsDocument(page, 'CP18 explicitly chosen second source');
   expect(second.id).not.toBe(first.id);
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeDisabled();
   await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Make it brighter');
