@@ -46,7 +46,7 @@ test('CP18 public taste: distinct native comparisons publish nothing until the f
   const decision = host.locator('[data-taste-decision]');
   const prefer = decision.getByRole('button', { name: TASTE_COPY.preferA, exact: true });
   await expect(prefer).toBeEnabled();
-  const previews = await decision.locator('img').evaluateAll(images => images.map(image => ({ source: image.getAttribute('src'), width: image.naturalWidth, height: image.naturalHeight })));
+  const previews = await decision.locator('img').evaluateAll(images => images.map(image => ({ source: image.getAttribute('src'), width: (image as HTMLImageElement).naturalWidth, height: (image as HTMLImageElement).naturalHeight })));
   expect(previews).toHaveLength(2);
   expect(previews[0]!.source).not.toBe(previews[1]!.source);
   // Both previews are real, separately rendered comparison captures of THIS photo:
