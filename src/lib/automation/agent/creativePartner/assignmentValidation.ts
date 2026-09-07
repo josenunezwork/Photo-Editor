@@ -5,7 +5,7 @@ import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDraftV1,
   CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
   CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
-  ProjectContextManifestV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1,
+  ProjectContextManifestV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesKeepReviewV1,
 } from './assignmentTypes';
 
 export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 });
@@ -283,6 +283,44 @@ function seriesState(value: unknown): boolean {
   return value.status !== 'settled' || targets.every(target => target.phase !== 'not-started');
 }
 
+function seriesSourceHead(value: unknown): boolean {
+  return fields(value, 'documentRefId headTileDocumentId headRevisionAtAdd versionCount') && id(value.documentRefId) && text(value.headTileDocumentId, 512)
+    && !/[\u0000-\u001f\u007f]/.test(value.headTileDocumentId) && (value.headRevisionAtAdd === null || integer(value.headRevisionAtAdd)) && integer(value.versionCount, 0, 5);
+}
+function seriesManifest(value: unknown): boolean {
+  if (!fields(value, 'version manifestId scope projectIncarnation projectUpdatedAt exampleSourceHead context templateDigest groups targets manifestDigest')
+    || value.version !== 'series-draft-manifest-v1' || !id(value.manifestId) || !seriesScope(value.scope) || !id(value.projectIncarnation) || !integer(value.projectUpdatedAt)
+    || !seriesSourceHead(value.exampleSourceHead) || !(value.context === null || contextManifest(value.context)) || !digest(value.templateDigest) || !digest(value.manifestDigest)
+    || !list(value.groups, 3, item => fields(item, 'groupId anchorRefId targetRefIds') && id(item.groupId) && id(item.anchorRefId) && ids(item.targetRefIds, 23) && item.targetRefIds.length > 0 && item.targetRefIds.includes(item.anchorRefId))
+    || !list(value.targets, 23, item => {
+      if (!fields(item, 'documentRefId groupId disposition sourceHead evidence') || !id(item.documentRefId) || !id(item.groupId)) return false;
+      if (oneOf(item.disposition, 'ready|unchanged')) return seriesSourceHead(item.sourceHead) && seriesPreparedEvidence(item.evidence);
+      return oneOf(item.disposition, 'excluded|unavailable|needs-decision|failed|not-started') && (item.sourceHead === null || seriesSourceHead(item.sourceHead)) && item.evidence === null;
+    })) return false;
+  const scopeData = value.scope as Data; const refs = scopeData.targetRefIds as string[]; const groups = value.groups as Data[]; const targets = value.targets as Data[];
+  if ((value.exampleSourceHead as Data).documentRefId !== scopeData.exampleRefId || value.context !== null && (value.context as Data).projectId !== scopeData.projectId
+    || targets.length !== refs.length || groups.length === 0 || new Set(groups.map(group => group.groupId)).size !== groups.length) return false;
+  const partition = new Map<string, string>(); let firstIndex = -1;
+  for (const group of groups) {
+    let previousIndex = -1;
+    const groupRefs = group.targetRefIds as string[];
+    if (refs.indexOf(groupRefs[0]!) <= firstIndex) return false;
+    firstIndex = refs.indexOf(groupRefs[0]!);
+    for (const ref of groupRefs) {
+      const index = refs.indexOf(ref);
+      if (index < 0 || index <= previousIndex || partition.has(ref)) return false;
+      previousIndex = index; partition.set(ref, group.groupId as string);
+    }
+  }
+  return partition.size === refs.length && targets.every((target, index) => target.documentRefId === refs[index] && target.groupId === partition.get(refs[index]!)
+    && (target.sourceHead === null || (target.sourceHead as Data).documentRefId === target.documentRefId));
+}
+function seriesReview(value: unknown): boolean {
+  return fields(value, 'version reviewId manifestId manifestDigest seriesId scopeRevision selectedRefIds reviewDigest') && value.version === 'series-keep-review-v1'
+    && id(value.reviewId) && id(value.manifestId) && digest(value.manifestDigest) && id(value.seriesId) && integer(value.scopeRevision)
+    && ids(value.selectedRefIds, 23) && value.selectedRefIds.length > 0 && digest(value.reviewDigest);
+}
+
 export function parseCreativeAssignmentSourceV1(value: unknown): CreativeAssignmentSourceV1 | null { return parse(value, source); }
 export function parseCreativeAssignmentOperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false)); }
 export function parseCreativeAssignmentRegionV1(value: unknown): CreativeAssignmentRegionV1 | null { return parse(value, region); }
@@ -306,3 +344,8 @@ export function parseProjectContextPayloadV1(value: unknown): ProjectContextPayl
 export function parseSeriesPreparationScopeV1(value: unknown): SeriesPreparationScopeV1 | null { return parse(value, seriesScope); }
 export function parseSeriesWorkBudgetV1(value: unknown): SeriesWorkBudgetV1 | null { return parse(value, seriesBudget); }
 export function parseSeriesPreparationStateV1(value: unknown): SeriesPreparationStateV1 | null { return parse(value, seriesState); }
+
+/** Structural correlation only; verifySeriesDraftManifestV1 also checks canonical digests. */
+export function parseSeriesDraftManifestV1(value: unknown): SeriesDraftManifestV1 | null { return parse(value, seriesManifest); }
+/** Shape only. verifySeriesKeepReviewV1 binds this exact subset to a verified manifest. */
+export function parseSeriesKeepReviewV1(value: unknown): SeriesKeepReviewV1 | null { return parse(value, seriesReview); }

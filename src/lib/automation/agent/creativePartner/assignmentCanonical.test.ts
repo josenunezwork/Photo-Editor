@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { digestProjectContextPayloadV1, canonicalCreativeAssignmentGraphV1, createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, digestProjectContextManifestV1, verifyCreativeAssignmentDraftV1, verifyProjectContextManifestV1 } from './assignmentCanonical';
-import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
+import { digestSeriesDraftManifestV1, digestSeriesKeepReviewV1, verifySeriesDraftManifestV1, verifySeriesKeepReviewV1, digestProjectContextPayloadV1, canonicalCreativeAssignmentGraphV1, createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, digestProjectContextManifestV1, verifyCreativeAssignmentDraftV1, verifyProjectContextManifestV1 } from './assignmentCanonical';
+import { seriesDraftManifestFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
 
 describe('Creative Partner canonical graph identity', () => {
   it('ignores object insertion order but retains explicit neutral nodes', async () => {
@@ -52,6 +52,31 @@ describe('Creative Partner canonical graph identity', () => {
     expect(await digestProjectContextPayloadV1(payload)).toMatch(/^[a-f0-9]{64}$/);
     expect(await digestProjectContextPayloadV1({ ...payload, text: 'Choose a cooler direction' })).not.toBe(await digestProjectContextPayloadV1(payload));
     expect(await digestProjectContextPayloadV1({ ...payload, status: 'resolved' })).not.toBe(await digestProjectContextPayloadV1(payload));
+  });
+
+  it('verifies series manifests and ordered ready-only reviews without treating them as grants', async () => {
+    const seed = seriesDraftManifestFixtureV1();
+    const manifest = { ...seed, manifestDigest: (await digestSeriesDraftManifestV1(seed))! };
+    expect(await verifySeriesDraftManifestV1(manifest)).toEqual(manifest);
+    expect(await verifySeriesDraftManifestV1({ ...manifest, projectIncarnation: 'recreated' })).toBeNull();
+    const seedReview = { version: 'series-keep-review-v1', reviewId: 'review-1', manifestId: manifest.manifestId, manifestDigest: manifest.manifestDigest, seriesId: manifest.scope.seriesId, scopeRevision: manifest.scope.scopeRevision, selectedRefIds: ['target-1'], reviewDigest: '0'.repeat(64) };
+    const review = { ...seedReview, reviewDigest: (await digestSeriesKeepReviewV1(seedReview))! };
+    expect(await verifySeriesKeepReviewV1(review, manifest)).toEqual(review);
+    expect(await verifySeriesKeepReviewV1({ ...review, selectedRefIds: ['target-2'] }, manifest)).toBeNull();
+    const reversedSeed = { ...seedReview, selectedRefIds: ['target-2', 'target-1'] };
+    const reversed = { ...reversedSeed, reviewDigest: (await digestSeriesKeepReviewV1(reversedSeed))! };
+    expect(await verifySeriesKeepReviewV1(reversed, manifest)).toBeNull();
+    const unchangedSeed = { ...seed, targets: seed.targets.map(target => ({ ...target, disposition: 'unchanged' })) };
+    const unchanged = { ...unchangedSeed, manifestDigest: (await digestSeriesDraftManifestV1(unchangedSeed))! };
+    const unchangedReviewSeed = { ...seedReview, manifestDigest: unchanged.manifestDigest };
+    const unchangedReview = { ...unchangedReviewSeed, reviewDigest: (await digestSeriesKeepReviewV1(unchangedReviewSeed))! };
+    expect(await verifySeriesKeepReviewV1(unchangedReview, unchanged)).toBeNull();
+  });
+  it('rejects a correctly hashed series manifest carrying an unverified nested context digest', async () => {
+    const context = { version: 'project-context-manifest-v1', projectId: 'project-1', projectRevision: 1, lifecycleDigest: 'a'.repeat(64), dependencies: [], manifestDigest: '0'.repeat(64) };
+    const seed = { ...seriesDraftManifestFixtureV1(), context };
+    const signed = { ...seed, manifestDigest: (await digestSeriesDraftManifestV1(seed))! };
+    expect(await verifySeriesDraftManifestV1(signed)).toBeNull();
   });
 
 });

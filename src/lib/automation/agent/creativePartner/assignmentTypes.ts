@@ -257,3 +257,24 @@ export interface SeriesPreparationStateV1 {
   readonly version: 'series-preparation-state-v1'; readonly scope: SeriesPreparationScopeV1; readonly budget: SeriesWorkBudgetV1;
   readonly status: 'idle' | 'preparing' | 'stopping' | 'stopped' | 'settled'; readonly targets: readonly SeriesTargetPreparationStateV1[];
 }
+
+export interface SeriesSourceHeadV1 {
+  readonly documentRefId: string; readonly headTileDocumentId: string; readonly headRevisionAtAdd: number | null; readonly versionCount: number;
+}
+export interface SeriesPreparationGroupV1 { readonly groupId: string; readonly anchorRefId: string; readonly targetRefIds: readonly string[] }
+export type SeriesDraftTargetV1 = Readonly<{ documentRefId: string; groupId: string }> & (
+  | Readonly<{ disposition: 'ready' | 'unchanged'; sourceHead: SeriesSourceHeadV1; evidence: SeriesPreparedEvidenceV1 }>
+  | Readonly<{ disposition: 'excluded' | 'unavailable' | 'needs-decision' | 'failed' | 'not-started'; sourceHead: SeriesSourceHeadV1 | null; evidence: null }>
+);
+/** Inert sidecar identity. Executable graphs and qualified templates remain in private registries. */
+export interface SeriesDraftManifestV1 {
+  readonly version: 'series-draft-manifest-v1'; readonly manifestId: string; readonly scope: SeriesPreparationScopeV1;
+  readonly projectIncarnation: string; readonly projectUpdatedAt: number; readonly exampleSourceHead: SeriesSourceHeadV1;
+  readonly context: ProjectContextManifestV1 | null; readonly templateDigest: string; readonly groups: readonly SeriesPreparationGroupV1[];
+  readonly targets: readonly SeriesDraftTargetV1[]; readonly manifestDigest: string;
+}
+/** Exact human-reviewed subset descriptor, not a persisted executable job or publication grant. */
+export interface SeriesKeepReviewV1 {
+  readonly version: 'series-keep-review-v1'; readonly reviewId: string; readonly manifestId: string; readonly manifestDigest: string;
+  readonly seriesId: string; readonly scopeRevision: number; readonly selectedRefIds: readonly string[]; readonly reviewDigest: string;
+}

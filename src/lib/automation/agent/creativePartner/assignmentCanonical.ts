@@ -1,9 +1,9 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
-import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, ProjectContextManifestV1 } from './assignmentTypes';
+import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, ProjectContextManifestV1, SeriesDraftManifestV1, SeriesKeepReviewV1 } from './assignmentTypes';
 import {
   CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentDraftV1,
-  parseCreativeAssignmentGraphV1, parseProjectContextManifestV1, parseProjectContextPayloadV1,
+  parseCreativeAssignmentGraphV1, parseProjectContextManifestV1, parseProjectContextPayloadV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1,
 } from './assignmentValidation';
 
 /** Stable semantic order is retained; keys are canonicalized, operations never reordered. */
@@ -57,4 +57,35 @@ export function canonicalProjectContextPayloadV1(value: unknown): string | null 
 export async function digestProjectContextPayloadV1(value: unknown): Promise<string | null> {
   const canonical = canonicalProjectContextPayloadV1(value);
   return canonical === null ? null : sha256Text(canonical, { domain: 'project-context-payload-v1' });
+}
+
+export async function digestSeriesDraftManifestV1(value: unknown): Promise<string | null> {
+  const manifest = parseSeriesDraftManifestV1(value);
+  if (!manifest) return null;
+  const { manifestDigest: _digest, ...payload } = manifest;
+  return sha256Text(canonicalStableJson(payload, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1), { domain: 'series-draft-manifest-v1' });
+}
+/** Digest verification does not revive private template, frame, context or publication tickets. */
+export async function verifySeriesDraftManifestV1(value: unknown): Promise<SeriesDraftManifestV1 | null> {
+  const manifest = parseSeriesDraftManifestV1(value);
+  if (!manifest || manifest.context !== null && !await verifyProjectContextManifestV1(manifest.context)) return null;
+  return await digestSeriesDraftManifestV1(manifest) === manifest.manifestDigest ? manifest : null;
+}
+export async function digestSeriesKeepReviewV1(value: unknown): Promise<string | null> {
+  const review = parseSeriesKeepReviewV1(value);
+  if (!review) return null;
+  const { reviewDigest: _digest, ...payload } = review;
+  return sha256Text(canonicalStableJson(payload, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1), { domain: 'series-keep-review-v1' });
+}
+export async function verifySeriesKeepReviewV1(value: unknown, manifestValue: unknown): Promise<SeriesKeepReviewV1 | null> {
+  // Snapshot both independently before the first await. Neither retained caller object is read later.
+  const review = parseSeriesKeepReviewV1(value); const manifestSnapshot = parseSeriesDraftManifestV1(manifestValue);
+  if (!review || !manifestSnapshot) return null;
+  const manifest = await verifySeriesDraftManifestV1(manifestSnapshot);
+  if (!manifest || review.manifestId !== manifest.manifestId || review.manifestDigest !== manifest.manifestDigest
+    || review.seriesId !== manifest.scope.seriesId || review.scopeRevision !== manifest.scope.scopeRevision) return null;
+  const selected = new Set(review.selectedRefIds);
+  const expected = manifest.targets.filter(target => selected.has(target.documentRefId));
+  if (expected.length !== review.selectedRefIds.length || expected.some((target, index) => target.disposition !== 'ready' || target.documentRefId !== review.selectedRefIds[index])) return null;
+  return await digestSeriesKeepReviewV1(review) === review.reviewDigest ? review : null;
 }

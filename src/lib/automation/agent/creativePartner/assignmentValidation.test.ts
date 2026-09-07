@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
-import { parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextPayloadV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
+import { seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
+import { parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextPayloadV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
 
 describe('Creative Partner finite detached contracts', () => {
   it('detaches and recursively freezes a native-order global/local graph', () => {
@@ -160,6 +160,26 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseSeriesPreparationStateV1({ ...initial, budget, status: 'settled', targets: [{ documentRefId: 'target-1', phase: 'unchanged' }, targets[1]] })).toBeNull();
     expect(parseSeriesPreparationStateV1({ ...initial, budget, status: 'preparing', targets: [{ documentRefId: 'target-1', phase: 'preparing', attemptId: 'attempt-1', kind: 'exact-rebuild', retainedEvidence: null }, targets[1]] })).toBeNull();
     expect(parseSeriesPreparationStateV1({ ...initial, publicationGrant: 'anything' })).toBeNull();
+  });
+
+  it('binds manifest heads, group partitions and missing-target dispositions', () => {
+    const manifest = seriesDraftManifestFixtureV1();
+    expect(parseSeriesDraftManifestV1(manifest)).toEqual(manifest);
+    expect(parseSeriesDraftManifestV1({ ...manifest, exampleSourceHead: { ...manifest.exampleSourceHead, documentRefId: 'other' } })).toBeNull();
+    expect(parseSeriesDraftManifestV1({ ...manifest, groups: [{ groupId: 'group-1', anchorRefId: 'target-1', targetRefIds: ['target-2', 'target-1'] }] })).toBeNull();
+    expect(parseSeriesDraftManifestV1({ ...manifest, groups: [{ groupId: 'group-1', anchorRefId: 'target-1', targetRefIds: ['target-1'] }] })).toBeNull();
+    expect(parseSeriesDraftManifestV1({ ...manifest, targets: [...manifest.targets].reverse() })).toBeNull();
+    expect(parseSeriesDraftManifestV1({ ...manifest, targets: manifest.targets.map(target => ({ ...target, sourceHead: null })) })).toBeNull();
+    expect(parseSeriesDraftManifestV1({ ...manifest, targets: manifest.targets.map(target => ({ ...target, disposition: 'unavailable', sourceHead: null, evidence: null })) })).not.toBeNull();
+    expect(parseSeriesDraftManifestV1({ ...manifest, targets: manifest.targets.map(target => ({ ...target, sourceHead: { ...target.sourceHead, versionCount: 6 } })) })).toBeNull();
+  });
+  it('keeps series Keep review an exact inert subset descriptor', () => {
+    const review = { version: 'series-keep-review-v1', reviewId: 'review-1', manifestId: 'manifest-1', manifestDigest: 'a'.repeat(64), seriesId: 'series-1', scopeRevision: 1, selectedRefIds: ['target-1'], reviewDigest: 'b'.repeat(64) };
+    expect(parseSeriesKeepReviewV1(review)).toEqual(review);
+    expect(parseSeriesKeepReviewV1({ ...review, selectedRefIds: ['target-1', 'target-1'] })).toBeNull();
+    expect(parseSeriesKeepReviewV1({ ...review, selectedRefIds: [] })).toBeNull();
+    expect(parseSeriesKeepReviewV1({ ...review, queuedJob: {} })).toBeNull();
+    expect(parseSeriesKeepReviewV1({ ...review, execute: 'publish' })).toBeNull();
   });
 
 });
