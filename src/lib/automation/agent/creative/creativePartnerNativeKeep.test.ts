@@ -17,7 +17,7 @@ async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}
   const draft = (await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId, branchId: 'branch-1', parentBranchId: null,
     intentRevision: 1, graph: { version: 'creative-assignment-graph-v1', sourceDigest: attempt.source.sourceDigest,
       operations: [{ instanceId: 'temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 100, tintPermille: 0 }], regions: [], protection: null } }))!;
-  const ids: CreativeAssignmentNativeIdsV1 = { adjustmentLayerId: null, baseLayerId: 'base', globalEffects: [{ instanceId: 'temperature', effectId: 'preview-temperature' }], regionCarriers: [] };
+  const ids: CreativeAssignmentNativeIdsV1 = { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, adjustmentLayerId: null, baseLayerId: 'base', globalEffects: [{ instanceId: 'temperature', effectId: 'preview-temperature' }], regionCarriers: [] };
   const compileInput = { sourceDocument: document, anchorDocument: document, graph: draft.graph, ownedIds: ids, regions: [] };
   const preview = CREATIVE_ASSIGNMENT_COMPILER_V1.compile(compileInput); if (preview.code !== 'compiled') throw new Error(preview.reason);
   const controller = new AbortController();

@@ -215,7 +215,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const prior = commit ? committedIds : null;
     const globals = graph.operations.filter(op => op.scope.kind === 'whole-photo');
     const regions = graph.regions.filter(r => graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === r.regionId));
-    return { adjustmentLayerId: tier === 'S3' ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId, globalEffects: globals.map(op => ({ instanceId: op.instanceId,
+    return { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, adjustmentLayerId: tier === 'S3' ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId, globalEffects: globals.map(op => ({ instanceId: op.instanceId,
       effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
     regionCarriers: regions.map(r => {
       const priorCarrier = prior?.regionCarriers.find(carrier => carrier.regionId === r.regionId);
@@ -251,6 +251,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (shown.code !== 'shown') return refused('stale-frame');
       c.lease = shown.leaseToken; ownLease = shown.leaseToken; active = c;
       const resourceRequests = c.compiled.resourcePlan.flatMap(r => {
+        if (r.kind !== 'copy-region') throw new Error('cp-resource-strategy-unavailable');
         const mask = c.masks.find(m => m.region.regionId === r.regionId);
         const resource = mask && buildCreativeRegionMaskResourceV1(creativePartnerRegionSnapshotV1(mask), r.targetLayerId);
         if (!resource) throw new Error('cp-region-resource-unavailable');

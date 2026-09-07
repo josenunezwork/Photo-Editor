@@ -24,7 +24,7 @@ export async function proveCreativePartnerNativeGraphV1(input: Readonly<{
   const { renderer, compiled, draft, mask } = input;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
   const { width, height } = input.sourceDocument;
-  if (!input.isCurrent() || draft.graph.protection !== null || compiled.resourcePlan.length > 1
+  if (compiled.strategy !== 'raster-carrier-v1' || compiled.proofStages.length !== 0 || !input.isCurrent() || draft.graph.protection !== null || compiled.resourcePlan.length > 1
     || !creativePreservationAllocationBudgetV1(width, height, storage, width * height * 4 + 32 * 1024 * 1024).allowed) return null;
   try {
     renderer.invalidate();
@@ -34,6 +34,7 @@ export async function proveCreativePartnerNativeGraphV1(input: Readonly<{
     if (compiled.resourcePlan.length === 1) {
       if (!mask || !input.reference || mask.region.polarity !== 'edit-inside') return null;
       const resource = compiled.resourcePlan[0]!;
+      if (resource.kind !== 'copy-region') return null;
       const base = compiled.document.layers.find(layer => layer.id === resource.sourceLayerId);
       const carrier = compiled.document.layers.find(layer => layer.id === resource.targetLayerId);
       if (!base || !carrier || resource.regionId !== mask.region.regionId) return null;

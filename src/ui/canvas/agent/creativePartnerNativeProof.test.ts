@@ -23,7 +23,7 @@ function fixture() {
   const candidate = snapshot([150, 100, 100, 200]); const outside = snapshot([100, 100, 100, 100]); const inside = snapshot([200, 200, 200, 200]);
   const renderer = { deepColorReadbackSupported: () => false, invalidate: () => undefined,
     captureCreativeNativeSnapshot: (d: typeof document) => d.layers.length === 2 ? candidate : d.layers[0]!.id === 'base' ? outside : inside } as unknown as Compositor;
-  const compiled: CreativeAssignmentCompiledV1 = { code: 'compiled', document, resourcePlan: [{ kind: 'copy-region', sourceLayerId: 'base', targetLayerId: 'region-layer', regionId: region.regionId }],
+  const compiled: CreativeAssignmentCompiledV1 = { code: 'compiled', strategy: 'raster-carrier-v1', proofStages: [], document, resourcePlan: [{ kind: 'copy-region', sourceLayerId: 'base', targetLayerId: 'region-layer', regionId: region.regionId }],
     affectedEffectIds: [], affectedLayerIds: ['base', 'region-layer'], nativeNodeCount: 0, proofRequirements: ['whole-photo-exact', 'preserve-complement'] };
   const draft: CreativeAssignmentDraftV1 = { assignmentId: 'assignment', branchId: 'candidate', parentBranchId: 'parent', intentRevision: 1,
     sourceDigest: 'a'.repeat(64), graphDigest: 'b'.repeat(64), graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [region], protection: null } };
@@ -31,6 +31,11 @@ function fixture() {
 }
 
 describe('Creative Partner exhaustive native proof adapter', () => {
+  it('refuses an unqualified strategy or resource descriptor before granting proof', async () => {
+    const f = fixture();
+    expect(await proveCreativePartnerNativeGraphV1({ ...f.input, compiled: { ...f.input.compiled, strategy: 'masked-adjustment-v1' } })).toBeNull();
+    expect(await proveCreativePartnerNativeGraphV1({ ...f.input, compiled: { ...f.input.compiled, resourcePlan: [{ kind: 'mask-only', targetLayerId: 'region-layer', regionId: f.input.mask.region.regionId }] } })).toBeNull();
+  });
   it('checks every native sample with canonical mask orientation', async () => {
     const f = fixture(); const proof = await proveCreativePartnerNativeGraphV1(f.input);
     expect(proof?.kinds).toEqual(['whole-photo-exact', 'preserve-complement']); expect(proof?.nativeDigest).toMatch(/^[a-f0-9]{64}$/);
