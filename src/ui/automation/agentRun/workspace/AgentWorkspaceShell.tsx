@@ -38,6 +38,7 @@ import {
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import {
   isActiveRadixFocusGuard,
   isInsideOpenGimpshopFocusLayer,
@@ -351,10 +352,17 @@ function useAgentWorkspaceModalFocus({
           opener.focus({ preventScroll: true });
           return;
         }
+        // The top bar's entry is Open Ask. The old `Open Agent Run` label is
+        // gone, so this fallback used to resolve to nothing and hand focus to
+        // the canvas — or the body — after every close whose opener had left
+        // the DOM. Read the entry's own stable marker first, then its
+        // accessible name, and keep the canvas as the last resort it was.
         const fallback =
-          document.querySelector<HTMLElement>(
-            'button[aria-label="Open Agent Run"]',
-          ) ?? document.querySelector<HTMLElement>('#canvas-workspace');
+          document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]')
+          ?? document.querySelector<HTMLElement>(
+            `button[aria-label="${ASK_ENTRY_COPY.open}"]`,
+          )
+          ?? document.querySelector<HTMLElement>('#canvas-workspace');
         fallback?.focus({ preventScroll: true });
       });
     },

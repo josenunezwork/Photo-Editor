@@ -60,6 +60,7 @@ import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
 } from '@/lib/platform/swUpdate';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 import { useAutomationJobCoordinatorPublished } from '@/automationRuntime/automationJobCoordinatorStore';
 import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -333,9 +334,16 @@ export function AgentWorkspaceLoadingSurface({
           opener.focus({ preventScroll: true });
           return;
         }
-        document
-          .querySelector<HTMLElement>('button[aria-label="Open Agent Run"]')
-          ?.focus({ preventScroll: true });
+        // The top bar's entry is Open Ask; the old `Open Agent Run` label it
+        // used to carry no longer exists anywhere, so this fallback silently
+        // dropped focus on the body. Prefer the entry's own stable marker and
+        // keep the accessible name as the second reading of the same control.
+        const launcher =
+          document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]')
+          ?? document.querySelector<HTMLElement>(
+            `button[aria-label="${ASK_ENTRY_COPY.open}"]`,
+          );
+        launcher?.focus({ preventScroll: true });
       });
     },
     [returnFocusRef],

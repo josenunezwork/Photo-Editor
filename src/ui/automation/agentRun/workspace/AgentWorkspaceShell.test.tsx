@@ -102,6 +102,7 @@ const lookMarksOwnerActive = { value: false };
 const settleLookMarksOwner: { current: (() => void) | null } = { current: null };
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { AgentWorkspaceShell } from './AgentWorkspaceShell';
 import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
@@ -391,6 +392,41 @@ describe('AgentWorkspaceShell close guard', () => {
       expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it('restores the real Ask entry when its opener has left the DOM', async () => {
+    // The fallback used to query `button[aria-label="Open Agent Run"]`. The top
+    // bar's entry is Open Ask and carries no such name, so every close whose
+    // opener had gone dropped focus onto the canvas instead of onto the control
+    // that reopens the workspace.
+    const entry = document.createElement('button');
+    entry.setAttribute('data-agent-run-topbar-shortcut', '');
+    entry.setAttribute('aria-label', ASK_ENTRY_COPY.open);
+    document.body.append(entry);
+    // The canvas is the documented last resort, so it has to be present for
+    // this to prove the entry wins rather than that nothing else existed.
+    const canvas = document.createElement('div');
+    canvas.id = 'canvas-workspace';
+    canvas.tabIndex = -1;
+    document.body.append(canvas);
+    const opener = document.createElement('button');
+    opener.textContent = 'Open Ask from a surface that goes away';
+    document.body.append(opener);
+    opener.focus();
+
+    const view = render(
+      <TooltipProvider>
+        <AgentWorkspaceShell onClose={() => undefined} presentation="sheet" />
+      </TooltipProvider>,
+    );
+    await screen.findByRole('dialog', { name: 'Agent Run' });
+
+    opener.remove();
+    view.unmount();
+    await waitFor(() => expect(document.activeElement).toBe(entry));
+    expect(document.activeElement).not.toBe(canvas);
+    entry.remove();
+    canvas.remove();
   });
 
   it('lets its marked nested alertdialog own focus', async () => {

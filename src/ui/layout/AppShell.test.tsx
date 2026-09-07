@@ -144,6 +144,7 @@ import {
   dispatchAutomationPanelCommand,
 } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import {
   requireCreativeStudioPublicationRecovery,
   useCreativeStudioLayoutStore,
@@ -318,6 +319,40 @@ describe('AppShell Agent workspace lifetime', () => {
     view.unmount();
     await waitFor(() => expect(document.activeElement).toBe(opener));
     opener.remove();
+  });
+
+  it('falls back to the real Ask entry when the cold loader\u2019s opener has left the DOM', async () => {
+    // The fallback used to query `button[aria-label="Open Agent Run"]`, a name
+    // the top bar stopped using when the entry became Open Ask, so focus landed
+    // on the body instead of on any control.
+    const opener = document.createElement('button');
+    opener.textContent = 'Open cold Agent Run';
+    document.body.append(opener);
+    opener.focus();
+    const entry = document.createElement('button');
+    entry.setAttribute('data-agent-run-topbar-shortcut', '');
+    entry.setAttribute('aria-label', ASK_ENTRY_COPY.open);
+    document.body.append(entry);
+    const returnFocusRef = { current: null as HTMLElement | null };
+    useAgentWorkspaceStore.setState({ open: true });
+
+    const view = render(
+      <TooltipProvider>
+        <AgentWorkspaceLoadingSurface
+          active
+          onClose={() => useAgentWorkspaceStore.setState({ open: false })}
+          presentation="sheet"
+          returnFocusRef={returnFocusRef}
+        />
+      </TooltipProvider>,
+    );
+    await waitFor(() => expect(returnFocusRef.current).toBe(opener));
+
+    opener.remove();
+    useAgentWorkspaceStore.setState({ open: false });
+    view.unmount();
+    await waitFor(() => expect(document.activeElement).toBe(entry));
+    entry.remove();
   });
 
   it('preserves the same mounted run shell while Hub or Zen temporarily owns the stage', async () => {
