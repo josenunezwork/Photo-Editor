@@ -6,6 +6,7 @@ import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creative
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
@@ -15,6 +16,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => act
 
 afterEach(() => {
   cleanup();
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
   useEditorStore.setState({ document: null });
   useAgentWorkspaceStore.setState({ surface: 'legacy', editorPanelsVisible: false, open: false });
@@ -55,6 +57,23 @@ describe('Ask production workspace host', () => {
     expect((composer as HTMLTextAreaElement).value).toBe('Keep this unsent direction');
     expect(session.dispose).not.toHaveBeenCalled();
     expect(actions.createCreativePartnerSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('consumes an Ask-only draft once on activation without admission or execution', async () => {
+    const { dispatch, admitSource } = sessionFixture();
+    expect(publishAskWorkspaceDraft('A softer portrait')).toBe('published');
+    const mounted = render(<CreativePartnerWorkspaceHost active={false} presentation="column" onLegacy={vi.fn()} />);
+    expect(useAskWorkspaceDraftStore.getState().pending?.text).toBe('A softer portrait');
+    mounted.rerender(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect((composer as HTMLTextAreaElement).value).toBe('A softer portrait');
+    expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+    expect(publishAskWorkspaceDraft('Replace it')).toBe('occupied');
+    expect(dispatch).not.toHaveBeenCalled(); expect(admitSource).not.toHaveBeenCalled();
+    mounted.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" onLegacy={vi.fn()} />);
+    expect(publishAskWorkspaceDraft('Replace hidden words')).toBe('occupied');
+    mounted.unmount();
+    expect(useAskWorkspaceDraftStore.getState().composerOccupied).toBe(false);
   });
 
   it('does no source admission on open or file change and admits once on an explicit request', async () => {

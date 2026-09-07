@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { useAskWorkspaceDraftStore, consumeAskWorkspaceDraft, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -35,6 +36,21 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
   const [view, setView] = useState<CreativeAssignmentViewV1 | null>(null);
   const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
+  const pendingDraft = useAskWorkspaceDraftStore(state => state.pending);
+  useLayoutEffect(() => { setAskWorkspaceComposerOccupied(draft.text.trim().length > 0); }, [draft.text]);
+  useEffect(() => () => setAskWorkspaceComposerOccupied(false), []);
+  useEffect(() => {
+    if (!active || draft.text.trim() || !pendingDraft) return;
+    const text = consumeAskWorkspaceDraft(pendingDraft.sequence);
+    if (text !== null) {
+      setAskWorkspaceComposerOccupied(true);
+      setDraft({ text, context: null });
+    }
+  }, [active, draft.text, pendingDraft]);
+  const changeDraft = (next: AskDraft) => {
+    setAskWorkspaceComposerOccupied(next.text.trim().length > 0);
+    setDraft(next);
+  };
   const [body, setBody] = useState<AskBody>('conversation');
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
   const [peekRequested, setPeekRequested] = useState(false);
@@ -178,7 +194,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       <button type="button" className={ASK_CONTROL_CLASS} onClick={endAndOpenLegacy}>{COPY.legacy}</button>
     </div> : <>
       {failure || checking ? <p role="status" className="px-3 py-2 text-[12px] leading-5 text-secondary">{checking ? COPY.sourceChecking : failure}</p> : null}
-      <AskExperience view={view} draft={draft} onDraftChange={setDraft} onInput={onInput}
+      <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={onInput}
         canAdmitCurrentPhoto={currentDocument !== null && !checking}
         onKeep={async review => {
           const live = sessionRef.current;
