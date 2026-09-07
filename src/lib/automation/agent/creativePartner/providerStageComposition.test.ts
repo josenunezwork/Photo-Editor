@@ -24,6 +24,8 @@ async function fixture(twoCandidates = false) {
     propose: vi.fn<CreativeAssignmentStagePortsV1['propose']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     render: vi.fn<CreativeAssignmentStagePortsV1['render']>(async value => ({ code: 'draft-ready', draft: value.draft,
       frame: { frameId: 'frame-' + value.draft.branchId, branchId: value.draft.branchId, graphDigest: value.draft.graphDigest, attempt: value.attempt, renderGeneration: 1, quality: 'exact' }, evidence: [] })),
+    showRetained: vi.fn<NonNullable<CreativeAssignmentStagePortsV1['showRetained']>>(async value => ({ code: 'draft-ready', draft: value.draft,
+      frame: { ...value.frame, frameId: value.frame.frameId + '-shown', renderGeneration: value.frame.renderGeneration + 1 }, evidence: [] })),
     evaluate: vi.fn<CreativeAssignmentStagePortsV1['evaluate']>(async () => ({ code: 'refused', reason: 'unsupported' })), dismissPreview: vi.fn(), release: vi.fn(),
   };
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
@@ -52,6 +54,32 @@ async function fixture(twoCandidates = false) {
 }
 const signal = () => new AbortController().signal;
 describe('CP07 actual stage composition', () => {
+  it('prepares local intent on the model route before sharing without creating or spending allowance', async () => {
+    const { helper, request, local, fetcher, stale } = await fixture();
+    expect((await helper.stages.observe(request, signal())).code).toBe('observed');
+    expect((await helper.stages.interpret({ ...request, text: request.brief.originalText }, signal())).code).toBe('interpreted');
+    expect(local.observe).toHaveBeenCalledOnce(); expect(local.interpret).toHaveBeenCalledOnce();
+    expect(helper.coverage.getSnapshot()).toMatchObject({ status: 'none', requestsSpent: 0, activeMillisecondsSpent: 0 });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect((await helper.stages.propose(request, signal())).code).toBe('refused');
+    stale();
+    expect((await helper.stages.observe(request, signal())).code).toBe('refused');
+    expect(local.observe).toHaveBeenCalledOnce();
+  });
+  it('forwards exact retained native display without any model allowance and rejects mismatched source', async () => {
+    const { helper, request, local, fetcher, stale } = await fixture();
+    const draft = (await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: 'retained', parentBranchId: null, intentRevision: request.attempt.intentRevision, graph: request.graph }))!;
+    const frame = { frameId: 'retained-frame', branchId: draft.branchId, graphDigest: draft.graphDigest, attempt: request.attempt, renderGeneration: 1, quality: 'exact' as const };
+    const result = await helper.stages.showRetained!({ ...request, draft, frame }, signal());
+    expect(result.code).toBe('draft-ready');
+    expect(local.showRetained).toHaveBeenCalledOnce();
+    expect(helper.coverage.getSnapshot()).toMatchObject({ status: 'none', requestsSpent: 0, modelAttemptsSpent: 0, activeMillisecondsSpent: 0 });
+    expect(fetcher).not.toHaveBeenCalled();
+    const changed = { ...request, attempt: { ...request.attempt, source: { ...request.attempt.source, revision: request.attempt.source.revision + 1 } } };
+    expect((await helper.stages.showRetained!({ ...changed, draft, frame }, signal())).code).toBe('refused');
+    stale(); expect((await helper.stages.showRetained!({ ...request, draft, frame }, signal())).code).toBe('refused');
+    expect(local.showRetained).toHaveBeenCalledOnce();
+  });
   it('separates review and route selection from execution, preserving local routing', async () => {
     const { helper, request, fetcher, local, approve } = await fixture();
     await approve(); expect(fetcher).not.toHaveBeenCalled(); expect(helper.getOrigin()).toBe('local');

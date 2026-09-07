@@ -26,7 +26,7 @@ export interface CreativePartnerProviderStageOptionsV1 {
   transport(input: Readonly<{ prepared: CreativePartnerPreparedRequestV1; coverage: CreativePartnerCoverageV1; signal: AbortSignal; activeStage: object }>): ReturnType<CreativePartnerProviderTransportV1>;
   applyOperations(request: CreativeAssignmentStageRequestV1, values: readonly CreativeAssignmentOperationValueV1[], instanceIds: readonly string[]): CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1;
   evaluateModel(request: EvaluateRequest, semantic: CreativePartnerSemanticTransportResultV1, allowance: CreativeAssignmentAllowanceV1): Promise<EvaluateResult>;
-  /** Explicit model interpretation may preserve unsupported clauses; it cannot grant capabilities. */
+  /** Local, inert interpretation for the model route; never a transport or capability grant. */
   interpretModel?: CreativeAssignmentStagePortsV1['interpret'];
   onCoverageChanged(): void;
 }
@@ -150,8 +150,17 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     });
   }
   const stages = Object.freeze<CreativeAssignmentStagePortsV1>({
-    observe: (request, signal) => request.attempt.origin === 'local' ? options.localStages.observe(request, signal) : active(request, signal, (_token, stageSignal) => options.localStages.observe(request, stageSignal)),
-    interpret: (request, signal) => request.attempt.origin === 'local' ? options.localStages.interpret(request, signal) : active(request, signal, (_token, stageSignal) => (options.interpretModel ?? options.localStages.interpret)(request, stageSignal)),
+    async observe(request, signal) {
+      if (!current(request.attempt, signal)) return refused('stale-attempt');
+      const result = await options.localStages.observe(request, signal);
+      return current(request.attempt, signal) ? result : refused('stale-attempt');
+    },
+    async interpret(request, signal) {
+      if (!current(request.attempt, signal)) return refused('stale-attempt');
+      const interpreter = request.attempt.origin === 'model' ? options.interpretModel ?? options.localStages.interpret : options.localStages.interpret;
+      const result = await interpreter(request, signal);
+      return current(request.attempt, signal) ? result : refused('stale-attempt');
+    },
     propose: (request, signal) => request.attempt.origin === 'local' ? options.localStages.propose(request, signal) : propose(request, signal, 'proposal'),
     render: (request, signal) => request.attempt.origin === 'local' ? options.localStages.render(request, signal) : render(request, signal),
     evaluate: (request, signal) => request.attempt.origin === 'local' ? options.localStages.evaluate(request, signal) : active(request, signal, async (token, stageSignal) => {
@@ -160,6 +169,14 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       return options.evaluateModel(request, result.code === 'review-response' ? { code: 'received', request: result.request, reply: result.reply } : { code: 'unavailable' }, coverage!.port.getSnapshot());
     }),
     dismissPreview: () => options.localStages.dismissPreview(),
+    ...(options.localStages.showRetained ? { async showRetained(request, signal) {
+      if (!current(request.attempt, signal) || request.frame.branchId !== request.draft.branchId
+        || request.frame.graphDigest !== request.draft.graphDigest || canonicalCreativePartnerProviderV1(request.frame.attempt) !== canonicalCreativePartnerProviderV1(request.attempt)
+        || !await verifyCreativeAssignmentDraftV1(request.draft) || !current(request.attempt, signal)) return refused('stale-frame');
+      const result = await options.localStages.showRetained!(request, signal);
+      if (!current(request.attempt, signal)) return refused('stale-attempt');
+      return result;
+    } } satisfies Pick<CreativeAssignmentStagePortsV1, 'showRetained'> : {}),
     release(attempt) { const key = workKey(attempt); for (const [branchId, draft] of drafts) if (draft.attempt === key && (draft.renderAttemptId === attempt.attemptId || draft.renderAttemptId === null && draft.creationAttemptId === attempt.attemptId)) drafts.delete(branchId); options.localStages.release(attempt); },
   });
   return Object.freeze({
