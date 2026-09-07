@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Try Ask** opens a persistent editing conversation from Agent Run. Supported local exposure and warmth requests produce reversible previews; reviewed areas, exact Keep, and return to manual panels preserve the request and editing context.
 - Project deletion now preserves a visible, retryable cleanup notice when the project was removed but its prepared series drafts could not be cleaned up. Retry targets the captured draft identities and cannot delete a newly recreated project's work.
 
 - Agent Run now supports a continuous on-device photo-editing session: preview a summer-evening treatment, mark a region, refine its warmth while preserving the chosen background, and **Keep** the exact result as one undoable edit. Further corrections reuse the owned layers, and stale photos or unavailable graphics resources refuse the edit while preserving the draft.

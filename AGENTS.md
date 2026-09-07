@@ -101,6 +101,7 @@ src/
     panels/          # LayersPanel, PropertiesPanel, HistoryPanel, ColorPanel
     canvas/          # eager entry set: CanvasView, action context, optional loader, transient lifecycle
       agent/         # bounded Agent Run image-inspection and selection-coverage helpers
+        partner/     # lazy private Ask session and native canvas composition
       creativeStudio/ # reviewed Creative Studio canvas artifacts, witnesses, and publication
       geometry/      # canvas-local rectangle and transform geometry
       hooks/         # canvas interaction, document I/O, drawable-target, and agent-gateway hooks
@@ -131,6 +132,7 @@ src/
             series/   # controlled target, group, and exact subset review
             activity/ # factual assignment and durable job outcomes
             demonstration/ # explicit manual-edit interpretation review
+            host/     # stable Ask subscription and private canvas-session entry
         hooks/        # Agent Run policy, keyboard, receipt, rewind, and candidate hooks
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review

@@ -590,6 +590,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-project', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/series/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/automationRuntime/creativePartner/' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/partner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },

@@ -469,6 +469,8 @@ src/ui/automation/agentRun/creative/partner/context/ included, consumed and save
 src/ui/automation/agentRun/creative/partner/series/ target, group and exact subset review
 src/ui/automation/agentRun/creative/partner/activity/ factual live assignment and durable job outcomes
 src/ui/automation/agentRun/creative/partner/demonstration/ explicit manual-edit interpretation review
+src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and private canvas-session entry
+src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
 src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
