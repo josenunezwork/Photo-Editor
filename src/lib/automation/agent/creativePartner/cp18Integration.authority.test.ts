@@ -77,7 +77,14 @@ describe('CP18 independent parser, canonical graph and native compiler join', ()
     expect(compiled.code).toBe('compiled');
     if (compiled.code === 'compiled') expect(compiled.document.layers[0]!.effects)
       .toMatchObject([{ id: 'cp18-v', type: 'vibrance', params: { vibrance: .1, saturation: 0 } }]);
+    // CP06-B (`cec1d304`) qualified the seven ordered whole-photo operations at 3 MP on both
+    // backends, so the `whole-photo-seven-v1` row now carries `hostEnabled: true`,
+    // `resourceQualifiedPixels: 3_000_000` and `admission: 'native-and-resource-qualified'`, and a
+    // region-free graph resolves to it by default. Host admission stays narrower than the compiler:
+    // the W1 profile still refuses vibrance, which is the separation this case guards.
     expect(creativeAssignmentGraphSupportV1({ graph: later, source: f.source }))
+      .toEqual({ support: 'executable', profileId: 'whole-photo-seven-v1', nativeProofRequired: true });
+    expect(creativeAssignmentGraphSupportV1({ graph: later, source: f.source, profileId: 'w1-local-v1' }))
       .toEqual({ support: 'guided', profileId: 'w1-local-v1', nativeProofRequired: true });
     const protectionRegion = { ...f.region, polarity: 'protect-inside' as const };
     const protection: CreativeAssignmentGraphV1 = { ...f.graph, operations: [], regions: [protectionRegion], protection: {
