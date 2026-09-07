@@ -177,4 +177,18 @@ describe('Ask controlled continuity and admission', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.stop }));
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
   });
+
+  it('shows an asynchronous runtime refusal after the original submission was accepted', () => {
+    const view = creativeAssignmentViewFixtureV1();
+    const input = props({ view, draft: { text: 'more detail', context: view.inputContext }, onInput: vi.fn(() => ({ code: 'accepted' as const })) });
+    const rendered = render(<AskExperience {...input} />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    rendered.rerender(<AskExperience {...input} view={{ ...view, viewRevision: 2, refusal: 'capacity' }} />);
+    expect(screen.getByText(ASK_REFUSAL_COPY.capacity)).not.toBeNull();
+    expect(field.value).toBe(input.draft.text);
+    expect(input.onDraftChange).not.toHaveBeenCalled();
+    rendered.rerender(<AskExperience {...input} view={{ ...view, viewRevision: 3, refusal: null }} />);
+    expect(screen.queryByText(ASK_REFUSAL_COPY.capacity)).toBeNull();
+  });
 });

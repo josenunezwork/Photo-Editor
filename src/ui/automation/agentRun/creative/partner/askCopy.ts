@@ -15,6 +15,7 @@ export const ASK_COPY = Object.freeze({
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
   initialPlaceholder: 'Describe the change you want', correctionPlaceholder: 'Continue shaping this photo',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
+  writeReply: 'Write a Reply',
   shortcut: 'Cmd/Ctrl+Enter to send; Enter for a new line',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'Create Document',
   noSourceDraft: 'Your words are ready. Choose a photo, then send your request when you are ready.',

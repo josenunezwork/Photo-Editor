@@ -75,7 +75,7 @@ export function AskExperience(props: AskExperienceProps) {
   const changeBody = (body: AskBody) => onBodyChange(body);
   const markedEligible = view.sourceStatus === 'current' && view.presentation === 'exact-draft'
     && view.displayedFrame?.quality === 'exact' && view.publication !== 'committing' && view.publication !== 'uncertain';
-  const currentFailure = failure?.revision === view.viewRevision ? failure.message : null;
+  const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : failure?.revision === view.viewRevision ? failure.message : null;
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`}
@@ -86,9 +86,10 @@ export function AskExperience(props: AskExperienceProps) {
     body={<>
       <div className="grid shrink-0 gap-2 px-3 pt-3">
         <p className="text-[12px] leading-5 text-secondary">{unboundAdmission ? ASK_COPY.readyToAdmit : askStageCopy(view)}</p>
-        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{view.announcement
-          ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}</div>
-        {currentFailure ? <p className="text-[12px] leading-5 text-primary">{currentFailure}</p> : null}
+        <div role="status" aria-live="polite" aria-atomic="true" className={currentFailure ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
+          {currentFailure ? <span key={`refusal-${view.viewRevision.toString()}`}>{currentFailure}</span> : view.announcement
+            ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
+        </div>
         {view.successor ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
           {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}

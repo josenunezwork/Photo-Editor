@@ -82,7 +82,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
           : !view.actions.keep.enabled ? ASK_REFUSAL_COPY[view.actions.keep.reason] : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable']}</p>
       </> : decision?.kind === 'clarification' || decision?.kind === 'constraint' ? <>
         <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.clarification}</p>
-        <button type="button" className={ASK_CONTROL_CLASS} onClick={onReply}>{ASK_COPY.answer}</button>
+        <button type="button" className={ASK_CONTROL_CLASS} onClick={onReply}>{ASK_COPY.writeReply}</button>
       </> : <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.decisionUnavailable}</p>}
     {failure ? <p className="text-[12px] leading-5 text-primary">{failure}</p> : null}
   </section>;

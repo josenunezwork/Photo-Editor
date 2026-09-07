@@ -14,7 +14,7 @@ export interface AskWorkspaceFrameProps {
 export function AskWorkspaceFrame({ presentation, titleId, header, body, decision, composer }: AskWorkspaceFrameProps) {
   const hidden = presentation === 'sheet-peek' || presentation === 'editor-panels';
   return <section role="region" aria-labelledby={titleId} hidden={hidden} data-ask-experience="true" data-ask-presentation={presentation}
-    data-automation-workspace-host="true" className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel'}>
+    data-automation-workspace-host="true" className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-panel'}>
     {header}
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{body}</div>
     {decision}
