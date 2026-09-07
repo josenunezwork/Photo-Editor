@@ -6,7 +6,7 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtur
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus } from './AskCanvasStatus';
-import type { AskBody, AskDraft } from './askPresentationTypes';
+import type { AskBodyView, AskDraft } from './askPresentationTypes';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 
 afterEach(cleanup);
@@ -91,7 +91,7 @@ describe('Ask controlled continuity and admission', () => {
 
   it('preserves the textarea, selection and conversation scroll across Context and Activity', () => {
     function Controlled() {
-      const [body, setBody] = useState<AskBody>('conversation');
+      const [body, setBody] = useState<AskBodyView>('conversation');
       const [draft, setDraft] = useState<AskDraft>({ text: 'keep this light', context: null });
       return <AskExperience {...props()} activeBody={body} onBodyChange={setBody} draft={draft} onDraftChange={setDraft}
         slots={{ context: <p>Context slot</p>, activity: <p>Activity slot</p> }} />;

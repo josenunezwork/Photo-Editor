@@ -1,6 +1,6 @@
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -17,10 +17,26 @@ import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/cr
 import type { DemonstrationWorkspaceControllerV1, DemonstrationWorkspaceViewV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import { FOLLOW_THIS_EDIT_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy';
 import type { AskDraft } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
-import { CreativePartnerWorkspaceHost, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
+import { seriesDraftManifestFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
+import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
+import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activity/activityCopy';
+import { useLibraryStore } from '@/state/libraryStore';
+import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
 
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
+
+const seriesHost = vi.hoisted(() => ({ runtime: { dispose: vi.fn(), stop: vi.fn(), prepare: vi.fn() }, get: vi.fn() }));
+vi.mock('@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost', () => ({
+  getCreativePartnerSeriesRuntimeV1: seriesHost.get,
+  bindCreativePartnerSeriesSourceV1: () => () => undefined,
+  creativePartnerSeriesTargetIsOpenV1: () => false,
+  disposeCreativePartnerSeriesHostV1: () => undefined,
+}));
+const savedRecords = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listSeriesDraftRecordsV1: savedRecords.list } }));
 
 afterEach(() => {
   cleanup();
@@ -29,6 +45,9 @@ afterEach(() => {
   vi.clearAllMocks();
   useEditorStore.setState({ document: null });
   useAgentWorkspaceStore.setState({ surface: 'legacy', editorPanelsVisible: false, open: false });
+  useLibraryStore.setState({ projects: [] });
+  seriesHost.get.mockReset(); seriesHost.get.mockReturnValue(seriesHost.runtime);
+  savedRecords.list.mockReset(); savedRecords.list.mockResolvedValue({ status: 'unavailable' });
 });
 
 function unboundView(): CreativeAssignmentViewV1 {
@@ -36,14 +55,14 @@ function unboundView(): CreativeAssignmentViewV1 {
   return { ...view, actions: { ...view.actions, submit: { enabled: false, reason: 'needs-source' }, steer: { enabled: false, reason: 'needs-source' } } };
 }
 
-function sessionFixture() {
+function sessionFixture(consumed: ReturnType<CreativePartnerCanvasSessionV1['context']['getConsumed']> = null) {
   const view = unboundView();
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
   const admitSource = vi.fn<CreativePartnerCanvasSessionV1['admitSource']>(async () => ({ code: 'admitted' }));
   const providerView = { route: 'local' as const, provider: 'openai' as const, model: 'test', available: false, status: 'idle' as const, failure: null, review: null };
   const session: CreativePartnerCanvasSessionV1 = {
     getTasteReview: () => null,
-    context: { getConsumed: () => null, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
+    context: { getConsumed: () => consumed, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
     demonstration: createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined, reconciled: () => false, assignment: { client: { getView: () => view, subscribe: () => () => undefined, dispatch }, host: { notify: vi.fn(), dispose: vi.fn() } } }),
     provider: { getView: () => providerView, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: vi.fn(() => false), cancel: vi.fn() },
     client: { getView: () => view, subscribe: () => () => undefined, dispatch },
@@ -158,6 +177,71 @@ describe('Follow This Edit host rebinding', () => {
     act(() => { live.adoptAnchor(); });
     expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(ASK_COPY.staleDraft)).toBeTruthy();
+  });
+});
+
+const contextManifest: ProjectContextManifestV1 = { version: 'project-context-manifest-v1', projectId: 'project-1', projectRevision: 4,
+  lifecycleDigest: 'a'.repeat(64), manifestDigest: '0'.repeat(64), dependencies: [
+    { kind: 'direction', id: 'direction-1', revision: 2, digest: 'b'.repeat(64) },
+    { kind: 'project-brief', id: 'project-1', revision: 99, digest: 'c'.repeat(64) },
+    { kind: 'veto', id: 'veto-1', revision: 7, digest: 'd'.repeat(64) }] };
+
+function savedManifestRecord(projectId: string): SeriesDraftRecordV1 {
+  return { storageVersion: 1, id: 'series-record-1', projectId, projectIncarnation: 'incarnation-1', incarnation: 'record-incarnation-1',
+    revision: 0, updatedAt: 5_000, retiredAt: null, payload: seriesDraftManifestFixtureV1() };
+}
+
+describe('Ask series mount and saved Activity', () => {
+  it('names exactly the included context records and the brief revision it was included at', () => {
+    expect(creativePartnerSeriesContextSelectionV1(contextManifest)).toEqual({ projectId: 'project-1', expectedProjectRevision: 4,
+      records: [{ id: 'direction-1', revision: 2 }, { id: 'veto-1', revision: 7 }], briefRevision: 99 });
+    expect(creativePartnerSeriesContextSelectionV1({ ...contextManifest, dependencies: [] }))
+      .toEqual({ projectId: 'project-1', expectedProjectRevision: 4, records: [], briefRevision: null });
+  });
+
+  it('creates the app-lifetime helper only on the explicit Review a Series action and never disposes it', async () => {
+    const { session } = sessionFixture();
+    const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect(seriesHost.get).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+    expect(seriesHost.get).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: HOST_COPY.reviewSeries }));
+    expect(seriesHost.get).toHaveBeenCalledOnce();
+    // The launcher starts with no project or saved example chosen and prepares nothing.
+    const launcher = document.querySelector('[data-series-launch="true"]');
+    expect(launcher).not.toBeNull();
+    for (const select of Array.from(launcher!.querySelectorAll('select'))) expect(select.value).toBe('');
+    expect((screen.getByRole('button', { name: SERIES_COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: SERIES_COPY.prepare })).toBeNull();
+    expect(seriesHost.runtime.prepare).not.toHaveBeenCalled();
+    // Body navigation, ending Ask and unmounting all leave the helper alone.
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.conversation }));
+    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
+    act(openAgentWorkspace);
+    expect(session.dispose).toHaveBeenCalledOnce();
+    mounted.unmount();
+    expect(seriesHost.runtime.dispose).not.toHaveBeenCalled();
+    expect(seriesHost.runtime.stop).not.toHaveBeenCalled();
+  });
+
+  it('projects real saved series records into Activity and opens them as an inert recovery review', async () => {
+    sessionFixture({ manifest: contextManifest, dependencies: [] });
+    savedRecords.list.mockImplementation(async (projectId: string) => projectId === 'project-1'
+      ? { status: 'ready', records: [savedManifestRecord('project-1')], unknownRecords: 0 } : { status: 'unavailable' });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+    const heading = await screen.findByRole('heading', { name: SERIES_COPY.title });
+    expect(savedRecords.list).toHaveBeenCalledWith('project-1');
+    const card = heading.closest('article')!;
+    fireEvent.click(within(card).getByRole('button', { name: ACTIVITY_COPY.openReview }));
+    expect(await screen.findByText(SERIES_COPY.recoveryScope)).toBeTruthy();
+    expect(document.querySelector('[data-ask-saved-series-review="true"]')).not.toBeNull();
+    // A saved record is metadata only: no runtime, no controller, no prepared work.
+    expect(seriesHost.get).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: SERIES_COPY.prepare })).toBeNull();
+    expect(document.querySelector('[data-series-launch="true"]')).toBeNull();
   });
 });
 

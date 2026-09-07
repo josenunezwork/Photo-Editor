@@ -5,7 +5,7 @@ export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items
 export const ASK_PRIMARY_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50';
 
 export const ASK_COPY = Object.freeze({
-  title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity',
+  title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
   wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
   useWholePhoto: 'Use Whole Photo',
@@ -33,6 +33,7 @@ export const ASK_COPY = Object.freeze({
   sourceUnavailable: 'This assignment’s photo is unavailable. Return to it or choose a photo explicitly.',
   contextUnavailable: 'Included context is not available in this view yet.',
   activityUnavailable: 'Activity is not available in this view yet.',
+  seriesUnavailable: 'Series review is not available in this view yet.',
   decisionUnavailable: 'This review is not available yet. Your request and draft are retained.',
   clarification: 'Tell me which part you would like to change. Your reply will stay with this request.',
   noChange: 'No change is recommended for this request. The current photo remains unchanged.',

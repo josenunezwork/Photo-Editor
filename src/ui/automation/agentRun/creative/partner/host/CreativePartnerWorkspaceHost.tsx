@@ -4,6 +4,7 @@ import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/par
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import type { ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { useAskWorkspaceDraftStore, consumeAskWorkspaceDraft, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -15,12 +16,61 @@ import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/reg
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
-import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import type { AskBody, AskDraft, AskMessage, AskPresentation } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import type { AskBodyView, AskDraft, AskMessage, AskPresentation } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { SeriesWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
+import { SeriesContactSheet } from '@/ui/automation/agentRun/creative/partner/series/SeriesContactSheet';
+import { SeriesResultReview } from '@/ui/automation/agentRun/creative/partner/series/SeriesResultReview';
+import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
+import type { SeriesFilter, SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
+import { getCreativePartnerSeriesRuntimeV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
+import type { CreativePartnerSeriesRuntimeV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { useLibraryStore } from '@/state/libraryStore';
+import type { ProjectContextSelectionV1 } from '@/lib/library/creativeContinuityDb';
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/taste/TasteDecisionCard';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
+
+/** Bounded metadata sweep. Reading saved records never decodes a photo or resumes work. */
+const SAVED_SERIES_PROJECT_LIMIT = 24;
+
+/**
+ * Inverts the installed context manifest exactly. It names only records the person
+ * actually included, at the revisions they were included at; the Series controller
+ * re-reads them and refuses anything that has since moved.
+ */
+export function creativePartnerSeriesContextSelectionV1(manifest: ProjectContextManifestV1): ProjectContextSelectionV1 {
+  return {
+    projectId: manifest.projectId,
+    expectedProjectRevision: manifest.projectRevision,
+    records: manifest.dependencies.filter(dependency => dependency.kind !== 'project-brief')
+      .map(dependency => ({ id: dependency.id, revision: dependency.revision })),
+    briefRevision: manifest.dependencies.find(dependency => dependency.kind === 'project-brief')?.revision ?? null,
+  };
+}
+
+/**
+ * An inert recovery review of one saved series record. It owns no runtime, cannot
+ * prepare, keep, put back or stop anything, and never rehydrates runnable work.
+ */
+function SavedSeriesReviewBody({ entry, onReturn }: Readonly<{ entry: SavedSeriesReviewView | null; onReturn: () => void }>) {
+  const [filter, setFilter] = useState<SeriesFilter>('all');
+  if (!entry) return <div className="grid gap-3">
+    <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.savedSeriesMissing}</p>
+    <button type="button" className={ASK_CONTROL_CLASS} onClick={onReturn}>{ASK_COPY.returnToConversation}</button>
+  </div>;
+  return <section data-ask-saved-series-review="true" className="grid min-w-0 gap-3 text-[12px] text-primary">
+    <h4 className="text-[13px] font-medium">{SERIES_COPY.recovered}</h4>
+    <p className="leading-5 text-secondary">{SERIES_COPY.recoveryScope}</p>
+    {entry.card.detail ? <p role="status" className="text-secondary">{entry.card.detail}</p> : null}
+    <SeriesContactSheet targets={entry.targets} filter={filter} onFilter={setFilter} onSelect={() => undefined} onInspect={() => undefined} />
+    <SeriesResultReview targets={entry.targets} partial={entry.card.partial} />
+    <button type="button" className={ASK_CONTROL_CLASS} onClick={onReturn}>{ASK_COPY.returnToConversation}</button>
+  </section>;
+}
 
 export interface CreativePartnerWorkspaceHostProps {
   readonly active: boolean;
@@ -74,7 +124,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     setAskWorkspaceComposerOccupied(next.text.trim().length > 0);
     setDraft(next);
   };
-  const [body, setBody] = useState<AskBody>('conversation');
+  const [body, setBody] = useState<AskBodyView>('conversation');
+  const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
+  const [savedSeries, setSavedSeries] = useState<readonly SavedSeriesReviewView[]>([]);
+  const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
+  const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
+  const libraryProjects = useLibraryStore(state => state.projects);
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
   const [peekRequested, setPeekRequested] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -224,6 +279,43 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
 
   const consumedContext = session?.context.getConsumed() ?? null;
   const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;
+  const consumedProjectId = consumedContext?.manifest.projectId ?? null;
+  // Exactly the included context this assignment consumed; the Series mount still
+  // requires the chosen project to match before it may use any of it.
+  const seriesContextSelection = consumedContext ? creativePartnerSeriesContextSelectionV1(consumedContext.manifest) : undefined;
+  // The app-lifetime helper is created by an explicit Series action only, and is never
+  // disposed here: collapsing Ask, ending it, or navigating bodies must not end its work.
+  const openSeriesReview = () => { setSavedSeriesId(null); setSeriesRuntime(getCreativePartnerSeriesRuntimeV1()); setBody('series'); };
+  useEffect(() => {
+    if (body !== 'activity') return;
+    const projectIds = [...new Set([...(consumedProjectId ? [consumedProjectId] : []), ...libraryProjects.map(project => project.id)])]
+      .slice(0, SAVED_SERIES_PROJECT_LIMIT);
+    if (!projectIds.length) { setSavedSeries([]); setSavedSeriesStatus('ready'); return; }
+    let cancelled = false;
+    setSavedSeriesStatus('loading');
+    void (async () => {
+      const collected: SavedSeriesReviewView[] = [];
+      let unavailable = false;
+      for (const projectId of projectIds) {
+        const result = await automationJobsDatabase.listSeriesDraftRecordsV1(projectId);
+        if (cancelled) return;
+        if (result.status !== 'ready') { unavailable = true; continue; }
+        if (!result.records.length) continue;
+        const project = libraryProjects.find(item => item.id === projectId);
+        const presentation: SeriesTargetPresentation[] = (project?.documents ?? []).map(reference => ({
+          documentRefId: reference.id, name: reference.title, sourceLabel: SERIES_COPY.savedSource, thumbnailUrl: null,
+          groupId: null, exampleName: null, changeSummary: null, preserveColorMood: false }));
+        const reviews = await projectSavedSeriesReviews(result.records,
+          { title: SERIES_COPY.title, project: project?.name ?? null, direction: null, updatedAt: 0 }, presentation);
+        if (cancelled) return;
+        collected.push(...reviews);
+      }
+      if (cancelled) return;
+      setSavedSeries(collected);
+      setSavedSeriesStatus(unavailable && collected.length === 0 ? 'unavailable' : 'ready');
+    })();
+    return () => { cancelled = true; };
+  }, [body, consumedProjectId, libraryProjects, retry]);
 
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true">
     {!view ? <div className="grid gap-3 p-4">
@@ -257,13 +349,28 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             consumedDependencies={consumedContext?.dependencies ?? []}
             onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session && <DemonstrationHistoryPanel controller={session.demonstration}
           onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
-          onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button></>, activity: <ActivityPanel cards={view.brief ? [projectAssignmentActivity(view, {
-          title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
-        })] : []} onOpenReview={target => {
-          if (target.kind === 'assignment' && target.id === view.assignmentId) { setBody('conversation'); requestReview(); }
-        }} onStop={target => {
-          if (target.kind === 'assignment' && target.id === view.assignmentId) onInput({ type: 'stop' });
-        }} />, decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {
+          onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button>
+          {view.publication === 'committed' ? <div className="grid gap-1">
+            <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.seriesFromKept}</button>
+            <p className="text-[11px] leading-4 text-secondary">{COPY.seriesFromKeptMeaning}</p></div> : null}</>,
+        series: savedSeriesId !== null
+          ? <SavedSeriesReviewBody entry={savedSeries.find(entry => entry.seriesId === savedSeriesId) ?? null}
+            onReturn={() => { setSavedSeriesId(null); setBody('activity'); }} />
+          : seriesRuntime ? <SeriesWorkspaceMount runtime={seriesRuntime} onReturn={() => setBody('conversation')}
+            {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /> : undefined,
+        activity: <>
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.reviewSeries}</button>
+          <ActivityPanel cards={[...(view.brief ? [projectAssignmentActivity(view, {
+            title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
+          })] : []), ...savedSeries.map(entry => entry.card)]} onOpenReview={target => {
+            if (target.kind === 'series') { setSavedSeriesId(target.id); setBody('series'); return; }
+            if (target.kind === 'assignment' && target.id === view.assignmentId) { setBody('conversation'); requestReview(); }
+          }} onStop={target => {
+            if (target.kind === 'assignment' && target.id === view.assignmentId) onInput({ type: 'stop' });
+          }} />
+          {savedSeriesStatus === 'loading' || savedSeriesStatus === 'unavailable'
+            ? <p role="status" className="text-[12px] leading-5 text-secondary">{savedSeriesStatus === 'loading' ? COPY.savedSeriesLoading : COPY.savedSeriesUnavailable}</p> : null}
+        </>, decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {
           decisionId: regionReview.decisionId,
           content: <RegionReviewPanel controller={regionReview.controller} onMark={() => markRegion(regionReview)}
             onAccepted={region => {

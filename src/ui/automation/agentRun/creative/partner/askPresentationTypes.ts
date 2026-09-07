@@ -4,7 +4,10 @@ import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/
 import type { CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 
+/** Bodies the header can navigate between. */
 export type AskBody = 'conversation' | 'context' | 'activity';
+/** Every body the workspace can show, including ones reached only through an explicit action. */
+export type AskBodyView = AskBody | 'series';
 export type AskPresentation = 'column' | 'sheet-review' | 'sheet-peek' | 'editor-panels';
 
 /** Unsent words belong to the mounted host, never the persisted assignment. */
@@ -25,6 +28,8 @@ export interface AskSlots {
   readonly sourceActions?: ReactNode;
   readonly context?: ReactNode;
   readonly activity?: ReactNode;
+  /** Reviewed series body. Rendering it neither creates a runtime nor prepares anything. */
+  readonly series?: ReactNode;
   readonly advanced?: ReactNode;
   /** A late card for an earlier decision must not occupy the current decision slot. */
   readonly decision?: Readonly<{ decisionId: string; content: ReactNode }>;
@@ -38,8 +43,8 @@ export interface AskExperienceProps {
   /** Explicit human gesture only. The host revalidates and owns publication. */
   readonly onKeep: (review: CreativeAssignmentPublicationReviewV1) => void | Promise<void>;
   readonly presentation: AskPresentation;
-  readonly activeBody: AskBody;
-  readonly onBodyChange: (body: AskBody) => void;
+  readonly activeBody: AskBodyView;
+  readonly onBodyChange: (body: AskBodyView) => void;
   readonly onShowEditorPanels: () => void;
   readonly onRequestReview: () => void;
   readonly onRequestPeek?: () => void;

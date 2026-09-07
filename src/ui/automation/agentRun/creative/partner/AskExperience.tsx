@@ -7,7 +7,7 @@ import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskHeader } from './AskHeader';
 import { AskWorkspaceFrame } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askStageCopy } from './askCopy';
-import type { AskBody, AskExperienceProps } from './askPresentationTypes';
+import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
 
 export type { AskExperienceProps } from './askPresentationTypes';
 
@@ -72,12 +72,12 @@ export function AskExperience(props: AskExperienceProps) {
     if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
     else emit({ type: 'submit', text: draft.text, context: unboundAdmission ? null : draft.context });
   };
-  const changeBody = (body: AskBody) => onBodyChange(body);
+  const changeBody = (body: AskBodyView) => onBodyChange(body);
   const showMarkArea = Boolean(onMarkArea) && view.decision?.kind !== 'target';
   const markedEligible = view.execution === 'idle' && view.sourceStatus === 'current' && view.presentation === 'exact-draft'
     && view.displayedFrame?.quality === 'exact' && view.publication !== 'committing' && view.publication !== 'uncertain';
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : failure?.revision === view.viewRevision ? failure.message : null;
-  const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
+  const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`}
     header={<AskHeader view={view} activeBody={activeBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
@@ -125,6 +125,12 @@ export function AskExperience(props: AskExperienceProps) {
         <h3 ref={activeBody === 'activity' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.activity}</h3>
         {slots?.activity ?? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.activityUnavailable}</p>}
         <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button>
+      </div>
+      {/* Reached only through an explicit Series action; its own content owns the return control. */}
+      <div id={`${id}-body-series`} data-ask-series-body="true" hidden={activeBody !== 'series'} className={activeBody === 'series' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+        <h3 ref={activeBody === 'series' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.series}</h3>
+        {slots?.series ?? <><p className="text-[12px] leading-5 text-secondary">{ASK_COPY.seriesUnavailable}</p>
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button></>}
       </div>
     </>}
     decision={<AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
