@@ -1,3 +1,6 @@
+import { viewportForPinch } from '@/lib/shell/touchGesture';
+import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
+import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { fitViewport } from '@/state/slices/viewportSlice';
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from 'react';
 
@@ -1111,6 +1114,9 @@ export function CanvasView() {
   const [circleItArmed, setCircleItArmed] = useState(false);
   const [creativeCanvasSessionActive, setCreativeCanvasSessionActive] = useState(false);
   const [creativePartnerCanvasSessionActive, setCreativePartnerCanvasSessionActive] = useState(false);
+  const creativePartnerSessionTokenRef = useRef<object | null>(null);
+  const [creativePartnerRegionReview, setCreativePartnerRegionReview] = useState<RegionReviewControllerV1 | null>(null);
+  const [CreativePartnerRegionOverlay, setCreativePartnerRegionOverlay] = useState<typeof import('@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay').RegionMaskOverlay | null>(null);
   const [circleItRegion, setCircleItRegion] = useState<CircleItRegionSourceV1 | null>(null);
   const [removeBackgroundReview, setRemoveBackgroundReview] = useState<RemoveBackgroundReviewBinding | null>(null);
   const localSegmentationCaptureSequenceRef = useRef(0);
@@ -8086,7 +8092,10 @@ export function CanvasView() {
   }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
 
   const createCreativePartnerSession: NonNullable<AgentCanvasGatewayCommands['createCreativePartnerSession']> = useCallback(async () => {
-    const module = await import('./agent/partner/creativePartnerCanvasHost');
+    const [module, overlay] = await Promise.all([import('./agent/partner/creativePartnerCanvasHost'),
+      import('@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay')]);
+    const token = {}; creativePartnerSessionTokenRef.current = token;
+    setCreativePartnerRegionOverlay(() => overlay.RegionMaskOverlay);
     const session = module.createCreativePartnerCanvasSessionV1({
       readEnvironment: () => {
         const live = readCreativeStudioEnvironment();
@@ -8100,12 +8109,49 @@ export function CanvasView() {
         canvas?.addEventListener('webglcontextlost', listener);
         return () => canvas?.removeEventListener('webglcontextlost', listener);
       },
-      requestRegion: requestCreativeRegion, previewRegion: previewSelectionOverlay,
+      requestRegion: requestCreativeRegion,
+      previewRegion: selection => { if (creativePartnerSessionTokenRef.current === token) previewSelectionOverlay(selection); },
+      reviewRegion: controller => { if (creativePartnerSessionTokenRef.current === token) setCreativePartnerRegionReview(controller); },
       markDirty: () => { dirtyRef.current = true; },
     });
     setCreativePartnerCanvasSessionActive(true);
-    return { ...session, dispose() { session.dispose(); setCreativePartnerCanvasSessionActive(false); } };
+    return { ...session, dispose() {
+      session.dispose();
+      if (creativePartnerSessionTokenRef.current !== token) return;
+      creativePartnerSessionTokenRef.current = null;
+      setCreativePartnerRegionReview(null); setCreativePartnerCanvasSessionActive(false);
+    } };
   }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
+
+  const navigateCreativePartnerRegion = useCallback((gesture: RegionNavigationGestureV1) => {
+    if (gesture.phase === 'end') {
+      pinchRef.current = null; touchPointersRef.current.clear(); touchGesturePointerIdsRef.current.clear(); return;
+    }
+    const bounds = containerRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    for (const pointer of gesture.pointers) {
+      touchPointersRef.current.set(pointer.pointerId, { x: pointer.clientX - bounds.left, y: pointer.clientY - bounds.top });
+      touchGesturePointerIdsRef.current.add(pointer.pointerId);
+    }
+    if (gesture.phase === 'start') {
+      const firstId = gesture.pointers[0]?.pointerId; const secondId = gesture.pointers[1]?.pointerId;
+      if (firstId === undefined || secondId === undefined) return;
+      const first = touchPointersRef.current.get(firstId)!; const second = touchPointersRef.current.get(secondId)!;
+      const live = useEditorStore.getState().viewport;
+      pinchRef.current = { pointerIds: [firstId, secondId], startZoom: live.zoom,
+        startDistance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)),
+        anchor: { x: ((first.x + second.x) * 0.5 - live.panX) / live.zoom,
+          y: ((first.y + second.y) * 0.5 - live.panY) / live.zoom } };
+      return;
+    }
+    const pinch = pinchRef.current;
+    if (!pinch) return;
+    const first = gesture.pointers.find(pointer => pointer.pointerId === pinch.pointerIds[0]);
+    const second = gesture.pointers.find(pointer => pointer.pointerId === pinch.pointerIds[1]);
+    if (first && second) setViewport(viewportForPinch(pinch,
+      { x: first.clientX - bounds.left, y: first.clientY - bounds.top },
+      { x: second.clientX - bounds.left, y: second.clientY - bounds.top }));
+  }, [pinchRef, setViewport, touchGesturePointerIdsRef, touchPointersRef]);
 
   const createCreativeStudioReview: AgentCanvasGatewayCommands['createCreativeStudioReview'] = useCallback(async (input) => {
     try {
@@ -8601,6 +8647,9 @@ export function CanvasView() {
       onWheel={onWheel}
       ref={containerRef}
     >
+      {CreativePartnerRegionOverlay && creativePartnerRegionReview ? <div className="pointer-events-none absolute inset-0 z-[14]" data-creative-partner-region-overlay="true"><CreativePartnerRegionOverlay
+        alpha8={null} width={creativePartnerRegionReview.getView().width} height={creativePartnerRegionReview.getView().height}
+        controller={creativePartnerRegionReview} viewport={viewport} onNavigationGesture={navigateCreativePartnerRegion} /></div> : null}
       <p className="sr-only" id="canvas-guide-instructions">
         When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.
       </p>

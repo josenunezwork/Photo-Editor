@@ -21,6 +21,7 @@ function fixture() {
   let frame: CreativeAssignmentFrameV1 | null = null;
   let originalReview: CreativeAssignmentPublicationReviewV1 | null = null;
   const adapter: CreativePartnerCandidateAdapterV1 = {
+    captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     getSource: () => source, isFrameCurrent: candidate => candidate === frame,
     adoptRegion: vi.fn<CreativePartnerCandidateAdapterV1['adoptRegion']>(async () => ({ code: 'refused', reason: 'unsupported' })), releaseRegion: vi.fn(),
@@ -117,6 +118,21 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.client.getView().displayedFrame).toBeNull();
     expect((await f.session.keep(review)).code).toBe('refused');
     expect(mocked.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches only on an explicit area request and retains the ring when native capture refuses', async () => {
+    const f = fixture();
+    const priorReview = await f.ready();
+    const region = f.session.createRegionReview();
+    expect(region).not.toBeNull();
+    expect(f.adapter.captureComparison).not.toHaveBeenCalled();
+    expect((await f.session.keep(priorReview)).code).toBe('refused');
+    expect(region!.controller.stageRectangle({ x: 1, y: 1, w: 3, h: 2 })).toBe(true);
+    expect(f.adapter.captureComparison).not.toHaveBeenCalled();
+    await region!.controller.findLocalMatch();
+    expect(f.adapter.captureComparison).toHaveBeenCalledOnce();
+    expect(region!.controller.getView()).toMatchObject({ matchStatus: 'unavailable', canAccept: true });
+    expect(f.adapter.keep).not.toHaveBeenCalled();
   });
 
   it('Stop aborts private pending Keep preparation without exposing a publication port to the runtime', async () => {

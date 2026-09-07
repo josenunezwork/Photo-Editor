@@ -150,6 +150,15 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     setRegionReview(review);
     markRegion(review);
   };
+  useEffect(() => {
+    if (!regionReview) return;
+    let phase = regionReview.controller.getView().phase;
+    return regionReview.controller.subscribe(() => {
+      const next = regionReview.controller.getView().phase;
+      if (next === 'refining' && phase !== 'refining') setPeekRequested(true);
+      phase = next;
+    });
+  }, [regionReview]);
   const endAndOpenLegacy = () => {
     const publication = sessionRef.current?.client.getView().publication;
     if (publication === 'committing' || publication === 'uncertain') return;

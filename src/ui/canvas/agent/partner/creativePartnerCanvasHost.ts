@@ -7,7 +7,8 @@ import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creative
 import { parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1,
   CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { createRegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
+import { createLocalRegionMatcherAdapterV1 } from '@/ui/automation/agentRun/creative/partner/regions/localRegionMatcherAdapter';
+import { createRegionReviewControllerV1, type RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { createId } from '@/model/Layer';
 import { createSelectionFromMask, type PointShape, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -18,6 +19,7 @@ import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } fr
 
 export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
   'readEnvironment' | 'previewTransientDocument' | 'previewTransientResources' | 'awaitDisplayedTransientFrame' | 'liveFrame' | 'markDirty'> {
+  readonly reviewRegion?: (controller: RegionReviewControllerV1 | null) => void;
   readonly requestRegion: (signal: AbortSignal) => Promise<readonly PointShape[] | null>;
   readonly previewRegion: (selection: Selection | null) => void;
   readonly subscribeRuntimeInvalidation: (listener: () => void) => () => void;
@@ -62,6 +64,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     regionAbort?.abort(); regionAbort = null;
     unsubscribeRegion?.(); unsubscribeRegion = null;
     currentRegion?.controller.dispose(); currentRegion = null;
+    ports.reviewRegion?.(null);
     ports.previewRegion(null);
   };
   const invalidate = () => {
@@ -219,12 +222,22 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const decisionId = createId('creative-partner-region-review');
       const region = createRegionReviewControllerV1({ frame: raw.frame, retainedRegionCount: view.currentDraft?.graph.regions.length ?? 0,
         allocateId: kind => createId(`creative-partner-${kind}`), isFrameCurrent: frame => environmentCurrent() && adapter.isFrameCurrent(frame),
-        adoptRegion: (input, signal) => adapter.adoptRegion(input, signal), releaseRegion: region => adapter.releaseRegion(region) });
+        adoptRegion: (input, signal) => adapter.adoptRegion(input, signal), releaseRegion: region => adapter.releaseRegion(region),
+        localMatcher: createLocalRegionMatcherAdapterV1({ frame: raw.frame,
+          isFrameCurrent: frame => environmentCurrent() && adapter.isFrameCurrent(frame),
+          capturePixels: async (frame, signal, retainedBytes) => {
+            const result = await adapter.captureComparison(frame, signal, retainedBytes);
+            return result.code === 'captured' ? result.pixels.data : null;
+          },
+        }),
+      });
       const review = Object.freeze({ decisionId, controller: region });
       currentRegion = review;
       controller.host.notify({ type: 'region-review-started', decisionId, frame: raw.frame });
       if (controller.client.getView().decision?.decisionId !== decisionId) { clearRegion(); return null; }
+      ports.reviewRegion?.(region);
       unsubscribeRegion = region.subscribe(() => {
+        if (ports.reviewRegion) return;
         const mask = region.getPreviewMask();
         if (!mask) { ports.previewRegion(null); return; }
         const values = new Float32Array(mask.length);
