@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Property sliders now record keyboard changes in native History. Held-key adjustments form one undoable gesture, and pointer edits preserve the value from before the gesture.
+
 - **Ask** opens a persistent editing conversation from the Hub or editor. Choose **Guide Me**, **Work With Me**, or **Finish for Me**, review reversible local drafts, and continue after Keep without restarting. Reviewed regions, comparisons, and return to manual panels preserve the request; specialized Agent Run workflows remain available through a guarded advanced handoff.
 - Project deletion now preserves a visible, retryable cleanup notice when the project was removed but its prepared series drafts could not be cleaned up. Retry targets the captured draft identities and cannot delete a newly recreated project's work.
 

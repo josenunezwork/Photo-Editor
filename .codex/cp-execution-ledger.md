@@ -102,3 +102,10 @@ The populated-data browser rollback experiment passes against an actual schema-5
 The current build budget remains **red**, with unchanged ceilings: boot 536.21/524 kB and Agent 544.15/487 kB gzip at `827bfd02`. That build also exposed static imports from install-cached tile/provider chunks into Agent-only families. Root is correcting the actual source routing before artifact qualification. Library maintenance stays install-precached for first-use offline save/delete/reconciliation while deferring boot parsing; its extraction is not a total-byte reduction claim. Obsolete creative runtime retirement requires replacement parity; source-size diagnostics alone do not justify deletion.
 
 Final completion still requires mounted Context/Series/Follow This Edit success and recovery, observable model/mode behavior, frozen protection, camera-size resource proof, route and artifact parity, full verification/coverage/browser inventory, privacy/offline/bundle dispositions, and the separate human/live-model evidence report. No provider request, deployment or push has occurred.
+
+
+## Owner-requested stop for Claude continuation
+
+The owner paused this run due to usage limits. All agents were stopped and unfinished work was preserved in separate, clearly labelled checkpoints. Integration is clean at product/test `ad6ec06a`, with Node24 source typecheck exit0. The authoritative stopping inventory, known failures, isolated WIP SHAs, source locations and exact next tasks are in [the Claude handoff](cp-claude-handoff.md). This is not completion or deployment.
+
+After corrected source routing in `baa6a918`, static install-assets-to-Agent-lazy violations are resolved in the measured build, while byte gates remain red: boot536.06/524kB and Agent582.84/487kB gzip.43 routing tests pass. Later integration source has not been rebuilt. Latest frozen-protection WIP native run is14pass/2fail; positive neutral correction WIP is23pass/2fail. No remaining red outcome is waived by this handoff.
