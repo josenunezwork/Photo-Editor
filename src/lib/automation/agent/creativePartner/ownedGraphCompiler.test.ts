@@ -113,7 +113,7 @@ describe('Creative Partner owned graph compiler', () => {
 
   it.each(['effects', 'mask', 'selection', 'transform', 'second-layer'] as const)('refuses unsupported source %s instead of stripping it', kind => {
     const request = input();
-    if (kind === 'effects') request.sourceDocument.layers[0]!.effects = [{ id: 'user-effect', type: 'exposure', params: { exposure: .1 }, enabled: false, opacity: .3 }];
+    if (kind === 'effects') request.sourceDocument.layers[0]!.effects = [{ id: 'user-effect', type: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 }, enabled: false, opacity: .3 }];
     if (kind === 'mask') request.sourceDocument.layers[0]!.hasMask = true;
     if (kind === 'transform') request.sourceDocument.layers[0]!.rotation = 5;
     if (kind === 'second-layer') request.sourceDocument.layers.push(createRasterLayer({ id: 'foreign', name: 'Foreign', width: 9, height: 5 }));
@@ -194,6 +194,79 @@ describe('Creative Partner owned graph compiler', () => {
     // A syntactically valid description can compile. The private host must still
     // resolve its actual accepted pixels; this result is never an opacity proof.
     expect(compile(request).code).toBe('compiled');
+  });
+});
+
+describe('Creative Partner existing graph preservation', () => {
+  function edited(tier: 'S2' | 'S3', prefix = 'preview'): CreativeAssignmentCompileInputV1 {
+    const request = input(false, prefix);
+    request.sourceDocument.layers[0]!.effects = [
+      { id: 'user-exposure', type: 'exposure', params: { exposure: .7 }, enabled: false, opacity: .3 },
+      { id: 'user-temperature', type: 'color-temperature', params: { temperature: -.2, tint: .1 }, enabled: true },
+    ];
+    if (tier === 'S2') return request;
+    const upper = createRasterLayer({ id: 'user-upper', name: 'Upper photograph', width: 9, height: 5 });
+    upper.opacity = .55; upper.hasMask = true; upper.maskEnabled = false; upper.locked = true;
+    upper.effects = [{ id: 'user-vibrance', type: 'vibrance', params: { saturation: .2 }, enabled: true, opacity: .8 }];
+    request.sourceDocument.layers.push(upper); request.sourceDocument.activeLayerId = upper.id;
+    return { ...request, ownedIds: { ...request.ownedIds, adjustmentLayerId: `${prefix}-backdrop` } };
+  }
+
+  it('appends S2 owned effects after the unchanged user stack including absent fields and disabled nodes', () => {
+    const request = edited('S2'), original = structuredClone(request.sourceDocument), result = compile(request);
+    expect(result.document.layers[0]!.effects.slice(0, 2)).toEqual(original.layers[0]!.effects);
+    expect(result.document.layers[0]!.effects.slice(2)).toMatchObject([{ id: 'preview-e', type: 'exposure' }, { id: 'preview-t', type: 'color-temperature' }]);
+    expect(result.affectedLayerIds).toEqual(['base']); expect(result.affectedEffectIds).toEqual(['preview-e', 'preview-t']);
+    expect(result.nativeNodeCount).toBe(2); expect(result.resourcePlan).toEqual([]); expect(request.sourceDocument).toEqual(original);
+  });
+
+  it('appends an S3 backdrop adjustment above unchanged raster, mask, alpha metadata and user nodes', () => {
+    const request = edited('S3'), original = structuredClone(request.sourceDocument), result = compile(request);
+    expect(result.document.layers.slice(0, 2)).toEqual(original.layers);
+    expect(result.document.activeLayerId).toBe('user-upper');
+    expect(result.document.layers[2]).toMatchObject({ id: 'preview-backdrop', type: 'adjustment', adjustmentScope: 'backdrop', parentId: null, hasMask: false,
+      opacity: 1, effects: [{ id: 'preview-e', type: 'exposure' }, { id: 'preview-t', type: 'color-temperature' }] });
+    expect(result.affectedLayerIds).toEqual(['preview-backdrop']); expect(result.affectedEffectIds).toEqual(['preview-e', 'preview-t']);
+    expect(result.resourcePlan).toEqual([]); expect(result.proofRequirements).toEqual(['whole-photo-exact']); expect(request.sourceDocument).toEqual(original);
+  });
+
+  it.each(['S2', 'S3'] as const)('replaces only owned %s slots across a later live anchor', tier => {
+    const firstInput = edited(tier), first = compile(firstInput), anchor = structuredClone(first.document); anchor.revision++;
+    const request = { ...firstInput, anchorDocument: anchor, graph: { ...firstInput.graph, operations: firstInput.graph.operations.map(op => op.kind === 'temperature' ? { ...op, temperaturePermille: 40 } : op) } };
+    const next = compile(request);
+    expect(next.document.layers).toHaveLength(first.document.layers.length);
+    expect(next.document.layers[tier === 'S2' ? 0 : 2]!.effects.map(effect => effect.id)).toEqual(first.document.layers[tier === 'S2' ? 0 : 2]!.effects.map(effect => effect.id));
+    expect(next.document.layers[0]!.effects.slice(0, 2)).toEqual(firstInput.sourceDocument.layers[0]!.effects);
+    expect(next.document.revision).toBe(anchor.revision);
+  });
+
+  it.each(['S2', 'S3'] as const)('remaps only owned %s IDs and rejects foreign-node changes', tier => {
+    const before = edited(tier), after = edited(tier, 'kept'), preview = compile(before), committed = compile(after);
+    const remap = { from: before.ownedIds, to: after.ownedIds };
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, committed, remap)).toBe(true);
+    for (const change of ['id', 'params', 'enabled', 'opacity', 'extra', 'missing'] as const) {
+      const changed = structuredClone(committed), effects = changed.document.layers[0]!.effects;
+      if (change === 'id') effects[0]!.id = 'foreign-remapped';
+      if (change === 'params') effects[0]!.params.exposure = .8;
+      if (change === 'enabled') effects[0]!.enabled = true;
+      if (change === 'opacity') effects[0]!.opacity = .4;
+      if (change === 'extra') effects.unshift({ id: 'unexpected', type: 'exposure', params: {}, enabled: true });
+      if (change === 'missing') effects.shift();
+      expect(creativeAssignmentPreparedGraphsMatchV1(preview, changed, remap)).toBe(false);
+    }
+  });
+
+  it('refuses collisions with any user layer/effect identity, locked S2 edits and unqualified regions', () => {
+    const request = edited('S3');
+    for (const adjustmentLayerId of ['base', 'user-upper', 'user-vibrance']) expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds: { ...request.ownedIds, adjustmentLayerId } }).code).toBe('refused');
+    const collision = { ...request.ownedIds, globalEffects: [{ instanceId: 'light', effectId: 'user-temperature' }, request.ownedIds.globalEffects[1]!] };
+    expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds: collision }).code).toBe('refused');
+    const locked = edited('S2'); locked.sourceDocument.layers[0]!.locked = true;
+    expect(compileCreativeAssignmentGraphV1(locked).code).toBe('refused');
+    for (const tier of ['S2', 'S3'] as const) {
+      const current = edited(tier), regional = graph(true);
+      expect(compileCreativeAssignmentGraphV1({ ...current, graph: regional, regions: regional.regions }).code).toBe('refused');
+    }
   });
 });
 
