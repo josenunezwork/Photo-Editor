@@ -12,7 +12,7 @@ import type {
   CreativeAssignmentPublicationReviewV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { createCreativeAssignmentCoordinatorV1 } from './assignmentCoordinator';
+import { createCreativeAssignmentCoordinatorV1, type CreativeAssignmentCoordinatorOptionsV1 } from './assignmentCoordinator';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -40,7 +40,7 @@ function prepared(request: CreativeAssignmentStageRequestV1 & { draft: CreativeA
     clauseIds: [], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null };
   return { code: 'draft-ready', draft: request.draft, frame, evidence: [evidence] };
 }
-function fixture(unbound = false) {
+function fixture(unbound = false, options: Partial<CreativeAssignmentCoordinatorOptionsV1> = {}) {
   const source = creativeAssignmentSourceFixtureV1();
   const graph: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest,
     operations: [], regions: [], protection: null };
@@ -64,10 +64,11 @@ function fixture(unbound = false) {
     render: vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request)),
     evaluate: vi.fn<CreativeAssignmentStagePortsV1['evaluate']>(async (request) => ({ code: 'evaluated',
       evaluation: { disposition: 'present', branchId: request.draft.branchId, clauseIds: [], evidence: request.evidence } })),
+    showRetained: vi.fn<NonNullable<CreativeAssignmentStagePortsV1['showRetained']>>(async (request) => prepared(request)),
     dismissPreview: vi.fn(), release: vi.fn(),
   };
   const controller = createCreativeAssignmentCoordinatorV1({ sessionId: 'session-1', assignmentId: 'assignment-1',
-    source: unbound ? null : source, graph: unbound ? null : graph, stages, coverage });
+    source: unbound ? null : source, graph: unbound ? null : graph, stages, coverage, ...options });
   const send = (text = 'Brighter') => controller.client.dispatch({ type: 'submit', text, context: controller.client.getView().inputContext });
   const setAllowance = (next: CreativeAssignmentAllowanceV1) => { allowance = next; controller.host.notify({ type: 'coverage-changed', allowance }); };
   return { controller, stages, coverage, send, source, graph, setAllowance };
@@ -555,6 +556,123 @@ describe('Creative Partner W1 local lifecycle', () => {
     f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
     expect(f.controller.client.getView().announcement?.code).toBe('partial');
     expect(f.controller.client.getView().brief?.clauses[1]?.assessment).toBe('unserved');
+  });
+
+  it('renders two bounded alternatives and restores the incumbent when neither dominates', async () => {
+    const f = fixture();
+    f.stages.propose.mockImplementation(async (request) => {
+      const drafts = await Promise.all([250, 500].map((value, index) => createCreativeAssignmentDraftV1({
+        assignmentId: request.attempt.assignmentId, branchId: `alternative-${index}`, parentBranchId: request.attempt.parentBranchId,
+        intentRevision: request.attempt.intentRevision, graph: { ...request.graph,
+          operations: [{ instanceId: 'exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: value }] },
+      })));
+      return { code: 'proposed', drafts: drafts as CreativeAssignmentDraftV1[] };
+    });
+    f.send(); await finished(f.controller);
+    expect(f.stages.render).toHaveBeenCalledTimes(2);
+    expect(f.stages.showRetained).toHaveBeenCalledTimes(1);
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe('alternative-0');
+    expect(f.controller.client.getView().displayedFrame?.branchId).toBe('alternative-0');
+    expect(f.controller.client.getView().retainedDrafts).toHaveLength(2);
+    expect(f.stages.render.mock.calls[0]![0].attempt.attemptId).not.toBe(f.stages.render.mock.calls[1]![0].attempt.attemptId);
+  });
+
+  it('refuses duplicate proposed graphs before a second native attempt', async () => {
+    const f = fixture();
+    f.stages.propose.mockImplementation(async (request) => {
+      const first = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId,
+        branchId: 'a', parentBranchId: null, intentRevision: request.attempt.intentRevision, graph: request.graph });
+      return { code: 'proposed', drafts: [first!, { ...first!, branchId: 'b' }] };
+    });
+    f.send(); await until(f.controller, (view) => view.refusal !== null);
+    expect(f.controller.client.getView().refusal).toBe('invalid-input');
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+  });
+
+  it('captures explicit model origin and preflights without ever falling back to local work', async () => {
+    const f = fixture(false, { getOrigin: () => 'model' });
+    f.coverage.admit.mockReturnValueOnce({ code: 'refused', reason: 'sharing-required' } as never);
+    f.send(); await until(f.controller, (view) => view.refusal !== null);
+    expect(f.stages.observe.mock.calls[0]![0].attempt.origin).toBe('model');
+    expect(f.stages.interpret).not.toHaveBeenCalled();
+    expect(f.stages.render).not.toHaveBeenCalled();
+  });
+
+  it.each(['guide', 'collaborate', 'finish-draft'] as const)('bounds a justified model revision in %s mode', async (mode) => {
+    const renderRevision = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
+    const f = fixture(false, { getOrigin: () => 'model', renderRevision, now: () => 1000,
+      admitRevision: () => ({ capability: 'admitted', protection: 'compatible' }) });
+    f.controller.client.dispatch({ type: 'set-involvement', involvement: mode });
+    f.setAllowance({ allowanceId: 'allowance-1', status: 'current', requestsSpent: 2, requestsLimit: 6,
+      modelAttemptsSpent: 1, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1,
+      activeMillisecondsSpent: 10, activeMillisecondsLimit: 120000, expiresAt: 2000 });
+    f.stages.interpret.mockImplementation(async (request) => ({ code: 'interpreted', brief: { ...request.brief,
+      clauses: [{ ...creativeAssignmentBriefFixtureV1().clauses[0]!, acceptanceMethod: 'semantic-advisory',
+        operation: { kind: 'exposure', exposureMilliEv: 250 } }],
+    }, graph: { ...request.graph, operations: [{ instanceId: 'exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 250 }] } }));
+    f.stages.evaluate.mockImplementation(async (request) => {
+      const revised = request.draft.branchId.endsWith(':revision');
+      const semantic: CreativeAssignmentEvidenceV1 = { evidenceId: revised ? 'semantic-final' : 'semantic-first',
+        binding: { ...request.evidence[0]!.binding, attempt: { ...request.attempt, source: { ...request.attempt.source } } },
+        clauseIds: ['clause-1'], channel: 'semantic', requestId: revised ? 'review-final' : 'review-first', inspectedPartIds: ['part-1'], verdict: revised ? 'supports' : 'uncertain',
+        observation: 'A bounded observation' };
+      const evidence = [...request.evidence, semantic];
+      return { code: 'evaluated', evaluation: revised
+        ? { disposition: 'present', branchId: request.draft.branchId, clauseIds: [], evidence }
+        : { disposition: 'revise', branchId: request.draft.branchId, clauseIds: ['clause-1'], evidence,
+          graph: { ...request.graph, operations: [{ instanceId: 'exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 500 }] } } };
+    });
+    f.send();
+    if (mode === 'guide') {
+      await until(f.controller, (view) => view.execution === 'awaiting-choice');
+      expect(renderRevision).not.toHaveBeenCalled();
+      const view = f.controller.client.getView();
+      f.controller.client.dispatch({ type: 'choose-direction', decisionId: view.decision!.decisionId,
+        branchId: view.currentDraft!.branchId, context: view.inputContext! });
+    }
+    await until(f.controller, (view) => view.execution === 'idle' && view.currentDraft?.branchId.endsWith(':revision') === true);
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+    expect(renderRevision).toHaveBeenCalledTimes(1);
+    expect(f.stages.evaluate).toHaveBeenCalledTimes(2);
+    expect(renderRevision.mock.calls[0]![0].attempt.parentBranchId).toBe('branch-1');
+    expect(f.controller.client.getView().brief?.clauses[0]?.assessment).toBe('visually-supported');
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
+  });
+
+  it('retains the exact checked candidate when review fails and reports partial truth', async () => {
+    const f = fixture();
+    f.stages.evaluate.mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
+    f.send(); await finished(f.controller);
+    expect(f.controller.client.getView().refusal).toBe('proof-unavailable');
+    expect(f.controller.client.getView().announcement?.code).toBe('partial');
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe('branch-1');
+    expect(f.stages.showRetained).toHaveBeenCalledTimes(1);
+    expect(f.stages.release).not.toHaveBeenCalled();
+  });
+
+  it('new words supersede a paused turn and resume only the newest request', async () => {
+    const f = fixture();
+    const observation = deferred<Awaited<ReturnType<CreativeAssignmentStagePortsV1['observe']>>>();
+    f.stages.observe.mockReturnValueOnce(observation.promise);
+    f.send('First'); f.controller.client.dispatch({ type: 'pause' });
+    observation.resolve({ code: 'observed', source: f.source });
+    await until(f.controller, (view) => view.execution === 'paused');
+    expect(f.send('Newest').code).toBe('queued');
+    await finished(f.controller);
+    expect(f.stages.interpret.mock.calls.map(([request]) => request.text)).toEqual(['Newest']);
+  });
+
+  it('fences a late retained-frame restoration after Stop', async () => {
+    const f = fixture();
+    const restore = deferred<CreativeAssignmentNativeResultV1>();
+    f.stages.evaluate.mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
+    f.stages.showRetained.mockReturnValueOnce(restore.promise);
+    f.send(); await vi.waitFor(() => expect(f.stages.showRetained).toHaveBeenCalled());
+    f.controller.client.dispatch({ type: 'stop' });
+    restore.resolve(prepared(f.stages.showRetained.mock.calls[0]![0]));
+    await until(f.controller, (view) => view.execution === 'stopped');
+    expect(f.controller.client.getView().currentDraft).toBeNull();
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
   });
 
 });

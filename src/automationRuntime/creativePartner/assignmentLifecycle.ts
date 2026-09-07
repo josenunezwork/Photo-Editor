@@ -21,7 +21,7 @@ export interface AssignmentLifecycleV1 {
 }
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
-  'submit', 'steer', 'choose-direction', 'answer-taste', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
+  'submit', 'steer', 'start-taste', 'choose-direction', 'answer-taste', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
   'pause', 'continue', 'stop', 'reconcile-source', 'keep',
 ];
 
@@ -42,7 +42,7 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
   function action(id: CreativeAssignmentActionV1): CreativeAssignmentActionAvailabilityV1 {
     const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentActionAvailabilityV1 => ({ enabled: false, reason });
     if (state.disposed) return refused('cancelled');
-    if (id === 'answer-taste') return refused('unsupported');
+    if (id === 'start-taste' || id === 'answer-taste') return refused('unsupported');
     if (id === 'set-involvement' || id === 'dismiss-preview') return { enabled: true };
     if (id === 'stop') return stopped && !committing ? refused('cancelled') : { enabled: true };
     if (id === 'reconcile-source') return committing ? refused('busy') : view.publication === 'uncertain'
