@@ -6,7 +6,7 @@ import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_REFUSAL_COPY } from './
 const control = 'focus-ring min-h-11 rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
 
 /** Explicit range selection over real retained History; command labels are presentation only. */
-export function DemonstrationHistoryPanel({ controller }: Readonly<{ controller: DemonstrationWorkspaceControllerV1 }>) {
+export function DemonstrationHistoryPanel({ controller, onDirectionReady }: Readonly<{ controller: DemonstrationWorkspaceControllerV1; onDirectionReady?: () => void }>) {
   const id = useId();
   const view = useSyncExternalStore(controller.subscribe, controller.getView, controller.getView);
   if (!view.open) return <button type="button" className={control} onClick={controller.open}>{COPY.open}</button>;
@@ -22,7 +22,14 @@ export function DemonstrationHistoryPanel({ controller }: Readonly<{ controller:
     </div> : <p className="text-[12px] leading-5 text-secondary">{COPY.noHistory}</p>}
     {view.checking ? <p role="status" className="text-[12px] text-secondary">{COPY.checkingHistory}</p>
       : view.refusal && view.review.phase !== 'refused' ? <p role="status" className="text-[12px] text-secondary">{FOLLOW_THIS_EDIT_REFUSAL_COPY[view.refusal]}</p> : null}
-    <FollowThisEditReview view={view.review} onExplain={controller.explain} onPropose={reviewId => { void controller.propose(reviewId); }}
+    <FollowThisEditReview view={view.review} onExplain={controller.explain} onPropose={reviewId => {
+      const before = controller.getView().review;
+      if (before.phase !== 'review' || before.reviewId !== reviewId) return;
+      void controller.propose(reviewId).then(() => {
+        const current = controller.getView();
+        if (current.open && current.review.phase === 'proposed' && current.review.reviewId === reviewId) onDirectionReady?.();
+      });
+    }}
       onCancel={controller.close} onStop={controller.stop} />
     {view.review.phase === 'idle' ? <button type="button" className={control} onClick={controller.close}>{COPY.cancel}</button> : null}
   </section>;

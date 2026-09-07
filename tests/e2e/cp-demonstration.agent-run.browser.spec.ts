@@ -1,9 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { FOLLOW_THIS_EDIT_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy';
 import { expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
-import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
+
+test.use({ actionTimeout: 15_000 });
 
 test('CP16 public Follow This Edit adopts exact manual values without duplicate effects or history', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
@@ -11,7 +14,10 @@ test('CP16 public Follow This Edit adopts exact manual values without duplicate 
   page.on('request', request => { const url = new URL(request.url()); if (/^https?:$/u.test(url.protocol) && !/^(?:localhost|127\.0\.0\.1)$/u.test(url.hostname)) externalRequests.push(request.url()); });
   await openFreshEditor(page);
   await importCcFixture(page, 'CP16 explicit manual direction');
-  const host = await openPublicAsk(page);
+  const launcher = page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true });
+  await expectCcHitTarget(launcher); await launcher.click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
   await submitPublicAsk(page, 'Make it brighter');
   const kept = await keepPublicAsk(page, 1);
   const composer = host.locator('[data-ask-composer="true"]');
@@ -19,16 +25,18 @@ test('CP16 public Follow This Edit adopts exact manual values without duplicate 
   await composer.fill(pendingWords);
   await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
   const adjustedLayer = kept.layers.find(layer => layer.effects.some(effect => effect.type === 'exposure'))!;
-  await page.locator(`[data-layer-id="${adjustedLayer.id}"]`).click();
+  await expect(page.locator(`[data-layer-id="${adjustedLayer.id}"]`)).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: /^Inspector panel/u }).click();
   const exposure = page.getByRole('slider', { name: 'Exposure', exact: true });
   await expect(exposure).toBeVisible();
-  await exposure.focus(); await exposure.press('ArrowRight');
+  const exposureValue = exposure.locator('xpath=ancestor::div[.//input[@type="number"]][1]').getByRole('spinbutton');
+  await exposureValue.fill('0.5'); await exposureValue.press('Tab');
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(2);
   const manual = (await readCcDocument(page))!;
   expect(manual.layers.flatMap(layer => layer.effects)).toHaveLength(kept.layers.flatMap(layer => layer.effects).length);
   expect(cpDocumentContent(manual)).not.toEqual(cpDocumentContent(kept));
   const manualCanvas = await cpCanvasArtifact(page, testInfo, 'cp16-manual-result');
-  await page.getByRole('button', { name: ASK_COPY.openAsk, exact: true }).click();
+  await page.locator('[data-agent-run-topbar-shortcut]').click();
   await expect(composer).toHaveValue(pendingWords);
   const follow = host.getByRole('button', { name: FOLLOW_THIS_EDIT_COPY.open, exact: true });
   await expectCcHitTarget(follow); await follow.click();

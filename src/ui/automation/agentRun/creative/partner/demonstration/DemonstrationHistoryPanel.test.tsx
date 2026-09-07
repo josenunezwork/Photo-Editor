@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { createDemonstrationWorkspaceControllerV1, type DemonstrationWorkspacePortV1 } from './demonstrationWorkspaceController';
+import { createDemonstrationWorkspaceControllerV1, type DemonstrationWorkspaceViewV1, type DemonstrationWorkspacePortV1 } from './demonstrationWorkspaceController';
+import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { DemonstrationHistoryPanel } from './DemonstrationHistoryPanel';
 import { FOLLOW_THIS_EDIT_COPY as COPY } from './followThisEditCopy';
 afterEach(cleanup);
@@ -28,6 +29,18 @@ describe('mounted History selection presentation', () => {
     await act(async () => { fireEvent.click(screen.getByRole('radio', { name: COPY.historyStart(2, rows[1].label) })); });
     expect(port.selectHistory).toHaveBeenCalledWith('native-list', 2, expect.any(AbortSignal));
     expect(port.prepare).not.toHaveBeenCalled();
+  });
+  it.each(['proposed', 'refused', 'stopped', 'replaced'] as const)('rebind callback only follows exact explicit proposed success, not %s alternatives', async phase => {
+    const { controller: base } = setup();
+    let view: DemonstrationWorkspaceViewV1 = { ...base.getView(), open: true, review: { phase: 'review', reviewId: 'review', refusal: null, explanation: '',
+      example: { code: 'classified', source: creativeAssignmentSourceFixtureV1(), instanceId: 'exposure', scope: { kind: 'whole-photo' },
+        before: { kind: 'exposure', exposureMilliEv: 250 }, after: { kind: 'exposure', exposureMilliEv: 500 }, commandCount: 1, changed: true } } };
+    const controller = { ...base, getView: () => view, propose: vi.fn(async () => { view = { ...view, review: { ...view.review, phase: phase === 'replaced' ? 'proposed' : phase, reviewId: phase === 'replaced' ? 'another-review' : view.review.reviewId } }; }) };
+    const onDirectionReady = vi.fn(); render(<DemonstrationHistoryPanel controller={controller} onDirectionReady={onDirectionReady} />);
+    expect(onDirectionReady).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.propose })); });
+    expect(controller.propose).toHaveBeenCalledExactlyOnceWith('review');
+    expect(onDirectionReady).toHaveBeenCalledTimes(phase === 'proposed' ? 1 : 0);
   });
   it('closing returns to the same launcher without touching Ask text or native work', () => {
     const { port, controller } = setup(); render(<DemonstrationHistoryPanel controller={controller} />);
