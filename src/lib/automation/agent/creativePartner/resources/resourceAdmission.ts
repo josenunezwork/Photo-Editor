@@ -28,7 +28,14 @@ export type CreativePartnerResourceAdmissionV1 = Readonly<{
   proofBytes: number; tabBytes: number; sessionBytes: number;
 }>;
 const bytes = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
-/** Numerical preflight only. The owner must reserve/revalidate before allocating or publishing. */
+/**
+ * Numerical preflight only. The owner must reserve/revalidate before allocating or publishing.
+ *
+ * Deliberately not given a per-path term by the CP10 carrier census: every byte count here arrives
+ * already measured by the caller that will hold it, so this function sums against the unchanged total
+ * envelope rather than estimating what any one proof path retains. Path estimation lives in
+ * `creativePreservationAllocationBudgetV1`; `CREATIVE_MAX_PROOF_BYTES_V1` is shared, unchanged.
+ */
 export function admitCreativePartnerResourcesV1(input: CreativePartnerResourceAdmissionInputV1): CreativePartnerResourceAdmissionV1 {
   const refuse = (reason: CreativePartnerResourceRefusalV1): CreativePartnerResourceAdmissionV1 => Object.freeze({ admitted: false, reason, proofBytes: 0, tabBytes: 0, sessionBytes: 0 });
   try {
