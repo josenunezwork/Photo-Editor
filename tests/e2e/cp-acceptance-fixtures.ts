@@ -1,0 +1,40 @@
+import { expect, type Page } from '@playwright/test';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import { expectCcHitTarget, readCcDocument } from './cc-fixtures';
+
+/** Public entry only; document observations below grant no session authority. */
+export async function openPublicAsk(page: Page) {
+  await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
+  const entry = page.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.openPilot, exact: true });
+  await expectCcHitTarget(entry);
+  await entry.click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  return host;
+}
+
+export async function submitPublicAsk(page: Page, text: string) {
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await host.locator('[data-ask-composer="true"]').fill(text);
+  const submit = host.locator('form button[type="submit"]');
+  await expectCcHitTarget(submit);
+  await submit.click();
+  const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  await expect(keep).toBeEnabled();
+  return keep;
+}
+
+export async function keepPublicAsk(page: Page, undo: number) {
+  const keep = page.locator('[data-creative-partner-host="true"]').getByRole('button', { name: ASK_COPY.keep, exact: true });
+  await expectCcHitTarget(keep);
+  await keep.click();
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(undo);
+  return (await readCcDocument(page))!;
+}
+
+/** Revision is monotonic across replay; content and resource bytes must agree. */
+export function cpDocumentContent(snapshot: NonNullable<Awaited<ReturnType<typeof readCcDocument>>>) {
+  const { revision: _revision, undo: _undo, redo: _redo, ...content } = snapshot;
+  return content;
+}
