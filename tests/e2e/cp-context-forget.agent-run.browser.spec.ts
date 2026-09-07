@@ -65,9 +65,13 @@ test('CP12 public Forget: one project loses its saved context while another proj
   await expect(host.getByText(CONTEXT_COPY.forgotten(1, 1), { exact: true })).toBeVisible();
   await expect(host.getByText(CONTEXT_COPY.forgottenState, { exact: true })).toBeVisible();
 
-  // The other tab's pending Keep settles as refused, and nothing was committed.
-  await expect(pendingKeep).toBeDisabled();
+  // The other tab's Keep is still bound to the forgotten project's context. Pressing
+  // it must settle as refused: the context ticket is re-read inside the publication
+  // transaction, so no native command may run and nothing may be committed.
+  await pendingKeep.click();
+  await expect.poll(async () => (await readCcDocument(second))?.undo).toBe(0);
   expect(await readCcDocument(second)).toEqual(target);
+  await attachCpEvidence(testInfo, 'cp-context-forget-refused-keep.png', await second.screenshot(), 'image/png');
 
   // Project B's saved direction is still usable in an explicit new request.
   await chooser.selectOption(projectB.id);
@@ -87,7 +91,9 @@ test('CP12 public Forget: one project loses its saved context while another proj
 
   // A reload states the fence rather than an ambiguous empty list.
   await page.reload();
-  const reopened = await openPublicAsk(page);
+  // A reload drops the dropped-in photo, so re-enter Ask through the Hub's no-photo entry.
+  await expect(page.locator('#project-hub')).toBeVisible();
+  const reopened = await openPublicAsk(page, 'hub');
   await reopened.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await reopened.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true }).selectOption(projectA.id);
   await expect(reopened.getByText(CONTEXT_COPY.forgottenState, { exact: true })).toBeVisible();
