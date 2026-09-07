@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
-import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
 
 test('CP18 public Ask: reviewed local Keep survives later global Keep and native Undo/Redo', async ({ page }, testInfo) => {
@@ -85,7 +85,7 @@ test('CP18 public Ask: no-photo words and the same composer survive editor panel
   expect(await readCcDocument(page)).toBeNull();
   await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
   await expect(composer).toBeHidden();
-  await page.getByRole('button', { name: ASK_COPY.openAsk, exact: true }).click();
+  await returnToAskFromEditorPanels(page);
   await expect(composer).toBeVisible();
   expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
   expect(await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }))).toEqual(caret);
@@ -128,7 +128,7 @@ test('CP18 public Ask: imported-photo words and caret survive Context and editor
   await host.getByRole('button', { name: ASK_COPY.returnToConversation, exact: true }).click();
   await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
   await expect(composer).toBeHidden();
-  await page.getByRole('button', { name: ASK_COPY.openAsk, exact: true }).click();
+  await returnToAskFromEditorPanels(page);
   await expect(composer).toBeVisible();
   expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
   expect(await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }))).toEqual(caret);

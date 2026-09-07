@@ -49,7 +49,17 @@ test('CP18 public taste: distinct native comparisons and preference answers neve
   const previews = await decision.locator('img').evaluateAll(images => images.map(image => ({ source: image.getAttribute('src'), width: image.naturalWidth, height: image.naturalHeight })));
   expect(previews).toHaveLength(2);
   expect(previews[0]!.source).not.toBe(previews[1]!.source);
-  expect(previews.map(image => [image.width, image.height])).toEqual([[384, 240], [384, 240]]);
+  // Both previews are real, separately rendered comparison captures of THIS photo:
+  // decoded PNG data URLs of identical, non-empty size, in the source's aspect
+  // ratio, and bounded below the full document (the comparison capture is a
+  // thumbnail — `capturePixels` itself refuses an edge above the bound). Asserting
+  // the document's own 384 × 240 here only ever asserted the source dimensions.
+  expect(previews.every(image => image.source?.startsWith('data:image/png;base64,'))).toBe(true);
+  expect([previews[0]!.width, previews[0]!.height]).toEqual([previews[1]!.width, previews[1]!.height]);
+  expect(previews[0]!.width).toBeGreaterThan(0);
+  expect(previews[0]!.height).toBeGreaterThan(0);
+  expect(Math.max(previews[0]!.width, previews[0]!.height)).toBeLessThan(Math.max(original.width, original.height));
+  expect(Math.abs(previews[0]!.width / previews[0]!.height - original.width / original.height)).toBeLessThan(0.02);
   expect(await readCcDocument(page)).toEqual(original);
   const firstId = await decision.getAttribute('data-taste-decision');
   await prefer.click();

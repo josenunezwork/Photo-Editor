@@ -52,14 +52,43 @@ export async function openPublicAsk(page: Page, entryPoint: 'editor' | 'hub' = '
   return host;
 }
 
-/** Specialized legacy coverage must take the explicit public exit from Ask. */
+/**
+ * `Open Ask` legitimately names two public controls: the top-bar entry that
+ * opens Ask from the editor, and the peek strip's own return control that Ask
+ * portals over the canvas while the editor panels are shown. Returning from the
+ * editor panels is the strip's job, so scope the click to the strip rather than
+ * disambiguating with `.first()`.
+ */
+export function askCanvasStatus(page: Page) {
+  return page.locator('[data-ask-canvas-status="true"]');
+}
+
+export async function returnToAskFromEditorPanels(page: Page) {
+  const reopen = askCanvasStatus(page).getByRole('button', { name: ASK_COPY.openAsk, exact: true });
+  await expectCcHitTarget(reopen);
+  await reopen.click();
+}
+
+/**
+ * Specialized legacy coverage must take the explicit public exit from Ask.
+ *
+ * The Ask host is NOT unmounted by that exit: since `524c2233` AgentWorkspaceShell
+ * keeps it mounted behind `hidden` while the legacy surface owns the visible
+ * workspace, so the public contract is "Ask is no longer displayed, legacy is, and
+ * the unkept Ask draft was never applied" — not "the host element disappeared".
+ */
 export async function openLegacyAgentRunFromAsk(page: Page) {
   const host = page.locator('[data-creative-partner-host="true"]');
+  const before = await readCcDocument(page);
   await host.getByText(ASK_COPY.advanced, { exact: true }).click();
   const legacy = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
   await expectCcHitTarget(legacy);
   await legacy.click();
-  await expect(host).toHaveCount(0);
+  await expect(host).toBeHidden();
+  // The legacy workspace's own region name is a literal in AgentRunWorkspace;
+  // that surface exports no copy module at this baseline.
+  await expect(page.getByRole('region', { name: 'Interactive Agent Run', exact: true })).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(before);
 }
 
 export async function submitPublicAsk(page: Page, text: string) {
