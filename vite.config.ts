@@ -233,6 +233,10 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  // Core Library maintenance remains install-precached for first-use offline
+  // save/delete/reconciliation. Its async boundary defers parsing on empty Hub
+  // boot; this is not an on-demand network family or a precache byte eviction.
+  { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/library/libraryMaintenance.ts' },
   // ── cr-precache-evict (2026-09-05, north-star §11.38) ──────────────────────
   // Two install-precache evictions, kept as ONE contiguous block at the head of
   // the list because `manualChunkForPinnedSource` returns the FIRST match: these

@@ -772,6 +772,8 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
 // Boot-level is strictly stronger than entry-level. Ban the evicted graphs,
 // not directories (bundle-audit playbook §4).
 export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
+  // Install-precached, but parsed only when actual Library maintenance is due.
+  'src/lib/library/libraryMaintenance.',
   // Hold the same first-use notification contract against modulepreloads.
   'src/ui/canvas/overlay/NotificationCenter.',
   // IMP17 A-8a, landable now that IMP19 Lane F made the dialog lazy: Color

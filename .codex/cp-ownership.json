@@ -141,7 +141,9 @@
         "src/ui/automation/agentRun/creative/partner/taste/tasteCopy.ts",
         "src/ui/automation/agentRun/creative/partner/taste/tasteCopy.test.ts",
         "src/ui/automation/agentRun/creative/partner/taste/tastePresentationTypes.ts",
-        "src/ui/automation/agentRun/creative/partner/taste/tastePresentationTypes.test.ts"
+        "src/ui/automation/agentRun/creative/partner/taste/tastePresentationTypes.test.ts",
+        "src/ui/panels/properties/ParamControl.tsx",
+        "src/ui/panels/properties/ParamControl.test.tsx"
       ]
     },
     "CP10": {
@@ -354,7 +356,8 @@
         "src/ui/canvas/agent/partner/creativePartnerContextHost.ts",
         "src/ui/canvas/agent/partner/creativePartnerContextHost.test.ts",
         "src/ui/automation/agentRun/AgentRunWorkspace.tsx",
-        "src/ui/automation/agentRun/AgentRunWorkspace.test.tsx"
+        "src/ui/automation/agentRun/AgentRunWorkspace.test.tsx",
+        "src/ui/automation/agentRun/AgentRunWorkspace.goalComposer.test.tsx"
       ]
     },
     "CP07": {

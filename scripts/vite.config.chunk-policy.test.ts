@@ -46,6 +46,7 @@ import {
 import {
   AGENT_ON_DEMAND_JS_ROOTS,
   BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
+  BOOT_FORBIDDEN_SOURCE_PREFIXES,
   NON_AGENT_ON_DEMAND_JS_ROOTS,
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
 } from './check-bundle-budget';
@@ -112,6 +113,13 @@ const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
 ];
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
+  it('defers Library maintenance parsing while preserving first-use offline availability', () => {
+    expect(manualChunkForPinnedSource('/project/src/lib/library/libraryMaintenance.ts')).toBe('library-maintenance');
+    expect(emittedChunkFileName('library-maintenance')).toBe('assets/[name]-[hash].js');
+    const manifest = JSON.parse(buildPrecacheManifest(['assets/library-maintenance-abc123.js'])) as string[];
+    expect(manifest).toContain('./assets/library-maintenance-abc123.js');
+    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryMaintenance.');
+  });
   it('routes every reserved chunk name to its own first-use root', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
       const root = emittedRootFor(chunkName);
