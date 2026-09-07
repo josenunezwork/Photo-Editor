@@ -196,7 +196,14 @@
         "src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.ts",
         "src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.test.ts",
         "src/ui/automation/agentRun/creative/partner/context/contextCopy.ts",
-        "src/ui/automation/agentRun/creative/partner/context/contextCopy.test.ts"
+        "src/ui/automation/agentRun/creative/partner/context/contextCopy.test.ts",
+        "src/ui/automation/agentRun/creative/partner/context/projectContextController.ts",
+        "src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts",
+        "src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts",
+        "src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/ProjectContextReturnAdapter.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/ProjectContextReturnAdapter.test.tsx"
       ]
     },
     "CP14": {
