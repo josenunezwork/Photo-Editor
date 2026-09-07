@@ -1,0 +1,143 @@
+import { useId, useRef, useState } from 'react';
+import type { CreativeSeriesGroupV1, CreativeSeriesNeutralPatchV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import { SERIES_COPY as COPY, seriesTargetLabel } from './seriesCopy';
+import type { SeriesTargetView } from './seriesView';
+
+const CONTROL = 'focus-ring min-h-11 min-w-0 rounded border border-control bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+type Rect = CreativeSeriesNeutralPatchV1['rect'];
+export interface SeriesNeutralAreaProps {
+  readonly patch: CreativeSeriesNeutralPatchV1;
+  readonly sourceUrl: string | null;
+  readonly width: number;
+  readonly height: number;
+  readonly reliableSamples: number | null;
+  readonly confirmed: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (patch: CreativeSeriesNeutralPatchV1) => void;
+  readonly onConfirm: (confirmed: boolean) => void;
+  readonly onAccept: () => void;
+}
+
+/** Coordinates and head identity remain controlled by CP14. Zoom is presentation only. */
+export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
+  const id = useId();
+  const [zoom, setZoom] = useState(1);
+  const drag = useRef<Readonly<{ pointerId: number; source: string; x: number; y: number }> | null>(null);
+  const { patch, width, height } = props;
+  const geometry = Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0;
+  const validRect = Object.values(patch.rect).every(Number.isSafeInteger) && patch.rect.x >= 0 && patch.rect.y >= 0
+    && patch.rect.width > 0 && patch.rect.height > 0 && patch.rect.x + patch.rect.width <= width && patch.rect.y + patch.rect.height <= height;
+  const editable = geometry && !props.disabled && !!props.sourceUrl;
+  const source = `${patch.documentRefId}:${patch.headTileId}`;
+  const change = (rect: Rect) => {
+    if (!editable) return;
+    const x = Math.min(width - 1, Math.max(0, Math.round(rect.x)));
+    const y = Math.min(height - 1, Math.max(0, Math.round(rect.y)));
+    props.onConfirm(false);
+    props.onChange({ ...patch, rect: { x, y, width: Math.max(1, Math.min(width - x, Math.round(rect.width))), height: Math.max(1, Math.min(height - y, Math.round(rect.height))) } });
+  };
+  const enough = props.reliableSamples !== null && props.reliableSamples >= 256;
+  return <section aria-labelledby={id} className="grid min-w-0 gap-3 rounded border border-border p-3">
+    <h4 id={id} className="text-[12px] font-medium text-primary">{COPY.neutral}</h4>
+    <p id={`${id}-help`} className="text-[12px] text-secondary">{COPY.neutralInstruction}</p>
+    {props.sourceUrl && geometry ? <div className="max-h-80 overflow-auto rounded border border-border">
+      <svg viewBox={`0 0 ${width} ${height}`} width={`${zoom * 100}%`} style={{ minWidth: `${zoom * 100}%`, touchAction: 'none' }}
+        role="img" tabIndex={editable ? 0 : -1} aria-label={COPY.neutralArea} aria-describedby={`${id}-help`}
+        className="focus-ring block select-none"
+        onKeyDown={event => {
+          if (!editable || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+          event.preventDefault(); event.stopPropagation();
+          const dx = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+          const dy = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+          change(event.shiftKey ? { ...patch.rect, width: patch.rect.width + dx, height: patch.rect.height + dy }
+            : { ...patch.rect, x: patch.rect.x + dx, y: patch.rect.y + dy });
+        }}
+        onPointerDown={event => {
+          if (!editable || event.button !== 0) return;
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (!bounds.width || !bounds.height) return;
+          const x = Math.max(0, Math.min(width - 1, Math.floor((event.clientX - bounds.left) * width / bounds.width)));
+          const y = Math.max(0, Math.min(height - 1, Math.floor((event.clientY - bounds.top) * height / bounds.height)));
+          drag.current = { pointerId: event.pointerId, source, x, y };
+          event.currentTarget.setPointerCapture(event.pointerId); event.currentTarget.focus();
+          change({ x, y, width: 1, height: 1 });
+        }}
+        onPointerMove={event => {
+          const start = drag.current;
+          if (!start || start.pointerId !== event.pointerId || start.source !== source) return;
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (!bounds.width || !bounds.height) return;
+          const x = Math.max(0, Math.min(width - 1, Math.floor((event.clientX - bounds.left) * width / bounds.width)));
+          const y = Math.max(0, Math.min(height - 1, Math.floor((event.clientY - bounds.top) * height / bounds.height)));
+          change({ x: Math.min(x, start.x), y: Math.min(y, start.y), width: Math.abs(x - start.x) + 1, height: Math.abs(y - start.y) + 1 });
+        }}
+        onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
+        onLostPointerCapture={() => { drag.current = null; }}>
+        <image href={props.sourceUrl} x="0" y="0" width={width} height={height} />
+        <rect x={patch.rect.x} y={patch.rect.y} width={patch.rect.width} height={patch.rect.height}
+          fill="var(--accent-veil)" stroke="var(--accent-hover)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      </svg>
+    </div> : <p className="text-[12px] text-secondary">{COPY.neutralUnavailable}</p>}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={CONTROL} disabled={!geometry || zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - 1))}>{COPY.zoomOut}</button>
+      <button type="button" className={CONTROL} disabled={!geometry || zoom >= 4} onClick={() => setZoom(value => Math.min(4, value + 1))}>{COPY.zoomIn}</button>
+    </div>
+    <details><summary className="focus-ring min-h-11 cursor-pointer text-[12px] text-secondary">{COPY.neutralDetails}</summary>
+      <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map(key => <label key={key} className="grid gap-1 text-[12px] text-secondary">
+        {COPY[key]}<input type="number" value={patch.rect[key]} disabled={!editable} step="1" min={key === 'x' || key === 'y' ? 0 : 1}
+          max={key === 'x' || key === 'width' ? width : height} className={CONTROL}
+          onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) change({ ...patch.rect, [key]: value }); }} />
+      </label>)}</div>
+    </details>
+    {!enough ? <p className="text-[12px] text-secondary">{COPY.neutralInsufficient}</p> : null}
+    <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input type="checkbox" checked={props.confirmed} disabled={!editable}
+      className="focus-ring h-4 w-4" onChange={event => props.onConfirm(event.target.checked)} />{COPY.neutralConfirm}</label>
+    <button type="button" className={CONTROL} disabled={!editable || !validRect || !props.confirmed || !enough}
+      onClick={() => { if (editable && validRect && props.confirmed && enough) props.onAccept(); }}>{COPY.neutralAccept}</button>
+  </section>;
+}
+
+export interface SeriesGroupReviewProps {
+  readonly groups: readonly CreativeSeriesGroupV1[];
+  readonly groupNames: Readonly<Record<string, string>>;
+  readonly targets: readonly SeriesTargetView[];
+  readonly confirmedGroupIds: readonly string[];
+  readonly disabled: boolean;
+  readonly onMove: (documentRefId: string, groupId: string) => void;
+  readonly onUseExample: (documentRefId: string, groupId: string) => void;
+  readonly onExclude: (documentRefId: string, excluded: boolean) => void;
+  readonly onPreserveMood: (documentRefId: string, preserve: boolean) => void;
+  readonly onConfirmGroup: (groupId: string, confirmed: boolean) => void;
+  readonly onChooseNeutral: (documentRefId: string) => void;
+  readonly neutralArea?: SeriesNeutralAreaProps;
+}
+export function SeriesGroupReview(props: SeriesGroupReviewProps) {
+  const id = useId();
+  return <section aria-labelledby={id} className="grid min-w-0 gap-3 text-[12px] text-primary">
+    <h3 id={id} className="font-medium">{COPY.group}</h3><p className="text-secondary">{COPY.groupExplanation}</p>
+    {props.groups.map(group => <fieldset key={group.id} className="grid min-w-0 gap-2 rounded border border-border p-3" disabled={props.disabled}>
+      <legend className="break-words px-1 font-medium">{props.groupNames[group.id] ?? group.id}</legend>
+      <p className="break-words text-secondary">{COPY.example}: {props.targets.find(target => target.documentRefId === group.anchorRefId)?.name ?? group.anchorRefId}</p>
+      <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="focus-ring h-4 w-4"
+        checked={props.confirmedGroupIds.includes(group.id)} onChange={event => props.onConfirmGroup(group.id, event.target.checked)} />{COPY.groupConfirm}</label>
+    </fieldset>)}
+    {props.targets.map(target => <fieldset key={target.documentRefId} disabled={props.disabled} className="grid min-w-0 gap-2 rounded border border-border p-3">
+      <legend className="break-words px-1 font-medium">{target.name}</legend>
+      <label className="grid gap-1">{COPY.move}<select value={target.groupId ?? ''} className={CONTROL}
+        aria-label={seriesTargetLabel(COPY.move, target.name)} onChange={event => props.onMove(target.documentRefId, event.target.value)}>
+        {!target.groupId ? <option value="" disabled>{COPY.group}</option> : null}
+        {props.groups.map(group => <option key={group.id} value={group.id}>{props.groupNames[group.id] ?? group.id}</option>)}
+      </select></label>
+      <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="focus-ring h-4 w-4" checked={target.preserveColorMood}
+        onChange={event => props.onPreserveMood(target.documentRefId, event.target.checked)} />{COPY.preserveMood}</label>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={CONTROL} disabled={!target.groupId || target.status === 'unavailable'}
+          onClick={() => { if (target.groupId) props.onUseExample(target.documentRefId, target.groupId); }}>{COPY.useExample}</button>
+        <button type="button" className={CONTROL} onClick={() => props.onExclude(target.documentRefId, target.status !== 'excluded')}>
+          {target.status === 'excluded' ? COPY.include : COPY.exclude}</button>
+        <button type="button" className={CONTROL} disabled={target.status === 'unavailable'} onClick={() => props.onChooseNeutral(target.documentRefId)}>{COPY.neutral}</button>
+      </div>
+    </fieldset>)}
+    {props.neutralArea ? <SeriesNeutralAreaPicker {...props.neutralArea} /> : null}
+  </section>;
+}

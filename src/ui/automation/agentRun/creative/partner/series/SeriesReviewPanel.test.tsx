@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { seriesPreparationStateFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { SeriesReviewPanel, type SeriesReviewPanelProps } from './SeriesReviewPanel';
+import { SeriesGroupReview, SeriesNeutralAreaPicker, type SeriesNeutralAreaProps } from './SeriesGroupReview';
+import { SeriesKeepReview } from './SeriesKeepReview';
+import { SeriesResultReview } from './SeriesResultReview';
+import { projectSeriesTargets } from './seriesView';
+import { SERIES_COPY as COPY, seriesKeepCopy, seriesTargetLabel } from './seriesCopy';
+afterEach(cleanup);
+const evidence = { draftId: 'draft', graphDigest: 'g', outputDigest: 'o', proofDigest: 'p', sourceDigest: 's' };
+function props(): SeriesReviewPanelProps {
+  const initial = seriesPreparationStateFixtureV1();
+  return { state: { ...initial, status: 'settled', targets: [{ documentRefId: 'target-1', phase: 'ready', evidence }, { documentRefId: 'target-2', phase: 'unchanged', evidence }] },
+    projectName: 'Portraits', exampleName: 'Evening example', targets: initial.scope.targetRefIds.map((documentRefId, index) => ({
+      documentRefId, name: `Portrait ${index + 1}`, sourceLabel: `Version ${index + 1}`, thumbnailUrl: null, groupId: 'group-a', exampleName: 'Example', changeSummary: null, preserveColorMood: false })),
+    selectedIds: [], filter: 'all', canPrepare: true, canStop: false, canReviewRemaining: true, publicationBusy: false, partial: true, blockedReason: null,
+    onFilter: vi.fn(), onSelect: vi.fn(), onInspect: vi.fn(), onPrepare: vi.fn(), onStop: vi.fn(), onReviewRemaining: vi.fn(), onCancel: vi.fn() };
+}
+function neutralProps(): SeriesNeutralAreaProps {
+  return { patch: { documentRefId: 'photo', headTileId: 'exact-head', rect: { x: 10, y: 20, width: 30, height: 40 } },
+    sourceUrl: 'blob:exact-source', width: 100, height: 100, reliableSamples: 256, confirmed: false, disabled: false,
+    onChange: vi.fn(), onConfirm: vi.fn(), onAccept: vi.fn() };
+}
+describe('Series controlled review', () => {
+  it('keeps every target visible and emits selection/inspection intents only after a gesture', () => {
+    const input = props(); render(<SeriesReviewPanel {...input} />);
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.getByText(COPY.unchangedResult)).toBeTruthy();
+    expect(input.onPrepare).not.toHaveBeenCalled(); expect(input.onInspect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: seriesTargetLabel(COPY.select, 'Portrait 1') }));
+    expect(input.onSelect).toHaveBeenCalledWith('target-1', true);
+    fireEvent.click(screen.getByRole('button', { name: seriesTargetLabel(COPY.inspect, 'Portrait 1') }));
+    expect(input.onInspect).toHaveBeenCalledWith('target-1');
+    expect(screen.queryAllByRole('img')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: `${COPY.attention} (0)` }));
+    expect(input.onFilter).toHaveBeenCalledWith('attention');
+  });
+
+  it('keeps exact subset order visible and refuses stale selection without invoking Keep', () => {
+    const input = props(); const targets = projectSeriesTargets(input.state, input.targets, ['target-1']); const onKeep = vi.fn();
+    const rendered = render(<SeriesKeepReview targets={targets} selectedIds={['target-1']} reviewedIds={['target-1']} canKeep blockedReason={null} onKeep={onKeep} />);
+    fireEvent.click(screen.getByRole('button', { name: seriesKeepCopy(1) })); expect(onKeep).toHaveBeenCalledOnce();
+    rendered.rerender(<SeriesKeepReview targets={targets} selectedIds={['target-2']} reviewedIds={['target-1']} canKeep blockedReason={null} onKeep={onKeep} />);
+    expect(screen.getByText(COPY.reviewStale)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: seriesKeepCopy(1) })); expect(onKeep).toHaveBeenCalledOnce();
+  });
+
+  it('shows stopping until settlement and blocks fresh remaining review while busy', () => {
+    const input = props(); render(<SeriesReviewPanel {...input} state={{ ...input.state, status: 'stopping' }} canStop />);
+    expect((screen.getByRole('button', { name: COPY.stopping }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: COPY.reviewRemaining })); expect(input.onReviewRemaining).not.toHaveBeenCalled();
+    expect(screen.getByText(COPY.stopConsequence)).toBeTruthy();
+    expect(screen.getByText(COPY.partial)).toBeTruthy();
+  });
+
+  it('offers keyboard-accessible group movement without silently moving or excluding another photo', () => {
+    const input = props(); const onMove = vi.fn(); const onExclude = vi.fn();
+    render(<SeriesGroupReview groups={[{ id: 'group-a', anchorRefId: 'example', targetRefIds: ['target-1'] }, { id: 'group-b', anchorRefId: 'example-2', targetRefIds: ['target-2'] }]}
+      groupNames={{ 'group-a': 'Window light', 'group-b': 'Evening light' }} targets={projectSeriesTargets(input.state, input.targets, [])}
+      confirmedGroupIds={[]} disabled={false} onMove={onMove} onUseExample={vi.fn()} onExclude={onExclude} onPreserveMood={vi.fn()} onConfirmGroup={vi.fn()} onChooseNeutral={vi.fn()} />);
+    fireEvent.change(screen.getByRole('combobox', { name: seriesTargetLabel(COPY.move, 'Portrait 1') }), { target: { value: 'group-b' } });
+    expect(onMove).toHaveBeenCalledExactlyOnceWith('target-1', 'group-b'); expect(onExclude).not.toHaveBeenCalled();
+  });
+
+  it('requires explicit neutral intent and adequate samples; keyboard moves/resizes the exact source rectangle', () => {
+    const input = neutralProps(); const rendered = render(<SeriesNeutralAreaPicker {...input} />);
+    const area = screen.getByRole('img', { name: COPY.neutralArea }); area.focus();
+    fireEvent.keyDown(area, { key: 'ArrowRight' });
+    expect(input.onChange).toHaveBeenLastCalledWith({ ...input.patch, rect: { ...input.patch.rect, x: 11 } });
+    fireEvent.keyDown(area, { key: 'ArrowDown', shiftKey: true });
+    expect(input.onChange).toHaveBeenLastCalledWith({ ...input.patch, rect: { ...input.patch.rect, height: 41 } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.neutralAccept })); expect(input.onAccept).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: COPY.neutralConfirm })); expect(input.onConfirm).toHaveBeenCalledWith(true);
+    rendered.rerender(<SeriesNeutralAreaPicker {...input} confirmed reliableSamples={255} />);
+    expect(screen.getByText(COPY.neutralInsufficient)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.neutralAccept })); expect(input.onAccept).not.toHaveBeenCalled();
+    rendered.rerender(<SeriesNeutralAreaPicker {...input} confirmed />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.neutralAccept })); expect(input.onAccept).toHaveBeenCalledOnce();
+    rendered.rerender(<SeriesNeutralAreaPicker {...input} confirmed sourceUrl={null} />);
+    expect(screen.getByText(COPY.neutralUnavailable)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.neutralAccept })); expect(input.onAccept).toHaveBeenCalledOnce();
+  });
+
+  it('does not offer Put Back for uncertain completion or bypass a later-head conflict', () => {
+    const input = props(); const target = projectSeriesTargets(input.state, input.targets, [])[0]!; const onPutBack = vi.fn();
+    const rendered = render(<SeriesResultReview targets={[{ ...target, status: 'unknown' }]} partial putBackActions={[{ documentRefId: target.documentRefId, enabled: true, reason: null, onPutBack }]} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    rendered.rerender(<SeriesResultReview targets={[{ ...target, status: 'saved' }]} partial={false} putBackActions={[{ documentRefId: target.documentRefId, enabled: false, reason: COPY.reviewStale, onPutBack }]} />);
+    fireEvent.click(within(screen.getByRole('article')).getByRole('button')); expect(onPutBack).not.toHaveBeenCalled();
+  });
+});

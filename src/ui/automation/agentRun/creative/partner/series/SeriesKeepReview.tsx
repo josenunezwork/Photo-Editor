@@ -1,0 +1,28 @@
+import { useId } from 'react';
+import { exactSeriesSelection, type SeriesTargetView } from './seriesView';
+import { SERIES_COPY as COPY, seriesKeepCopy } from './seriesCopy';
+
+export interface SeriesKeepReviewProps {
+  readonly targets: readonly SeriesTargetView[];
+  readonly selectedIds: readonly string[];
+  readonly reviewedIds: readonly string[];
+  readonly canKeep: boolean;
+  readonly blockedReason: string | null;
+  /** Bound by the host to the exact private CP14 review; UI selection never creates a grant. */
+  readonly onKeep: () => void;
+}
+export function SeriesKeepReview({ targets, selectedIds, reviewedIds, canKeep, blockedReason, onKeep }: SeriesKeepReviewProps) {
+  const id = useId();
+  const exact = exactSeriesSelection(targets, selectedIds, reviewedIds);
+  return <section aria-labelledby={id} className="grid gap-3 rounded border border-border p-3 text-[12px] text-primary">
+    <h3 id={id} className="font-medium">{seriesKeepCopy(selectedIds.length)}</h3>
+    <p className="text-secondary">{COPY.keepConsequence}</p>
+    <ol className="list-inside list-decimal break-words">{selectedIds.map((targetId, index) => <li key={`${index}:${targetId}`}>
+      {targets.find(target => target.documentRefId === targetId)?.name ?? targetId}
+    </li>)}</ol>
+    {blockedReason || !exact ? <p id={`${id}-reason`} className="text-secondary">{blockedReason ?? (selectedIds.length ? COPY.reviewStale : COPY.noKeep)}</p> : null}
+    <button type="button" disabled={!canKeep || !exact} aria-describedby={blockedReason || !exact ? `${id}-reason` : undefined}
+      className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-50"
+      onClick={() => { if (canKeep && exact) onKeep(); }}>{seriesKeepCopy(selectedIds.length)}</button>
+  </section>;
+}

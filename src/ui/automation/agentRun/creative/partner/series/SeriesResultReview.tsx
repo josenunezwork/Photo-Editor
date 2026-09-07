@@ -1,0 +1,32 @@
+import { SERIES_COPY as COPY, seriesTargetLabel } from './seriesCopy';
+import { seriesStatusCopy, type SeriesTargetView } from './seriesView';
+
+export interface SeriesPutBackAction {
+  readonly documentRefId: string;
+  readonly enabled: boolean;
+  readonly reason: string | null;
+  /** Closure captures a checked, exact current-head review owned by the runtime. */
+  readonly onPutBack: () => void;
+}
+export function SeriesResultReview({ targets, partial, putBackActions = [] }: {
+  readonly targets: readonly SeriesTargetView[]; readonly partial: boolean;
+  readonly putBackActions?: readonly SeriesPutBackAction[];
+}) {
+  const results = targets.filter(target => ['saved', 'unknown', 'put-back'].includes(target.status));
+  return <div className="grid min-w-0 gap-3 text-[12px] text-primary">
+    {partial ? <p className="border-l-2 border-warn pl-2">{COPY.partial}</p> : null}
+    {results.map(target => {
+      const action = putBackActions.find(candidate => candidate.documentRefId === target.documentRefId);
+      return <article key={target.documentRefId} className="rounded border border-border p-3">
+        <h3 className="break-words font-medium">{target.name}</h3><p>{seriesStatusCopy(target.status)}</p>
+        {target.status === 'saved' && action ? <>
+          <p className="my-2 text-secondary">{COPY.putBackConsequence}</p>
+          {action.reason ? <p className="mb-2 text-secondary">{action.reason}</p> : null}
+          <button type="button" disabled={!action.enabled} aria-label={seriesTargetLabel(COPY.putBack, target.name)}
+            className="focus-ring min-h-11 rounded border border-control px-3 hover:bg-hover disabled:opacity-50"
+            onClick={() => { if (action.enabled) action.onPutBack(); }}>{COPY.putBack}</button>
+        </> : null}
+      </article>;
+    })}
+  </div>;
+}
