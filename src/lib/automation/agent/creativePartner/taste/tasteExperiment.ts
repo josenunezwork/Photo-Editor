@@ -1,5 +1,6 @@
 import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { canonicalCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 
 export type TasteAxisV1 = 'exposure' | 'temperature';
 export type TasteCoordinateV1 = Extract<CreativeAssignmentOperationV1, { kind: TasteAxisV1 }>;
@@ -64,4 +65,17 @@ export function createTasteExperimentV1(baseInput: CreativeAssignmentDraftV1, in
   }
   return probes.length === 2 ? Object.freeze({ base, instanceId, axis: coordinate.kind, center,
     interval: distance, probes: Object.freeze(probes) }) : null;
+}
+
+/** A preferred endpoint becomes the next frozen base; unrelated branches cannot masquerade as that choice. */
+export function refineTasteExperimentV1(experiment: TasteExperimentV1, selectedInput: CreativeAssignmentDraftV1): TasteExperimentV1 | null {
+  const selected = parseCreativeAssignmentDraftV1(selectedInput);
+  if (!selected || selected.assignmentId !== experiment.base.assignmentId || selected.sourceDigest !== experiment.base.sourceDigest
+    || !experiment.probes.some(probe => canonicalCreativeAssignmentGraphV1(probe.graph) === canonicalCreativeAssignmentGraphV1(selected.graph))) return null;
+  return createTasteExperimentV1(selected, experiment.instanceId, Math.max(1, Math.floor(experiment.interval / 2)));
+}
+
+/** The local activity owner must first consume its sole widening transition. */
+export function widenTasteExperimentV1(experiment: TasteExperimentV1): TasteExperimentV1 | null {
+  return createTasteExperimentV1(experiment.base, experiment.instanceId, Math.min(4000, experiment.interval * 2));
 }
