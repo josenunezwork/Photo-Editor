@@ -113,6 +113,9 @@ See [The Project Hub](project-hub.md), [Agent Run](agent-run.md), and
 
 **Outcome:** describe a bounded edit while retaining explicit review and native Undo.
 
+For the shorter route — describe the change in **Ask** itself and press **Keep** — see
+[Ask](ask.md). The steps below leave Ask for the specialized Agent Run workspace.
+
 1. Open **Ask** from the top-bar **Ask** button (accessible name **Open Ask**),
    **Window ▸ Panels ▸ Ask…**, or `Cmd/Ctrl+K` and search **Ask** — *agent run* still matches it.
    Then, in Ask, open **Advanced Details** and choose **End Ask & Open Agent Run**: the steps below

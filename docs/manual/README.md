@@ -1,6 +1,6 @@
 # The GIMPshop Web manual
 
-Twenty-six task-shaped chapters covering the editor as it actually ships. Everything here
+Twenty-seven task-shaped chapters covering the editor as it actually ships. Everything here
 describes a browser application: your files are read by the browser and your pixels are processed
 on your GPU. The default standalone path does not upload them. The explicit exceptions are a
 hosted project's per-project **Cloud backup**, the separately built `agentic` artifact's
@@ -31,6 +31,10 @@ A new user should read five chapters, in this order, and stop:
 4. **[Documents, tabs, and file formats](documents-and-files.md)** — getting an image on screen
    and understanding which format keeps your layers.
 5. **[Saving, exporting, and delivery](saving-and-export.md)** — getting work back out again.
+
+If you would rather describe a change than find the control for it, read
+**[Ask](ask.md)** next — it is the plain-language surface, and everything it does is reviewable
+before it touches your document.
 
 Then read whichever of **[Layers, groups, and masks](layers.md)**,
 **[Selections and masks](selections.md)**, or **[Non-destructive adjustments](adjustments.md)**
@@ -87,8 +91,9 @@ matches what you are actually trying to do. Keep
 
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
+| [ask.md](ask.md) | **Ask** — the plain-language surface: opening it, the three involvement modes, the request → checked draft → **Keep** loop with native Undo, partial drafts, reviewed areas and **Protect This Area**, taste comparisons, **Follow This Edit**, the model sharing review and its allowance, **Review a Series**, saved **Context** and **Forget**, Stop/Continue, and the **Advanced Details** handoff | Anyone who wants to describe a change in words rather than find a slider |
 | [automation-recipes.md](automation-recipes.md) | Recipe JSON and its eleven step types, the Automation panel, parameters and variant queues, batches, project batches queued to **Jobs**, task packs, the Creative Brief Planner, run reports, and the agent bridge | Power users automating repeatable design loops |
-| [agent-run.md](agent-run.md) | The full Agent Run reference: the Ask / Watch / Decide workspace and Ledger drawer, consent and the exact preview, the trust dial and operation policy, budgets, repair, rollback, run history, and the keyboard path | Anyone using the natural-language automation surface |
+| [agent-run.md](agent-run.md) | The specialized workspace reached from Ask's **Advanced Details**: the Ask / Watch / Decide workspace and Ledger drawer, consent and the exact preview, the trust dial and operation policy, budgets, repair, rollback, run history, and the keyboard path | Anyone who needs per-step proposals, budgets, rollback, or Reviewed Procedures |
 | [ai-and-automation.md](ai-and-automation.md) | The **AI & Automation** workspace: AI Treatment and Batch Treatment, planning-only Full Project Request / Project Intent, Mark Regions Locally with its Content-Aware Fill / Opaque Cover / Regional Blur choice and local segmentation, and Adaptive Batch Treatment — including why Regional Blur is **not** secure redaction | Anyone using the project-first AI lanes; **essential reading before blurring anything for privacy** |
 | [reviewed-procedures.md](reviewed-procedures.md) | Importing, auditing, binding, and stepping through `agent-procedure-v1/v2/v3` JSON, the V3 language, Procedure M schedules, the Skill Library, and recovery | Advanced/technical users running saved procedures |
 | [provenance-inspector.md](provenance-inspector.md) | The read-only Pixel Provenance Inspector: why one pixel is the colour it is, stage by stage, with ΔE ranking, collapsed rows, and the 64-stage cap | Debugging "why doesn't this filter look like it did anything?" |
@@ -144,6 +149,13 @@ describes the dedicated full-height workspace correctly.
 
 ### 3. Surfaces with no chapter at all
 
+- ~~**Ask's own surface.**~~ — **FIXED.** The manual described the specialized Agent Run workspace
+  in depth and reached **Ask** only as a doorway into it. [ask.md](ask.md) now documents Ask itself:
+  its entry points, involvement modes, the request → checked draft → **Keep** loop, partial drafts,
+  reviewed areas and **Protect This Area**, taste comparisons, **Follow This Edit**, the model
+  sharing review, **Review a Series**, **Context** and **Forget**, and the **Advanced Details**
+  handoff. It ships without a screenshot: the canonical atlas is pinned at exactly twelve states in
+  `scripts/docs-screenshot-manifest.ts`, so an Ask capture needs a manifest change of its own.
 - ~~**The AI & Automation workspace**, other than its reusable-recipe lane~~ — **FIXED.**
   **AI Treatment**, planning-only **Full Project Request** / **Project Intent**, **Mark Regions
   Locally** (Local Region Treatment, including the local segmentation candidates and the

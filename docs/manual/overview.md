@@ -236,7 +236,8 @@ operation at a time, and you review each result. It is no longer a panel inside 
 Automation accordion — it has its own full-height workspace.
 
 Open **Ask** from the **Ask** button in the top bar (accessible name **Open Ask**), from
-**Window ▸ Panels ▸ Ask…**, or from the command palette; this specialized workspace is reached from
+**Window ▸ Panels ▸ Ask…**, or from the command palette — Ask itself has its own chapter,
+[Ask](ask.md); this specialized workspace is reached from
 Ask through **Advanced Details ▸ End Ask & Open Agent Run**. Opening it **does not switch you to
 the Pro workspace** and does not touch your panel visibility or dock layout; closing it hands the
 right column straight back to whatever dock was there.

@@ -30,7 +30,7 @@ their dated directories.
 | [comments/](comments/) | Point-in-time persona and product-review commentary | Product designers, reviewers, and future auditors | When reconstructing the context behind a review; do not treat it as current product proof |
 | [evidence/](evidence/) | Dated evaluation ledgers and pinned evidence manifests | Verifiers, auditors, and maintainers of evaluated automation paths | When checking the provenance and limits of a historical or live-provider claim |
 | [generated/](generated/) | Machine-generated automation manifests, tool catalogs, commands, and sample reports | Automation integrators and maintainers | After regenerating automation artifacts or when inspecting the exact generated contract; never hand-edit these files |
-| [manual/](manual/) | The current 26-chapter, task-shaped user manual and its start-here route | End users, support, product reviewers, and documentation writers | For how the shipped application behaves and how to complete a user task |
+| [manual/](manual/) | The current 27-chapter, task-shaped user manual and its start-here route | End users, support, product reviewers, and documentation writers | For how the shipped application behaves and how to complete a user task |
 | [plan/](plan/) | Verbatim archives of closed milestone plans and acceptance criteria | Contributors and auditors researching earlier work | Only for historical context; use the root `PLAN.md` for current work |
 | [screenshots/](screenshots/) | Canonical documentation images plus their capture and naming contract | Documentation authors and visual verifiers | When adding, refreshing, or citing a product screenshot |
 
@@ -43,6 +43,8 @@ their dated directories.
   [ARCHITECTURE.md § Automation Architecture](ARCHITECTURE.md#automation-architecture).
 - To use the **project-first AI Treatment and Local Region Treatment lanes**, read
   [manual/ai-and-automation.md](manual/ai-and-automation.md).
+- To **describe a change in plain words and review the draft before keeping it**, read
+  [manual/ask.md](manual/ask.md).
 - To use the **Ask / Watch / Decide Agent Run workspace**, read
   [manual/agent-run.md](manual/agent-run.md).
 

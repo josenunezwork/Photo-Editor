@@ -54,6 +54,9 @@ There are three entry points, and all three do exactly one thing — open **Ask*
 | Menu | **Window ▸ Panels ▸ Ask…** |
 | Command palette | `Cmd+K` (`Ctrl+K`), then search for **Ask** — *agent run* still matches it as a keyword. The command id is `editor.window.agent-run`. |
 
+Ask is a surface in its own right, and it has its own chapter — [Ask](ask.md). Read that one
+unless you specifically need what is below.
+
 This specialized workspace is one explicit step further in: from Ask, open **Advanced Details** and
 choose **End Ask & Open Agent Run**. Ask's session is disposed and its draft is not carried across,
 which is why the button refuses while a Keep is still settling ("Wait for this Keep to settle before
