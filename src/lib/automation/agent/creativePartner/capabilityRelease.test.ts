@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentGraphFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
+import { CREATIVE_STREAMED_SOURCE_PIXELS_V1, creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1, CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentGraphSupportV1, creativeAssignmentOperationSupportV1, creativeAssignmentReleaseProfileV1, creativeAssignmentStreamedTierAdmitsV1 } from './capabilityRelease';
 
 describe('W1 capability release', () => {
@@ -50,7 +51,7 @@ describe('W1 capability release', () => {
   it('declares the measured S1 tier without advertising it while a host gate still refuses it', () => {
     const current = input(), graph = { ...current.graph, operations: [], regions: [] };
     const streamed = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1').streamedTierQualification!;
-    expect(streamed).toMatchObject({ sourceTiers: ['S1'], precisionModes: ['rgba16f', 'rgba8'], qualifiedPixels: 12_000_000, maximumDimension: 4000 });
+    expect(streamed).toMatchObject({ sourceTiers: ['S1'], precisionModes: ['rgba16f', 'rgba8'], qualifiedPixels: 24_000_000, maximumDimension: 6000 });
     expect(streamed.operations).toEqual(['exposure', 'brightness-contrast', 'temperature', 'vibrance']);
     expect(streamed.observedOn).toContain('ANGLE');
     // Measured, not live. While a gate outside the streamed path refuses the tier the registry says so
@@ -63,6 +64,26 @@ describe('W1 capability release', () => {
     expect(creativeAssignmentStreamedTierAdmitsV1(streamed, s1, { kind: 'whole-photo' })).toBe(false);
     expect(creativeAssignmentReleaseProfileV1('w1-local-v1').streamedTierQualification).toBeNull();
     expect(creativeAssignmentReleaseProfileV1('masked-pointwise-v1').streamedTierQualification).toBeNull();
+  });
+
+  /**
+   * The registry and the budget are separate modules, so a tier could be advertised that the budget
+   * would refuse. This is the fence that makes that impossible: the declared tier must be exactly the
+   * streamed cap, admitted at the declared maximum edge on both backends, and no path that retains a
+   * frame may be admitted at it. Raising one number without the other fails here.
+   */
+  it('never declares a tier the streamed budget would refuse, or one any retaining path shares', () => {
+    const streamed = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1').streamedTierQualification!;
+    const height = streamed.qualifiedPixels / streamed.maximumDimension;
+    expect(Number.isSafeInteger(height)).toBe(true);
+    expect(streamed.qualifiedPixels).toBe(CREATIVE_STREAMED_SOURCE_PIXELS_V1);
+    for (const storage of ['rgba16f-float32', 'rgba8'] as const) {
+      expect(creativePreservationAllocationBudgetV1(streamed.maximumDimension, height, storage, 32 * 1024 * 1024, 'whole-photo-stream').allowed).toBe(true);
+      for (const path of ['region-registry-proof', 'region-carrier-proof', 'masked-stage-proof', 'frozen-protection',
+        'single-frame-capture', 'bounded-sample-capture', 'conservative-default'] as const) {
+        expect(creativePreservationAllocationBudgetV1(streamed.maximumDimension, height, storage, 0, path).allowed).toBe(false);
+      }
+    }
   });
 
   it('admits an unblocked streamed tier only within its own declared envelope', () => {

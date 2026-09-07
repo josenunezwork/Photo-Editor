@@ -1,7 +1,8 @@
 # CP10 product resource qualification handoff
 
 > Sections above this line were written before the harness ran. It has since run: see
-> [S1 tier one — 12 MP](#s1-tier-one-12-mp) for the measured results and their limits.
+> [S1 tier one — 12 MP](#s1-tier-one-12-mp) and [S1 tier two — 24 MP](#s1-tier-two-24-mp) for the
+> measured results and their limits.
 
 The user stopped for a Claude handoff before this qualification ran. No browser or
 GPU was launched during this resumed preparation slice. This is an executable
@@ -234,3 +235,109 @@ the change rather than making it: see
 `/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/1f909c4a-7167-4b2b-b19c-0dde3081c422/scratchpad/proposals/source-tiers-ownedGraphCompiler.md`.
 Until it lands, `streamedTierQualification.hostAdmitted` stays `false` and the registry advertises
 nothing above 3 MP.
+
+
+## S1 tier two — 24 MP
+
+Run 2026-09-07 by lane `source-tiers`, immediately after tier one and on the same declared
+configuration: Apple M5 Pro, `ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified
+Version)`, Chromium via Playwright, Node 24.20.0, one 6000x4000 generated opaque identity raster,
+whole-photo pointwise graph, `masked-adjustment-v1`, empty session History at start. Raw receipts:
+`/private/tmp/cp10-evidence/product/6000x4000-*-cycles20.json`.
+
+The same caveat as tier one applies in full: **measured with the `ownedGraphCompiler.ts` gate lifted,
+which is not lifted in the tree.** `hostAdmitted` remains `false`.
+
+### Streamed proof, per backend
+
+| | RGBA16F | RGBA8 |
+|---|---|---|
+| tiles read / expected | 384 / 384 | 384 / 384 |
+| bytes examined | 384,000,000 (= w·h·16) | 96,000,000 (= w·h·4) |
+| alpha/finite channels examined | 96,000,000 | 96,000,000 |
+| largest single readback | 1,048,576 B | 262,144 B |
+| largest SHA input | 420 B | 420 B |
+| full-resolution CPU carrier held | none | none |
+| cancel at display / after the first tile read | refused / refused | refused / refused |
+| History after both cancels | 0 | 0 |
+
+### Two Keeps, two Undo, two Redo
+
+Two distinct exact kept digests, each matching an independently re-derived native oracle; exactly two
+History entries; `undo, undo, redo, redo` reproduced `kept[0], initial, kept[0], kept[1]` exactly on
+both backends; original resource witness and serialized source model unchanged.
+
+### Twenty prepare/release cycles
+
+| | RGBA16F | RGBA8 |
+|---|---|---|
+| native texture bytes across cycles | 960,000,000 (single value) | 480,000,000 (single value) |
+| retained native captures per cycle | 0 | 0 |
+| History growth per cycle | 0 | 0 |
+| progressive frames (Keep unavailable on each) | 23 | 23 |
+
+### Peaks, accounted versus measured
+
+| | RGBA16F | RGBA8 |
+|---|---|---|
+| GPU texture peak (separate ceiling) | 1,152,000,000 B | 576,000,000 B |
+| proof-pool reserved peak | 25,625,600 B | 6,407,168 B |
+| accounted proof requirement | 167,772,160 B | 167,772,160 B |
+| unchanged proof ceiling | 536,870,912 B | 536,870,912 B |
+| headroom against the proof ceiling | 369,098,752 B | 369,098,752 B |
+| declared document bytes | 384,000,000 B | 192,000,000 B |
+| headroom against the 512 MiB tab ceiling | 152,870,912 B | 344,870,912 B |
+
+The proof requirement is identical at 3, 12 and 24 MP because the streamed term is size-independent.
+What does move with the source is outside the proof budget and is reported separately: **at 24 MP
+RGBA16F the document alone is 71.5% of the unchanged 512 MiB document/tab allowance, and the GPU
+texture peak is 1.15 GB.** Those are the two numbers that will decide whether a tier three is
+possible, and neither is a proof-ceiling problem.
+
+### Timing — observations for the configuration above, not a promise
+
+| | RGBA16F | RGBA8 |
+|---|---|---|
+| acknowledgement (admission incl. streamed source digest) | 4417.2 ms | 2488.7 ms |
+| first displayed frame — Keeps | 6.0 / 2.0 ms | 8.1 / 3.6 ms |
+| first displayed frame — 20 cycles median / max | 7.4 / 13.3 ms | 5.5 / 15.4 ms |
+| exact settle — Keeps | 6671.5 / 8791.0 ms | 2896.6 / 2876.3 ms |
+| exact settle — 20 cycles min / median / p95 / max | 5474.6 / 6102.9 / 7219.8 / 8708.2 ms | 2770.2 / 2949.7 / 3057.3 / 3375.2 ms |
+| Keep | 15.0 / 11.1 ms | 14.2 / 8.6 ms |
+| four History steps, each re-proved by the oracle | 19,305.0 ms | 7056.8 ms |
+| whole fixture | 200,734.9 ms | 86,769.0 ms |
+
+Exact settle scales close to linearly with pixels and is far outside the S0 one-second target; the
+progressive draft still appears in single-digit milliseconds and Keep stays unavailable until the
+exact frame settles. Nothing here is a claim about any other machine, and `maximumDimension` is 6000
+because 6000 is the widest edge measured — a 24 MP source shaped 12000x2000 has no receipt.
+
+### Refusal matrix at 24 MP
+
+Both backends, real adapter, zero retained carriers in every refusal.
+
+| path | 24 MP outcome | stage |
+|---|---|---|
+| `whole-photo-stream` | measured | prepare + Keep |
+| `region-carrier-proof` | refused `capacity` | region adoption |
+| `masked-stage-proof` | refused `capacity` | region adoption |
+| `frozen-protection` | refused `capacity` | region adoption |
+| `manual-capture` | refused `capacity` | manual prepare |
+| `provider-capture` | refused `capacity` | provider original capture |
+| `comparison-capture` | refused `capacity` | comparison |
+
+### The tier-two ceiling is now the tile-coverage ceiling
+
+`CREATIVE_STREAMED_SOURCE_PIXELS_V1` is 24,000,000 and `CREATIVE_PARTNER_MAX_PROOF_PIXELS_V1`
+(`resources/tileCoverage.ts`, CP10) is also 24,000,000, so the two are now exactly equal and
+`regionalPreservationBudget.test.ts` pins the streamed cap at or below it. A tier three would
+therefore need CP10 to raise the tile-coverage extent first — the streamed budget alone could not
+carry it — before the document/tab allowance (384 MB of 512 MiB already spent at 24 MP RGBA16F) and
+the GPU texture peak (1.15 GB) were even reached.
+
+### What is still not claimed
+
+Spatial operations at any tier above 3 MP; regional, protected, manual, provider or comparison work
+above 3 MP; any device other than the one declared; any maximum-dimension shape other than the two
+measured; imported-photograph or aesthetic quality; and the mounted public Ask UI, which this harness
+does not drive.

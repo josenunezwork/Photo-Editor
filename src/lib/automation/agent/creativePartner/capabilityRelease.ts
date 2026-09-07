@@ -83,18 +83,21 @@ export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssig
     !(CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 as readonly string[]).includes(kind)));
 
 /**
- * S1 tier one. Receipts: `experiments/cp10/native-product-report.md` and
+ * S1 tier two. Receipts: `experiments/cp10/native-product-report.md` and
  * `/private/tmp/cp-claude-evidence/source-tiers/`, produced by the CP10 product harness running the
- * real adapter, Compositor and History at 4000x3000 on both backends.
+ * real adapter, Compositor and History at 4000x3000 and then 6000x4000 on both backends.
+ *
+ * `maximumDimension` is 6000 because that is the widest edge measured, not the widest edge the GPU
+ * would accept: a 24 MP source shaped 12000x2000 has no receipt and is outside the envelope.
  */
 const CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1: CreativeAssignmentStreamedTierQualificationV1 = Object.freeze({
   sourceTiers: Object.freeze(['S1'] as const),
-  qualifiedPixels: 12_000_000,
-  maximumDimension: 4000,
+  qualifiedPixels: 24_000_000,
+  maximumDimension: 6000,
   operations: CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1,
   precisionModes,
   observedOn: 'Apple M5 Pro, ANGLE Metal Renderer, Chromium (Playwright)',
-  evidence: 'experiments/cp10/native-product-report.md#s1-tier-one-12-mp',
+  evidence: 'experiments/cp10/native-product-report.md#s1-tier-two-24-mp',
   hostAdmitted: false,
   blockedBy: Object.freeze([
     'src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts: the pristine-shape branch bounds every source at 3 MP (CP06)',

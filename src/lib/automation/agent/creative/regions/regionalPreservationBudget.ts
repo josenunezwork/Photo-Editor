@@ -13,7 +13,7 @@ export const CREATIVE_MAX_PROOF_BYTES_V1 = 512 * 1024 * 1024;
  * operation family, backend and session/History load — is declared by the release registry
  * (`capabilityRelease.ts`) from the receipts in `experiments/cp10/native-product-report.md`.
  */
-export const CREATIVE_STREAMED_SOURCE_PIXELS_V1 = 12_000_000;
+export const CREATIVE_STREAMED_SOURCE_PIXELS_V1 = 24_000_000;
 
 /**
  * The streamed whole-photo proof holds no full-resolution CPU frame at all: it leases bounded tiles

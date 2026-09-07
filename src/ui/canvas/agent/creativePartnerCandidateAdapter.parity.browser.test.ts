@@ -669,9 +669,12 @@ describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path
    * allocate the 768 MB the budget exists to refuse; its refusal is pinned in
    * `regionalPreservationBudget.test.ts` instead.
    */
+  const tier = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1['whole-photo-seven-v1'].streamedTierQualification;
+  const tierWidth = tier?.maximumDimension ?? 2000;
+  const tierHeight = tier ? tier.qualifiedPixels / tier.maximumDimension : 1500;
   const tierCells = (['whole-photo-stream', 'region-carrier-proof', 'masked-stage-proof', 'frozen-protection',
     'manual-capture', 'provider-capture', 'comparison-capture'] as const)
-    .flatMap(path => [false, true].map(fallback => ({ path, fallback, width: 4000, height: 3000 })));
+    .flatMap(path => [false, true].map(fallback => ({ path, fallback, width: tierWidth, height: tierHeight })));
   it.each(cells)('records $path allocations at $width x$height (RGBA8=$fallback)', async ({ path, fallback, width, height }) => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true,
