@@ -106,7 +106,10 @@
         "src/lib/automation/agent/creativePartner/intentCompiler.ts",
         "src/lib/automation/agent/creativePartner/intentCompiler.test.ts",
         "src/lib/automation/agent/creativePartner/capabilityRelease.ts",
-        "src/lib/automation/agent/creativePartner/capabilityRelease.test.ts"
+        "src/lib/automation/agent/creativePartner/capabilityRelease.test.ts",
+        "src/lib/automation/agent/creativePartner/contextInfluence.ts",
+        "src/lib/automation/agent/creativePartner/contextInfluence.test.ts",
+        "src/lib/automation/agent/creativePartner/contextInfluenceCopy.ts"
       ]
     },
     "CP09": {
