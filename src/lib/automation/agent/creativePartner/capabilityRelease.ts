@@ -23,10 +23,11 @@ export interface CreativeAssignmentStreamedTierQualificationV1 {
   readonly observedOn: string;
   readonly evidence: string;
   /**
-   * False while a gate OUTSIDE the streamed proof still refuses the tier. The measurements below were
-   * taken with those gates lifted, and `blockedBy` names each one, so turning the tier on is a single
-   * literal once they land. Until then the registry must not advertise it: the mounted path refuses,
-   * and a registry that promises what the runtime refuses is worse than one that promises less.
+   * False while a gate OUTSIDE the streamed proof still refuses the tier, with `blockedBy` naming each
+   * one. The registry must never advertise what the runtime refuses, so this stays false until every
+   * named gate has landed AND the tier has been re-proved live on the unpatched tree. It is now the
+   * single switch: the owned-graph compiler, the private canvas host and the UI suggestions all read
+   * the tier through this registry, so setting it false again refuses the tier everywhere at once.
    */
   readonly hostAdmitted: boolean;
   readonly blockedBy: readonly string[];
@@ -100,10 +101,16 @@ const CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1: CreativeAssignmentStreamedTierQua
   precisionModes,
   observedOn: 'Apple M5 Pro, ANGLE Metal Renderer, Chromium (Playwright)',
   evidence: 'experiments/cp10/native-product-report.md#s1-tier-two-24-mp',
-  hostAdmitted: false,
-  blockedBy: Object.freeze([
-    'src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts: the pristine-shape branch bounds every source at 3 MP (CP06)',
-  ] as const),
+  /**
+   * Live since 2026-09-07. The compiler gate named here previously is gone: `ownedGraphCompiler.ts`
+   * reads this envelope instead of its old `3_000_000` literal, and `regionalCorrectionAdmission.ts`
+   * splits its source-pixel bound per path so the pristine shape is recognised above 3 MP. The tier
+   * was then re-proved on the unpatched tree at 4000x3000 and 6000x4000 on both backends — two Keeps,
+   * two Undo, two Redo, both cancellations refused, twenty cycles, and the whole refusal matrix —
+   * before this flag moved. Receipts: `/private/tmp/cp-claude-evidence/tier-enablement/`.
+   */
+  hostAdmitted: true,
+  blockedBy: Object.freeze([] as const),
 });
 /** Reviewed program checkpoints, not runtime tickets and not model-selectable authority. */
 export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAssignmentReleaseProfileIdV1, CreativeAssignmentReleaseProfileV1>> = Object.freeze({

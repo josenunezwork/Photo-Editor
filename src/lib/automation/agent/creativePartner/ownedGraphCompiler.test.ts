@@ -465,9 +465,11 @@ describe('Creative Partner streamed source tier admission', () => {
     expect(classifyCreativePartnerExistingGraphV1(document)).toMatchObject({ code: 'topology-supported', tier: 'S2', existingEffectCount: 0 });
   });
 
-  it.each([[4000, 3000], [6000, 4000]])('tracks the registry for a pristine whole-photo pointwise recipe at %ix%i', (width, height) => {
+  it.each([[4000, 3000], [6000, 4000]])('compiles a pristine whole-photo pointwise recipe at %ix%i', (width, height) => {
+    // The tier is live, so this is the compiled direction unconditionally; the refused direction is
+    // the flag itself, pinned in `capabilityRelease.test.ts`.
+    expect(streamed.hostAdmitted).toBe(true);
     const result = compileCreativeAssignmentGraphV1(scaled(width!, height!));
-    if (!streamed.hostAdmitted) { expect(result).toEqual({ code: 'refused', reason: 'capacity' }); return; }
     expect(result.code).toBe('compiled');
     if (result.code !== 'compiled') return;
     expect(result.document.layers).toHaveLength(1);

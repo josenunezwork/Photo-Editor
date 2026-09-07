@@ -48,20 +48,36 @@ describe('W1 capability release', () => {
    * 3 MP for every other tier, so each assertion below is what a receipt bought: the tier, the
    * ceiling, the maximum edge, the operation family and the whole-photo scope.
    */
-  it('declares the measured S1 tier without advertising it while a host gate still refuses it', () => {
+  it('declares and advertises the measured S1 tier, with nothing left blocking it', () => {
     const current = input(), graph = { ...current.graph, operations: [], regions: [] };
     const streamed = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1').streamedTierQualification!;
     expect(streamed).toMatchObject({ sourceTiers: ['S1'], precisionModes: ['rgba16f', 'rgba8'], qualifiedPixels: 24_000_000, maximumDimension: 6000 });
     expect(streamed.operations).toEqual(['exposure', 'brightness-contrast', 'temperature', 'vibrance']);
     expect(streamed.observedOn).toContain('ANGLE');
-    // Measured, not live. While a gate outside the streamed path refuses the tier the registry says so
-    // and a 12 MP source stays guided, because that is what the runtime actually does; a registry that
-    // promises what the runtime refuses is worse than one that promises less.
-    expect(streamed.hostAdmitted).toBe(false);
-    expect(streamed.blockedBy.length).toBeGreaterThan(0);
+    // Live: every gate the registry used to name has landed and the tier was re-proved on the
+    // unpatched tree before this moved. `blockedBy` and `hostAdmitted` must agree — a named blocker
+    // with the tier advertised would be a registry promising what the runtime refuses.
+    expect(streamed.hostAdmitted).toBe(true);
+    expect(streamed.blockedBy).toEqual([]);
     const s1 = { ...current.source, sourceTier: 'S1' as const, width: streamed.maximumDimension, height: streamed.qualifiedPixels / streamed.maximumDimension };
-    expect(creativeAssignmentGraphSupportV1({ graph, source: s1 }).support).toBe('guided');
-    expect(creativeAssignmentStreamedTierAdmitsV1(streamed, s1, { kind: 'whole-photo' })).toBe(false);
+    expect(creativeAssignmentGraphSupportV1({ graph, source: s1 })).toMatchObject({ support: 'executable', profileId: 'whole-photo-seven-v1', nativeProofRequired: true });
+    expect(creativeAssignmentStreamedTierAdmitsV1(streamed, s1, { kind: 'whole-photo' })).toBe(true);
+    // Advertised only inside the envelope: one pixel of area or of edge past it is guided again, and
+    // the spatial three are never in the tier's family at any size above the unchanged 3 MP bound.
+    expect(creativeAssignmentGraphSupportV1({ graph, source: { ...s1, height: s1.height + 1 } }).support).toBe('guided');
+    expect(creativeAssignmentGraphSupportV1({ graph, source: { ...s1, width: s1.width + 1, height: 1000 } }).support).toBe('guided');
+    for (const operation of [{ kind: 'clarity' as const, amountPermille: 100, radiusPixels: 8 },
+      { kind: 'gaussian-blur' as const, stdDevMilliPixels: 1500 },
+      { kind: 'sharpen' as const, stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0 }]) {
+      expect(creativeAssignmentOperationSupportV1({ ...current, graph, source: s1, operation })).toBe('guided');
+    }
+    for (const kind of ['exposure', 'brightness-contrast', 'temperature', 'vibrance'] as const) {
+      expect(creativeAssignmentOperationSupportV1({ ...current, graph, source: s1,
+        operation: kind === 'exposure' ? { kind, exposureMilliEv: 250 }
+          : kind === 'temperature' ? { kind, temperaturePermille: 180, tintPermille: 0 }
+          : kind === 'vibrance' ? { kind, vibrancePermille: 100, saturationPermille: 0 }
+          : { kind, brightnessPermille: 100, contrastPermille: 0 } })).toBe('executable');
+    }
     expect(creativeAssignmentReleaseProfileV1('w1-local-v1').streamedTierQualification).toBeNull();
     expect(creativeAssignmentReleaseProfileV1('masked-pointwise-v1').streamedTierQualification).toBeNull();
   });
@@ -89,7 +105,7 @@ describe('W1 capability release', () => {
   it('admits an unblocked streamed tier only within its own declared envelope', () => {
     const current = input();
     const declared = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1').streamedTierQualification!;
-    const live = { ...declared, hostAdmitted: true };
+    const live = declared, blocked = { ...declared, hostAdmitted: false };
     const s1 = { ...current.source, sourceTier: 'S1' as const, width: declared.maximumDimension, height: declared.qualifiedPixels / declared.maximumDimension };
     expect(creativeAssignmentStreamedTierAdmitsV1(live, s1, { kind: 'whole-photo' })).toBe(true);
     // Exactly at the ceiling; one pixel of area, or one pixel of edge, is outside the envelope.
@@ -100,7 +116,8 @@ describe('W1 capability release', () => {
     for (const sourceTier of ['S0', 'S2', 'S3'] as const) {
       expect(creativeAssignmentStreamedTierAdmitsV1(live, { ...s1, sourceTier }, { kind: 'whole-photo' })).toBe(false);
     }
-    expect(creativeAssignmentStreamedTierAdmitsV1(declared, s1, { kind: 'whole-photo' })).toBe(false);
+    // Setting the flag back refuses the tier everywhere, without touching any measured number.
+    expect(creativeAssignmentStreamedTierAdmitsV1(blocked, s1, { kind: 'whole-photo' })).toBe(false);
     expect(creativeAssignmentStreamedTierAdmitsV1(null, s1, { kind: 'whole-photo' })).toBe(false);
     // The tier carries only the pointwise family; the spatial three keep their unchanged 3 MP
     // qualification and are still executable there, so this narrows S1 rather than removing anything.
