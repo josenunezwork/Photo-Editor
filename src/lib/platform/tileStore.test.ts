@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IndexedDbTileStore, blitRgbaTiles, extractRgbaTiles, tileFingerprint, tileStorageKey, tilesForRect } from './tileStore';
@@ -346,5 +346,65 @@ describe('openTileDb stall protection', () => {
     // A late, successful open must be closed so it cannot re-block upgrades.
     captured.request?.onsuccess?.();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('create-only document checkpoints', () => {
+  beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('IDBKeyRange', IDBKeyRange); });
+  const fixture = (id = 'fresh', marker = 1) => ({
+    record: { documentId: id, estimatedBytes: 16, payload: { marker }, resourceIds: ['source'], savedAt: 1, sessionKey: id, version: 1 as const },
+    resources: [{ checkpoint: { documentId: id, layerId: 'source', width: 2, height: 2, tileSize: 2, revision: 1, savedAt: 1 },
+      tiles: extractRgbaTiles(new Uint8Array(16).fill(marker), 2, 2, undefined, 2) }],
+  });
+
+  it('lets only one concurrent creator claim an identity and preserves its complete bytes', async () => {
+    const first = new IndexedDbTileStore({ databaseName: 'fresh-tests' });
+    const second = new IndexedDbTileStore({ databaseName: 'fresh-tests' });
+    const a = fixture('fresh', 1); const b = fixture('fresh', 2);
+    const results = await Promise.allSettled([first.saveDocument(a.record, a.resources, { mode: 'create-only' }), second.saveDocument(b.record, b.resources, { mode: 'create-only' })]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter(result => result.status === 'rejected')).toHaveLength(1);
+    const installed = await first.loadDocument<{ marker: number }>('fresh');
+    expect(blitRgbaTiles((await first.loadLayer('fresh', 'source'))?.tiles ?? [], 2, 2, 2)).toEqual(new Uint8Array(16).fill(installed!.payload.marker));
+    await expect(first.saveDocument(b.record, b.resources, { mode: 'create-only' })).rejects.toThrow('already exists');
+    expect(await first.loadDocument('fresh')).toEqual(installed);
+  });
+
+  it.each(['manifests', 'tiles'])('refuses an orphan %s namespace without overwriting it', async remaining => {
+    const store = new IndexedDbTileStore({ databaseName: 'fresh-tests' });
+    const data = fixture();
+    await store.saveLayer(data.resources[0].checkpoint, data.resources[0].tiles);
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open('fresh-tests');
+      open.onsuccess = () => {
+        const db = open.result; const tx = db.transaction(remaining === 'tiles' ? 'manifests' : 'tiles', 'readwrite');
+        tx.objectStore(remaining === 'tiles' ? 'manifests' : 'tiles').clear();
+        tx.oncomplete = () => { db.close(); resolve(); }; tx.onabort = () => reject(tx.error);
+      }; open.onerror = () => reject(open.error);
+    });
+    await expect(store.saveDocument(data.record, data.resources, { mode: 'create-only' })).rejects.toThrow('existing resources');
+    expect(await store.loadDocument('fresh')).toBeNull();
+  });
+
+  it('rolls back document, manifests and tiles when a resource write aborts', async () => {
+    const store = new IndexedDbTileStore({ databaseName: 'fresh-tests' }); const data = fixture();
+    const original = IDBObjectStore.prototype.put;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
+      const request = original.apply(this, args); if (this.name === 'tiles') this.transaction.abort(); return request;
+    });
+    await expect(store.saveDocument(data.record, data.resources, { mode: 'create-only' })).rejects.toThrow();
+    spy.mockRestore();
+    expect(await store.loadDocument('fresh')).toBeNull();
+    expect(await store.loadLayer('fresh', 'source')).toBeNull();
+  });
+
+  it('admits the aggregate budget inside the write transaction across distinct creators', async () => {
+    const first = new IndexedDbTileStore({ databaseName: 'fresh-tests' }); const second = new IndexedDbTileStore({ databaseName: 'fresh-tests' });
+    const a = fixture('a'); const b = fixture('b');
+    const results = await Promise.allSettled([first.saveDocument(a.record, a.resources, { mode: 'create-only', maxAggregateBytes: 16 }),
+      second.saveDocument(b.record, b.resources, { mode: 'create-only', maxAggregateBytes: 16 })]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect((await first.loadDocuments()).length).toBe(1);
   });
 });

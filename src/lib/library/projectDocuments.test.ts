@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
@@ -14,6 +14,7 @@ import {
   loadProject,
   loadTileMaintenanceRecords,
   removeProjectDocument,
+  pushProjectDocumentVersionIfCapacityV1,
   saveProject,
 } from './libraryDb';
 import {
@@ -42,6 +43,8 @@ import {
   reconcileProjectDocumentTileIntegrity,
   saveProjectDocumentSnapshot,
   saveProjectDocumentSnapshotDetailed,
+  saveProjectDocumentSnapshotAtIdV1,
+  discardFreshProjectDocumentSnapshotV1,
   snapshotBytesForRefs,
   withProjectSnapshotDeletionQueue,
 } from './projectDocuments';
@@ -1127,5 +1130,88 @@ describe('snapshotBytesForRefs', () => {
   it('returns null when IndexedDB is unavailable', async () => {
     vi.stubGlobal('indexedDB', undefined);
     expect(await snapshotBytesForRefs([snapshotRef('a', 'library-doc-any')])).toBeNull();
+  });
+});
+
+
+describe('preallocated fresh project snapshots', () => {
+  beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('IDBKeyRange', IDBKeyRange); });
+  function input() {
+    const source = twoLayerDocument();
+    return { document: source.document, composite: source.composite, fidelity: 'editable' as const,
+      readLayerPixels: (layer: ReturnType<typeof createRasterLayer>) => source.sources.get(layer.id) ?? null,
+      readMaskPixels: (layer: ReturnType<typeof createRasterLayer>) => source.masks.get(layer.id) ?? null };
+  }
+
+  it('round-trips editable resources under exactly the preallocated ID', async () => {
+    const source = input();
+    const saved = await saveProjectDocumentSnapshotAtIdV1(source, 'journal-output');
+    expect(saved).toMatchObject({ tileDocumentId: 'journal-output', fidelity: 'editable' });
+    const loaded = await loadProjectDocumentSnapshot(saved.tileDocumentId);
+    expect(loaded?.composite.data).toEqual(source.composite.data);
+    expect(loaded?.layerPixels.size).toBe(2);
+    expect(loaded?.maskPixels.size).toBe(1);
+    expect((await loadTileMaintenanceRecords())[0]).toMatchObject({ tileDocumentId: 'journal-output', phase: 'provisioning' });
+  });
+
+  it('admits one concurrent fresh creator and never refreshes its reservation', async () => {
+    const source = input();
+    const results = await Promise.allSettled([saveProjectDocumentSnapshotAtIdV1(source, 'journal-output'), saveProjectDocumentSnapshotAtIdV1(source, 'journal-output')]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter(result => result.status === 'rejected')).toHaveLength(1);
+    expect((await loadProjectDocumentSnapshot('journal-output'))?.composite.data).toEqual(source.composite.data);
+  });
+
+  it('preserves existing orphan snapshot bytes and cancels only the failed new reservation', async () => {
+    const original = twoLayerDocument();
+    await storeRawSnapshot('journal-output', original.document, new Map([[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, original.composite]]), 'flattened');
+    await expect(saveProjectDocumentSnapshotAtIdV1(input(), 'journal-output')).rejects.toThrow('already exists');
+    expect((await loadProjectDocumentSnapshot('journal-output'))?.composite.data).toEqual(original.composite.data);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('rolls back partial resources and releases its reservation after a failed create', async () => {
+    const put = IDBObjectStore.prototype.put;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
+      const request = put.apply(this, args); if (this.name === 'tiles') this.transaction.abort(); return request;
+    });
+    await expect(saveProjectDocumentSnapshotAtIdV1(input(), 'journal-output')).rejects.toThrow();
+    spy.mockRestore();
+    expect(await loadProjectDocumentSnapshot('journal-output')).toBeNull();
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('discards only its own unreferenced output after a definite archive CAS refusal', async () => {
+    const source = input();
+    const old = await saveProjectDocumentSnapshotDetailed(source);
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [{ id: 'doc', title: 'Photo', width: 6, height: 4,
+      layerCount: 2, thumbnail: '', addedAt: 1, source: { kind: 'snapshot', tileDocumentId: old.tileDocumentId } }] });
+    const output = await saveProjectDocumentSnapshotAtIdV1(source, 'journal-output');
+    expect(await pushProjectDocumentVersionIfCapacityV1('project', 'doc', output, 'version', 2,
+      { mode: 'archive-head', expectedHeadTileDocumentId: 'wrong-head', expectedVersionCount: 0, expectedProjectUpdatedAt: 1 }))
+      .toEqual({ status: 'refused', reason: 'head-moved' });
+    expect(await discardFreshProjectDocumentSnapshotV1(output)).toEqual({ status: 'deleted' });
+    expect(await loadProjectDocumentSnapshot(output.tileDocumentId)).toBeNull();
+    expect((await loadProjectDocumentSnapshot(old.tileDocumentId))?.composite.data).toEqual(source.composite.data);
+    expect((await loadProject('project'))?.documents[0].versions).toBeUndefined();
+  });
+
+  it('reports failed discard and leaves a fenced retry for reconciliation', async () => {
+    const output = await saveProjectDocumentSnapshotAtIdV1(input(), 'journal-output');
+    const spy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument').mockRejectedValueOnce(new Error('storage failure'));
+    await expect(discardFreshProjectDocumentSnapshotV1(output)).rejects.toThrow('storage failure');
+    spy.mockRestore();
+    expect((await loadTileMaintenanceRecords())[0]).toMatchObject({ tileDocumentId: 'journal-output', phase: 'candidate', attemptCount: 1 });
+    expect(await loadProjectDocumentSnapshot(output.tileDocumentId)).not.toBeNull();
+    expect(await discardFreshProjectDocumentSnapshotV1(output)).toEqual({ status: 'retained', reason: 'referenced-or-moved' });
+  });
+
+  it('retains a successfully attached output and rejects copied cleanup receipts', async () => {
+    const output = await saveProjectDocumentSnapshotAtIdV1(input(), 'journal-output');
+    expect(await discardFreshProjectDocumentSnapshotV1({ ...output })).toEqual({ status: 'retained', reason: 'not-owned' });
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [{ id: 'doc', title: 'Photo', width: 6, height: 4,
+      layerCount: 2, thumbnail: '', addedAt: 1, source: { kind: 'snapshot', tileDocumentId: output.tileDocumentId } }] });
+    expect(await discardFreshProjectDocumentSnapshotV1(output)).toEqual({ status: 'retained', reason: 'referenced-or-moved' });
+    expect(await loadProjectDocumentSnapshot(output.tileDocumentId)).not.toBeNull();
   });
 });

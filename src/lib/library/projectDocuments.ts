@@ -38,6 +38,9 @@ import {
   failTileDeletion,
   reconcileTileIntegrity,
   reserveTileProvisioning,
+  reserveFreshTileProvisioningV1,
+  cancelFreshTileProvisioningV1,
+  claimFreshTileDeletionV1,
   type TileIntegrityReconcileReport,
 } from './libraryDb';
 import { collectDocumentTileIds } from './tileIntegrity';
@@ -414,6 +417,30 @@ export type AuthoritativeSavedProjectDocumentSnapshot = SavedProjectDocumentSnap
   fidelity: SnapshotFidelity;
 };
 
+const freshSnapshotReceipts = new WeakMap<AuthoritativeSavedProjectDocumentSnapshot, number>();
+
+/** Discard a definite refused publication's fresh output; a saved/refreshed head is never a target. */
+export async function discardFreshProjectDocumentSnapshotV1(receipt: AuthoritativeSavedProjectDocumentSnapshot): Promise<
+  { status: 'deleted' } | { status: 'retained'; reason: 'not-owned' | 'referenced-or-moved' }
+> {
+  const fence = freshSnapshotReceipts.get(receipt);
+  if (fence === undefined) return { status: 'retained', reason: 'not-owned' };
+  return withProjectSnapshotDeletionQueue(async deleteNow => {
+    const claim = await claimFreshTileDeletionV1(receipt.tileDocumentId, fence, createId('snapshot-discard'));
+    if (!claim) return { status: 'retained', reason: 'referenced-or-moved' };
+    try {
+      await deleteNow(receipt.tileDocumentId);
+      await completeTileDeletion(claim.tileDocumentId, claim.fence);
+      freshSnapshotReceipts.delete(receipt);
+      return { status: 'deleted' };
+    } catch (error) {
+      try { await failTileDeletion(claim.tileDocumentId, claim.fence); }
+      catch (cleanupCause) { throw Object.assign(new Error('Fresh snapshot cleanup failed and needs reconciliation.'), { deletionCause: error, cleanupCause }); }
+      throw error;
+    }
+  });
+}
+
 /**
  * Persists a document snapshot into the durable library tile database and
  * returns its generated tile document id together with the recorded
@@ -421,9 +448,19 @@ export type AuthoritativeSavedProjectDocumentSnapshot = SavedProjectDocumentSnap
  * buffer is mis-sized, or a byte budget is exceeded. The legacy
  * {@link saveProjectDocumentSnapshot} delegates here and drops the byte count.
  */
-export async function saveProjectDocumentSnapshotDetailed(
-  input: ProjectDocumentSnapshotInput,
-): Promise<SavedProjectDocumentSnapshot> {
+export async function saveProjectDocumentSnapshotDetailed(input: ProjectDocumentSnapshotInput): Promise<SavedProjectDocumentSnapshot> {
+  return saveProjectDocumentSnapshotWithIdentity(input, createId('library-doc'), false);
+}
+
+/** Final Keep staging only: the journal's preallocated identity is never replaced or overwritten. */
+export async function saveProjectDocumentSnapshotAtIdV1(input: ProjectDocumentSnapshotInput,
+  expectedNewTileDocumentId: string): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  if (typeof expectedNewTileDocumentId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(expectedNewTileDocumentId)) throw new Error('The requested snapshot identity is invalid.');
+  return saveProjectDocumentSnapshotWithIdentity(input, expectedNewTileDocumentId, true);
+}
+
+async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSnapshotInput,
+  tileDocumentId: string, createOnly: boolean): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot persist a project document snapshot.');
   }
@@ -431,7 +468,6 @@ export async function saveProjectDocumentSnapshotDetailed(
   const { document, composite, readLayerPixels, readMaskPixels } = input;
   assertPixelBuffer(composite, document.width, document.height, 'composite');
 
-  const tileDocumentId = createId('library-doc');
   const savedAt = Date.now();
   const resources: TileDocumentResourceSave[] = [
     createResourceSave(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, document.revision, savedAt, composite),
@@ -489,9 +525,10 @@ export async function saveProjectDocumentSnapshotDetailed(
   // tile write but before a project ref is attached, repair can reclaim the
   // leaked tile after the provisioning grace. Attaching the ref clears this row
   // atomically with metadata via the integrity-aware libraryDb operations.
-  await reserveTileProvisioning(tileDocumentId, savedAt);
+  const reservation = createOnly ? await reserveFreshTileProvisioningV1(tileDocumentId, savedAt) : null;
+  if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
 
-  return enqueueSnapshotMutation(async () => {
+  try { return await enqueueSnapshotMutation(async () => {
     const aggregate = await aggregateSnapshotBytes(tileDocumentId);
     const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
 
@@ -509,9 +546,17 @@ export async function saveProjectDocumentSnapshotDetailed(
       version: 1,
     };
 
-    await snapshotStore.saveDocument(record, resources);
-    return { tileDocumentId, estimatedBytes, fidelity };
-  });
+    await snapshotStore.saveDocument(record, resources, createOnly ? { mode: 'create-only', maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES } : undefined);
+    const receipt = { tileDocumentId, estimatedBytes, fidelity };
+    if (reservation !== null) { Object.freeze(receipt); freshSnapshotReceipts.set(receipt, reservation); }
+    return receipt;
+  }); } catch (error) {
+    if (reservation !== null) {
+      try { await cancelFreshTileProvisioningV1(tileDocumentId, reservation); }
+      catch (cleanupCause) { throw Object.assign(new Error('Snapshot creation failed and its provisioning cleanup needs a retry.'), { creationCause: error, cleanupCause }); }
+    }
+    throw error;
+  }
 }
 
 /**

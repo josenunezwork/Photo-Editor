@@ -67,6 +67,13 @@ export interface TileDocumentResourceSave {
   mode?: TileCheckpointSaveMode;
 }
 
+export interface TileDocumentSaveOptions {
+  /** Refuse an existing document or orphan resources in its namespace inside the final transaction. */
+  mode?: 'replace' | 'create-only';
+  /** Optional aggregate admission, measured again inside the same write transaction. */
+  maxAggregateBytes?: number;
+}
+
 export interface TileDocumentSaveResult extends TileCheckpointSaveResult {
   retained: number;
 }
@@ -237,7 +244,12 @@ export class IndexedDbTileStore {
   async saveDocument<Payload>(
     record: TileDocumentRecord<Payload>,
     resources: readonly TileDocumentResourceSave[],
+    options: TileDocumentSaveOptions = {},
   ): Promise<TileDocumentSaveResult> {
+    options = { ...options };
+    if (options.maxAggregateBytes !== undefined && (!Number.isSafeInteger(options.maxAggregateBytes) || options.maxAggregateBytes < 0)) {
+      throw new Error('The tile document aggregate budget is invalid.');
+    }
     const resourceIds = resources.map(({ checkpoint }) => checkpoint.layerId);
 
     if (new Set(resourceIds).size !== resourceIds.length) {
@@ -252,6 +264,10 @@ export class IndexedDbTileStore {
     const previousRecord = await idbRequest<TileDocumentRecord | undefined>(
       db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).get(record.documentId),
     );
+    if (options.mode === 'create-only' && previousRecord !== undefined) {
+      db.close();
+      throw new Error('The requested tile document identity already exists.');
+    }
     const previousResourceIds = previousRecord?.resourceIds ?? [];
     const manifestIds = [...new Set([...resourceIds, ...previousResourceIds])];
     const previousManifests = await loadManifests(db, record.documentId, manifestIds);
@@ -343,7 +359,10 @@ export class IndexedDbTileStore {
       const documents = transaction.objectStore(DOCUMENT_STORE);
       const manifests = transaction.objectStore(MANIFEST_STORE);
       const tiles = transaction.objectStore(TILE_STORE);
-      documents.put({ ...record, resourceIds: [...resourceIds] }, record.documentId);
+      let admissionError: Error | undefined;
+      const write = () => {
+      if (options.mode === 'create-only') documents.add({ ...record, resourceIds: [...resourceIds] }, record.documentId);
+      else documents.put({ ...record, resourceIds: [...resourceIds] }, record.documentId);
 
       for (const manifest of manifestWrites) {
         manifests.put(manifest, manifestStorageKey(record.documentId, manifest.layerId));
@@ -361,13 +380,36 @@ export class IndexedDbTileStore {
         tiles.delete(key);
       }
 
+      };
+      if (options.mode === 'create-only') {
+        const prefix = `${record.documentId}:`;
+        const range = IDBKeyRange.bound(prefix, `${record.documentId};`, false, true);
+        const manifest = manifests.getKey(range);
+        const tile = tiles.getKey(range);
+        const inventory = documents.getAll();
+        let reads = 0;
+        const admit = () => {
+          if (++reads !== 3) return;
+          try {
+            if (manifest.result !== undefined || tile.result !== undefined) throw new Error('The requested tile document identity has existing resources.');
+            if (options.maxAggregateBytes !== undefined) {
+              const bytes = (inventory.result as TileDocumentRecord[]).reduce((total, item) =>
+                total + (Number.isFinite(item.estimatedBytes) && item.estimatedBytes >= 0 ? item.estimatedBytes : Infinity), record.estimatedBytes);
+              if (!Number.isFinite(bytes) || bytes > options.maxAggregateBytes) throw new Error('The tile document aggregate budget is exceeded.');
+            }
+            write();
+          } catch (error) { admissionError = error instanceof Error ? error : new Error('Tile document admission failed.'); transaction.abort(); }
+        };
+        manifest.onsuccess = admit; tile.onsuccess = admit; inventory.onsuccess = admit;
+      } else { write(); }
+
       transaction.oncomplete = () => {
         db.close();
         resolve();
       };
       transaction.onerror = () => {
         db.close();
-        reject(transaction.error ?? new Error('Unable to save tile document checkpoint.'));
+        reject(admissionError ?? transaction.error ?? new Error('Unable to save tile document checkpoint.'));
       };
       transaction.onabort = transaction.onerror;
     });

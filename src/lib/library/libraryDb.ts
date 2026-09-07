@@ -984,7 +984,7 @@ export async function reserveTileProvisioning(tileDocumentId: string, now = Date
     }
     const existing = rows.maintenance.get(tileDocumentId);
     if (existing) {
-      if (existing.phase === 'provisioning' && existing.reason === 'snapshot-provision') {
+      if (existing.phase === 'provisioning' && existing.reason === 'snapshot-provision' && existing.fence === 0) {
         store.put({
           ...existing,
           updatedAt: now,
@@ -1001,6 +1001,46 @@ export async function reserveTileProvisioning(tileDocumentId: string, now = Date
       now,
       now + TILE_PROVISIONING_GRACE_MS,
     ));
+  }));
+}
+
+/** Preallocated output identities cannot refresh another writer's provisioning reservation. */
+export async function reserveFreshTileProvisioningV1(tileDocumentId: string, now = Date.now()): Promise<number> {
+  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+    if (collectProjectsTileIds(rows.projects).has(tileDocumentId)
+      || rows.values.some(value => isRecord(value) && value.id === tileMaintenanceId(tileDocumentId))) {
+      throw new Error('The requested snapshot identity is already referenced or reserved.');
+    }
+    // A random safe integer keeps the existing strict maintenance grammar and leaves room for lease increments.
+    const fence = Number.parseInt(crypto.randomUUID().replace(/-/g, '').slice(0, 12), 16) + 1;
+    store.put({ ...createTileMaintenanceRecord(tileDocumentId, 'provisioning', 'snapshot-provision', now,
+      now + TILE_PROVISIONING_GRACE_MS), fence });
+    return fence;
+  }));
+}
+
+/** Cancel only this failed creator's unchanged reservation; never physical bytes or another lease. */
+export async function cancelFreshTileProvisioningV1(tileDocumentId: string, fence: number): Promise<boolean> {
+  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+    const row = rows.maintenance.get(tileDocumentId);
+    if (!row || row.fence !== fence || row.phase !== 'provisioning' || row.reason !== 'snapshot-provision'
+      || collectProjectsTileIds(rows.projects).has(tileDocumentId)) return false;
+    store.delete(row.id);
+    return true;
+  }));
+}
+
+/** A definite refused publication can release only its own still-unreferenced fresh output. */
+export async function claimFreshTileDeletionV1(tileDocumentId: string, fence: number, leaseOwner: string,
+  now = Date.now()): Promise<TileDeletionClaim | null> {
+  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+    const record = rows.maintenance.get(tileDocumentId);
+    if (!leaseOwner || !record || record.fence !== fence || record.phase !== 'provisioning' || record.reason !== 'snapshot-provision'
+      || collectProjectsTileIds(rows.projects).has(tileDocumentId)) return null;
+    const next: TileMaintenanceRecord = { ...record, phase: 'deleting', updatedAt: now,
+      fence: record.fence + 1, leaseOwner, expiresAt: now + TILE_DELETE_LEASE_MS };
+    store.put(next);
+    return { tileDocumentId, fence: next.fence, leaseOwner, expiresAt: next.expiresAt!, reason: next.reason, attemptCount: next.attemptCount };
   }));
 }
 
