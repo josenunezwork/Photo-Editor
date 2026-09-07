@@ -23,14 +23,24 @@ describe('W1 capability release', () => {
   });
   it('keeps native fixture evidence separate from resource qualification and runtime authority', () => {
     const whole = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1'), masked = creativeAssignmentReleaseProfileV1('masked-pointwise-v1');
-    expect(whole.wholePhotoOperations).toHaveLength(7); expect(whole.nativeEvidence).toMatchObject({ width: 9, height: 5, boundary: 'factory', caseCount: 30 });
-    expect(whole.resourceQualifiedPixels).toBeNull(); expect(whole.hostEnabled).toBe(false);
+    expect(whole.wholePhotoOperations).toHaveLength(7); expect(whole.nativeEvidence).toMatchObject({ width: 2000, height: 1500, boundary: 'factory', caseCount: 6 });
+    expect(whole.resourceQualifiedPixels).toBe(3_000_000); expect(whole.hostEnabled).toBe(true);
     expect(masked.nativeEvidence).toMatchObject({ boundary: 'compositor-core', caseCount: 24 });
     expect(masked.maximumRegionBindings).toBe(3); expect(masked.maximumProtectedAppearances).toBe(1);
     expect(masked.admission).toBe('pending-native-and-resource-qualification'); expect(masked.resourceQualifiedPixels).toBeNull();
     expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'whole-photo-seven-v1' })).toBe('guided');
     expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'masked-pointwise-v1' })).toBe('guided');
     expect(Object.isFrozen(CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1)).toBe(true); expect(Object.isFrozen(masked.nativeEvidence)).toBe(true);
+  });
+  it('automatically admits qualified whole-photo sources while retaining native proof and scale limits', () => {
+    const current = input(), graph = { ...current.graph, operations: [], regions: [] };
+    for (const sourceTier of ['S0', 'S2', 'S3'] as const) {
+      const source = { ...current.source, sourceTier, width: 2000, height: 1500 };
+      expect(creativeAssignmentGraphSupportV1({ graph, source })).toMatchObject({ support: 'executable', profileId: 'whole-photo-seven-v1', nativeProofRequired: true });
+      expect(creativeAssignmentOperationSupportV1({ ...current, source, graph, operation: { kind: 'clarity', amountPermille: 100, radiusPixels: 8 } })).toBe('executable');
+      expect(creativeAssignmentGraphSupportV1({ graph, source: { ...source, width: 2001 } }).support).toBe('guided');
+    }
+    expect(creativeAssignmentGraphSupportV1({ graph, source: { ...current.source, sourceTier: 'S1' } }).support).toBe('guided');
   });
   it('checks the complete inherited graph rather than only the operation being changed', () => {
     const current = input();

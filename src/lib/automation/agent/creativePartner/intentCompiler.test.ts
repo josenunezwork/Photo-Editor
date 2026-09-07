@@ -102,10 +102,10 @@ describe('bounded local assignment interpretation', () => {
     ['Add clarity', { kind: 'clarity', amountPermille: 100, radiusPixels: 8 }],
     ['Blur the whole photo by 2 pixels', { kind: 'gaussian-blur', stdDevMilliPixels: 2000 }],
     ['Make it sharper', { kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0 }],
-  ])('understands %s without promoting an unqualified native scope', (text, operation) => {
+  ])('applies qualified whole-photo wording: %s', (text, operation) => {
     const result = interpret(request(text as string));
-    expect(result.brief.clauses[0]).toMatchObject({ operation, support: 'guided', assessment: 'unserved' });
-    expect(result.graph.operations).toHaveLength(0);
+    expect(result.brief.clauses[0]).toMatchObject({ operation, support: 'executable', assessment: 'unattempted' });
+    expect(result.graph.operations).toMatchObject([operation]);
   });
   it.each(['Set contrast to 31%', 'Blur it by 25 pixels', 'Set clarity to 40%', 'Sharpen it to 151%', 'Set blur to 10%'])('retains an out-of-range operation as unserved: %s', text => {
     const result = interpret(request(text));
@@ -141,7 +141,7 @@ describe('inert model or template operation application', () => {
     expect(applyCreativeAssignmentOperationValuesV1(input, [value], ['invalid/native/id'])).toMatchObject({ code: 'refused' });
     expect(applyCreativeAssignmentOperationValuesV1(input, [{ ...value, nativeId: 'injected' } as typeof value], ['new'])).toMatchObject({ code: 'refused' });
     expect(applyCreativeAssignmentOperationValuesV1(input, [value, { ...value }], ['one', 'two'])).toMatchObject({ code: 'refused' });
-    expect(applyCreativeAssignmentOperationValuesV1(input, [{ kind: 'clarity', amountPermille: 100, radiusPixels: 8 }], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
-    expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, sourceTier: 'S3' } } }, [value], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
+    expect(applyCreativeAssignmentOperationValuesV1(input, [{ kind: 'clarity', amountPermille: 100, radiusPixels: 8 }], ['new'])).toMatchObject({ operations: [{ kind: 'clarity', instanceId: 'new' }] });
+    expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, sourceTier: 'S1' } } }, [value], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
   });
 });

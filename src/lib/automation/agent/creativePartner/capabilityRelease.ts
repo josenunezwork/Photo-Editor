@@ -15,7 +15,7 @@ export interface CreativeAssignmentReleaseProfileV1 {
   /** A policy ceiling is not an empirical size/performance qualification. */
   readonly maximumPolicyPixels: number;
   readonly resourceQualifiedPixels: number | null;
-  readonly admission: 'existing-bounded-release' | 'pending-resource-qualification' | 'pending-native-and-resource-qualification';
+  readonly admission: 'existing-bounded-release' | 'native-and-resource-qualified' | 'pending-resource-qualification' | 'pending-native-and-resource-qualification';
   readonly nativeEvidence: Readonly<{
     boundary: 'factory' | 'compositor-core';
     width: number;
@@ -37,11 +37,11 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 9, height: 5, precisionModes, evidenceCommit: '1d81bac5', caseCount: 2 }),
   }),
   'whole-photo-seven-v1': Object.freeze({
-    profileId: 'whole-photo-seven-v1', hostEnabled: false, strategy: 'raster-carrier-v1', sourceTiers: Object.freeze(['S2', 'S3'] as const),
+    profileId: 'whole-photo-seven-v1', hostEnabled: true, strategy: 'raster-carrier-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
     wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: Object.freeze([]),
-    maximumRegionBindings: 0, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: null,
-    admission: 'pending-resource-qualification',
-    nativeEvidence: Object.freeze({ boundary: 'factory', width: 9, height: 5, precisionModes, evidenceCommit: '9724339f', caseCount: 30 }),
+    maximumRegionBindings: 0, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: 3_000_000,
+    admission: 'native-and-resource-qualified',
+    nativeEvidence: Object.freeze({ boundary: 'factory', width: 2000, height: 1500, precisionModes, evidenceCommit: '7da9302a', caseCount: 6 }),
   }),
   'masked-pointwise-v1': Object.freeze({
     profileId: 'masked-pointwise-v1', hostEnabled: false, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
@@ -55,6 +55,11 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
 /** Exact stage metadata for the host. Selecting a pending profile cannot enable execution. */
 export function creativeAssignmentReleaseProfileV1(profileId: CreativeAssignmentReleaseProfileIdV1): CreativeAssignmentReleaseProfileV1 {
   return CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[profileId];
+}
+
+/** The finite release matrix chooses capabilities; native currentness/resources remain private. */
+export function creativeAssignmentDefaultReleaseProfileV1(graph: CreativeAssignmentGraphV1): CreativeAssignmentReleaseProfileIdV1 {
+  return graph.regions.length === 0 && graph.protection === null ? 'whole-photo-seven-v1' : 'w1-local-v1';
 }
 
 /** Compiler availability is separate from the native adapter's resource/pixel proof. */
@@ -78,8 +83,8 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   profileId?: CreativeAssignmentReleaseProfileIdV1;
 }>): CreativeAssignmentSupportV1 {
   const { operation, source, graph, scope } = input;
-  if (!parseCreativeAssignmentOperationValueV1(operation) || !parseCreativeAssignmentSourceV1(source)) return 'unsupported';
-  const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? 'w1-local-v1'];
+  if (!parseCreativeAssignmentOperationValueV1(operation) || !parseCreativeAssignmentSourceV1(source) || !parseCreativeAssignmentGraphV1(graph)) return 'unsupported';
+  const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? creativeAssignmentDefaultReleaseProfileV1(input.graph)];
   if (!profile || !profile.hostEnabled) return 'guided';
   if (profile.admission !== 'existing-bounded-release' && profile.resourceQualifiedPixels === null) return 'guided';
   const maximumPixels = Math.min(profile.maximumPolicyPixels, profile.resourceQualifiedPixels ?? profile.maximumPolicyPixels);
@@ -97,8 +102,8 @@ export function creativeAssignmentGraphSupportV1(input: Readonly<{
   source: CreativeAssignmentSourceV1;
   profileId?: CreativeAssignmentReleaseProfileIdV1;
 }>): Readonly<{ support: CreativeAssignmentSupportV1; profileId: CreativeAssignmentReleaseProfileIdV1; nativeProofRequired: true }> {
-  const profileId = input.profileId ?? 'w1-local-v1';
   const graph = parseCreativeAssignmentGraphV1(input.graph), source = parseCreativeAssignmentSourceV1(input.source);
+  const profileId = input.profileId ?? (graph ? creativeAssignmentDefaultReleaseProfileV1(graph) : 'w1-local-v1');
   if (!graph || !source) return { support: 'unsupported', profileId, nativeProofRequired: true };
   // Even an empty graph must meet the source, region, protection and profile envelope.
   const probe = creativeAssignmentOperationSupportV1({ operation: { kind: 'exposure', exposureMilliEv: 0 }, scope: { kind: 'whole-photo' }, graph, source, profileId });
