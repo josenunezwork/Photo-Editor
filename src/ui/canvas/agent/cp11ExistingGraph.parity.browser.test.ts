@@ -34,6 +34,12 @@ async function runFixture(page: Page, scenario: Scenario) {
       { id: 'user-zero-opacity', type: 'color-temperature', params: { temperature: -0.8, tint: 0.1 }, enabled: true, opacity: 0 },
       { id: 'user-native-defaults', type: 'brightness-contrast', params: {}, enabled: true },
     ];
+    // Small fixtures pin disabled and zero-opacity preservation. Full-size edited sources
+    // exercise the admitted eight-node ceiling with every existing node executing.
+    if (input.fullSize) for (const effect of originals) {
+      effect.enabled = true;
+      if (effect.opacity === 0) effect.opacity = 0.5;
+    }
     const source = docs.createDocument({ id: 'cp11-photo', name: 'Already edited photo', width, height,
       layers: [layers.createRasterLayer({ id: 'base', name: 'Original base', width, height }),
         ...(input.tier === 'S3' ? [layers.createRasterLayer({ id: 'upper', name: 'Original upper', width, height,
