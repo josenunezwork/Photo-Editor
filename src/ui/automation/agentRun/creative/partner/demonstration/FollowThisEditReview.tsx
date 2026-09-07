@@ -1,0 +1,44 @@
+import { useId, useRef } from 'react';
+import type { DemonstrationReviewViewV1 } from '@/automationRuntime/creativePartner/demonstrationCoordinator';
+import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_REFUSAL_COPY } from './followThisEditCopy';
+
+export interface FollowThisEditReviewProps {
+  readonly view: DemonstrationReviewViewV1;
+  readonly onExplain: (reviewId: string, explanation: string) => void;
+  readonly onPropose: (reviewId: string) => void;
+  readonly onCancel: () => void;
+  readonly onStop: () => void;
+}
+const control = 'focus-ring min-h-11 rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
+
+/** Controlled, pixel-free review. It cannot select history, Keep, share or save anything. */
+export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onStop }: FollowThisEditReviewProps) {
+  const id = useId();
+  const submitted = useRef<string | null>(null);
+  const editable = view.phase === 'review' && view.reviewId !== null;
+  const canPropose = editable && view.example?.changed === true;
+  if (view.phase === 'idle') return null;
+  const status = view.refusal ? FOLLOW_THIS_EDIT_REFUSAL_COPY[view.refusal]
+    : view.phase === 'preparing' ? COPY.preparing : view.phase === 'proposed' ? COPY.proposed
+      : view.phase === 'stopped' ? COPY.stopped : view.example?.changed === false ? COPY.unchanged : COPY.description;
+  return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded border border-border p-3">
+    <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
+    <p role="status" className="text-[12px] leading-5 text-secondary">{status}</p>
+    {view.example ? <dl className="grid grid-cols-2 gap-2 text-[12px] text-primary">
+      <div><dt className="text-secondary">{COPY.before}</dt><dd>{COPY.value(view.example.before)}</dd></div>
+      <div><dt className="text-secondary">{COPY.after}</dt><dd>{COPY.value(view.example.after)}</dd></div>
+      <div className="col-span-2 text-secondary">{COPY.steps(view.example.commandCount)}</div>
+    </dl> : null}
+    <label htmlFor={`${id}-explanation`} className="text-[12px] text-primary">{COPY.explanation}</label>
+    <textarea id={`${id}-explanation`} value={view.explanation} maxLength={2000} readOnly={!editable} placeholder={COPY.placeholder}
+      className="focus-ring min-h-20 w-full resize-y rounded border border-border-control bg-input p-2 text-[13px] text-primary"
+      onChange={event => { if (editable && view.reviewId) onExplain(view.reviewId, event.target.value); }} />
+    <p className="text-[12px] leading-5 text-secondary">{COPY.noReplay}</p>
+    <div className="flex flex-wrap gap-2">
+      {view.phase === 'review' ? <button type="button" className={control} disabled={!canPropose}
+        onClick={() => { if (canPropose && view.reviewId && submitted.current !== view.reviewId) { submitted.current = view.reviewId; onPropose(view.reviewId); } }}>{COPY.propose}</button> : null}
+      {view.phase === 'preparing' ? <button type="button" className={control} onClick={onStop}>{COPY.stop}</button>
+        : <button type="button" className={control} onClick={onCancel}>{COPY.cancel}</button>}
+    </div>
+  </section>;
+}
