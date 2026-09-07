@@ -95,7 +95,7 @@ export interface CreativeAssignmentFrameV1 {
   readonly quality: 'progressive' | 'exact';
 }
 export type CreativeAssignmentSupportV1 = 'executable' | 'needs-target' | 'needs-clarification' | 'guided' | 'unsupported' | 'already-satisfied';
-export type CreativeAssignmentAssessmentV1 = 'unattempted' | 'mechanically-verified' | 'visually-supported' | 'needs-human-judgment' | 'contradicted' | 'unserved';
+export type CreativeAssignmentAssessmentV1 = 'unattempted' | 'mechanically-verified' | 'visually-supported' | 'human-confirmed' | 'needs-human-judgment' | 'contradicted' | 'unserved';
 export interface CreativeAssignmentClauseV1 {
   readonly clauseId: string;
   readonly wording: string;

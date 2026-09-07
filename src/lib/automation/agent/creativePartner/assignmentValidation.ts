@@ -118,9 +118,9 @@ function brief(value: unknown): boolean {
       if (!fields(item, 'clauseId wording operation scope support assessment dependsOn conflictsWith required acceptanceMethod') || !id(item.clauseId) || !text(item.wording, 2000)
         || !(item.operation === null || operation(item.operation, false)) || !scope(item.scope) || typeof item.required !== 'boolean'
         || !oneOf(item.acceptanceMethod, 'mechanical|semantic-advisory|human') || !oneOf(item.support, 'executable|needs-target|needs-clarification|guided|unsupported|already-satisfied')
-        || !oneOf(item.assessment, 'unattempted|mechanically-verified|visually-supported|needs-human-judgment|contradicted|unserved') || !ids(item.dependsOn, 7) || !ids(item.conflictsWith, 7)) return false;
-      if (item.assessment === 'mechanically-verified' && item.acceptanceMethod !== 'mechanical' || item.assessment === 'visually-supported' && item.acceptanceMethod !== 'semantic-advisory') return false;
-      return !oneOf(item.support, 'unsupported|guided|needs-target|needs-clarification') || !oneOf(item.assessment, 'mechanically-verified|visually-supported');
+        || !oneOf(item.assessment, 'unattempted|mechanically-verified|visually-supported|human-confirmed|needs-human-judgment|contradicted|unserved') || !ids(item.dependsOn, 7) || !ids(item.conflictsWith, 7)) return false;
+      if (item.assessment === 'mechanically-verified' && item.acceptanceMethod !== 'mechanical' || item.assessment === 'visually-supported' && item.acceptanceMethod !== 'semantic-advisory' || item.assessment === 'human-confirmed' && item.acceptanceMethod !== 'human') return false;
+      return !oneOf(item.support, 'unsupported|guided|needs-target|needs-clarification') || !oneOf(item.assessment, 'mechanically-verified|visually-supported|human-confirmed');
     })) return false;
   const clauses = value.clauses as Data[];
   const byId = new Map(clauses.map(item => [item.clauseId as string, item]));

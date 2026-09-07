@@ -67,10 +67,13 @@ describe('Creative Partner finite detached contracts', () => {
       { ...clause, operation: null, scope: { kind: 'whole-photo' }, clauseId: 'clause-2', dependsOn: ['clause-1'], conflictsWith: [] },
     ] })).toBeNull();
     expect(parseCreativeAssignmentBriefV1({ ...brief, originalText: 'x'.repeat(2001) })).toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ ...clause, acceptanceMethod: 'human', assessment: 'human-confirmed' }] })).not.toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ ...clause, acceptanceMethod: 'mechanical', assessment: 'human-confirmed' }] })).toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ ...clause, support: 'unsupported', acceptanceMethod: 'human', assessment: 'human-confirmed' }] })).toBeNull();
   });
   it('keeps typed yes ordinary input and rejects every host/publication input', () => {
     expect(parseCreativeAssignmentInputV1({ type: 'submit', text: 'yes', context: null })).toEqual({ type: 'submit', text: 'yes', context: null });
-    for (const type of ['keep', 'publication-started', 'publication-settled', 'source-changed', 'execute']) expect(parseCreativeAssignmentInputV1({ type })).toBeNull();
+    for (const type of ['source-invalidated', 'keep', 'publication-started', 'publication-settled', 'source-changed', 'execute']) expect(parseCreativeAssignmentInputV1({ type })).toBeNull();
     expect(parseCreativeAssignmentInputV1({ type: 'stop', grant: 'x' })).toBeNull();
     expect(parseCreativeAssignmentInputV1({ type: 'steer', text: 'cooler', context: null })).toBeNull();
   });

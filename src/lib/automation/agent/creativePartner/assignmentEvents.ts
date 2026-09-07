@@ -17,6 +17,7 @@ export type CreativeAssignmentInputV1 =
 
 /** Trusted composition channel, withheld from ordinary UI and provider inputs. */
 export type CreativeAssignmentHostEventV1 =
+  | Readonly<{ type: 'source-invalidated'; available: boolean }>
   | Readonly<{ type: 'source-changed'; source: CreativeAssignmentSourceV1 | null }>
   | Readonly<{ type: 'region-review-started'; decisionId: string; frame: CreativeAssignmentFrameV1 }>
   | Readonly<{ type: 'region-review-cancelled'; decisionId: string }>
