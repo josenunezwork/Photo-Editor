@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
-import { parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextPayloadV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
+import { seriesPublicationJournalFixtureV1, seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
+import { parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
 
 describe('Creative Partner finite detached contracts', () => {
   it('detaches and recursively freezes a native-order global/local graph', () => {
@@ -180,6 +180,32 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseSeriesKeepReviewV1({ ...review, selectedRefIds: [] })).toBeNull();
     expect(parseSeriesKeepReviewV1({ ...review, queuedJob: {} })).toBeNull();
     expect(parseSeriesKeepReviewV1({ ...review, execute: 'publish' })).toBeNull();
+  });
+
+  it('journals exact ordered intents before dispatch without reusable output or publication IDs', async () => {
+    const journal = await seriesPublicationJournalFixtureV1();
+    expect(parseSeriesPublicationJournalV1(journal)).toEqual(journal);
+    expect(parseSeriesPublicationJournalV1({ ...journal, targets: [...journal.targets].reverse() })).toBeNull();
+    expect(parseSeriesPublicationJournalV1({ ...journal, targets: journal.targets.map(target => ({ ...target, nextHeadTileDocumentId: journal.manifest.exampleSourceHead.headTileDocumentId })) })).toBeNull();
+    expect(parseSeriesPublicationJournalV1({ ...journal, targets: journal.targets.map(target => ({ ...target, publicationId: journal.jobId })) })).toBeNull();
+    expect(parseSeriesPublicationJournalV1({ ...journal, targets: journal.targets.map(target => ({ ...target, versionId: 'shared-version' })) })).toBeNull();
+    expect(parseSeriesPublicationJournalV1({ ...journal, resume: true })).toBeNull();
+  });
+  it('distinguishes dispatching, definite refusal and uncertainty without inferring nonpublication', async () => {
+    const journal = await seriesPublicationJournalFixtureV1();
+    const first = journal.targets[0]!; const second = journal.targets[1]!;
+    const dispatching = { ...first, status: 'dispatching', expectedProjectUpdatedAt: journal.manifest.projectUpdatedAt, startedAt: 101 };
+    expect(parseSeriesPublicationJournalV1({ ...journal, targets: [dispatching, second] })).not.toBeNull();
+    expect(parseSeriesPublicationJournalV1({ ...journal, targets: [{ ...dispatching, expectedProjectUpdatedAt: 999 }, second] })).toBeNull();
+    expect(parseSeriesPublicationJournalV1({ ...journal, status: 'stopped', targets: [dispatching, second] })).toBeNull();
+    const uncertain = { ...first, status: 'uncertain', reason: 'recovery-required' };
+    expect(parseSeriesPublicationJournalV1({ ...journal, status: 'uncertain', targets: [uncertain, second] })).not.toBeNull();
+    expect(parseSeriesPublicationJournalV1({ ...journal, status: 'settled', targets: [uncertain, second] })).toBeNull();
+    expect(parseSeriesPublicationJournalV1({ ...journal, targets: [first, { ...second, status: 'committed', projectUpdatedAtAfter: 102, savedAt: 102 }] })).toBeNull();
+    const committed = { ...first, status: 'committed', projectUpdatedAtAfter: 102, savedAt: 102 };
+    expect(parseSeriesPublicationJournalV1({ ...journal, targets: [committed, { ...second, status: 'dispatching', expectedProjectUpdatedAt: 102, startedAt: 103 }] })).not.toBeNull();
+    const refused = { ...second, status: 'refused', reason: 'stale-source', publicationDisposition: 'not-committed' };
+    expect(parseSeriesPublicationJournalV1({ ...journal, status: 'settled', targets: [committed, refused] })).not.toBeNull();
   });
 
 });

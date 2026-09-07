@@ -7,6 +7,7 @@ import type {
 export type CreativeAssignmentInputV1 =
   | Readonly<{ type: 'submit'; text: string; context: CreativeAssignmentInputContextV1 | null }>
   | Readonly<{ type: 'steer'; text: string; context: CreativeAssignmentInputContextV1 }>
+  | Readonly<{ type: 'start-taste'; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'answer-taste'; decisionId: string; answer: 'prefer-a' | 'prefer-b' | 'neither' | 'too-similar'; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'choose-direction'; decisionId: string; branchId: string; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'accept-region'; region: CreativeAssignmentRegionV1; context: CreativeAssignmentInputContextV1 }>

@@ -67,6 +67,9 @@ export interface CreativeAssignmentStageRequestV1 {
   readonly scope: CreativeAssignmentScopeV1;
 }
 export interface CreativeAssignmentStagePortsV1 {
+  /** View-only native lookup; absent means retained alternatives are unqualified. Return the
+   * actual displayed frame, which may differ from the caller's retained frame description. */
+  showRetained?(request: CreativeAssignmentStageRequestV1 & Readonly<{ draft: CreativeAssignmentDraftV1; frame: CreativeAssignmentFrameV1 }>, signal: AbortSignal): Promise<CreativeAssignmentNativeResultV1>;
   observe(request: CreativeAssignmentStageRequestV1, signal: AbortSignal): Promise<Readonly<{ code: 'observed'; source: CreativeAssignmentSourceV1 }> | CreativeAssignmentRefusedV1>;
   interpret(request: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'interpreted'; brief: CreativeAssignmentBriefV1; graph: CreativeAssignmentGraphV1 }> | CreativeAssignmentRefusedV1>;
   propose(request: CreativeAssignmentStageRequestV1, signal: AbortSignal): Promise<Readonly<{ code: 'proposed'; drafts: readonly CreativeAssignmentDraftV1[] }> | CreativeAssignmentRefusedV1>;

@@ -5,7 +5,7 @@ import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDraftV1,
   CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
   CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
-  ProjectContextManifestV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesKeepReviewV1,
+  ProjectContextManifestV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1,
 } from './assignmentTypes';
 
 export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 });
@@ -162,6 +162,7 @@ function input(value: unknown): boolean {
   switch (value.type) {
     case 'submit': return fields(value, 'type text context') && text(value.text, 2000) && (value.context === null || inputContext(value.context));
     case 'steer': return fields(value, 'type text context') && text(value.text, 2000) && inputContext(value.context);
+    case 'start-taste': return fields(value, 'type context') && inputContext(value.context);
     case 'answer-taste': return fields(value, 'type decisionId answer context') && id(value.decisionId) && oneOf(value.answer, 'prefer-a|prefer-b|neither|too-similar') && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'choose-direction': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'accept-region': return fields(value, 'type region context') && region(value.region) && inputContext(value.context);
@@ -321,6 +322,52 @@ function seriesReview(value: unknown): boolean {
     && ids(value.selectedRefIds, 23) && value.selectedRefIds.length > 0 && digest(value.reviewDigest);
 }
 
+function seriesPublicationTarget(value: unknown): boolean {
+  if (!isExactDataRecord(value) || !id(value.documentRefId) || !id(value.publicationId) || !id(value.versionId)
+    || !text(value.nextHeadTileDocumentId, 512) || /[\u0000-\u001f\u007f]/.test(value.nextHeadTileDocumentId)) return false;
+  const base = 'documentRefId publicationId versionId nextHeadTileDocumentId status';
+  switch (value.status) {
+    case 'not-dispatched': return fields(value, base);
+    case 'dispatching': return fields(value, `${base} expectedProjectUpdatedAt startedAt`) && integer(value.expectedProjectUpdatedAt) && integer(value.startedAt);
+    case 'committed': return fields(value, `${base} projectUpdatedAtAfter savedAt`) && integer(value.projectUpdatedAtAfter) && integer(value.savedAt);
+    case 'refused': return fields(value, `${base} reason publicationDisposition`) && oneOf(value.reason, REFUSALS) && value.publicationDisposition === 'not-committed';
+    case 'uncertain': return fields(value, `${base} reason`) && value.reason === 'recovery-required';
+    default: return false;
+  }
+}
+function seriesJournal(value: unknown): boolean {
+  if (!fields(value, 'version jobId manifest review createdAt updatedAt status targets') || value.version !== 'series-publication-journal-v1' || !id(value.jobId)
+    || !seriesManifest(value.manifest) || !seriesReview(value.review) || !integer(value.createdAt) || !integer(value.updatedAt)
+    || !oneOf(value.status, 'running|stopping|stopped|settled|uncertain') || !list(value.targets, 23, seriesPublicationTarget)) return false;
+  const manifest = value.manifest as Data; const reviewData = value.review as Data; const scopeData = manifest.scope as Data;
+  const selected = reviewData.selectedRefIds as string[]; const targets = value.targets as Data[]; const manifestTargets = manifest.targets as Data[];
+  if (reviewData.manifestId !== manifest.manifestId || reviewData.manifestDigest !== manifest.manifestDigest || reviewData.seriesId !== scopeData.seriesId
+    || reviewData.scopeRevision !== scopeData.scopeRevision || targets.length !== selected.length) return false;
+  const expected = manifestTargets.filter(target => selected.includes(target.documentRefId as string));
+  if (expected.length !== selected.length || expected.some((target, index) => target.disposition !== 'ready' || target.documentRefId !== selected[index])) return false;
+  const reservedIds = new Set<unknown>([value.jobId, reviewData.reviewId, manifest.manifestId, ...manifestTargets.flatMap(target => target.evidence === null ? [] : [(target.evidence as Data).draftId])]);
+  const outputIds = new Set<unknown>([(manifest.exampleSourceHead as Data).headTileDocumentId, ...manifestTargets.flatMap(target => target.sourceHead === null ? [] : [(target.sourceHead as Data).headTileDocumentId])]);
+  let encounteredPending = false; let expectedProjectUpdatedAt = manifest.projectUpdatedAt;
+  for (let index = 0; index < targets.length; index += 1) {
+    const target = targets[index]!;
+    if (target.documentRefId !== selected[index] || reservedIds.has(target.publicationId) || reservedIds.has(target.versionId)
+      || target.publicationId === target.versionId || outputIds.has(target.nextHeadTileDocumentId)) return false;
+    reservedIds.add(target.publicationId); reservedIds.add(target.versionId); outputIds.add(target.nextHeadTileDocumentId);
+    if (oneOf(target.status, 'committed|refused')) { if (encounteredPending) return false; }
+    else { if (encounteredPending && target.status !== 'not-dispatched') return false; encounteredPending = true; }
+    if (target.status === 'dispatching' && target.expectedProjectUpdatedAt !== expectedProjectUpdatedAt) return false;
+    if (target.status === 'committed') expectedProjectUpdatedAt = target.projectUpdatedAtAfter;
+  }
+  const active = targets.filter(target => target.status === 'dispatching').length;
+  const uncertain = targets.filter(target => target.status === 'uncertain').length;
+  if (active > 1 || uncertain > 1 || active + uncertain > 1) return false;
+  if (value.status === 'uncertain') return uncertain === 1 && active === 0;
+  if (uncertain > 0) return false;
+  if (value.status === 'stopped') return active === 0;
+  if (value.status === 'settled') return targets.every(target => oneOf(target.status, 'committed|refused'));
+  return true;
+}
+
 export function parseCreativeAssignmentSourceV1(value: unknown): CreativeAssignmentSourceV1 | null { return parse(value, source); }
 export function parseCreativeAssignmentOperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false)); }
 export function parseCreativeAssignmentRegionV1(value: unknown): CreativeAssignmentRegionV1 | null { return parse(value, region); }
@@ -349,3 +396,6 @@ export function parseSeriesPreparationStateV1(value: unknown): SeriesPreparation
 export function parseSeriesDraftManifestV1(value: unknown): SeriesDraftManifestV1 | null { return parse(value, seriesManifest); }
 /** Shape only. verifySeriesKeepReviewV1 binds this exact subset to a verified manifest. */
 export function parseSeriesKeepReviewV1(value: unknown): SeriesKeepReviewV1 | null { return parse(value, seriesReview); }
+
+/** Shape/factual correlation only. A restored dispatching row is not safe to resume. */
+export function parseSeriesPublicationJournalV1(value: unknown): SeriesPublicationJournalV1 | null { return parse(value, seriesJournal); }

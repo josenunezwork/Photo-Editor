@@ -1,9 +1,9 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
-import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, ProjectContextManifestV1, SeriesDraftManifestV1, SeriesKeepReviewV1 } from './assignmentTypes';
+import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, ProjectContextManifestV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1 } from './assignmentTypes';
 import {
   CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentDraftV1,
-  parseCreativeAssignmentGraphV1, parseProjectContextManifestV1, parseProjectContextPayloadV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1,
+  parseCreativeAssignmentGraphV1, parseProjectContextManifestV1, parseProjectContextPayloadV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPublicationJournalV1,
 } from './assignmentValidation';
 
 /** Stable semantic order is retained; keys are canonicalized, operations never reordered. */
@@ -88,4 +88,11 @@ export async function verifySeriesKeepReviewV1(value: unknown, manifestValue: un
   const expected = manifest.targets.filter(target => selected.has(target.documentRefId));
   if (expected.length !== review.selectedRefIds.length || expected.some((target, index) => target.disposition !== 'ready' || target.documentRefId !== review.selectedRefIds[index])) return null;
   return await digestSeriesKeepReviewV1(review) === review.reviewDigest ? review : null;
+}
+
+/** Verifies referenced immutable descriptors, never current Library heads or native authority. */
+export async function verifySeriesPublicationJournalV1(value: unknown): Promise<SeriesPublicationJournalV1 | null> {
+  const journal = parseSeriesPublicationJournalV1(value);
+  if (!journal || !await verifySeriesKeepReviewV1(journal.review, journal.manifest)) return null;
+  return journal;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { digestSeriesDraftManifestV1, digestSeriesKeepReviewV1, verifySeriesDraftManifestV1, verifySeriesKeepReviewV1, digestProjectContextPayloadV1, canonicalCreativeAssignmentGraphV1, createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, digestProjectContextManifestV1, verifyCreativeAssignmentDraftV1, verifyProjectContextManifestV1 } from './assignmentCanonical';
-import { seriesDraftManifestFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
+import { verifySeriesPublicationJournalV1, digestSeriesDraftManifestV1, digestSeriesKeepReviewV1, verifySeriesDraftManifestV1, verifySeriesKeepReviewV1, digestProjectContextPayloadV1, canonicalCreativeAssignmentGraphV1, createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, digestProjectContextManifestV1, verifyCreativeAssignmentDraftV1, verifyProjectContextManifestV1 } from './assignmentCanonical';
+import { seriesPublicationJournalFixtureV1, seriesDraftManifestFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
 
 describe('Creative Partner canonical graph identity', () => {
   it('ignores object insertion order but retains explicit neutral nodes', async () => {
@@ -77,6 +77,13 @@ describe('Creative Partner canonical graph identity', () => {
     const seed = { ...seriesDraftManifestFixtureV1(), context };
     const signed = { ...seed, manifestDigest: (await digestSeriesDraftManifestV1(seed))! };
     expect(await verifySeriesDraftManifestV1(signed)).toBeNull();
+  });
+
+  it('verifies a journal only against its exact immutable review and manifest', async () => {
+    const journal = await seriesPublicationJournalFixtureV1();
+    expect(await verifySeriesPublicationJournalV1(journal)).toEqual(journal);
+    expect(await verifySeriesPublicationJournalV1({ ...journal, review: { ...journal.review, reviewDigest: '0'.repeat(64) } })).toBeNull();
+    expect(await verifySeriesPublicationJournalV1({ ...journal, manifest: { ...journal.manifest, projectIncarnation: 'recreated' } })).toBeNull();
   });
 
 });

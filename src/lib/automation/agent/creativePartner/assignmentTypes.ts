@@ -278,3 +278,23 @@ export interface SeriesKeepReviewV1 {
   readonly version: 'series-keep-review-v1'; readonly reviewId: string; readonly manifestId: string; readonly manifestDigest: string;
   readonly seriesId: string; readonly scopeRevision: number; readonly selectedRefIds: readonly string[]; readonly reviewDigest: string;
 }
+
+/** Output IDs are allocated at exact Keep; preparation never writes their snapshot bytes. */
+export type SeriesPublicationTargetV1 = Readonly<{
+  documentRefId: string; publicationId: string; versionId: string; nextHeadTileDocumentId: string;
+}> & (
+  | Readonly<{ status: 'not-dispatched' }>
+  | Readonly<{ status: 'dispatching'; expectedProjectUpdatedAt: number; startedAt: number }>
+  | Readonly<{ status: 'committed'; projectUpdatedAtAfter: number; savedAt: number }>
+  | Readonly<{ status: 'refused'; reason: CreativeAssignmentRefusalV1; publicationDisposition: 'not-committed' }>
+  | Readonly<{ status: 'uncertain'; reason: 'recovery-required' }>
+);
+/** Durable facts only. Reload never executes, refunds or retries this journal. A persisted
+ * dispatching target requires uncertainty handling, never an inferred no-publication result. */
+export interface SeriesPublicationJournalV1 {
+  readonly version: 'series-publication-journal-v1'; readonly jobId: string;
+  readonly manifest: SeriesDraftManifestV1; readonly review: SeriesKeepReviewV1;
+  readonly createdAt: number; readonly updatedAt: number;
+  readonly status: 'running' | 'stopping' | 'stopped' | 'settled' | 'uncertain';
+  readonly targets: readonly SeriesPublicationTargetV1[];
+}

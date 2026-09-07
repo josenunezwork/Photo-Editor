@@ -1,7 +1,7 @@
 /** Test-only detached fixtures. Production modules must not import this module. */
-import { createCreativeAssignmentDraftV1 } from './assignmentCanonical';
+import { createCreativeAssignmentDraftV1, digestSeriesDraftManifestV1, digestSeriesKeepReviewV1 } from './assignmentCanonical';
 import type { CreativeAssignmentViewV1 } from './assignmentView';
-import type { CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1, SeriesPreparationStateV1, SeriesDraftManifestV1 } from './assignmentTypes';
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesPublicationJournalV1 } from './assignmentTypes';
 export function creativeAssignmentSourceFixtureV1(): CreativeAssignmentSourceV1 {
   return { documentId: 'document-1', revision: 0, replacementEpoch: 0, historyEpoch: 0, resourceGeneration: 1, rendererGeneration: 1,
     width: 9, height: 5, sourceDigest: 'a'.repeat(64), sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' };
@@ -33,7 +33,7 @@ export function creativeAssignmentViewFixtureV1(overrides: Partial<CreativeAssig
     scope: { kind: 'whole-photo' }, execution: 'idle', publication: 'none', refusal: null, presentation: 'live-document', currentDraft: null, retainedDrafts: [],
     displayedFrame: null, publicationReview: null, inputContext: { sourceDigest: source.sourceDigest, intentRevision: 1, workEpoch: 1, parentBranchId: null, decisionId: null },
     decision: null, involvement: { selected: 'collaborate', effective: 'collaborate', pending: null, revision: 1, qualified: ['guide', 'collaborate'] },
-    actions: { submit: { enabled: true }, steer: { enabled: true }, 'choose-direction': { enabled: false, reason: 'invalid-input' }, 'answer-taste': { enabled: false, reason: 'invalid-input' }, 'accept-region': { enabled: false, reason: 'needs-target' },
+    actions: { submit: { enabled: true }, steer: { enabled: true }, 'choose-direction': { enabled: false, reason: 'invalid-input' }, 'answer-taste': { enabled: false, reason: 'invalid-input' }, 'start-taste': { enabled: false, reason: 'proof-unavailable' }, 'accept-region': { enabled: false, reason: 'needs-target' },
       'set-scope': { enabled: true }, 'set-involvement': { enabled: true }, 'dismiss-preview': { enabled: false, reason: 'invalid-input' }, pause: { enabled: false, reason: 'invalid-input' },
       continue: { enabled: false, reason: 'invalid-input' }, stop: { enabled: true }, 'reconcile-source': { enabled: false, reason: 'invalid-input' }, keep: { enabled: false, reason: 'proof-unavailable' } },
     successor: null, allowance: { allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 0, modelAttemptsSpent: 0, modelAttemptsLimit: 0,
@@ -69,4 +69,14 @@ export function seriesDraftManifestFixtureV1(): SeriesDraftManifestV1 {
     targets: scope.targetRefIds.map((documentRefId, index) => ({ documentRefId, groupId: 'group-1', disposition: 'ready',
       sourceHead: { documentRefId, headTileDocumentId: `library/${documentRefId}`, headRevisionAtAdd: null, versionCount: 0 },
       evidence: { draftId: `draft-${index}`, graphDigest: 'b'.repeat(64), sourceDigest: 'c'.repeat(64), outputDigest: 'd'.repeat(64), proofDigest: 'e'.repeat(64) } })), manifestDigest: '0'.repeat(64) };
+}
+
+export async function seriesPublicationJournalFixtureV1(): Promise<SeriesPublicationJournalV1> {
+  const seed = seriesDraftManifestFixtureV1();
+  const manifest = { ...seed, manifestDigest: (await digestSeriesDraftManifestV1(seed))! };
+  const seedReview = { version: 'series-keep-review-v1' as const, reviewId: 'series-review-1', manifestId: manifest.manifestId, manifestDigest: manifest.manifestDigest,
+    seriesId: manifest.scope.seriesId, scopeRevision: manifest.scope.scopeRevision, selectedRefIds: [...manifest.scope.targetRefIds], reviewDigest: '0'.repeat(64) };
+  const review = { ...seedReview, reviewDigest: (await digestSeriesKeepReviewV1(seedReview))! };
+  return { version: 'series-publication-journal-v1', jobId: 'job-1', manifest, review, createdAt: 100, updatedAt: 100, status: 'running',
+    targets: review.selectedRefIds.map((documentRefId, index) => ({ documentRefId, publicationId: `publication-${index}`, versionId: `version-${index}`, nextHeadTileDocumentId: `library/output-${index}`, status: 'not-dispatched' })) };
 }
