@@ -6,29 +6,29 @@ import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
 
 /**
  * The Agent Run goal-preflight graph moved out of install precache and into the
- * on-demand `agent-lazy/` root (CS1-followups bundle repair): its only static
- * importers were already Agent Run's own chunks, and the Command Palette
- * reaches it through the debounced `await import()` in
- * `commandPaletteAgentOffer.ts`.
+ * on-demand `agent-lazy/` root (CS1-followups bundle repair). At that point the
+ * Command Palette still reached it through a debounced `await import()`, so this
+ * spec's second direction proved the deferred fetch happened exactly once.
  *
- * Byte gates prove the ~25 kB gzip left the precached set. Only a browser can
- * prove the palette's Agent Run offer row still appears once they have — the
- * whole point of an eviction is that it changes WHEN a module loads, and the
- * offer row is the one user-visible surface whose timing this change alters.
+ * CP17 then removed the fetch entirely. The palette's synthetic row now offers
+ * *Ask*, and `commandPaletteAskDraftGoal` in `commandPaletteAgentOffer.ts`
+ * accepts a draft before judging capability — "Navigation never imports the
+ * planner". So the eviction this spec guards got STRICTER, not looser: the
+ * preflight module must be fetched ZERO times by the palette, on any keystroke,
+ * and the offer row must still render.
  *
  * This spec asserts the boundary in both directions, mirroring
  * `whole-layer-filters.editor-canary.spec.ts`:
  *  - an ordinary editor boot, and even an OPEN palette with an ordinary
  *    command query, never fetches the preflight module; and
- *  - typing an outcome sentence fetches it and renders the offer row, with no
- *    console error on the way.
+ *  - typing an outcome sentence renders the offer row bound to that exact
+ *    query, with no console error and still no preflight fetch.
  *
- * The second direction is the one that matters most. `commandPaletteAgentOffer`
- * swallows a failed chunk load deliberately (`.catch(() => undefined)`, "an
- * honest absence, never an error surface"), so a broken first-use boundary
- * would NOT throw — it would silently stop offering Agent Run forever, and no
- * byte gate or console check could see it. Asserting the row actually renders
- * is what closes that hole.
+ * The second direction is the one that matters most. The offer path swallows a
+ * failed chunk load deliberately ("an honest absence, never an error surface"),
+ * so a broken first-use boundary would NOT throw — it would silently stop
+ * offering Ask forever, and no byte gate or console check could see it.
+ * Asserting the row actually renders is what closes that hole.
  */
 
 const PREFLIGHT_MODULE = 'agentGoalPreflight';
@@ -75,7 +75,7 @@ async function seedDocument(page: Page): Promise<void> {
 const offerRow = (page: Page) => page.locator('[data-command-palette-agent-offer="true"]');
 
 test.describe('the palette agent offer loads its verdict on first use', () => {
-  test('an editor boot never fetches the goal preflight, and an outcome query still offers Agent Run', async ({
+  test('an editor boot never fetches the goal preflight, and an outcome query still offers Ask', async ({
     page,
   }) => {
     const errors = collectBrowserErrors(page);
@@ -119,24 +119,28 @@ test.describe('the palette agent offer loads its verdict on first use', () => {
       'a prefix-matching command query must not fetch the agent goal preflight',
     ).toEqual([]);
 
-    // Direction 2: an outcome sentence fetches the deferred module and the
-    // offer row actually renders. `make the photo warmer` is an outcome, not a
-    // command title, so the candidate heuristic admits it and the preflight
-    // returns its most positive class.
+    // Direction 2: an outcome sentence renders the offer row — and since CP17
+    // it renders WITHOUT the deferred preflight. `make the photo warmer` is an
+    // outcome, not a command title, so the candidate heuristic admits it;
+    // `commandPaletteAskDraftGoal` then accepts the draft on length alone,
+    // because Ask judges capability after the request arrives, not in the
+    // palette. The row therefore has to appear with zero preflight fetches.
     await palette.fill('make the photo warmer');
 
     await expect(
       offerRow(page),
-      'the Agent Run offer row must still appear once the deferred preflight resolves',
+      'the palette must still offer Ask for an outcome sentence',
     ).toBeVisible();
 
     expect(
-      requests.urls().filter((url) => url.includes(PREFLIGHT_MODULE)).length,
-      'the outcome query must have fetched the agent goal preflight exactly once',
-    ).toBe(1);
+      requests.urls().filter((url) => url.includes(PREFLIGHT_MODULE)),
+      'the palette must reach Ask without importing the agent goal preflight at all',
+    ).toEqual([]);
 
-    // The subtitle names the goal verbatim: proof the row is bound to THIS
-    // query and not a stale verdict from an earlier keystroke.
+    // The row names its recipient, and the subtitle names the goal verbatim:
+    // proof it is bound to THIS query and not to a stale verdict from an
+    // earlier keystroke.
+    await expect(offerRow(page)).toContainText(ASK_ENTRY_COPY.offer);
     await expect(offerRow(page)).toContainText('make the photo warmer');
 
     errors.assertClean();
