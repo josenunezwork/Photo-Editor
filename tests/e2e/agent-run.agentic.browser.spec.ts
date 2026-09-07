@@ -773,9 +773,12 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
     expect(request.url()).toBe(`${OPENAI_ORIGIN}/v1/responses`);
     expect(request.headers().authorization).toBe(`Bearer ${SYNTHETIC_PROVIDER_KEY}`);
     const wire = request.postDataJSON() as { input: Array<{ content: Array<{ type: string; text?: string; image_url?: string }> }> };
-    const promptPart = wire.input[0]!.content.find(part => part.type === 'input_text' && part.text?.startsWith('{'));
+    // ADR 0033's shared user-input envelope prefixes the JSON body and emits one label part
+    // per image, so the prompt is the envelope's payload rather than a bare JSON text part.
+    const envelope = 'Edit instruction:\n';
+    const promptPart = wire.input[0]!.content.find(part => part.type === 'input_text' && part.text?.startsWith(`${envelope}{`));
     expect(promptPart).toBeDefined();
-    const prompt = JSON.parse(promptPart!.text!) as CpProviderPrompt;
+    const prompt = JSON.parse(promptPart!.text!.slice(envelope.length)) as CpProviderPrompt;
     prompts.push(prompt); wires.push(wire);
     const pictures = wire.input[0]!.content.filter(part => part.type === 'input_image');
     expect(pictures.length).toBe(prompt.purpose === 'review' ? 2 : 1);
@@ -831,12 +834,20 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   await expect(composer).toHaveValue('Retain this unsent correction through Cancel');
   expect(prompts).toEqual([]);
   expect(await agenticStatus(page)).toEqual(original);
-  await composer.fill('Make it warmer');
-  await host.locator('form button[type="submit"]').click();
+  // Cancelling a sharing review unwinds the suspended stage, so the truthful state is Stopped
+  // and its supported route back into work is the explicit Continue of CP1 §7 — not a silently
+  // still-live composer. The retained request, not a fresh one, is what gets reviewed again.
+  await host.getByRole('button', { name: ASK_COPY.resume, exact: true }).click();
   await expect(send).toBeEnabled();
+  await expect(review.getByLabel(CREATIVE_PARTNER_SHARING_COPY.text, { exact: true })).toContainText('Make it warmer');
   expect(prompts).toEqual([]);
+  expect(await agenticStatus(page)).toEqual(original);
   await composer.fill('These newer words stay unsent');
   await send.click();
+  // Gate on the wire settling before reading the decision surface, so a missing review reports
+  // as the absent request it is rather than as a mystery disabled Keep.
+  await expect.poll(() => prompts.map(prompt => prompt.purpose).join(','),
+    { message: 'The bounded model loop did not complete on the wire.', timeout: 30_000 }).toBe('proposal,review,revision,review');
   const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
   expect(prompts.map(prompt => prompt.purpose)).toEqual(['proposal', 'review', 'revision', 'review']);
