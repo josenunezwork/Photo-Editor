@@ -28,6 +28,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Series **Keep** now actually saves the selected drafts as Library versions (the final Keep staged its version at an identity the Library refused), and preparing a series no longer fails with “needs source” when the editor had discarded a duplicate Ask session.
 - Ask’s composer, send control and Keep are reachable at every real viewport, including 1440 × 900, 900 × 900, 320 × 720 and 200 % zoom; the floating Jobs launcher no longer sits over the Ask column. Focus returns to the real Ask entry after the workspace closes.
 - The command palette’s curated synonyms and the approved-mask authority now load on first use instead of at boot.
+- Deleting a project while offline on a freshly installed standalone build now commits: the series-draft cleanup that needs an on-demand chunk is journaled as a retryable cleanup (offered by the Project cleanup notice) instead of refusing the delete.
+- Hosted **Sign out** no longer crashes into the error page; the **Sign out of this browser?** choice, including **Erase local workspace and sign out**, opens again.
+- In a build without Agent Run, the command palette no longer invites you to “describe a change in Ask”, and Creative Studio no longer offers “Draft This Direction as an Agent Run Goal”.
 
 - **Ask** opens a persistent editing conversation from the Hub or editor. Choose **Guide Me**, **Work With Me**, or **Finish for Me**, review reversible local drafts, and continue after Keep without restarting. Reviewed regions, comparisons, and return to manual panels preserve the request; specialized Agent Run workflows remain available through a guarded advanced handoff.
 - Project deletion now preserves a visible, retryable cleanup notice when the project was removed but its prepared series drafts could not be cleaned up. Retry targets the captured draft identities and cannot delete a newly recreated project's work.
