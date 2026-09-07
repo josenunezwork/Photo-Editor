@@ -152,7 +152,7 @@ for (const fallback of [false, true]) test(`CP10 captured compositor raw SHA par
       const captureMs = performance.now() - start, allocation = renderer.creativeNativeAllocationStats();
       const sourceDigestStart = performance.now();
       const digest = async (ticket: NonNullable<typeof first>) => digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal,
-        isCurrent: () => renderer.creativeNativeCaptureIsCurrent(ticket), readTileInto: async (tile, target, lease) => await renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) && tile.width * tile.height });
+        isCurrent: () => renderer.creativeNativeCaptureIsCurrent(ticket), readTileInto: (tile, target, lease) => renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) });
       const firstDigest = await digest(first!); const sourceDigestMs = performance.now() - sourceDigestStart;
       const candidateDigestStart = performance.now(); const secondDigest = await digest(second!); const candidateDigestMs = performance.now() - candidateDigestStart;
       check(firstDigest?.sourceDigest === sourceExpected, 'streamed source SHA mismatch'); check(secondDigest?.sourceDigest === candidateExpected, 'streamed candidate SHA mismatch');

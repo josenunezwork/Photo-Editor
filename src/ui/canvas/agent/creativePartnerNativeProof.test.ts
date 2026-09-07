@@ -83,16 +83,20 @@ describe('Creative Partner frozen protection semantics', () => {
 describe('Creative Partner streamed native frame', () => {
   // Two tile columns and two tile rows exercise placement, not just a single full-frame read.
   const width = 300, height = 260;
-  function harness(overrides: Partial<{ ticketWidth: number; ticketHeight: number; storage: string; unavailable: boolean }> = {}) {
+  function harness(overrides: Partial<{ ticketWidth: number; ticketHeight: number; storage: string; unavailable: boolean;
+    /** R106: rows the engine leaves unwritten on the read whose 1-based ordinal this names. */
+    shortRowsOnRead: readonly [read: number, rows: number] }> = {}) {
     const data = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : (index * 37 + 11) % 251);
     const state = { opened: 0, released: 0, reads: 0, live: new Set<object>(), current: true, invalidations: 0 };
-    const readTile = (tile: { x: number; glY: number; width: number; height: number }, target: Uint8Array | Float32Array) => {
+    /** Returns the pixels it wrote, exactly as the engine's readback reports its own issued rectangle. */
+    const readTile = (tile: { x: number; glY: number; width: number; height: number }, target: Uint8Array | Float32Array, shortRows: number) => {
       if (!(target instanceof Uint8Array)) return false;
-      for (let row = 0; row < tile.height; row++) {
+      const rows = tile.height - shortRows;
+      for (let row = 0; row < rows; row++) {
         const from = ((tile.glY + row) * width + tile.x) * 4;
         target.set(data.subarray(from, from + tile.width * 4), row * tile.width * 4);
       }
-      return true;
+      return tile.width * rows;
     };
     const renderer = {
       invalidate: () => { state.invalidations++; },
@@ -104,7 +108,9 @@ describe('Creative Partner streamed native frame', () => {
         state.live.add(ticket); return ticket;
       },
       readCreativeNativeCaptureTileInto: async (ticket: object, request: { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array }) => {
-        state.reads++; return state.live.has(ticket) && state.current && readTile(request.tile, request.target);
+        state.reads++;
+        const short = overrides.shortRowsOnRead?.[0] === state.reads ? overrides.shortRowsOnRead[1] : 0;
+        return state.live.has(ticket) && state.current && readTile(request.tile, request.target, short);
       },
       creativeNativeCaptureIsCurrent: (ticket: object) => state.live.has(ticket) && state.current,
       releaseCreativeNativeCapture: (ticket: object) => { if (state.live.delete(ticket)) state.released++; },
@@ -139,6 +145,15 @@ describe('Creative Partner streamed native frame', () => {
     h.renderer.readCreativeNativeCaptureTileInto = async (ticket, request) => { const value = await original(ticket, request); current = false; return value; };
     expect(await h.run(() => current)).toBeNull();
     expect(h.state.reads).toBe(1); expect(h.state.released).toBe(1); expect(h.state.live.size).toBe(0);
+  });
+  it('refuses the frame when a native read writes fewer rows than the tile it accepted', async () => {
+    // R106: the engine reports its own written count, so a short driver write reaches the digest short
+    // and the completeness tally refuses it in production, exactly as the port's test double does.
+    const h = harness({ shortRowsOnRead: [2, 1] });
+    expect(await h.run()).toBeNull();
+    expect(h.state.released).toBe(1); expect(h.state.live.size).toBe(0);
+    // The honest whole-frame read over the same fake still produces the frame digest.
+    const honest = harness(); expect((await honest.run())?.nativeDigest).toBe(await sha256Bytes(honest.data));
   });
   it('refuses before opening a lease when the caller is already stale', async () => {
     const h = harness(); expect(await h.run(() => false)).toBeNull(); expect(h.state.opened).toBe(0);

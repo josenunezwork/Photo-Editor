@@ -1623,17 +1623,26 @@ export class Compositor {
     } catch { if (ownedTicket) this.creativeCaptures.release(ownedTicket); return null; }
   }
 
+  /** R106. Reports the pixels the readback wrote into `input.target`, or `false`. The count is the
+   * engine's own, never a restatement of `input.tile`: a read that covers fewer pixels than the tile
+   * it accepted is reported short, and the caller's completeness tally is what refuses it. */
   async readCreativeNativeCaptureTileInto(ticket: CreativePartnerNativeCaptureV1,
-    input: Omit<CreativePartnerTileReadbackInputV1, 'gl' | 'texture'>): Promise<boolean> {
+    input: Omit<CreativePartnerTileReadbackInputV1, 'gl' | 'texture'>): Promise<number | false> {
     const { readCreativePartnerNativeTileV1 } = await import('./gl/creativePartnerTileReadback');
-    const accepted = this.creativeCaptures?.withTexture(ticket, texture => readCreativePartnerNativeTileV1({ ...input, gl: this.gl, texture })) ?? false;
+    let written: number | false = false;
+    const accepted = this.creativeCaptures?.withTexture(ticket, texture => {
+      written = readCreativePartnerNativeTileV1({ ...input, gl: this.gl, texture });
+      return written !== false;
+      // `withTexture` rechecks the capture after the read; a lease revoked mid-read discards the count.
+    }) ?? false;
     if (!accepted) {
+      written = false;
       try {
         if (input.target instanceof Float32Array) Float32Array.prototype.fill.call(input.target, 0);
         else Uint8Array.prototype.fill.call(input.target, 0);
       } catch { /* A detached or invalid target has no accepted readback. */ }
     }
-    return accepted;
+    return written;
   }
 
   creativeNativeCaptureIsCurrent(ticket: CreativePartnerNativeCaptureV1): boolean {

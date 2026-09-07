@@ -82,6 +82,9 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
    * declared, not a restatement of the loop's own arithmetic. A read reporting more than the tile
    * holds is refused on the spot (it is claiming storage the digest never allocated), and a read
    * reporting less leaves the total short, which the completeness tally refuses.
+   * R106: in production the report is the engine's own — `Compositor.readCreativeNativeCaptureTileInto`
+   * returns the extent its readback issued to `readPixels`, recomputed from the capture texture's grid
+   * — so both terms above are live on the shipped path, not only behind a test double.
    */
   readTileInto: (tile: CreativePartnerTileRectV1, target: CreativePartnerNativePixelsV1, lease: CreativePartnerBufferLeaseV1) => Promise<number | false>;
   yieldTask?: () => Promise<void>;

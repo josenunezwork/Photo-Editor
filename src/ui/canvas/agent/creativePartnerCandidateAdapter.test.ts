@@ -23,13 +23,14 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
   // Native capture lease: one retained ticket at a time, tiles delivered in webgl-lower-left rows
   // from the same bytes the full-frame snapshot reports, so the streamed digest must agree with it.
   const captures = { opened: 0, released: 0, live: new Set<object>() };
+  // R106: the engine reports the pixels it wrote, so this stand-in reports its own written count.
   const readTile = (tile: { x: number; glY: number; width: number; height: number }, target: Uint8Array | Float32Array) => {
     if (!(target instanceof Uint8Array) || target.length !== tile.width * tile.height * 4) return false;
     for (let row = 0; row < tile.height; row++) {
       const from = ((tile.glY + row) * raw.width + tile.x) * 4;
       target.set(raw.data.subarray(from, from + tile.width * 4), row * tile.width * 4);
     }
-    return true;
+    return tile.width * tile.height;
   };
   const renderer = { deepColorReadbackSupported: () => false, captureLayerResourceWitness: () => ({}),
     captureCreativeNativeSnapshot: () => structuredClone(raw), captureCompositeSample: () => ({ width: 2, height: 2, data: raw.data }), layerResourceWitnessMatches: () => resourcesCurrent,

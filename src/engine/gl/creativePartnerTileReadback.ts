@@ -16,12 +16,17 @@ export interface CreativePartnerTileReadbackInputV1 {
 }
 
 /** One synchronous native read into caller-owned storage; neither display conversion nor proof authority.
- * READ_FRAMEBUFFER is isolated from DRAW_FRAMEBUFFER, and all pixel pack state is restored. */
-export function readCreativePartnerNativeTileV1(input: CreativePartnerTileReadbackInputV1): boolean {
+ * READ_FRAMEBUFFER is isolated from DRAW_FRAMEBUFFER, and all pixel pack state is restored.
+ *
+ * R106. Returns the number of pixels the read wrote into `target` — the extent of the rectangle this
+ * function issued to `readPixels`, recomputed from the capture texture's own grid — or `false` when
+ * nothing was accepted. The count is deliberately never the caller's `input.tile` arithmetic: the
+ * digest that tallies it must be cross-checking an independent report, not restating its own loop. */
+export function readCreativePartnerNativeTileV1(input: CreativePartnerTileReadbackInputV1): number | false {
   const { gl, texture, target, pool, lease, signal, isCurrent } = input;
   let framebuffer: WebGLFramebuffer | null = null;
   let restore: (() => void) | null = null;
-  let accepted = false;
+  let accepted: number | false = false;
   let inspected: ReturnType<typeof inspectCreativePartnerNativePixelsV1> = null;
   try {
     const width = texture.width, height = texture.height, handle = texture.handle, generation = texture.storageMutationGeneration;
@@ -59,7 +64,10 @@ export function readCreativePartnerNativeTileV1(input: CreativePartnerTileReadba
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     for (const field of packFields) gl.pixelStorei(field, field === gl.PACK_ALIGNMENT ? 1 : 0);
     gl.readPixels(x, tile.glY, tileWidth, tileHeight, gl.RGBA, storage === 'rgba8' ? gl.UNSIGNED_BYTE : gl.FLOAT, target);
-    accepted = current() && gl.getError() === gl.NO_ERROR;
+    // The pixels written are those of the issued rectangle. A zero product is unreachable — the tile
+    // grid only exists for an extent `creativePartnerProofExtentIsValidV1` accepted — so the zero-fill
+    // below still reads correctly against a falsy `accepted`.
+    accepted = current() && gl.getError() === gl.NO_ERROR ? tileWidth * tileHeight : false;
   } catch { accepted = false; }
   finally {
     try { restore?.(); if (framebuffer) gl.deleteFramebuffer(framebuffer); }

@@ -44,15 +44,13 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
     const ticket = capture;
     const current = () => isCurrent() && renderer.creativeNativeCaptureIsCurrent(ticket);
     const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current,
-      // R88. The digest tallies the pixels each read reports. The Compositor's readback validates the
-      // tile it is handed against the capture texture's own grid and refuses one that does not belong
-      // to it, so an accepted read means this exact tile's pixels were written and its extent is the
-      // count. What that does NOT report is a driver write shorter than the tile it accepted; making
-      // the engine return its own written count is proposed separately, and until it does, the tally's
-      // red path lives at the port (any other implementation must report honestly or be refused).
-      readTileInto: async (tile, target, lease) =>
-        await renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: current })
-        && tile.width * tile.height });
+      // R88/R106. The digest tallies the pixels each read reports, and the report is the Compositor's
+      // own: its readback validates the tile it is handed against the capture texture's own grid,
+      // refuses one that does not belong to it, and returns the extent of the rectangle it issued.
+      // This wiring adds no arithmetic of its own, so a read that covers fewer pixels than the tile it
+      // accepted arrives short here and the digest's completeness tally refuses the frame.
+      readTileInto: (tile, target, lease) =>
+        renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: current }) });
     if (!result || !current()) return null;
     return Object.freeze({ nativeDigest: result.sourceDigest, examinedBytes: result.examinedBytes,
       examinedChannels: result.examinedChannels, tileCount: result.tileCount, reservedWorkingBytes: result.reservedWorkingBytes });

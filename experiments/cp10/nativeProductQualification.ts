@@ -74,7 +74,7 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
     if (!capture) throw new Error('Independent native oracle capture unavailable');
     try {
       const result = await digestCreativePartnerNativeSourceV1({ capture, pool, signal: controller.signal,
-        isCurrent: () => renderer.creativeNativeCaptureIsCurrent(capture), readTileInto: async (tile, target, lease) => await renderer.readCreativeNativeCaptureTileInto(capture, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) && tile.width * tile.height });
+        isCurrent: () => renderer.creativeNativeCaptureIsCurrent(capture), readTileInto: (tile, target, lease) => renderer.readCreativeNativeCaptureTileInto(capture, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) });
       if (!result) throw new Error('Independent native oracle digest failed'); oracleReservedBytes = Math.max(oracleReservedBytes, result.reservedWorkingBytes);
       streamed.coverage = Object.freeze({ tileCount: result.tileCount, examinedBytes: result.examinedBytes, examinedChannels: result.examinedChannels,
         expectedTiles: Math.ceil(width / 256) * Math.ceil(height / 256), expectedBytes: width * height * (capture.storage === 'rgba8' ? 4 : 16) });
