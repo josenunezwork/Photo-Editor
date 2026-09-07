@@ -300,7 +300,13 @@
         "src/ui/canvas/agent/partner/creativePartnerCanvasHost.test.ts",
         "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
         "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.test.ts",
-        "src/ui/layout/AppShell.test.tsx"
+        "src/ui/layout/AppShell.test.tsx",
+        "src/ui/canvas/transientResourceLifecycle.ts",
+        "src/ui/canvas/transientResourceLifecycle.test.ts",
+        "src/ui/canvas/agent/partner/creativePartnerProviderHost.ts",
+        "src/ui/canvas/agent/partner/creativePartnerProviderHost.test.ts",
+        "src/ui/automation/agentRun/creative/partner/host/CreativePartnerProviderControls.tsx",
+        "src/ui/automation/agentRun/creative/partner/host/CreativePartnerProviderControls.test.tsx"
       ]
     },
     "CP07": {
