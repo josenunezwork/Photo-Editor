@@ -2,7 +2,8 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AskWorkspaceFrame } from './AskWorkspaceFrame';
+import { AGENT_WORKSPACE_SHORT_MAX_HEIGHT } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_SHORT_CHROME, ASK_SHORT_CHROME_MAX_HEIGHT, AskWorkspaceFrame } from './AskWorkspaceFrame';
 
 afterEach(cleanup);
 
@@ -47,6 +48,7 @@ describe('AskWorkspaceFrame', () => {
     // recovery card cannot become the whole column either.
     expect(band('decision').className).toContain('shrink-0');
     expect(band('decision').className).toContain('max-h-[45%]');
+    expect(band('decision').className).toContain(ASK_SHORT_CHROME.decisionCap);
 
     // Belt to that braces: even if an intrinsic minimum pushes content past the
     // frame, the submit stays at the bottom of the scrollport.
@@ -64,6 +66,8 @@ describe('AskWorkspaceFrame', () => {
     // 500 px layout viewport it was what put the composer below the fold.
     expect(body?.className).toContain('min-h-24');
     expect(body?.className).not.toContain('min-h-64');
+    // R94 — and it gives that floor back on a short column, from the shared rule.
+    expect(body?.className).toContain(ASK_SHORT_CHROME.bodyFloor);
   });
 
   it('hides the frame for peek and editor panels without unmounting the composer', () => {
@@ -81,5 +85,37 @@ describe('AskWorkspaceFrame', () => {
       expect(screen.getByRole('textbox', { hidden: true })).toBe(composer);
       expect((composer as HTMLTextAreaElement).value).toBe('unsent words');
     }
+  });
+});
+
+/**
+ * R94. The frame, the header and the composer each hold part of the same
+ * decision — how much room the chrome gives back on a short layout — and before
+ * R94 each held its own copy of the number. Three copies keyed to 640 while the
+ * shell had stopped agreeing with them is how 1440 × 660 ended up with a
+ * scrolling header band and an unpressable Show Editor Panels. These are the
+ * pins that keep the three from drifting again; the behaviour itself is proven
+ * in the browser canary, because jsdom has no layout and no media queries.
+ */
+describe('Ask short-chrome threshold', () => {
+  it('keys every compaction rule to one measured threshold', () => {
+    const prefix = `[@media(max-height:${ASK_SHORT_CHROME_MAX_HEIGHT.toString()}px)]:`;
+    const rules = Object.values(ASK_SHORT_CHROME);
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) {
+      for (const utility of rule.split(' ')) expect(utility.startsWith(prefix), utility).toBe(true);
+    }
+  });
+
+  it('compacts above the height at which the workspace becomes a sheet, and says which number is which', () => {
+    // Pinned to the measurement in `AskWorkspaceFrame.tsx`: the uncompacted
+    // header first fits a 1440 px-wide column at 775, and 800 carries the
+    // margin for the tallest decision card this experience measures. Moving it
+    // means measuring again.
+    expect(ASK_SHORT_CHROME_MAX_HEIGHT).toBe(800);
+    // The two thresholds are separate on purpose (ledger decision 1, 2026-09-07):
+    // the sheet threshold did not move, so between them the workspace keeps its
+    // column AND compacts its chrome.
+    expect(ASK_SHORT_CHROME_MAX_HEIGHT).toBeGreaterThan(AGENT_WORKSPACE_SHORT_MAX_HEIGHT);
   });
 });

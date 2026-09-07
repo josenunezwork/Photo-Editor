@@ -1,5 +1,6 @@
 import { useId, useRef, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount } from './askCopy';
 
 export interface AskComposerProps {
@@ -21,14 +22,14 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
   const id = useId();
   const composing = useRef(false);
   const describedReason = disabledReason ? `${id}-reason` : reasonId ?? null;
-  return <form className="grid shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] [@media(max-height:640px)]:gap-1 [@media(max-height:640px)]:pt-2"
+  return <form className={`grid shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); if (canSubmit && !composing.current) onSubmit(); }}>
     {/* The label keeps naming the field for assistive technology at every height; a
         short viewport just stops spending a visible line on it, and the placeholder
         carries the same words. */}
-    <label className="text-[13px] font-medium text-primary [@media(max-height:640px)]:sr-only" htmlFor={id}>{continuation ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel}</label>
+    <label className={`text-[13px] font-medium text-primary ${ASK_SHORT_CHROME.hideLine}`} htmlFor={id}>{continuation ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel}</label>
     <textarea id={id} ref={inputRef} data-ask-composer="true" data-creative-session-composer="true"
-      className="focus-ring min-h-20 w-full resize-y rounded border border-control-border bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted [@media(max-height:640px)]:min-h-14 [@media(max-height:640px)]:p-2"
+      className={`focus-ring min-h-20 w-full resize-y rounded border border-control-border bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted ${ASK_SHORT_CHROME.inputFloor} ${ASK_SHORT_CHROME.inputPadding}`}
       aria-describedby={`${id}-hint${describedReason ? ` ${describedReason}` : ''}`}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
       placeholder={continuation ? ASK_COPY.correctionPlaceholder : ASK_COPY.initialPlaceholder}
@@ -45,6 +46,6 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
       <span aria-hidden="true" className="numeric text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span>
       <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!canSubmit}>{submitLabel}</button>
     </div>
-    <p id={`${id}-hint`} className="text-[11px] text-muted [@media(max-height:640px)]:sr-only">{ASK_COPY.shortcut}</p>
+    <p id={`${id}-hint`} className={`text-[11px] text-muted ${ASK_SHORT_CHROME.hideLine}`}>{ASK_COPY.shortcut}</p>
   </form>;
 }

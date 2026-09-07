@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { AskHeader, type AskHeaderProps } from './AskHeader';
+import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
+import { ASK_COPY } from './askCopy';
+
+afterEach(cleanup);
+
+/**
+ * R94. jsdom has no layout and evaluates no media query, so what the header can
+ * be held to here is where its compaction rules come from — the one shared
+ * `ASK_SHORT_CHROME` threshold rather than a private copy of a number, which is
+ * exactly the drift that left 1440 × 660 with a scrolling header band and an
+ * unpressable Show Editor Panels. The geometry itself is proven at real
+ * viewports in `tests/e2e/cp-ui.editor-canary.spec.ts`.
+ */
+function props(overrides: Partial<AskHeaderProps> = {}): AskHeaderProps {
+  return {
+    activeBody: 'conversation', bodyId: 'ask-body', onBodyChange: vi.fn(), onInput: vi.fn(),
+    onShowEditorPanels: vi.fn(), titleId: 'ask-title', view: creativeAssignmentViewFixtureV1(),
+    ...overrides,
+  };
+}
+
+function header(): HTMLElement {
+  const element = document.querySelector<HTMLElement>('[data-ask-header="true"]');
+  expect(element, 'header').not.toBeNull();
+  return element!;
+}
+
+function secondary(): HTMLElement {
+  const element = document.querySelector<HTMLElement>('[data-ask-header-secondary="true"]');
+  expect(element, 'secondary row').not.toBeNull();
+  return element!;
+}
+
+describe('AskHeader short-viewport compaction', () => {
+  it('takes every compaction rule from the shared threshold', () => {
+    render(<AskHeader {...props({ sourceLabel: 'Portrait.png' })} />);
+
+    expect(header().className).toContain(ASK_SHORT_CHROME.stackGap);
+    expect(header().className).toContain(ASK_SHORT_CHROME.padY);
+    expect(secondary().className).toContain(ASK_SHORT_CHROME.stackGap);
+    expect(screen.getByLabelText(ASK_COPY.source).className).toContain(ASK_SHORT_CHROME.truncateSource);
+
+    // The priority order CP1 §3 states, each band with its own wrapping basis.
+    expect(screen.getByRole('navigation', { name: ASK_COPY.bodyNavigation }).className)
+      .toContain(ASK_SHORT_CHROME.switcherBasis);
+    const escape = screen.getByRole('button', { name: ASK_COPY.showEditorPanels }).parentElement;
+    expect(escape?.className).toContain(ASK_SHORT_CHROME.escapeBasis);
+    expect(secondary().lastElementChild?.className).toContain(ASK_SHORT_CHROME.involvementBasis);
+  });
+
+  it('withdraws the involvement meaning line only while involvement is a real choice', () => {
+    const view = creativeAssignmentViewFixtureV1();
+    const rendered = render(<AskHeader {...props({ view })} />);
+    expect(new Set(view.involvement.qualified).size).toBeGreaterThan(1);
+    expect(secondary().lastElementChild?.className).toContain(ASK_SHORT_CHROME.hideMeaningLine);
+
+    // One qualified mode means the paragraph IS the mode name: hiding it would
+    // hide the state itself, so the rule does not apply.
+    const single = { ...view, involvement: { ...view.involvement, qualified: ['collaborate'] as const } };
+    rendered.rerender(<AskHeader {...props({ view: single })} />);
+    expect(secondary().lastElementChild?.className).not.toContain(ASK_SHORT_CHROME.hideMeaningLine);
+  });
+});

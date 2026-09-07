@@ -18,8 +18,16 @@ const LAYOUTS = [
   { height: 500, label: '1440 at 200% browser zoom', width: 720 },
   // The column side of CP1 §3's height rule, and the guard on its upper edge: a desktop
   // 60 px above the 640 px short-viewport threshold still stages the canvas beside the
-  // column. Raising that threshold would take this row's canvas away and say so here.
-  { height: 700, label: '1440 x 700 above the short threshold', width: 1440 },
+  // column. Raising that threshold would take these rows' canvas away and say so here.
+  // R94 — these two are the mid-band: above the sheet threshold, at or below the
+  // compaction one, so the workspace keeps its column AND compacts its chrome. 660 is
+  // where Show Editor Panels was `covered by other chrome` before R94.
+  { height: 660, label: '1440 x 660 mid-band', width: 1440 },
+  { height: 700, label: '1440 x 700 mid-band', width: 1440 },
+  // The upper edge of the mid-band: 20 px above `ASK_SHORT_CHROME_MAX_HEIGHT`, where
+  // nothing compacts and the full 248 px header has to fit on its own. Moving that
+  // threshold has to come here and say what it did.
+  { height: 820, label: '1440 x 820 above the compaction threshold', width: 1440 },
   // The sheet side. Full desktop width on a shell only 500 px tall: wide enough for the
   // column and too short to hold it, which is where the header used to hide the
   // involvement selector, the view switcher and Show Editor Panels behind its own scroll.
@@ -89,7 +97,9 @@ const EXPECTED_REACH: Readonly<Record<string, Readonly<Record<string, Reach>>>> 
   '1440 x 900 laptop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '900 narrow breakpoint': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '1440 at 200% browser zoom': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 700 above the short threshold': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 660 mid-band': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 700 mid-band': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 820 above the compaction threshold': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '1440 x 500 short desktop': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '375 phone': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '320 reflow floor': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
@@ -117,17 +127,31 @@ const EXPECTED_REACH: Readonly<Record<string, Readonly<Record<string, Reach>>>> 
  * compacted decision band is capped at 40% of the surface. At or below it the shell
  * presents the sheet, whose full layout height fits the same header at 160/160.
  *
- * `scrolls` at 1440 × 700 is the remaining measurement, not an aspiration: above the
- * threshold the chrome does NOT compact, so the band holds 175 px against the full
- * 248 px header. Every control there is still `reachable` — the row is pinned so that a
- * change to either threshold has to come here and say what it did.
+ * R94 closes the band above that threshold, which no row had ever covered. Swept in the
+ * column at 1440 px wide on 2026-09-07 with one Keep card on screen, before the fix
+ * (client/scroll of the header band): 660 → 133/248, 700 → 173/248, 720 → 193/248,
+ * 740 → 213/248, 760 → 233/248, 780 → 248/248. The band grows 1:1 with the viewport, so
+ * the UNCOMPACTED header first fits at 775 — and 641 to 774 is a column the chrome was
+ * never compacted for, because all three compaction rules were keyed to the 640 px sheet
+ * threshold. At 660 that was not merely a scrolling band: **Show Editor Panels**, the
+ * only escape back to the manual dock without ending the assignment, measured
+ * `covered by other chrome`.
+ *
+ * The rules now key to `ASK_SHORT_CHROME_MAX_HEIGHT` (800) instead, a threshold separate
+ * from the sheet's 640, which does not move — a 1440 × 700 laptop becoming a modal sheet
+ * is a much larger product change than this defect asks for. So 660 and 700 are columns
+ * with compacted chrome and a header that `fits`, and 820 is the row above the new
+ * threshold that proves the uncompacted header still fits on its own. A change to either
+ * threshold has to come here and say what it did.
  */
 const EXPECTED_HEADER: Readonly<Record<string, HeaderBand>> = {
   '1440 x 1000 suite desktop': 'fits',
   '1440 x 900 laptop': 'fits',
   '900 narrow breakpoint': 'fits',
   '1440 at 200% browser zoom': 'fits',
-  '1440 x 700 above the short threshold': 'scrolls',
+  '1440 x 660 mid-band': 'fits',
+  '1440 x 700 mid-band': 'fits',
+  '1440 x 820 above the compaction threshold': 'fits',
   '1440 x 500 short desktop': 'fits',
   '375 phone': 'fits',
   '320 reflow floor': 'fits',
@@ -170,7 +194,9 @@ const EXPECTED_LAUNCHER_BAND: Readonly<Record<string, LauncherBand>> = {
   '1440 x 900 laptop': 'clear of the Ask column',
   '900 narrow breakpoint': 'clear of the Ask column',
   '1440 at 200% browser zoom': 'behind the modal sheet',
-  '1440 x 700 above the short threshold': 'clear of the Ask column',
+  '1440 x 660 mid-band': 'clear of the Ask column',
+  '1440 x 700 mid-band': 'clear of the Ask column',
+  '1440 x 820 above the compaction threshold': 'clear of the Ask column',
   // R72 — the launcher did not move here; Ask did. A short desktop is a sheet now, and
   // the launcher is behind it exactly as it is at every other sheet size.
   '1440 x 500 short desktop': 'behind the modal sheet',
@@ -195,7 +221,9 @@ const EXPECTED_VIEW_PHOTO: Readonly<Record<string, ViewPhoto>> = {
   '1440 x 900 laptop': 'not offered',
   '900 narrow breakpoint': 'not offered',
   '1440 at 200% browser zoom': 'offered',
-  '1440 x 700 above the short threshold': 'not offered',
+  '1440 x 660 mid-band': 'not offered',
+  '1440 x 700 mid-band': 'not offered',
+  '1440 x 820 above the compaction threshold': 'not offered',
   '1440 x 500 short desktop': 'offered',
   '375 phone': 'offered',
   '320 reflow floor': 'offered',

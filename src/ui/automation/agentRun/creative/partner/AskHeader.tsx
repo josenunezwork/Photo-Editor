@@ -1,17 +1,19 @@
 import type { Ref } from 'react';
 import type { AskBody, AskExperienceProps } from './askPresentationTypes';
 import { AskInvolvementControl } from './AskInvolvementControl';
+import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
 
 /**
  * The involvement control renders its own meaning line, and that line is the single
- * biggest band in the header. Below the short-viewport threshold it becomes `sr-only`:
- * it stays in the accessibility tree and stays the select's `aria-describedby` target,
- * it just stops spending two visible lines on secondary chrome. This only applies when
- * the control is a real select — when one mode is qualified its paragraph IS the mode
- * name, and hiding that would hide the state itself.
+ * biggest band in the header. At or below `ASK_SHORT_CHROME_MAX_HEIGHT` it becomes
+ * `sr-only`: it stays in the accessibility tree and stays the select's
+ * `aria-describedby` target, it just stops spending two visible lines on secondary
+ * chrome. This only applies when the control is a real select — when one mode is
+ * qualified its paragraph IS the mode name, and hiding that would hide the state
+ * itself.
  */
-const COMPACT_INVOLVEMENT_MEANING = '[@media(max-height:640px)]:[&_p]:sr-only';
+const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
 
 export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {
   readonly titleId: string;
@@ -44,43 +46,51 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
  *
  * R72 (2026-09-07) — compaction alone was not enough at 1440 × 500, where the editor
  * column leaves the band 132 px against this header's compacted 167 px and the
- * involvement selector scrolls out of reach. The 640 px below is now also the height
- * at which the whole workspace presents as a sheet
- * (`AGENT_WORKSPACE_SHORT_MAX_HEIGHT`, `agentWorkspaceUsesSheet`), so the compacted
- * header is measured against the full layout height rather than what the column has
- * left over. Keep the two numbers equal: a header that compacted at a height the shell
- * still laid out as a column would be back to giving its own controls away.
+ * involvement selector scrolls out of reach. At or below 640 px the whole workspace
+ * now presents as a sheet (`AGENT_WORKSPACE_SHORT_MAX_HEIGHT`,
+ * `agentWorkspaceUsesSheet`), so there the compacted header is measured against the
+ * full layout height rather than against what the column has left over.
+ *
+ * R94 (2026-09-07) — that sheet threshold is NOT this compaction threshold, and R72
+ * left them equal by accident of history rather than by measurement. Just above 640
+ * the shell keeps the column and none of the compaction applied, so the band was asked
+ * to hold the whole 248 px header out of what the column had left and could not until
+ * 775: at 1440 × 660 the band measured 133/248 and Show Editor Panels was `covered by
+ * other chrome`. The rules here now key to `ASK_SHORT_CHROME_MAX_HEIGHT` (800), which
+ * carries the compaction across that mid-band; the sheet threshold deliberately did not
+ * move, because making 1440 × 700 a modal sheet is a far larger product change than
+ * this defect asks for.
  */
 export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, bodyId, conversationButtonRef }: AskHeaderProps) {
   const labels: Readonly<Record<AskBody, string>> = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
   // The same closed-set rule `AskInvolvementControl` applies to decide select versus label.
   const involvementIsSelect = new Set(view.involvement.qualified).size > 1;
-  return <header data-ask-header="true" className="grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3 [@media(max-height:640px)]:gap-1 [@media(max-height:640px)]:py-2">
+  return <header data-ask-header="true" className={`grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       {/* Task identity, scope and the photo this assignment is bound to are one block:
           three short lines beside the close control, not three competing bands. */}
       <div className="min-w-0"><h2 id={titleId} className="text-[13px] font-semibold text-primary">{ASK_COPY.title}</h2>
         <p className="text-[11px] text-secondary">{!view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto}</p>
-        {sourceLabel ? <p className="break-words text-[11px] text-secondary [@media(max-height:640px)]:truncate" aria-label={ASK_COPY.source}>{sourceLabel}</p> : null}
+        {sourceLabel ? <p className={`break-words text-[11px] text-secondary ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source}>{sourceLabel}</p> : null}
       </div>
       {view.scope.kind === 'region' ? <button type="button" className={ASK_CONTROL_CLASS}
         disabled={!view.actions['set-scope'].enabled || view.inputContext === null}
         onClick={() => { if (view.actions['set-scope'].enabled && view.inputContext) onInput({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext }); }}>{ASK_COPY.useWholePhoto}</button> : null}
       {onClose ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{ASK_COPY.close}</button> : null}
     </div>
-    <div data-ask-header-secondary="true" className="flex flex-wrap items-start gap-2 [@media(max-height:640px)]:gap-1">
+    <div data-ask-header-secondary="true" className={`flex flex-wrap items-start gap-2 ${ASK_SHORT_CHROME.stackGap}`}>
       {/* Switcher and manual-panels escape come first: involvement is the secondary one. */}
-      <nav className="flex min-w-0 flex-1 basis-full flex-wrap gap-1 [@media(max-height:640px)]:basis-44" aria-label={ASK_COPY.bodyNavigation}>
+      <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
         {(Object.keys(labels) as AskBody[]).map(body => <button type="button" key={body}
           ref={body === 'conversation' ? conversationButtonRef : undefined} className={`${ASK_CONTROL_CLASS} flex-1 aria-[current=page]:bg-active`}
           aria-current={body === activeBody ? 'page' : undefined} aria-controls={`${bodyId}-${body}`}
           onClick={() => onBodyChange(body)}>{labels[body]}</button>)}
       </nav>
-      <div className="flex min-w-0 flex-1 basis-full flex-wrap gap-2 [@media(max-height:640px)]:basis-40">
+      <div className={`flex min-w-0 flex-1 basis-full flex-wrap gap-2 ${ASK_SHORT_CHROME.escapeBasis}`}>
         <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
         {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
       </div>
-      <div className={`min-w-0 flex-1 basis-full [@media(max-height:640px)]:basis-52 ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
+      <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
         <AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
           onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} />
       </div>

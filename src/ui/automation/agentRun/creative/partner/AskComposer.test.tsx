@@ -3,6 +3,7 @@ import { createRef } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskComposer, type AskComposerProps } from './AskComposer';
+import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_COPY } from './askCopy';
 
 afterEach(cleanup);
@@ -59,5 +60,33 @@ describe('AskComposer input and composition', () => {
     expect(input.onSubmit).not.toHaveBeenCalled();
     fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
     expect(input.onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * R94. The composer is one of the three surfaces that give room back on a short
+ * column, and the only thing jsdom can prove about a media query is that the
+ * rule came from the shared threshold rather than a private copy of a number.
+ * What the compaction actually costs is asserted here too: the label and the
+ * shortcut hint stay in the accessibility tree, they only stop spending a
+ * visible line.
+ */
+describe('AskComposer short-viewport compaction', () => {
+  it('takes every compaction rule from the shared threshold and keeps the hidden lines announced', () => {
+    render(<AskComposer {...props({ text: 'warmer' })} />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    const form = field.closest('form');
+    expect(form?.className).toContain(ASK_SHORT_CHROME.stackGap);
+    expect(form?.className).toContain(ASK_SHORT_CHROME.padTop);
+    expect(field.className).toContain(ASK_SHORT_CHROME.inputFloor);
+    expect(field.className).toContain(ASK_SHORT_CHROME.inputPadding);
+
+    const label = screen.getByText(ASK_COPY.initialLabel);
+    const hint = document.getElementById(field.getAttribute('aria-describedby')!.split(' ')[0]!);
+    expect(label.className).toContain(ASK_SHORT_CHROME.hideLine);
+    expect(hint?.className).toContain(ASK_SHORT_CHROME.hideLine);
+    // `sr-only`, never `hidden`: the field keeps its name and its hint at every height.
+    expect(label.getAttribute('for')).toBe(field.id);
+    expect(hint?.textContent).toBe(ASK_COPY.shortcut);
   });
 });
