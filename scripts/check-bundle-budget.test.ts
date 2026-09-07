@@ -577,6 +577,12 @@ describe('evaluateBundleBudget', () => {
     // A-8a), the two on-demand export codecs, the CS3a-1 whole-layer filter
     // registry, and the lazy-chunk preload ban.
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([
+      // `f2882f3d` gave Library maintenance its own `library-maintenance` chunk
+      // and banned it from the boot set, so an empty Hub boot no longer parses
+      // it. It stays install-precached — a deferred parse, not an on-demand
+      // network family and not a precache byte eviction — and this ban is the
+      // second arm beside that commit's `MANUAL_CHUNK_SOURCE_PINS` entry.
+      'src/lib/library/libraryMaintenance.',
       'src/ui/canvas/overlay/NotificationCenter.',
       'src/ui/dialogs/ColorRangeDialog.',
       'src/ui/dialogs/DocumentSizeDialog.',
