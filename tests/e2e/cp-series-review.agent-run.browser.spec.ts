@@ -320,6 +320,13 @@ test('CP14/CP15 public series: Prepare writes no Library version and the exact s
   const seriesRecords = await readSeriesRecordCount(page, project.id);
   expect(seriesRecords).toBeGreaterThan(0);
 
+  // Collapsing Ask and returning keeps this review: the series runtime outlives the panel.
+  await workspace.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
+  await expect(workspace.locator('[data-ask-series-body="true"]')).toBeHidden();
+  await page.locator('[data-agent-run-topbar-shortcut]').click();
+  await expect(leftover).toBeChecked();
+  expect(await readProjectHeads(page, project.id)).toEqual(afterPutBack);
+
   // A saved series review returns as inert Activity metadata after a reload.
   await page.reload();
   await expect(page.locator('#project-hub')).toBeVisible();
