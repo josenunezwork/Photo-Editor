@@ -54,6 +54,7 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
         }}
         onPointerDown={event => {
           if (!editable || event.button !== 0) return;
+          event.preventDefault(); event.stopPropagation();
           const bounds = event.currentTarget.getBoundingClientRect();
           if (!bounds.width || !bounds.height) return;
           const x = Math.max(0, Math.min(width - 1, Math.floor((event.clientX - bounds.left) * width / bounds.width)));
@@ -68,6 +69,7 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
         onPointerMove={event => {
           const start = drag.current;
           if (!start || start.pointerId !== event.pointerId || start.source !== source) return;
+          event.preventDefault(); event.stopPropagation();
           const bounds = event.currentTarget.getBoundingClientRect();
           if (!bounds.width || !bounds.height) return;
           const x = Math.max(0, Math.min(width - 1, Math.floor((event.clientX - bounds.left) * width / bounds.width)));
@@ -79,10 +81,14 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
         <image href={props.sourceUrl} x="0" y="0" width={width} height={height} />
         <rect x={patch.rect.x} y={patch.rect.y} width={patch.rect.width} height={patch.rect.height}
           fill="var(--accent-veil)" stroke="var(--accent-hover)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        {editable ? (['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const).map(corner => <circle key={corner}
-          data-neutral-handle={corner} cx={patch.rect.x + (corner.includes('right') ? patch.rect.width : 0)}
-          cy={patch.rect.y + (corner.includes('bottom') ? patch.rect.height : 0)} r={Math.max(1, Math.min(width, height) / 60)}
-          fill="var(--bg-panel)" stroke="var(--accent-hover)" strokeWidth="2" vectorEffect="non-scaling-stroke" />) : null}
+        {editable ? (['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const).map(corner => <g key={corner}>
+          <circle data-neutral-handle={corner} cx={patch.rect.x + (corner.includes('right') ? patch.rect.width : 0)}
+            cy={patch.rect.y + (corner.includes('bottom') ? patch.rect.height : 0)} r={Math.max(1, Math.min(width, height) / 60)}
+            fill="transparent" stroke="transparent" strokeWidth="44" vectorEffect="non-scaling-stroke" pointerEvents="all" />
+          <circle cx={patch.rect.x + (corner.includes('right') ? patch.rect.width : 0)}
+            cy={patch.rect.y + (corner.includes('bottom') ? patch.rect.height : 0)} r={Math.max(1, Math.min(width, height) / 60)}
+            fill="var(--bg-panel)" stroke="var(--accent-hover)" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+        </g>) : null}
       </svg>
     </div> : <p className="text-[12px] text-secondary">{COPY.neutralUnavailable}</p>}
     <div className="flex flex-wrap gap-2">

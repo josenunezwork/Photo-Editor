@@ -1,4 +1,8 @@
-import { useId, useSyncExternalStore } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import type { CreativePartnerSeriesRuntimeV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
+import { loadProjectsStrict } from '@/lib/library/libraryDb';
+import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectContextSelectionV1 } from '@/lib/library/creativeContinuityDb';
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
 import { projectSeriesActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { SeriesContactSheet } from './SeriesContactSheet';
@@ -6,7 +10,7 @@ import { SeriesResultReview } from './SeriesResultReview';
 import { SeriesGroupReview } from './SeriesGroupReview';
 import { SeriesReviewPanel } from './SeriesReviewPanel';
 import { SERIES_COPY as COPY, seriesGroupName, seriesTargetLabel, seriesPutBackReviewCopy, seriesUnknownRecordsCopy } from './seriesCopy';
-import type { SeriesReviewController } from './seriesReviewController';
+import { createSeriesReviewController, type SeriesReviewController } from './seriesReviewController';
 
 const CONTROL = 'focus-ring min-h-11 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 /** The application retains controller/runtime lifetime; mounting this view only subscribes. */
@@ -42,7 +46,7 @@ export function SeriesWorkspace({ controller, onReturn }: {
     <ActivityPanel cards={[...liveSnapshots.flatMap(entry => entry.preparation ? [projectSeriesActivity(entry.preparation,
       { title: COPY.title, project: view.projectName, direction: view.exampleName, updatedAt: entry.journal?.updatedAt ?? 0 }, view.presentations,
       entry.journal ? { journal: entry.journal, live: true, putBackJournals: entry.putBackJournals } : undefined,
-      { live: true, canStop: entry.busy && !entry.stopRequested, snapshotsAvailable: Object.keys(entry.previewUrls).length > 0 })] : []), ...view.savedReviews.filter(entry => !liveIds.has(entry.seriesId)).map(entry => entry.card)]}
+      { live: true, busy: entry.busy, canStop: entry.busy && !entry.stopRequested, snapshotsAvailable: Object.keys(entry.previewUrls).length > 0 })] : []), ...view.savedReviews.filter(entry => !liveIds.has(entry.seriesId)).map(entry => entry.card)]}
       onOpenReview={target => controller.showReview(target.id)} onStop={target => controller.stop(target.id)} />
     {view.savedStatus === 'loading' || view.savedStatus === 'unavailable' ? <p role="status" className="px-3 text-[12px] text-secondary">{view.savedStatus === 'loading' ? COPY.savedActivityLoading : COPY.savedActivityUnavailable}</p> : null}
     {view.unknownSavedRecords > 0 ? <p role="status" className="px-3 text-[12px] text-secondary">{seriesUnknownRecordsCopy(view.unknownSavedRecords)}</p> : null}
@@ -90,7 +94,7 @@ export function SeriesWorkspace({ controller, onReturn }: {
     </div>
     <SeriesReviewPanel state={snapshot.preparation} projectName={view.projectName} exampleName={view.exampleName}
       targets={view.presentations} selectedIds={view.selectedIds} filter={view.filter} canPrepare={false}
-      canStop={snapshot.busy && !snapshot.stopRequested} canReviewRemaining={snapshot.remainingRefIds.length > 0} publicationBusy={snapshot.journal?.status === 'running' || snapshot.journal?.status === 'stopping'}
+      canStop={snapshot.busy && !snapshot.stopRequested} canReviewRemaining={snapshot.remainingRefIds.length > 0} publicationBusy={snapshot.busy && snapshot.journal !== null}
       publicationStopping={snapshot.busy && snapshot.stopRequested} partial={view.targets.some(target => ['failed', 'unavailable', 'needs-decision', 'unknown', 'save-refused', 'put-back-refused'].includes(target.status))}
       publications={snapshot.journal ? { journal: snapshot.journal, live: true, putBackJournals: snapshot.putBackJournals } : undefined} blockedReason={view.message}
       keepReview={{ reviewedIds: snapshot.review?.selectedRefIds ?? [], canKeep: view.canKeep, blockedReason: view.message, canReview: view.canReviewSelection, onReview: () => { void controller.reviewSelection(); }, onKeep: () => { void controller.keep(); } }}
@@ -110,4 +114,57 @@ export function SeriesWorkspace({ controller, onReturn }: {
     {snapshot.journal && !snapshot.busy ? <p className="px-3 text-[12px] text-secondary">{COPY.subsetSettled}</p> : null}
     {!snapshot.remainingRefIds.length && snapshot.preparation.status === 'stopped' ? <p className="px-3 text-[12px] text-secondary">{COPY.remainingUnavailable}</p> : null}
   </div>;
+}
+
+// The weak key is the app-owned runtime. Closing this body neither ends its work nor
+// loses its exact review choices; releasing the runtime releases the binding too.
+const retainedControllers = new WeakMap<CreativePartnerSeriesRuntimeV1, SeriesReviewController>();
+export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
+  readonly runtime: CreativePartnerSeriesRuntimeV1;
+  readonly onReturn: () => void;
+  readonly contextSelection?: ProjectContextSelectionV1;
+}) {
+  const [binding, setBinding] = useState<Readonly<{ runtime: CreativePartnerSeriesRuntimeV1; controller: SeriesReviewController }> | null>(null);
+  const controller = binding?.runtime === runtime ? binding.controller : retainedControllers.get(runtime) ?? null;
+  const [projects, setProjects] = useState<readonly LibraryProject[]>([]);
+  const [projectId, setProjectId] = useState(''); const [exampleRefId, setExampleRefId] = useState('');
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  useEffect(() => {
+    if (controller) return;
+    let cancelled = false; setLoadState('loading'); setProjectId(''); setExampleRefId('');
+    void loadProjectsStrict().then(values => { if (!cancelled) { setProjects(values); setLoadState('ready'); } },
+      () => { if (!cancelled) { setProjects([]); setLoadState('unavailable'); } });
+    return () => { cancelled = true; };
+  }, [controller, runtime]);
+  if (controller) return <SeriesWorkspace controller={controller} onReturn={onReturn} />;
+  const project = projects.find(item => item.id === projectId);
+  const valid = loadState === 'ready' && !!project && !project.sync?.enabled && project.documents.some(ref => ref.id === exampleRefId && ref.source.kind === 'snapshot');
+  return <section data-series-launch="true" className="grid min-w-0 gap-3 p-3 text-[12px] text-primary">
+    <h2 className="text-[13px] font-medium">{COPY.chooseSavedExample}</h2>
+    <p className="leading-5 text-secondary">{COPY.savedExampleConsequence}</p>
+    {loadState !== 'ready' ? <p role="status">{loadState === 'loading' ? COPY.loading : COPY.projectUnavailable}</p> : null}
+    {loadState === 'ready' && projects.length === 0 ? <p>{COPY.noProjects}</p> : null}
+    <label className="grid min-w-0 gap-1">{COPY.project}
+      <select className={CONTROL} value={projectId} disabled={loadState !== 'ready'} onChange={event => { setProjectId(event.target.value); setExampleRefId(''); }}>
+        <option value="" disabled>{COPY.chooseProject}</option>
+        {projects.map(item => <option key={item.id} value={item.id} disabled={item.sync?.enabled}>{item.name}</option>)}
+      </select>
+    </label>
+    <label className="grid min-w-0 gap-1">{COPY.example}
+      <select className={CONTROL} value={exampleRefId} disabled={!project || project.sync?.enabled} onChange={event => setExampleRefId(event.target.value)}>
+        <option value="" disabled>{COPY.chooseExample}</option>
+        {project?.documents.map(ref => <option key={ref.id} value={ref.id} disabled={ref.source.kind !== 'snapshot'}>{ref.title}</option>)}
+      </select>
+    </label>
+    <p className="text-secondary">{COPY.localSnapshotRequired}</p>
+    <div className="flex flex-wrap gap-3">
+      <button type="button" className={CONTROL} disabled={!valid} onClick={() => {
+        if (!valid) return;
+        const next = createSeriesReviewController({ runtime, projectId, exampleRefId,
+          ...(contextSelection?.projectId === projectId ? { contextSelection } : {}) });
+        retainedControllers.set(runtime, next); setBinding({ runtime, controller: next }); void next.load();
+      }}>{COPY.openSeriesReview}</button>
+      <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
+    </div>
+  </section>;
 }

@@ -85,13 +85,13 @@ export function projectJobActivity(job: AutomationJobRecord, items: readonly Aut
 /** Uses the preparation ledger without decoding a single photo or treating a ready draft as saved. */
 export function projectSeriesActivity(state: SeriesPreparationStateV1, identity: ActivityIdentity,
   presentation: readonly SeriesTargetPresentation[], publications?: SeriesPublicationPresentation,
-  context: Readonly<{ live?: boolean; snapshotsAvailable?: boolean; canStop?: boolean; partialRequest?: boolean }> = {}): ActivityCardView {
+  context: Readonly<{ live?: boolean; busy?: boolean; snapshotsAvailable?: boolean; canStop?: boolean; partialRequest?: boolean }> = {}): ActivityCardView {
   const targets = projectSeriesTargets(state, presentation, [], publications);
   const counts = countSeriesTargets(targets);
   const unknownCount = targets.filter(target => target.status === 'unknown').length;
   const unknown = unknownCount > 0;
   const partial = context.partialRequest === true || counts.attention > 0 || counts.unavailable > 0 || (state.status === 'stopped' && counts.pending > 0);
-  const busy = state.status === 'preparing' || state.status === 'stopping'
+  const busy = context.live === true && context.busy === true || state.status === 'preparing' || state.status === 'stopping'
     || publications?.live === true && (publications.journal.status === 'running' || publications.journal.status === 'stopping');
   const attention = partial || counts.ready > 0;
   const complete = counts.total > 0 && counts.pending === 0 && counts.excluded < counts.total;
@@ -103,7 +103,7 @@ export function projectSeriesActivity(state: SeriesPreparationStateV1, identity:
       : targets.some(target => target.status === 'failed' || target.status === 'save-refused') ? COPY.failed
       : targets.some(target => target.status === 'needs-decision') ? COPY.needsDecision
       : counts.unavailable > 0 ? COPY.unavailable
-      : counts.ready > 0 ? COPY.draft : busy ? COPY.working : targets.some(target => target.status === 'put-back') ? COPY.putBack : counts.saved > 0 ? COPY.saved
+      : busy ? COPY.working : counts.ready > 0 ? COPY.draft : targets.some(target => target.status === 'put-back') ? COPY.putBack : counts.saved > 0 ? COPY.saved
       : counts.unchanged > 0 ? COPY.unchanged : COPY.stopped,
     progress: activityProgressCopy(counts.total - counts.pending - unknownCount, counts.total),
     detail: `${seriesCountCopy(counts.total, counts.selected, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready)} · ${seriesBudgetCopy(attempts, state.scope.targetRefIds.length, state.budget.activeMillisecondsSpent)}`,

@@ -1,4 +1,7 @@
 export const SERIES_COPY = {
+  chooseSavedExample: 'Choose the Saved Example', project: 'Project', chooseProject: 'Choose a project', chooseExample: 'Choose a saved photo', openSeriesReview: 'Open Series Review',
+  noProjects: 'Save photos to a local Library project before preparing a series.',
+  savedExampleConsequence: 'Choose the saved Library photo that matches the example you just kept. Save the current edit as a Library version first if its saved photo is older.',
   savedRecord: 'Saved series record', recovered: 'Saved Series Review',
   recoveryScope: 'This view shows saved outcomes only. Historical previews and native draft resources are unavailable; opening the review does not restart work.',
   savedActivityUnavailable: 'Saved series records are unavailable. Current session results remain visible.',

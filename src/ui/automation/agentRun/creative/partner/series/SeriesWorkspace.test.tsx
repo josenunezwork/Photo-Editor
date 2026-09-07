@@ -6,11 +6,13 @@ import type { CreativePartnerSeriesRuntimeV1, CreativePartnerSeriesSnapshotV1 } 
 import { seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectContextSnapshotV1 } from '@/lib/library/creativeContinuityDb';
-import { SeriesWorkspace } from './SeriesWorkspace';
+import * as libraryDb from '@/lib/library/libraryDb';
+import * as contextDb from '@/lib/library/creativeContinuityDb';
+import { SeriesWorkspace, SeriesWorkspaceMount } from './SeriesWorkspace';
 import { createSeriesReviewController, type SeriesReviewControllerDeps } from './seriesReviewController';
 import { SERIES_COPY as COPY, seriesKeepCopy, seriesTargetLabel, seriesUnknownRecordsCopy } from './seriesCopy';
 import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activity/activityCopy';
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 async function setup(readSaved: SeriesReviewControllerDeps['readSaved'] = async () => ({ status: 'ready', records: [], unknownRecords: 0 })) {
   const journal = await seriesPublicationJournalFixtureV1();
@@ -43,7 +45,7 @@ async function setup(readSaved: SeriesReviewControllerDeps['readSaved'] = async 
     totals: { projectExamples: 0, projectEvents: 0, projectMetadataBytes: 0, totalImageBytes: 0, totalMetadataBytes: 0 } };
   const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', readProject: async () => project, readContext: async () => context, readSaved });
   await controller.load();
-  return { controller, runtime, update };
+  return { controller, runtime, update, project, context };
 }
 
 describe('SeriesWorkspace public controls against a controlled runtime', () => {
@@ -68,6 +70,26 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     fireEvent.click(screen.getByRole('button', { name: ACTIVITY_COPY.openReview }));
     expect(screen.getByRole('heading', { name: COPY.title, level: 2 })).toBeTruthy();
     expect(input.runtime.stop).not.toHaveBeenCalled(); expect(input.runtime.dispose).not.toHaveBeenCalled();
+  });
+  it('requires explicit project and example choices and retains the controller through body switches', async () => {
+    const input = await setup();
+    vi.spyOn(libraryDb, 'loadProjectsStrict').mockResolvedValue([input.project]);
+    vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue(input.project);
+    vi.spyOn(contextDb, 'loadProjectContextV1').mockResolvedValue(input.context);
+    const mounted = render(<SeriesWorkspaceMount runtime={input.runtime} onReturn={vi.fn()} />);
+    await screen.findByRole('option', { name: input.project.name });
+    expect((screen.getByRole('combobox', { name: COPY.project }) as HTMLSelectElement).value).toBe('');
+    expect((screen.getByRole('button', { name: COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByRole('combobox', { name: COPY.project }), { target: { value: input.project.id } });
+    expect((screen.getByRole('combobox', { name: COPY.example }) as HTMLSelectElement).value).toBe('');
+    fireEvent.change(screen.getByRole('combobox', { name: COPY.example }), { target: { value: 'example-1' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.openSeriesReview })); });
+    expect(screen.getByRole('heading', { name: COPY.scope })).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: COPY.groupConfirm }));
+    mounted.unmount();
+    render(<SeriesWorkspaceMount runtime={input.runtime} onReturn={vi.fn()} />);
+    expect((screen.getByRole('checkbox', { name: COPY.groupConfirm }) as HTMLInputElement).checked).toBe(true);
+    expect(input.runtime.prepare).not.toHaveBeenCalled(); expect(input.runtime.dispose).not.toHaveBeenCalled();
   });
   it('requires a separate exact Put Back review and keeps publication receipts unchanged after restore', async () => {
     const input = await setup(); render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);
