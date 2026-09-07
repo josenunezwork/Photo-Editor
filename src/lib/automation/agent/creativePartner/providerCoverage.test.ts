@@ -108,6 +108,53 @@ it('admits a proposal only while the reserved remainder can still fund one', () 
   expect(coverage.reserve({ ...request(), requestId: 'revision', purpose: 'revision' }, 'd'.repeat(64))).not.toBeNull();
 });
 
+it('refuses a proposal the model-attempt ceiling could never render, before a review is raised', () => {
+  const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
+  const attempt = request().attempt;
+  for (let index = 0; index < 3; index++) {
+    const token = coverage.reserve({ ...request(), requestId: `request-${index}` }, 'd'.repeat(64))!;
+    coverage.beginDispatch(token); coverage.settle(token, 'completed');
+    expect(coverage.beginModelAttempt(attempt, `candidate-${index}`, { automaticRevision: false })).toBe(true);
+  }
+  // Three of six requests spent, so the request ceiling on its own would still admit a proposal.
+  expect(coverage.port.getSnapshot()).toMatchObject({ requestsSpent: 3, modelAttemptsSpent: 3, modelAttemptsLimit: 3 });
+  // But CP0 §7's three model draft attempts are gone, so the proposal that review would authorize
+  // could never be rendered: admitting it would raise a sharing review, spend a request approving
+  // it, and then refuse the render. The ceiling is stated up front instead.
+  expect(coverage.port.admit(attempt, 'propose')).toEqual({ code: 'refused', reason: 'allowance-exhausted' });
+  // Checking and revising the draft that already exists need no further attempt and stay admitted.
+  expect(coverage.port.admit(attempt, 'evaluate')).toEqual({ code: 'admitted' });
+  expect(coverage.port.getSnapshot().requestsSpent).toBe(3);
+});
+
+it('names an exhausted allowance apart from an uncovered request when a reservation is refused', () => {
+  const { coverage, staleContext } = fixture();
+  // Nothing is approved yet: this request is not covered, which is a permission answer.
+  expect(coverage.reserveRefusal(request(), 'd'.repeat(64))).toBe('permission-required');
+  coverage.approve(coverage.getReview()!.token);
+  expect(coverage.reserveRefusal({ ...request(), text: 'Words never reviewed' }, 'd'.repeat(64))).toBe('permission-required');
+  expect(coverage.reserveRefusal({ ...request(), version: 'wrong' }, 'd'.repeat(64))).toBe('invalid-request');
+  expect(coverage.reserveRefusal(request(), 'not-a-digest')).toBe('invalid-request');
+  const spend = (requestId: string) => {
+    const token = coverage.reserve({ ...request(), requestId }, 'd'.repeat(64))!;
+    coverage.beginDispatch(token); coverage.settle(token, 'completed');
+  };
+  spend('request-0');
+  // A covered request the allowance could still fund, refused because the ledger has already used
+  // that request id, is neither an exhausted allowance nor a missing permission.
+  expect(coverage.reserve({ ...request(), requestId: 'request-0' }, 'd'.repeat(64))).toBeNull();
+  expect(coverage.reserveRefusal({ ...request(), requestId: 'request-0' }, 'd'.repeat(64))).toBe('stale-request');
+  for (let index = 1; index < 4; index++) spend(`request-${index}`);
+  // Four spent leaves exactly the two CP0 §7 holds back, so a proposal has no room: that is an
+  // allowance ceiling, not a permission the person could grant.
+  expect(coverage.reserve({ ...request(), requestId: 'refused' }, 'd'.repeat(64))).toBeNull();
+  expect(coverage.reserveRefusal({ ...request(), requestId: 'refused' }, 'd'.repeat(64))).toBe('allowance-exhausted');
+  // Reporting any of it spends nothing and grants nothing.
+  expect(coverage.port.getSnapshot().requestsSpent).toBe(4);
+  staleContext();
+  expect(coverage.reserveRefusal(request(), 'd'.repeat(64))).toBe('permission-required');
+});
+
 it('revalidates a paused current agreement without requiring new approval or replenishing counts', () => {
   const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
   const sent = coverage.reserve(request(), 'd'.repeat(64))!; coverage.beginDispatch(sent); coverage.settle(sent, 'completed');

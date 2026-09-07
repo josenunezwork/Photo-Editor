@@ -153,6 +153,32 @@ describe('admitted CP browser transport', () => {
     release(response()); await Promise.resolve();
     expect(coverage.getLedger()[0]?.outcome).toBe('timeout');
   });
+  it('names a spent allowance as exhausted and an uncovered request as a permission problem', async () => {
+    const { coverage, prepare, request, captures } = await fixture(); coverage.approve(coverage.getReview()!.token);
+    const fetcher = vi.fn(async () => response());
+    // Four of six requests spent leaves exactly the two CP0 §7 holds back for checking and
+    // revision, so this proposal cannot be reserved. That is the allowance, not a permission the
+    // person could grant, and calling it `permission-required` invites a sharing review that
+    // would authorize a request this transport had just refused.
+    for (let index = 0; index < 4; index++) {
+      const token = coverage.reserve({ ...request, requestId: `spent-${index}` }, 'd'.repeat(64))!;
+      coverage.beginDispatch(token); coverage.settle(token, 'completed');
+    }
+    expect(await runCreativePartnerBrowserTurnV1({ prepared: (await prepare())!, coverage, signal: new AbortController().signal, fetcher }))
+      .toEqual({ code: 'refused', reason: 'allowance-exhausted' });
+    expect(fetcher).not.toHaveBeenCalled(); expect(seams.key).not.toHaveBeenCalled();
+    expect(coverage.port.getSnapshot().requestsSpent).toBe(4);
+
+    // Words the agreement never selected stay a permission answer, with the allowance untouched.
+    const other = await fixture(); other.coverage.approve(other.coverage.getReview()!.token);
+    const uncovered = await prepareCreativePartnerProviderRequestV1({ ...other.request, requestId: 'uncovered',
+      text: 'Words never reviewed', clauses: [{ clauseId: 'clause-1', text: 'Words never reviewed' }] }, other.captures, new AbortController().signal);
+    expect(await runCreativePartnerBrowserTurnV1({ prepared: uncovered!, coverage: other.coverage, signal: new AbortController().signal, fetcher }))
+      .toEqual({ code: 'refused', reason: 'permission-required' });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(other.coverage.port.getSnapshot().requestsSpent).toBe(0);
+    expect(captures).toHaveLength(1);
+  });
   it('retains Stop spend, cancels pending work and refuses direct browser transport outside agentic', async () => {
     const { coverage, prepare } = await fixture(); coverage.approve(coverage.getReview()!.token);
     const prepared = (await prepare())!; const fetcher = vi.fn(async () => { coverage.port.revoke(); return response(); });

@@ -2,7 +2,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1, C
 import type { CreativeAssignmentCoveragePortV1 } from './assignmentPorts';
 import { createCreativePartnerProviderLedgerV1, type CreativePartnerProviderClockV1 } from './providerLedger';
 import { canonicalCreativePartnerProviderV1, parseCreativePartnerProviderRequestV1, parseCreativePartnerSharingScopeV1 } from './providerValidation';
-import type { CreativePartnerProviderImageV1, CreativePartnerProviderLedgerRowV1, CreativePartnerProviderRequestV1, CreativePartnerSharingScopeV1 } from './providerTypes';
+import type { CreativePartnerProviderFailureV1, CreativePartnerProviderImageV1, CreativePartnerProviderLedgerRowV1, CreativePartnerProviderRequestV1, CreativePartnerSharingScopeV1 } from './providerTypes';
 
 export interface CreativePartnerCoverageHostV1 {
   /** Trusted private source/descendant tickets; equal serialized descriptors are insufficient. */
@@ -53,10 +53,17 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
      * raise a sharing review for a request `reserve` would then refuse — a review that cannot fund
      * what it authorizes. Ask the ledger about the purpose this stage will actually reserve. This
      * still grants nothing, reserves nothing and spends nothing.
+     *
+     * A proposal costs a request *and* one of CP0 §7's three model draft attempts, and the request
+     * ceiling can be the looser of the two. Answering on requests alone let a review be raised for
+     * a proposal whose render `beginModelAttempt` would then refuse `allowance-exhausted` — after
+     * approving it had already spent a request. Both ceilings are asked here.
      */
     admit(attempt, stage) {
       if (!current()) return { code: 'refused', reason: 'permission-required' };
       if (!attemptCurrent(attempt)) return { code: 'refused', reason: 'stale-attempt' };
+      const accounting = ledger!.getSnapshot();
+      if (stage === 'propose' && accounting.modelAttemptsSpent >= accounting.modelAttemptsLimit) return { code: 'refused', reason: 'allowance-exhausted' };
       return ledger!.canRequest(stage === 'propose' ? 'proposal' : 'review') ? { code: 'admitted' } : { code: 'refused', reason: 'allowance-exhausted' };
     },
     revoke() { live = false; invalidateHandles(); ledger?.stop(); },
@@ -109,6 +116,19 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
       if (!reservation) return null;
       const token = Object.freeze({});
       leases.set(token, { reservation, request, generation, controller: new AbortController() }); return token;
+    },
+    /**
+     * Why the `reserve` that just refused, refused — without reserving or spending anything. An
+     * allowance that has run out and an agreement that never covered this request are different
+     * facts, and reporting the ceiling as a permission problem invites a sharing review the
+     * request could not have used. `stale-request` is the remaining case: the reservation state
+     * moved under this request, such as a request id the ledger has already used.
+     */
+    reserveRefusal(inputRequest: unknown, payloadDigest: string): CreativePartnerProviderFailureV1 {
+      const request = parseCreativePartnerProviderRequestV1(inputRequest);
+      if (!request || !/^[a-f0-9]{64}$/.test(payloadDigest)) return 'invalid-request';
+      if (!requestCovered(request)) return 'permission-required';
+      return ledger!.canRequest(request.purpose) ? 'stale-request' : 'allowance-exhausted';
     },
     beginDispatch(token: object): boolean {
       const lease = leases.get(token);

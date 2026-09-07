@@ -31,7 +31,13 @@ afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); v
 
 type Turn = Parameters<typeof import('@/lib/automation/provider/creativePartnerBrowserTurn').runCreativePartnerBrowserTurnV1>[0];
 
-async function fixture(answers: (request: CreativePartnerProviderRequestV1) => unknown, before?: (request: CreativePartnerProviderRequestV1) => Promise<void>) {
+async function fixture(answers: (request: CreativePartnerProviderRequestV1) => unknown, extra?: Readonly<{
+  /** Runs inside the dispatched turn, after the request is charged: a stage still in flight. */
+  before?: (request: CreativePartnerProviderRequestV1) => Promise<void>;
+  /** Refuses the immutable before/after reference, so a review costs no request to be unavailable. */
+  refuseReference?: boolean;
+}>) {
+  const before = extra?.before;
   const png = encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([130, 120, 110, 255]) });
   const digest = await sha256Bytes(png);
   const dataUrl = 'data:image/png;base64,' + btoa(String.fromCharCode(...png));
@@ -69,6 +75,7 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
     captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async input => {
       const partId = `cp-image-${++captureSerial}`;
       if (input.role === 'derived' && !input.frame) return { code: 'refused', reason: 'invalid-input' };
+      if (input.role === 'reference' && extra?.refuseReference) return { code: 'refused', reason: 'proof-unavailable' };
       return { code: 'captured', capture: { partId, dataUrl }, isCurrent: () => true,
         part: { partId, role: input.role, source: { ...source }, digest, width: 1, height: 1, bytes: png.length,
           branchId: input.role === 'derived' ? input.frame!.branchId : input.role === 'reference' ? 'cp-source-branch' : null,
@@ -323,7 +330,7 @@ describe('mounted model route capture and evidence seams', () => {
     let open!: () => void;
     const checking = new Promise<void>(resolve => { open = resolve; });
     const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request),
-      async request => { if (request.purpose === 'review') await checking; });
+      { before: async request => { if (request.purpose === 'review') await checking; } });
     await f.submit('Make it warmer');
     await f.approveSharing();
     await vi.waitFor(() => expect(f.purposes()).toBe('proposal,review'));
@@ -352,5 +359,38 @@ describe('mounted model route capture and evidence seams', () => {
     expect(f.isDisplayed(current.branchId)).toBe(true);
     expect(f.session.client.dispatch({ type: 'dismiss-preview' }).code).toBe('accepted');
     expect(f.isDisplayed(current.branchId)).toBe(false);
+  });
+  /**
+   * CP0 §7 and R76. A proposal costs a request *and* one of the three model draft attempts, and the
+   * request ceiling can be the looser of the two: three requests are still available here when the
+   * attempts run out. Preflighting requests alone raised a sharing review for a correction whose
+   * render could never be funded — approving it spent a request and the render then refused
+   * `allowance-exhausted` anyway. The ceiling is named before any review instead.
+   */
+  it('refuses a correction the attempt ceiling cannot fund, naming the allowance and raising no review', async () => {
+    // The before/after reference cannot be captured, so each review is unavailable without ever
+    // reaching the wire. That leaves requests plentiful while the draft attempts are spent.
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request), { refuseReference: true });
+    const words = ['Make it warmer', 'Make it a little less warm', 'Warmer again'];
+    for (const [index, text] of words.entries()) {
+      await f.submit(text);
+      await f.approveSharing(index);
+      await vi.waitFor(() => expect(f.allowance()).toMatchObject({ requestsSpent: index + 1, modelAttemptsSpent: index + 1 }));
+    }
+    expect(f.purposes()).toBe('proposal,proposal,proposal');
+    expect(f.allowance()).toMatchObject({ requestsSpent: 3, requestsLimit: 6, modelAttemptsSpent: 3, modelAttemptsLimit: 3 });
+
+    // Three of six requests remain, so the request ceiling on its own would admit this correction
+    // and offer a sharing review for it.
+    await f.submit('Cooler now');
+    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('allowance-exhausted'));
+    expect(f.session.provider.getView().review).toBeNull();
+    expect(f.purposes()).toBe('proposal,proposal,proposal');
+    expect(f.allowance()).toMatchObject({ requestsSpent: 3, modelAttemptsSpent: 3 });
+    // Asking again neither refunds it nor offers the review a second time.
+    await f.submit('Cooler now');
+    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('allowance-exhausted'));
+    expect(f.session.provider.getView().review).toBeNull();
+    expect(f.allowance()).toMatchObject({ requestsSpent: 3, modelAttemptsSpent: 3 });
   });
 });

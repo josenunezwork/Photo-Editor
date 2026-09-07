@@ -32,8 +32,13 @@ export async function runCreativePartnerBrowserTurnV1(input: {
   if (!activeStage || !input.coverage.activeStageIsCurrent(activeStage)) return { code: 'refused', reason: 'permission-required' };
   const lease = input.coverage.reserve(request, payloadDigest);
   if (!lease) {
+    // CP0 §7: an allowance ceiling is not a permission problem. Reporting every refused
+    // reservation as `permission-required` framed a spent allowance as something the person could
+    // grant, and the runtime answers that reason by offering a sharing review the request could
+    // never have used. Ask the coverage which of the two it actually was; this spends nothing.
+    const reason = input.coverage.reserveRefusal(request, payloadDigest);
     if (!input.activeStage) input.coverage.endActiveStage(activeStage);
-    return { code: 'refused', reason: 'permission-required' };
+    return { code: 'refused', reason };
   }
   const controller = new AbortController();
   const coveredSignal = input.coverage.signal(lease)!;
