@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, submitPublicAsk } from './cp-acceptance-fixtures';
@@ -173,4 +173,57 @@ test('CP18 public Ask: explicit second-photo admission recovers from a stale dra
   expect(kept.layers[0]!.sourceHash).toBe(second.layers[0]!.sourceHash);
   expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['exposure']);
   await attachCpEvidence(testInfo, 'source-switch-receipts.json', JSON.stringify({ first, second, kept }), 'application/json');
+});
+
+/**
+ * R70, through the displayed UI. An unsupported request leaves a clause this workflow cannot
+ * serve; CP1 §5 keeps it listed until the person withdraws it. The next, ordinary request must
+ * still be its own complete checked draft — reviewed and kept directly — not a Partial Draft the
+ * earlier sentence demoted, and keeping it must not withdraw the clause that is still outstanding.
+ */
+test('CP19 public Ask: an unmet clause from an earlier request never demotes the next one', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'CP19 carried unmet clause');
+  const host = await openPublicAsk(page);
+  const unsupported = 'Give it a vintage film look';
+  const composer = host.locator('[data-ask-composer="true"]');
+  const submit = host.locator('form button[type="submit"]');
+  const remaining = host.getByRole('region', { name: ASK_COPY.remaining });
+
+  await composer.fill(unsupported);
+  await expectCcHitTarget(submit);
+  await submit.click();
+  await expect(host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toBeVisible();
+  await expect(remaining.getByText(unsupported, { exact: true })).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(source);
+
+  await composer.fill('Make it warmer');
+  await submit.click();
+  // The disposition of the new request: an ordinary keep review, not the partial decision the
+  // carried clause used to force. The clause is still listed, because only withdrawal removes it.
+  await expect(host.locator('[data-ask-decision="keep-review"]')).toBeVisible();
+  await expect(host.locator('[data-ask-decision="partial"]')).toHaveCount(0);
+  await expect(remaining.getByText(unsupported, { exact: true })).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(source);
+
+  // The Keep control is offered on the draft itself. Its label is still the partial one: two Ask
+  // components re-derive "partial" from the listed clauses rather than from this disposition
+  // (AskDecisionSlot.tsx:41, AskConversation.tsx:32) — proposals are filed; the runtime is fixed.
+  const keep = host.getByRole('button', { name: new RegExp(`^(?:${ASK_COPY.keep}|${ASK_COPY.keepPartial})$`, 'u') });
+  await expect(keep).toBeEnabled();
+  await expectCcHitTarget(keep);
+  await keep.click();
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
+  const kept = (await readCcDocument(page))!;
+  expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['color-temperature']);
+  expect(kept.layers[0]!.effects[0]!.params.temperature).toBeGreaterThan(0);
+  expect(kept.layers[0]!.sourceHash).toBe(source.layers[0]!.sourceHash);
+  // One reversible edit was kept — the announcement says kept, not partial — and the clause the
+  // person never withdrew is still there to answer or withdraw.
+  await expect(host.locator('[data-ask-decision="kept"]')).toHaveCount(1);
+  await expect(host.getByText(ASK_ANNOUNCEMENT_COPY.committed, { exact: true })).toHaveCount(1);
+  await expect(remaining.getByText(unsupported, { exact: true })).toBeVisible();
+  await attachCpEvidence(testInfo, 'carried-clause-receipts.json', JSON.stringify({ source, kept }), 'application/json');
+  errors.assertClean();
 });
