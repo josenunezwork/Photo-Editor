@@ -10,7 +10,7 @@ export default defineConfig({
     {
       name: 'chromium-agent-run',
       testMatch:
-        /(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts/,
+        /(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts$/,
       use: { viewport: { height: 1000, width: 1440 } },
     },
   ],

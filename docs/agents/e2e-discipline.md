@@ -59,8 +59,8 @@ The agent config's regex is the sharpest edge, because the alternation is follow
 /(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts/
 ```
 
-The regex is unanchored, so an alternative may match anywhere in the path — but whatever it
-matches must be **immediately followed by `.browser.spec.ts`**. Consequences:
+The regex is end-anchored (`…\.browser\.spec\.ts$`), so whatever an alternative matches must be
+**immediately followed by `.browser.spec.ts` at the end of the path**. Consequences:
 
 | Filename | Runs? | Why |
 |---|---|---|
@@ -95,12 +95,12 @@ explicitly with `${=SPECS}`.
 
 ### 1b. Spec suffixes
 
-Suffixes are routing vocabulary, not descriptive decoration. Most `testMatch` expressions are
-unanchored, so a fragment such as `home-library\.spec\.ts` also collects
-`project-mission.browser.home-library.spec.ts` — and would equally collect a basename that merely
-*contained* it, anywhere. The two build-backed configs are the exception: their fragments end in
-`$` (`agent-run\.shipped\.browser\.spec\.ts$` in `playwright.shipped-agent-run.config.ts`,
-`agent-run\.agentic\.browser\.spec\.ts$` in `playwright.agentic.config.ts`), so a topic prefix
+Suffixes are routing vocabulary, not descriptive decoration. Every `testMatch` expression is
+end-anchored (`…\.spec\.ts$`, since 2026-09-07): a fragment such as `home-library\.spec\.ts$` collects
+`project-mission.browser.home-library.spec.ts` because that basename *ends* with it, and never a
+basename that merely carries the fragment in the middle. The build-backed configs rely on exactly
+that (`agent-run\.shipped\.browser\.spec\.ts$` in `playwright.shipped-agent-run.config.ts`,
+`agent-run\.agentic\.browser\.spec\.ts$` in `playwright.agentic.config.ts`): a topic prefix
 still collects (`cc-local-continuity.agent-run.shipped.browser.spec.ts` does) while a name carrying
 the fragment in the middle never joins a suite that runs a full `npm run build`. The 67 current
 specs each match exactly one row:

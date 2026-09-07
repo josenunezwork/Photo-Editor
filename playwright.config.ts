@@ -13,17 +13,17 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-desktop',
-      testMatch: /(?:automation-execution-gate|blend\.parity\.browser|creative-studio-artifact|editor-canary|home-library|theme-appearance|ux-intuitiveness|lut3d\.parity\.browser)\.spec\.ts/,
+      testMatch: /(?:automation-execution-gate|blend\.parity\.browser|creative-studio-artifact|editor-canary|home-library|theme-appearance|ux-intuitiveness|lut3d\.parity\.browser)\.spec\.ts$/,
       use: { viewport: { width: 1440, height: 1000 } },
     },
     {
       name: 'chromium-narrow',
-      testMatch: /responsive-canary\.spec\.ts/,
+      testMatch: /responsive-canary\.spec\.ts$/,
       use: { viewport: { width: 720, height: 900 } },
     },
     {
       name: 'chromium-hosted',
-      testMatch: /(?:hosted-access|hosted-erase-context|hosted-projects-sync)\.spec\.ts/,
+      testMatch: /(?:hosted-access|hosted-erase-context|hosted-projects-sync)\.spec\.ts$/,
       use: {
         baseURL: `http://127.0.0.1:${hostedPort.toString()}`,
         viewport: { width: 1280, height: 900 },
