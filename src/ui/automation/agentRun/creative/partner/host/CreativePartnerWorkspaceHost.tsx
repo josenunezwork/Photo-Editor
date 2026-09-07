@@ -15,6 +15,7 @@ import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCa
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskBody, AskDraft, AskMessage, AskPresentation } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
+import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 
 export interface CreativePartnerWorkspaceHostProps {
@@ -222,8 +223,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
               if (context) onInput({ type: 'accept-region', region, context });
               setRegionReview(null);
             }} onCancel={() => { sessionRef.current?.cancelRegionReview(regionReview); setRegionReview(null); requestReview(); }} />,
-        } : undefined, advanced: <button type="button" className={ASK_CONTROL_CLASS} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
-          title={view.publication === 'committing' || view.publication === 'uncertain' ? COPY.legacyUnavailable : undefined} onClick={endAndOpenLegacy}>{COPY.legacy}</button> }} />
+        } : view.decision?.kind === 'permission' && session ? { decisionId: view.decision.decisionId,
+          content: <CreativePartnerProviderControls controls={session.provider} assignment={view} sourceLabel={sourceLabel.current} mode="review"
+            onCancel={() => { session.provider.cancel(); onInput({ type: 'stop' }); }} />,
+        } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
+          sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}<button type="button" className={ASK_CONTROL_CLASS} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
+          title={view.publication === 'committing' || view.publication === 'uncertain' ? COPY.legacyUnavailable : undefined} onClick={endAndOpenLegacy}>{COPY.legacy}</button></div> }} />
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={view} onInput={onInput} onRequestReview={requestReview} />, peek.peekHost) : null}
     </>}
   </div>;

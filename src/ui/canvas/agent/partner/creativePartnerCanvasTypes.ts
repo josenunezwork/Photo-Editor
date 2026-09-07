@@ -3,13 +3,37 @@ import type {
   CreativeAssignmentPublicationOutcomeV1,
   CreativeAssignmentPublicationReviewV1,
   CreativeAssignmentRefusedV1,
+  CreativeAssignmentRefusalV1,
+  CreativeAssignmentAllowanceV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativePartnerProviderV1, CreativePartnerSharingScopeV1, CreativePartnerProviderImageV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import type { Document } from '@/model/Document';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 
 export interface CreativePartnerRegionReviewV1 {
   readonly decisionId: string;
   readonly controller: RegionReviewControllerV1;
+}
+
+export interface CreativePartnerProviderViewV1 {
+  readonly route: 'local' | 'model';
+  readonly provider: CreativePartnerProviderV1;
+  readonly model: string;
+  readonly available: boolean;
+  readonly status: 'idle' | 'preparing' | 'ready' | 'failed';
+  readonly failure: CreativeAssignmentRefusalV1 | null;
+  readonly review: Readonly<{ reviewId: string; scope: CreativePartnerSharingScopeV1;
+    images: readonly (CreativePartnerProviderImageV1 & Readonly<{ dataUrl: string }>)[];
+    allowance: CreativeAssignmentAllowanceV1 }> | null;
+}
+export interface CreativePartnerProviderControlsV1 {
+  getView(): CreativePartnerProviderViewV1;
+  subscribe(listener: () => void): () => void;
+  setRoute(route: 'local' | 'model'): void;
+  setProvider(provider: CreativePartnerProviderV1): void;
+  /** Explicit send gesture consumes the private matching review then resumes that permission gate. */
+  approve(reviewId: string): boolean;
+  cancel(): void;
 }
 
 /**
@@ -19,6 +43,7 @@ export interface CreativePartnerRegionReviewV1 {
  */
 export interface CreativePartnerCanvasSessionV1 {
   readonly client: CreativeAssignmentClientV1;
+  readonly provider: CreativePartnerProviderControlsV1;
   /** Explicit first submission or Continue From This Photo; never on document-open alone. */
   admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | CreativeAssignmentRefusedV1>;
   /** Consumes only the exact live review prepared by the private native host. */

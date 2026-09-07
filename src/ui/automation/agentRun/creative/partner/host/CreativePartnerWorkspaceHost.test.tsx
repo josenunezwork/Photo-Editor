@@ -31,7 +31,9 @@ function sessionFixture() {
   const view = unboundView();
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
   const admitSource = vi.fn<CreativePartnerCanvasSessionV1['admitSource']>(async () => ({ code: 'admitted' }));
+  const providerView = { route: 'local' as const, provider: 'openai' as const, model: 'test', available: false, status: 'idle' as const, failure: null, review: null };
   const session: CreativePartnerCanvasSessionV1 = {
+    provider: { getView: () => providerView, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: vi.fn(() => false), cancel: vi.fn() },
     client: { getView: () => view, subscribe: () => () => undefined, dispatch },
     admitSource, keep: vi.fn(async review => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const })),
     createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(),

@@ -5,7 +5,7 @@ import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creative
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
-import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1,
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1,
   CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createLocalRegionMatcherAdapterV1 } from '@/ui/automation/agentRun/creative/partner/regions/localRegionMatcherAdapter';
 import { createRegionReviewControllerV1, type RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
@@ -15,6 +15,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1,
   type CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from './creativePartnerCanvasTypes';
 
 export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
@@ -28,9 +29,7 @@ export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartne
 type Environment = NonNullable<ReturnType<CreativePartnerCanvasDependenciesV1['readEnvironment']>>;
 type NativeFrame = Readonly<{ attempt: CreativeAssignmentAttemptV1; frame: CreativeAssignmentFrameV1 }>;
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
-const NONE: CreativeAssignmentAllowanceV1 = Object.freeze({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 0,
-  modelAttemptsSpent: 0, modelAttemptsLimit: 0, automaticRevisionsSpent: 0, automaticRevisionsLimit: 0,
-  activeMillisecondsSpent: 0, activeMillisecondsLimit: 0, expiresAt: null });
+
 
 /** One private composition. Opening it captures nothing; explicit admission binds a real source. */
 export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionV1 {
@@ -78,7 +77,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     invalidationAvailable = available;
     admission += 1;
     nativeReview = null; reviewFrameId = null;
-    clearRegion();
+    clearRegion(); provider.invalidate();
     controller.host.notify({ type: 'source-invalidated', available });
   };
   const registeredFrameFor = (shown: CreativeAssignmentFrameV1 | null): NativeFrame | null => {
@@ -139,9 +138,30 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     dismissPreview() { native?.dismissPreview(); nativeReview = null; reviewFrameId = null; },
   };
-  const controller = createCreativeAssignmentCoordinatorV1({ sessionId, assignmentId, source: null, graph: null, stages,
-    coverage: { getSnapshot: () => NONE, admit: attempt => attempt.origin === 'local' ? { code: 'admitted' } : refused('permission-required'),
-      revoke() {}, continue: () => environmentCurrent() ? { code: 'covered' } : refused('stale-source') } });
+  const provider = createCreativePartnerProviderHostV1({ localStages: stages,
+    isCurrent: environmentCurrent, getAssignment: () => controller.client.getView(),
+    onCoverageChanged: () => controller.host.notify({ type: 'coverage-changed', allowance: provider.composition.coverage.getSnapshot() }),
+    continueReviewed: () => { controller.client.dispatch({ type: 'continue' }); },
+    capture: async (request, role, explicitFrame, signal) => {
+      if (!native || !environmentCurrent()) return refused('stale-source');
+      if (role !== 'derived') return native.captureProviderImage({ attempt: request.attempt, role }, signal);
+      const shown = explicitFrame ?? (request.currentDraft
+        ? [...frames.values()].find(item => item.frame.branchId === request.currentDraft!.branchId)?.frame ?? null : null);
+      const raw = rawFrameFor(shown);
+      if (raw) return native.captureProviderImage({ attempt: request.attempt, role, frame: raw.frame }, signal);
+      const kept = native.readOnlyKeptGraph();
+      if (!explicitFrame && request.currentDraft && kept?.isCurrent() && kept.draft.branchId === request.currentDraft.branchId && kept.draft.graphDigest === request.currentDraft.graphDigest) {
+        return native.captureProviderImage({ attempt: request.attempt, role, committedBranchId: request.currentDraft.branchId }, signal);
+      }
+      return refused('stale-frame');
+    },
+  });
+  const controller = createCreativeAssignmentCoordinatorV1({ sessionId, assignmentId, source: null, graph: null,
+    stages: provider.composition.stages, coverage: provider.composition.coverage,
+    getOrigin: provider.composition.getOrigin,
+    onSharingNeeded: request => { void provider.sharingNeeded(request); },
+    renderRevision: provider.composition.renderRevision,
+  });
 
   const prepareReview = () => {
     if (disposed || preparingReview || publishing || currentRegion || !native || !environmentCurrent()) return;
@@ -160,6 +180,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     } finally { preparingReview = false; }
   };
   const unsubscribeRuntime = controller.client.subscribe(() => {
+    provider.assignmentChanged();
     const view = controller.client.getView();
     if (currentRegion && view.decision?.decisionId !== currentRegion.decisionId) clearRegion();
     // CP03 settles its stage ownership in the synchronous tail after notifying.
@@ -182,9 +203,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const session: CreativePartnerCanvasSessionV1 = {
     client: Object.freeze({ ...controller.client, dispatch(input: CreativeAssignmentInputV1) {
       const result = controller.client.dispatch(input);
-      if (result.code !== 'refused' && input.type === 'stop') publicationAbort?.abort();
+      if (result.code !== 'refused' && input.type === 'stop') { publicationAbort?.abort(); provider.invalidate(); }
       return result;
     } }),
+    provider: provider.controls,
     async admitSource(expectedDocument) {
       if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
       if (publishing) return refused('busy');
@@ -199,6 +221,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       clearRegion(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       native = next; bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
       const source = next.getSource();
+      provider.bindSource(source);
       controller.host.notify({ type: 'source-changed', source });
       const result = controller.client.dispatch({ type: 'reconcile-source', source });
       return result.code === 'refused' ? result : { code: 'admitted' as const };
@@ -217,6 +240,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       try {
         const outcome = await native.keep(original, publicationAbort.signal);
         if (outcome.code === 'committed') {
+          provider.recordCommitted(outcome.anchor.currentSource);
           const live = read();
           if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
             bound = live; boundModel = JSON.stringify(live.document);
@@ -281,7 +305,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (disposed) return;
       disposed = true; admission += 1; publicationAbort?.abort();
       unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
-      clearRegion(); controller.host.dispose(); native?.dispose(); frames.clear();
+      clearRegion(); controller.host.dispose(); provider.dispose(); native?.dispose(); frames.clear();
     },
   };
   return Object.freeze(session);
