@@ -10,7 +10,8 @@ import { bindCreativePartnerSeriesSourceV1, creativePartnerSeriesTargetIsOpenV1,
 
 const factory = vi.hoisted(() => vi.fn<(input: Pick<CreativePartnerSeriesRuntimeDepsV1, 'readKeptGraph' | 'isOpen'>) => CreativePartnerSeriesRuntimeV1>());
 vi.mock('@/automationRuntime/creativePartnerSeriesRuntime', () => ({ createCreativePartnerSeriesRuntimeV1: factory }));
-const fake = (): CreativePartnerSeriesRuntimeV1 => ({ getSnapshot: () => ({ preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [], putBackReview: null, putBackJournals: [] }), subscribe: () => () => undefined,
+const fake = (): CreativePartnerSeriesRuntimeV1 => ({ getSnapshot: () => ({ sourceInspection: null, preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [], putBackReview: null, putBackJournals: [] }), subscribe: () => () => undefined,
+  inspectSource: vi.fn(async () => false), assessNeutral: vi.fn(() => null), closeSourceInspection: vi.fn(),
   prepare: vi.fn(async () => false), prepareKeep: vi.fn(async () => false), keep: vi.fn(async () => false), preparePutBack: vi.fn(async () => false), putBack: vi.fn(async () => false), createRemaining: vi.fn(() => null), stop: vi.fn(), dispose: vi.fn() });
 afterEach(() => { disposeCreativePartnerSeriesHostV1(); factory.mockReset(); clearProjectDocumentLinks(); useEditorStore.setState({ document: null }); useDocumentTabsStore.setState({ tabs: [] }); });
 
