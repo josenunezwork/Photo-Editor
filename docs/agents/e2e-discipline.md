@@ -110,7 +110,7 @@ unanchored, so a fragment such as `home-library\.spec\.ts` also collects
 | `automation-execution-gate.spec.ts`, `theme-appearance.spec.ts`, `ux-intuitiveness.spec.ts` | 3 | `playwright.config.ts` / `chromium-desktop`: exact basename alternatives | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `creative-studio-artifact.spec.ts` | 1 | `playwright.config.ts` / `chromium-desktop`: exact basename | dev server; file-level 390 × 720 viewport override | `npm run test:e2e` |
 | `responsive-canary.spec.ts` | 1 | `playwright.config.ts` / `chromium-narrow`: exact basename | dev server, narrow viewport | `npm run test:e2e` |
-| `hosted-access.spec.ts`, `hosted-projects-sync.spec.ts` | 2 | `playwright.config.ts` / `chromium-hosted`: exact basename alternatives | hosted-mode dev server with test runtime configuration | `npm run test:e2e` |
+| `hosted-access.spec.ts`, `hosted-erase-context.spec.ts`, `hosted-projects-sync.spec.ts` | 3 | `playwright.config.ts` / `chromium-hosted`: exact basename alternatives | hosted-mode dev server with test runtime configuration | `npm run test:e2e` |
 | `docs-screenshots.spec.ts` | 1 | `playwright.docs.config.ts` / implicit unnamed project: exact basename | dev server, documentation capture viewport | `npm run docs:screenshots` |
 
 Eight non-spec files also live in `tests/e2e/`. `helpers.ts` is shared Playwright support.
