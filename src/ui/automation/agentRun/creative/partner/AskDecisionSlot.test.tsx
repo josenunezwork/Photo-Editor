@@ -157,16 +157,49 @@ describe('Ask single decision and exact review presentation', () => {
     expect(screen.queryByText(ASK_COPY.keptReceipt)).toBeNull();
   });
 
-  it('a partial Keep receipt keeps the partial disposition', async () => {
+  it('a partial Keep receipt keeps the partial disposition the runtime settled on', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const unmet = { ...checked.brief!.clauses[0]!, clauseId: 'clause-unsupported', wording: 'Remove the car',
       support: 'unsupported' as const, assessment: 'unserved' as const, operation: null };
-    const input = props({ ...checked, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
-      brief: { ...checked.brief!, clauses: [{ ...checked.brief!.clauses[0]!, assessment: 'mechanically-verified' as const }, unmet] } });
-    render(<AskDecisionSlot {...input} />);
+    const kept: CreativeAssignmentViewV1 = { ...checked, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
+      announcement: { id: 'announcement-partial', code: 'partial' },
+      brief: { ...checked.brief!, clauses: [{ ...checked.brief!.clauses[0]!, assessment: 'mechanically-verified' as const }, unmet] } };
+    const input = props(kept);
+    const rendered = render(<AskDecisionSlot {...input} />);
     expect(screen.getByRole('heading', { name: ASK_COPY.partial })).not.toBeNull();
     expect(screen.getByText(ASK_COPY.keptReceipt)).not.toBeNull();
     expect(screen.queryByRole('heading', { name: ASK_COPY.kept })).toBeNull();
+    // CP1 §8 / R70: the same listed clause, carried in from an earlier submission, leaves the
+    // kept result complete. The runtime says so by settling on `committed`, and the receipt
+    // follows it rather than counting the clauses still on screen.
+    rendered.rerender(<AskDecisionSlot {...input} view={{ ...kept, announcement: { id: 'announcement-kept', code: 'committed' } }} />);
+    expect(screen.getByRole('heading', { name: ASK_COPY.kept })).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: ASK_COPY.partial })).toBeNull();
+  });
+
+  it('a carried unmet clause never turns a complete checked draft into a partial one', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    // The R70 shape: the runtime reported the ordinary keep review for this request and one
+    // clause from an earlier submission is still listed with its unmet state.
+    const carried = { ...checked.brief!.clauses[0]!, clauseId: 'clause-carried', wording: 'Give it a vintage film look',
+      support: 'unsupported' as const, assessment: 'unserved' as const, operation: null };
+    const view: CreativeAssignmentViewV1 = { ...checked, decision: null,
+      brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, carried] } };
+    const input = props(view);
+    const rendered = render(<AskDecisionSlot {...input} />);
+    expect(screen.getByRole('heading', { name: ASK_DECISION_COPY['keep-review'] })).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: ASK_COPY.partial })).toBeNull();
+    expect(screen.getByRole('button', { name: ASK_COPY.keep })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.keepPartial })).toBeNull();
+    expect(screen.getByText(ASK_COPY.keepDetail)).not.toBeNull();
+    expect(screen.queryByText(ASK_COPY.keepPartialDetail)).toBeNull();
+    // A request that really is partial still says so, with the same clause listed.
+    const decision = { decisionId: 'partial-2', kind: 'partial' as const, attempt: creativeAssignmentAttemptFixtureV1(),
+      branchIds: ['branch-1'], clauseIds: ['clause-carried'], delegatedResolutionAllowed: false };
+    rendered.rerender(<AskDecisionSlot {...input} view={{ ...view, decision }} />);
+    expect(screen.getByRole('heading', { name: ASK_COPY.partial })).not.toBeNull();
+    expect(screen.getByRole('button', { name: ASK_COPY.keepPartial })).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.keepPartialDetail)).not.toBeNull();
   });
 
   it('a rejected Keep reports failure without claiming an edit was saved', async () => {

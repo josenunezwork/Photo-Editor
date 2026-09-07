@@ -3,8 +3,7 @@ import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/age
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { AskProgressiveDisplay, AskSlots } from './askPresentationTypes';
-import { askUnmetClauses } from './AskConversation';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_DECISION_COPY, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY, askKeptChanges } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_DECISION_COPY, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY, askKeptChanges, askKeptPartial } from './askCopy';
 
 /** Presentation guard only; every Keep is revalidated at the host's private boundary. */
 export function askCanReviewKeep(view: CreativeAssignmentViewV1): boolean {
@@ -37,8 +36,14 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
   const [failure, setFailure] = useState<string | null>(null);
   const recovery = view.publication === 'uncertain' || view.decision?.kind === 'recovery';
   const decision = view.decision;
-  const unmet = askUnmetClauses(view);
-  const partial = decision?.kind === 'partial' || unmet.length > 0;
+  // CP1 §8 / R70: Partial is the disposition the runtime reported for THIS request. A clause
+  // carried in from an earlier submission stays listed in the unmet card without making this
+  // result partial, so the listed clauses may not be re-derived into a disposition here — that
+  // would relabel a complete draft's control `Keep Supported Changes` and give it a reason
+  // sentence about "your request" that belongs to an earlier one. The kept receipt reads the
+  // runtime's own settled disposition, because Keep clears the decision.
+  const partial = decision?.kind === 'partial';
+  const keptPartial = askKeptPartial(view);
   const pending = pendingReview !== null && pendingReview === view.publicationReview?.reviewId;
   // CP1 §7 "Progressive render": the real pixels are displayed and exact proof has not
   // finished. Presentation states the reason and refuses Keep independently of whatever
@@ -79,7 +84,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
     className={`grid shrink-0 gap-2 border-t border-border px-3 py-3 [@media(max-height:640px)]:gap-1 [@media(max-height:640px)]:py-2 ${recovery ? 'bg-warn-surface' : 'bg-panel'}`}>
     <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className="text-[12px] font-medium text-primary outline-none">
       {recovery ? ASK_DECISION_COPY.recovery : view.publication === 'committing' ? ASK_COPY.keeping
-        : receipt ? partial ? ASK_COPY.partial : ASK_COPY.kept
+        : receipt ? keptPartial ? ASK_COPY.partial : ASK_COPY.kept
         : decision ? ASK_DECISION_COPY[decision.kind] : partial ? ASK_COPY.partial : ASK_DECISION_COPY['keep-review']}
     </h3>
     {recovery ? <><p className="text-[12px] leading-5 text-primary">{ASK_COPY.recovery}</p>

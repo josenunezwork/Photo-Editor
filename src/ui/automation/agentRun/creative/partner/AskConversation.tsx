@@ -1,9 +1,13 @@
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskMessage } from './askPresentationTypes';
-import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY } from './askCopy';
+import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askKeptPartial } from './askCopy';
 
-export function askUnmetClauses(view: CreativeAssignmentViewV1): readonly CreativeAssignmentClauseV1[] {
+/**
+ * The clauses this assignment has not served. They are listed, never counted into a disposition:
+ * only the runtime decides whether a result is Partial (CP1 §8), so this stays module-local.
+ */
+function askUnmetClauses(view: CreativeAssignmentViewV1): readonly CreativeAssignmentClauseV1[] {
   return view.brief?.clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided'
     || clause.support === 'needs-target' || clause.support === 'needs-clarification'
     || clause.assessment === 'contradicted' || clause.assessment === 'unserved') ?? [];
@@ -29,7 +33,11 @@ export function AskConversation({ view, messages = [] }: AskConversationProps) {
       </li>)}</ul>
     </details> : null}
     {unmet.length > 0 ? <section className="rounded border border-warn-border bg-warn-surface p-3" aria-label={ASK_COPY.remaining}>
-      <h3 className="font-medium">{view.currentDraft ? ASK_COPY.partial : ASK_COPY.remaining}</h3>
+      {/* CP1 §8 / R70: "Partial Draft" is the disposition of this result, not a count of the
+          clauses listed below. A clause carried in from an earlier submission that the current
+          request never claimed leaves the result complete, so the card goes back to naming what
+          is still to address — which is also what its own accessible name says. */}
+      <h3 className="font-medium">{view.decision?.kind === 'partial' || askKeptPartial(view) ? ASK_COPY.partial : ASK_COPY.remaining}</h3>
       <ul className="mt-2 grid gap-2">{unmet.map(clause => <li key={clause.clauseId}><p className="break-words">{clause.wording}</p>
         <p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]}</p></li>)}</ul>
     </section> : null}

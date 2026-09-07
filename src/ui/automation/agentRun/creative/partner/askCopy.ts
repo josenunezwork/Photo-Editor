@@ -128,6 +128,20 @@ export function askKeptChanges(view: CreativeAssignmentViewV1): readonly Creativ
       || clause.assessment === 'human-confirmed')) ?? [];
 }
 
+/**
+ * CP1 §8 / R70: whether the *kept* result is Partial. "Partial Draft" is the disposition the
+ * runtime reported for one request, never a count of the clauses on screen — a clause carried in
+ * from an earlier submission stays listed without making this result partial.
+ *
+ * Before Keep the runtime states that disposition in `view.decision`. Keep clears the decision, so
+ * the kept receipt reads the runtime's own settled announcement instead: `publication-settled`
+ * computes it from the brief and already excludes carried clauses. The UI cannot honestly
+ * re-derive it, because it cannot tell a carried clause from a current one.
+ */
+export function askKeptPartial(view: CreativeAssignmentViewV1): boolean {
+  return view.publication === 'committed' && view.announcement?.code === 'partial';
+}
+
 export function askCharacterCount(length: number, limit: number): string {
   return `${length.toString()} / ${limit.toString()}`;
 }
