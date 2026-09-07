@@ -21,6 +21,8 @@ export interface AskMessage {
 }
 
 export interface AskSlots {
+  /** Explicit source/history review actions; the host owns their eligibility and lifetime. */
+  readonly sourceActions?: ReactNode;
   readonly context?: ReactNode;
   readonly activity?: ReactNode;
   readonly advanced?: ReactNode;

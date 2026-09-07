@@ -16,6 +16,8 @@ export const ASK_COPY = Object.freeze({
   initialPlaceholder: 'Describe the change you want', correctionPlaceholder: 'Continue shaping this photo',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
+  tryRevision: 'Try This Revision',
+  revisionDetail: 'Prepare another draft for the unresolved part of your request. Your current result stays available.',
   shortcut: 'Cmd/Ctrl+Enter to send; Enter for a new line',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'Create Document',
   noSourceDraft: 'Your words are ready. Choose a photo, then send your request when you are ready.',
@@ -72,6 +74,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
 };
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {
+  'revision-choice': 'Try Another Revision',
   'meaningful-local': 'Choose a Direction', taste: 'Choose a Direction', clarification: 'One Detail to Resolve',
   permission: 'Review Sharing', target: 'Review the Area', constraint: 'Resolve This Constraint',
   'keep-review': 'Review This Draft', partial: ASK_COPY.partial, 'no-change': 'No Change Recommended', recovery: 'Review Required',

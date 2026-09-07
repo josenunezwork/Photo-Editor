@@ -101,6 +101,7 @@ export function AskExperience(props: AskExperienceProps) {
         </div> : null}
         {view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
+        {slots?.sourceActions}
         <div className="flex flex-wrap gap-3">
           {view.actions.stop.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
           {view.actions.continue.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
@@ -126,6 +127,7 @@ export function AskExperience(props: AskExperienceProps) {
       </div>
     </>}
     decision={<AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
+      onChooseDirection={emit}
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
     composer={<AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit} disabledReason={disabledReason}

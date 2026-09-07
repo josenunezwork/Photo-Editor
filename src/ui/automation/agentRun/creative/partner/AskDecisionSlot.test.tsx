@@ -13,6 +13,32 @@ function props(view: CreativeAssignmentViewV1, overrides: Partial<AskDecisionSlo
 }
 
 describe('Ask single decision and exact review presentation', () => {
+  it('uses the typed revision decision and exact context without granting Keep', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const decision = { decisionId: 'ordinary-opaque-id', kind: 'revision-choice' as const, attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: ['clause-1'], delegatedResolutionAllowed: false };
+    const view = { ...checked, decision, actions: { ...checked.actions, 'choose-direction': { enabled: true as const } } };
+    const onChooseDirection = vi.fn();
+    const input = props(view, { onChooseDirection });
+    const rendered = render(<AskDecisionSlot {...input} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.tryRevision }));
+    expect(onChooseDirection).toHaveBeenCalledExactlyOnceWith({ type: 'choose-direction', decisionId: decision.decisionId, branchId: 'branch-1', context: checked.inputContext });
+    expect(input.onKeep).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+    rendered.rerender(<AskDecisionSlot {...input} view={{ ...view, decision: { ...decision, decisionId: 'looks-like:revision-choice', kind: 'meaningful-local' } }} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.tryRevision })).toBeNull();
+  });
+
+  it('disables revision preparation when its current action is unavailable', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const decision = { decisionId: 'revision-1', kind: 'revision-choice' as const, attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: ['clause-1'], delegatedResolutionAllowed: false };
+    const onChooseDirection = vi.fn();
+    render(<AskDecisionSlot {...props({ ...checked, decision, actions: { ...checked.actions, 'choose-direction': { enabled: false, reason: 'stale-context' } } }, { onChooseDirection })} />);
+    const control = screen.getByRole('button', { name: ASK_COPY.tryRevision }) as HTMLButtonElement;
+    expect(control.disabled).toBe(true);
+    fireEvent.click(control);
+    expect(onChooseDirection).not.toHaveBeenCalled();
+  });
+
   it('dispatches the exact review only once while a Keep promise is pending', async () => {
     const view = await creativeAssignmentCheckedViewFixtureV1();
     let settle: (() => void) | undefined;

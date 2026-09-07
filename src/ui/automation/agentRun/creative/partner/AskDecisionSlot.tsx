@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { AskSlots } from './askPresentationTypes';
 import { askUnmetClauses } from './AskConversation';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_DECISION_COPY, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY } from './askCopy';
@@ -24,9 +25,10 @@ export interface AskDecisionSlotProps {
   readonly onUseCurrentPhoto: () => void;
   readonly onReply: () => void;
   readonly headingRef?: Ref<HTMLHeadingElement>;
+  readonly onChooseDirection?: (input: Extract<CreativeAssignmentInputV1, { type: 'choose-direction' }>) => void;
 }
 
-export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onReply, headingRef }: AskDecisionSlotProps) {
+export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onReply, headingRef, onChooseDirection }: AskDecisionSlotProps) {
   const id = useId();
   const pendingRef = useRef<string | null>(null);
   const [pendingReview, setPendingReview] = useState<string | null>(null);
@@ -71,6 +73,16 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
       {decision?.kind === 'recovery' && external?.decisionId === decision.decisionId ? external.content : null}</>
       : view.publication === 'committing' ? <p className="text-[12px] leading-5 text-secondary">{view.successor ? ASK_COPY.keepQueued : ASK_COPY.keeping}</p>
       : external && external.decisionId === decision?.decisionId ? external.content
+      : decision?.kind === 'revision-choice' ? <>
+        <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.revisionDetail}</p>
+        <button type="button" className={ASK_PRIMARY_CLASS}
+          disabled={!onChooseDirection || !view.actions['choose-direction'].enabled || !view.inputContext || decision.branchIds.length !== 1 || decision.clauseIds.length !== 1}
+          onClick={() => {
+            if (onChooseDirection && view.actions['choose-direction'].enabled && view.inputContext && decision.branchIds.length === 1 && decision.clauseIds.length === 1) {
+              onChooseDirection({ type: 'choose-direction', decisionId: decision.decisionId, branchId: decision.branchIds[0], context: view.inputContext });
+            }
+          }}>{ASK_COPY.tryRevision}</button>
+      </>
       : decision?.kind === 'no-change' ? <>
         <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noChange}</p>
         <button type="button" className={ASK_CONTROL_CLASS} onClick={onUseCurrentPhoto} disabled={!view.actions['dismiss-preview'].enabled}>{ASK_COPY.noChangeAction}</button>
