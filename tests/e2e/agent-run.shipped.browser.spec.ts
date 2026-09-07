@@ -6,6 +6,7 @@ import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
 
 const R2_BACKGROUND_GOAL = 'Select the background, mask it, and add a vignette.';
 
@@ -495,13 +496,29 @@ test('works offline after first Agent Run open and reports the honest first-open
   // may only demand honesty — never a composer the artifact could not load.
   await expect(coldPage.getByText(/Loading Agent Run|Could Not Load|reload/i).first()).toBeVisible();
   await expect(askComposer(coldPage)).toHaveCount(0);
-  // The failure escalates all the way to the app-wide preload boundary, which
-  // replaces the editor — and with it the open document and the automation
-  // bridge. CP17 left the Ask-local load boundary written but unmounted, so
-  // this half pins the boundary the artifact ACTUALLY reaches rather than
-  // demanding a recovery it does not yet ship. When that local boundary is
-  // mounted, tighten this to "the editor and its document survive".
-  await expect(coldPage.locator('[data-lazy-boundary="preload-failed"]')).toBeVisible();
+  // The Ask-local load boundary is mounted now: `AppShell` wraps the workspace
+  // Suspense in `AskWorkspaceLoadBoundary`, so the failure stops inside the
+  // workspace host instead of escalating to the app-wide preload boundary that
+  // replaces the whole editor. This half therefore pins what CP17's note asked
+  // for once the boundary shipped — the editor and its document survive.
+  const recovery = coldPage.getByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
+  await expect(recovery).toBeVisible();
+  await expect(recovery).toContainText(ASK_WORKSPACE_LOAD_COPY.message);
+  // A module-scope `React.lazy` caches its rejection, so a Retry that cannot
+  // retry — or a reload that would discard the open document — would be a lie.
+  await expect(recovery.getByRole('button', { name: /reload|retry|try again/iu })).toHaveCount(0);
+  await expect(coldPage.locator('[data-lazy-boundary="preload-failed"]')).toHaveCount(0);
+  // Outside the boundary: the editor, the seven-layer document and the shipped
+  // automation bridge that reads it are all still there.
+  await expect(coldPage.locator('#canvas-workspace')).toBeVisible();
+  expect((await shippedStatus(coldPage)).structure.layerCount).toBe(7);
+  // Back to Editor is the offered recovery, and it takes it.
+  const back = recovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor, exact: true });
+  await expect(back).toBeFocused();
+  await back.click();
+  await expect(recovery).toHaveCount(0);
+  await expect(coldPage.locator('#canvas-workspace')).toBeVisible();
+  expect((await shippedStatus(coldPage)).structure.layerCount).toBe(7);
   await coldContext.close();
 
   const warmContext = await browser.newContext();
