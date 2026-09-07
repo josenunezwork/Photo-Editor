@@ -376,8 +376,16 @@ export const AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-automation-workspac
 export const CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-creative-studio-root';
 
 export function isAutomationWorkspaceTarget(target: EventTarget | null): boolean {
-  return typeof HTMLElement !== 'undefined'
-    && target instanceof HTMLElement
+  // An icon-only control's pointer target is the lucide `<svg>`/`<path>`, which is an
+  // SVGElement, not an HTMLElement. `closest` is defined on Element, so the narrower check
+  // only made every icon button invisible to this exemption — and the canvas tab-transition
+  // fence then cancelled the press at `pointerdown`, suppressing the compatibility `click`
+  // altogether (R74). The boundary itself is unchanged: only targets inside the two marked
+  // subtrees are exempt. `Element` is preferred; `HTMLElement` is the fallback for hosts
+  // that define only it (the shell's stub test environment).
+  const base = typeof Element !== 'undefined' ? Element : typeof HTMLElement !== 'undefined' ? HTMLElement : null;
+  return base !== null
+    && target instanceof base
     && (target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`) !== null
       || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`) !== null);
 }

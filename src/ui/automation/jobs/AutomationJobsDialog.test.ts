@@ -677,7 +677,7 @@ describe('R74 — the inbox header Close control is reachable while the batch ru
     expect(closeControl).toMatch(/<X\b[^>]*className="[^"]*pointer-events-none/u);
   });
 
-  it('states the exemption the icon rule depends on: an SVG target is not exempt, the button is', () => {
+  it('states the exemption the icon rule no longer depends on: an SVG target inside the host is exempt, like the button', () => {
     // The production predicate, not a restatement of it. If `keymap` ever
     // accepts an `Element`, this goes red and the class above can be dropped.
     const host = document.createElement('div');
@@ -691,7 +691,10 @@ describe('R74 — the inbox header Close control is reachable while the batch ru
     document.body.append(host);
 
     expect(isAutomationWorkspaceTarget(button)).toBe(true);
-    expect(isAutomationWorkspaceTarget(path)).toBe(false);
+    // R74's general repair (`isAutomationWorkspaceTarget` accepts any Element inside the
+    // boundary): the icon's own hit-testing opt-out stays right on its merits, but a press
+    // that does land on the SVG is exempt too. Reverting the keymap to HTMLElement turns this red.
+    expect(isAutomationWorkspaceTarget(path)).toBe(true);
 
     host.remove();
   });

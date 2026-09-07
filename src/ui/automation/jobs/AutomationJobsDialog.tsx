@@ -2027,15 +2027,15 @@ export function AutomationJobsDialog({
                   runner is opening or closing its disposable document tabs,
                   `CanvasView` blocks `pointerdown`/`click` globally and exempts
                   only automation-workspace targets, and that exemption
-                  (`isAutomationWorkspaceTarget`) requires an `HTMLElement`. An
+                  (`isAutomationWorkspaceTarget`) required an `HTMLElement` until
+                  it was widened to any `Element` inside the boundary. An
                   `<svg>`/`<path>` is an `SVGElement`, so a click landing on the
                   icon was refused the exemption, cancelled at `pointerdown`, and
                   never became a `click` at all — the inbox stayed open with no
                   actionability error to show for it. Keeping the icon out of
-                  hit testing makes the button itself the target, which is the
-                  `HTMLElement` inside `data-automation-workspace-host` the
-                  exemption was written for. `AutomationJobsDialog.test.ts` pins
-                  both halves.
+                  hit testing stays right on its own merits: the button is the
+                  control, so the button is the target. `AutomationJobsDialog.test.ts`
+                  pins both the icon rule and the widened exemption.
                 */}
                 <X aria-hidden="true" className="pointer-events-none h-5 w-5" />
               </button>
