@@ -13,6 +13,7 @@ import type {
   CreativeAssignmentPublicationReviewV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { createCreativeAssignmentCoordinatorV1, type CreativeAssignmentCoordinatorOptionsV1 } from './assignmentCoordinator';
 
 function deferred<T>() {
@@ -1237,4 +1238,191 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.observe.mock.calls[0]![0].contextMaterial).toBeNull();
   });
 
+});
+
+/**
+ * R70/R71/R83. Everything here drives the controller the way the canvas host drives it: the
+ * production local grammar interprets, the native stage returns a checked frame, and the host
+ * channel supplies the progressive display. No brief is hand-written to force an outcome.
+ */
+describe('Creative Partner carried clauses, host preview and protection proof', () => {
+  /** The product's own interpreter, so a carried clause is produced the way the product makes one. */
+  function local(options: Partial<CreativeAssignmentCoordinatorOptionsV1> = {}) {
+    const f = fixture(false, options);
+    f.stages.interpret.mockImplementation(async (request) => interpretCreativeAssignmentLocallyV1(request));
+    return f;
+  }
+  const clausesOf = (controller: CreativeAssignmentControllerV1, wording: string) =>
+    controller.client.getView().brief?.clauses.filter((clause) => clause.wording === wording) ?? [];
+  const clauseOf = (controller: CreativeAssignmentControllerV1, wording: string) => clausesOf(controller, wording)[0] ?? null;
+
+  it('leaves an unmet clause from an earlier submission listed while the next request completes', async () => {
+    const f = local();
+    f.send('Give it a vintage film look');
+    await until(f.controller, (view) => view.refusal !== null);
+    expect(f.controller.client.getView().refusal).toBe('unsupported');
+    const carried = clauseOf(f.controller, 'Give it a vintage film look');
+    expect(carried?.support).toBe('unsupported');
+
+    f.send('Make it warmer');
+    await finished(f.controller);
+    const view = f.controller.client.getView();
+    // CP1 §5: the carried clause keeps its place and its unmet state...
+    expect(clauseOf(f.controller, 'Give it a vintage film look')).toEqual({ ...carried, assessment: 'unserved' });
+    // ...and R70: it does not make this executable request a Partial Draft.
+    expect(view.decision).toBeNull();
+    expect(view.execution).toBe('idle');
+    expect(view.announcement?.code).toBe('draft-ready');
+    expect(clauseOf(f.controller, 'Make it warmer')?.assessment).toBe('mechanically-verified');
+    prepareReview(f.controller);
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(true);
+  });
+
+  it('reports a Keep as committed while an earlier unmet clause is still listed', async () => {
+    const f = local();
+    f.send('Give it a vintage film look');
+    await until(f.controller, (view) => view.refusal !== null);
+    f.send('Make it warmer');
+    await finished(f.controller);
+    const review = beginKeep(f.controller);
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    const view = f.controller.client.getView();
+    expect(view.publication).toBe('committed');
+    expect(view.announcement?.code).toBe('committed');
+    expect(clauseOf(f.controller, 'Give it a vintage film look')?.support).toBe('unsupported');
+  });
+
+  it('still refuses a new request that is itself unsupported after an unmet clause was carried in', async () => {
+    const f = local();
+    f.send('Give it a vintage film look');
+    await until(f.controller, (view) => view.refusal !== null);
+    f.send('Give it a painterly feel');
+    await until(f.controller, (view) => view.refusal === 'unsupported' && view.brief!.clauses.length === 2);
+    // Only the current submission decides — and this one asked for nothing this workflow can serve.
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.controller.client.getView().currentDraft).toBeNull();
+  });
+
+  it('answers for its own unmet clause and only its own when the same request is repeated', async () => {
+    const f = local();
+    f.send('Brighten the sky');
+    await finished(f.controller);
+    const first = clauseOf(f.controller, 'Brighten the sky');
+    expect(first?.support).toBe('needs-target');
+    expect(f.controller.client.getView().decision?.clauseIds).toEqual([first!.clauseId]);
+    // Asked again, the request still owns the area it never named — but it answers for its own
+    // clause, not for the one the earlier submission left behind.
+    f.send('Brighten the sky');
+    await finished(f.controller);
+    const view = f.controller.client.getView();
+    expect(clausesOf(f.controller, 'Brighten the sky')).toHaveLength(2);
+    expect(view.decision?.kind).toBe('partial');
+    expect(view.decision?.clauseIds).toHaveLength(1);
+    expect(view.decision?.clauseIds).not.toContain(first!.clauseId);
+  });
+
+  it('keeps a clause this submission re-addressed as its own unresolved work', async () => {
+    const f = fixture();
+    const unmet = unservedClause('Make it warmer or cooler', 'clause-1', 'needs-clarification');
+    const exposure = { instanceId: 'exposure', scope: { kind: 'whole-photo' as const }, kind: 'exposure' as const, exposureMilliEv: 250 };
+    const executable = { clauseId: 'clause-2', wording: 'Make it brighter', required: true, acceptanceMethod: 'mechanical' as const,
+      operation: { kind: 'exposure' as const, exposureMilliEv: 250 }, scope: { kind: 'whole-photo' as const },
+      support: 'executable' as const, assessment: 'unattempted' as const, dependsOn: [], conflictsWith: [] };
+    f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted',
+      graph: { ...request.graph, operations: [exposure] }, brief: { ...request.brief, clauses: [unmet] } }));
+    f.send('Make it warmer or cooler');
+    await finished(f.controller);
+    expect(f.controller.client.getView().decision?.clauseIds).toEqual(['clause-1']);
+    // A reply that re-states the same clause, alongside work this submission can do, still owns the
+    // question: the interpreter replaced that clause, so it is current work and not carried.
+    f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted',
+      graph: { ...request.graph, operations: [exposure] },
+      brief: { ...request.brief, clauses: [{ ...unmet, wording: 'Warmer or cooler, you choose' }, executable] } }));
+    f.send('Warmer or cooler, you choose, and make it brighter');
+    await finished(f.controller);
+    const view = f.controller.client.getView();
+    expect(view.decision?.kind).toBe('partial');
+    expect(view.decision?.clauseIds).toEqual(['clause-1']);
+    expect(view.announcement?.code).toBe('partial');
+  });
+
+  it('keeps the earlier gate when a submission produced nothing that can be told from the carry', async () => {
+    const f = fixture();
+    const unmet = unservedClause('Make it warmer or cooler', 'clause-1', 'needs-clarification');
+    f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted', graph: request.graph,
+      brief: { ...request.brief, clauses: [unmet] } }));
+    f.send('Make it warmer or cooler');
+    await finished(f.controller);
+    expect(f.controller.client.getView().decision?.clauseIds).toEqual(['clause-1']);
+    // The interpreter hands back exactly what it was given: nothing here distinguishes a repeat of
+    // the same unanswered wording from a carry, so this submission may not be given a weaker gate.
+    f.send('Make it warmer or cooler');
+    await finished(f.controller);
+    const view = f.controller.client.getView();
+    expect(view.brief!.clauses).toHaveLength(1);
+    expect(view.decision?.kind).toBe('partial');
+    expect(view.decision?.clauseIds).toEqual(['clause-1']);
+  });
+
+  it('reports the host preview as a progressive draft and the settled frame as a checked one', async () => {
+    let shown: Readonly<{ attemptId: string; branchId: string; graphDigest: string }> | null = null;
+    const listeners = new Set<() => void>();
+    const progressiveDisplay = { get: () => shown, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
+    const display = (next: typeof shown) => { shown = next; for (const listener of [...listeners]) listener(); };
+    const render = deferred<CreativeAssignmentNativeResultV1>();
+    const f = fixture(false, { progressiveDisplay });
+    let pending: Parameters<CreativeAssignmentStagePortsV1['render']>[0] | null = null;
+    f.stages.render.mockImplementationOnce(async (request) => { pending = request; return render.promise; });
+    f.send();
+    await until(f.controller, (view) => view.execution === 'rendering');
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+    expect(f.controller.client.getView().presentation).toBe('live-document');
+    const request = pending!;
+    display({ attemptId: request.attempt.attemptId, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest });
+    // The displayed pixels are real but unchecked: the view says preview, never checked draft.
+    expect(f.controller.client.getView().presentation).toBe('progressive-draft');
+    render.resolve(prepared(request));
+    await finished(f.controller);
+    // The exact frame is the flip, and the host's record of the same draft may not undo it.
+    expect(f.controller.client.getView().presentation).toBe('exact-draft');
+    display({ ...shown! });
+    expect(f.controller.client.getView().presentation).toBe('exact-draft');
+    prepareReview(f.controller);
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(true);
+  });
+
+  it('restores its own presentation when the host preview clears, and stays dismissed if dismissed', async () => {
+    let shown: Readonly<{ attemptId: string; branchId: string; graphDigest: string }> | null = null;
+    const listeners = new Set<() => void>();
+    const progressiveDisplay = { get: () => shown, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
+    const display = (next: typeof shown) => { shown = next; for (const listener of [...listeners]) listener(); };
+    const f = fixture(false, { progressiveDisplay });
+    f.send(); await finished(f.controller);
+    expect(f.controller.client.getView().presentation).toBe('exact-draft');
+    display({ attemptId: 'attempt-later', branchId: 'branch-later', graphDigest: 'e'.repeat(64) });
+    expect(f.controller.client.getView().presentation).toBe('progressive-draft');
+    display(null);
+    expect(f.controller.client.getView().presentation).toBe('exact-draft');
+    expect(f.controller.client.dispatch({ type: 'dismiss-preview' }).code).toBe('accepted');
+    display({ attemptId: 'attempt-later', branchId: 'branch-later', graphDigest: 'e'.repeat(64) });
+    // A person who put the live document back is looking at the live document.
+    expect(f.controller.client.getView().presentation).toBe('live-document');
+  });
+
+  it('refuses a protected draft whose protected-reference proof is missing before it is shown', async () => {
+    const f = fixture();
+    const region = creativeAssignmentRegionFixtureV1();
+    f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted', brief: request.brief,
+      graph: { ...request.graph, regions: [region], protection: { regionId: region.regionId, referenceBranchId: 'branch-0',
+        referenceFrameId: 'frame-0', referenceGraphDigest: 'c'.repeat(64) },
+      operations: [{ instanceId: 'exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 250 }] } }));
+    const seen: (CreativeAssignmentDraftV1 | null)[] = [];
+    f.controller.client.subscribe(() => { seen.push(f.controller.client.getView().currentDraft); });
+    f.send();
+    await until(f.controller, (view) => view.refusal !== null);
+    expect(f.controller.client.getView().refusal).toBe('proof-unavailable');
+    // The protected draft is never presented as the current draft, and no review is asked for it.
+    expect(seen.every((draft) => draft === null)).toBe(true);
+    expect(f.stages.evaluate).not.toHaveBeenCalled();
+  });
 });

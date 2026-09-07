@@ -14,11 +14,11 @@ import type {
   CreativeAssignmentContextInstallationRefusalV1, CreativeAssignmentContextInstallationResultV1,
 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type {
-  CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDraftV1, CreativeAssignmentDecisionV1, CreativeAssignmentDemonstrationV1,
+  CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentClauseV1, CreativeAssignmentDraftV1, CreativeAssignmentDecisionV1, CreativeAssignmentDemonstrationV1,
   CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1,
   CreativeAssignmentRefusalV1, CreativeAssignmentSourceV1, ProjectContextManifestV1, ProjectContextMaterialV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type { CreativeAssignmentPresentationV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createTasteActivityV1, offerTasteQuestionV1, answerTasteQuestionV1, widenTasteActivityV1, finishTasteActivityV1, type TasteAnswerV1, type TasteActivityV1 } from '@/lib/automation/agent/creativePartner/taste/tasteDecision';
 import { createTasteExperimentV1, refineTasteExperimentV1, widenTasteExperimentV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { refineCreativeAssignmentTasteClauseV1 } from '@/lib/automation/agent/creativePartner/taste/tasteClauseRefinement';
@@ -62,6 +62,16 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   }>;
   /** Trusted CP06 admission; a model-authored or merely parsed graph is insufficient. */
   readonly admitRevision?: (request: CreativeAssignmentStageRequestV1 & Readonly<{ draft: CreativeAssignmentDraftV1; clauseId: string }>, signal: AbortSignal) => CreativeAssignmentRevisionAdmissionV1 | Promise<CreativeAssignmentRevisionAdmissionV1>;
+  /**
+   * CP02's displayed-preview channel, read only (R71). The host reports the settled progressive
+   * preview it is actually showing, so the view can say `progressive-draft` instead of asserting a
+   * checked draft it does not have. Reading it mints no frame, review or Keep authority: the
+   * coordinator's own exact settlement remains the only thing that can report `exact-draft`.
+   */
+  readonly progressiveDisplay?: Readonly<{
+    get(): Readonly<{ attemptId: string; branchId: string; graphDigest: string }> | null;
+    subscribe(listener: () => void): () => void;
+  }>;
 }
 
 type CreativeAssignmentRevisionAdmissionV1 = Readonly<{
@@ -118,6 +128,17 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   let lastDirectParent: string | null = null;
   let presentationDismissed = false;
   let attemptSerial = 0;
+  /**
+   * R71: what the coordinator itself last reported, kept apart from the host's preview so that
+   * clearing the preview restores the coordinator's own truth rather than inventing a draft state.
+   */
+  let ownPresentation: CreativeAssignmentPresentationV1 = state.view.presentation;
+  /**
+   * CP1 §5 / R70: clauses the current submission inherited from an earlier one and did not
+   * re-address. They stay listed with the unmet state they already had, and only explicit
+   * withdrawal removes them, but they are not part of what this submission asked for.
+   */
+  let carriedUnmetClauseIds: ReadonlySet<string> = new Set<string>();
 
   const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentDispatchResultV1 => Object.freeze({ code: 'refused', reason });
   // Acknowledged installation refusals are a narrower closed set than dispatch refusals; the host
@@ -126,12 +147,57 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   const announce = (code: NonNullable<CreativeAssignmentViewV1['announcement']>['code']) =>
     Object.freeze({ id: `${state.view.sessionId}:${state.view.viewRevision + 1}`, code });
   function update(view: Partial<CreativeAssignmentViewV1>, internal: Partial<Omit<AssignmentLifecycleV1, 'view'>> = {}): void {
+    if (view.presentation !== undefined) ownPresentation = view.presentation;
     state = refreshAssignmentLifecycleV1({
       ...state, ...internal,
       view: Object.freeze({ ...state.view, ...view, viewRevision: state.view.viewRevision + 1 }),
     });
     // A listener may issue a new intent. No subsequent stage may rely on the pre-notification state.
     for (const listener of [...listeners]) { try { listener(); } catch { /* Presentation cannot prevent state settlement. */ } }
+  }
+  /**
+   * R71: whether CP02's host preview — not a checked draft — is the thing on screen. The exact
+   * frame is the flip: the same draft, displayed at exact quality, has stopped being a preview.
+   * This mirrors the rule the Ask surface already applies, so the runtime view and the displayed
+   * label cannot disagree about what a person is looking at.
+   */
+  function progressiveShown(): boolean {
+    const shown = options.progressiveDisplay?.get() ?? null;
+    if (shown === null || presentationDismissed) return false;
+    const frame = state.view.displayedFrame;
+    return !(frame !== null && frame.quality === 'exact'
+      && frame.branchId === shown.branchId && frame.graphDigest === shown.graphDigest);
+  }
+  /** The host's preview never survives the coordinator's own next report of what it is showing. */
+  function refreshProgressivePresentation(): void {
+    if (state.disposed) return;
+    const own = ownPresentation;
+    const effective = progressiveShown() ? 'progressive-draft' : own;
+    if (effective === state.view.presentation) return;
+    update({ presentation: effective });
+    ownPresentation = own;
+  }
+  /**
+   * CP1 §5 / R70. A clause carried in from an earlier submission keeps its unmet state and stays
+   * listed, but it is not part of what this submission asked for: it may not refuse the request,
+   * raise its question, or demote the result to Partial. Explicit withdrawal remains the only way
+   * to remove one. A clause the current submission re-addressed is no longer carried — the
+   * interpreter replaced it, so what came back differs from what went in.
+   */
+  function carriedUnmetIds(carried: readonly CreativeAssignmentClauseV1[], interpreted: readonly CreativeAssignmentClauseV1[]): ReadonlySet<string> {
+    const ids = new Set<string>();
+    for (const clause of carried) {
+      if (clause.support === 'executable' || clause.support === 'already-satisfied') continue;
+      const now = interpreted.find((row) => row.clauseId === clause.clauseId);
+      if (!now || canonicalStableJson(now, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
+        !== canonicalStableJson(clause, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) continue;
+      ids.add(clause.clauseId);
+    }
+    return ids;
+  }
+  /** The unresolved work this submission is actually answerable for; carried clauses are not it. */
+  function unresolvedNow(unresolved: readonly string[]): readonly string[] {
+    return Object.freeze(unresolved.filter((id) => !carriedUnmetClauseIds.has(id)));
   }
   function applyPendingMode(): void {
     const involvement = state.view.involvement;
@@ -306,7 +372,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             assessment: completeness.clauses.find((row) => row.clauseId === clause.clauseId)!.assessment }))) }) : state.view.brief,
         presentation: presentationDismissed ? 'live-document' : 'exact-draft', publication: 'none',
         inputContext: Object.freeze({ ...context(), parentBranchId: shown.draft.branchId, decisionId: null }),
-        announcement: announce(completeness?.status === 'partial' ? 'partial' : 'draft-ready') },
+        announcement: announce(completeness?.status === 'partial'
+          && unresolvedNow(completeness.unresolvedRequiredClauseIds).length > 0 ? 'partial' : 'draft-ready') },
       { graph: shown.draft.graph });
       if (presentationDismissed && current(candidate.attempt)) options.stages.dismissPreview();
     } catch { if (current(candidate.attempt)) stageRefused('proof-unavailable'); }
@@ -322,9 +389,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         return;
       }
       if (!current(attempt)) return;
+      // CP1 §5: an unmet clause stays listed across submissions, so this submission's brief starts
+      // from the ones already there. R70 keeps track of which those were: they are what the person
+      // still wants, not what they just asked for.
+      const carriedClauses = state.view.brief?.clauses ?? [];
       const initialBrief: CreativeAssignmentBriefV1 = Object.freeze({ version: 'creative-assignment-v1',
         assignmentId: attempt.assignmentId, originalText: state.view.brief?.originalText ?? input.text, intentRevision: attempt.intentRevision,
-        clauses: state.view.brief?.clauses ?? [], context: contextSnapshot?.manifest ?? null,
+        clauses: carriedClauses, context: contextSnapshot?.manifest ?? null,
         involvement: state.view.involvement.effective });
       // CP1 §5: `originalText` stays the assignment's first request. The words this submission is
       // actually making travel beside it, so a correction is never sent as the original instruction.
@@ -359,9 +430,16 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         stageRefused('invalid-input'); return;
       }
       request = { ...request, brief, graph: interpretedGraph };
+      carriedUnmetClauseIds = carriedUnmetIds(carriedClauses, brief.clauses);
+      // What this submission is answerable for. When it produced nothing the carried clauses can be
+      // told apart from — an exact repeat of the same unmet wording — the whole brief decides, as
+      // before: an indistinguishable submission may not be given a weaker gate than it had.
+      const submitted = brief.clauses.filter((clause) => !carriedUnmetClauseIds.has(clause.clauseId));
+      const decidingBrief = submitted.length > 0 ? Object.freeze({ ...brief, clauses: Object.freeze(submitted) }) : brief;
+      if (submitted.length === 0) carriedUnmetClauseIds = new Set<string>();
       update({ brief, execution: 'proposing' });
       if (!current(attempt)) return;
-      const contextConflicts = creativeAssignmentContextConflictClauseIdsV1(brief);
+      const contextConflicts = creativeAssignmentContextConflictClauseIdsV1(decidingBrief);
       if (contextConflicts.length > 0) {
         const decision: CreativeAssignmentDecisionV1 = Object.freeze({ decisionId: `${attempt.attemptId}:context-conflict`, kind: 'constraint',
           attempt, branchIds: Object.freeze([]), clauseIds: contextConflicts, delegatedResolutionAllowed: false });
@@ -369,7 +447,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           inputContext: Object.freeze({ ...context(), decisionId: decision.decisionId }), announcement: announce('choice-required') });
         return;
       }
-      const unserved = assignmentUnservedBriefRefusalV1(brief);
+      const unserved = assignmentUnservedBriefRefusalV1(decidingBrief);
       if (unserved) { stageRefused(unserved); return; }
       if (!await sharingBoundary(request)) return;
       const directDraft = directGraph ? await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId,
@@ -585,17 +663,20 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const assessedBrief = Object.freeze({ ...brief, clauses: Object.freeze(brief.clauses.map((clause) =>
         Object.freeze({ ...clause, assessment: completeness.clauses.find((row) => row.clauseId === clause.clauseId)!.assessment }))) });
       const selection = selectCreativeAssignmentRetainedDraftV1({ brief, currentAttempt: attempt, candidates: candidates.length ? candidates : [selected], incumbentBranchId: selected.draft.branchId });
+      // R70: a carried unmet clause is still listed and still unmet, but it is not unresolved work
+      // this submission left behind, so it never turns this result into a Partial Draft.
+      const unresolved = unresolvedNow(completeness.unresolvedRequiredClauseIds);
       if (directGraph) finalEvaluation = Object.freeze({ disposition: 'no-change', branchId: selected.draft.branchId,
-        clauseIds: completeness.unresolvedRequiredClauseIds, evidence: selected.evidence });
+        clauseIds: unresolved, evidence: selected.evidence });
       const advised = finalEvaluation.disposition === 'ask' ? finalEvaluation.decision : null;
       const decision = advised && !canDelegateAssignmentDecisionV1(advised, state.view.involvement.effective) ? advised
         : selection.status === 'needs-choice' && state.view.involvement.effective !== 'finish-draft'
           ? Object.freeze({ decisionId: `${attempt.attemptId}:alternatives`, kind: 'taste' as const, attempt,
-            branchIds: selection.candidateBranchIds, clauseIds: completeness.unresolvedRequiredClauseIds, delegatedResolutionAllowed: true })
+            branchIds: selection.candidateBranchIds, clauseIds: unresolved, delegatedResolutionAllowed: true })
           : finalEvaluation.disposition === 'no-change' ? Object.freeze({ decisionId: `${attempt.attemptId}:no-change`, kind: 'no-change' as const,
             attempt, branchIds: Object.freeze([selected.draft.branchId]), clauseIds: finalEvaluation.clauseIds, delegatedResolutionAllowed: false })
-            : completeness.status === 'partial' ? Object.freeze({ decisionId: `${attempt.attemptId}:partial`, kind: 'partial' as const,
-              attempt: selected.attempt, branchIds: Object.freeze([selected.draft.branchId]), clauseIds: completeness.unresolvedRequiredClauseIds, delegatedResolutionAllowed: false }) : null;
+            : completeness.status === 'partial' && unresolved.length > 0 ? Object.freeze({ decisionId: `${attempt.attemptId}:partial`, kind: 'partial' as const,
+              attempt: selected.attempt, branchIds: Object.freeze([selected.draft.branchId]), clauseIds: unresolved, delegatedResolutionAllowed: false }) : null;
       update({ refusal: terminalRefusal, brief: assessedBrief, currentDraft: selected.draft, displayedFrame: selected.frame,
         retainedDrafts: Object.freeze([...retained.values()].map((item) => item.draft)), decision, execution: decision ? 'awaiting-choice' : 'idle',
         presentation: presentationDismissed ? 'live-document' : 'exact-draft', publication: 'none', publicationReview: null,
@@ -736,16 +817,18 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const projection = projectCreativeAssignmentEvidenceV1({ ...shown, currentAttempt: attempt,
         contextManifestDigest: tasteBrief.context?.manifestDigest ?? null });
       const completeness = projectCreativeAssignmentCompletenessV1(tasteBrief, projection);
+      const unresolved = unresolvedNow(completeness.unresolvedRequiredClauseIds);
+      const partial = completeness.status === 'partial' && unresolved.length > 0;
       const decision = noDistinctPair ? Object.freeze({ decisionId: `${attempt.attemptId}:no-distinct-pair`, kind: 'no-change' as const,
         attempt, branchIds: Object.freeze([shown.draft.branchId]), clauseIds: Object.freeze([]), delegatedResolutionAllowed: false })
-        : completeness.status === 'partial' ? Object.freeze({ decisionId: `${attempt.attemptId}:partial`, kind: 'partial' as const,
-          attempt: shown.attempt, branchIds: Object.freeze([shown.draft.branchId]), clauseIds: completeness.unresolvedRequiredClauseIds, delegatedResolutionAllowed: false }) : null;
+        : partial ? Object.freeze({ decisionId: `${attempt.attemptId}:partial`, kind: 'partial' as const,
+          attempt: shown.attempt, branchIds: Object.freeze([shown.draft.branchId]), clauseIds: unresolved, delegatedResolutionAllowed: false }) : null;
       update({ refusal: tasteRefusal, currentDraft: shown.draft, displayedFrame: shown.frame, decision, execution: decision ? 'awaiting-choice' : 'idle', publication: 'none',
         brief: Object.freeze({ ...tasteBrief, clauses: Object.freeze(tasteBrief.clauses.map((clause) => Object.freeze({ ...clause,
           assessment: completeness.clauses.find((row) => row.clauseId === clause.clauseId)!.assessment }))) }),
         inputContext: Object.freeze({ ...context(), parentBranchId: shown.draft.branchId, decisionId: decision?.decisionId ?? null }),
         presentation: presentationDismissed ? 'live-document' : 'exact-draft',
-        announcement: announce(tasteRefusal || completeness.status === 'partial' ? 'partial' : decision ? 'choice-required' : 'draft-ready') }, { graph: shown.draft.graph });
+        announcement: announce(tasteRefusal || partial ? 'partial' : decision ? 'choice-required' : 'draft-ready') }, { graph: shown.draft.graph });
       if (presentationDismissed && current(attempt)) options.stages.dismissPreview();
     } catch { if (current(attempt)) stageRefused('proof-unavailable'); }
     finally {
@@ -895,6 +978,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     options.coverage.revoke(); options.stages.dismissPreview();
     for (const candidate of retained.values()) release(candidate.attempt);
     retained.clear();
+    carriedUnmetClauseIds = new Set<string>();
     const ordinaryClauses = state.view.brief?.clauses.filter(clause => !clause.contextDependencies?.length) ?? [];
     const ordinaryIds = new Set(ordinaryClauses.map(clause => clause.clauseId));
     const brief = state.view.brief ? Object.freeze({ ...state.view.brief, context: null,
@@ -1153,6 +1237,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             presentation: 'live-document', displayedFrame: null, execution: stopped ? 'stopped' : 'idle',
             inputContext: Object.freeze({ ...context(), sourceDigest: anchor.sourceDigest }),
             allowance: options.coverage.getSnapshot(), announcement: announce(state.view.brief?.clauses.some((clause) => clause.required
+              && !carriedUnmetClauseIds.has(clause.clauseId)
               && !['mechanically-verified', 'visually-supported', 'human-confirmed'].includes(clause.assessment)) ? 'partial' : 'committed') }, { publicationAttempt: null });
           sourceAdmissionFresh = true;
           if (publicationSourceChange !== undefined && (!publicationSourceChange || !assignmentSourcesMatchV1(publicationSourceChange, anchor))) {
@@ -1177,6 +1262,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       default: { const unhandled: never = event; void unhandled; }
     }
   }
+  // R71: join the host's displayed-preview channel so the runtime view knows when what a person is
+  // looking at is a preview rather than a checked draft. Read-only; it confers no Keep authority.
+  const unsubscribeProgressive = options.progressiveDisplay?.subscribe(refreshProgressivePresentation);
   return Object.freeze({
     client: Object.freeze({ getView: () => state.view, subscribe(listener: () => void) {
       if (state.disposed) return () => undefined;
@@ -1193,6 +1281,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (state.disposed) return;
       stop();
       update({}, { disposed: true });
+      unsubscribeProgressive?.();
       for (const candidate of retained.values()) release(candidate.attempt);
       retained.clear(); listeners.clear();
     } }),
