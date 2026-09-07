@@ -103,8 +103,16 @@ describe('CP07 actual stage composition', () => {
   it('charges a model revision request and its render exactly once, refusing a second revision', async () => {
     const { helper, request, approve } = await fixture(); await approve();
     const revision = await helper.proposeRevision(request, signal()); expect(revision.code).toBe('proposed'); if (revision.code !== 'proposed') return;
+    const draft = revision.drafts[0]!;
+    expect(await helper.hasDispatchedRevision(draft, request.attempt)).toBe(true);
+    expect(await helper.hasDispatchedRevision({ ...draft, branchId: 'not-dispatched' }, request.attempt)).toBe(false);
+    expect(await helper.hasDispatchedRevision({ ...draft, graph: { ...draft.graph, operations: [] } }, request.attempt)).toBe(false);
+    expect(await helper.hasDispatchedRevision(draft, { ...request.attempt, workEpoch: request.attempt.workEpoch + 1 })).toBe(false);
+    helper.coverage.revoke(); expect(await helper.hasDispatchedRevision(draft, request.attempt)).toBe(false);
+    helper.coverage.continue(request.attempt.source);
     expect(helper.coverage.getSnapshot().automaticRevisionsSpent).toBe(1);
-    expect((await helper.stages.render({ ...request, draft: revision.drafts[0]! }, signal())).code).toBe('draft-ready');
+    expect((await helper.stages.render({ ...request, draft }, signal())).code).toBe('draft-ready');
+    expect(await helper.hasDispatchedRevision(draft, request.attempt)).toBe(false);
     expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 1, modelAttemptsSpent: 1, automaticRevisionsSpent: 1 });
     expect((await helper.proposeRevision(request, signal())).code).toBe('refused');
     expect(helper.coverage.getSnapshot().requestsSpent).toBe(1);

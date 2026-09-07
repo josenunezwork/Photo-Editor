@@ -209,6 +209,17 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       for (const image of pendingImages) captures.delete(image.part.partId); pendingImages = []; notify(); return true;
     },
     cancelSharing(): void { preparationEpoch++; coverage?.cancelScopeReview(); for (const image of pendingImages) captures.delete(image.part.partId); pendingImages = []; notify(); },
+    /** Non-spending proof for CP08 policy; only a successful, still-unrendered revision dispatch qualifies. */
+    async hasDispatchedRevision(draft: CreativeAssignmentDraftV1, attempt: CreativeAssignmentAttemptV1): Promise<boolean> {
+      const registered = drafts.get(draft.branchId);
+      const matches = () => !disposed && attempt.origin === 'model' && safe(() => options.host.attemptIsCurrent(attempt))
+        && coverage?.port.getSnapshot().status === 'current' && drafts.get(draft.branchId) === registered
+        && registered?.purpose === 'revision' && registered.renderAttemptId === null
+        && registered.digest === draft.graphDigest && registered.attempt === workKey(attempt)
+        && coverage.getLedger().some(row => row.requestId === registered.requestId && row.purpose === 'revision'
+          && row.dispatchedAt !== null && row.outcome === 'response-received');
+      return matches() && await verifyCreativeAssignmentDraftV1(draft) !== null && matches();
+    },
     proposeRevision: (request: CreativeAssignmentStageRequestV1, signal: AbortSignal) => propose(request, signal, 'revision'),
     async renderRevision(request: RenderRequest, signal: AbortSignal): Promise<CreativeAssignmentNativeResultV1> {
       if (request.attempt.origin !== 'model' || drafts.has(request.draft.branchId) || !await verifyCreativeAssignmentDraftV1(request.draft)) return refused('invalid-input');
