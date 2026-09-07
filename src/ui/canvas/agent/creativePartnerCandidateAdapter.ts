@@ -1,6 +1,8 @@
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
+import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
+import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createId } from '@/model/Layer';
 import type { LayerResourceBridge } from '@/state/editorStore';
@@ -81,10 +83,15 @@ const same = (left: unknown, right: unknown) => {
     return canonicalStableJson(left, budget) === canonicalStableJson(right, budget); } catch { return false; }
 };
 
-/** W1 S0 native adapter. The immutable source, live anchor and reviewed region reference have independent lifetimes. */
+/** Native S0 and whole-photo S2/S3 adapter. The immutable source, live anchor and reviewed region reference have independent lifetimes. */
 export async function createCreativePartnerCandidateAdapterV1(ports: CreativePartnerCandidateAdapterDependenciesV1): Promise<CreativePartnerCandidateAdapterV1 | null> {
   const initial = ports.readEnvironment();
-  if (!initial || initial.document !== ports.expectedDocument || !creativeInitialSourceShapeIsEligibleV1(initial.document)) return null;
+  if (!initial || initial.document !== ports.expectedDocument) return null;
+  const simpleSource = creativeInitialSourceShapeIsEligibleV1(initial.document);
+  const topology = simpleSource ? null : classifyCreativePartnerExistingGraphV1(initial.document);
+  if (!simpleSource && (!topology || topology.code !== 'topology-supported'
+    || topology.tier === 'S2' && initial.document.layers[0]!.locked)) return null;
+  const tier = topology?.code === 'topology-supported' ? topology.tier : 'S0';
   const original = initial.document;
   const sourceDocument = structuredClone(original);
   const sourceModel = JSON.stringify(original);
@@ -93,19 +100,35 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const baseId = original.layers[0]!.id;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
   if (!creativePreservationAllocationBudgetV1(original.width, original.height, storage, original.width * original.height * 4 + 32 * 1024 * 1024).allowed) return null;
-  const witness = renderer.captureLayerResourceWitness(baseId, original.width, original.height);
-  const raw = renderer.captureCreativeNativeSnapshot(original, baseId);
-  if (!witness || admitCreativeInitialSourceV1(original, raw) !== null || !raw) return null;
+  const witnesses: LayerResourceResidencyWitnessV1[] = [];
+  const requiredLayers = topology?.code === 'topology-supported' ? topology.requiredRasterLayerIds : [baseId];
+  for (const id of requiredLayers) {
+    const witness = renderer.captureLayerResourceWitness(id, original.width, original.height);
+    if (!witness) return null;
+    witnesses.push(witness);
+  }
+  if (topology?.code === 'topology-supported') {
+    for (const id of topology.requiredMaskLayerIds) {
+      const mask = renderer.resources.getMask(id);
+      if (!mask || mask.width !== original.width || mask.height !== original.height) return null;
+    }
+    for (const id of topology.opaqueRasterLayerIds) {
+      if (!creativeSourcePixelsAreOpaqueV1(renderer.captureCreativeNativeSnapshot(original, id))) return null;
+    }
+  }
+  renderer.invalidate();
+  const raw = renderer.captureCreativeNativeSnapshot(original, simpleSource ? baseId : undefined);
+  if (!raw || (simpleSource ? admitCreativeInitialSourceV1(original, raw) !== null : !creativeSourcePixelsAreOpaqueV1(raw))) return null;
   const sourceDigest = await sha256Bytes(new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength).slice());
   const stableInitial = ports.readEnvironment();
   if (!stableInitial || stableInitial.document !== original || stableInitial.history !== initial.history || stableInitial.renderer !== renderer
     || stableInitial.bridge !== initial.bridge || stableInitial.documentEpoch !== initial.documentEpoch || stableInitial.contextGeneration !== initial.contextGeneration
-    || JSON.stringify(original) !== sourceModel || !renderer.layerResourceWitnessMatches(witness)) return null;
+    || JSON.stringify(original) !== sourceModel || !witnesses.every(witness => renderer.layerResourceWitnessMatches(witness))) return null;
   let anchor: CreativePartnerNativeEnvironmentV1 = stableInitial;
   let anchorModel = sourceModel;
   let source: CreativeAssignmentSourceV1 = Object.freeze({ documentId: original.id, revision: original.revision,
     replacementEpoch: initial.documentEpoch, historyEpoch: 0, resourceGeneration: initial.contextGeneration, rendererGeneration: initial.contextGeneration,
-    width: original.width, height: original.height, sourceDigest, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' });
+    width: original.width, height: original.height, sourceDigest, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: tier });
   let disposed = false;
   let recovery = false;
   let epoch = 0;
@@ -119,12 +142,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const frames = new WeakMap<object, Candidate>();
   const masks = new Map<string, Mask>();
   const reviews = new WeakMap<object, CreativePartnerKeepTicketV1>();
+  const candidateReviews = new Map<Candidate, Set<CreativeAssignmentPublicationReviewV1>>();
   const claims = new WeakMap<object, CreativePartnerKeepPreparationV1>();
   const claimCandidates = new WeakMap<object, Candidate>();
   const block = () => { recovery = true; try { ports.onRecovery(); } catch { /* Notification cannot reopen the owner. */ } };
   // Native History outlives the workspace. Its owner uses this source lease without UI liveness.
   const immutableResourceCurrent = () => JSON.stringify(original) === sourceModel
-    && renderer.layerResourceWitnessMatches(witness) && !renderer.isContextLost();
+    && witnesses.every(witness => renderer.layerResourceWitnessMatches(witness)) && !renderer.isContextLost();
   const sourceCurrent = () => !disposed && !recovery && immutableResourceCurrent();
   const runtimeCurrent = () => {
     const live = ports.readEnvironment();
@@ -141,6 +165,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     && c.masks.every(m => masks.get(m.region.acceptanceId) === m);
   const absent = (c: Candidate) => c.compiled.resourcePlan.every(r => renderer.layerResourceAbsent(r.targetLayerId));
   const clear = (c: Candidate): boolean => {
+    if (c.frame) frames.delete(c.frame);
+    for (const review of candidateReviews.get(c) ?? []) {
+      const ticket = reviews.get(review); if (ticket) claims.delete(ticket.token); reviews.delete(review);
+    }
+    candidateReviews.delete(c);
     if (!c.lease) return true;
     const lease = c.lease; c.lease = null; c.displayed = null;
     if (active === c) active = null;
@@ -155,7 +184,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const prior = commit ? committedIds : null;
     const globals = graph.operations.filter(op => op.scope.kind === 'whole-photo');
     const regions = graph.regions.filter(r => graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === r.regionId));
-    return { adjustmentLayerId: null, baseLayerId: baseId, globalEffects: globals.map(op => ({ instanceId: op.instanceId,
+    return { adjustmentLayerId: tier === 'S3' ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId, globalEffects: globals.map(op => ({ instanceId: op.instanceId,
       effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
     regionCarriers: regions.map(r => {
       const priorCarrier = prior?.regionCarriers.find(carrier => carrier.regionId === r.regionId);
@@ -259,7 +288,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (signal.aborted || invocation !== preparationEpoch) return refused('cancelled');
         if (!attempt || !draft || !anchorCurrent() || !same(attempt.source, source) || draft.sourceDigest !== sourceDigest
           || draft.assignmentId !== attempt.assignmentId || draft.intentRevision !== attempt.intentRevision || draft.parentBranchId !== attempt.parentBranchId) return refused('stale-attempt');
-        if (draft.graph.protection || draft.graph.regions.length > 1) return refused('unsupported');
+        if (draft.graph.protection || draft.graph.regions.length > 1 || tier !== 'S0' && draft.graph.regions.length > 0) return refused('unsupported');
         const accepted = draft.graph.regions.map(r => masks.get(r.acceptanceId));
         if (accepted.some((m, i) => !m || !same(m.region, draft.graph.regions[i]))) return refused('stale-region');
         if (committedMask && (!accepted[0] || !same(accepted[0].region, committedMask.region))) return refused('unsupported');
@@ -287,7 +316,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       },
       dismissPreview() { return !active || clear(active); },
       async show(attempt, branchId, signal) { const c = candidates.get(branchId); if (!c || c.inputAttempt !== attempt || signal.aborted) return refused('stale-attempt'); return show(c, signal); },
-      release(attempt) { for (const c of candidates.values()) if (c.inputAttempt === attempt) release(c); },
+      release(attempt) { for (const [id, c] of candidates) if (c.inputAttempt === attempt) { release(c); candidates.delete(id); } },
       isCurrent(attempt) { return retainedAttempt === attempt && [...candidates.values()].some(c => current(c)); },
     },
     async captureComparison(frame, signal, retainedBytes) {
@@ -322,7 +351,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async adoptRegion(input, signal) {
       const c = frames.get(input.frame);
       const region = parseCreativeAssignmentRegionV1(input.region);
-      if (!c || !region || !adapter.isFrameCurrent(input.frame) || signal.aborted || !same(region.source, c.attempt.source)
+      if (tier !== 'S0' || !c || !region || !adapter.isFrameCurrent(input.frame) || signal.aborted || !same(region.source, c.attempt.source)
         || region.referenceBranchId !== c.draft.branchId || region.referenceFrameId !== input.frame.frameId
         || region.width !== sourceDocument.width || region.height !== sourceDocument.height || region.polarity !== 'edit-inside'
         || committedMask !== null || masks.size >= 1) return refused('stale-region');
@@ -347,6 +376,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         compileInput: { sourceDocument, anchorDocument: anchor.document, graph: c.draft.graph, ownedIds: c.ids, regions: c.draft.graph.regions },
         preview: c.compiled, previewIds: c.ids, commitIds: ids(c.draft.graph, true), anchor, masks: c.masks, signal: c.controller.signal };
       claims.set(ticket.token, preparation); claimCandidates.set(preparation, c); reviews.set(review, ticket);
+      const retained = candidateReviews.get(c) ?? new Set<CreativeAssignmentPublicationReviewV1>();
+      retained.add(review); candidateReviews.set(c, retained);
       return review;
     },
     async keep(review, signal) {
