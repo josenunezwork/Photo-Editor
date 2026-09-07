@@ -31,7 +31,8 @@
         "src/ui/canvas/agent/creativePartnerNativeProof.ts",
         "src/ui/canvas/agent/creativePartnerNativeProof.test.ts",
         "src/lib/automation/agent/creative/creativePartnerNativeResources.ts",
-        "src/lib/automation/agent/creative/creativePartnerNativeResources.test.ts"
+        "src/lib/automation/agent/creative/creativePartnerNativeResources.test.ts",
+        "src/ui/canvas/agent/creativePartnerCandidateAdapter.parity.browser.test.ts"
       ]
     },
     "CP03": {
@@ -271,7 +272,8 @@
         "tests/e2e/cp-context.agent-run.browser.spec.ts",
         "tests/e2e/cp-ui.editor-canary.spec.ts",
         "tests/e2e/cp-ask-experience.agent-run.browser.spec.ts",
-        "tests/e2e/cp-acceptance-fixtures.ts"
+        "tests/e2e/cp-acceptance-fixtures.ts",
+        "src/lib/automation/agent/creativePartner/cp18Integration.authority.test.ts"
       ]
     },
     "CP19-host": {
