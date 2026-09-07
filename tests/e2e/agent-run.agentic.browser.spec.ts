@@ -183,7 +183,8 @@ async function enterSpecializedLegacy(page: Page): Promise<void> {
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
   await host.getByText(ASK_COPY.advanced, { exact: true }).click();
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true }).click();
-  await expect(host).toHaveCount(0);
+  // The Ask host stays mounted hidden while the specialized legacy workspace owns the surface.
+  await expect(host).toBeHidden();
 }
 
 async function openWorkspace(page: Page): Promise<Locator> {
