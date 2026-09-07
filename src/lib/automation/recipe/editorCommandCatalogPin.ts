@@ -435,7 +435,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'View', id: 'editor.view.use-pro-workspace', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Use Pro Workspace' },
   { group: 'View', id: 'editor.view.zoom-in', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Zoom In' },
   { group: 'View', id: 'editor.view.zoom-out', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Zoom Out' },
-  { group: 'Window', id: 'editor.window.agent-run', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Agent Run' },
+  { group: 'Window', id: 'editor.window.agent-run', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Ask' },
   { group: 'Window', id: 'editor.window.collapse-all-panels', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Collapse All Panels' },
   { group: 'Window', id: 'editor.window.copy-workspace-summary', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Copy Workspace Summary' },
   { group: 'Window', id: 'editor.window.creative-studio', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Creative Studio' },

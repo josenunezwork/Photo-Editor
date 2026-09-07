@@ -1,4 +1,5 @@
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
+import { commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
 import {
   fuzzyMatch,
   type FuzzyMatch,
@@ -619,35 +620,18 @@ export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): strin
 }
 
 export function commandPaletteCloseMeta(
-  mode: ExperienceMode = 'pro',
+  _mode: ExperienceMode = 'pro',
   shortcut = 'Esc',
 ): PaletteCloseMeta {
-  const surface = mode === 'essentials' ? 'command center' : 'command palette';
-
-  return {
-    ariaLabel: 'Close ' + surface + ', shortcut ' + shortcut,
-    tooltip: 'Close ' + surface + ' (' + shortcut + ')',
-  };
+  return commandSearchCloseCopy(shortcut);
 }
 
 export function commandPaletteClearQueryMeta(
   query: string,
-  mode: ExperienceMode = 'pro',
+  _mode: ExperienceMode = 'pro',
 ): PaletteClearQueryMeta {
   const trimmed = query.trim();
-  const surface = mode === 'essentials' ? 'command center' : 'command palette';
-
-  if (trimmed.length === 0) {
-    return {
-      ariaLabel: 'Clear ' + surface + ' search',
-      tooltip: 'Clear search',
-    };
-  }
-
-  return {
-    ariaLabel: 'Clear ' + surface + ' search "' + trimmed + '"',
-    tooltip: 'Clear search "' + trimmed + '"',
-  };
+  return commandSearchClearCopy(trimmed);
 }
 
 export function commandPaletteSuggestedQueries(

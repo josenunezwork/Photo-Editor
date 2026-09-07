@@ -4,7 +4,29 @@ export const ASK_ENTRY_COPY = Object.freeze({
   open: 'Open Ask',
   menu: 'Ask…',
   description: 'Describe a change, then review the draft on your photo',
+  offer: 'Continue in Ask…',
+  draftOnly: 'Draft only',
+  searchTitle: 'Search Commands',
+  searchDescription: 'Search tools, adjustments, presets, and menu commands. Describe a change in Ask.',
+  searchPlaceholder: 'Search commands, presets, tools, and filters…',
+  draftTooLong: 'Shorten this request to 2,000 characters before bringing it into Ask.',
   legacyBusy: 'Finish or stop the current Agent Run before opening Ask',
   draftOccupied: 'Your current Ask draft is still there. Send or clear it before bringing in another request.',
   draftPending: 'Another request is waiting in Ask. Review it before bringing in this request.',
 });
+
+export function askDraftOfferAriaLabel(text: string): string {
+  return `Draft “${text}” in Ask; nothing starts until you send the request`;
+}
+
+export function commandSearchLauncherCopy(countLabel: string, shortcut: string) {
+  return { ariaLabel: `Open Search Commands, ${countLabel}, shortcut ${shortcut}`, compactLabel: 'Commands',
+    label: ASK_ENTRY_COPY.searchTitle, tooltip: `Search ${countLabel}, tools, filters, and menus (${shortcut})` };
+}
+export function commandSearchCloseCopy(shortcut: string) {
+  return { ariaLabel: `Close Search Commands, shortcut ${shortcut}`, tooltip: `Close Search Commands (${shortcut})` };
+}
+export function commandSearchClearCopy(query: string) {
+  return query ? { ariaLabel: `Clear command search “${query}”`, tooltip: `Clear search “${query}”` }
+    : { ariaLabel: 'Clear command search', tooltip: 'Clear search' };
+}

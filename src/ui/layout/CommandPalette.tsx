@@ -4,14 +4,13 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { clsx } from 'clsx';
 import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
 
-import { publishAgentWorkspaceGoalDraft } from '@/lib/shell/agentWorkspaceGoalDraft';
+import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
+import { ASK_ENTRY_COPY, askDraftOfferAriaLabel } from '@/lib/shell/askEntryCopy';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
   COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID,
   canActivatePaletteResultByPointer,
-  commandPaletteAgentOfferAriaLabel,
   commandPaletteAgentOfferCandidateGoal,
-  commandPaletteAgentOfferMatch,
   commandPaletteAgentOfferSubtitle,
   commandPaletteClearQueryMeta,
   commandPaletteCloseMeta,
@@ -29,7 +28,7 @@ import {
   type MatchRange,
   type PaletteCommand,
 } from '@/lib/command/commandPalette';
-import { useCommandPaletteAgentOfferGoal } from '@/ui/layout/commandPaletteAgentOffer';
+import { commandPaletteAskDraftGoal, commandPaletteAskDraftMatch } from './commandPaletteAgentOffer';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import {
@@ -95,6 +94,7 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
+  const [askDraftFailure, setAskDraftFailure] = useState<string | null>(null);
   const [recentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
   const [favoriteCommandIds, setFavoriteCommandIds] = useState<string[]>(() => loadFavoriteCommands());
   const inputRef = useRef<HTMLInputElement>(null);
@@ -107,12 +107,8 @@ export function CommandPalette({
     () => activeGroupFilter ? unscopedMatches.filter((match) => match.command.group === activeGroupFilter) : unscopedMatches,
     [activeGroupFilter, unscopedMatches],
   );
-  // IMP39 — the "Plan this with the agent…" offer row. Gated, in order, on:
-  // the Agent Run open command being present AND enabled (absent in
-  // non-agent builds; disabled while the Project Hub is open, so the row is
-  // hidden there rather than shown dead), the cheap outcome heuristic, and
-  // finally the debounced, lazily-loaded preflight verdict. Ranking is
-  // untouched — the row is appended after ranking and filtering.
+  // The existing command ID gates artifact and surface availability. This row
+  // drafts words in Ask; capability is assessed only after explicit submission.
   const agentOpenCommand = useMemo(
     () => commands.find((command) => command.id === COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID),
     [commands],
@@ -120,17 +116,14 @@ export function CommandPalette({
   const agentOfferCandidate = agentOpenCommand?.enabled
     ? commandPaletteAgentOfferCandidateGoal(query, matches)
     : null;
-  const agentOfferGoal = useCommandPaletteAgentOfferGoal(agentOfferCandidate);
+  const agentOfferGoal = commandPaletteAskDraftGoal(agentOfferCandidate);
   const agentOfferMatch = useMemo(() => {
     if (agentOfferGoal === null || !agentOpenCommand?.enabled) {
       return null;
     }
 
-    // Draft only: publish the goal for the workspace's goal composer, then
-    // open the workspace through its existing command. No run starts, no plan
-    // is prepared, and no consent is granted.
-    return commandPaletteAgentOfferMatch(agentOfferGoal, () => {
-      publishAgentWorkspaceGoalDraft(agentOfferGoal);
+    // Mailbox conflicts are checked before closing the palette, preserving its query.
+    return commandPaletteAskDraftMatch(agentOfferGoal, () => {
       void agentOpenCommand.run();
     });
   }, [agentOfferGoal, agentOpenCommand]);
@@ -190,6 +183,15 @@ export function CommandPalette({
     if (!command.enabled) {
       return;
     }
+
+    if (command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID && agentOfferGoal !== null) {
+      const result = publishAskWorkspaceDraft(agentOfferGoal);
+      if (result !== 'published') {
+        setAskDraftFailure(result === 'occupied' ? ASK_ENTRY_COPY.draftOccupied : result === 'too-long' ? ASK_ENTRY_COPY.draftTooLong : ASK_ENTRY_COPY.draftPending);
+        return;
+      }
+    }
+    setAskDraftFailure(null);
 
     // The synthetic agent-offer row is query-specific, so it never enters the
     // recent-commands MRU; every real command records exactly as before.
@@ -291,12 +293,10 @@ export function CommandPalette({
           }}
         >
           <DialogPrimitive.Title className="sr-only">
-            {experienceMode === 'essentials' ? 'What do you want to do?' : 'Command palette'}
+            {ASK_ENTRY_COPY.searchTitle}
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
-            {experienceMode === 'essentials'
-              ? 'Choose a suggested next action or describe an outcome to search every tool, adjustment, preset, and menu command.'
-              : 'Search and run any tool, adjustment, preset, or menu command.'}
+            {ASK_ENTRY_COPY.searchDescription}
           </DialogPrimitive.Description>
 
           <div className="flex items-center gap-2 border-b border-border bg-panel-raised px-3">
@@ -309,11 +309,10 @@ export function CommandPalette({
               className="h-12 flex-1 bg-transparent text-[13px] text-primary outline-none placeholder:text-muted"
               onChange={(event) => {
                 setQuery(event.currentTarget.value);
+                setAskDraftFailure(null);
                 setGroupFilter(null);
               }}
-              placeholder={experienceMode === 'essentials'
-                ? 'Describe an outcome—brighten, remove an object, add text, export…'
-                : 'Search commands, presets, tools, and filters…'}
+              placeholder={ASK_ENTRY_COPY.searchPlaceholder}
               ref={inputRef}
               role="combobox"
               spellCheck={false}
@@ -352,6 +351,8 @@ export function CommandPalette({
               </DialogPrimitive.Close>
             </Tooltip>
           </div>
+
+          {askDraftFailure ? <p role="status" className="border-b border-border px-3 py-2 text-[12px] leading-5 text-primary">{askDraftFailure}</p> : null}
 
           {!hasQuery ? (
             <div
@@ -594,13 +595,11 @@ export function CommandPalette({
                 const isAgentOffer = command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID;
 
                 if (isAgentOffer && agentOfferGoal !== null) {
-                  // IMP39 — the appended "Plan this with the agent…" row.
-                  // Draft only: choosing it opens the Agent Run workspace with
-                  // the query drafted as the goal; nothing runs, and every
-                  // preview/consent/review step still stands.
+                  // Choosing the appended offer opens Ask with the query
+                  // drafted; nothing runs until it is sent.
                   return (
                     <li
-                      aria-label={commandPaletteAgentOfferAriaLabel(agentOfferGoal)}
+                      aria-label={askDraftOfferAriaLabel(agentOfferGoal)}
                       aria-selected={active}
                       className={clsx(
                         'flex min-h-9 cursor-pointer items-center rounded transition-colors duration-150 ease-pro',
@@ -639,7 +638,7 @@ export function CommandPalette({
                         </span>
                         <span className="flex max-w-[300px] shrink-0 items-center gap-2">
                           <span className="max-w-[126px] truncate rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 text-[10px] leading-none text-accent-hover">
-                            Draft only
+                            {ASK_ENTRY_COPY.draftOnly}
                           </span>
                           <span className="max-w-[90px] truncate text-[11px] text-muted">{command.group}</span>
                         </span>

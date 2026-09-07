@@ -1,5 +1,6 @@
 import type { EditorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
+import { commandSearchLauncherCopy } from '@/lib/shell/askEntryCopy';
 
 /**
  * The small, eager command-palette seam. MenuBar and Project Hub need these
@@ -79,11 +80,8 @@ function pluralize(count: number, singular: string, plural = singular + 's'): st
   return count.toString() + ' ' + (count === 1 ? singular : plural);
 }
 
-export function commandPaletteLauncherMeta(totalCommands: number, shortcut: string, mode: ExperienceMode = 'pro'): PaletteLauncherMeta {
+export function commandPaletteLauncherMeta(totalCommands: number, shortcut: string, _mode: ExperienceMode = 'pro'): PaletteLauncherMeta {
   const count = Math.max(0, Math.floor(Number.isFinite(totalCommands) ? totalCommands : 0));
   const countLabel = count > 0 ? pluralize(count, 'command') : 'commands';
-  if (mode === 'essentials') {
-    return { ariaLabel: 'Open command center, ' + countLabel + ', shortcut ' + shortcut, compactLabel: 'Actions', label: 'What do you want to do?', shortcut, tooltip: 'Describe an outcome or search ' + countLabel + ', tools, filters, and menus (' + shortcut + ')' };
-  }
-  return { ariaLabel: 'Open command palette, ' + countLabel + ', shortcut ' + shortcut, compactLabel: 'Commands', label: 'Search commands', shortcut, tooltip: 'Search ' + countLabel + ', tools, filters, and menus (' + shortcut + ')' };
+  return { ...commandSearchLauncherCopy(countLabel, shortcut), shortcut };
 }

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -142,7 +143,7 @@ describe('lazy command palette launcher', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close command palette' }));
     await new Promise((resolve) => window.setTimeout(resolve, 0));
-    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: /Open command (palette|center)/ })[1]);
+    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: new RegExp(`^Open ${ASK_ENTRY_COPY.searchTitle},`) })[1]);
   });
 });
 
@@ -223,14 +224,14 @@ describe('Agent Run menu behavior', () => {
     const user = userEvent.setup();
     render(<MenuBar />);
 
-    const agentRun = screen.getByRole('button', { name: 'Agent Run…' });
+    const agentRun = screen.getByRole('button', { name: ASK_ENTRY_COPY.menu });
     expect(agentRun.getAttribute('data-command-id')).toBe('editor.window.agent-run');
     await user.click(agentRun);
 
     // IMP30 lane A: Agent Run has its own workspace, so opening it opens
     // exactly that and nothing else. It used to force the panel dock visible
     // and emit the Automation panel's focus command as a side effect.
-    expect(useAgentWorkspaceStore.getState().open).toBe(true);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask' });
     expect(useEditorStore.getState().showPanels).toBe(false);
     expect(received).toEqual([]);
     window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receive);
@@ -274,12 +275,12 @@ describe('Agent Run topbar shortcut', () => {
     const user = userEvent.setup();
     render(<MenuBar />);
 
-    await user.click(await screen.findByRole('button', { name: 'Open Agent Run' }));
+    await user.click(await screen.findByRole('button', { name: ASK_ENTRY_COPY.open }));
 
     // The whole point of the IMP30 entry-point fix: an Essentials user who
     // opens Agent Run is still an Essentials user afterwards. Their dock
     // visibility is theirs too.
-    expect(useAgentWorkspaceStore.getState().open).toBe(true);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask' });
     expect(useEditorStore.getState().experienceMode).toBe('essentials');
     expect(useEditorStore.getState().showPanels).toBe(false);
     expect(commands).toEqual([]);
@@ -294,11 +295,11 @@ describe('Agent Run topbar shortcut', () => {
     const user = userEvent.setup();
     render(<MenuBar />);
 
-    await user.click(await screen.findByRole('button', { name: 'Open Agent Run' }));
+    await user.click(await screen.findByRole('button', { name: ASK_ENTRY_COPY.open }));
 
     // The dock's own panels are no longer collapsed on the agent's behalf:
     // the agent does not live in the dock any more.
-    expect(useAgentWorkspaceStore.getState().open).toBe(true);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask' });
     expect(useEditorStore.getState().experienceMode).toBe('pro');
     expect(useEditorStore.getState().showPanels).toBe(false);
     expect(commands).toEqual([]);
@@ -309,6 +310,6 @@ describe('Agent Run topbar shortcut', () => {
     useEditorStore.setState({ hubOpen: true, showPanels: true });
     render(<MenuBar />);
 
-    expect(screen.queryByRole('button', { name: 'Open Agent Run' })).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_ENTRY_COPY.open })).toBeNull();
   });
 });

@@ -60,7 +60,9 @@ import { activeLayerOf, findLayerById, type LayerColorLabel, type TextContent } 
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
-import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
@@ -422,6 +424,7 @@ function layerNameDraft(existingNames: string[], base: string): string {
 // ── 4. Command and rendering closure ─────────────────────────────────────────
 
 export function MenuBar() {
+  const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const actions = useCanvasActions();
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
@@ -1956,7 +1959,7 @@ export function MenuBar() {
    * Workspace menu reverses it.
    */
   const openAgentRunWorkspace = useCallback((): void => {
-    openAgentWorkspace();
+    openAskEntry(__AGENT_RUNS__);
   }, []);
 
   // The menu tree is ~250 leaves and every leaf is a fresh object; the palette
@@ -2119,7 +2122,10 @@ export function MenuBar() {
     // separately dev-only, so this menu never authorizes a provider transport.
     const agentRunItem = (): DropdownItem => ({
       commandId: 'editor.window.agent-run',
-      label: 'Agent Run…',
+      commandAliasTitle: 'Agent Run',
+      label: ASK_ENTRY_COPY.menu,
+      disabled: legacyRunActive,
+      disabledReason: legacyRunActive ? ASK_ENTRY_COPY.legacyBusy : undefined,
       // The Agent sheet isolates every sibling branch with `inert`, this menu's
       // trigger included, and focuses its own root. Let it keep that focus.
       managesFocusOnClose: true,
@@ -3271,7 +3277,7 @@ export function MenuBar() {
     actions, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
-    automationPanelCollapsed, automationPanelFocused, canAddEffect, canAddLayerMask,
+    automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect, canAddLayerMask,
     canAddLayerMaskFromSelection, canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
@@ -3363,7 +3369,8 @@ export function MenuBar() {
           shortcut: item.shortcut,
           keywords: mergeCommandKeywords(
             title,
-            item.commandAliasTitle ? commandAliasKeywords(item.commandAliasTitle) : undefined,
+            item.commandId === 'editor.window.agent-run' ? 'agent run local automation'
+              : item.commandAliasTitle ? commandAliasKeywords(item.commandAliasTitle) : undefined,
           ),
           enabled: !item.disabled,
           ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
@@ -3667,10 +3674,9 @@ export function MenuBar() {
           ))}
         </nav>
         <div className="ml-auto flex h-full shrink-0 items-center">
-          {!hubOpen ? <button aria-label="Open Creative Studio" className="focus-ring hidden min-h-11 px-3 text-[12px] text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 lg:inline-flex" disabled={!hasDocument} onClick={(event) => openCreativeStudio(event.currentTarget)} type="button">Creative Studio</button> : null}
           {LocalAgentRunShortcut && !hubOpen ? (
             <Suspense fallback={null}>
-              <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} />
+              <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />
             </Suspense>
           ) : null}
           <HostedAccountButton />

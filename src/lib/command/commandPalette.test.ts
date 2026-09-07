@@ -1,3 +1,4 @@
+import { commandSearchLauncherCopy, commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -783,77 +784,30 @@ describe('commandPaletteDisabledReasonLabel', () => {
 });
 
 describe('commandPaletteLauncherMeta', () => {
-  it('builds a visible launcher label with command count and shortcut context', () => {
-    expect(commandPaletteLauncherMeta(128, 'Cmd+K', 'essentials')).toEqual({
-      ariaLabel: 'Open command center, 128 commands, shortcut Cmd+K',
-      compactLabel: 'Actions',
-      label: 'What do you want to do?',
-      shortcut: 'Cmd+K',
-      tooltip: 'Describe an outcome or search 128 commands, tools, filters, and menus (Cmd+K)',
+  it.each(['essentials', 'pro'] as const)('names command search consistently in %s', mode => {
+    expect(commandPaletteLauncherMeta(128, 'Cmd+K', mode)).toEqual({
+      ...commandSearchLauncherCopy('128 commands', 'Cmd+K'), shortcut: 'Cmd+K',
     });
   });
 
-  it('keeps launcher copy safe when the command count is missing', () => {
+  it('keeps the count safe when command availability is unknown', () => {
     expect(commandPaletteLauncherMeta(Number.NaN, 'Ctrl+K', 'essentials')).toEqual({
-      ariaLabel: 'Open command center, commands, shortcut Ctrl+K',
-      compactLabel: 'Actions',
-      label: 'What do you want to do?',
-      shortcut: 'Ctrl+K',
-      tooltip: 'Describe an outcome or search commands, tools, filters, and menus (Ctrl+K)',
-    });
-  });
-
-  it('preserves the dense command-search launcher in Pro', () => {
-    expect(commandPaletteLauncherMeta(128, 'Cmd+K', 'pro')).toEqual({
-      ariaLabel: 'Open command palette, 128 commands, shortcut Cmd+K',
-      compactLabel: 'Commands',
-      label: 'Search commands',
-      shortcut: 'Cmd+K',
-      tooltip: 'Search 128 commands, tools, filters, and menus (Cmd+K)',
+      ...commandSearchLauncherCopy('commands', 'Ctrl+K'), shortcut: 'Ctrl+K',
     });
   });
 });
 
 describe('commandPaletteCloseMeta', () => {
-  it('builds shortcut-aware close button copy', () => {
-    expect(commandPaletteCloseMeta()).toEqual({
-      ariaLabel: 'Close command palette, shortcut Esc',
-      tooltip: 'Close command palette (Esc)',
-    });
-    expect(commandPaletteCloseMeta('pro', 'Escape')).toEqual({
-      ariaLabel: 'Close command palette, shortcut Escape',
-      tooltip: 'Close command palette (Escape)',
-    });
-  });
-
-  it('names the Essentials command center consistently', () => {
-    expect(commandPaletteCloseMeta('essentials')).toEqual({
-      ariaLabel: 'Close command center, shortcut Esc',
-      tooltip: 'Close command center (Esc)',
-    });
+  it.each(['essentials', 'pro'] as const)('keeps close copy consistent in %s', mode => {
+    expect(commandPaletteCloseMeta(mode)).toEqual(commandSearchCloseCopy('Esc'));
+    expect(commandPaletteCloseMeta(mode, 'Escape')).toEqual(commandSearchCloseCopy('Escape'));
   });
 });
 
 describe('commandPaletteClearQueryMeta', () => {
-  it('builds generic copy without a query', () => {
-    expect(commandPaletteClearQueryMeta('   ')).toEqual({
-      ariaLabel: 'Clear command palette search',
-      tooltip: 'Clear search',
-    });
-  });
-
-  it('names the current query when clearing search text', () => {
-    expect(commandPaletteClearQueryMeta('  blur  ')).toEqual({
-      ariaLabel: 'Clear command palette search "blur"',
-      tooltip: 'Clear search "blur"',
-    });
-  });
-
-  it('names the Essentials command center consistently', () => {
-    expect(commandPaletteClearQueryMeta('  blur  ', 'essentials')).toEqual({
-      ariaLabel: 'Clear command center search "blur"',
-      tooltip: 'Clear search "blur"',
-    });
+  it.each(['essentials', 'pro'] as const)('names the query consistently in %s', mode => {
+    expect(commandPaletteClearQueryMeta('   ', mode)).toEqual(commandSearchClearCopy(''));
+    expect(commandPaletteClearQueryMeta('  blur  ', mode)).toEqual(commandSearchClearCopy('blur'));
   });
 });
 

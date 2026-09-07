@@ -90,7 +90,9 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCo
 import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectMission/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
 import { TooltipIconButton } from '@/ui/primitives';
-import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
@@ -319,6 +321,7 @@ const loadOpenAiAutomationBrowser = () => import('@/lib/automation/provider/open
 const loadOpenAiAutomationSmoke = () => import('@/lib/automation/provider/openaiSmoke');
 
 export function AutomationPanel() {
+  const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const editorCommandRegistry = useEditorCommandRegistry();
   const actions = useCanvasActions();
   const { submitProjectBatch } = useAutomationJobCoordinator();
@@ -2032,14 +2035,16 @@ export function AutomationPanel() {
           <button
             className="focus-ring flex min-h-11 w-full items-center gap-2 rounded border border-border bg-panel px-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             data-agent-run-panel-opener="true"
-            onClick={() => openAgentWorkspace()}
+            onClick={() => { openAskEntry(__AGENT_RUNS__); }}
+            disabled={legacyRunActive}
+            title={legacyRunActive ? ASK_ENTRY_COPY.legacyBusy : undefined}
             type="button"
           >
             <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
             <span className="min-w-0">
-              <span className="block">Open Agent Run</span>
+              <span className="block">{ASK_ENTRY_COPY.open}</span>
               <span className="block text-[11px] font-normal leading-4 text-muted">
-                Describe an outcome, then review the exact preview and every edit.
+                {ASK_ENTRY_COPY.description}
               </span>
             </span>
           </button>
