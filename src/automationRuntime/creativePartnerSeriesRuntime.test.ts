@@ -6,6 +6,7 @@ import type { ProjectContextManifestV1, SeriesPublicationJournalV1 } from '@/lib
 import { verifySeriesDraftRecordV1, seriesDraftPayloadMayReplaceV1, type SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { SeriesNativeArtifactEvidenceV1 } from '@/lib/automation/agent/creativePartner/series/seriesArtifactRegistry';
 import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb';
+import { saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 import { createCreativePartnerSeriesRuntimeV1, type CreativePartnerSeriesRuntimeDepsV1, type SeriesPreparationConfigurationV1 } from './creativePartnerSeriesRuntime';
 
@@ -167,6 +168,26 @@ describe('application-owned draft-first series runtime', () => {
     expect(first.status).toBe('committed');
     if (first.status === 'committed') expect(calls[1]![5].expectedProjectUpdatedAt).toBe(first.projectUpdatedAtAfter);
     expect(await f.runtime.keep()).toBe(false); expect(f.deps.publish).toHaveBeenCalledTimes(2);
+    f.runtime.dispose();
+  });
+
+  it('preallocates a head identity the Library snapshot store will actually stage', async () => {
+    const f = await fixture(); await prepareReview(f);
+    const staged: string[] = [];
+    vi.mocked(f.deps.saveSnapshot).mockImplementation(async (_snapshot, id) => {
+      staged.push(id); return { tileDocumentId: id, estimatedBytes: 100, fidelity: 'editable' };
+    });
+    expect(await f.runtime.keep()).toBe(true);
+    expect(staged).toEqual(f.runtime.getSnapshot().journal!.targets.map(target => target.nextHeadTileDocumentId));
+    expect(staged).toHaveLength(2);
+    const input = { document: createDocument({ name: 'Staged', width: 64, height: 32 }),
+      composite: { width: 64, height: 32, data: new Uint8Array(64 * 32 * 4) }, readLayerPixels: () => null };
+    for (const id of staged) {
+      // The store's own create-only staging rule, not a copy of it. An identity it refuses
+      // reaches storage only as a throw, so every final Keep would refuse with no version
+      // committed; reaching the unavailable-storage refusal proves the identity was accepted.
+      await expect(saveProjectDocumentSnapshotAtIdV1(input, id)).rejects.toThrow(/IndexedDB is unavailable/u);
+    }
     f.runtime.dispose();
   });
 

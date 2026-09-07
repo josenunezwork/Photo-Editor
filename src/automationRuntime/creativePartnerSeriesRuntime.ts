@@ -299,7 +299,11 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
         const { manifest, review } = claimed; const now = deps.now();
         const journal = await verifySeriesPublicationJournalV1({ version: 'series-publication-journal-v1', jobId: deps.id(), manifest, review,
           createdAt: now, updatedAt: now, status: 'running', targets: review.selectedRefIds.map(documentRefId => ({ documentRefId,
-            publicationId: deps.id(), versionId: deps.id(), nextHeadTileDocumentId: `library/${deps.id()}`, status: 'not-dispatched' })) });
+            // The preallocated head must be an identity the Library snapshot store will actually
+            // accept at create-only staging (`saveProjectDocumentSnapshotAtIdV1`), so it uses the
+            // same `library-doc-<uuid>` shape the store mints for itself. A prefix the identity
+            // rule rejects makes every final Keep refuse with no version committed.
+            publicationId: deps.id(), versionId: deps.id(), nextHeadTileDocumentId: `library-doc-${deps.id()}`, status: 'not-dispatched' })) });
         if (!journal || !await persist(journal.jobId, journal, manifest.projectIncarnation)) return refuse('capacity');
         emit({ journal }); let accountingFailed = false; let projectUpdatedAt = manifest.projectUpdatedAt;
         for (let index = 0; index < journal.targets.length; index++) {
