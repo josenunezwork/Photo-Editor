@@ -37,6 +37,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let boundModel = '';
   let disposed = false;
   let recovering = false;
+  let invalidationAvailable: boolean | null = null;
   let publishing = false;
   let publicationAbort: AbortController | null = null;
   let admission = 0;
@@ -65,10 +66,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   };
   const invalidate = () => {
     if (disposed || publishing || !bound || environmentCurrent()) return;
+    const available = useEditorStore.getState().document !== null;
+    if (invalidationAvailable === available) return;
+    invalidationAvailable = available;
     admission += 1;
     nativeReview = null; reviewFrameId = null;
     clearRegion();
-    controller.host.notify({ type: 'source-changed', source: null });
+    controller.host.notify({ type: 'source-invalidated', available });
   };
   const rawFrameFor = (shown: CreativeAssignmentFrameV1 | null): NativeFrame | null => {
     if (!shown || !native || !environmentCurrent()) return null;
@@ -145,13 +149,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const unsubscribeStore = useEditorStore.subscribe(() => invalidate());
   const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
     recovering = true;
-    if (!disposed) { clearRegion(); controller.host.notify({ type: 'source-changed', source: null }); }
+    if (!disposed) { clearRegion(); controller.host.notify({ type: 'source-invalidated', available: false }); }
   });
 
   const session: CreativePartnerCanvasSessionV1 = {
     client: Object.freeze({ ...controller.client, dispatch(input: CreativeAssignmentInputV1) {
-      if (input.type === 'stop') publicationAbort?.abort();
-      return controller.client.dispatch(input);
+      const result = controller.client.dispatch(input);
+      if (result.code !== 'refused' && input.type === 'stop') publicationAbort?.abort();
+      return result;
     } }),
     async admitSource(expectedDocument) {
       if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
@@ -165,7 +170,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const live = read();
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
       clearRegion(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
-      native = next; bound = live; boundModel = JSON.stringify(live.document);
+      native = next; bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
       const source = next.getSource();
       controller.host.notify({ type: 'source-changed', source });
       const result = controller.client.dispatch({ type: 'reconcile-source', source });
