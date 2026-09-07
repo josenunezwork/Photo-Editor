@@ -330,6 +330,30 @@ describe('CP02 displayed progressive preview (R6)', () => {
     stop();
   });
 
+  it('reports the displayed preview as a progressive draft and still prepares Keep on the exact settle', async () => {
+    const f = fixture();
+    await f.session.admitSource(f.document);
+    let settle: (() => void) | undefined;
+    const prepared = vi.mocked(f.adapter.native.prepare).getMockImplementation()!;
+    vi.mocked(f.adapter.native.prepare).mockImplementationOnce(async (attempt, draft, signal) => {
+      f.deps()!.onDisplayedPreview!({ attempt, draft, frame: progressiveFrame(attempt, draft, 'visible-1'), isCurrent: () => true });
+      await new Promise<void>(resolve => { settle = resolve; });
+      return prepared(attempt, draft, signal);
+    });
+    expect(f.session.client.dispatch({ type: 'submit', text: 'Warmer overall', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.progressive.get()).not.toBeNull());
+    // R71: the runtime view says what is on screen, so the label and the view cannot disagree.
+    expect(f.session.client.getView().presentation).toBe('progressive-draft');
+    expect(f.session.client.getView().actions.keep.enabled).toBe(false);
+    expect(f.adapter.preparePublicationReview).not.toHaveBeenCalled();
+    settle!();
+    // `prepareReview` returns early on any presentation but `exact-draft`, so a preview that
+    // outlived its settle would silently withhold Keep. It does not: the exact frame flips it.
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    expect(f.session.client.getView().presentation).toBe('exact-draft');
+    expect(f.session.client.getView().actions.keep.enabled).toBe(true);
+  });
+
   it('drops a displayed preview the adapter no longer reports as current', async () => {
     const f = fixture();
     await f.ready();

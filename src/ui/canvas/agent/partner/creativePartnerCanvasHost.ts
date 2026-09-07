@@ -173,6 +173,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     if (disposed || recovering || publishing || !environmentCurrent() || !held.isCurrent()) return null;
     return Object.freeze({ displayId: held.displayId, attemptId: held.attemptId, branchId: held.branchId, graphDigest: held.graphDigest });
   };
+  /**
+   * R71: one channel, read by the Ask surface and by the coordinator's presentation. The runtime
+   * view and the displayed label therefore cannot disagree about what a person is looking at.
+   * Read-only: it carries no frame, review or ticket, so nothing here can mint Keep authority.
+   */
+  const progressiveChannel: CreativePartnerCanvasProgressiveChannelV1 = Object.freeze({ get: liveProgressive,
+    subscribe(listener: () => void) { progressiveListeners.add(listener); return () => { progressiveListeners.delete(listener); }; } });
 
   /**
    * The ongoing protected appearance (CP0 §3, CP1 §9, ADR 0082). It is deliberately
@@ -431,6 +438,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const controller = createCreativeAssignmentCoordinatorV1({ sessionId, assignmentId, source: null, graph: null,
     stages: provider.composition.stages, coverage: provider.composition.coverage,
     getOrigin: provider.composition.getOrigin,
+    // CP02's displayed preview, read only: it mints no frame, review or Keep authority.
+    progressiveDisplay: progressiveChannel,
     onSharingNeeded: request => { void provider.sharingNeeded(request); },
     renderRevision: provider.composition.renderRevision,
     proposeRevision: provider.composition.proposeRevision,
@@ -548,8 +557,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   };
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
     /** Presentation-only display state. Reading it neither renders, proves nor keeps anything. */
-    progressive: Object.freeze({ get: liveProgressive,
-      subscribe(listener: () => void) { progressiveListeners.add(listener); return () => { progressiveListeners.delete(listener); }; } }),
+    progressive: progressiveChannel,
     client: Object.freeze({ ...controller.client, dispatch(input: CreativeAssignmentInputV1) {
       const result = controller.client.dispatch(input);
       if (result.code !== 'refused' && input.type === 'stop') { publicationAbort?.abort(); provider.invalidate(); clearTaste(); clearProgressive(); }
