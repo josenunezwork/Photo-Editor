@@ -172,3 +172,15 @@ describe('clause completeness', () => {
     expect(projectCreativeAssignmentCompletenessV1({ ...brief, intentRevision: 2 }, evidence).status).toBe('unevaluated');
   });
 });
+
+describe('brief list bound (R111)', () => {
+  it('projects every clause of a sixteen-clause brief and refuses only the seventeenth', () => {
+    const { brief } = fixture();
+    const clone = (count: number) => ({ ...brief, clauses: Array.from({ length: count }, (_, index) => ({ ...brief.clauses[0]!, clauseId: `clause-${index + 1}` })) });
+    const sixteen = projectCreativeAssignmentCompletenessV1(clone(16), null);
+    expect(sixteen.clauses).toHaveLength(16);
+    expect(sixteen.clauses.every(clause => clause.reason !== 'invalid-brief')).toBe(true);
+    const seventeen = projectCreativeAssignmentCompletenessV1(clone(17), null);
+    expect(seventeen.clauses.every(clause => clause.reason === 'invalid-brief')).toBe(true);
+  });
+});

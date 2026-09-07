@@ -9,6 +9,13 @@ import type {
 } from './assignmentTypes';
 
 export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 });
+/**
+ * CP0 §35 as amended (R101/R102): eight clauses in one submission plus up to eight unmet clauses
+ * carried from earlier submissions, retained until explicitly withdrawn. This is the bound of the
+ * brief's canonical clause LIST; every projection that reads that list shares it, so none can stop
+ * at the per-submission eight and erase dispositions a legitimate brief really has (R111).
+ */
+export const CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1 = 16;
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
 type Data = Record<string, unknown>;
@@ -131,7 +138,7 @@ function brief(value: unknown): boolean {
     // spent in `intentCompiler`. Clauses carried in from earlier submissions stay listed with
     // their unmet state (CP1 §5) and have their own eight-clause budget there, so the stored list
     // holds both. The per-submission limit is unchanged; this is storage, not a wider request.
-    || !(value.context === null || contextManifest(value.context)) || !list(value.clauses, 16, item => {
+    || !(value.context === null || contextManifest(value.context)) || !list(value.clauses, CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1, item => {
       if (!fields(item, 'clauseId wording operation scope support assessment dependsOn conflictsWith required acceptanceMethod', 'contextDependencies') || !id(item.clauseId) || !text(item.wording, 2000)
         || !(item.operation === null || operation(item.operation, false)) || !scope(item.scope) || typeof item.required !== 'boolean'
         || !oneOf(item.acceptanceMethod, 'mechanical|semantic-advisory|human') || !oneOf(item.support, 'executable|needs-target|needs-clarification|guided|unsupported|already-satisfied')

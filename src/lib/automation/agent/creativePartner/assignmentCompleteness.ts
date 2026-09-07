@@ -1,7 +1,7 @@
 import type { CreativeAssignmentAssessmentV1, CreativeAssignmentBriefV1 } from './assignmentTypes';
 import type { projectCreativeAssignmentEvidenceV1 } from './assignmentEvidence';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 } from './assignmentValidation';
 
 type Projection = ReturnType<typeof projectCreativeAssignmentEvidenceV1>;
 type ClauseReason = 'supported' | 'unsupported' | 'needs-target' | 'needs-clarification' | 'guided'
@@ -29,7 +29,9 @@ export function projectCreativeAssignmentCompletenessV1(brief: CreativeAssignmen
   const known = new Set(brief.clauses.map(clause => clause.clauseId));
   const cycle = (id: string, path: readonly string[]): boolean => path.includes(id)
     || (brief.clauses.find(clause => clause.clauseId === id)?.dependsOn.some(next => cycle(next, [...path, id])) ?? false);
-  const invalid = brief.clauses.length === 0 || brief.clauses.length > 8 || known.size !== brief.clauses.length
+  // The list bound is the parser's (sixteen: eight current plus eight carried), never the
+  // per-submission eight — refusing to project a legitimate brief would erase proof it has (R111).
+  const invalid = brief.clauses.length === 0 || brief.clauses.length > CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1 || known.size !== brief.clauses.length
     || (evidence !== null && (brief.assignmentId !== evidence.assignmentId || brief.intentRevision !== evidence.intentRevision))
     || brief.clauses.some(clause => clause.dependsOn.some(id => !known.has(id) || id === clause.clauseId)
       || clause.conflictsWith.some(id => !known.has(id) || id === clause.clauseId))

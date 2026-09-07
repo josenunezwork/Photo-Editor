@@ -111,7 +111,12 @@ describe('explicit context property influence', () => {
     }
   });
   it('refuses excess visible constraints without silently truncating selected records', () => {
-    const request = input(Array.from({ length: 9 }, (_, index) => written(`Constraint ${index}`, `veto-${index}`)));
+    // The brief list holds sixteen clauses (eight current plus eight carried, CP0 §35 as amended);
+    // context clauses are regenerated per submission, so sixteen written constraints fit and
+    // seventeen do not.
+    const sixteen = input(Array.from({ length: 16 }, (_, index) => written(`Constraint ${index}`, `veto-${index}`)));
+    expect(applyCreativeAssignmentContextV1(sixteen)).toMatchObject({ code: 'interpreted' });
+    const request = input(Array.from({ length: 17 }, (_, index) => written(`Constraint ${index}`, `veto-${index}`)));
     expect(applyCreativeAssignmentContextV1(request)).toEqual({ code: 'refused', reason: 'capacity' });
   });
 });
