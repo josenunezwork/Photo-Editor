@@ -1108,11 +1108,15 @@ export async function mutateProjectTileReferences(
   reason: TileMaintenanceReason,
   now = Date.now(),
   context?: { ticket: import('./creativeContinuityDb').ProjectContextTicketV1; incarnation: string; manifestDigest: string; refused: () => void },
+  lifecycle?: { expectedIncarnation: string; refused: () => void },
 ): Promise<ProjectMutationResult> {
   const check = context ? (await import('./creativeContinuityDb')).projectContextTicketMatchesStorageV1 : null;
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const project = rows.projects.find((candidate) => candidate.id === projectId);
     if (!project) return { status: 'missing' } as const;
+    if (lifecycle && projectIncarnation(rows, projectId) !== lifecycle.expectedIncarnation) {
+      lifecycle.refused(); return { status: 'no-op', project } as const;
+    }
     if (context && (projectIncarnation(rows, projectId) !== context.incarnation || !check?.(context.ticket, projectId, context.manifestDigest,
       rows.projects, rows.creativeExamples ?? [], rows.creativeContinuity ?? []))) {
       context.refused(); return { status: 'no-op', project } as const;
@@ -1477,6 +1481,8 @@ export async function pushProjectDocumentVersionIfCapacityV1(
  * exclusion. Every field is compared against the same transaction preimage.
  */
 export interface RestoreProjectDocumentVersionExpectationV1 {
+  /** Required by Creative Partner; omitted only by compatible legacy callers. */
+  readonly expectedProjectIncarnation?: string;
   readonly expectedProjectUpdatedAt: number;
   readonly expectedHeadTileDocumentId: string;
   /** Undefined means the reviewed head had no legacy revision field. */
@@ -1488,6 +1494,7 @@ export interface RestoreProjectDocumentVersionExpectationV1 {
 }
 
 export type RestoreProjectDocumentVersionConflictV1 =
+  | 'project-incarnation-moved'
   | 'open-in-editor'
   | 'project-chain-moved'
   | 'ref-missing'
@@ -1610,7 +1617,9 @@ export async function restoreProjectDocumentVersion(
       updatedAt: Math.max(savedAt, project.updatedAt + 1),
       documents: project.documents.map((document) => document.id === refId ? updatedRef : document),
     };
-  }, 'version-eviction', savedAt);
+  }, 'version-eviction', savedAt, undefined, expectation?.expectedProjectIncarnation === undefined ? undefined : {
+    expectedIncarnation: expectation.expectedProjectIncarnation, refused: () => { conflict = 'project-incarnation-moved'; },
+  });
   if (conflict !== null) return { status: 'conflict', reason: conflict };
   return result;
 }

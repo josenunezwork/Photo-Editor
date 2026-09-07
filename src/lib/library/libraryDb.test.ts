@@ -35,6 +35,8 @@ import {
   replaceProjectWithTileIntegrity,
   reserveTileProvisioning,
   recentAssetId,
+  readProjectIncarnationV1,
+  restoreProjectDocumentVersion,
   saveProject,
   saveRecentAsset,
 } from './libraryDb';
@@ -1347,5 +1349,33 @@ describe('pushProjectDocumentVersionIfCapacityV1 CR9 modes (reserve first, then 
     expect(stored?.documents[0]?.source).toMatchObject({ tileDocumentId: 'library/head-edited' });
     expect(stored?.documents[0]?.versions?.find((version) => version.id === 'archived')?.tileDocumentId)
       .toBe('library/head-0');
+  });
+});
+
+
+describe('Creative Partner Put Back project incarnation', () => {
+  beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); });
+  it('refuses a deleted and recreated project despite identical head, versions and project time', async () => {
+    const project = makeProject();
+    project.documents[0] = { ...project.documents[0], revisionAtAdd: 7, versions: [{ id: 'before', tileDocumentId: 'library/before',
+      savedAt: 1500, revisionAtSave: 3, estimatedBytes: 16 }] };
+    await saveProject(project);
+    const incarnation = await readProjectIncarnationV1(project.id);
+    if (!incarnation) throw new Error('Expected project incarnation');
+    await deleteProjectWithTileIntegrity(project.id);
+    await saveProject(project);
+    const replacement = await readProjectIncarnationV1(project.id);
+    if (!replacement) throw new Error('Expected replacement incarnation');
+    expect(replacement).not.toBe(incarnation);
+    const expected = { expectedProjectIncarnation: incarnation, expectedProjectUpdatedAt: project.updatedAt,
+      expectedHeadTileDocumentId: 'library/doc-1', expectedHeadRevisionAtAdd: 7, expectedVersionTileDocumentId: 'library/before',
+      expectedVersionRevisionAtSave: 3, expectedVersionSavedAt: 1500 };
+    const isOpen = vi.fn(() => true);
+    expect(await restoreProjectDocumentVersion(project.id, 'doc-1', 'before', 'outgoing', 3000, expected, isOpen))
+      .toEqual({ status: 'conflict', reason: 'project-incarnation-moved' });
+    expect(isOpen).not.toHaveBeenCalled();
+    expect(await loadProjectStrict(project.id)).toEqual(project);
+    expect(await restoreProjectDocumentVersion(project.id, 'doc-1', 'before', 'outgoing', 3000,
+      { ...expected, expectedProjectIncarnation: replacement }, isOpen)).toMatchObject({ status: 'changed' });
   });
 });
