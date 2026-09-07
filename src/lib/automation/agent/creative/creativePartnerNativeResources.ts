@@ -4,6 +4,8 @@ import type { Layer } from '@/model/Layer';
 import type { CreativeAcceptedRegionSnapshotV1 } from './creativeSessionTypes';
 import type { CreativePartnerAcceptedMaskV1, CreativePartnerResourceOwnerV1 } from './creativePartnerNativePorts';
 import { createCreativeCorrectionResourceOwnerV1 } from './creativeCorrectionResources';
+import { buildCreativeRegionMaskResourceV1, creativeMaskReadbackMatchesRegionV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
+import { creativeAcceptedRegionIsValidV1 } from '@/lib/automation/agent/creative/regions/reviewedRegion';
 
 /** Metadata adaptation only: no numerical mask conversion, ownership or authority is inferred. */
 export function creativePartnerRegionSnapshotV1(mask: CreativePartnerAcceptedMaskV1): CreativeAcceptedRegionSnapshotV1 {
@@ -20,14 +22,15 @@ export function createCreativePartnerRegionResourceOwnerV1(input: Readonly<{
   sourceLayerId: string; layer: Layer; mask: CreativePartnerAcceptedMaskV1; renderer: Compositor; bridge: LayerResourceBridge;
   sourceIsCurrent: () => boolean; bridgeIsCurrent: () => boolean; onRecovery: () => void;
 }>): CreativePartnerResourceOwnerV1 | null {
-  return createCreativeCorrectionResourceOwnerV1({ sourceLayerId: input.sourceLayerId, correctionLayer: input.layer,
+  const { sourceLayerId, layer, renderer, bridge, sourceIsCurrent, bridgeIsCurrent, onRecovery } = input;
+  return createCreativeCorrectionResourceOwnerV1({ sourceLayerId, correctionLayer: layer,
     region: creativePartnerRegionSnapshotV1(input.mask) }, {
-    getBridge: () => input.bridgeIsCurrent() ? input.bridge : null,
-    sourceResourcesAreCurrent: input.sourceIsCurrent,
-    resourceAbsent: id => input.renderer.layerResourceAbsent(id),
-    captureCorrectionWitness: (id, width, height) => input.renderer.captureLayerResourceWitness(id, width, height),
-    correctionWitnessIsCurrent: witness => input.renderer.layerResourceWitnessMatches(witness as LayerResourceResidencyWitnessV1),
-    onRecovery: input.onRecovery,
+    getBridge: () => bridgeIsCurrent() ? bridge : null,
+    sourceResourcesAreCurrent: sourceIsCurrent,
+    resourceAbsent: id => renderer.layerResourceAbsent(id),
+    captureCorrectionWitness: (id, width, height) => renderer.captureLayerResourceWitness(id, width, height),
+    correctionWitnessIsCurrent: witness => renderer.layerResourceWitnessMatches(witness as LayerResourceResidencyWitnessV1),
+    onRecovery,
   });
 }
 
@@ -148,5 +151,82 @@ export function createCreativePartnerNativeResourceRegistryV1(onRecovery: () => 
       });
     },
     isBlocked: () => blocked,
+  });
+}
+
+
+/** One fresh masked backdrop adjustment; canonical mask bytes are the only retained pixel data. */
+export function createCreativePartnerAdjustmentMaskResourceOwnerV1(input: Readonly<{
+  layer: Layer; mask: CreativePartnerAcceptedMaskV1; renderer: Compositor; bridge: LayerResourceBridge;
+  sourceIsCurrent: () => boolean; bridgeIsCurrent: () => boolean; onRecovery: () => void;
+}>): CreativePartnerResourceOwnerV1 | null {
+  const snapshot = creativePartnerRegionSnapshotV1(input.mask);
+  const { width, height } = snapshot.binding;
+  const supplied = input.layer;
+  if (!creativeAcceptedRegionIsValidV1(snapshot) || input.mask.region.polarity !== 'edit-inside' || !supplied.id || supplied.type !== 'adjustment'
+    || supplied.adjustmentScope !== 'backdrop' || supplied.parentId !== null || !supplied.hasMask || !supplied.maskEnabled || !supplied.maskLinked
+    || supplied.sourceSize.w !== width || supplied.sourceSize.h !== height || supplied.size.w !== width || supplied.size.h !== height) return null;
+  const layer = structuredClone(supplied);
+  const { bridge, renderer, sourceIsCurrent, bridgeIsCurrent, onRecovery } = input;
+  const id = layer.id; const retainedMemoryBytes = snapshot.approvedAlpha8.byteLength;
+  const binding = snapshot.binding; const resourceGeneration = snapshot.resourceGeneration;
+  let bytes: Uint8Array | null = snapshot.approvedAlpha8;
+  let witness: LayerResourceResidencyWitnessV1 | null = null;
+  let retired = false; let ownsAllocation = false;
+  let phase: 'absent' | 'installed' | 'blocked' = 'absent';
+  const safe = (read: () => boolean) => { try { return read(); } catch { return false; } };
+  const sourceCurrent = () => !retired && bridgeIsCurrent() && sourceIsCurrent();
+  const absent = () => safe(() => renderer.layerResourceAbsent(id));
+  const block = () => { phase = 'blocked'; try { onRecovery(); } catch { /* Quarantine is already sticky. */ } };
+  const verifyInstalled = () => phase === 'installed' && !!witness
+    && safe(() => sourceCurrent() && renderer.layerResourceWitnessMatches(witness!));
+  const clean = () => {
+    if (!ownsAllocation) return absent();
+    try { bridge.disposeLayer(id); } catch { /* The entire dummy source and mask must be absent. */ }
+    if (!absent()) return false;
+    witness = null; ownsAllocation = false; return true;
+  };
+  const install = () => {
+    if (!bytes || !safe(sourceCurrent) || !absent()) throw new Error('cp-mask-resource-unavailable');
+    ownsAllocation = true; // createMask may allocate its dummy source before throwing.
+    bridge.createMask(layer, 0);
+    if (!safe(sourceCurrent)) throw new Error('cp-mask-source-changed');
+    const currentMask = { binding, resourceGeneration, approvedAlpha8: bytes };
+    const upload = buildCreativeRegionMaskResourceV1(currentMask, id);
+    if (!upload) throw new Error('cp-mask-upload-unavailable');
+    bridge.uploadMask(id, width, height, upload.data);
+    if (!safe(sourceCurrent) || !bridge.readMaskPixels || !creativeMaskReadbackMatchesRegionV1(currentMask, bridge.readMaskPixels(layer))
+      || !safe(sourceCurrent)) throw new Error('cp-mask-readback-mismatch');
+    witness = renderer.captureLayerResourceWitness(id, width, height);
+    if (!witness || !safe(() => sourceCurrent() && renderer.layerResourceWitnessMatches(witness!))) throw new Error('cp-mask-witness-unavailable');
+    phase = 'installed';
+  };
+  const rollback = () => {
+    if (!clean() || !safe(sourceCurrent)) { block(); return false; }
+    phase = 'absent'; return true;
+  };
+  return Object.freeze({
+    retainedMemoryBytes,
+    prepare() {
+      if (retired || phase !== 'absent' || ownsAllocation || !safe(sourceCurrent) || !absent()) return false;
+      try { install(); return true; } catch { rollback(); return false; }
+    },
+    verifyInstalled,
+    rollbackUnpublished: () => !retired && phase !== 'blocked' && rollback(),
+    undo() {
+      if (!verifyInstalled()) { block(); throw new Error('cp-mask-undo-unavailable'); }
+      let disposalFailed = false;
+      try { bridge.disposeLayer(id); } catch { disposalFailed = true; }
+      if (!disposalFailed && absent() && safe(sourceCurrent)) { ownsAllocation = false; witness = null; phase = 'absent'; return; }
+      // Failed native Undo restores the exact after resource before History may retain its cursor.
+      if (clean() && safe(sourceCurrent)) { try { install(); } catch { block(); } } else block();
+      throw new Error('cp-mask-undo-compensated-or-blocked');
+    },
+    redo() {
+      if (retired || phase !== 'absent' || !absent() || !safe(sourceCurrent)) { block(); throw new Error('cp-mask-redo-unavailable'); }
+      try { install(); } catch { rollback(); throw new Error('cp-mask-redo-compensated-or-blocked'); }
+    },
+    disposeRetainedData() { retired = true; bytes = null; },
+    isBlocked: () => phase === 'blocked',
   });
 }

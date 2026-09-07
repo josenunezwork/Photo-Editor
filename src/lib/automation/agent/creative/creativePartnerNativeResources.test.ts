@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createCreativePartnerNativeResourceRegistryV1 } from './creativePartnerNativeResources';
+import type { Compositor } from '@/engine/Compositor';
+import type { LayerResourceBridge } from '@/state/editorStore';
+import { createAdjustmentLayer } from '@/model/Layer';
+import { creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { createCreativePartnerAdjustmentMaskResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1 } from './creativePartnerNativeResources';
 import type { CreativePartnerResourceOwnerV1 } from './creativePartnerNativePorts';
 
 function resource(bytes = 16) {
@@ -81,4 +86,50 @@ describe('Creative Partner private history resource leases', () => {
     r.release(h); expect(a.owner.disposeRetainedData).toHaveBeenCalledTimes(1);
   });
 
+});
+
+
+function maskHarness() {
+  const fixture = creativeAssignmentRegionFixtureV1();
+  const alpha8 = Uint8Array.from({ length: 45 }, (_, i) => [0, 255, 32, 170, 0, 85, 255][i % 7]!);
+  const region = { ...fixture, maskDigest: reviewedSelectionAlpha8DigestV1(9, 5, alpha8)! };
+  const layer = createAdjustmentLayer({ id: 'mask-only', name: 'Area', width: 9, height: 5, effects: [] }); layer.hasMask = true;
+  let present = false; let generation = 0; let uploaded: Float32Array | null = null;
+  let current = true; const faults = { create: false, corrupt: false, disposal: false };
+  const witnesses = new WeakMap<object, number>(); const recovery = vi.fn();
+  const renderer = { layerResourceAbsent: () => !present,
+    captureLayerResourceWitness: () => { const witness = {}; witnesses.set(witness, generation); return witness; },
+    layerResourceWitnessMatches: (witness: object) => present && witnesses.get(witness) === generation,
+  } as unknown as Compositor;
+  const bridge = {
+    createMask: vi.fn(() => { present = true; generation++; if (faults.create) throw new Error('partial-create'); }),
+    uploadMask: vi.fn((_id: string, _width: number, _height: number, data: Float32Array) => { uploaded = data.slice(); generation++; }),
+    readMaskPixels: () => ({ width: 9, height: 5, data: Uint8Array.from({ length: 180 }, (_, i) => i % 4 === 3 ? 255 : faults.corrupt ? 0 : Math.round(uploaded![(4 - Math.floor(i / 36)) * 9 + Math.floor(i / 4) % 9]! * 255)) }),
+    disposeLayer: vi.fn(() => { if (faults.disposal) throw new Error('disposal'); present = false; uploaded = null; generation++; }),
+  } as unknown as LayerResourceBridge;
+  const owner = createCreativePartnerAdjustmentMaskResourceOwnerV1({ layer, mask: { region, alpha8 }, renderer, bridge,
+    sourceIsCurrent: () => current, bridgeIsCurrent: () => current, onRecovery: recovery })!;
+  return { owner, alpha8, bridge, faults, recovery, present: () => present, changeSource: () => { current = false; }, uploaded: () => uploaded?.slice() };
+}
+describe('Creative Partner mask-only native adjustment owner', () => {
+  it('copies exact canonical masks, owns the dummy source, and restores both through native history', () => {
+    const h = maskHarness(); expect(h.owner).not.toBeNull(); expect(h.owner.retainedMemoryBytes).toBe(45);
+    const original = h.alpha8.slice(); h.alpha8.fill(255);
+    expect(h.owner.prepare()).toBe(true); expect(h.owner.verifyInstalled()).toBe(true);
+    const upload = h.uploaded()!;
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 9; x++) expect(upload[y * 9 + x]).toBeCloseTo(original[(4 - y) * 9 + x]! / 255);
+    h.owner.undo(); expect(h.present()).toBe(false); h.owner.redo(); expect(h.uploaded()).toEqual(upload);
+    expect(h.owner.verifyInstalled()).toBe(true); expect(h.recovery).not.toHaveBeenCalled();
+    h.owner.disposeRetainedData(); expect(h.owner.verifyInstalled()).toBe(false); expect(h.present()).toBe(true);
+  });
+  it.each(['create', 'corrupt'] as const)('cleans the entire newly allocated mask/dummy resource after %s failure', fault => {
+    const h = maskHarness(); h.faults[fault] = true;
+    expect(h.owner.prepare()).toBe(false); expect(h.present()).toBe(false); expect(h.owner.isBlocked()).toBe(false);
+    expect(h.bridge.disposeLayer).toHaveBeenCalled(); expect(h.recovery).not.toHaveBeenCalled();
+  });
+  it('blocks unproven cleanup and never publishes a mask on changed source authority', () => {
+    const h = maskHarness(); h.faults.create = true; h.faults.disposal = true;
+    expect(h.owner.prepare()).toBe(false); expect(h.owner.isBlocked()).toBe(true); expect(h.recovery).toHaveBeenCalled();
+    const changed = maskHarness(); changed.changeSource(); expect(changed.owner.prepare()).toBe(false); expect(changed.bridge.createMask).not.toHaveBeenCalled();
+  });
 });
