@@ -18,7 +18,7 @@ export interface CreativePartnerTileReadbackInputV1 {
 /** One synchronous native read into caller-owned storage; neither display conversion nor proof authority.
  * READ_FRAMEBUFFER is isolated from DRAW_FRAMEBUFFER, and all pixel pack state is restored. */
 export function readCreativePartnerNativeTileV1(input: CreativePartnerTileReadbackInputV1): boolean {
-  const { gl, texture, target, pool, lease, signal } = input;
+  const { gl, texture, target, pool, lease, signal, isCurrent } = input;
   let framebuffer: WebGLFramebuffer | null = null;
   let restore: (() => void) | null = null;
   let accepted = false;
@@ -37,7 +37,7 @@ export function readCreativePartnerNativeTileV1(input: CreativePartnerTileReadba
     if (!creativePartnerTileMatchesV1(tile, { index: tile.index, x, y, width: tileWidth, height: tileHeight, glY: height - y - tileHeight })) return false;
     const required = tileWidth * tileHeight * (storage === 'rgba8' ? 4 : 16);
     if (!inspected || inspected.byteLength !== required || lease.byteLength < required) return false;
-    const current = () => !signal.aborted && pool.isCurrent(lease) && !gl.isContextLost() && input.isCurrent()
+    const current = () => !signal.aborted && pool.isCurrent(lease) && !gl.isContextLost() && isCurrent()
       && texture.handle === handle && texture.width === width && texture.height === height
       && texture.internalFormat === format && texture.storageMutationGeneration === generation;
     if (!current() || !gl.isTexture(handle) || gl.getError() !== gl.NO_ERROR) return false;

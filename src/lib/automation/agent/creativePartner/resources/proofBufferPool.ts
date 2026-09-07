@@ -7,9 +7,11 @@ export interface CreativePartnerProofBufferPoolV1 {
   reserve(byteLength: number): CreativePartnerBufferLeaseV1 | null;
   release(lease: CreativePartnerBufferLeaseV1): boolean;
   isCurrent(lease: CreativePartnerBufferLeaseV1): boolean;
-  snapshot(): Readonly<{ limitBytes: number; reservedBytes: number; peakReservedBytes: number; leases: number; disposed: boolean }>;
+  snapshot(): Readonly<{ limitBytes: number; reservedBytes: number; peakReservedBytes: number; leases: number; limitLeases: number; disposed: boolean }>;
   dispose(): void;
 }
+// Bounds reservation metadata as well as pixel bytes when callers request tiny leases.
+const MAX_LEASES = 256;
 const typedPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
 const bufferGetter = Object.getOwnPropertyDescriptor(typedPrototype, 'buffer')!.get!;
 const byteLengthGetter = Object.getOwnPropertyDescriptor(typedPrototype, 'byteLength')!.get!;
@@ -36,7 +38,7 @@ export function createCreativePartnerProofBufferPoolV1(limitBytes = CREATIVE_PAR
   let reservedBytes = 0, peakReservedBytes = 0, disposed = false;
   return Object.freeze({
     reserve(byteLength: number) {
-      if (disposed || !Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > limitBytes - reservedBytes) return null;
+      if (disposed || leases.size >= MAX_LEASES || !Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > limitBytes - reservedBytes) return null;
       const lease = Object.freeze({ token: Object.freeze({}), byteLength });
       leases.set(lease, byteLength); reservedBytes += byteLength; peakReservedBytes = Math.max(peakReservedBytes, reservedBytes);
       return lease;
@@ -47,7 +49,7 @@ export function createCreativePartnerProofBufferPoolV1(limitBytes = CREATIVE_PAR
       leases.delete(lease); reservedBytes -= bytes; return true;
     },
     isCurrent: (lease: CreativePartnerBufferLeaseV1) => !disposed && leases.has(lease),
-    snapshot: () => Object.freeze({ limitBytes, reservedBytes, peakReservedBytes, leases: leases.size, disposed }),
+    snapshot: () => Object.freeze({ limitBytes, reservedBytes, peakReservedBytes, leases: leases.size, limitLeases: MAX_LEASES, disposed }),
     dispose() { disposed = true; leases.clear(); reservedBytes = 0; },
   });
 }

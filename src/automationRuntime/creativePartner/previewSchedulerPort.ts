@@ -17,6 +17,7 @@ export function createCreativePartnerPreviewSchedulerV1(input: Readonly<{
   /** Display-only observation; never evidence or Keep readiness. */
   onProgressive: (frame: CreativeAssignmentFrameV1) => void;
 }>) {
+  const { signal, draw, requestFrame, cancelFrame, isCurrent, onProgressive } = input;
   const attempt = parseCreativeAssignmentAttemptV1(input.attempt), draft = parseCreativeAssignmentDraftV1(input.draft);
   if (!attempt || !draft || attempt.assignmentId !== draft.assignmentId || attempt.intentRevision !== draft.intentRevision || attempt.parentBranchId !== draft.parentBranchId) return null;
   const attemptKey = JSON.stringify(attempt), draftKey = JSON.stringify(draft);
@@ -28,13 +29,13 @@ export function createCreativePartnerPreviewSchedulerV1(input: Readonly<{
   const stop = () => {
     if (disposed) return;
     disposed = true; queued = false;
-    if (handle !== null) { input.cancelFrame(handle); handle = null; }
-    controller.abort(); resolveCancelled(); input.signal.removeEventListener('abort', stop);
+    if (handle !== null) { cancelFrame(handle); handle = null; }
+    controller.abort(); resolveCancelled(); signal.removeEventListener('abort', stop);
   };
-  input.signal.addEventListener('abort', stop, { once: true });
-  if (input.signal.aborted) stop();
+  signal.addEventListener('abort', stop, { once: true });
+  if (signal.aborted) stop();
   const current = () => {
-    try { return !disposed && !controller.signal.aborted && input.isCurrent(); } catch { return false; }
+    try { return !disposed && !controller.signal.aborted && isCurrent(); } catch { return false; }
   };
   const refusal = (): CreativeAssignmentRefusedV1 => Object.freeze({ code: 'refused', reason: controller.signal.aborted ? 'cancelled' : 'stale-frame' });
   const matches = (value: CreativeAssignmentFrameV1, quality: 'exact' | 'progressive') => {
@@ -44,12 +45,12 @@ export function createCreativePartnerPreviewSchedulerV1(input: Readonly<{
   };
   const schedule = () => {
     if (!current() || settling || running || handle !== null || !queued) return;
-    handle = input.requestFrame(() => {
+    handle = requestFrame(() => {
       handle = null;
       if (!current() || settling || !queued) return;
       queued = false;
-      running = Promise.resolve().then(() => current() ? input.draw.progressive(attempt, draft, controller.signal) : null)
-        .then(frame => { if (frame && current() && !settling && matches(frame, 'progressive')) input.onProgressive(frame); })
+      running = Promise.resolve().then(() => current() ? draw.progressive(attempt, draft, controller.signal) : null)
+        .then(frame => { if (frame && current() && !settling && matches(frame, 'progressive')) onProgressive(frame); })
         .catch(() => undefined)
         .finally(() => { running = null; schedule(); });
     });
@@ -60,18 +61,18 @@ export function createCreativePartnerPreviewSchedulerV1(input: Readonly<{
     settle(): Promise<CreativeAssignmentNativeResultV1> {
       if (final) return final;
       settling = true; queued = false;
-      if (handle !== null) { input.cancelFrame(handle); handle = null; }
+      if (handle !== null) { cancelFrame(handle); handle = null; }
       final = (async () => {
         if (running) await Promise.race([running, cancelled]);
         if (!current()) return refusal();
         try {
-          const result = await Promise.race([input.draw.exact(attempt, draft, controller.signal), cancelled.then(refusal)]);
+          const result = await Promise.race([draw.exact(attempt, draft, controller.signal), cancelled.then(refusal)]);
           if (!current()) return refusal();
           if (result.code === 'refused') return result;
           const resultDraft = parseCreativeAssignmentDraftV1(result.draft);
           return matches(result.frame, 'exact') && resultDraft && JSON.stringify(resultDraft) === draftKey ? result : refusal();
         } catch { return refusal(); }
-        finally { input.signal.removeEventListener('abort', stop); }
+        finally { signal.removeEventListener('abort', stop); }
       })();
       return final;
     },

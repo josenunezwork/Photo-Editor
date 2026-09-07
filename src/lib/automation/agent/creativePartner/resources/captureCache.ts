@@ -13,6 +13,7 @@ export interface CreativePartnerCaptureKeyV1 {
   readonly tile: CreativePartnerTileRectV1;
 }
 const CACHE_LIMIT = 32 * 1024 * 1024;
+const CACHE_MAX_ENTRIES = 128;
 function snapshotKey(value: CreativePartnerCaptureKeyV1): CreativePartnerCaptureKeyV1 | null {
   try {
     if (!isExactDataRecord(value) || Object.keys(value).length !== 6) return null;
@@ -35,14 +36,15 @@ export function createCreativePartnerCaptureCacheV1(input: Readonly<{
   isCurrent: (key: CreativePartnerCaptureKeyV1) => boolean;
   limitBytes?: number;
 }>) {
+  const { pool, isCurrent } = input;
   const limit = input.limitBytes ?? CACHE_LIMIT;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > CACHE_LIMIT) return null;
   const entries = new Map<string, { key: CreativePartnerCaptureKeyV1; pixels: CreativePartnerNativePixelsV1; lease: CreativePartnerBufferLeaseV1; bytes: number }>();
   let bytes = 0, disposed = false;
-  const current = (key: CreativePartnerCaptureKeyV1): boolean => { try { return !disposed && input.isCurrent(key); } catch { return false; } };
+  const current = (key: CreativePartnerCaptureKeyV1): boolean => { try { return !disposed && isCurrent(key); } catch { return false; } };
   const remove = (id: string) => {
     const entry = entries.get(id);
-    if (entry) { entries.delete(id); bytes -= entry.bytes; input.pool.release(entry.lease); }
+    if (entry) { entries.delete(id); bytes -= entry.bytes; pool.release(entry.lease); }
   };
   const clear = () => { for (const id of entries.keys()) remove(id); };
   return Object.freeze({
@@ -54,17 +56,17 @@ export function createCreativePartnerCaptureCacheV1(input: Readonly<{
       if (!inspected || inspected.byteLength !== required || required > limit) return false;
       const id = JSON.stringify(key);
       remove(id);
-      while (bytes + required > limit && entries.size) remove(entries.keys().next().value!);
-      const lease = input.pool.reserve(required);
+      while ((bytes + required > limit || entries.size >= CACHE_MAX_ENTRIES) && entries.size) remove(entries.keys().next().value!);
+      const lease = pool.reserve(required);
       if (!lease) return false;
       try {
         const copy = key.storage === 'rgba8'
           ? new Uint8Array(new Uint8Array(inspected.buffer, inspected.byteOffset, required))
           : new Float32Array(new Float32Array(inspected.buffer, inspected.byteOffset, required / 4));
-        if (!current(key) || !input.pool.isCurrent(lease)) { input.pool.release(lease); return false; }
+        if (!current(key) || !pool.isCurrent(lease)) { pool.release(lease); return false; }
         entries.set(id, { key, pixels: copy, lease, bytes: required }); bytes += required;
         return true;
-      } catch { input.pool.release(lease); return false; }
+      } catch { pool.release(lease); return false; }
     },
     /** Caller supplies and accounts its own destination; a miss allocates nothing. */
     readInto(value: CreativePartnerCaptureKeyV1, target: CreativePartnerNativePixelsV1): boolean {
@@ -72,12 +74,12 @@ export function createCreativePartnerCaptureCacheV1(input: Readonly<{
       if (!key) return false;
       const id = JSON.stringify(key), entry = entries.get(id);
       if (!entry) return false;
-      if (!current(entry.key) || !input.pool.isCurrent(entry.lease)) { remove(id); return false; }
+      if (!current(entry.key) || !pool.isCurrent(entry.lease)) { remove(id); return false; }
       const inspected = inspectCreativePartnerNativePixelsV1(target, entry.key.storage);
       if (!inspected || inspected.byteLength !== entry.bytes) return false;
       if (entry.key.storage === 'rgba8') Uint8Array.prototype.set.call(target, entry.pixels);
       else Float32Array.prototype.set.call(target, entry.pixels);
-      if (!current(entry.key) || !input.pool.isCurrent(entry.lease)) {
+      if (!current(entry.key) || !pool.isCurrent(entry.lease)) {
         if (entry.key.storage === 'rgba8') Uint8Array.prototype.fill.call(target, 0); else Float32Array.prototype.fill.call(target, 0);
         remove(id); return false;
       }
@@ -86,6 +88,6 @@ export function createCreativePartnerCaptureCacheV1(input: Readonly<{
     },
     clear,
     dispose() { disposed = true; clear(); },
-    snapshot: () => Object.freeze({ entries: entries.size, retainedBytes: bytes, limitBytes: limit, disposed }),
+    snapshot: () => Object.freeze({ entries: entries.size, retainedBytes: bytes, limitBytes: limit, limitEntries: CACHE_MAX_ENTRIES, disposed }),
   });
 }

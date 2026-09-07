@@ -28,6 +28,20 @@ describe('private reference capture cache', () => {
     const target = new Uint8Array(180); expect(cache.readInto(key(), target)).toBe(false); expect(target.every(value => value === 0)).toBe(true);
     expect(cache.snapshot().entries).toBe(0); expect(pool.snapshot().reservedBytes).toBe(0);
   });
+  it('bounds key and entry metadata even for one-pixel captures', () => {
+    const pool = createCreativePartnerProofBufferPoolV1(10000)!;
+    const cache = createCreativePartnerCaptureCacheV1({ pool, isCurrent: () => true })!;
+    const tiny = { ...key(), source: { ...key().source, width: 1, height: 1 }, tile: { ...key().tile, width: 1, height: 1 } };
+    for (let i = 0; i < 200; i += 1) expect(cache.put({ ...tiny, resourceEpoch: i }, new Uint8Array(4))).toBe(true);
+    expect(cache.snapshot().entries).toBe(128); expect(pool.snapshot().reservedBytes).toBe(512); cache.dispose();
+  });
+  it('retains the original reservation owner when caller configuration is mutated', () => {
+    const pool = createCreativePartnerProofBufferPoolV1(1000)!;
+    const input = { pool, isCurrent: () => true };
+    const cache = createCreativePartnerCaptureCacheV1(input)!;
+    cache.put(key(), new Uint8Array(180)); input.pool = createCreativePartnerProofBufferPoolV1(1000)!;
+    cache.dispose(); expect(pool.snapshot().reservedBytes).toBe(0); expect(input.pool.snapshot().reservedBytes).toBe(0);
+  });
   it('refuses changed dimensions, carrier type and released resource leases', () => {
     const pool = createCreativePartnerProofBufferPoolV1(1000)!; const cache = createCreativePartnerCaptureCacheV1({ pool, isCurrent: () => true })!;
     expect(cache.put({ ...key(), tile: { ...key().tile, glY: 1 } }, new Uint8Array(180))).toBe(false);

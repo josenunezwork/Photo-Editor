@@ -44,7 +44,7 @@ export function createCreativePartnerStreamedPreservationV1(input: Readonly<{
   signal: AbortSignal;
 }>) {
   const frame = parseCreativeAssignmentFrameV1(input.frame), region = parseCreativeAssignmentRegionV1(input.region);
-  const { profile, storage, pool, signal } = input;
+  const { profile, storage, pool, signal, isCurrent } = input;
   if (!frame || frame.quality !== 'exact' || !region || !['preserve-unit', 'preserve-hdr', 'composition-hdr'].includes(profile)
     || !['rgba8', 'rgba16f-float32'].includes(storage) || frame.attempt.source.documentId !== region.source.documentId
     || frame.attempt.source.width !== region.width || frame.attempt.source.height !== region.height
@@ -70,7 +70,7 @@ export function createCreativePartnerStreamedPreservationV1(input: Readonly<{
     if (failure || finished) return false;
     if (signal.aborted) return fail('cancelled');
     if (!pool.isCurrent(lease)) return fail('released');
-    try { return input.isCurrent() || fail('stale'); } catch { return fail('stale'); }
+    try { return isCurrent() || fail('stale'); } catch { return fail('stale'); }
   };
   try {
     if (!current()) return null;
