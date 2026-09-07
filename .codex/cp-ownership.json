@@ -527,5 +527,98 @@
         "experiments/cp19-rollback/ask-artifacts.browser.spec.ts"
       ]
     }
+  },
+  "continuation": {
+    "checkpoint": "35e0f564",
+    "date": "2026-09-06",
+    "implementer": "Claude Opus subagents (owner instruction)",
+    "note": "Wave-1 lane reassignments are recorded in cp-execution-ledger.md \u00a7 Claude continuation \u2014 Wave 1 dispatch; additive, owner-vacant only.",
+    "lanes": {
+      "host-composition": {
+        "worktree": "/private/tmp/cp19-host",
+        "packets": [
+          "CP19-host"
+        ],
+        "additive": [
+          "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
+          "src/ui/automation/agentRun/creative/partner/AskExperience.test.tsx",
+          "src/ui/automation/agentRun/creative/partner/askPresentationTypes.ts",
+          "src/ui/automation/agentRun/creative/partner/askCopy.ts",
+          "tests/e2e/cp-demonstration.agent-run.browser.spec.ts",
+          "tests/e2e/cp-host-series-mount.agent-run.browser.spec.ts",
+          "tests/e2e/cp-host-context-actions.agent-run.browser.spec.ts"
+        ]
+      },
+      "host-provider-boundary": {
+        "worktree": "/private/tmp/cp19-host-b",
+        "files": [
+          "src/ui/canvas/agent/partner/creativePartnerProviderHost.ts",
+          "src/ui/canvas/agent/partner/creativePartnerProviderHost.test.ts",
+          "src/ui/automation/agentRun/creative/partner/host/CreativePartnerProviderControls.tsx",
+          "src/ui/automation/agentRun/creative/partner/host/CreativePartnerProviderControls.test.tsx",
+          "src/ui/layout/AskWorkspaceLoadBoundary.tsx",
+          "src/ui/layout/AskWorkspaceLoadBoundary.test.tsx",
+          "src/ui/layout/askWorkspaceLoadCopy.ts",
+          "src/ui/layout/AppShell.tsx",
+          "src/ui/layout/AppShell.test.tsx",
+          "tests/e2e/cp-host-load-boundary.agent-run.browser.spec.ts"
+        ],
+        "shared-case": "tests/e2e/agent-run.agentic.browser.spec.ts (CP18 agentic Ask case only)"
+      },
+      "runtime-ack": {
+        "worktree": "/private/tmp/cp03-runtime",
+        "packets": [
+          "CP03"
+        ],
+        "additive": [
+          "src/lib/automation/agent/creativePartner/assignmentPorts.ts",
+          "src/ui/panels/PropertiesPanel.tsx",
+          "src/ui/panels/PropertiesPanel.effectOpacity.test.tsx"
+        ]
+      },
+      "native-protection": {
+        "worktree": "/private/tmp/cp02-native",
+        "packets": [
+          "CP02"
+        ]
+      },
+      "series-inspection": {
+        "worktree": "/private/tmp/cp14-series",
+        "packets": [
+          "CP14",
+          "CP15"
+        ],
+        "additive": [
+          "tests/e2e/cp-series-review.agent-run.browser.spec.ts"
+        ]
+      },
+      "context-storage": {
+        "worktree": "/private/tmp/cp12-context",
+        "packets": [
+          "CP12",
+          "CP13"
+        ],
+        "additive": [
+          "tests/e2e/cp-context-forget.agent-run.browser.spec.ts"
+        ]
+      },
+      "public-evidence": {
+        "worktree": "/private/tmp/cp18-evidence",
+        "packets": [
+          "CP18"
+        ],
+        "additive": [
+          "tests/e2e/docs-screenshots.spec.ts",
+          "tests/e2e/responsive-canary.spec.ts",
+          "tests/e2e/cp-intent.agent-run.browser.spec.ts",
+          "tests/e2e/cp-source-integrity.agent-run.browser.spec.ts",
+          "tests/e2e/cp-ui.editor-canary.spec.ts"
+        ],
+        "excluded": [
+          "tests/e2e/agent-run.agentic.browser.spec.ts",
+          "tests/e2e/cp-demonstration.agent-run.browser.spec.ts"
+        ]
+      }
+    }
   }
 }

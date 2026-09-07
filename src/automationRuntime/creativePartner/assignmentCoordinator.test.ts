@@ -1085,4 +1085,54 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
   });
 
+  it('acknowledges exact context installation and leaves unchanged selections stable', async () => {
+    const f = fixture(); const selected = await projectContextMaterialFixtureV1();
+    const install = f.controller.host.installContext!;
+    expect(install({ type: 'context-installed', ...selected })).toEqual({ code: 'installed' });
+    const view = f.controller.client.getView();
+    expect(install({ type: 'context-installed', ...structuredClone(selected) })).toEqual({ code: 'unchanged' });
+    expect(f.controller.client.getView()).toBe(view);
+    expect(install({ type: 'context-installed', ...selected,
+      material: { ...selected.material, manifestDigest: 'f'.repeat(64) } })).toEqual({ code: 'refused', reason: 'invalid-input' });
+    expect(f.controller.client.getView()).toBe(view);
+    f.controller.host.dispose();
+    expect(install({ type: 'context-installed', ...selected })).toEqual({ code: 'refused', reason: 'cancelled' });
+  });
+
+  it('treats changed checked material within the same manifest as a new installation', async () => {
+    const f = fixture(); const selected = await projectContextMaterialFixtureV1();
+    const install = f.controller.host.installContext!;
+    install({ type: 'context-installed', ...selected });
+    f.send(); await finished(f.controller);
+    const snapshot = f.stages.observe.mock.calls[0]![0].contextMaterial!;
+    const changed = { ...selected.material, entries: selected.material.entries.map(entry => ({ ...entry, temperaturePermille: 300 })) };
+    expect(install({ type: 'context-installed', manifest: selected.manifest, material: changed })).toEqual({ code: 'installed' });
+    expect(f.controller.client.getView().currentDraft).toBeNull();
+    expect(snapshot.entries[0]!.temperaturePermille).toBe(180);
+    f.send(); await finished(f.controller);
+    expect(f.stages.observe.mock.calls[1]![0].contextMaterial!.entries[0]!.temperaturePermille).toBe(300);
+  });
+
+  it('refuses synchronous context installation during Keep without deferring unseen material', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const review = beginKeep(f.controller);
+    const selected = await projectContextMaterialFixtureV1();
+    expect(f.controller.host.installContext!({ type: 'context-installed', ...selected })).toEqual({ code: 'refused', reason: 'busy' });
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    expect(f.controller.client.getView().currentDraft).not.toBeNull();
+    f.send(); await finished(f.controller);
+    expect(f.stages.observe.mock.calls[1]![0].contextMaterial).toBeNull();
+  });
+
+  it('refuses an installation receipt superseded by a synchronous host subscriber', async () => {
+    const f = fixture(); const selected = await projectContextMaterialFixtureV1();
+    const install = f.controller.host.installContext!;
+    const unsubscribe = f.controller.client.subscribe(() => {
+      unsubscribe(); install({ type: 'context-installed', manifest: null, material: null });
+    });
+    expect(install({ type: 'context-installed', ...selected })).toEqual({ code: 'refused', reason: 'stale-context' });
+    f.send(); await finished(f.controller);
+    expect(f.stages.observe.mock.calls[0]![0].contextMaterial).toBeNull();
+  });
+
 });
