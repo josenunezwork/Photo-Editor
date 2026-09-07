@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { creativeAssignmentAttemptFixtureV1 } from './assignmentFixtures';
-import { admitCreativeAssignmentSemanticReviewV1 } from './assignmentSemanticReview';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentViewFixtureV1 } from './assignmentFixtures';
+import { admitCreativeAssignmentSemanticReviewV1, evaluateCreativeAssignmentModelV1 } from './assignmentSemanticReview';
 
 function fixture() {
   const attempt = creativeAssignmentAttemptFixtureV1();
@@ -81,4 +81,97 @@ describe('semantic review admission', () => {
     expect(reads).toBe(0);
     expect(admitCreativeAssignmentSemanticReviewV1(request, { ...reply, judgments: Array(2) }, current).code).toBe('unavailable');
   });
+});
+
+function modelStageFixture() {
+  const attempt = { ...creativeAssignmentAttemptFixtureV1(), origin: 'model' as const };
+  const seed = creativeAssignmentGraphFixtureV1();
+  const graph = { ...seed, operations: seed.operations.slice(0, 2), regions: [] };
+  const draft = { assignmentId: attempt.assignmentId, branchId: 'branch-1', parentBranchId: null,
+    intentRevision: 1, sourceDigest: graph.sourceDigest, graphDigest: 'b'.repeat(64), graph };
+  const frame = { frameId: 'frame-1', branchId: draft.branchId, graphDigest: draft.graphDigest,
+    attempt, renderGeneration: 17, quality: 'exact' as const };
+  const seedBrief = creativeAssignmentBriefFixtureV1();
+  const brief = { ...seedBrief, clauses: [{ ...seedBrief.clauses[0]!, acceptanceMethod: 'semantic-advisory' as const }] };
+  const request: Parameters<typeof evaluateCreativeAssignmentModelV1>[0] = { attempt, brief, graph,
+    currentDraft: null, scope: { kind: 'whole-photo' }, draft, frame, evidence: [{ evidenceId: 'native',
+      binding: { ...frame, contextManifestDigest: null }, clauseIds: [], channel: 'mechanical',
+      kind: 'whole-photo-exact', status: 'proven', proofDigest: 'c'.repeat(64), reason: null }] };
+  const providerRequest = { version: 'creative-partner-provider-request-v1' as const, requestId: 'review-1', purpose: 'review' as const,
+    attempt, provider: 'openai' as const, model: 'model', scope: request.scope, graphDigest: draft.graphDigest,
+    frameId: frame.frameId, context: brief.context, text: brief.originalText,
+    clauses: brief.clauses.map(row => ({ clauseId: row.clauseId, text: row.wording })), operations: ['temperature' as const], images: [
+      { partId: 'before', role: 'reference' as const, source: attempt.source, branchId: 'source-branch', frameId: 'source-frame', digest: 'd'.repeat(64), width: 9, height: 5, bytes: 100 },
+      { partId: 'after', role: 'derived' as const, source: attempt.source, branchId: frame.branchId, frameId: frame.frameId, digest: 'e'.repeat(64), width: 9, height: 5, bytes: 100 },
+    ] };
+  const reply = { version: 'creative-partner-semantic-review-v1', requestId: 'review-1', judgments: [
+    { clauseId: 'clause-1', verdict: 'supports', inspectedPartIds: ['before', 'after'], observation: 'The overall warmth is more apparent' },
+  ] };
+  const semantic = { code: 'received' as const, request: providerRequest, reply };
+  return { request, semantic, allowance: creativeAssignmentViewFixtureV1().allowance };
+}
+
+describe('actual model-stage evaluation composition', () => {
+  it('binds the review to the real native generation and preserves mechanical proof separately', async () => {
+    const { request, semantic, allowance } = modelStageFixture();
+    const result = await evaluateCreativeAssignmentModelV1(request, semantic, allowance);
+    expect(result).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'present', branchId: 'branch-1', clauseIds: [],
+      evidence: [{ channel: 'mechanical', proofDigest: 'c'.repeat(64) }, { channel: 'semantic', verdict: 'supports', binding: { renderGeneration: 17 } }] } });
+  });
+  it('retains a partially served draft on tradeoff without inventing a revision graph', async () => {
+    const { request, semantic, allowance } = modelStageFixture();
+    semantic.reply.judgments[0]!.verdict = 'tradeoff';
+    expect(await evaluateCreativeAssignmentModelV1(request, semantic, allowance)).toMatchObject({ code: 'evaluated',
+      evaluation: { disposition: 'present', branchId: 'branch-1', clauseIds: ['clause-1'] } });
+  });
+  it('does not let positive model observations replace unavailable native proof', async () => {
+    const { request, semantic, allowance } = modelStageFixture();
+    expect(await evaluateCreativeAssignmentModelV1({ ...request, evidence: [] }, semantic, allowance)).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'stop', branchId: null } });
+    expect(await evaluateCreativeAssignmentModelV1({ ...request, frame: { ...request.frame, quality: 'progressive' } }, semantic, allowance)).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'stop', branchId: null } });
+  });
+  it.each(['attempt', 'frame', 'generation-source', 'graph', 'intent-text', 'scope', 'clause-text', 'missing-clause', 'before-source', 'candidate-source', 'candidate-frame', 'swapped-images', 'wrong-purpose'])('rejects a %s mismatch without laundering it into support', async field => {
+    const { request, semantic, allowance } = modelStageFixture();
+    const sent = semantic.request;
+    const changed = field === 'attempt' ? { ...sent, attempt: { ...sent.attempt, attemptId: 'different-attempt' } }
+      : field === 'frame' ? { ...sent, frameId: 'other-frame' }
+      : field === 'generation-source' ? { ...sent, attempt: { ...sent.attempt, source: { ...sent.attempt.source, resourceGeneration: 9 } } }
+      : field === 'graph' ? { ...sent, graphDigest: 'f'.repeat(64) }
+      : field === 'intent-text' ? { ...sent, text: 'Another intent' }
+      : field === 'scope' ? { ...sent, scope: { kind: 'region' as const, regionId: 'region-1' } }
+      : field === 'clause-text' ? { ...sent, clauses: [{ clauseId: 'clause-1', text: 'Other clause' }] }
+      : field === 'missing-clause' ? { ...sent, clauses: [] }
+      : field === 'before-source' ? { ...sent, images: sent.images.map((image, index) => index === 0 ? { ...image, source: { ...image.source, sourceDigest: 'f'.repeat(64) } } : image) }
+      : field === 'candidate-source' ? { ...sent, images: sent.images.map((image, index) => index === 1 ? { ...image, source: { ...image.source, resourceGeneration: 9 } } : image) }
+      : field === 'candidate-frame' ? { ...sent, images: sent.images.map((image, index) => index === 1 ? { ...image, frameId: 'other-frame' } : image) }
+      : field === 'swapped-images' ? { ...sent, images: [...sent.images].reverse() } : { ...sent, purpose: 'proposal' as const };
+    const result = await evaluateCreativeAssignmentModelV1(request, { ...semantic, request: changed }, allowance);
+    expect(result).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'stop', branchId: 'branch-1', clauseIds: ['clause-1'] } });
+    if (result.code === 'evaluated') expect(result.evaluation.evidence.map(row => row.channel)).toEqual(['mechanical']);
+  });
+  it('keeps incoming stale semantic rows from bypassing unavailable or malformed review', async () => {
+    const { request, semantic, allowance } = modelStageFixture();
+    const good = await evaluateCreativeAssignmentModelV1(request, semantic, allowance);
+    if (good.code !== 'evaluated') throw new Error('Expected evaluation');
+    for (const review of [{ code: 'unavailable' as const }, { ...semantic, reply: { ...semantic.reply, judgments: [] } }]) {
+      expect(await evaluateCreativeAssignmentModelV1({ ...request, evidence: good.evaluation.evidence }, review, allowance))
+        .toMatchObject({ code: 'evaluated', evaluation: { disposition: 'stop', clauseIds: ['clause-1'], evidence: [{ channel: 'mechanical' }] } });
+    }
+  });
+  it('accepts immutable S0 reference plus current H1 native anchor after Keep', async () => {
+    const { request, semantic, allowance } = modelStageFixture();
+    const source = { ...request.attempt.source, sourceDigest: '9'.repeat(64), revision: 1, historyEpoch: 1 };
+    const attempt = { ...request.attempt, source };
+    const currentRequest = { ...request, attempt, frame: { ...request.frame, attempt }, evidence: request.evidence.map(row => ({ ...row, binding: { ...row.binding, attempt } })) };
+    const currentSemantic = { ...semantic, request: { ...semantic.request, attempt,
+      images: semantic.request.images.map(image => image.role === 'derived' ? { ...image, source } : image) } };
+    expect(await evaluateCreativeAssignmentModelV1(currentRequest, currentSemantic, allowance)).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'present', clauseIds: [] } });
+  });
+});
+
+it('admits an immutable reference without fabricating branch or frame identities', async () => {
+  const { request, semantic, allowance } = modelStageFixture();
+  const descriptor = { ...semantic.request, images: semantic.request.images.map(image => image.role === 'reference'
+    ? { ...image, branchId: null, frameId: null } : image) };
+  expect(await evaluateCreativeAssignmentModelV1(request, { ...semantic, request: descriptor }, allowance))
+    .toMatchObject({ code: 'evaluated', evaluation: { disposition: 'present', clauseIds: [] } });
 });

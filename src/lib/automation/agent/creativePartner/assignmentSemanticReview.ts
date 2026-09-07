@@ -1,7 +1,11 @@
 import { freezeDto, readDenseDataArray, readExactDataRecord } from '@/lib/automation/agent/trust/agentAuthorityProfile';
-import type { CreativeAssignmentAttemptV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1 } from './assignmentTypes';
+import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1 } from './assignmentTypes';
 import { creativeAssignmentFrameMatchesWorkV1 } from './assignmentEvidence';
-import { parseCreativeAssignmentEvidenceV1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentEvidenceV1 } from './assignmentValidation';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import type { CreativeAssignmentStagePortsV1 } from './assignmentPorts';
+import type { CreativePartnerSemanticTransportResultV1 } from './providerStageComposition';
+import { decideCreativeAssignmentRevisionV1 } from './assignmentRevisionPolicy';
 
 /** CP07 projects an already-dispatched exact request here; this shape conveys no permission. */
 type ReviewRequest = Readonly<{
@@ -10,7 +14,7 @@ type ReviewRequest = Readonly<{
   contextManifestDigest: string | null;
   clauseIds: readonly string[];
   imageParts: readonly Readonly<{
-    partId: string; role: 'reference' | 'candidate'; branchId: string; frameId: string; digest: string;
+    partId: string; role: 'reference' | 'candidate'; branchId: string | null; frameId: string | null; digest: string;
   }>[];
 }>;
 type CurrentReview = Readonly<{ attempt: CreativeAssignmentAttemptV1; contextManifestDigest: string | null }>;
@@ -37,8 +41,9 @@ export function admitCreativeAssignmentSemanticReviewV1(request: ReviewRequest, 
       || !request.clauseIds.every(identifier) || new Set(request.clauseIds).size !== request.clauseIds.length
       || request.imageParts.length < 2 || request.imageParts.length > 16
       || new Set(request.imageParts.map(part => part.partId)).size !== request.imageParts.length
-      || request.imageParts.some(part => !identifier(part.partId) || !identifier(part.branchId)
-        || !identifier(part.frameId) || !identifier(part.digest)
+      || request.imageParts.some(part => !identifier(part.partId)
+        || (part.branchId !== null && !identifier(part.branchId))
+        || (part.frameId !== null && !identifier(part.frameId)) || !identifier(part.digest)
         || (part.role !== 'reference' && part.role !== 'candidate')
         || (part.role === 'candidate' && (part.frameId !== request.frame.frameId || part.branchId !== request.frame.branchId)))
       || !request.imageParts.some(part => part.role === 'reference')
@@ -77,4 +82,58 @@ export function admitCreativeAssignmentSemanticReviewV1(request: ReviewRequest, 
     }
     return Object.freeze({ code: 'admitted', evidence: Object.freeze(evidence) });
   } catch { return unavailable('invalid-reply'); }
+}
+
+type EvaluateRequest = Parameters<CreativeAssignmentStagePortsV1['evaluate']>[0];
+type EvaluateResult = Awaited<ReturnType<CreativeAssignmentStagePortsV1['evaluate']>>;
+
+function sameData(a: unknown, b: unknown): boolean {
+  return canonicalStableJson(a, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
+    === canonicalStableJson(b, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+}
+
+/**
+ * CP19's pure model-stage composition. CP07 supplies its retained dispatched descriptor;
+ * the native host supplies the actual frame/proof. Neither a reply nor an image descriptor
+ * supplies native proof or a render generation. A review cannot author a revision graph:
+ * CP03 separately seeks one through CP07 and applies the bounded revision policy.
+ */
+export async function evaluateCreativeAssignmentModelV1(request: EvaluateRequest,
+  semantic: CreativePartnerSemanticTransportResultV1, allowance: CreativeAssignmentAllowanceV1): Promise<EvaluateResult> {
+  let admitted: readonly SemanticEvidence[] = [];
+  try {
+    if (semantic.code === 'received') {
+      const sent = semantic.request;
+      const before = sent.images[0], after = sent.images[1];
+      if (sent.version === 'creative-partner-provider-request-v1' && sent.purpose === 'review'
+        && sameData(sent.attempt, request.attempt) && sameData(request.frame.attempt, request.attempt)
+        && sent.graphDigest === request.frame.graphDigest && sent.frameId === request.frame.frameId
+        && request.frame.branchId === request.draft.branchId && request.frame.graphDigest === request.draft.graphDigest
+        && sameData(sent.context, request.brief.context) && sameData(sent.scope, request.scope)
+        && sent.text === request.brief.originalText
+        && sameData(sent.clauses, request.brief.clauses.map(clause => ({ clauseId: clause.clauseId, text: clause.wording })))
+        && sent.images.length === 2 && before?.role === 'reference' && after?.role === 'derived'
+        && before.source.sourceDigest === request.draft.sourceDigest
+        && before.source.documentId === request.attempt.source.documentId
+        && before.source.width === request.attempt.source.width && before.source.height === request.attempt.source.height
+        && sameData(after.source, request.attempt.source)
+        && after.branchId === request.frame.branchId && after.frameId === request.frame.frameId) {
+        const result = admitCreativeAssignmentSemanticReviewV1({ requestId: sent.requestId, frame: request.frame,
+          contextManifestDigest: request.brief.context?.manifestDigest ?? null,
+          clauseIds: request.brief.clauses.map(clause => clause.clauseId), imageParts: [
+            { partId: before.partId, role: 'reference', branchId: before.branchId, frameId: before.frameId, digest: before.digest },
+            { partId: after.partId, role: 'candidate', branchId: after.branchId, frameId: after.frameId, digest: after.digest },
+          ] }, semantic.reply, { attempt: request.attempt, contextManifestDigest: request.brief.context?.manifestDigest ?? null });
+        if (result.code === 'admitted') admitted = result.evidence;
+      }
+    }
+  } catch { /* An invalid descriptor leaves semantic review unavailable; native facts remain separate. */ }
+  const result = decideCreativeAssignmentRevisionV1({ brief: request.brief, currentAttempt: request.attempt,
+    candidates: [{ draft: request.draft, frame: request.frame,
+      evidence: [...request.evidence.filter(row => row.channel !== 'semantic'), ...admitted] }],
+    incumbentBranchId: request.draft.branchId, allowance,
+    // No revision is proposed by a review, so the clock/cap branch is unreachable here.
+    now: 0, decisionId: request.attempt.attemptId, stopReason: null, revision: null,
+    attemptedGraphDigests: [], reviewHistory: [], unchangedFromGraphDigest: null });
+  return Object.freeze({ code: 'evaluated', evaluation: result.evaluation });
 }

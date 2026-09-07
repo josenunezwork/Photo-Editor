@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1 } from './assignmentTypes';
-import { decideCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDraftV1 } from './assignmentRevisionPolicy';
+import { decideCreativeAssignmentRevisionV1, seekCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDraftV1 } from './assignmentRevisionPolicy';
 
 function fixture(): Parameters<typeof decideCreativeAssignmentRevisionV1>[0] {
   const currentAttempt = creativeAssignmentAttemptFixtureV1();
@@ -222,5 +222,53 @@ describe('bounded revision recommendations', () => {
     expect(result).toMatchObject({ reason: stopReason, bestBranchId: null, evaluation: { disposition: 'stop', branchId: null } });
     expect(result.completeness.status).toBe('unevaluated');
     expect(result.completeness.clauses[0]?.fulfilled).toBe(false);
+  });
+});
+
+describe('fresh revision authorship admission', () => {
+  function modelFixture() {
+    const input = fixture();
+    const currentAttempt = { ...input.currentAttempt, origin: 'model' as const };
+    return { ...input, currentAttempt, candidates: input.candidates.map(candidate => ({ ...candidate,
+      frame: { ...candidate.frame, attempt: currentAttempt }, evidence: candidate.evidence.map(row => ({ ...row,
+        binding: { ...row.binding, attempt: currentAttempt } })) })) };
+  }
+  it('seeks one named unmet semantic clause with two requests left, without inventing a graph', () => {
+    expect(seekCreativeAssignmentRevisionV1(modelFixture())).toEqual({ code: 'seek-revision', branchId: 'branch-1', clauseId: 'clause-1', evidenceIds: ['semantic-1'] });
+  });
+  it.each([{ requestsSpent: 5 }, { modelAttemptsSpent: 3 }, { automaticRevisionsSpent: 1 },
+    { activeMillisecondsSpent: 120000 }, { expiresAt: 1000 }])('does not spend on authorship without the final-review capacity %j', change => {
+    const input = modelFixture();
+    expect(seekCreativeAssignmentRevisionV1({ ...input, allowance: { ...input.allowance, ...change } }).code).toBe('retain');
+  });
+  it('declines local work, missing review, fulfilled clauses, and repeated unhelpful observations', () => {
+    expect(seekCreativeAssignmentRevisionV1(fixture()).code).toBe('retain');
+    const input = modelFixture();
+    const candidate = input.candidates[0]!;
+    expect(seekCreativeAssignmentRevisionV1({ ...input, candidates: [{ ...candidate, evidence: candidate.evidence.filter(row => row.channel !== 'semantic') }] }).code).toBe('retain');
+    expect(seekCreativeAssignmentRevisionV1({ ...input, candidates: [{ ...candidate, evidence: candidate.evidence.map(row => row.channel === 'semantic' ? { ...row, verdict: 'supports' } : row) }] }).code).toBe('retain');
+    expect(seekCreativeAssignmentRevisionV1({ ...input, reviewHistory: [{ clauseId: 'clause-1', graphDigest: 'e'.repeat(64), verdict: 'tradeoff' }] }).code).toBe('retain');
+  });
+  it('declines an explicit favorite and multiple unresolved required clauses', () => {
+    const input = modelFixture(); const candidate = input.candidates[0]!;
+    const favorite: CreativeAssignmentEvidenceV1 = { evidenceId: 'favorite', binding: candidate.evidence[0]!.binding,
+      channel: 'human', clauseIds: [], decisionId: 'favorite', kind: 'selected', scope: 'assignment' };
+    expect(seekCreativeAssignmentRevisionV1({ ...input, candidates: [{ ...candidate, evidence: [...candidate.evidence, favorite] }] }).code).toBe('retain');
+    expect(seekCreativeAssignmentRevisionV1({ ...input, brief: { ...input.brief, clauses: [...input.brief.clauses,
+      { ...input.brief.clauses[0]!, clauseId: 'other' }] } }).code).toBe('retain');
+  });
+  it('accepts an exactly precharged first revision without counter refund, while preserving all caps', () => {
+    const input = fixture();
+    const allowance = { ...input.allowance, automaticRevisionsSpent: 1, requestsSpent: 5 };
+    const revision = { ...input.revision!, alreadyCharged: true, remainingProviderRequests: 1 as const };
+    expect(decideCreativeAssignmentRevisionV1({ ...input, allowance, revision }).reason).toBe('revision');
+    expect(allowance.automaticRevisionsSpent).toBe(1);
+    expect(allowance.requestsSpent).toBe(5);
+    expect(decideCreativeAssignmentRevisionV1({ ...input, allowance, revision: { ...revision, alreadyCharged: false } }).reason).toBe('revision-limit');
+    expect(decideCreativeAssignmentRevisionV1({ ...input, allowance: { ...allowance, automaticRevisionsSpent: 2 }, revision }).reason).toBe('revision-limit');
+    expect(decideCreativeAssignmentRevisionV1({ ...input, allowance: { ...allowance, requestsSpent: 6 }, revision }).reason).toBe('allowance-exhausted');
+    expect(decideCreativeAssignmentRevisionV1({ ...input, allowance: { ...allowance, automaticRevisionsSpent: 0 }, revision }).reason).toBe('allowance-exhausted');
+    expect(decideCreativeAssignmentRevisionV1({ ...input, allowance, revision: { ...revision, protection: 'conflict' } }).reason).toBe('protection-conflict');
+    expect(decideCreativeAssignmentRevisionV1({ ...input, allowance, revision: { ...revision, remainingProviderRequests: 2 } }).reason).toBe('invalid-input');
   });
 });

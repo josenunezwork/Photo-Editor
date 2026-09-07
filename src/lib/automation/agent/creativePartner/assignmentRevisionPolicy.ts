@@ -64,6 +64,8 @@ type RevisionProposal = Readonly<{
   expectedChange: 'semantic-support';
   /** Already-authored revision needs the final review; otherwise author plus final review. */
   remainingProviderRequests: 1 | 2;
+  /** Only CP07’s exact unrendered dispatched-revision ticket may supply true. */
+  alreadyCharged?: boolean;
 }>;
 type PolicyInput = SelectionInput & Readonly<{
   allowance: CreativeAssignmentAllowanceV1;
@@ -77,7 +79,7 @@ type PolicyInput = SelectionInput & Readonly<{
   unchangedFromGraphDigest: string | null;
 }>;
 
-function allowanceAvailable(allowance: CreativeAssignmentAllowanceV1, now: number, requests: number): boolean {
+function allowanceAvailable(allowance: CreativeAssignmentAllowanceV1, now: number, requests: number, alreadyCharged = false): boolean {
   const values = [now, allowance.requestsSpent, allowance.requestsLimit, allowance.modelAttemptsSpent,
     allowance.modelAttemptsLimit, allowance.automaticRevisionsSpent, allowance.automaticRevisionsLimit,
     allowance.activeMillisecondsSpent, allowance.activeMillisecondsLimit, allowance.expiresAt];
@@ -86,7 +88,9 @@ function allowanceAvailable(allowance: CreativeAssignmentAllowanceV1, now: numbe
     && now < allowance.expiresAt! && requests >= 1 && requests <= 2
     && allowance.requestsSpent + requests <= Math.min(6, allowance.requestsLimit)
     && allowance.modelAttemptsSpent < Math.min(3, allowance.modelAttemptsLimit)
-    && allowance.automaticRevisionsSpent < Math.min(1, allowance.automaticRevisionsLimit)
+    && (alreadyCharged
+      ? allowance.automaticRevisionsSpent === 1 && allowance.automaticRevisionsLimit >= 1
+      : allowance.automaticRevisionsSpent < Math.min(1, allowance.automaticRevisionsLimit))
     && allowance.activeMillisecondsSpent < Math.min(120_000, allowance.activeMillisecondsLimit);
 }
 
@@ -136,8 +140,10 @@ export function decideCreativeAssignmentRevisionV1(input: PolicyInput) {
     if (missingReview) return stop('essential-evidence-missing');
     return finish({ disposition: 'present', branchId, clauseIds, evidence }, completeness?.status === 'partial' ? 'partial' : 'supported');
   }
-  if (input.allowance.automaticRevisionsSpent >= 1) return stop('revision-limit');
-  if (!allowanceAvailable(input.allowance, input.now, revision.remainingProviderRequests)) return stop('allowance-exhausted');
+  if (input.allowance.automaticRevisionsSpent >= 1
+    && !(revision.alreadyCharged === true && input.allowance.automaticRevisionsSpent === 1)) return stop('revision-limit');
+  if (revision.alreadyCharged === true && revision.remainingProviderRequests !== 1) return stop('invalid-input');
+  if (!allowanceAvailable(input.allowance, input.now, revision.remainingProviderRequests, revision.alreadyCharged === true)) return stop('allowance-exhausted');
   if (revision.protection !== 'compatible' || !protectionMatches(selected.draft, revision.draft)) return stop('protection-conflict');
   const proposedGraph = canonicalCreativeAssignmentGraphV1(revision.draft.graph);
   const parsedRevision = parseCreativeAssignmentDraftV1(revision.draft);
@@ -161,4 +167,31 @@ export function decideCreativeAssignmentRevisionV1(input: PolicyInput) {
     prior.clauseId === clause.clauseId && prior.graphDigest !== selected.draft.graphDigest && prior.verdict === row.verdict))) return stop('unhelpful-review');
   return finish({ disposition: 'revise', branchId: selected.draft.branchId,
     clauseIds: Object.freeze([clause.clauseId]), graph: parsedRevision.graph, evidence }, 'revision');
+}
+
+/** Non-spending preflight before CP07 authors a revision. No candidate graph is invented here. */
+export function seekCreativeAssignmentRevisionV1(input: Omit<PolicyInput, 'revision'>) {
+  const stopped = () => Object.freeze({ code: 'retain' as const });
+  if (input.currentAttempt.origin !== 'model' || input.stopReason
+    || !allowanceAvailable(input.allowance, input.now, 2)) return stopped();
+  const selection = selectCreativeAssignmentRetainedDraftV1(input);
+  const held = selection.selected;
+  if (selection.status !== 'selected' || !held || held.favorite
+    || input.unchangedFromGraphDigest === held.draft.graphDigest
+    || held.completeness.status !== 'partial'
+    || held.completeness.unresolvedRequiredClauseIds.length !== 1) return stopped();
+  const clauseId = held.completeness.unresolvedRequiredClauseIds[0]!;
+  const clause = input.brief.clauses.find(row => row.clauseId === clauseId);
+  const assessment = held.completeness.clauses.find(row => row.clauseId === clauseId);
+  if (!clause || clause.acceptanceMethod !== 'semantic-advisory' || clause.support !== 'executable'
+    || clause.operation === null
+    || (assessment?.reason !== 'semantic-tradeoff' && assessment?.reason !== 'semantic-uncertain')
+    || clause.dependsOn.some(id => !held.completeness.fulfilledClauseIds.includes(id))
+    || clause.conflictsWith.some(id => held.completeness.fulfilledClauseIds.includes(id))) return stopped();
+  const observations = held.evidence.semantic.filter(row => row.clauseIds.includes(clauseId));
+  if (observations.length !== 1 || observations[0]!.verdict === 'supports'
+    || input.reviewHistory.some(prior => prior.clauseId === clauseId
+      && prior.graphDigest !== held.draft.graphDigest && prior.verdict === observations[0]!.verdict)) return stopped();
+  return Object.freeze({ code: 'seek-revision' as const, branchId: held.draft.branchId, clauseId,
+    evidenceIds: Object.freeze(observations.map(row => row.evidenceId)) });
 }
