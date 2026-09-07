@@ -26,7 +26,7 @@ CP10 fresh M5 Pro/ANGLE Metal profile: four scenarios pass. Five plain warm samp
 
 ## Initial exact production ownership
 
-The [machine-readable exact file manifest](cp-ownership.json) reserves 276 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
+The [machine-readable exact file manifest](cp-ownership.json) reserves 280 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
 
 CP01 alone owns these files under `src/lib/automation/agent/creativePartner/`: `assignmentTypes.ts`, `assignmentValidation.ts`, `assignmentCanonical.ts`, `assignmentEvents.ts`, `assignmentView.ts`, `assignmentPorts.ts`, `assignmentFixtures.ts`, `assignmentValidation.test.ts`, `assignmentCanonical.test.ts`. Fixtures are test-only. CP00 owns the native proof test named above.
 
@@ -69,3 +69,5 @@ Each packet needs actual mounted, native, artifact/privacy, performance and qual
 **Integrated static gate:** `npm run verify` passes at `eff19809` on Node26.3.0 (typing, scripts, lint/imports, docs/UI contracts, parity, generated artifacts, readiness, production build). This gate precedes the public Ask mount. Node24.20.0 is now available for required final runtime qualification. Independent provider review found and reproduced pending-sharing activation through Continue; fixed in `a73c8ff9`, with approved/pending scope separation and no budget reset.
 
 **Cleanup join:** Library `647c41ab`, Jobs `7c9be70d`, store/UI `7a695b41` now join exact incarnation capture, durable bounded retry, actual-entry deletion tests and factual UI outcomes. Leaf evidence: 128 joint DB tests and 87 store/UI tests, typecheck clean; integrated rollback/artifact qualification remains.
+
+**Series runtime decision:** CP publication uses a bounded dedicated journal in `seriesDrafts` and the CP application runtime. Exact final Keep alone creates its real jobId and ordered per-target dispatch intents. Existing legacy Jobs runnable kinds/uncertain-continuation policy remain intact. CP14 owns a separate detached Library target renderer; the active editor Keep factory cannot impersonate Library publication.

@@ -156,7 +156,8 @@
         "src/lib/automation/agent/creativePartner/resources/resourceAdmission.ts",
         "src/lib/automation/agent/creativePartner/resources/resourceAdmission.test.ts",
         "src/automationRuntime/creativePartner/previewSchedulerPort.ts",
-        "src/automationRuntime/creativePartner/previewSchedulerPort.test.ts"
+        "src/automationRuntime/creativePartner/previewSchedulerPort.test.ts",
+        "experiments/cp10/cp10-tile.agent-run.browser.spec.ts"
       ]
     },
     "CP12": {
@@ -235,7 +236,10 @@
         "src/lib/automation/agent/creativePartner/series/seriesPersistence.test.ts",
         "src/automationRuntime/creativePartnerSeriesRuntime.ts",
         "src/automationRuntime/creativePartnerSeriesRuntime.test.ts",
-        "src/lib/automation/project/jobs/interactiveRunDatabase.test.ts"
+        "src/lib/automation/project/jobs/interactiveRunDatabase.test.ts",
+        "src/ui/canvas/creativePartner/series/seriesNativeHost.ts",
+        "src/ui/canvas/creativePartner/series/seriesNativeHost.test.ts",
+        "src/ui/canvas/creativePartner/series/seriesNativeHost.parity.browser.test.ts"
       ]
     },
     "CP16": {
