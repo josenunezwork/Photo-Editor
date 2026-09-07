@@ -113,10 +113,15 @@ test('CP15 Jobs inbox: the header Close control still dismisses the inbox opened
   const planner = await queueBatchTreatment(page, detail);
 
   // Leave the planner, so the inbox is opened with nothing mounted behind it.
-  // Escape, not the planner's own header control: that control carries the same
-  // icon-hit-target defect this file fixes for the inbox, and it lives in a file
-  // this lane does not own (reported to root, with a patch proposal).
-  await page.keyboard.press('Escape');
+  // Its own header control does this now, with a real pointer press: the
+  // general fence repair (7c7f5764) exempts any Element inside an automation
+  // boundary from the global input fences, so a press landing on this
+  // icon-only control's SVG is no longer cancelled at pointerdown. Escape was
+  // the only way out before that; the case above still pins Escape for the
+  // inbox, so both routes stay attributable.
+  const closePlanner = planner.getByRole('button', { name: 'Close project automation' });
+  await expect(closePlanner).toBeEnabled();
+  await closePlanner.click();
   await expect(planner).toHaveCount(0);
 
   const launcher = page.locator('[data-automation-jobs-launcher="true"]');
