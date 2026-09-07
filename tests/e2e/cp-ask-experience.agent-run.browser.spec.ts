@@ -59,7 +59,7 @@ test('CP18 public Ask: no-photo words and the same composer survive editor panel
   await composer.press('Enter');
   await expect(composer).toHaveValue('Make it warmer\n');
   await composer.press('ArrowLeft');
-  const caret = await composer.evaluate(element => ({ start: element.selectionStart, end: element.selectionEnd }));
+  const caret = await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }));
   await expect(host.locator('form button[type="submit"]')).toBeDisabled();
   expect(await readCcDocument(page)).toBeNull();
   await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
@@ -67,7 +67,7 @@ test('CP18 public Ask: no-photo words and the same composer survive editor panel
   await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
   await expect(composer).toBeVisible();
   expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
-  expect(await composer.evaluate(element => ({ start: element.selectionStart, end: element.selectionEnd }))).toEqual(caret);
+  expect(await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }))).toEqual(caret);
   await expect(composer).toHaveValue('Make it warmer\n');
   const source = await importCcFixture(page, 'CP18 explicit photo after words');
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
