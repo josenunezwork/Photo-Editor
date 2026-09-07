@@ -11,7 +11,9 @@ import { ProjectContextReturnCard } from './ProjectContextReturnCard';
 import { CONTEXT_COPY as COPY } from './contextCopy';
 
 /** Project Hub inspection has no assignment installer. Its explicit handoff contains only selected identities. */
-export function ProjectContextReturnMount({ project, onNavigateToAsk }: { readonly project: Pick<LibraryProject, 'id' | 'name'>; readonly onNavigateToAsk: () => void }) {
+export function ProjectContextReturnMount({ project, onNavigateToAsk, askAvailable = __AGENT_RUNS__ }: {
+  readonly project: Pick<LibraryProject, 'id' | 'name'>; readonly onNavigateToAsk: () => void; readonly askAvailable?: boolean;
+}) {
   const [inventory, setInventory] = useState<ProjectContextSnapshotV1 | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const assignmentOccupied = useProjectContextHandoffStore(state => state.assignmentOccupied);
@@ -30,6 +32,7 @@ export function ProjectContextReturnMount({ project, onNavigateToAsk }: { readon
   }, [project.id]);
 
   function handoff(mode: ProjectContextHandoffV1['mode'], queue = false) {
+    if (!askAvailable) { setStatus(COPY.askUnavailable); return; }
     if (inventory?.code !== 'ready') { setStatus(COPY.handoffInvalid); return; }
     const result = publishProjectContextHandoffV1({ projectId: project.id, projectRevision: inventory.projectRevision,
       records: inventory.records.filter(record => record.disposition === 'usable' || record.disposition === 'unresolved')
@@ -38,22 +41,24 @@ export function ProjectContextReturnMount({ project, onNavigateToAsk }: { readon
     const occupied = useProjectContextHandoffStore.getState().assignmentOccupied || useAskWorkspaceDraftStore.getState().composerOccupied
       || useAskWorkspaceDraftStore.getState().pending !== null || useAgentWorkspaceStore.getState().liveRunGuard;
     if (queue || occupied) { setStatus(COPY.handoffQueued); return; }
-    if (openAskEntry(true)) { setStatus(COPY.handoffOpened); onNavigateToAsk(); }
+    if (openAskEntry(askAvailable)) { setStatus(COPY.handoffOpened); onNavigateToAsk(); }
     else setStatus(COPY.handoffOpenFailed);
   }
   const ready = inventory?.code === 'ready';
   return <ProjectContextReturnCard projectName={project.name} objective={ready ? inventory.brief?.objective ?? null : null}
+    navigationAvailable={askAvailable}
     manifest={null} activeAssignment={activeAssignment} availability={ready ? { enabled: true } : { enabled: false, reason: 'stale-context' }}
     canPreparePreview={ready} onPreparePreview={() => handoff('preview')} onPreview={() => handoff('preview')}
     onEditContext={() => handoff('edit-context')} onStartFresh={() => handoff('fresh')}
     onQueueProject={() => handoff('preview', true)}
-    onReturnToActive={() => { useAgentWorkspaceStore.getState().openWorkspace(); onNavigateToAsk(); }}
+    onReturnToActive={() => { if (askAvailable) { useAgentWorkspaceStore.getState().openWorkspace(); onNavigateToAsk(); } }}
     savedContext={<div className="space-y-2">
       {ready && inventory.records.map(record => <p key={record.id} className="text-[12px] text-secondary">
         {record.payload.kind === 'direction' ? record.payload.name : 'text' in record.payload ? record.payload.text : COPY.kind[record.payload.kind]}
         {' · '}{COPY.disposition[record.disposition]}</p>)}
       {inventory?.code === 'refused' && <p className="text-[12px] text-secondary">{COPY.storageFailure[inventory.reason]}</p>}
       {status && <p role="status" className="text-[12px] text-secondary">{status}</p>}
+      {!askAvailable && <p className="text-[12px] text-secondary">{COPY.askUnavailable}</p>}
     </div>} />;
 }
 

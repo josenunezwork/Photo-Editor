@@ -1,6 +1,12 @@
 export const CONTEXT_COPY = Object.freeze({
   title: 'Context', saved: 'Saved in This Project', included: 'Included in This Assignment', consumed: 'Used for This Draft',
   projectSelection: 'Project Context', chooseProject: 'Choose a project…',
+  renameDirection: 'Rename Direction…', writeVeto: 'Write a Veto…',
+  deleteSavedDirection: 'Delete Saved Direction',
+  deleteDirectionMeaning: 'Deleting this saved direction retains its reference image. Inspect the reference to delete its image and every linked choice.',
+  thisEditUnavailable: 'This intention cannot enter the current edit here. You can save it explicitly in this project, then review its inclusion.',
+  referenceWithheld: 'This image is for inspection in this session. It is not included in editing instructions or model requests.',
+  askUnavailable: 'Ask is unavailable in this configuration. Saved context remains available to inspect.',
   reviewHandoff: 'Review this project’s saved context, then include it in this ask. Preparing a photo preview requires a current photo and a separate request.',
   includeReviewed: 'Include Reviewed Project Context', handoffPending: 'Another project is already waiting in Ask. Return to it before choosing another.',
   handoffQueued: 'This project is waiting in Ask. The current assignment remains unchanged.',

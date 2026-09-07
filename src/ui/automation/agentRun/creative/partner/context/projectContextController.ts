@@ -184,6 +184,17 @@ export function createProjectContextController(options: ProjectContextController
       return write(() => saveProjectContextRecordV1({ projectId: options.projectId, assignmentId: options.assignmentId, id,
         expectedProjectRevision: inventory.projectRevision, expectedRevision: old?.revision ?? null, payload }));
     },
+    async renameDirection(dependency: ContextDependencyV1, name: string) {
+      const inventory = snapshot.inventory, current = snapshot.dependencies[dependency.id];
+      if (inventory?.code !== 'ready' || !current || current.digest !== dependency.digest || current.revision !== dependency.revision) {
+        update({ failure: 'stale' }); return false;
+      }
+      const record = inventory.records.find(item => item.id === dependency.id);
+      if (record?.payload.kind !== 'direction') return false;
+      const payload = { ...record.payload, name };
+      return write(() => saveProjectContextRecordV1({ projectId: options.projectId, assignmentId: record.assignmentId, id: record.id,
+        expectedProjectRevision: inventory.projectRevision, expectedRevision: record.revision, payload }));
+    },
     async delete(dependency: ContextDependencyV1) {
       if (snapshot.inventory?.code !== 'ready') return false;
       const current = snapshot.dependencies[dependency.id];

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Blob as NodeBlob } from 'node:buffer';
-import { StrictMode } from 'react';
+import { StrictMode, type ComponentProps } from 'react';
 import { IDBFactory } from 'fake-indexeddb';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,11 +31,11 @@ beforeEach(async () => {
     previewDigest: await sha256Blob(pngFixture()), createdAt: 1 };
 });
 afterEach(async () => { cleanup(); for (const owner of owners.splice(0)) owner.dispose(); await Promise.resolve(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-async function setup() {
+async function setup(presentation: Partial<ComponentProps<typeof ProjectContextWorkspaceAdapter>> = {}) {
   const install = vi.fn(() => true), capture = vi.fn(async () => ({ example, preview: pngFixture(), isCurrent: () => true }));
   const owner = createProjectContextController({ projectId: 'project', assignmentId: 'assignment', installContext: install, invalidateContext: vi.fn(), captureDirection: capture });
   owners.push(owner); await owner.refresh();
-  render(<ProjectContextWorkspaceAdapter controller={owner} consumedManifest={null} canCaptureDirection onReturnToConversation={vi.fn()} />);
+  render(<ProjectContextWorkspaceAdapter controller={owner} consumedManifest={null} canCaptureDirection onReturnToConversation={vi.fn()} {...presentation} />);
   return { owner, install, capture };
 }
 
@@ -121,8 +121,9 @@ describe('mounted context adapter with real persistence', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.include }));
     await waitFor(() => expect(input.install).toHaveBeenCalledOnce());
     expect(screen.getByText(COPY.notConsumed)).not.toBeNull();
-    await waitFor(() => expect((screen.getByRole('button', { name: COPY.delete }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: COPY.delete }));
+    expect(screen.getByText(COPY.deleteDirectionMeaning)).not.toBeNull();
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.deleteSavedDirection }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.deleteSavedDirection }));
     await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
     expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [{ example }] });
@@ -146,5 +147,63 @@ describe('mounted context adapter with real persistence', () => {
     await act(async () => { await input.owner.refresh(); });
     expect(screen.getByText('Decide whether the sky should stay cool')).not.toBeNull();
     expect(input.install).not.toHaveBeenCalled();
+  });
+
+  it('renames a saved direction without changing its preview, provenance or example count', async () => {
+    const input = await setup();
+    await act(async () => { await input.owner.prepareDirection(); input.owner.setDirectionName('Soft amber'); await input.owner.saveDirection(input.owner.getSnapshot().direction!); });
+    const before = await loadCreativeExamplesV1('project');
+    fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.renameDirection }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.directionName }), { target: { value: 'Quiet amber' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await screen.findByRole('article', { name: COPY.record('Quiet amber') });
+    const after = await loadCreativeExamplesV1('project');
+    if (before.code !== 'ready' || after.code !== 'ready') throw new Error('Missing examples');
+    expect(after.examples).toEqual(before.examples);
+    expect(after.totals.totalImageBytes).toBe(before.totals.totalImageBytes);
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ revision: 2, payload: { name: 'Quiet amber', reference: { exampleId: example.id } } }] });
+  });
+
+  it('defaults a written veto to This Edit and saves only after the explicit Project scope action', async () => {
+    const useForEdit = vi.fn(() => true);
+    await setup({ onUseWrittenIntentionForEdit: useForEdit });
+    fireEvent.click(screen.getByRole('button', { name: COPY.writeVeto }));
+    expect((screen.getByRole('radio', { name: COPY.thisEdit }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.writtenIntention }), { target: { value: 'No orange skin' } });
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
+    fireEvent.click(screen.getByRole('radio', { name: COPY.thisProject }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await screen.findByRole('article', { name: COPY.record(COPY.kind.veto) });
+    expect(useForEdit).not.toHaveBeenCalled();
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ payload: { kind: 'veto', origin: 'written', text: 'No orange skin' }, disposition: 'unresolved' }] });
+  });
+
+  it('uses a written intention in the current edit only through the actual host callback without saving', async () => {
+    const useForEdit = vi.fn(() => true);
+    await setup({ onUseWrittenIntentionForEdit: useForEdit });
+    fireEvent.click(screen.getByRole('button', { name: COPY.writeVeto }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.writtenIntention }), { target: { value: 'Keep natural skin' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.useForEdit }));
+    expect(useForEdit).toHaveBeenCalledExactlyOnceWith('Keep natural skin');
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
+  });
+
+  it('cannot save a compared choice from a presentation assertion without actual stored comparison provenance', async () => {
+    const useForEdit = vi.fn(() => true);
+    const input = await setup({ comparedChoice: { payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'preference', origin: 'compared',
+      property: 'temperature', reference: { exampleId: example.id, previewDigest: example.previewDigest }, eventId: 'missing-event', settlementId: 'missing-settlement', sourceDigest: example.sourceDigest },
+      comparison: <p>Inspected comparison fixture</p>, isCurrent: () => true, onUseForEdit: useForEdit } });
+    await act(async () => { await input.owner.prepareDirection(); input.owner.setDirectionName('Soft amber'); await input.owner.saveDirection(input.owner.getSnapshot().direction!); });
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveChoice }));
+    expect((screen.getByRole('radio', { name: COPY.thisEdit }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: COPY.thisProject }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await screen.findByText(COPY.storageFailure['provenance-unavailable']);
+    const inventory = await loadProjectContextV1('project');
+    expect(inventory).toMatchObject({ code: 'ready', records: [{ payload: { kind: 'direction' } }] });
+    if (inventory.code !== 'ready') throw new Error('Missing inventory');
+    expect(inventory.records).toHaveLength(1);
+    expect(useForEdit).not.toHaveBeenCalled();
   });
 });

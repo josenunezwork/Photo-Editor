@@ -1122,7 +1122,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           className="focus-ring flex min-h-11 w-full items-center gap-2 bg-panel-raised px-3 py-2 text-left text-[12px] text-primary hover:bg-hover"
           onClick={() => setContextOpen(open => !open)}>{PROJECT_CONTEXT_RETURN_COPY.title}</button>
         {contextOpen && <div id="project-context-return"><Suspense fallback={<p role="status" className="p-3 text-[12px] text-secondary">{PROJECT_CONTEXT_RETURN_COPY.loading}</p>}>
-          <ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => setHubOpen(false)} />
+          <ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => useEditorStore.getState().leaveHubForAsk()} />
         </Suspense></div>}
       </section>
 

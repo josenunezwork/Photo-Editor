@@ -71,3 +71,16 @@ it('Project Detail queues while Ask has an active assignment and never opens or 
   expect(screen.getByText(COPY.handoffQueued)).not.toBeNull();
   expect(useProjectContextHandoffStore.getState().pending?.projectId).toBe('project');
 });
+
+it('keeps saved context inspectable while Agent-disabled configuration prevents every Ask handoff', async () => {
+  const navigate = vi.fn();
+  render(<ProjectContextReturnMount project={{ id: 'project', name: 'Evening Portraits' }} onNavigateToAsk={navigate} askAvailable={false} />);
+  await screen.findByText(/Keep the sky\?/);
+  expect(screen.getByText(COPY.askUnavailable)).not.toBeNull();
+  for (const name of [COPY.preview, COPY.fresh, COPY.editBrief]) {
+    const button = screen.getByRole('button', { name }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true); fireEvent.click(button);
+  }
+  expect(navigate).not.toHaveBeenCalled();
+  expect(useProjectContextHandoffStore.getState().pending).toBeNull();
+});

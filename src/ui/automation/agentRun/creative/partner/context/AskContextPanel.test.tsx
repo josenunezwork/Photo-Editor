@@ -45,7 +45,7 @@ describe('authoritative Context presentation', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.remove }));
     expect(input.onSetIncluded).toHaveBeenCalledExactlyOnceWith(contextRecordFixture().dependency, false);
     expect(input.onDelete).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: COPY.delete }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.deleteSavedDirection }));
     expect(input.onDelete).toHaveBeenCalledExactlyOnceWith(contextRecordFixture().dependency);
     expect(screen.queryByText(COPY.deletedResult)).toBeNull();
     rerender(<AskContextPanel {...input} operationStatus={<p role="status">{COPY.uncertain}</p>}

@@ -78,7 +78,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('module.loadProjectContextReturnMountV1()');
     expect(PROJECT_DETAIL_SOURCE).toContain('{contextOpen &&');
     expect(PROJECT_DETAIL_SOURCE).toContain('setContextOpen(false);');
-    expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => setHubOpen(false)} />');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => useEditorStore.getState().leaveHubForAsk()} />');
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/import\s+.*ProjectContextReturnAdapter.*from/u);
   });
 
