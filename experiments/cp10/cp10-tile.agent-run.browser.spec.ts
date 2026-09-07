@@ -85,12 +85,23 @@ for (const fallback of [false, true]) test(`CP10 captured compositor raw SHA par
     const gpu = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     const samples = [];
     const check = (condition: unknown, label: string) => { if (!condition) throw new Error(label); };
-    const nativeSha = async (bytes: Uint8Array | Float32Array) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)))].map(value => value.toString(16).padStart(2, '0')).join('');
+    // Hashes the raw bytes behind the view, so every `RawTextureSnapshot['data']` element type is
+    // admissible unchanged: the half-float (`Uint16Array`) storage hashes the same bytes as the other
+    // two. `crypto.subtle.digest` rejects a shared buffer, so that is refused here rather than typed away.
+    const nativeSha = async (bytes: Uint8Array | Uint16Array | Float32Array) => {
+      const { buffer, byteOffset, byteLength } = bytes;
+      if (!(buffer instanceof ArrayBuffer)) throw new Error('native snapshot data must be backed by a non-shared ArrayBuffer');
+      return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(buffer, byteOffset, byteLength)))].map(value => value.toString(16).padStart(2, '0')).join('');
+    };
     for (const [width, height] of [[257, 259], [2000, 1500]]) {
       // Census actual allocation calls, with format-derived bytes rather than driver VRAM telemetry.
       const allocations = new Map<WebGLTexture, number>(); let allocatedBytes = 0, peakAllocatedBytes = 0, peakTextures = 0, unclassifiedAllocations = 0;
       const image2d = gl.texImage2D.bind(gl), image3d = gl.texImage3D.bind(gl), deleteTexture = gl.deleteTexture.bind(gl);
-      const formats = new Map([[gl.RGBA8, 4], [gl.RGBA16F, 8], [gl.RGBA32F, 16], [gl.R8, 1], [gl.R16F, 2], [gl.R32F, 4], [gl.RGB32F, 12], [gl.RG8, 2]]);
+      // Keyed by `GLenum`, not by the union of the eight literals below: the census looks up whatever
+      // internal format the call actually passed, and a format outside this table is counted as
+      // unclassified rather than silently priced. Inferring the literal union would make that lookup
+      // untypeable and hide the unclassified path.
+      const formats = new Map<GLenum, number>([[gl.RGBA8, 4], [gl.RGBA16F, 8], [gl.RGBA32F, 16], [gl.R8, 1], [gl.R16F, 2], [gl.R32F, 4], [gl.RGB32F, 12], [gl.RG8, 2]]);
       const allocated = (args: unknown[], depth: boolean) => {
         const texture = gl.getParameter(depth ? gl.TEXTURE_BINDING_3D : gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
         const pixelBytes = formats.get(args[2] as number), width = args[3], height = args[4], layers = depth ? args[5] : 1;
@@ -141,7 +152,7 @@ for (const fallback of [false, true]) test(`CP10 captured compositor raw SHA par
       const captureMs = performance.now() - start, allocation = renderer.creativeNativeAllocationStats();
       const sourceDigestStart = performance.now();
       const digest = async (ticket: NonNullable<typeof first>) => digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal,
-        isCurrent: () => renderer.creativeNativeCaptureIsCurrent(ticket), readTileInto: (tile, target, lease) => renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) });
+        isCurrent: () => renderer.creativeNativeCaptureIsCurrent(ticket), readTileInto: async (tile, target, lease) => await renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) && tile.width * tile.height });
       const firstDigest = await digest(first!); const sourceDigestMs = performance.now() - sourceDigestStart;
       const candidateDigestStart = performance.now(); const secondDigest = await digest(second!); const candidateDigestMs = performance.now() - candidateDigestStart;
       check(firstDigest?.sourceDigest === sourceExpected, 'streamed source SHA mismatch'); check(secondDigest?.sourceDigest === candidateExpected, 'streamed candidate SHA mismatch');

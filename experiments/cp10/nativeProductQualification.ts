@@ -15,6 +15,10 @@ import type { CreativeAssignmentOperationV1, CreativeAssignmentRegionV1 } from '
 import { observeCreativeProofCarriersV1, observeNativeProductAllocations } from './nativeProductAccounting';
 
 export interface NativeProductScenario { width: number; height: number; fallback: boolean; cycles: number; }
+/** The streamed-coverage counters this harness copies out of the digest's own refuse-unless-complete accounting. */
+export type NativeStreamedCoverageV1 = Readonly<{
+  tileCount: number; examinedBytes: number; examinedChannels: number; expectedTiles: number; expectedBytes: number;
+}>;
 const requireTrue = (value: unknown, label: string): void => { if (!value) throw new Error(label); };
 const paint = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 
@@ -51,8 +55,12 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
    * Streamed-coverage receipt. `digestCreativePartnerNativeSourceV1` refuses unless it examined every
    * byte of every tile, so recording its own counters here is the coverage evidence for this size:
    * `examinedBytes === width * height * bytesPerPixel` and `tileCount === ceil(w/256) * ceil(h/256)`.
+   *
+   * Held in a box, not a `let`: `readExact` below writes it from inside a closure, so control-flow
+   * analysis would narrow a `let` to `null` at the receipt site and type the receipt's `coverage`
+   * field — which `cp10-product.agent-run.browser.spec.ts` asserts on — as `never`.
    */
-  let coverage: Readonly<{ tileCount: number; examinedBytes: number; examinedChannels: number; expectedTiles: number; expectedBytes: number }> | null = null;
+  const streamed: { coverage: NativeStreamedCoverageV1 | null } = { coverage: null };
   let cancelAtNativeRead: AbortController | null = null, nativeReadCancellationEntered = false;
   const readNativeTile = renderer.readCreativeNativeCaptureTileInto.bind(renderer);
   renderer.readCreativeNativeCaptureTileInto = async (ticket, read) => {
@@ -66,9 +74,9 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
     if (!capture) throw new Error('Independent native oracle capture unavailable');
     try {
       const result = await digestCreativePartnerNativeSourceV1({ capture, pool, signal: controller.signal,
-        isCurrent: () => renderer.creativeNativeCaptureIsCurrent(capture), readTileInto: (tile, target, lease) => renderer.readCreativeNativeCaptureTileInto(capture, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) });
+        isCurrent: () => renderer.creativeNativeCaptureIsCurrent(capture), readTileInto: async (tile, target, lease) => await renderer.readCreativeNativeCaptureTileInto(capture, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) && tile.width * tile.height });
       if (!result) throw new Error('Independent native oracle digest failed'); oracleReservedBytes = Math.max(oracleReservedBytes, result.reservedWorkingBytes);
-      coverage = Object.freeze({ tileCount: result.tileCount, examinedBytes: result.examinedBytes, examinedChannels: result.examinedChannels,
+      streamed.coverage = Object.freeze({ tileCount: result.tileCount, examinedBytes: result.examinedBytes, examinedChannels: result.examinedChannels,
         expectedTiles: Math.ceil(width / 256) * Math.ceil(height / 256), expectedBytes: width * height * (capture.storage === 'rgba8' ? 4 : 16) });
       return result.sourceDigest;
     } finally { renderer.releaseCreativeNativeCapture(capture); pool.dispose(); }
@@ -94,8 +102,11 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
     previewTransientResources: ((request) => {
       if ('kind' in request) return { code: 'released' };
       for (const resource of request.resources) { temporary.add(resource.layerId);
-        if (resource.kind === 'duplicate-raster') { if (!renderer.copyLayerTexture(resource.sourceLayerId, resource.layerId)) return { code: 'unavailable' }; }
-        else renderer.resources.uploadMaskData(resource.layerId, resource.width, resource.height, resource.data);
+        // `CreativeAssignmentResourcePlanEntryV1` is `mask-only | frozen-reference` since the raster
+        // carrier was retired, so a named-bytes mask is the only transient kind the assignment adapter
+        // can plan. Any other kind is a plan this harness does not model: refuse it, never copy a raster.
+        if (resource.kind !== 'mask') return { code: 'unavailable' };
+        renderer.resources.uploadMaskData(resource.layerId, resource.width, resource.height, resource.data);
       }
       return { code: 'installed', installedLayerIds: [...temporary] };
     }) as import('@/ui/canvas/CanvasActionsContext').CanvasActions['previewTransientResources'],
@@ -179,7 +190,7 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
     const declaredDocumentBytes = estimateDocumentRetainedBytes(useEditorStore.getState().document!);
     requireTrue(declaredDocumentBytes + history.estimatedMemoryBytes <= MAX_DOCUMENT_TAB_SESSION_BYTES, 'Retained document plus History exceeds tab allowance');
     return { code: 'qualified' as const, input, gpu, timings: { ...timings, fixtureMs: performance.now() - fixtureStarted }, progressive, lifecycle,
-      initialDigest, keptDigests, coverage, cancellation: cancelledStage.result.code, nativeReadCancellation: nativeReadCancellationEntered ? nativeCancelledStage.result.code : 'unavailable', uploadBytes, oracleReservedBytes, historyBytes: history.estimatedMemoryBytes, declaredDocumentBytes,
+      initialDigest, keptDigests, coverage: streamed.coverage, cancellation: cancelledStage.result.code, nativeReadCancellation: nativeReadCancellationEntered ? nativeCancelledStage.result.code : 'unavailable', uploadBytes, oracleReservedBytes, historyBytes: history.estimatedMemoryBytes, declaredDocumentBytes,
       native: renderer.creativeNativeAllocationStats(), observation: observation.snapshot(), limits: { documentTabBytes: MAX_DOCUMENT_TAB_SESSION_BYTES, sessionBytes: MAX_DOCUMENT_TABS_SESSION_BYTES, proofBytes: 512 * 1024 * 1024 },
       qualification: 'Actual native adapter, compositor and History; reduced-resolution preview, public Ask UI and driver/RSS measurement are separate.' };
   } finally {
@@ -230,7 +241,6 @@ export async function measureCreativeProofPathV1(input: CreativeProofPathScenari
   let preview: Document | null = null, liveFrame: DisplayedTransientFrameV1 | null = null;
   let sequence = 0, token = '', clearCallback: (() => void) | null = null;
   const temporary = new Set<string>(); const recoveries: string[] = [];
-  const masked = path === 'masked-stage-proof' || path === 'frozen-protection';
   const stages: { stage: string; liveBytes: number; liveCarriers: number; allocatedBytes: number }[] = [];
   const mark = async (stage: string) => {
     carriers.phase(stage); textures.phase(stage);
@@ -258,7 +268,7 @@ export async function measureCreativeProofPathV1(input: CreativeProofPathScenari
       return finish({ code: 'measured', detail: { framesHeld: held.length, clonesRetained: clones.length, alphaPlanes: [alpha.length, alphaClone.length] } });
     }
     adapter = await createCreativePartnerCandidateAdapterV1({
-      expectedDocument: source, nativeStrategy: masked ? 'masked-adjustment-v1' : 'raster-carrier-v1',
+      expectedDocument: source, nativeStrategy: 'masked-adjustment-v1',
       compiler: CREATIVE_ASSIGNMENT_COMPILER_V1, ownerToken: 'cp-measure',
       presentation: { visualLabel: 'Proof accounting', announceShown: 'Shown', announceCleared: 'Cleared' },
       readEnvironment: () => { const state = useEditorStore.getState(); return state.document
@@ -276,7 +286,8 @@ export async function measureCreativeProofPathV1(input: CreativeProofPathScenari
         if ('kind' in request) return { code: 'released' };
         for (const resource of request.resources) {
           temporary.add(resource.layerId);
-          if (resource.kind === 'duplicate-raster') { if (!renderer.copyLayerTexture(resource.sourceLayerId, resource.layerId)) return { code: 'unavailable' }; continue; }
+          // Same retired-carrier narrowing as `qualifyNativeProduct`: only a named-bytes mask is planned.
+          if (resource.kind !== 'mask') return { code: 'unavailable' };
           if (renderer.layerResourceAbsent(resource.layerId)) {
             const target = preview?.layers.find(value => value.id === resource.layerId);
             if (!target) return { code: 'unavailable' };
