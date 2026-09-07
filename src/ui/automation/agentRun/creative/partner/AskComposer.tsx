@@ -1,0 +1,43 @@
+import { useId, useRef, type Ref } from 'react';
+import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount } from './askCopy';
+
+export interface AskComposerProps {
+  readonly text: string;
+  readonly continuation: boolean;
+  readonly submitLabel: string;
+  readonly canSubmit: boolean;
+  readonly disabledReason: string | null;
+  readonly onChange: (text: string) => void;
+  readonly onSubmit: () => void;
+  readonly inputRef?: Ref<HTMLTextAreaElement>;
+}
+
+/** This component never becomes read-only merely because work is pending. */
+export function AskComposer({ text, continuation, submitLabel, canSubmit, disabledReason, onChange, onSubmit, inputRef }: AskComposerProps) {
+  const id = useId();
+  const composing = useRef(false);
+  return <form className="grid shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]"
+    onSubmit={(event) => { event.preventDefault(); if (canSubmit && !composing.current) onSubmit(); }}>
+    <label className="text-[13px] font-medium text-primary" htmlFor={id}>{continuation ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel}</label>
+    <textarea id={id} ref={inputRef} data-ask-composer="true" data-creative-session-composer="true"
+      className="focus-ring min-h-20 w-full resize-y rounded border border-control-border bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted"
+      aria-describedby={`${id}-hint${disabledReason ? ` ${id}-reason` : ''}`}
+      maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
+      placeholder={continuation ? ASK_COPY.correctionPlaceholder : ASK_COPY.initialPlaceholder}
+      onChange={(event) => onChange(event.currentTarget.value)}
+      onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) return;
+        if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+        event.preventDefault(); event.stopPropagation();
+        if (canSubmit) onSubmit();
+      }} />
+    {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span aria-hidden="true" className="numeric text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span>
+      <button className={ASK_PRIMARY_CLASS} type="submit" disabled={!canSubmit}>{submitLabel}</button>
+    </div>
+    <p id={`${id}-hint`} className="text-[11px] text-muted">{ASK_COPY.shortcut}</p>
+  </form>;
+}

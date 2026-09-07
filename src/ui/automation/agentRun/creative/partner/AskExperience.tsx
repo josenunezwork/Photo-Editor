@@ -1,0 +1,127 @@
+import { useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { AskComposer } from './AskComposer';
+import { AskConversation } from './AskConversation';
+import { AskDecisionSlot } from './AskDecisionSlot';
+import { AskHeader } from './AskHeader';
+import { AskWorkspaceFrame } from './AskWorkspaceFrame';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askStageCopy } from './askCopy';
+import type { AskBody, AskExperienceProps } from './askPresentationTypes';
+
+export type { AskExperienceProps } from './askPresentationTypes';
+
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
+  if (typeof ref === 'function') ref(value);
+  else if (ref) (ref as { current: T | null }).current = value;
+}
+
+function sameInputSource(a: CreativeAssignmentInputContextV1 | null, b: CreativeAssignmentInputContextV1 | null): boolean {
+  // New frames/attempt epochs never silently rebind existing words. The runtime
+  // admits their original context; source drift is immediately visible here.
+  return a === null || b === null || a.sourceDigest === b.sourceDigest;
+}
+
+export function AskExperience(props: AskExperienceProps) {
+  const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onReconcileSource, onMarkArea, sourceLabel, messages, slots, composerRef,
+    canAdmitCurrentPhoto = false } = props;
+  const id = useId();
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const bodyHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const conversationButtonRef = useRef<HTMLButtonElement | null>(null);
+  const priorBody = useRef(activeBody);
+  const priorPresentation = useRef(presentation);
+  const [failure, setFailure] = useState<Readonly<{ revision: number; message: string }> | null>(null);
+
+  useLayoutEffect(() => {
+    const returning = (priorPresentation.current === 'sheet-peek' || priorPresentation.current === 'editor-panels')
+      && presentation !== 'sheet-peek' && presentation !== 'editor-panels';
+    if (returning) inputRef.current?.focus({ preventScroll: true });
+    else if (priorBody.current !== activeBody) {
+      if (activeBody === 'conversation') conversationButtonRef.current?.focus({ preventScroll: true });
+      else bodyHeadingRef.current?.focus({ preventScroll: true });
+    }
+    priorBody.current = activeBody; priorPresentation.current = presentation;
+  }, [activeBody, presentation]);
+
+  const emit = (input: CreativeAssignmentInputV1) => {
+    setFailure(null);
+    try {
+      const result = onInput(input);
+      if (result?.code === 'refused') setFailure({ revision: view.viewRevision, message: ASK_REFUSAL_COPY[result.reason] });
+    } catch { setFailure({ revision: view.viewRevision, message: ASK_COPY.failedAction }); }
+  };
+  const action = view.actions.steer.enabled && draft.context !== null ? 'steer' : 'submit';
+  const availability = view.actions[action];
+  const unboundAdmission = !view.source && canAdmitCurrentPhoto && action === 'submit'
+    && (availability.enabled || availability.reason === 'needs-source');
+  const sourceMismatch = !sameInputSource(draft.context, view.inputContext);
+  const unsafe = (!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch;
+  const canSubmit = (Boolean(view.source) || unboundAdmission) && draft.text.trim().length > 0 && (availability.enabled || unboundAdmission) && !unsafe;
+  const disabledReason = view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? ASK_COPY.noSource
+    : view.sourceStatus === 'changed' ? ASK_COPY.sourceChanged : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
+    : sourceMismatch ? ASK_COPY.staleDraft : !availability.enabled ? ASK_REFUSAL_COPY[availability.reason] : null;
+  const submit = () => {
+    if (!canSubmit) return;
+    if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
+    else emit({ type: 'submit', text: draft.text, context: unboundAdmission ? null : draft.context });
+  };
+  const changeBody = (body: AskBody) => onBodyChange(body);
+  const markedEligible = view.sourceStatus === 'current' && view.presentation === 'exact-draft'
+    && view.displayedFrame?.quality === 'exact' && view.publication !== 'committing' && view.publication !== 'uncertain';
+  const currentFailure = failure?.revision === view.viewRevision ? failure.message : null;
+  const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
+
+  return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`}
+    header={<AskHeader view={view} activeBody={activeBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
+      onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
+      canAdmitCurrentPhoto={canAdmitCurrentPhoto}
+      titleId={`${id}-title`} bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
+    body={<>
+      <div className="grid shrink-0 gap-2 px-3 pt-3">
+        <p className="text-[12px] leading-5 text-secondary">{unboundAdmission ? ASK_COPY.readyToAdmit : askStageCopy(view)}</p>
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{view.announcement
+          ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}</div>
+        {currentFailure ? <p className="text-[12px] leading-5 text-primary">{currentFailure}</p> : null}
+        {view.successor ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
+        {!view.source && !unboundAdmission ? <div className="grid gap-2">
+          {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
+          <div className="flex flex-wrap gap-2">
+            {onOpenPhoto ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenPhoto}>{ASK_COPY.openPhoto}</button> : null}
+            {onCreateDocument ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onCreateDocument}>{ASK_COPY.createDocument}</button> : null}
+          </div>
+        </div> : null}
+        {view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
+          disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
+        <div className="flex flex-wrap gap-3">
+          {view.actions.stop.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
+          {view.actions.continue.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
+          {onMarkArea ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!markedEligible}
+            aria-describedby={!markedEligible ? `${id}-mark-reason` : undefined} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
+        </div>
+        {onMarkArea && !markedEligible ? <p id={`${id}-mark-reason`} className="text-[11px] leading-4 text-secondary">{ASK_COPY.markUnavailable}</p> : null}
+      </div>
+      <div id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={activeBody !== 'conversation'} className={activeBody === 'conversation' ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+        <AskConversation view={view} messages={messages} />
+        {slots?.advanced ? <details className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
+          <div className="border-t border-border p-3">{slots.advanced}</div></details> : null}
+      </div>
+      <div id={`${id}-body-context`} hidden={activeBody !== 'context'} className={activeBody === 'context' ? 'min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+        <h3 ref={activeBody === 'context' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.context}</h3>
+        {slots?.context ?? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.contextUnavailable}</p>}
+        <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button>
+      </div>
+      <div id={`${id}-body-activity`} hidden={activeBody !== 'activity'} className={activeBody === 'activity' ? 'min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+        <h3 ref={activeBody === 'activity' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.activity}</h3>
+        {slots?.activity ?? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.activityUnavailable}</p>}
+        <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button>
+      </div>
+    </>}
+    decision={<AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
+      onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
+    composer={<AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit} disabledReason={disabledReason}
+      submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
+      onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
+      onSubmit={submit} inputRef={node => { inputRef.current = node; assignRef(composerRef, node); }} />} />;
+}

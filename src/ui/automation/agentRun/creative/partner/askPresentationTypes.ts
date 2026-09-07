@@ -1,0 +1,55 @@
+import type { ReactNode, Ref } from 'react';
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+
+export type AskBody = 'conversation' | 'context' | 'activity';
+export type AskPresentation = 'column' | 'sheet-review' | 'sheet-peek' | 'editor-panels';
+
+/** Unsent words belong to the mounted host, never the persisted assignment. */
+export interface AskDraft {
+  readonly text: string;
+  readonly context: CreativeAssignmentInputContextV1 | null;
+}
+
+/** Display-only session entries. Rendering these never creates a saved conversation. */
+export interface AskMessage {
+  readonly id: string;
+  readonly role: 'user' | 'assistant';
+  readonly text: string;
+}
+
+export interface AskSlots {
+  readonly context?: ReactNode;
+  readonly activity?: ReactNode;
+  readonly advanced?: ReactNode;
+  /** A late card for an earlier decision must not occupy the current decision slot. */
+  readonly decision?: Readonly<{ decisionId: string; content: ReactNode }>;
+}
+
+export interface AskExperienceProps {
+  readonly view: CreativeAssignmentViewV1;
+  readonly draft: AskDraft;
+  readonly onDraftChange: (draft: AskDraft) => void;
+  readonly onInput: (input: CreativeAssignmentInputV1) => CreativeAssignmentDispatchResultV1 | void;
+  /** Explicit human gesture only. The host revalidates and owns publication. */
+  readonly onKeep: (review: CreativeAssignmentPublicationReviewV1) => void | Promise<void>;
+  readonly presentation: AskPresentation;
+  readonly activeBody: AskBody;
+  readonly onBodyChange: (body: AskBody) => void;
+  readonly onShowEditorPanels: () => void;
+  readonly onRequestReview: () => void;
+  readonly onRequestPeek?: () => void;
+  readonly onMarkArea?: () => void;
+  readonly onClose?: () => void;
+  readonly onOpenPhoto?: () => void;
+  readonly onCreateDocument?: () => void;
+  readonly onReconcileSource?: () => void;
+  readonly sourceLabel?: string;
+  /** A photo exists but has not been captured. Submit lets the host admit it explicitly. */
+  readonly canAdmitCurrentPhoto?: boolean;
+  readonly messages?: readonly AskMessage[];
+  readonly slots?: AskSlots;
+  readonly composerRef?: Ref<HTMLTextAreaElement>;
+}

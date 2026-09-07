@@ -1,0 +1,111 @@
+import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+
+export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
+export const ASK_PRIMARY_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50';
+
+export const ASK_COPY = Object.freeze({
+  title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity',
+  bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
+  wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
+  source: 'Assignment photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
+  viewPhoto: 'View Photo', close: 'Close Ask', advanced: 'Advanced Details',
+  markArea: 'Mark Area', markUnavailable: 'Prepare a checked draft before marking an area.',
+  initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
+  initialPlaceholder: 'Describe the change you want', correctionPlaceholder: 'Continue shaping this photo',
+  submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
+  shortcut: 'Cmd/Ctrl+Enter to send; Enter for a new line',
+  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'Create Document',
+  noSourceDraft: 'Your words are ready. Choose a photo, then send your request when you are ready.',
+  readyToAdmit: 'Ready to check this photo when you send your request.',
+  interpretation: 'Working Understanding', user: 'You', assistant: 'Ask',
+  remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
+  keep: 'Keep', keepDetail: 'Keep applies this checked draft as one editable change. You can undo it in History.',
+  keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
+  successorBlocked: 'Your next direction is retained. Resolve the current issue before continuing.',
+  stop: 'Stop', pause: 'Pause', resume: 'Continue', dismiss: 'Dismiss Draft',
+  sourceChanged: 'The photo changed. Your words and the earlier direction are retained.',
+  reconcile: 'Continue From This Photo', recovery: 'The last change could not be confirmed. Review the known outcome before continuing.',
+  sourceUnavailable: 'This assignment’s photo is unavailable. Return to it or choose a photo explicitly.',
+  contextUnavailable: 'Included context is not available in this view yet.',
+  activityUnavailable: 'Activity is not available in this view yet.',
+  decisionUnavailable: 'This review is not available yet. Your request and draft are retained.',
+  clarification: 'Tell me which part you would like to change. Your reply will stay with this request.',
+  noChange: 'No change is recommended for this request. The current photo remains unchanged.',
+  noChangeAction: 'Use Current Photo',
+  pendingMode: 'Applies after this step', involvement: 'Involvement',
+  finishMeaning: 'Prepares a draft; Keep applies it.',
+  failedAction: 'That action could not be completed. Your words are retained; review the current state before trying again.',
+  staleDraft: 'These words refer to an earlier view. Review their context before sending.',
+  copyOnly: 'Your draft is preserved while this action is unavailable.',
+});
+
+export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Readonly<{ label: string; description: string }>>> = {
+  guide: { label: 'Guide Me', description: 'Help me make the important decisions.' },
+  collaborate: { label: 'Work With Me', description: 'Make progress and bring me the choices that matter.' },
+  'finish-draft': { label: 'Finish for Me', description: 'Prepare your best editable result for me to keep.' },
+};
+
+export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
+  'invalid-input': 'Review your request before sending it.',
+  unsupported: 'This request includes a change this workflow cannot make yet.',
+  'needs-source': ASK_COPY.noSource,
+  'needs-target': 'Choose and review an area for this part of your request.',
+  'needs-clarification': 'A detail in your request needs your answer.',
+  'stale-source': ASK_COPY.sourceChanged,
+  'stale-attempt': 'The work changed. Review the current direction before continuing.',
+  'stale-frame': 'The displayed draft is no longer current. Review the current draft before keeping it.',
+  'stale-region': 'Review this area again on the current photo.',
+  'stale-context': ASK_COPY.staleDraft,
+  'ownership-changed': 'The editable photo changed. Continue from its current state.',
+  'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
+  capacity: 'This photo or draft exceeds the currently supported resource limit.',
+  cancelled: 'The action was cancelled. Your request is retained.',
+  busy: 'The current step must settle before this action is available.',
+  'permission-required': 'Review what will be shared before using a model.',
+  'allowance-exhausted': 'The current work allowance has been used. Review the retained result before continuing.',
+  'provider-unavailable': 'The selected model is unavailable. Your local request and draft are retained.',
+  'recovery-required': ASK_COPY.recovery,
+  'publication-refused': 'This draft could not be kept. Review the current photo before continuing.',
+};
+
+export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {
+  'meaningful-local': 'Choose a Direction', taste: 'Choose a Direction', clarification: 'One Detail to Resolve',
+  permission: 'Review Sharing', target: 'Review the Area', constraint: 'Resolve This Constraint',
+  'keep-review': 'Review This Draft', partial: ASK_COPY.partial, 'no-change': 'No Change Recommended', recovery: 'Review Required',
+};
+
+export const ASK_SUPPORT_COPY: Readonly<Record<CreativeAssignmentSupportV1, string>> = {
+  executable: 'Supported change', 'needs-target': 'Needs a reviewed area', 'needs-clarification': 'Needs your answer',
+  guided: 'Needs another editing workflow', unsupported: 'Not supported here yet', 'already-satisfied': 'Already satisfied',
+};
+export const ASK_ASSESSMENT_COPY: Readonly<Record<CreativeAssignmentAssessmentV1, string>> = {
+  unattempted: 'Not checked yet', 'mechanically-verified': 'Edit verified', 'visually-supported': 'Visual evidence supports this',
+  'needs-human-judgment': 'Needs your judgment', contradicted: 'This requirement was not met', unserved: 'Not completed',
+};
+
+export const ASK_ANNOUNCEMENT_COPY: Readonly<Record<NonNullable<CreativeAssignmentViewV1['announcement']>['code'], string>> = {
+  idle: 'Ready for your request.', working: 'Working on your draft.', 'draft-ready': 'The checked draft is ready to review.',
+  'choice-required': 'Your choice is needed.', paused: 'Work paused.', stopped: 'Work stopped. Review any edit already kept.',
+  committed: 'The edit was kept. You can undo it in History.', partial: 'A partial draft is ready. Some parts of your request remain unmet.',
+  'source-changed': ASK_COPY.sourceChanged, 'recovery-required': ASK_COPY.recovery,
+};
+
+export function askStageCopy(view: CreativeAssignmentViewV1): string {
+  if (view.publication === 'uncertain') return ASK_COPY.recovery;
+  if (view.publication === 'committing') return view.successor ? ASK_COPY.keepQueued : ASK_COPY.keeping;
+  if (view.sourceStatus === 'changed') return ASK_COPY.sourceChanged;
+  if (!view.source) return ASK_COPY.noSource;
+  if (view.sourceStatus === 'unavailable') return ASK_COPY.sourceUnavailable;
+  const phases: Readonly<Record<CreativeAssignmentViewV1['execution'], string>> = {
+    idle: view.presentation === 'progressive-draft' ? 'Draft Preview' : view.presentation === 'exact-draft' ? 'Checked Draft' : 'Ready for your next direction.',
+    interpreting: 'Understanding Your Request…', proposing: 'Preparing a Direction…', rendering: 'Preparing Your Draft…',
+    evaluating: 'Checking Draft…', 'awaiting-choice': 'Your Choice', 'pause-requested': 'Pausing after this step…',
+    paused: 'Work Paused', stopping: 'Stopping…', stopped: 'Work Stopped',
+  };
+  return phases[view.execution];
+}
+
+export function askCharacterCount(length: number, limit: number): string {
+  return `${length.toString()} / ${limit.toString()}`;
+}
