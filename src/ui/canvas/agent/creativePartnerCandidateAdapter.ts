@@ -152,7 +152,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const initialContextGeneration = initial.contextGeneration;
   const baseId = original.layers[0]!.id;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
-  if (!creativePreservationAllocationBudgetV1(original.width, original.height, storage, original.width * original.height * 4 + 32 * 1024 * 1024).allowed) return null;
+  // Session-level admission, deliberately conservative: this gate stands in front of every path the
+  // adapter can later reach, and each of those re-checks its own measured term before allocating.
+  if (!creativePreservationAllocationBudgetV1(original.width, original.height, storage,
+    original.width * original.height * 4 + 32 * 1024 * 1024, 'conservative-default').allowed) return null;
   const witnesses: LayerResourceResidencyWitnessV1[] = [];
   const requiredLayers = topology?.code === 'topology-supported' ? topology.requiredRasterLayerIds : [baseId];
   for (const id of requiredLayers) {
@@ -599,7 +602,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         && (role !== 'derived' || (fromCommit ? committedBranchId === capturedBranchId && committedCaptureFrameId === capturedAnchorFrameId
           : !!frame && adapter.isFrameCurrent(frame)));
       if (!isCurrent() || !creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
-        sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed) return refused('stale-frame');
+        32 * 1024 * 1024, 'single-frame-capture').allowed) return refused('stale-frame');
       try {
         const document = role === 'derived' ? fromCommit ? anchor.document : c!.compiled.document : sourceDocument;
         if (fromCommit) {
@@ -627,10 +630,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async captureComparison(frame, signal, retainedBytes) {
       const c = frames.get(frame);
       const width = sourceDocument.width; const height = sourceDocument.height;
-      // Full capture + detached pixels, bounded thumbnail/PNG/base64 scratch, and retained caller captures.
-      const scratch = retainedBytes + width * height * 8 + 4 * 1024 * 1024;
+      // Bounded thumbnail/PNG/base64 scratch and retained caller captures; the sampled composite pair
+      // itself is the `bounded-sample-capture` term rather than a hand-declared `width * height * 8`.
+      const scratch = retainedBytes + 4 * 1024 * 1024;
       if (!Number.isSafeInteger(retainedBytes) || retainedBytes < 0
-        || !creativePreservationAllocationBudgetV1(width, height, storage, scratch).allowed) return refused('unsupported');
+        || !creativePreservationAllocationBudgetV1(width, height, storage, scratch, 'bounded-sample-capture').allowed) return refused('unsupported');
       if (!c || signal.aborted || !adapter.isFrameCurrent(frame)) return refused('stale-frame');
       try {
         const pixels = capturePixels(c.compiled.document, Math.max(width, height));
@@ -700,9 +704,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const graphDigest = fromCommit ? committedDraft!.graphDigest : candidate!.draft.graphDigest;
       const current = () => !signal.aborted && anchorCurrent() && source === captureSource && frozenProtection === oldProtection
         && masks.get(mask.region.acceptanceId) === mask && (fromCommit ? committedBranchId === branchId && committedCaptureFrameId === frameId : adapter.isFrameCurrent(frame!));
-      const nativeBytes = sourceDocument.width * sourceDocument.height * (storage === 'rgba16f-float32' ? 16 : 4);
+      // The retained reference and its in-flight hash copy are inside the measured `frozen-protection`
+      // term, so they are no longer added a second time as `nativeBytes * 2 + width * height * 7`.
       if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
-        nativeBytes * 2 + sourceDocument.width * sourceDocument.height * 7 + 32 * 1024 * 1024).allowed) return refused('capacity');
+        32 * 1024 * 1024, 'frozen-protection').allowed) return refused('capacity');
       try {
         renderer.invalidate(); const pixels = renderer.captureCreativeNativeSnapshot(document);
         if (!pixels || !creativeSourcePixelsAreOpaqueV1(pixels) || !current()) return refused('proof-unavailable');

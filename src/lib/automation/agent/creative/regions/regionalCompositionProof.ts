@@ -135,7 +135,7 @@ export function createCreativeTwoRegionCompositionRegistryV1(): CreativeTwoRegio
       if (storage !== 'rgba16f-float32' && storage !== 'rgba8') return null;
       // Host must include its other retained frames/scratch before capture. This
       // second check admits the known proof-local envelope before cloning.
-      if (!creativePreservationAllocationBudgetV1(input.region.binding.width, input.region.binding.height, storage, 0).allowed) return null;
+      if (!creativePreservationAllocationBudgetV1(input.region.binding.width, input.region.binding.height, storage, 0, 'region-registry-proof').allowed) return null;
       if (typeof SharedArrayBuffer !== 'undefined' && [input.region.approvedAlpha8, ...frames.map(frame => frame.pixels.data)].some(data => data.buffer instanceof SharedArrayBuffer)) return null;
       // Clone native carriers before validation; the host keeps no mutable alias to this evidence.
       let retained: CreativeTwoRegionCompositionInputV1;

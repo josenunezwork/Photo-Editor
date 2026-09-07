@@ -343,11 +343,14 @@ describe('Creative Partner native candidate, proof and history', () => {
  * change is proven to have reached everything outside the protected area.
  *
  * ADR 0076's 512 MiB proof ceiling (`CREATIVE_MAX_PROOF_BYTES_V1`) is a resource fact, not part of that
- * oracle. At 3 MP the fixed term alone is 3,000,000 × (9 × carrier bytes + 13); on the float backend that
- * is 449.2 MiB and leaves too little headroom for the doubled frozen reference, so the adapter is expected
- * to refuse `capacity` before capturing anything and to leave the earlier native Keep intact. The gate
- * below pins each backend to exactly one of the two branches: a float qualification and an RGBA8 refusal
- * are both red, because either would mean the accounted retention changed and needs a recorded decision.
+ * oracle, and it is unchanged. What changed is the accounting: the path is now charged its measured
+ * `frozen-protection` term (9 carriers + 8 byte planes per pixel, from the CP10 carrier census) plus the
+ * caller's 32 MiB margin — 489,554,432 B at 3 MP float, 47,316,480 B inside the same ceiling — instead of
+ * the blanket 9·C + 13 term plus a second copy of the retained reference and its in-flight capture, which
+ * billed 621,554,432 B for the same work. Both backends are therefore expected to qualify, and a refusal
+ * on either is red, because it would mean the accounted retention changed and needs a recorded decision.
+ * The fence keeps a red arm in the same cell: `overBudgetProbe` asks the same path for a genuinely
+ * over-budget retention and must still be refused above the unchanged limit.
  */
 async function qualifyFrozenProtectionAt3Mp(page: Page, fallback: boolean) {
   return page.evaluate(async fallback => {
@@ -399,10 +402,11 @@ async function qualifyFrozenProtectionAt3Mp(page: Page, fallback: boolean) {
     const renderer = new engine.Compositor(canvas);
     assert(renderer.deepColorReadbackSupported() === !fallback, 'Actual requested native backend');
     const storage = fallback ? 'rgba8' as const : 'rgba16f-float32' as const;
-    const nativeBytes = width * height * (storage === 'rgba16f-float32' ? 16 : 4);
     // The adapter's own freeze accounting, restated here so the gate can check the exact equation.
-    const freezeBudget = budgets.creativePreservationAllocationBudgetV1(width, height, storage,
-      nativeBytes * 2 + width * height * 7 + 32 * 1024 * 1024);
+    const freezeBudget = budgets.creativePreservationAllocationBudgetV1(width, height, storage, 32 * 1024 * 1024, 'frozen-protection');
+    // Same path, a retention that genuinely does not fit: the fence must still refuse above the ceiling.
+    const overBudgetProbe = budgets.creativePreservationAllocationBudgetV1(width, height, storage,
+      budgets.CREATIVE_MAX_PROOF_BYTES_V1, 'frozen-protection');
     const source = docs.createDocument({ id: 'cp02-protection-3mp', name: 'Protected native source', width, height,
       layers: [layers.createRasterLayer({ id: 'source', name: 'Immutable source', width, height })], activeLayerId: 'source' });
     const sourceModel = JSON.stringify(source);
@@ -531,7 +535,7 @@ async function qualifyFrozenProtectionAt3Mp(page: Page, fallback: boolean) {
       timings.freezeMs = performance.now() - freezeStarted;
       if (frozen.code !== 'frozen') {
         assert(await digest(source, 'source') === sourceDigest && JSON.stringify(source) === sourceModel, 'Refused freeze altered the original source');
-        return { kind: 'protection-capacity-refused' as const, stage: 'freeze', reason: frozen.reason, storage, freezeBudget,
+        return { kind: 'protection-capacity-refused' as const, stage: 'freeze', reason: frozen.reason, storage, freezeBudget, overBudgetProbe,
           history: store.useEditorStore.getState().history.undoStack.length, treatedDigest,
           sourceUnchanged: true, audit, unaccounted, timings, recoveries };
       }
@@ -541,7 +545,7 @@ async function qualifyFrozenProtectionAt3Mp(page: Page, fallback: boolean) {
       catch (error) {
         assert(await digest(source, 'source') === sourceDigest && JSON.stringify(source) === sourceModel, 'Refused protected preparation altered the original source');
         return { kind: 'protection-capacity-refused' as const, stage: 'proof', reason: error instanceof Error ? error.message : String(error),
-          storage, freezeBudget, history: store.useEditorStore.getState().history.undoStack.length, treatedDigest,
+          storage, freezeBudget, overBudgetProbe, history: store.useEditorStore.getState().history.undoStack.length, treatedDigest,
           sourceUnchanged: true, audit, unaccounted, timings, recoveries };
       }
       const evidence = protectedDraft.result.evidence.map(value => value.channel === 'mechanical' ? value.kind : value.channel);
@@ -585,7 +589,7 @@ async function qualifyFrozenProtectionAt3Mp(page: Page, fallback: boolean) {
       timings.historyMs = performance.now() - historyStarted;
       assert(await digest(source, 'source') === sourceDigest && JSON.stringify(source) === sourceModel, 'Original source identity after full history traversal');
       timings.fixtureMs = performance.now() - started;
-      return { kind: 'protection-3mp-qualified' as const, storage, freezeBudget, endpointExact, outsideChangedChannels, outsideCheckedChannels, protectedSamples, outsideSamples,
+      return { kind: 'protection-3mp-qualified' as const, storage, freezeBudget, overBudgetProbe, endpointExact, outsideChangedChannels, outsideCheckedChannels, protectedSamples, outsideSamples,
         independentReference, evidence, removed, history, snapshots, undo, redo, sourceDigest, distinct: new Set(snapshots).size,
         audit, unaccounted, timings, recoveries };
     } finally { adapter?.dispose(); store.useEditorStore.getState().setDocument(null); renderer.dispose(); canvas.remove(); }
@@ -606,20 +610,20 @@ describe('Creative Partner frozen protection at the 3 MP source size', () => {
       expect(result.audit.created).toBeGreaterThan(0);
       expect(result.audit.deleted).toBe(result.audit.created);
       expect(result.audit.liveTextures).toBe(0); expect(result.audit.liveBytes).toBe(0);
-      if (result.kind === 'protection-capacity-refused') {
-        // Only the float backend may refuse, and only because the accounted retention exceeds the ceiling.
-        expect(fallback).toBe(false);
-        expect(result.freezeBudget.allowed).toBe(false);
-        expect(result.freezeBudget.requiredBytes).toBeGreaterThan(result.freezeBudget.limitBytes);
-        expect(result.freezeBudget.limitBytes).toBe(512 * 1024 * 1024);
-        expect(result.reason).toBe('capacity');
-        expect(result.stage).toBe('freeze');
-        expect(result.history).toBe(1); // The earlier regional Keep survives a refused freeze.
-        expect(result.sourceUnchanged).toBe(true);
+      // The unchanged ceiling still refuses a retention that genuinely does not fit this same path.
+      expect(result.overBudgetProbe.allowed).toBe(false);
+      expect(result.overBudgetProbe.requiredBytes).toBeGreaterThan(result.overBudgetProbe.limitBytes);
+      expect(result.overBudgetProbe.limitBytes).toBe(512 * 1024 * 1024);
+      // Both backends now fit the measured `frozen-protection` term. A refusal reports its stage and
+      // the exact equation rather than passing as an alternative branch.
+      expect(result.kind).toBe('protection-3mp-qualified');
+      if (result.kind !== 'protection-3mp-qualified') {
+        expect(result.freezeBudget).toEqual({ allowed: true, requiredBytes: 0, limitBytes: 512 * 1024 * 1024 });
         return;
       }
-      expect(fallback).toBe(true);
-      expect(result.freezeBudget.allowed).toBe(true);
+      // 3,000,000 x (9 native carriers + 8 byte planes) + the caller's 32 MiB margin, from the census.
+      expect(result.freezeBudget).toEqual({ allowed: true, requiredBytes: 3_000_000 * (9 * (fallback ? 4 : 16) + 8) + 32 * 1024 * 1024,
+        limitBytes: 512 * 1024 * 1024 });
       expect(result.endpointExact).toBe(true); expect(result.outsideChangedChannels).toBeGreaterThan(0);
       expect(result.protectedSamples).toBeGreaterThan(0); expect(result.outsideSamples).toBeGreaterThan(0);
       expect(result.outsideCheckedChannels).toBe(result.outsideSamples * 3);

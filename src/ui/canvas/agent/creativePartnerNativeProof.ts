@@ -74,8 +74,11 @@ export async function proveCreativePartnerNativeGraphV1(input: Readonly<{
   const { renderer, compiled, draft, mask } = input;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
   const { width, height } = input.sourceDocument;
+  // The two branches below retain completely different amounts, and `resourcePlan` already says which
+  // one this is, so each is charged its own measured term instead of one shared worst case.
+  const path = compiled.resourcePlan.length === 0 ? 'whole-photo-stream' as const : 'region-carrier-proof' as const;
   if (compiled.strategy !== 'raster-carrier-v1' || compiled.proofStages.length !== 0 || !input.isCurrent() || draft.graph.protection !== null || compiled.resourcePlan.length > 1
-    || !creativePreservationAllocationBudgetV1(width, height, storage, width * height * 4 + 32 * 1024 * 1024).allowed) return null;
+    || !creativePreservationAllocationBudgetV1(width, height, storage, 32 * 1024 * 1024, path).allowed) return null;
   try {
     const kinds: ('whole-photo-exact' | 'preserve-complement')[] = ['whole-photo-exact'];
     let nativeDigest: string | null = null;
@@ -224,7 +227,8 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
   const protection = input.protection ?? null;
   if (compiled.strategy !== 'masked-adjustment-v1' || !creativePartnerProtectionBindingsMatchV1(protection?.binding ?? null, draft.graph.protection) || masks.length > 3
     || compiled.resourcePlan.length !== compiled.proofStages.length + (protection ? 1 : 0) || compiled.proofStages.length > 3
-    || !input.isCurrent() || !creativePreservationAllocationBudgetV1(width, height, storage, width * height * (4 + masks.length) + (protection?.pixels.data.byteLength ?? 0) * 2 + 32 * 1024 * 1024).allowed) return null;
+    || !input.isCurrent() || !creativePreservationAllocationBudgetV1(width, height, storage, 32 * 1024 * 1024,
+      protection ? 'frozen-protection' : compiled.proofStages.length ? 'masked-stage-proof' : 'whole-photo-stream').allowed) return null;
   const capture = (document: Document) => { renderer.invalidate(); return renderer.captureCreativeNativeSnapshot(document); };
   try {
     // A whole-photo masked graph has nothing to compare stage by stage, so its evidence streams

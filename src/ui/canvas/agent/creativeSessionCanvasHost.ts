@@ -400,7 +400,10 @@ export async function createCreativeCanvasSessionV1(
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
   // The CC2 envelope includes incoming/proof-owned copies, source alpha and
   // mask scratch. No source pixels are read until the full envelope is admitted.
-  if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed) return null;
+  // Session-level admission, deliberately conservative: it stands in front of every registry proof
+  // this host can later reach, and each of those re-checks its own measured term before cloning.
+  if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
+    sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024, 'conservative-default').allowed) return null;
   const raw = renderer.captureCreativeNativeSnapshot(sourceDocument, baseLayerId);
   if (admitCreativeInitialSourceV1(sourceDocument, raw) !== null) return null;
   const sourceDigest = await sha256Bytes(new Uint8Array(raw!.data.buffer, raw!.data.byteOffset, raw!.data.byteLength));
@@ -604,7 +607,7 @@ export async function createCreativeCanvasSessionV1(
       }
       if (prepared.candidate.ownership.operation === 'light-balance') {
         if (!reference || !region || !instrumentIntent || signal.aborted || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
-        if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed) return null;
+        if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024, 'region-registry-proof').allowed) return null;
         const inside = instrumentDerivation ? buildCreativeInstrumentOracleDocumentV1(instrumentDerivation, 'inside') : currentDerivation ? buildCreativeCorrectionOracleDocumentV1(currentDerivation, 'inside') : null;
         const outside = instrumentDerivation ? buildCreativeInstrumentOracleDocumentV1(instrumentDerivation, 'outside') : currentDerivation ? buildCreativeCorrectionOracleDocumentV1(currentDerivation, 'outside') : null;
         if (!inside?.ok || !outside?.ok) return null;
@@ -631,7 +634,7 @@ export async function createCreativeCanvasSessionV1(
         } finally { renderer.invalidate(); ports.markDirty(); }
       }
       if (!reference || !region || !currentDerivation || signal.aborted || !host.displayedCandidateMatchesDocument(frame, prepared.document)) return null;
-      if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed) return null;
+      if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024, 'region-registry-proof').allowed) return null;
       const oracle = buildCreativeCorrectionOracleDocumentV1(currentDerivation);
       if (!oracle.ok) return null;
       const identity = prepared.candidate.identity;
@@ -695,7 +698,7 @@ export async function createCreativeCanvasSessionV1(
         if (!execution) return { code: 'refused', reason: 'stale-candidate' };
         const result = await executeCreativeCandidateKeepV1(execution, { host,
           admissionIsCurrent: () => !disposed && !recovery && baseCurrent() && currentPrepared === prepared
-            && creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed,
+            && creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024, 'region-registry-proof').allowed,
           onRecovery: () => { recovery = true; emit(); }, regional: { regions, composition,
             provisionalParents: { resolveProvisionalInstrumentParent: handle => provisionalParents.get(handle)?.descriptor ?? null,
               provisionalInstrumentParentIsCurrent: (handle, descriptor, head) => { const value = provisionalParents.get(handle); return !!value && value.descriptor === descriptor && baseCurrent() && host.sourceHeadIsCurrent(value.head) && host.sourceHeadIsCurrent(head); } },
@@ -726,7 +729,7 @@ export async function createCreativeCanvasSessionV1(
         host, regions, preservation, buildCorrectionDocument: buildCreativeCorrectionDocumentV1, commitMatchesPreview: (preview, committed, from, to) => creativeCorrectionCommitMatchesPreviewV1(preview, committed, from, to, correctionInheritedIds, committedInheritedIds),
         admissionIsCurrent: () => !disposed && !recovery && baseCurrent() && currentPrepared === prepared
           && creativeRegionalCorrectionShapeIsEligibleV1(derivation)
-          && creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed,
+          && creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024, 'region-registry-proof').allowed,
         resources: { getBridge: () => baseCurrent() ? environment.bridge : null,
           sourceResourcesAreCurrent: baseCurrent, resourceAbsent: (id) => baseCurrent() && renderer.layerResourceAbsent(id),
           captureCorrectionWitness: (id, width, height) => renderer.captureLayerResourceWitness(id, width, height),
@@ -808,7 +811,8 @@ export async function createCreativeCanvasSessionV1(
       return { contextKey: `${source.snapshotId}:${boundReference.candidate.identity.candidateId}`, referenceCandidateId: boundReference.candidate.identity.candidateId, isCurrent,
         async captureDirectionFrame(treatment, signal, retainedBytes) {
           if (!isCurrent() || signal.aborted || !Number.isSafeInteger(retainedBytes) || retainedBytes < 0
-            || !creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage, sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024 + retainedBytes).allowed) return null;
+            || !creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
+              32 * 1024 * 1024 + retainedBytes, 'bounded-sample-capture').allowed) return null;
           const result = treatment ? build(treatment) : null;
           const document = treatment ? result?.ok ? result.document : null : boundReference.document;
           if (!document) return null;

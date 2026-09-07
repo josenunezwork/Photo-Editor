@@ -143,7 +143,11 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       const maskIds = topology?.code === 'topology-supported' ? topology.requiredMaskLayerIds : [];
       renderer = deps.createRenderer(); activeRenderer = renderer;
       const retainedResourceBytes = (rasterIds.length + maskIds.length + 2) * width * height * 4 + totalPreviewBytes;
-      if (!creativePreservationAllocationBudgetV1(width, height, renderer.deep() ? 'rgba16f-float32' : 'rgba8', retainedResourceBytes + 32 * 1024 * 1024).allowed) return refused('capacity');
+      // Kept conservative: this host runs its own renderer and its own retained-resource ledger
+      // (`retainedResourceBytes` above), and the CP10 carrier census did not walk it, so it keeps the
+      // pre-measurement blanket term rather than borrowing another path's receipt.
+      if (!creativePreservationAllocationBudgetV1(width, height, renderer.deep() ? 'rgba16f-float32' : 'rgba8',
+        retainedResourceBytes + 32 * 1024 * 1024, 'conservative-default').allowed) return refused('capacity');
       const layers = new Map<string, PixelBuffer>(); const masks = new Map<string, PixelBuffer>();
       for (const id of rasterIds) {
         const resourceId = header.layerSourceResourceIds.get(id); const layer = source.layers.find(entry => entry.id === id)!;
