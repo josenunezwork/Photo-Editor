@@ -24,8 +24,8 @@ test('CP19 public context: a written intention becomes the live request while un
 
   await host.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await host.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true }).selectOption(project.id);
-  // No compared choice is offered: the taste flow writes no witnessed comparison event.
-  await expect(host.getByRole('button', { name: CONTEXT_COPY.saveChoice, exact: true })).toHaveCount(0);
+  // A written boundary is the only preference this surface composes; the compared save path went
+  // with the comparison runtime that never wrote a witnessed event for it.
   const write = host.getByRole('button', { name: CONTEXT_COPY.writeVeto, exact: true });
   await expectCcHitTarget(write);
   await write.click();

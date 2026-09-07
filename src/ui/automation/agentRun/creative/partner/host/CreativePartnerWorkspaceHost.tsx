@@ -409,9 +409,6 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             consumedManifest={consumedContext?.manifest ?? null}
             consumedDependencies={consumedContext?.dependencies ?? []}
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
-            /* The CP taste flow writes no witnessed comparison event, so no compared
-               choice has real provenance here. Fabricating one is refused by storage. */
-            comparedChoice={null}
             onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <ProtectedAreaControls controls={session.protection} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
           onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
           onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button>

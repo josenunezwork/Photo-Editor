@@ -15,7 +15,7 @@ function directionProps(): SaveDirectionPanelProps {
 }
 function preferenceProps(): SavePreferencePanelProps {
   return { payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'written', text: 'No orange skin', reference: null },
-    comparison: null, availability: { enabled: true }, pending: false, onScopeChange: vi.fn(), onWrittenTextChange: vi.fn(),
+    availability: { enabled: true }, pending: false, onScopeChange: vi.fn(), onWrittenTextChange: vi.fn(),
     onUseForEdit: vi.fn(), onSaveProject: vi.fn(), onCancel: vi.fn() };
 }
 
@@ -71,16 +71,14 @@ describe('explicit context save', () => {
     expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('shows actual compared evidence separately from a written veto and saves only on the explicit action', () => {
+  it('names the written intention for what it is and saves nothing on cancel', () => {
     const input = preferenceProps();
-    const payload: ProjectContextPayloadV1 = { version: 'project-context-payload-v1', scope: 'project', kind: 'preference', origin: 'compared',
-      property: 'temperature', reference: contextDirectionFixture().reference, eventId: 'event-1', settlementId: 'settlement-1', sourceDigest: 'a'.repeat(64) };
-    render(<SavePreferencePanel {...input} payload={payload} comparison={<p>{COPY.reference('Inspected pair')}</p>} />);
-    expect(screen.getByText(COPY.comparedMeaning)).not.toBeNull();
-    expect(screen.queryByText(COPY.writtenMeaning)).toBeNull();
-    expect(screen.getByText(COPY.reference('Inspected pair'))).not.toBeNull();
+    render(<SavePreferencePanel {...input} />);
+    expect(screen.getByText(COPY.writtenMeaning)).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.cancel }));
     expect(input.onSaveProject).not.toHaveBeenCalled();
+    expect(input.onUseForEdit).not.toHaveBeenCalled();
+    expect(input.onCancel).toHaveBeenCalledOnce();
   });
 
   it('retains unresolved note text on refusal and never silently truncates to fit the schema', () => {

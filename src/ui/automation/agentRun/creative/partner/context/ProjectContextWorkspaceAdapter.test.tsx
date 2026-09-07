@@ -246,22 +246,18 @@ describe('mounted context adapter with real persistence', () => {
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
   });
 
-  it('cannot save a compared choice from a presentation assertion without actual stored comparison provenance', async () => {
-    const useForEdit = vi.fn(() => true);
-    const input = await setup({ comparedChoice: { payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'preference', origin: 'compared',
-      property: 'temperature', reference: { exampleId: example.id, previewDigest: example.previewDigest }, eventId: 'missing-event', settlementId: 'missing-settlement', sourceDigest: example.sourceDigest },
-      comparison: <p>Inspected comparison fixture</p>, isCurrent: () => true, onUseForEdit: useForEdit } });
+  it('cannot save a compared choice without actual stored comparison provenance', async () => {
+    const input = await setup();
     await act(async () => { await input.owner.prepareDirection(); input.owner.setDirectionName('Soft amber'); await input.owner.saveDirection(input.owner.getSnapshot().direction!); });
-    fireEvent.click(screen.getByRole('button', { name: COPY.saveChoice }));
-    expect((screen.getByRole('radio', { name: COPY.thisEdit }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByRole('radio', { name: COPY.thisProject }));
-    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    let saved: boolean | undefined;
+    await act(async () => { saved = await input.owner.save({ version: 'project-context-payload-v1', scope: 'project', kind: 'preference', origin: 'compared',
+      property: 'temperature', reference: { exampleId: example.id, previewDigest: example.previewDigest }, eventId: 'missing-event', settlementId: 'missing-settlement', sourceDigest: example.sourceDigest }); });
+    expect(saved).toBe(false);
     await screen.findByText(COPY.storageFailure['provenance-unavailable']);
     const inventory = await loadProjectContextV1('project');
     expect(inventory).toMatchObject({ code: 'ready', records: [{ payload: { kind: 'direction' } }] });
     if (inventory.code !== 'ready') throw new Error('Missing inventory');
     expect(inventory.records).toHaveLength(1);
-    expect(useForEdit).not.toHaveBeenCalled();
   });
 });
 

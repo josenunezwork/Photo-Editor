@@ -5,14 +5,18 @@ import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/ag
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
 
-type PreferencePayload = Exclude<ProjectContextPayloadV1, { kind: 'direction' | 'unresolved-choice' }>;
+/**
+ * A person composes a boundary in their own words here. A compared preference is a separate save
+ * path that needs a witnessed comparison event; no mounted surface produces one, so this form never
+ * presents a compared payload as if the evidence existed.
+ */
+type PreferencePayload = Extract<ProjectContextPayloadV1, { kind: 'veto'; origin: 'written' }>;
 
 export interface SavePreferencePanelProps {
   readonly payload: PreferencePayload;
   /** This selects an action; the project payload remains an inert prospective save. */
   readonly scope?: 'assignment' | 'project';
   readonly onScopeChange: (scope: 'assignment' | 'project') => void;
-  readonly comparison: ReactNode;
   readonly availability: CreativeAssignmentActionAvailabilityV1;
   readonly projectAvailability?: CreativeAssignmentActionAvailabilityV1;
   readonly pending: boolean;
@@ -24,24 +28,21 @@ export interface SavePreferencePanelProps {
   readonly onCancel: () => void;
 }
 
-export function SavePreferencePanel({ payload, scope = 'assignment', onScopeChange, comparison, availability, projectAvailability = availability, pending, feedback,
+export function SavePreferencePanel({ payload, scope = 'assignment', onScopeChange, availability, projectAvailability = availability, pending, feedback,
   onWrittenTextChange, onUseForEdit, onSaveProject, onCancel }: SavePreferencePanelProps) {
   const id = useId();
   const valid = parseProjectContextPayloadV1(payload) !== null;
   const activeAvailability = scope === 'project' ? projectAvailability : availability;
   const enabled = !pending && activeAvailability.enabled && valid;
-  const title = payload.kind === 'veto' ? COPY.saveVeto : COPY.saveChoice;
-  return <form aria-label={title} className="space-y-3" onSubmit={event => {
+  return <form aria-label={COPY.saveVeto} className="space-y-3" onSubmit={event => {
     event.preventDefault(); if (!enabled) return;
     if (scope === 'project') onSaveProject(payload); else onUseForEdit();
   }}>
-    <h3 className="text-[13px] font-medium text-primary">{title}</h3>
-    {comparison}
-    <p className="text-[12px] text-secondary">{payload.origin === 'compared' ? COPY.comparedMeaning : COPY.writtenMeaning}</p>
-    {payload.origin === 'written' ? <label htmlFor={`${id}-text`} className="block space-y-1 text-[12px] text-primary"><span>{COPY.writtenIntention}</span>
+    <h3 className="text-[13px] font-medium text-primary">{COPY.saveVeto}</h3>
+    <p className="text-[12px] text-secondary">{COPY.writtenMeaning}</p>
+    <label htmlFor={`${id}-text`} className="block space-y-1 text-[12px] text-primary"><span>{COPY.writtenIntention}</span>
       <textarea id={`${id}-text`} className={CONTEXT_FIELD_CLASS} value={payload.text} readOnly={pending}
         onChange={event => { if (!pending) onWrittenTextChange(event.target.value); }} /></label>
-      : <p className="text-[12px] text-secondary">{COPY.temperature}</p>}
     <fieldset disabled={pending} className="text-[12px] text-primary"><legend>{COPY.scope}</legend>
       <label className="flex min-h-11 items-center gap-2"><input type="radio" name={`${id}-scope`} checked={scope === 'assignment'}
         onChange={() => { if (!pending) onScopeChange('assignment'); }} />{COPY.thisEdit}</label>

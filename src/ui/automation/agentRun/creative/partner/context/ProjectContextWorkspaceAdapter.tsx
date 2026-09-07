@@ -29,12 +29,6 @@ export interface ProjectContextWorkspaceAdapterProps {
   readonly allowProjectForget?: boolean;
   /** Current live request action; no durable record or generalized preference is implied. */
   readonly onUseWrittenIntentionForEdit?: (text: string) => boolean;
-  readonly comparedChoice?: Readonly<{
-    payload: Extract<ProjectContextPayloadV1, { origin: 'compared' }>;
-    comparison: ReactNode;
-    isCurrent: () => boolean;
-    onUseForEdit: () => boolean;
-  }> | null;
 }
 
 export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdapterProps, 'controller'>
@@ -80,12 +74,12 @@ function SelectedProjectContextWorkspace({ projectId, assignmentId, installConte
 
 /** Storage/controller actions are real; native capture and current consumption remain Canvas-owned. */
 export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
-  onReturnToConversation, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, comparedChoice }: ProjectContextWorkspaceAdapterProps) {
+  onReturnToConversation, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit }: ProjectContextWorkspaceAdapterProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
   const [temperatureSelected, setTemperatureSelected] = useState(true);
   const [note, setNote] = useState<Extract<ProjectContextPayloadV1, { kind: 'unresolved-choice' }> | null>(null);
-  const [choice, setChoice] = useState<Exclude<ProjectContextPayloadV1, { kind: 'direction' | 'unresolved-choice' }> | null>(null);
+  const [choice, setChoice] = useState<Extract<ProjectContextPayloadV1, { kind: 'veto'; origin: 'written' }> | null>(null);
   const [choiceScope, setChoiceScope] = useState<'assignment' | 'project'>('assignment');
   const [renaming, setRenaming] = useState<Readonly<{ dependency: ContextDependencyV1; name: string }> | null>(null);
   const [choiceFailure, setChoiceFailure] = useState(false);
@@ -115,8 +109,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       remove: available, delete: available }];
   }) : [];
   const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === state.inspectedRecordId) : null;
-  const canUseChoice = choice?.origin === 'written' ? onUseWrittenIntentionForEdit !== undefined
-    : choice?.origin === 'compared' && comparedChoice?.payload === choice && comparedChoice.isCurrent();
+  const canUseChoice = onUseWrittenIntentionForEdit !== undefined;
   const formOpen = state.direction !== null || note !== null || choice !== null || renaming !== null;
   return <div className="space-y-3" data-testid="project-context-workspace-adapter">
     <div className="flex flex-wrap gap-2">
@@ -126,9 +119,6 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
         onClick={() => setNote({ version: 'project-context-payload-v1', scope: 'project', kind: 'unresolved-choice', text: '', reference: null, status: 'unresolved' })}>{COPY.saveNote}</button>
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!available.enabled || formOpen}
         onClick={() => { setChoiceScope('assignment'); setChoiceFailure(false); setChoice({ version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'written', text: '', reference: null }); }}>{COPY.writeVeto}</button>
-      {comparedChoice && <button type="button" className={ASK_CONTROL_CLASS} disabled={!available.enabled || formOpen || !comparedChoice.isCurrent()}
-        onClick={() => { if (comparedChoice.isCurrent()) { setChoiceScope('assignment'); setChoiceFailure(false); setChoice(comparedChoice.payload); } }}>
-        {comparedChoice.payload.kind === 'veto' ? COPY.saveVeto : COPY.saveChoice}</button>}
       <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy} onClick={() => { void controller.refresh(); }}>{COPY.refresh}</button>
     </div>
     {!canCaptureDirection && captureUnavailableReason && <p className="text-[12px] text-secondary">{captureUnavailableReason}</p>}
@@ -138,16 +128,12 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
     {note && <SaveUnresolvedChoicePanel payload={note} availability={available} pending={state.busy} feedback={feedback}
       onTextChange={text => setNote({ ...note, text })} onSave={payload => { void controller.save(payload).then(saved => { if (saved) setNote(null); }); }} onCancel={() => setNote(null)} />}
     {choice && <SavePreferencePanel payload={choice} scope={choiceScope} onScopeChange={setChoiceScope}
-      comparison={choice.origin === 'compared' && comparedChoice?.payload === choice ? comparedChoice.comparison : null}
-      availability={canUseChoice ? available : { enabled: false, reason: 'unsupported' }}
-      projectAvailability={choice.origin === 'compared' && !canUseChoice ? { enabled: false, reason: 'stale-context' } : available}
+      availability={canUseChoice ? available : { enabled: false, reason: 'unsupported' }} projectAvailability={available}
       pending={state.busy} feedback={<>{feedback}{!canUseChoice && <p className="text-[12px] text-secondary">{COPY.thisEditUnavailable}</p>}
         {choiceFailure && <p role="status" className="text-[12px] text-secondary">{COPY.stale}</p>}</>}
-      onWrittenTextChange={text => { if (choice.origin === 'written') setChoice({ ...choice, text }); }}
-      onUseForEdit={() => { const used = choice.origin === 'written' ? onUseWrittenIntentionForEdit?.(choice.text) === true
-        : comparedChoice?.payload === choice && comparedChoice.isCurrent() && comparedChoice.onUseForEdit(); if (used) setChoice(null); else setChoiceFailure(true); }}
-      onSaveProject={payload => { if (payload.origin === 'compared' && !(comparedChoice?.payload === payload && comparedChoice.isCurrent())) { setChoiceFailure(true); return; }
-        void controller.save(payload).then(saved => { if (saved) setChoice(null); }); }} onCancel={() => setChoice(null)} />}
+      onWrittenTextChange={text => { setChoice({ ...choice, text }); }}
+      onUseForEdit={() => { if (onUseWrittenIntentionForEdit?.(choice.text) === true) setChoice(null); else setChoiceFailure(true); }}
+      onSaveProject={payload => { void controller.save(payload).then(saved => { if (saved) setChoice(null); }); }} onCancel={() => setChoice(null)} />}
     <AskContextPanel projectId={state.project?.id ?? null} records={records} includedManifest={state.includedManifest} consumedManifest={consumedManifest}
       consumedDependencies={consumedDependencies}
       forgotten={state.inventory?.code === 'ready' && Boolean(state.inventory.fence)}

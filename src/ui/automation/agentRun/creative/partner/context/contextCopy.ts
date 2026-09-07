@@ -27,10 +27,11 @@ export const CONTEXT_COPY = Object.freeze({
   invalidDirection: 'Enter a direction name of up to 80 characters and select a current supported reference.',
   invalidChoice: 'Enter a choice of up to 240 characters and review its reference.',
   writtenIntention: 'Written intention', noteMeaning: 'Save this unresolved choice in this project. Up to three choices can be saved.',
-  saveChoice: 'Remember This Choice', saveVeto: 'Remember This Veto', saveNote: 'Save for Later', note: 'Unresolved choice',
+  saveVeto: 'Remember This Veto', saveNote: 'Save for Later', note: 'Unresolved choice',
   scope: 'Scope', thisEdit: 'This Edit', thisProject: 'This Project', useForEdit: 'Use for This Edit', save: 'Save', cancel: 'Cancel',
   editMeaning: 'Use this choice in this assignment only.', projectMeaning: 'Save this choice for this project. Keep alone does not save a preference.',
   writtenMeaning: 'This is a written intention. It is not a measured guarantee or a compared preference.',
+  /** Read by the saved-record card: stored compared records outlive the surface that once composed them. */
   comparedMeaning: 'This choice comes from the inspected comparison. Undo can withdraw its supporting evidence.',
   supportedMeaning: 'Only the saved temperature is available to propose. Other qualities require a new judgment.',
   pending: 'Saving…', deleting: 'Deleting…', erased: 'Saved companion context was erased. The project brief and kept edits remain.',
