@@ -116,7 +116,9 @@ for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
     if (mode === 'hosted') await mockHosted(page);
     await bootHub(page, origins[mode]);
     await expect(hubAsk(page)).toBeVisible();
-    expect(await editorCommandIds(page)).toContain('editor.window.agent-run');
+    // The catalog populates once the canvas registers its actions; poll rather
+    // than read it once, so an empty catalog cannot read as an absent command.
+    await expect.poll(async () => (await editorCommandIds(page)).includes('editor.window.agent-run')).toBe(true);
 
     // 1. The editor entry. Open a real document first so the provider boundary is
     //    read on the surface a person actually reaches it from.
@@ -224,13 +226,15 @@ test('Agent-disabled artifact keeps Studio and project routes and shows no orpha
   // No Ask primary anywhere: not on the Hub, not in the top bar, not in the
   // command catalog the palette and automation both read.
   await expect(hubAsk(page)).toHaveCount(0);
+  // Wait for a populated catalog first: an empty one would make every command
+  // look absent, which is the opposite of the claim this test makes.
+  await expect.poll(async () => (await editorCommandIds(page)).includes('editor.window.creative-studio')).toBe(true);
   const commands = await editorCommandIds(page);
   expect(commands).not.toContain('editor.window.agent-run');
-  expect(commands).toContain('editor.window.creative-studio');
 
   // The project route is independently available.
-  await page.locator('[data-project-create]').first().click();
-  await page.locator('[data-project-create-name]').fill('Agent-disabled project');
+  await page.locator('#project-hub [data-project-create]').click();
+  await page.getByRole('dialog', { name: 'New Project' }).locator('[data-project-create-name]').fill('Agent-disabled project');
   await page.getByRole('dialog', { name: 'New Project' }).getByRole('button', { name: 'Create', exact: true }).click();
   const detail = page.locator('[data-project-detail]');
   await expect(detail).toBeVisible();
@@ -248,7 +252,8 @@ test('Agent-disabled artifact keeps Studio and project routes and shows no orpha
   });
   const studio = page.getByRole('region', { name: 'Creative Studio', exact: true });
   await expect(studio).toBeVisible();
-  await studio.getByRole('button', { name: 'Close Creative Studio', exact: true }).first().click();
+  // Two close controls exist (compact header and wide rail); only one is visible.
+  await studio.locator('button[aria-label="Close Creative Studio"]:visible').click();
   await expect(page.locator('#canvas-workspace')).toBeVisible();
   await expect(askComposer(page)).toHaveCount(0);
   expect(escaped).toEqual([]);
@@ -352,9 +357,9 @@ test('cold installed standalone performs offline Hub save, delete and reconcilia
     await context.setOffline(true);
     await page.reload();
     await expect(page.locator('#project-hub')).toBeVisible();
-    await expect(page.locator('[data-project-create]').first()).toBeVisible();
-    await page.locator('[data-project-create]').first().click();
-    await page.locator('[data-project-create-name]').fill('Offline native project');
+    await expect(page.locator('#project-hub [data-project-create]')).toBeVisible();
+    await page.locator('#project-hub [data-project-create]').click();
+    await page.getByRole('dialog', { name: 'New Project' }).locator('[data-project-create-name]').fill('Offline native project');
     await page.getByRole('dialog', { name: 'New Project' }).getByRole('button', { name: 'Create', exact: true }).click();
     const detail = page.locator('[data-project-detail]');
     await expect(detail).toBeVisible();
@@ -366,7 +371,7 @@ test('cold installed standalone performs offline Hub save, delete and reconcilia
     });
     await page.getByRole('button', { name: 'Back to the Project Hub', exact: true }).click();
     await expect(detail).toBeVisible();
-    await page.locator('[data-project-add-current]').first().click();
+    await page.locator('[data-project-add-current]').click();
     await expect(page.locator('[data-project-doc-tile]')).toHaveCount(1);
     const saved = await nativeLibrary(page);
     expect(saved['gimpshop-library-tiles']?.stores.documents).toHaveLength(1);
