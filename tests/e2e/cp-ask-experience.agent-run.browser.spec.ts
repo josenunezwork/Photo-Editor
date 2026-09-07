@@ -64,7 +64,7 @@ test('CP18 public Ask: no-photo words and the same composer survive editor panel
   expect(await readCcDocument(page)).toBeNull();
   await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
   await expect(composer).toBeHidden();
-  await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
+  await page.getByRole('button', { name: ASK_COPY.openAsk, exact: true }).click();
   await expect(composer).toBeVisible();
   expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
   expect(await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }))).toEqual(caret);
@@ -92,6 +92,29 @@ test('CP18 public Ask: Stop withdraws an unkept exact draft without a history co
   await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Make it brighter');
   expect(await readCcDocument(page)).toEqual(source);
   expect((await canvasArtifact(page, testInfo, 'cp-stopped-source')).hash).toBe(original.hash);
+});
+
+test('CP18 public Ask: imported-photo words and caret survive Context and editor panels', async ({ page }, testInfo) => {
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'CP18 manual panels continuity');
+  const host = await openPublicAsk(page);
+  const composer = host.locator('[data-ask-composer="true"]');
+  const node = await composer.elementHandle();
+  await composer.fill('Make it warmer');
+  await composer.press('ArrowLeft');
+  const caret = await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }));
+  await host.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
+  await host.getByRole('button', { name: ASK_COPY.returnToConversation, exact: true }).click();
+  await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
+  await expect(composer).toBeHidden();
+  await page.getByRole('button', { name: ASK_COPY.openAsk, exact: true }).click();
+  await expect(composer).toBeVisible();
+  expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
+  expect(await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }))).toEqual(caret);
+  await expect(composer).toHaveValue('Make it warmer');
+  expect(await readCcDocument(page)).toEqual(source);
+  await testInfo.attach('manual-panel-return', { body: await page.screenshot(), contentType: 'image/png' });
+  await node?.dispose();
 });
 
 test('CP18 public Ask: a real external selection revokes Keep and retains unsubmitted words', async ({ page }) => {

@@ -5,7 +5,9 @@ import { expectCcHitTarget, readCcDocument } from './cc-fixtures';
 
 /** Public entry only; document observations below grant no session authority. */
 export async function openPublicAsk(page: Page) {
-  await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
+  const launcher = page.getByRole('button', { name: 'Open Agent Run', exact: true });
+  await expect(launcher).toBeVisible();
+  await launcher.click();
   const entry = page.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.openPilot, exact: true });
   await expectCcHitTarget(entry);
   await entry.click();
