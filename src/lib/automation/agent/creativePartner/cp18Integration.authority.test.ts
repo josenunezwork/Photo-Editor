@@ -31,7 +31,7 @@ function fixture(regional = true) {
       { instanceId: 'cp18-color', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 150, tintPermille: 0 },
       ...(regional ? [{ instanceId: 'cp18-area-color', scope: { kind: 'region' as const, regionId: region.regionId }, kind: 'temperature' as const, temperaturePermille: -100, tintPermille: 0 }] : []),
     ], regions: regional ? [region] : [], protection: null };
-  const ownedIds: CreativeAssignmentNativeIdsV1 = { baseLayerId: 'cp18-base', globalEffects: [
+  const ownedIds: CreativeAssignmentNativeIdsV1 = { baseLayerId: 'cp18-base', adjustmentLayerId: null, globalEffects: [
     { instanceId: 'cp18-light', effectId: 'cp18-global-e' }, { instanceId: 'cp18-color', effectId: 'cp18-global-t' },
   ], regionCarriers: regional ? [{ regionId: region.regionId, layerId: 'cp18-carrier', inheritedEffects: [
     { instanceId: 'cp18-light', effectId: 'cp18-inherited-e' }, { instanceId: 'cp18-color', effectId: 'cp18-inherited-t' },
@@ -124,7 +124,7 @@ describe('CP18 independent parser, canonical graph and native compiler join', ()
     expect(creativeAssignmentPreparedGraphsMatchV1(preview, next, { from: f.input.ownedIds, to: f.input.ownedIds })).toBe(false);
   });
 
-  it('compiles a newly reviewed region against the current kept anchor while retaining the immutable graph source', () => {
+  it('compiles a newly reviewed region against the current kept anchor while retaining the immutable graph source', async () => {
     const f = fixture();
     const initial = fixture(false);
     const first = compileCreativeAssignmentGraphV1(initial.input);
@@ -133,8 +133,17 @@ describe('CP18 independent parser, canonical graph and native compiler join', ()
     const anchor = structuredClone(first.document); anchor.revision++;
     const currentSource = { ...f.source, revision: anchor.revision, historyEpoch: 1, sourceDigest: 'e'.repeat(64) };
     const currentFrame = frame(currentSource);
-    const accepted = { ...f.region, source: currentSource };
-    expect(regionDescriptorMatchesMaskV1(accepted, f.mask, currentFrame)).toBe(true);
+    // Real CP05 geometry/controller produces the accepted descriptor. Only its
+    // private native adoption port is inert here; native publication is separate.
+    const review = createRegionReviewControllerV1({ frame: currentFrame, retainedRegionCount: 0,
+      allocateId: kind => kind === 'region' ? f.region.regionId : f.region.acceptanceId,
+      isFrameCurrent: candidate => candidate === currentFrame,
+      adoptRegion: async input => ({ code: 'accepted', region: input.region }), releaseRegion: () => undefined });
+    expect(review.stageRectangle({ x: 1, y: 1, w: 3, h: 2 })).toBe(true);
+    const reviewedMask = review.getPreviewMask();
+    const accepted = await review.accept();
+    expect(accepted).not.toBeNull(); expect(reviewedMask).not.toBeNull();
+    expect(regionDescriptorMatchesMaskV1(accepted!, reviewedMask!, currentFrame)).toBe(true);
     const graph = parseCreativeAssignmentGraphV1({ ...f.graph, regions: [accepted] });
     expect(graph).not.toBeNull();
     expect(compileCreativeAssignmentGraphV1({ ...f.input, graph: graph!, regions: graph!.regions, anchorDocument: anchor }).code).toBe('compiled');
