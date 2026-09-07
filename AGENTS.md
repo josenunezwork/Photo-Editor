@@ -126,6 +126,8 @@ src/
           planner/    # exact provider sharing review and bounded model directions
           partner/    # persistent Ask presentation and explicit decisions
             regions/  # detached region review and display overlays
+            taste/    # explicit local comparisons and retained preferences
+            context/  # included, consumed, and saved project context
         hooks/        # Agent Run policy, keyboard, receipt, rewind, and candidate hooks
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review
@@ -151,6 +153,7 @@ src/
         creativePlanner/ # bounded creative model proposals and comparative evidence
         creativePartner/ # finite assignment graphs, contracts, and capability admission
           regions/    # detached region staging and reviewed mask algebra
+          taste/      # bounded comparison experiments and attribute borrowing
           series/     # draft series persistence and compatibility
         delegation/   # assignments, delegation profiles, persistence, and track records
         execution/    # canvas admission, exact command gates, publication witnesses, and cross-document execution
