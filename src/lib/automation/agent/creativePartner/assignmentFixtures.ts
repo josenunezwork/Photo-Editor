@@ -69,7 +69,7 @@ export function seriesDraftManifestFixtureV1(): SeriesDraftManifestV1 {
   return { version: 'series-draft-manifest-v1', manifestId: 'manifest-1', scope, projectIncarnation: 'incarnation-1', projectUpdatedAt: 100,
     exampleSourceHead: { documentRefId: scope.exampleRefId, headTileDocumentId: 'library/example-1', headRevisionAtAdd: 1, versionCount: 0 },
     context: null, templateDigest: 'a'.repeat(64), groups: [{ groupId: 'group-1', anchorRefId: 'target-1', targetRefIds: ['target-1', 'target-2'] }],
-    targets: scope.targetRefIds.map((documentRefId, index) => ({ documentRefId, groupId: 'group-1', disposition: 'ready',
+    targets: scope.targetRefIds.map((documentRefId, index) => ({ documentRefId, groupId: 'group-1', disposition: 'ready', colorIntent: { kind: 'match-kept' },
       sourceHead: { documentRefId, headTileDocumentId: `library/${documentRefId}`, headRevisionAtAdd: null, versionCount: 0 },
       evidence: { draftId: `draft-${index}`, graphDigest: 'b'.repeat(64), sourceDigest: 'c'.repeat(64), outputDigest: 'd'.repeat(64), proofDigest: 'e'.repeat(64) } })), manifestDigest: '0'.repeat(64) };
 }

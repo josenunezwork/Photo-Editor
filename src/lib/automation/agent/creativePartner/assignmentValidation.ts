@@ -5,7 +5,7 @@ import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDemonstrationV1, CreativeAssignmentDraftV1,
   CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
   CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
-  ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1,
+  ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1, SeriesTargetColorIntentV1,
 } from './assignmentTypes';
 
 export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 });
@@ -309,14 +309,31 @@ function seriesSourceHead(value: unknown): boolean {
   return fields(value, 'documentRefId headTileDocumentId headRevisionAtAdd versionCount') && id(value.documentRefId) && text(value.headTileDocumentId, 512)
     && !/[\u0000-\u001f\u007f]/.test(value.headTileDocumentId) && (value.headRevisionAtAdd === null || integer(value.headRevisionAtAdd)) && integer(value.versionCount, 0, 5);
 }
+function seriesTargetColorIntent(value: unknown): boolean {
+  if (!isExactDataRecord(value)) return false;
+  if (oneOf(value.kind, 'match-kept|preserve-mood')) return fields(value, 'kind');
+  if (!fields(value, 'kind sourceHead sourceDigest rect') || value.kind !== 'neutral-patch' || !seriesSourceHead(value.sourceHead)
+    || !digest(value.sourceDigest) || !fields(value.rect, 'x y width height')) return false;
+  const rect = value.rect;
+  // Metadata cap only. The admitted native source supplies the actual extent.
+  return integer(rect.x, 0, 3000000) && integer(rect.y, 0, 3000000) && integer(rect.width, 1, 3000000) && integer(rect.height, 1, 3000000)
+    && rect.x + rect.width <= 3000000 && rect.y + rect.height <= 3000000;
+}
 function seriesManifest(value: unknown): boolean {
   if (!fields(value, 'version manifestId scope projectIncarnation projectUpdatedAt exampleSourceHead context templateDigest groups targets manifestDigest')
     || value.version !== 'series-draft-manifest-v1' || !id(value.manifestId) || !seriesScope(value.scope) || !id(value.projectIncarnation) || !integer(value.projectUpdatedAt)
     || !seriesSourceHead(value.exampleSourceHead) || !(value.context === null || contextManifest(value.context)) || !digest(value.templateDigest) || !digest(value.manifestDigest)
     || !list(value.groups, 3, item => fields(item, 'groupId anchorRefId targetRefIds') && id(item.groupId) && id(item.anchorRefId) && ids(item.targetRefIds, 23) && item.targetRefIds.length > 0 && item.targetRefIds.includes(item.anchorRefId))
     || !list(value.targets, 23, item => {
-      if (!fields(item, 'documentRefId groupId disposition sourceHead evidence') || !id(item.documentRefId) || !id(item.groupId)) return false;
-      if (oneOf(item.disposition, 'ready|unchanged')) return seriesSourceHead(item.sourceHead) && seriesPreparedEvidence(item.evidence);
+      if (!fields(item, 'documentRefId groupId disposition sourceHead evidence', 'colorIntent') || !id(item.documentRefId) || !id(item.groupId)
+        || item.colorIntent !== undefined && !seriesTargetColorIntent(item.colorIntent)) return false;
+      const intent = item.colorIntent as Data | undefined;
+      if (intent?.kind === 'neutral-patch' && (intent.sourceHead as Data).documentRefId !== item.documentRefId) return false;
+      if (oneOf(item.disposition, 'ready|unchanged')) {
+        if (!seriesSourceHead(item.sourceHead) || !seriesPreparedEvidence(item.evidence)) return false;
+        return intent?.kind !== 'neutral-patch' || intent.sourceDigest === (item.evidence as Data).sourceDigest
+          && ['documentRefId', 'headTileDocumentId', 'headRevisionAtAdd', 'versionCount'].every(key => (intent.sourceHead as Data)[key] === (item.sourceHead as Data)[key]);
+      }
       return oneOf(item.disposition, 'excluded|unavailable|needs-decision|failed|not-started') && (item.sourceHead === null || seriesSourceHead(item.sourceHead)) && item.evidence === null;
     })) return false;
   const scopeData = value.scope as Data; const refs = scopeData.targetRefIds as string[]; const groups = value.groups as Data[]; const targets = value.targets as Data[];
@@ -445,6 +462,8 @@ export function parseSeriesPreparationScopeV1(value: unknown): SeriesPreparation
 export function parseSeriesWorkBudgetV1(value: unknown): SeriesWorkBudgetV1 | null { return parse(value, seriesBudget); }
 export function parseSeriesPreparationStateV1(value: unknown): SeriesPreparationStateV1 | null { return parse(value, seriesState); }
 
+/** Inert shape only; native admission checks the inspected head, pixels and actual rectangle extent. */
+export function parseSeriesTargetColorIntentV1(value: unknown): SeriesTargetColorIntentV1 | null { return parse(value, seriesTargetColorIntent); }
 /** Structural correlation only; verifySeriesDraftManifestV1 also checks canonical digests. */
 export function parseSeriesDraftManifestV1(value: unknown): SeriesDraftManifestV1 | null { return parse(value, seriesManifest); }
 /** Shape only. verifySeriesKeepReviewV1 binds this exact subset to a verified manifest. */

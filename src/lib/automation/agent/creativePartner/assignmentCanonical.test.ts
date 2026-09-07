@@ -93,4 +93,14 @@ describe('Creative Partner canonical graph identity', () => {
     expect(await verifyProjectContextMaterialV1({ ...material, entries: material.entries.map(entry => ({ ...entry, payload: { ...entry.payload, name: 'Changed direction' } })) }, manifest)).toBeNull();
   });
 
+  it('hashes explicit series color intent and neutral patch geometry without rewriting legacy manifests', async () => {
+    const seed = seriesDraftManifestFixtureV1();
+    const neutral = { ...seed, targets: seed.targets.map(target => ({ ...target, colorIntent: { kind: 'neutral-patch', sourceHead: { ...target.sourceHead }, sourceDigest: target.evidence!.sourceDigest, rect: { x: 0, y: 0, width: 2, height: 2 } } })) };
+    const manifest = { ...neutral, manifestDigest: (await digestSeriesDraftManifestV1(neutral))! };
+    expect(await verifySeriesDraftManifestV1(manifest)).toEqual(manifest);
+    expect(await verifySeriesDraftManifestV1({ ...manifest, targets: manifest.targets.map(target => ({ ...target, colorIntent: { ...target.colorIntent, rect: { ...target.colorIntent.rect, width: 3 } } })) })).toBeNull();
+    const legacy = { ...seed, targets: seed.targets.map(({ colorIntent: _colorIntent, ...target }) => target) };
+    expect(await digestSeriesDraftManifestV1(legacy)).not.toBe(await digestSeriesDraftManifestV1(seed));
+  });
+
 });

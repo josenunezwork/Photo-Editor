@@ -266,7 +266,14 @@ export interface SeriesSourceHeadV1 {
   readonly documentRefId: string; readonly headTileDocumentId: string; readonly headRevisionAtAdd: number | null; readonly versionCount: number;
 }
 export interface SeriesPreparationGroupV1 { readonly groupId: string; readonly anchorRefId: string; readonly targetRefIds: readonly string[] }
-export type SeriesDraftTargetV1 = Readonly<{ documentRefId: string; groupId: string }> & (
+/** Inert inspected intent. Native admission still checks actual source extent/currentness. */
+export type SeriesTargetColorIntentV1 =
+  | Readonly<{ kind: 'match-kept' | 'preserve-mood' }>
+  | Readonly<{ kind: 'neutral-patch'; sourceHead: SeriesSourceHeadV1; sourceDigest: string;
+    rect: Readonly<{ x: number; y: number; width: number; height: number }> }>;
+export type SeriesDraftTargetV1 = Readonly<{ documentRefId: string; groupId: string;
+  /** Omission preserves legacy match-kept meaning; new preparations record an explicit intent. */
+  colorIntent?: SeriesTargetColorIntentV1 }> & (
   | Readonly<{ disposition: 'ready' | 'unchanged'; sourceHead: SeriesSourceHeadV1; evidence: SeriesPreparedEvidenceV1 }>
   | Readonly<{ disposition: 'excluded' | 'unavailable' | 'needs-decision' | 'failed' | 'not-started'; sourceHead: SeriesSourceHeadV1 | null; evidence: null }>
 );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { projectContextMaterialFixtureV1, seriesPublicationJournalFixtureV1, seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
-import { parseCreativeAssignmentDemonstrationV1, parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextMaterialV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
+import { parseCreativeAssignmentDemonstrationV1, parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextMaterialV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesTargetColorIntentV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
 
 describe('Creative Partner finite detached contracts', () => {
   it('detaches and recursively freezes a native-order global/local graph', () => {
@@ -268,6 +268,25 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseCreativeAssignmentBriefV1({ ...brief, context: null })).toBeNull();
     expect(parseCreativeAssignmentBriefV1({ ...brief, clauses: brief.clauses.map(clause => ({ ...clause, contextDependencies: clause.contextDependencies.map(dependency => ({ ...dependency, digest: '0'.repeat(64) })) })) })).toBeNull();
     expect(parseCreativeAssignmentBriefV1({ ...seed, clauses: seed.clauses.map(clause => ({ ...clause, contextDependencies: [] })) })).not.toBeNull();
+  });
+
+  it('binds a neutral patch to the inspected source head and prepared native source digest', () => {
+    const manifest = seriesDraftManifestFixtureV1(); const first = manifest.targets[0]!;
+    const intent = { kind: 'neutral-patch', sourceHead: { ...first.sourceHead }, sourceDigest: first.evidence!.sourceDigest, rect: { x: 1, y: 2, width: 3, height: 4 } };
+    const withIntent = (colorIntent: unknown) => ({ ...manifest, targets: [{ ...first, colorIntent }, ...manifest.targets.slice(1)] });
+    expect(parseSeriesTargetColorIntentV1(intent)).toEqual(intent);
+    expect(parseSeriesDraftManifestV1(withIntent(intent))).not.toBeNull();
+    expect(parseSeriesDraftManifestV1(withIntent({ ...intent, sourceDigest: 'f'.repeat(64) }))).toBeNull();
+    for (const [key, value] of Object.entries({ headTileDocumentId: 'replaced-head', headRevisionAtAdd: 2, versionCount: 1, documentRefId: 'other' })) {
+      expect(parseSeriesDraftManifestV1(withIntent({ ...intent, sourceHead: { ...intent.sourceHead, [key]: value } }))).toBeNull();
+    }
+    for (const rect of [{ ...intent.rect, x: -0 }, { ...intent.rect, width: 0 }, { ...intent.rect, height: 0.5 }, { ...intent.rect, y: Infinity }, { ...intent.rect, x: 3000000 }]) {
+      expect(parseSeriesTargetColorIntentV1({ ...intent, rect })).toBeNull();
+    }
+    expect(parseSeriesTargetColorIntentV1({ kind: 'match-kept', sourceDigest: intent.sourceDigest })).toBeNull();
+    expect(parseSeriesTargetColorIntentV1({ kind: 'preserve-mood' })).toEqual({ kind: 'preserve-mood' });
+    const legacy = { ...manifest, targets: manifest.targets.map(({ colorIntent: _colorIntent, ...target }) => target) };
+    expect(parseSeriesDraftManifestV1(legacy)).toEqual(legacy);
   });
 
 });
