@@ -370,6 +370,7 @@ export type ProjectMutationResult =
   | { status: 'missing' };
 
 interface ProjectRows {
+  values: readonly unknown[];
   projects: LibraryProject[];
   maintenance: Map<string, TileMaintenanceRecord>;
   corruptMaintenanceCount: number;
@@ -392,7 +393,7 @@ function classifyProjectRows(values: readonly unknown[]): ProjectRows {
     const id = value && typeof value === 'object' ? (value as { id?: unknown }).id : undefined;
     if (typeof id === 'string' && isReservedLibraryProjectId(id)) corruptMaintenanceCount += 1;
   }
-  return { projects, maintenance, corruptMaintenanceCount };
+  return { projects, maintenance, corruptMaintenanceCount, values };
 }
 
 function requireIdb(operation: string): void {
@@ -1620,9 +1621,100 @@ export async function loadProjects(): Promise<LibraryProject[]> {
 export async function deleteProject(id: string): Promise<void> {
   try {
     await deleteProjectWithTileIntegrity(id);
-  } catch {
+  } catch (error) {
+    if (error instanceof ProjectDeletionCleanupPendingError) throw error;
     /* best-effort cleanup */
   }
+}
+
+type SeriesCleanup = import('@/lib/automation/agent/creativePartner/series/seriesPersistence').SeriesDraftCleanupV1;
+
+const projectIncarnationKey = (id: string) => ['project-incarnation-v1', id];
+const seriesCleanupKey = (operationId: string) => ['series-cleanup-v1', operationId];
+
+function projectIncarnation(rows: ProjectRows, id: string): string | null {
+  const value = rows.values.find(value => isRecord(value) && Array.isArray(value.id)
+    && value.id.length === 2 && value.id[0] === 'project-incarnation-v1' && value.id[1] === id);
+  if (value === undefined) return null;
+  if (!isRecord(value) || typeof value.incarnation !== 'string'
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value.incarnation)) {
+    throw new Error('The project identity record is malformed.');
+  }
+  return value.incarnation;
+}
+
+/** Dedicated identity, preserved through edits and replaced after Delete/recreation. */
+export async function readProjectIncarnationV1(id: string): Promise<string | null> {
+  return transactProjectRows((rows, store) => {
+    if (!rows.projects.some(project => project.id === id)) return null;
+    const prior = projectIncarnation(rows, id);
+    if (prior !== null) return prior;
+    const incarnation = crypto.randomUUID();
+    store.put({ id: projectIncarnationKey(id), incarnation });
+    return incarnation;
+  });
+}
+
+/** The project is durably deleted; only its exact captured sidecar cleanup remains. */
+export class ProjectDeletionCleanupPendingError extends Error {
+  constructor(readonly project: LibraryProject, readonly operationId: string, readonly cleanupCause: unknown) {
+    super('The project was deleted, but local series cleanup needs a retry.');
+    this.name = 'ProjectDeletionCleanupPendingError';
+  }
+}
+
+async function completeProjectSeriesCleanup(capture: SeriesCleanup): Promise<void> {
+  const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+  const outcome = await automationJobsDatabase.deleteCapturedSeriesDraftsV1(capture);
+  if (outcome.status !== 'completed') throw new Error('The captured series cleanup fence is unavailable.');
+  await runStore(PROJECTS_STORE, 'readwrite', store => store.delete(seriesCleanupKey(capture.operationId)));
+}
+
+/** Content-free pending cleanup inventory for reopening and explicit Retry UI. */
+export async function loadPendingProjectSeriesCleanupV1(): Promise<readonly {
+  operationId: string; projectId: string | null;
+}[]> {
+  const { parseSeriesDraftCleanupV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+  const values = await runStore(PROJECTS_STORE, 'readonly', store => store.getAll());
+  return (values as unknown[]).flatMap(value => {
+    if (!isRecord(value) || !Array.isArray(value.id) || value.id.length !== 2 || value.id[0] !== 'series-cleanup-v1') return [];
+    const capture = parseSeriesDraftCleanupV1(value.capture);
+    return [{ operationId: String(value.id[1]), projectId: capture && value.id[1] === capture.operationId ? capture.projectId : null }];
+  });
+}
+
+/** Replay immutable captures only; a same-ID replacement is never a retry target. */
+export async function retryPendingProjectSeriesCleanupV1(operationIds?: readonly string[]): Promise<{
+  completed: number; pending: number; failures: readonly { operationId: string; cause: unknown }[];
+}> {
+  const { parseSeriesDraftCleanupV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+  const values = await runStore(PROJECTS_STORE, 'readonly', store => store.getAll());
+  let completed = 0;
+  const failures: { operationId: string; cause: unknown }[] = [];
+  for (const value of values as unknown[]) {
+    if (!isRecord(value) || !Array.isArray(value.id) || value.id.length !== 2 || value.id[0] !== 'series-cleanup-v1') continue;
+    if (operationIds !== undefined && !operationIds.includes(String(value.id[1]))) continue;
+    const capture = parseSeriesDraftCleanupV1(value.capture);
+    if (!capture || value.id[1] !== capture.operationId) {
+      failures.push({ operationId: String(value.id[1]), cause: new Error('The retained series cleanup record is malformed.') });
+      continue;
+    }
+    try { await completeProjectSeriesCleanup(capture); completed += 1; }
+    catch (cause) { failures.push({ operationId: capture.operationId, cause }); }
+  }
+  return { completed, pending: failures.length, failures };
+}
+
+function journalProjectSeriesCleanup(rows: ProjectRows, store: IDBObjectStore, id: string,
+  incarnation: string, capture: SeriesCleanup): void {
+  if (projectIncarnation(rows, id) !== incarnation) throw new Error('The project changed identity before deletion.');
+  const pending = rows.values.filter(value => isRecord(value) && Array.isArray(value.id) && value.id[0] === 'series-cleanup-v1');
+  if (pending.length >= 100 || pending.reduce<number>((bytes, value) => bytes + creativeContinuityJsonBytes(value), 0)
+    + creativeContinuityJsonBytes({ id: seriesCleanupKey(capture.operationId), capture }) > 1024 * 1024) {
+    throw new Error('Retry pending local series cleanup before deleting another project.');
+  }
+  store.delete(projectIncarnationKey(id));
+  store.put({ id: seriesCleanupKey(capture.operationId), capture });
 }
 
 interface ProjectDeletionCommit {
@@ -1634,6 +1726,8 @@ async function commitProjectDeletionWithClaims(
   id: string,
   leaseOwner: string,
   now: number,
+  incarnation: string,
+  capture: SeriesCleanup,
 ): Promise<ProjectDeletionCommit | null> {
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const project = rows.projects.find((candidate) => candidate.id === id);
@@ -1641,6 +1735,7 @@ async function commitProjectDeletionWithClaims(
     const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
     const dropped = collectProjectTileIds(project);
     const referencedAfter = collectProjectsTileIds(projectsAfter);
+    journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
     store.delete(id);
     const claims = claimDroppedProjectTiles(
       store,
@@ -1657,11 +1752,14 @@ async function commitProjectDeletionWithClaims(
 async function commitProjectDeletionWithJournal(
   id: string,
   now: number,
+  incarnation: string,
+  capture: SeriesCleanup,
 ): Promise<LibraryProject | null> {
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const project = rows.projects.find((candidate) => candidate.id === id);
     if (!project) return null;
     const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
+    journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
     store.delete(id);
     journalDroppedTiles(
       store,
@@ -1677,6 +1775,26 @@ async function commitProjectDeletionWithJournal(
 
 /** Deletes metadata, journals dropped heads/versions, then eagerly drains their physical tiles. */
 export async function deleteProjectWithTileIntegrity(id: string, now = Date.now()): Promise<LibraryProject | null> {
+  const incarnation = await readProjectIncarnationV1(id);
+  if (incarnation === null) return null;
+  const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+  const capture = await automationJobsDatabase.captureSeriesDraftCleanupV1(id, incarnation);
+  let project: LibraryProject | null;
+  try { project = await deleteProjectWithCapturedCleanup(id, now, incarnation, capture); }
+  catch (error) {
+    try { await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture); }
+    catch (cause) { throw Object.assign(new Error('Project deletion did not commit and its series fence could not be released.'), { deletionCause: error, cleanupCause: cause }); }
+    throw error;
+  }
+  if (!project) { await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture); return null; }
+  try { await completeProjectSeriesCleanup(capture); }
+  catch (cause) { throw new ProjectDeletionCleanupPendingError(project, capture.operationId, cause); }
+  return project;
+}
+
+async function deleteProjectWithCapturedCleanup(id: string, now: number, incarnation: string,
+  capture: SeriesCleanup): Promise<LibraryProject | null> {
+
   let queueProjectSnapshotDeletion:
     | typeof import('./projectDocuments').withProjectSnapshotDeletionQueue
     | undefined;
@@ -1684,10 +1802,10 @@ export async function deleteProjectWithTileIntegrity(id: string, now = Date.now(
     const projectDocuments = await import('./projectDocuments');
     queueProjectSnapshotDeletion = projectDocuments.withProjectSnapshotDeletionQueue;
   } catch {
-    return commitProjectDeletionWithJournal(id, now);
+    return commitProjectDeletionWithJournal(id, now, incarnation, capture);
   }
   if (typeof queueProjectSnapshotDeletion !== 'function') {
-    return commitProjectDeletionWithJournal(id, now);
+    return commitProjectDeletionWithJournal(id, now, incarnation, capture);
   }
 
   let committedProject: LibraryProject | undefined;
@@ -1695,7 +1813,7 @@ export async function deleteProjectWithTileIntegrity(id: string, now = Date.now(
     return await queueProjectSnapshotDeletion(async (deleteSnapshotNow) => {
       const claimNow = Date.now();
       const leaseOwner = `project-delete:${id}:${claimNow}`;
-      const deletion = await commitProjectDeletionWithClaims(id, leaseOwner, claimNow);
+      const deletion = await commitProjectDeletionWithClaims(id, leaseOwner, claimNow, incarnation, capture);
       if (!deletion) return null;
       committedProject = deletion.project;
       await drainProjectTileDeletions(deletion.claims, deleteSnapshotNow);
