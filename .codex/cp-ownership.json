@@ -402,6 +402,14 @@
         "src/ui/projects/ProjectCleanupNotice.test.tsx",
         "src/ui/projects/projectCleanupCopy.ts"
       ]
+    },
+    "CP19-native-masks": {
+      "agent": "cp_graphs",
+      "worktree": "/private/tmp/cp-native-masks",
+      "files": [
+        "src/engine/Compositor.ts",
+        "src/engine/Compositor.adjustmentMasks.parity.browser.test.ts"
+      ]
     }
   }
 }
