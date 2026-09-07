@@ -1,3 +1,4 @@
+import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
@@ -220,8 +221,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocument?.name}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ sourceActions: <button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
-          onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button>, activity: <ActivityPanel cards={view.brief ? [projectAssignmentActivity(view, {
+        slots={{ sourceActions: <>{session && <DemonstrationHistoryPanel controller={session.demonstration} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
+          onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button></>, activity: <ActivityPanel cards={view.brief ? [projectAssignmentActivity(view, {
           title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
         })] : []} onOpenReview={target => {
           if (target.kind === 'assignment' && target.id === view.assignmentId) { setBody('conversation'); requestReview(); }

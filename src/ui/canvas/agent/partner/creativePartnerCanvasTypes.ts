@@ -8,6 +8,7 @@ import type {
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerProviderV1, CreativePartnerSharingScopeV1, CreativePartnerProviderImageV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import type { TastePreviewV1 } from '@/ui/automation/agentRun/creative/partner/taste/tastePresentationTypes';
+import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import type { Document } from '@/model/Document';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 
@@ -52,6 +53,7 @@ export interface CreativePartnerProviderControlsV1 {
 export interface CreativePartnerCanvasSessionV1 {
   readonly client: CreativeAssignmentClientV1;
   readonly provider: CreativePartnerProviderControlsV1;
+  readonly demonstration: DemonstrationWorkspaceControllerV1;
   getTasteReview(decisionId: string): CreativePartnerTasteReviewV1 | null;
   /** Explicit first submission or Continue From This Photo; never on document-open alone. */
   admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | CreativeAssignmentRefusedV1>;

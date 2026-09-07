@@ -31,6 +31,8 @@ function fixture() {
   };
   const adapter: CreativePartnerCandidateAdapterV1 = {
     readOnlyKeptGraph: () => null,
+    prepareManualDemonstration: vi.fn(async () => ({ code: 'refused' as const, reason: 'unsupported' as const })),
+    acceptManualDemonstration: vi.fn(async () => ({ code: 'refused' as const, reason: 'unsupported' as const })),
     admitDraftGraph: vi.fn<CreativePartnerCandidateAdapterV1['admitDraftGraph']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
@@ -80,6 +82,21 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.client.dispatch({ type: 'submit', text: 'Warmer', context: null })).toEqual({ code: 'refused', reason: 'needs-source' });
     expect(f.adapter.native.prepare).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('mounts real History review and refreshes it after every manual source change', async () => {
+    const f = fixture();
+    await f.ready();
+    f.session.demonstration.open();
+    expect(f.session.demonstration.getView().open).toBe(true);
+    const first = f.session.demonstration.getView().history?.listId;
+    useEditorStore.setState({ history: createHistoryState() });
+    const second = f.session.demonstration.getView().history?.listId;
+    expect(second).toBeTruthy(); expect(second).not.toBe(first);
+    useEditorStore.setState({ history: createHistoryState() });
+    expect(f.session.demonstration.getView().history?.listId).not.toBe(second);
+    expect(f.adapter.prepareManualDemonstration).not.toHaveBeenCalled();
+    expect(f.adapter.acceptManualDemonstration).not.toHaveBeenCalled();
   });
 
   it('screens captured local taste probes and exposes only their paired thumbnails', async () => {

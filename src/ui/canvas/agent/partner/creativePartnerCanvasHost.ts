@@ -19,6 +19,7 @@ import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateA
   type CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
+import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
 
 export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
@@ -36,6 +37,8 @@ const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignm
 
 /** One private composition. Opening it captures nothing; explicit admission binds a real source. */
 export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionV1 {
+  const invalidationListeners = new Set<() => void>();
+  const notifyInvalidation = () => { for (const listener of invalidationListeners) listener(); };
   let native: CreativePartnerCandidateAdapterV1 | null = null;
   let bound: Environment | null = null;
   let boundModel = '';
@@ -117,7 +120,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     async render(request, signal) {
       if (!native || !environmentCurrent()) return refused('stale-source');
-      const support = creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source, profileId: 'w1-local-v1' });
+      const support = creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source });
       if (support.support !== 'executable') return refused(support.support === 'needs-target' ? 'needs-target' : 'unsupported');
       const result = await native.native.prepare(request.attempt, request.draft, signal);
       if (result.code === 'draft-ready') registerFrame(request.attempt, result.frame);
@@ -128,7 +131,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!native || !raw || signal.aborted || !native.native.isCurrent(raw.attempt)
         || raw.attempt.attemptId !== request.attempt.attemptId || raw.frame.branchId !== request.draft.branchId
         || raw.frame.graphDigest !== request.draft.graphDigest) return refused(signal.aborted ? 'cancelled' : 'stale-frame');
-      if (creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source, profileId: 'w1-local-v1' }).support !== 'executable') return refused('unsupported');
+      if (creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source }).support !== 'executable') return refused('unsupported');
       nativeReview = null; reviewFrameId = null;
       const result = await native.native.show(raw.attempt, request.draft.branchId, signal);
       if (result.code === 'draft-ready') registerFrame(raw.attempt, result.frame);
@@ -176,7 +179,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     hasDispatchedRevision: provider.composition.hasDispatchedRevision,
     async admitRevision(request, signal) {
       if (!native || signal.aborted || !environmentCurrent()
-        || creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source, profileId: 'w1-local-v1' }).support !== 'executable') {
+        || creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source }).support !== 'executable') {
         return { capability: 'refused', protection: 'unavailable' };
       }
       const admitted = await native.admitDraftGraph({ attempt: request.attempt, draft: request.draft }, signal);
@@ -218,6 +221,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
   });
 
+  const demonstration = createCreativePartnerDemonstrationAdapterV1({ native: () => native, readEnvironment: read, assignment: controller,
+    subscribeInvalidation(listener) { invalidationListeners.add(listener); return () => { invalidationListeners.delete(listener); }; },
+    reconciled(environment) {
+      const live = read();
+      if (disposed || recovering || publishing || !native || !live || live.document !== environment.document || live.history !== environment.history
+        || live.bridge !== environment.bridge || live.renderer !== environment.renderer || live.documentEpoch !== environment.documentEpoch
+        || live.contextGeneration !== environment.contextGeneration) return false;
+      bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
+      nativeReview = null; reviewFrameId = null; frames.clear(); clearRegion(); clearTaste();
+      provider.bindSource(native.getSource());
+      return true;
+    },
+  });
+
   const prepareReview = () => {
     if (disposed || preparingReview || publishing || currentRegion || !native || !environmentCurrent()) return;
     const view = controller.client.getView();
@@ -248,10 +265,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // Native frame and Keep checks still revalidate the full live environment.
     if (next.document !== previous.document || next.history !== previous.history
       || next.resourceBridge !== previous.resourceBridge || next.documentReplacementEpoch !== previous.documentReplacementEpoch
-      || (bound && JSON.stringify(next.document) !== boundModel)) invalidate();
+      || (bound && JSON.stringify(next.document) !== boundModel)) { notifyInvalidation(); invalidate(); }
   });
   const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
-    recovering = true;
+    recovering = true; notifyInvalidation();
     if (!disposed) { clearRegion(); controller.host.notify({ type: 'source-invalidated', available: false }); }
   });
 
@@ -264,6 +281,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return result;
     } }),
     provider: provider.controls,
+    demonstration,
     getTasteReview: decisionId => controller.client.getView().decision?.decisionId === decisionId && tasteReview?.decisionId === decisionId ? tasteReview : null,
     async admitSource(expectedDocument) {
       if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
@@ -276,7 +294,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!next) return refused('unsupported');
       const live = read();
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
-      clearRegion(); clearTaste(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
+      notifyInvalidation(); clearRegion(); clearTaste(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       native = next; bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
       const source = next.getSource();
       provider.bindSource(source);
@@ -363,6 +381,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (disposed) return;
       disposed = true; admission += 1; publicationAbort?.abort();
       unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
+      demonstration.dispose(); invalidationListeners.clear();
       clearRegion(); clearTaste(); controller.host.dispose(); provider.dispose(); native?.dispose(); frames.clear();
     },
   };
