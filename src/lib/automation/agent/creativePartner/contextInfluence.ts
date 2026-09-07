@@ -94,7 +94,7 @@ export function applyCreativeAssignmentContextV1(request: CreativeAssignmentStag
   }
   // Context clauses join the current submission beside carried ones; the honest ceiling is the
   // brief list bound the parser enforces next, not the per-submission eight (R111).
-  if (clauses.length > CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1) return { code: 'refused', reason: 'capacity' };
+  if (clauses.length > CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1) return { code: 'refused', reason: 'clause-budget' };
   const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses });
   if (!nextBrief) return { code: 'refused', reason: 'invalid-input' };
   return { code: 'interpreted', brief: nextBrief, graph };

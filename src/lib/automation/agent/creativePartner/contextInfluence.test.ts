@@ -117,6 +117,6 @@ describe('explicit context property influence', () => {
     const sixteen = input(Array.from({ length: 16 }, (_, index) => written(`Constraint ${index}`, `veto-${index}`)));
     expect(applyCreativeAssignmentContextV1(sixteen)).toMatchObject({ code: 'interpreted' });
     const request = input(Array.from({ length: 17 }, (_, index) => written(`Constraint ${index}`, `veto-${index}`)));
-    expect(applyCreativeAssignmentContextV1(request)).toEqual({ code: 'refused', reason: 'capacity' });
+    expect(applyCreativeAssignmentContextV1(request)).toEqual({ code: 'refused', reason: 'clause-budget' });
   });
 });
