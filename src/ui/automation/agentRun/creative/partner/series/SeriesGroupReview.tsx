@@ -1,21 +1,24 @@
+import type { SeriesTargetColorIntentV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { useId, useRef, useState } from 'react';
-import type { CreativeSeriesGroupV1, CreativeSeriesNeutralPatchV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import type { CreativeSeriesGroupV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { SERIES_COPY as COPY, seriesTargetLabel } from './seriesCopy';
 import type { SeriesTargetView } from './seriesView';
 
 const CONTROL = 'focus-ring min-h-11 min-w-0 rounded border border-control bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
-type Rect = CreativeSeriesNeutralPatchV1['rect'];
+type NeutralIntent = Extract<SeriesTargetColorIntentV1, { kind: 'neutral-patch' }>;
+type Rect = NeutralIntent['rect'];
 export interface SeriesNeutralAreaProps {
-  readonly patch: CreativeSeriesNeutralPatchV1;
+  readonly patch: NeutralIntent;
   readonly sourceUrl: string | null;
   readonly width: number;
   readonly height: number;
   readonly reliableSamples: number | null;
   readonly confirmed: boolean;
   readonly disabled: boolean;
-  readonly onChange: (patch: CreativeSeriesNeutralPatchV1) => void;
+  readonly onChange: (patch: NeutralIntent) => void;
   readonly onConfirm: (confirmed: boolean) => void;
   readonly onAccept: () => void;
+  readonly onCancel?: () => void;
 }
 
 /** Coordinates and head identity remain controlled by CP14. Zoom is presentation only. */
@@ -28,7 +31,7 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
   const validRect = Object.values(patch.rect).every(Number.isSafeInteger) && patch.rect.x >= 0 && patch.rect.y >= 0
     && patch.rect.width > 0 && patch.rect.height > 0 && patch.rect.x + patch.rect.width <= width && patch.rect.y + patch.rect.height <= height;
   const editable = geometry && !props.disabled && !!props.sourceUrl;
-  const source = `${patch.documentRefId}:${patch.headTileId}`;
+  const source = `${patch.sourceHead.documentRefId}:${patch.sourceHead.headTileDocumentId}:${patch.sourceHead.headRevisionAtAdd}:${patch.sourceHead.versionCount}:${patch.sourceDigest}`;
   const change = (rect: Rect) => {
     if (!editable) return;
     const x = Math.min(width - 1, Math.max(0, Math.round(rect.x)));
@@ -105,6 +108,7 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
     {!enough ? <p className="text-[12px] text-secondary">{COPY.neutralInsufficient}</p> : null}
     <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input type="checkbox" checked={props.confirmed} disabled={!editable}
       className="focus-ring h-4 w-4" onChange={event => props.onConfirm(event.target.checked)} />{COPY.neutralConfirm}</label>
+    {props.onCancel ? <button type="button" className={CONTROL} onClick={props.onCancel}>{COPY.closeSourcePreview}</button> : null}
     <button type="button" className={CONTROL} disabled={!editable || !validRect || !props.confirmed || !enough}
       onClick={() => { if (editable && validRect && props.confirmed && enough) props.onAccept(); }}>{COPY.neutralAccept}</button>
   </section>;
@@ -138,6 +142,7 @@ export function SeriesGroupReview(props: SeriesGroupReviewProps) {
     </fieldset>)}
     {props.targets.map(target => <fieldset key={target.documentRefId} disabled={props.disabled} className="grid min-w-0 gap-2 rounded border border-border p-3">
       <legend className="break-words px-1 font-medium">{target.name}</legend>
+      {target.changeSummary ? <p className="text-secondary">{target.changeSummary}</p> : null}
       <label className="grid gap-1">{COPY.move}<select value={target.groupId ?? ''} className={CONTROL}
         aria-label={seriesTargetLabel(COPY.move, target.name)} onChange={event => props.onMove(target.documentRefId, event.target.value)}>
         {!target.groupId ? <option value="" disabled>{COPY.group}</option> : null}

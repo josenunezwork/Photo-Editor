@@ -26,8 +26,12 @@ export function SeriesWorkspace({ controller, onReturn }: {
     groups: view.groups.map(group => ({ id: group.groupId, anchorRefId: group.anchorRefId, targetRefIds: group.targetRefIds })),
     groupNames, targets: view.targets.filter(target => view.consideredIds.includes(target.documentRefId)), confirmedGroupIds: view.confirmedGroupIds,
     disabled: snapshot.busy, onMove: controller.move, onUseExample: controller.useExample, onExclude: controller.exclude,
-    onConfirmGroup: controller.confirmGroup, onPreserveMood: () => undefined, onChooseNeutral: () => undefined,
-    canChooseNeutral: false, canPreserveMood: false,
+    onConfirmGroup: controller.confirmGroup, onPreserveMood: controller.preserveMood, onChooseNeutral: (id: string) => { void controller.chooseNeutral(id); },
+    canChooseNeutral: true, canPreserveMood: true,
+    neutralArea: view.neutralPatch && snapshot.sourceInspection ? { patch: view.neutralPatch, sourceUrl: snapshot.sourceInspection.previewUrl,
+      width: snapshot.sourceInspection.width, height: snapshot.sourceInspection.height, reliableSamples: view.reliableSamples,
+      confirmed: view.neutralConfirmed, disabled: snapshot.busy, onChange: (patch: typeof view.neutralPatch) => { if (patch) controller.changeNeutral(patch.rect); },
+      onConfirm: controller.confirmNeutral, onAccept: () => { controller.acceptNeutral(); }, onCancel: controller.closeNeutral } : undefined,
   };
   if (view.phase === 'loading' || view.phase === 'unavailable') return <section className="grid gap-3 p-3 text-[12px] text-primary">
     <p role="status">{view.phase === 'loading' ? COPY.loading : view.message}</p>
@@ -57,7 +61,7 @@ export function SeriesWorkspace({ controller, onReturn }: {
     <p className="break-words text-secondary">{view.projectName} · {COPY.example}: {view.exampleName}</p>
     <p className="leading-5 text-secondary">{COPY.draftConsequence}</p>
     <p className="leading-5 text-secondary">{COPY.adaptationScope}</p>
-    <p className="leading-5 text-secondary">{COPY.neutralNotQualified}</p>
+    <p className="leading-5 text-secondary">{COPY.colorScope}</p>
     <p className="leading-5 text-secondary">{view.contextIncluded ? COPY.contextIncluded : COPY.noContextSelected}</p>
     {view.message ? <p role="status">{view.message}</p> : null}
     {!view.targets.length ? <p>{COPY.empty}</p> : null}
@@ -80,9 +84,9 @@ export function SeriesWorkspace({ controller, onReturn }: {
   const inspected = view.targets.find(target => target.documentRefId === view.inspectedId);
   const comparison = inspected ? <section className="grid gap-3 rounded border border-border p-3 text-[12px]">
     <h3 className="break-words font-medium">{inspected.name}</h3>
-    <p className="text-secondary">{COPY.previewScope}</p>
+    <p className="text-secondary">{view.fullSourcePreviewUrl ? COPY.fullSourceComparison : COPY.previewScope}</p>
     <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-      <figure><figcaption>{COPY.sourcePreview}</figcaption>{inspected.thumbnailUrl ? <img src={inspected.thumbnailUrl} alt={seriesTargetLabel(COPY.sourcePreview, inspected.name)} className="max-h-80 w-full object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
+      <figure><figcaption>{view.fullSourcePreviewUrl ? COPY.fullSourcePreview : COPY.sourcePreview}</figcaption>{view.fullSourcePreviewUrl || inspected.thumbnailUrl ? <img src={view.fullSourcePreviewUrl ?? inspected.thumbnailUrl!} alt={seriesTargetLabel(view.fullSourcePreviewUrl ? COPY.fullSourcePreview : COPY.sourcePreview, inspected.name)} className="max-h-80 w-full object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
       <figure><figcaption>{COPY.draftPreview}</figcaption>{snapshot.previewUrls[inspected.documentRefId] ? <img src={snapshot.previewUrls[inspected.documentRefId]} alt={seriesTargetLabel(COPY.draftPreview, inspected.name)} className="max-h-80 w-full object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
     </div>
     <button type="button" className={CONTROL} onClick={() => controller.inspect(null)}>{COPY.closeComparison}</button>

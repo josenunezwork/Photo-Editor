@@ -6,9 +6,10 @@ import type { ProjectContextSnapshotV1 } from '@/lib/library/creativeContinuityD
 import { createSeriesReviewController } from './seriesReviewController';
 import { SERIES_COPY as COPY } from './seriesCopy';
 function fixture(count = 3) {
-  let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [], putBackReview: null, putBackJournals: [] };
+  let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [], putBackReview: null, putBackJournals: [], sourceInspection: null };
   const listeners = new Set<() => void>();
   const runtime: CreativePartnerSeriesRuntimeV1 = { getSnapshot: () => snapshot, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    inspectSource: vi.fn(async () => false), assessNeutral: vi.fn(() => ({ reliableSamples: 512, meanChroma: 0.03, meanLightness: 0.5 })), closeSourceInspection: vi.fn(),
     prepare: vi.fn(async () => true), prepareKeep: vi.fn(async () => true), keep: vi.fn(async () => true), preparePutBack: vi.fn(async () => true), putBack: vi.fn(async () => true), createRemaining: vi.fn(() => null), stop: vi.fn(), dispose: vi.fn() };
   const project: LibraryProject = { id: 'project-1', name: 'Portraits', createdAt: 1, updatedAt: 2,
     documents: ['example-1', ...Array.from({ length: count }, (_, index) => `target-${index + 1}`)].map(id => ({ id, title: id, width: 32, height: 32, layerCount: 1,
@@ -29,7 +30,7 @@ describe('Series UI controller intent boundaries', () => {
     await input.controller.prepare();
     expect(input.runtime.prepare).toHaveBeenCalledExactlyOnceWith({ projectId: 'project-1', exampleRefId: 'example-1', targetRefIds: ['target-1', 'target-2', 'target-3'],
       excludedRefIds: ['target-2'], groups: [{ groupId: 'lighting-group-1', anchorRefId: 'target-1', targetRefIds: ['target-1', 'target-2', 'target-3'] }],
-      contextSelection: { projectId: 'project-1', expectedProjectRevision: 7, records: [], briefRevision: null } });
+      contextSelection: { projectId: 'project-1', expectedProjectRevision: 7, records: [], briefRevision: null }, colorIntents: [] });
     expect(input.runtime.keep).not.toHaveBeenCalled();
   });
   it('requires a saved replacement anchor before moving/excluding it and invalidates confirmed groups', async () => {

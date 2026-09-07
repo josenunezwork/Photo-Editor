@@ -19,7 +19,7 @@ function props(): SeriesReviewPanelProps {
     onFilter: vi.fn(), onSelect: vi.fn(), onInspect: vi.fn(), onPrepare: vi.fn(), onStop: vi.fn(), onReviewRemaining: vi.fn(), onCancel: vi.fn() };
 }
 function neutralProps(): SeriesNeutralAreaProps {
-  return { patch: { documentRefId: 'photo', headTileId: 'exact-head', rect: { x: 10, y: 20, width: 30, height: 40 } },
+  return { patch: { kind: 'neutral-patch', sourceHead: { documentRefId: 'photo', headTileDocumentId: 'exact-head', headRevisionAtAdd: 0, versionCount: 0 }, sourceDigest: 'source-digest', rect: { x: 10, y: 20, width: 30, height: 40 } },
     sourceUrl: 'blob:exact-source', width: 100, height: 100, reliableSamples: 256, confirmed: false, disabled: false,
     onChange: vi.fn(), onConfirm: vi.fn(), onAccept: vi.fn() };
 }

@@ -17,11 +17,14 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 async function setup(readSaved: SeriesReviewControllerDeps['readSaved'] = async () => ({ status: 'ready', records: [], unknownRecords: 0 })) {
   const journal = await seriesPublicationJournalFixtureV1();
   const preparation = seriesPreparationStateFixtureV1();
-  let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [], putBackReview: null, putBackJournals: [] };
+  let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [], putBackReview: null, putBackJournals: [], sourceInspection: null };
   const listeners = new Set<() => void>();
   const update = (patch: Partial<CreativePartnerSeriesSnapshotV1>) => { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener(); };
   const runtime: CreativePartnerSeriesRuntimeV1 = {
     getSnapshot: () => snapshot, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    inspectSource: vi.fn(async (_configuration, documentRefId) => { const target = journal.manifest.targets.find(item => item.documentRefId === documentRefId)!;
+      update({ sourceInspection: { documentRefId, head: target.sourceHead!, sourceDigest: target.evidence!.sourceDigest, width: 32, height: 32, previewUrl: 'blob:full-source' } }); return true; }),
+    assessNeutral: vi.fn(() => ({ reliableSamples: 512, meanChroma: 0.03, meanLightness: 0.5 })), closeSourceInspection: vi.fn(() => update({ sourceInspection: null })),
     prepare: vi.fn(async () => { update({ preparation: { ...preparation, status: 'settled', targets: journal.manifest.targets.map(target => ({ documentRefId: target.documentRefId, phase: 'ready', evidence: target.evidence! })) }, manifest: journal.manifest, previewUrls: { 'target-1': 'blob:draft-1', 'target-2': 'blob:draft-2' } }); return true; }),
     prepareKeep: vi.fn(async selectedRefIds => { update({ review: { ...journal.review, selectedRefIds } }); return true; }),
     keep: vi.fn(async () => { update({ journal: { ...journal, status: 'settled', targets: [{ ...journal.targets[0]!, status: 'committed', projectUpdatedAtAfter: 200, savedAt: 201 }] }, review: null }); return true; }),
@@ -52,12 +55,12 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
   it('runs explicit scope/group/preparation/subset/review/Keep/Activity intents without navigation authority', async () => {
     const input = await setup(); render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);
     expect(input.runtime.prepare).not.toHaveBeenCalled();
-    expect(screen.getByText(COPY.neutralNotQualified)).toBeTruthy();
+    expect(screen.getByText(COPY.colorScope)).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: COPY.groupConfirm }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.prepare })); });
     expect(input.runtime.prepare).toHaveBeenCalledOnce();
     expect(screen.queryByRole('img', { name: seriesTargetLabel(COPY.draftPreview, 'target-1') })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: seriesTargetLabel(COPY.inspect, 'target-1') }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: seriesTargetLabel(COPY.inspect, 'target-1') })); });
     expect(screen.getByRole('img', { name: seriesTargetLabel(COPY.draftPreview, 'target-1') })).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: seriesTargetLabel(COPY.select, 'target-1') }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.reviewSelected })); });
