@@ -2,7 +2,25 @@ import { chromium, type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
-/** Full-size private S0 masked-backend qualification; protection and edited-source regions are separate. */
+/**
+ * Full-size private S0 masked-backend qualification; protection and edited-source regions are separate.
+ *
+ * Operation × scope coverage inside the frozen CP0 §2 eight-instance bound. Three retained regions and a
+ * whole-photo stack cannot both be maximal, so this fixture spends its eight instances on the cells that
+ * only a masked multi-region graph can exercise:
+ *
+ * | Scope | Covered here | Deliberately not covered here |
+ * |---|---|---|
+ * | whole-photo | `exposure` (HDR range), `temperature` (with tint), `sharpen` (spatial stage read across masks) | `brightness-contrast`, `vibrance`, `clarity`, `gaussian-blur` |
+ * | region `a`, `b` | `exposure` + `temperature` as one two-operation stack under one mask application | — |
+ * | region `c` | `exposure` alone (single-operation stack) | `temperature` |
+ *
+ * The four uncovered whole-photo cells are qualified at this size on both backends by the 36-case
+ * whole-photo matrix (`/private/tmp/cp11-3mp-native-receipts.json`); nothing regional is given up,
+ * because `ownedGraphCompiler.mappedStage` admits only `exposure` and `temperature` at region scope,
+ * and both are covered by regions `a` and `b`. Raising the eight-instance bound is not an option: it is
+ * a frozen CP0 default owned by CP01.
+ */
 async function qualify(page: Page, fallback: boolean) {
   return page.evaluate(async fallback => {
     const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
@@ -14,6 +32,7 @@ async function qualify(page: Page, fallback: boolean) {
     const canonical = await (0, eval)('import("/src/lib/automation/agent/creativePartner/assignmentCanonical.ts")') as typeof import('@/lib/automation/agent/creativePartner/assignmentCanonical');
     const maskDigest = await (0, eval)('import("/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts")') as typeof import('@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan');
     type Region = import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1;
+    type Operation = import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentOperationV1;
     type Frame = import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentFrameV1;
     type Effect = import('@/model/AdjustmentNode').AdjustmentNode;
     type Model = import('@/model/Document').Document;
@@ -133,25 +152,33 @@ async function qualify(page: Page, fallback: boolean) {
       const owner = adapter;
       assert(owner.getSource().sourceTier === 'S0' && owner.getSource().sourceDigest === sourcePixels, 'Exact admitted S0 source');
       const approved = new Map<string, Uint8Array>();
-      const localValues: Record<string, readonly [number, number]> = { a: [500, -260], b: [-450, 350], c: [250, -110] };
+      // Asymmetric local stacks: `a` and `b` keep the two-operation stack that makes one-mask-per-stack
+      // observable, `c` keeps a single-operation stack. Three whole-photo instances plus 2+2+1 local
+      // instances is exactly the frozen eight-instance maximum at the three-region maximum.
+      const localValues: Record<string, { readonly exposureMilliEv: number; readonly temperaturePermille: number | null }> = {
+        a: { exposureMilliEv: 500, temperaturePermille: -260 },
+        b: { exposureMilliEv: -450, temperaturePermille: 350 },
+        c: { exposureMilliEv: 250, temperaturePermille: null },
+      };
+      const localCount = (regionId: string) => localValues[regionId]!.temperaturePermille === null ? 1 : 2;
       let revision = 0, oracleSequence = 0;
       let parentBranchId: string | null = null;
       const request = async (regions: readonly Region[], changedGlobal = false) => {
         const n = ++revision;
+        const operations: Operation[] = [
+          { instanceId: 'global-exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: changedGlobal ? -200 : 800 },
+          { instanceId: 'global-temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: changedGlobal ? -40 : 180, tintPermille: 30 },
+          { instanceId: 'global-sharpen', scope: { kind: 'whole-photo' }, kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 30 },
+        ];
+        for (const region of regions) {
+          const local = localValues[region.regionId]!;
+          operations.push({ instanceId: `exposure-${region.regionId}`, scope: { kind: 'region', regionId: region.regionId }, kind: 'exposure', exposureMilliEv: local.exposureMilliEv });
+          if (local.temperaturePermille !== null) operations.push({ instanceId: `temperature-${region.regionId}`,
+            scope: { kind: 'region', regionId: region.regionId }, kind: 'temperature', temperaturePermille: local.temperaturePermille, tintPermille: 0 });
+        }
+        assert(operations.length <= 8, `Fixture exceeded the frozen eight-operation bound (${operations.length})`);
         const graph: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentGraphV1 = {
-          version: 'creative-assignment-graph-v1', sourceDigest: sourcePixels,
-          operations: [
-            { instanceId: 'global-exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: changedGlobal ? -200 : 800 },
-            { instanceId: 'global-contrast', scope: { kind: 'whole-photo' }, kind: 'brightness-contrast', brightnessPermille: 80, contrastPermille: -90 },
-            { instanceId: 'global-temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: changedGlobal ? -40 : 180, tintPermille: 30 },
-            { instanceId: 'global-vibrance', scope: { kind: 'whole-photo' }, kind: 'vibrance', vibrancePermille: 120, saturationPermille: -40 },
-            { instanceId: 'global-clarity', scope: { kind: 'whole-photo' }, kind: 'clarity', amountPermille: 110, radiusPixels: 2 },
-            { instanceId: 'global-sharpen', scope: { kind: 'whole-photo' }, kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 30 },
-            ...regions.flatMap(region => [
-              { instanceId: `exposure-${region.regionId}`, scope: { kind: 'region' as const, regionId: region.regionId }, kind: 'exposure' as const, exposureMilliEv: localValues[region.regionId][0] },
-              { instanceId: `temperature-${region.regionId}`, scope: { kind: 'region' as const, regionId: region.regionId }, kind: 'temperature' as const, temperaturePermille: localValues[region.regionId][1], tintPermille: 0 },
-            ]),
-          ], regions, protection: null,
+          version: 'creative-assignment-graph-v1', sourceDigest: sourcePixels, operations, regions, protection: null,
         };
         const attempt: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentAttemptV1 = {
           sessionId: 'cp11-mask-session', assignmentId: 'cp11-mask-assignment', intentRevision: n, workEpoch: n,
@@ -167,12 +194,16 @@ async function qualify(page: Page, fallback: boolean) {
       };
       const globalEffects = (changed: boolean): Effect[] => [
         { id: 'oracle-exposure', type: 'exposure', params: { exposure: changed ? -0.2 : 0.8, blackLevel: 0 }, enabled: true, opacity: 1 },
-        { id: 'oracle-contrast', type: 'brightness-contrast', params: { brightness: 0.08, contrast: -0.09 }, enabled: true, opacity: 1 },
         { id: 'oracle-temperature', type: 'color-temperature', params: { temperature: changed ? -0.04 : 0.18, tint: 0.03 }, enabled: true, opacity: 1 },
-        { id: 'oracle-vibrance', type: 'vibrance', params: { vibrance: 0.12, saturation: -0.04 }, enabled: true, opacity: 1 },
-        { id: 'oracle-clarity', type: 'clarity', params: { amount: 0.11, radius: 2 }, enabled: true, opacity: 1 },
         { id: 'oracle-sharpen', type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0.03 }, enabled: true, opacity: 1 },
       ];
+      const localEffects = (regionId: string): Effect[] => {
+        const local = localValues[regionId]!;
+        const effects: Effect[] = [{ id: `oracle-local-exposure-${regionId}`, type: 'exposure', params: { exposure: local.exposureMilliEv / 1000, blackLevel: 0 }, enabled: true, opacity: 1 }];
+        if (local.temperaturePermille !== null) effects.push({ id: `oracle-local-temperature-${regionId}`, type: 'color-temperature',
+          params: { temperature: local.temperaturePermille / 1000, tint: 0 }, enabled: true, opacity: 1 });
+        return effects;
+      };
       // A separate native context reconstructs the intended document without compiler/proof helpers.
       // Its textures are measured separately and disposed before preparing the next actual candidate.
       const expected = async (regions: readonly Region[], changed = false) => {
@@ -182,10 +213,8 @@ async function qualify(page: Page, fallback: boolean) {
           oracle.renderer.uploadPixelsToLayer('source', width, height, pixels);
           const model = structuredClone(source); model.layers[0].effects = globalEffects(changed);
           for (const region of regions) {
-            const value = localValues[region.regionId];
             const layer = layers.createAdjustmentLayer({ id: `oracle-${region.acceptanceId}`, name: region.regionId, width, height,
-              effects: [{ id: `oracle-local-exposure-${region.regionId}`, type: 'exposure', params: { exposure: value[0] / 1000, blackLevel: 0 }, enabled: true, opacity: 1 },
-                { id: `oracle-local-temperature-${region.regionId}`, type: 'color-temperature', params: { temperature: value[1] / 1000, tint: 0 }, enabled: true, opacity: 1 }] });
+              effects: localEffects(region.regionId) });
             layer.hasMask = true; model.layers.push(layer); oracle.renderer.createMask(layer, 0);
             const alpha = approved.get(region.acceptanceId); if (!alpha) throw new Error('Oracle accepted bytes unavailable');
             const upload = new Float32Array(count);
@@ -244,11 +273,12 @@ async function qualify(page: Page, fallback: boolean) {
         const model = store.useEditorStore.getState().document!;
         const actual = await digest(main, model);
         assert(actual === oracle, 'Kept pixels differ from independent complete native document');
-        assert(model.layers.length === regions.length + 1 && model.layers[0].effects.length === 6, 'Unexpected native graph shape');
+        assert(model.layers.length === regions.length + 1 && model.layers[0].effects.length === 3, 'Unexpected native graph shape');
         const retained: Record<string, string> = {};
         regions.forEach((region, index) => {
           const layer = model.layers[index + 1];
-          assert(layer.type === 'adjustment' && layer.effects.length === 2 && layer.hasMask && layer.maskEnabled, 'Local stack must be one masked two-effect adjustment');
+          assert(layer.type === 'adjustment' && layer.effects.length === localCount(region.regionId) && layer.hasMask && layer.maskEnabled,
+            'Local stack must be one masked adjustment carrying the whole region stack');
           retained[region.regionId] = layer.id; allOwned.add(layer.id);
         });
         snapshots.push(actual); nativeModels.push(JSON.stringify(model.layers)); ids.push(retained); sourceCurrent();
@@ -287,7 +317,11 @@ async function qualify(page: Page, fallback: boolean) {
       assert(recoveries.length === 0, 'Unexpected native recovery');
       timings.fixtureMs = performance.now() - started;
       return { width, height, fallback, sourceTier: owner.getSource().sourceTier, keeps: snapshots.length, fractionalTripleOverlap,
-        globalMinimum, globalMaximum, audits, combinedVerificationPeakBytes, readbacks, timings, recoveries };
+        globalMinimum, globalMaximum, audits, combinedVerificationPeakBytes, readbacks, timings, recoveries,
+        coverage: { instances: 3 + localCount('a') + localCount('b') + localCount('c'),
+          wholePhoto: ['exposure', 'temperature', 'sharpen'],
+          wholePhotoDeferredToWholePhotoMatrix: ['brightness-contrast', 'vibrance', 'clarity', 'gaussian-blur'],
+          region: { a: localCount('a'), b: localCount('b'), c: localCount('c') } } };
     } finally { adapter?.dispose(); store.useEditorStore.getState().setDocument(null); main.dispose(); }
   }, fallback);
 }
@@ -308,6 +342,10 @@ describe('CP11 full-size native masked region qualification', () => {
       console.info('CP11_3MP_MASKED_RECEIPT', JSON.stringify(result));
       expect(result.width * result.height).toBe(3_000_000); expect(result.sourceTier).toBe('S0'); expect(result.keeps).toBe(5);
       expect(result.fractionalTripleOverlap).toBeGreaterThan(0); expect(result.recoveries).toEqual([]);
+      // The frozen CP0 §2 bound, restated at the gate: three regions plus this whole-photo stack is exactly eight.
+      expect(result.coverage.instances).toBe(8);
+      expect(result.coverage.wholePhoto).toEqual(['exposure', 'temperature', 'sharpen']);
+      expect(result.coverage.region).toEqual({ a: 2, b: 2, c: 1 });
       for (const audit of result.audits) {
         expect(audit.created).toBeGreaterThan(0); expect(audit.deleted).toBe(audit.created);
         expect(audit.liveTextures).toBe(0); expect(audit.liveBytes).toBe(0);
