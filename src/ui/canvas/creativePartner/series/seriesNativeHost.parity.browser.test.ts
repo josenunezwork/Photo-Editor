@@ -4,7 +4,7 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 /** Detached native proof/rebuild qualification; mounted Library Keep remains a separate gate. */
 describe('detached series native parity', () => {
-  it.each([false, true])('measures the full inspected source and qualifies neutral correction and mood preservation (RGBA8=%s)', async fallback => {
+  it.each([false, true])('refuses to call an uncorrected warm source neutral and corrects only the reviewed rectangle (RGBA8=%s)', async fallback => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
@@ -14,6 +14,7 @@ describe('detached series native parity', () => {
         const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
         const native = await (0, eval)('import("/src/ui/canvas/creativePartner/series/seriesNativeHost.ts")') as typeof import('./seriesNativeHost');
         const measurements = await (0, eval)('import("/src/lib/automation/agent/project/projectSeriesMeasurements.ts")') as typeof import('@/lib/automation/agent/project/projectSeriesMeasurements');
+        const decision = await (0, eval)('import("/src/lib/automation/agent/project/projectSeriesDecision.ts")') as typeof import('@/lib/automation/agent/project/projectSeriesDecision');
         if (fallback) {
           const original = HTMLCanvasElement.prototype.getContext;
           HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof original>) {
@@ -23,9 +24,17 @@ describe('detached series native parity', () => {
           } as typeof original;
         }
         const width = 64, height = 32;
-        const source = docs.createDocument({ id: 'neutral-source', name: 'Gray photo', width, height,
+        const source = docs.createDocument({ id: 'neutral-source', name: 'Warm photo', width, height,
           layers: [layers.createRasterLayer({ id: 'base', name: 'Photo', width, height })], activeLayerId: 'base' });
-        const pixels = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : 100);
+        // The reviewed left rectangle carries an actual warm cast the kept treatment cannot remove;
+        // the right half is a strongly coloured field, so a whole-image statistic could never
+        // stand in for the rectangle the person actually declared neutral.
+        const pixels = new Uint8Array(width * height * 4);
+        for (let index = 0; index < width * height; index += 1) {
+          const warm = index % width < 32;
+          pixels[index * 4] = warm ? 218 : 120; pixels[index * 4 + 1] = warm ? 204 : 196;
+          pixels[index * 4 + 2] = warm ? 190 : 168; pixels[index * 4 + 3] = 255;
+        }
         const project: import('@/lib/library/types').LibraryProject = { id: 'project-1', name: 'Photos', createdAt: 1, updatedAt: 2,
           documents: [{ id: 'target-1', title: 'Photo', width, height, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: 'library/source' }, addedAt: 1, revisionAtAdd: 3 }] };
         const head = { documentRefId: 'target-1', headTileDocumentId: 'library/source', headRevisionAtAdd: 3, versionCount: 0 };
@@ -34,29 +43,61 @@ describe('detached series native parity', () => {
           readResource: async () => ({ width, height, data: new Uint8Array(pixels) }) });
         const signal = () => new AbortController().signal;
         const request = { mode: 'initial' as const, projectId: project.id, projectIncarnation: 'generation', head,
-          assignmentId: 'assignment-1', draftId: 'neutral-draft', intentRevision: 1, values: [{ kind: 'temperature' as const, temperaturePermille: 100, tintPermille: 0 }], anchor: null };
+          assignmentId: 'assignment-1', draftId: 'neutral-draft', intentRevision: 1, values: [{ kind: 'temperature' as const, temperaturePermille: -100, tintPermille: 0 }], anchor: null };
+        const rebuild = (draft: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentDraftV1,
+          evidence: import('@/lib/automation/agent/creativePartner/assignmentTypes').SeriesPreparedEvidenceV1) =>
+          host.publication.rebuild({ mode: 'exact-rebuild', projectId: project.id, projectIncarnation: 'generation', head, draft, evidence }, signal());
         try {
           const inspected = await host.preparation.inspectSource(request, signal(), true);
           if (inspected.code !== 'inspected' || !inspected.preview) throw new Error('Full source unavailable');
           const patch = { x: 0, y: 0, width: 32, height: 32 };
           const assessment = host.preparation.assessNeutral(inspected.preview.token, patch);
+          const outside = host.preparation.assessNeutral(inspected.preview.token, { x: 32, y: 0, width: 32, height: 32 });
           const bitmap = await createImageBitmap(await (await fetch(inspected.preview.previewUrl)).blob());
           const dimensions = [bitmap.width, bitmap.height]; bitmap.close();
           host.preparation.releaseSource(inspected.preview.token);
+          // Uncorrected control through the identical native path: the kept treatment alone.
+          const plain = await host.preparation.prepare({ ...request, draftId: 'match-kept-draft', colorIntent: { kind: 'match-kept' } }, signal());
+          if (plain.code !== 'prepared') throw new Error(`Match-kept draft refused: ${plain.reason}`);
+          const plainRebuilt = await rebuild(plain.draft, plain.evidence);
+          if (plainRebuilt.code !== 'prepared') throw new Error(`Match-kept rebuild refused: ${plainRebuilt.reason}`);
+          const uncorrected = await host.publication.withSnapshot(plainRebuilt.token, signal(), async snapshot => measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite.data }, patch));
+          host.evidence.release(plainRebuilt.token); host.evidence.release(plain.token);
           const neutral = await host.preparation.prepare({ ...request, colorIntent: { kind: 'neutral-patch', sourceHead: { ...head }, sourceDigest: inspected.sourceDigest, rect: patch } }, signal());
           if (neutral.code !== 'prepared') throw new Error(`Neutral draft refused: ${neutral.reason}`);
-          const rebuilt = await host.publication.rebuild({ mode: 'exact-rebuild', projectId: project.id, projectIncarnation: 'generation', head, draft: neutral.draft, evidence: neutral.evidence }, signal());
+          const rebuilt = await rebuild(neutral.draft, neutral.evidence);
           if (rebuilt.code !== 'prepared') throw new Error(`Neutral rebuild refused: ${rebuilt.reason}`);
-          const measured = await host.publication.withSnapshot(rebuilt.token, signal(), async snapshot => measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite.data }, patch));
+          const measured = await host.publication.withSnapshot(rebuilt.token, signal(), async snapshot => ({
+            reviewed: measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite.data }, patch),
+            untouched: measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite.data }, { x: 32, y: 0, width: 32, height: 32 }) }));
           host.evidence.release(rebuilt.token);
           const mood = await host.preparation.prepare({ ...request, draftId: 'mood-draft', colorIntent: { kind: 'preserve-mood' } }, signal());
           if (mood.code !== 'prepared') throw new Error(`Preserve mood refused: ${mood.reason}`);
-          return { dimensions, assessment, measured, temperature: neutral.draft.graph.operations.find(operation => operation.kind === 'temperature'), moodOperations: mood.draft.graph.operations, moodUnchanged: mood.unchanged };
+          return { dimensions, assessment, outside, uncorrected, measured: measured?.reviewed ?? null, untouched: measured?.untouched ?? null,
+            uncorrectedQualifies: decision.projectSeriesNeutralCandidateQualifiesV1(uncorrected ?? null, uncorrected ?? null),
+            correctedQualifies: decision.projectSeriesNeutralCandidateQualifiesV1(uncorrected ?? null, measured?.reviewed ?? null),
+            keptTemperature: plain.draft.graph.operations.find(operation => operation.kind === 'temperature'),
+            temperature: neutral.draft.graph.operations.find(operation => operation.kind === 'temperature'),
+            moodOperations: mood.draft.graph.operations, moodUnchanged: mood.unchanged };
         } finally { host.dispose(); }
       }, fallback);
       expect(result.dimensions).toEqual([64, 32]); expect(result.assessment?.reliableSamples).toBe(1024);
+      // The reviewed area is measurably not neutral before any treatment, and the surrounding
+      // field is a different measurement entirely.
+      expect(result.assessment!.meanChroma).toBeGreaterThan(3);
+      expect(result.outside!.meanChroma).toBeGreaterThan(result.assessment!.meanChroma);
+      // Without the neutral intent the same native path leaves the reviewed area off-neutral.
+      expect(result.uncorrected?.valid).toBe(1024);
+      expect(result.uncorrected!.meanChroma).toBeGreaterThan(3);
+      expect(result.uncorrectedQualifies).toBe(false);
+      expect(result.keptTemperature?.temperaturePermille).toBe(-100);
+      // Only the reviewed neutral intent corrects it, and the correction is an actual cooler value.
+      expect(result.correctedQualifies).toBe(true);
       expect(result.measured?.meanChroma).toBeLessThanOrEqual(3);
-      expect(result.temperature?.temperaturePermille).toBeLessThan(100);
+      expect(result.measured!.meanChroma).toBeLessThan(result.uncorrected!.meanChroma);
+      expect(result.temperature?.temperaturePermille).toBeLessThan(-100);
+      // The correction is a whole-photo treatment, not a rectangle-local repaint.
+      expect(result.untouched!.meanChroma).toBeGreaterThan(3);
       expect(result.moodOperations).toEqual([]); expect(result.moodUnchanged).toBe(true);
     } finally { await browser.close(); await server.close(); }
   }, 60000);
