@@ -52,6 +52,7 @@ function fixture() {
   let keptCurrent = true;
   let captureAvailable = true;
   let freezeOutcome: 'frozen' | 'capacity' = 'frozen';
+  let protectionProof = true;
   let freezeSerial = 0;
   const retained = new Map<string, { attempt: CreativeAssignmentAttemptV1; draft: CreativeAssignmentDraftV1 }>();
   const rendered = (attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1) => {
@@ -60,7 +61,7 @@ function fixture() {
     const binding = { attempt, branchId: draft.branchId, graphDigest: draft.graphDigest, frameId: frame.frameId,
       renderGeneration: frameSerial, quality: 'exact' as const, contextManifestDigest: null };
     const kinds = ['whole-photo-exact' as const, ...(draft.graph.regions.length > 0 ? ['preserve-complement' as const] : []),
-      ...(draft.graph.protection ? ['protected-reference' as const] : [])];
+      ...(draft.graph.protection && protectionProof ? ['protected-reference' as const] : [])];
     return { code: 'draft-ready' as const, draft, frame, evidence: kinds.map(kind => ({ evidenceId: `native-${kind}`, binding,
       clauseIds: [], channel: 'mechanical' as const, kind, status: 'proven' as const, proofDigest: DIGEST, reason: null })) };
   };
@@ -158,6 +159,7 @@ function fixture() {
     frozen: () => frozen, setKeptCurrent: (value: boolean) => { keptCurrent = value; },
     setCaptureAvailable: (value: boolean) => { captureAvailable = value; },
     setFreezeOutcome: (value: 'frozen' | 'capacity') => { freezeOutcome = value; },
+    setProtectionProof: (value: boolean) => { protectionProof = value; },
     setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; } };
 }
 
@@ -291,6 +293,45 @@ describe('Creative Partner protected appearance on the product path', () => {
     expect(await f.session.protection.acceptUpdate()).toBe(false);
     expect(f.session.protection.getView().held).toEqual(first);
     expect(f.session.protection.getView().failure).toBe('capacity');
+  });
+
+  it('refuses to adopt an appearance that was never shown', async () => {
+    const f = fixture();
+    await protectedReady(f);
+    expect(await f.session.protection.protect()).toBe(true);
+    const first = f.session.protection.getView().held!;
+    const view = f.session.client.getView();
+    f.session.client.dispatch({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext! });
+    await f.request('Cool the sky');
+    await f.keep();
+    // A newer kept appearance exists and Update is offered, but nothing was shown yet.
+    expect(f.session.protection.getView().canUpdate).toBe(true);
+    expect(f.session.protection.getView().pending).toBeNull();
+    expect(await f.session.protection.acceptUpdate()).toBe(false);
+    expect(f.session.protection.getView().held).toEqual(first);
+    expect(vi.mocked(f.adapter.freezeProtection)).toHaveBeenCalledTimes(1);
+  });
+
+  it('never offers Keep for a protected draft whose protection was not proven', async () => {
+    const f = fixture();
+    await protectedReady(f);
+    expect(await f.session.protection.protect()).toBe(true);
+    const first = f.session.protection.getView().held!;
+    f.setProtectionProof(false);
+    const view = f.session.client.getView();
+    f.session.client.dispatch({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext! });
+    await f.request('Cool the sky');
+    // The protected graph really was rendered — the private host prepared it with
+    // its binding — and it is still refused, with no review and no Keep.
+    const calls = vi.mocked(f.adapter.native.prepare).mock.calls;
+    const prepared = calls[calls.length - 1]?.[1];
+    expect(prepared?.graph.protection).toEqual({ regionId: 'face-region', referenceBranchId: first.branchId,
+      referenceFrameId: first.referenceFrameId, referenceGraphDigest: first.graphDigest });
+    expect(f.session.client.getView().refusal).toBe('proof-unavailable');
+    expect(f.session.client.getView().publicationReview).toBeNull();
+    expect(f.session.client.getView().actions.keep).toEqual({ enabled: false, reason: 'proof-unavailable' });
+    // Nothing was published: the commit anchor is still the appearance that was kept.
+    expect(f.adapter.readOnlyKeptGraph()?.draft.branchId).toBe(first.branchId);
   });
 
   it('releases the protection only when asked, and then stops constraining later work', async () => {
