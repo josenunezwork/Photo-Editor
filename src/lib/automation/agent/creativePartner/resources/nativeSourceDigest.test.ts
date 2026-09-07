@@ -144,13 +144,16 @@ describe('bounded native-order source digest', () => {
     expect(await digestCreativePartnerNativeSourceV1({ ...over.input,
       readTileInto: async (tile, target) => await honest(tile, target) && tile.width * (tile.height + 1) })).toBeNull();
     expect(over.pool.snapshot().reservedBytes).toBe(0);
-    // Compensating reports still refuse: the over-claim is caught even though the frame total is exact.
+    // Compensating reports still refuse, and only the per-tile term can refuse them: one tile over by
+    // a pixel and the next under by a pixel leaves the frame total exact, so the completeness tally
+    // sees nothing wrong. Without the per-tile check this digest would be returned.
     const compensating = fixture('rgba8', 300, 260);
     const source = compensating.input.readTileInto;
     let index = 0;
     expect(await digestCreativePartnerNativeSourceV1({ ...compensating.input,
       readTileInto: async (tile, target) => await source(tile, target)
-        && tile.width * tile.height + (index++ === 0 ? 1 : -1) })).toBeNull();
+        && tile.width * tile.height + [1, -1, 0, 0][index++]! })).toBeNull();
+    expect(compensating.pool.snapshot().reservedBytes).toBe(0);
   });
 
   it('rechecks source drift after native capture and releases cancelled pending reads', async () => {
