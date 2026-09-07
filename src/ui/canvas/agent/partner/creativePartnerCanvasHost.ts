@@ -27,7 +27,8 @@ import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/cre
 import { createCreativePartnerContextHostV1 } from './creativePartnerContextHost';
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
-import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
+import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1, CreativePartnerRegionReviewV1,
+  CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
 
 /**
  * One settled progressive display: the actual full-resolution displayed pixels are
@@ -214,7 +215,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const protectionUnavailable = (): 'not-admitted' | 'no-area' | 'no-kept-appearance' | 'busy' | 'source-changed' | null => {
     const view = controller.client.getView();
     const kept = keptGraph();
-    if ((view.currentDraft?.graph.regions.length ?? 0) === 0 && (kept?.draft.graph.regions.length ?? 0) === 0) return 'no-area';
+    // Use This Area binds the target before any correction has been rendered against
+    // it, so the active target counts as a reviewed area on its own; the offer must
+    // appear the moment the area exists, not only once a draft names it.
+    const reviewed = view.scope.kind === 'region'
+      || (view.currentDraft?.graph.regions.length ?? 0) > 0 || (kept?.draft.graph.regions.length ?? 0) > 0;
+    if (!reviewed) return 'no-area';
     if (!creativePartnerProtectionAdmittedV1()) return 'not-admitted';
     if (disposed || recovering || publishing || protectionWorking || currentRegion) return 'busy';
     if (!native || !environmentCurrent() || view.sourceStatus !== 'current') return 'source-changed';
@@ -261,24 +267,38 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     } catch { protectionFailure = 'proof-unavailable'; return false; }
     finally { protectionWorking = false; notifyProtection(); }
   };
+  /**
+   * A stable snapshot. `useSyncExternalStore` re-reads the getter on every render and
+   * treats a new object as a new value, so recomputing this view unconditionally would
+   * re-render forever. The equal-value case returns the previous object identity.
+   */
+  let protectionView: CreativePartnerProtectionViewV1 | null = null;
+  let protectionViewJson = '';
+  const readProtectionView = (): CreativePartnerProtectionViewV1 => {
+    const kept = keptGraph();
+    const unavailable = protectionUnavailable();
+    const newerKept = !!heldProtection && !!kept && kept.isCurrent()
+      && (kept.draft.branchId !== heldProtection.binding.referenceBranchId || kept.draft.graphDigest !== heldProtection.binding.referenceGraphDigest);
+    return Object.freeze({
+      held: heldProtection ? Object.freeze({ regionId: heldProtection.regionId, branchId: heldProtection.binding.referenceBranchId,
+        graphDigest: heldProtection.binding.referenceGraphDigest, referenceFrameId: heldProtection.binding.referenceFrameId,
+        thumbnailUrl: heldProtection.thumbnailUrl, thumbnailWidth: heldProtection.thumbnailWidth, thumbnailHeight: heldProtection.thumbnailHeight }) : null,
+      pending: proposed ? Object.freeze({ regionId: proposed.regionId, branchId: proposed.branchId, graphDigest: proposed.graphDigest,
+        referenceFrameId: null, thumbnailUrl: proposed.thumbnailUrl,
+        thumbnailWidth: proposed.thumbnailWidth, thumbnailHeight: proposed.thumbnailHeight }) : null,
+      canProtect: !heldProtection && unavailable === null,
+      canUpdate: newerKept && unavailable === null,
+      unavailable: heldProtection && unavailable === 'no-kept-appearance' ? null : unavailable,
+      failure: protectionFailure, working: protectionWorking,
+    });
+  };
   const protection = Object.freeze({
-    getView() {
-      const kept = keptGraph();
-      const unavailable = protectionUnavailable();
-      const newerKept = !!heldProtection && !!kept && kept.isCurrent()
-        && (kept.draft.branchId !== heldProtection.binding.referenceBranchId || kept.draft.graphDigest !== heldProtection.binding.referenceGraphDigest);
-      return Object.freeze({
-        held: heldProtection ? Object.freeze({ regionId: heldProtection.regionId, branchId: heldProtection.binding.referenceBranchId,
-          graphDigest: heldProtection.binding.referenceGraphDigest, referenceFrameId: heldProtection.binding.referenceFrameId,
-          thumbnailUrl: heldProtection.thumbnailUrl, thumbnailWidth: heldProtection.thumbnailWidth, thumbnailHeight: heldProtection.thumbnailHeight }) : null,
-        pending: proposed ? Object.freeze({ regionId: proposed.regionId, branchId: proposed.branchId, graphDigest: proposed.graphDigest,
-          referenceFrameId: null, thumbnailUrl: proposed.thumbnailUrl,
-          thumbnailWidth: proposed.thumbnailWidth, thumbnailHeight: proposed.thumbnailHeight }) : null,
-        canProtect: !heldProtection && unavailable === null,
-        canUpdate: newerKept && unavailable === null,
-        unavailable: heldProtection && unavailable === 'no-kept-appearance' ? null : unavailable,
-        failure: protectionFailure, working: protectionWorking,
-      });
+    getView(): CreativePartnerProtectionViewV1 {
+      const next = readProtectionView();
+      const json = JSON.stringify(next);
+      if (protectionView && json === protectionViewJson) return protectionView;
+      protectionView = next; protectionViewJson = json;
+      return next;
     },
     subscribe(listener: () => void) { protectionListeners.add(listener); return () => { protectionListeners.delete(listener); }; },
     async protect() { return heldProtection ? false : freezeAgainstKept(); },

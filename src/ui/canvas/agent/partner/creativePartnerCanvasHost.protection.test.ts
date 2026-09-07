@@ -166,6 +166,8 @@ async function protectedReady(f: ReturnType<typeof fixture>) {
   expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
   await f.request('Make it brighter');
   const region = await f.acceptArea('face-region');
+  // Use This Area alone makes the offer real: the reason is the missing Keep, not a missing area.
+  expect(f.session.protection.getView().unavailable).toBe('no-kept-appearance');
   const local = await f.request('Make this area cooler');
   expect(local.graph.regions.map(item => item.regionId)).toEqual([region.regionId]);
   await f.keep();
@@ -188,6 +190,20 @@ describe('Creative Partner protected appearance on the product path', () => {
     expect(vi.mocked(f.adapter.freezeProtection).mock.calls[0]![0].frame).toBeUndefined();
   });
 
+  it('returns one stable snapshot per settled state, so a subscriber cannot loop', async () => {
+    const f = fixture();
+    // `useSyncExternalStore` re-reads the getter on every render and treats a new
+    // object as a new value; an unmemoised view re-renders the mounted control forever.
+    expect(f.session.protection.getView()).toBe(f.session.protection.getView());
+    await protectedReady(f);
+    const beforeProtect = f.session.protection.getView();
+    expect(f.session.protection.getView()).toBe(beforeProtect);
+    expect(await f.session.protection.protect()).toBe(true);
+    const afterProtect = f.session.protection.getView();
+    expect(afterProtect).not.toBe(beforeProtect);
+    expect(f.session.protection.getView()).toBe(afterProtect);
+  });
+
   it('refuses to protect before a Keep, and says so without touching the reviewed area', async () => {
     const f = fixture();
     expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
@@ -196,6 +212,8 @@ describe('Creative Partner protected appearance on the product path', () => {
     const local = await f.request('Make this area cooler');
     expect(f.session.protection.getView()).toMatchObject({ canProtect: false, unavailable: 'no-kept-appearance' });
     expect(await f.session.protection.protect()).toBe(false);
+    // The offer exists from Use This Area onward, before any correction names the area.
+    expect(f.session.protection.getView().unavailable).not.toBe('no-area');
     expect(f.adapter.freezeProtection).not.toHaveBeenCalled();
     expect(f.session.client.getView().currentDraft?.graph.regions.map(region => region.regionId)).toEqual(['face-region']);
     expect(f.session.client.getView().currentDraft?.graphDigest).toBe(local.graphDigest);
