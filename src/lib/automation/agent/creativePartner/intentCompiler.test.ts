@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
-import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
+import { applyCreativeAssignmentOperationValuesV1, interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
   return { attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [] },
@@ -92,5 +92,56 @@ describe('bounded local assignment interpretation', () => {
     const input = request('Warm it');
     expect(interpretCreativeAssignmentLocallyV1({ ...input, attempt: { ...input.attempt, intentRevision: 2 } })).toEqual({ code: 'refused', reason: 'invalid-input' });
     expect(interpretCreativeAssignmentLocallyV1(request(Array(9).fill('warm it').join(' and ')))).toEqual({ code: 'refused', reason: 'capacity' });
+  });
+
+  it.each([
+    ['Increase contrast', { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 100 }],
+    ['Set brightness to -10%', { kind: 'brightness-contrast', brightnessPermille: -100, contrastPermille: 0 }],
+    ['Boost vibrance', { kind: 'vibrance', vibrancePermille: 100, saturationPermille: 0 }],
+    ['Reduce saturation', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -100 }],
+    ['Add clarity', { kind: 'clarity', amountPermille: 100, radiusPixels: 8 }],
+    ['Blur the whole photo by 2 pixels', { kind: 'gaussian-blur', stdDevMilliPixels: 2000 }],
+    ['Make it sharper', { kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0 }],
+  ])('understands %s without promoting an unqualified native scope', (text, operation) => {
+    const result = interpret(request(text as string));
+    expect(result.brief.clauses[0]).toMatchObject({ operation, support: 'guided', assessment: 'unserved' });
+    expect(result.graph.operations).toHaveLength(0);
+  });
+  it.each(['Set contrast to 31%', 'Blur it by 25 pixels', 'Set clarity to 40%', 'Sharpen it to 151%', 'Set blur to 10%'])('retains an out-of-range operation as unserved: %s', text => {
+    const result = interpret(request(text));
+    expect(result.brief.clauses[0]!.support).toBe('needs-clarification'); expect(result.graph.operations).toHaveLength(0);
+  });
+  it('preserves a coupled parameter when changing only its sibling', () => {
+    const input = request('Increase contrast by 10%');
+    const result = interpret({ ...input, graph: { ...input.graph, operations: [{ kind: 'brightness-contrast', brightnessPermille: 120, contrastPermille: 50, instanceId: 'prior', scope: { kind: 'whole-photo' } }] } });
+    expect(result.brief.clauses[0]!.operation).toEqual({ kind: 'brightness-contrast', brightnessPermille: 120, contrastPermille: 150 });
+  });
+});
+
+describe('inert model or template operation application', () => {
+  it('uses the same stable replacement slots and never changes clause assessment', () => {
+    const first = interpret(request('Warm it'));
+    const input = steer(first, 'model request'), before = structuredClone(input);
+    const result = applyCreativeAssignmentOperationValuesV1(input, [{ kind: 'temperature', temperaturePermille: 40, tintPermille: 0 }, { kind: 'exposure', exposureMilliEv: 250 }], ['local-new-warmth', 'local-new-exposure']);
+    expect(result).toMatchObject({ sourceDigest: first.graph.sourceDigest, operations: [
+      { kind: 'exposure', instanceId: 'local-new-exposure', exposureMilliEv: 250 },
+      { kind: 'temperature', instanceId: first.graph.operations[0]!.instanceId, temperaturePermille: 40 },
+    ] });
+    expect(input).toEqual(before);
+  });
+  it('binds only the explicit accepted scope, retaining unrelated global slots', () => {
+    const first = interpret(request('Warm it')), input = steer(first, 'model request');
+    const current = { ...input, graph: { ...input.graph, regions: [creativeAssignmentRegionFixtureV1()] }, scope: { kind: 'region' as const, regionId: 'region-1' } };
+    const result = applyCreativeAssignmentOperationValuesV1(current, [{ kind: 'temperature', temperaturePermille: -100, tintPermille: 0 }], ['local-area']);
+    expect(result).toMatchObject({ operations: [first.graph.operations[0], { instanceId: 'local-area', scope: current.scope, temperaturePermille: -100 }] });
+    expect(applyCreativeAssignmentOperationValuesV1({ ...current, scope: { kind: 'region', regionId: 'missing' } }, [{ kind: 'exposure', exposureMilliEv: 100 }], ['new'])).toEqual({ code: 'refused', reason: 'needs-target' });
+  });
+  it('rejects model IDs, extra wire fields, duplicate kinds, unqualified operations and source tiers', () => {
+    const input = request('Warm it'), value = { kind: 'exposure' as const, exposureMilliEv: 100 };
+    expect(applyCreativeAssignmentOperationValuesV1(input, [value], ['invalid/native/id'])).toMatchObject({ code: 'refused' });
+    expect(applyCreativeAssignmentOperationValuesV1(input, [{ ...value, nativeId: 'injected' } as typeof value], ['new'])).toMatchObject({ code: 'refused' });
+    expect(applyCreativeAssignmentOperationValuesV1(input, [value, { ...value }], ['one', 'two'])).toMatchObject({ code: 'refused' });
+    expect(applyCreativeAssignmentOperationValuesV1(input, [{ kind: 'clarity', amountPermille: 100, radiusPixels: 8 }], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
+    expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, sourceTier: 'S3' } } }, [value], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
   });
 });
