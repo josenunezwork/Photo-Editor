@@ -131,3 +131,27 @@ test('CP18 public Ask: a real external selection revokes Keep and retains unsubm
   await expect(host.getByRole('button', { name: ASK_COPY.reconcile, exact: true })).toBeVisible();
   await expect(host.locator('form button[type="submit"]')).toBeDisabled();
 });
+
+test('CP18 public Ask: explicit second-photo admission recovers from a stale draft without publishing it', async ({ page }, testInfo) => {
+  await openFreshEditor(page);
+  const first = await importCcFixture(page, 'CP18 first source');
+  const host = await openPublicAsk(page);
+  await submitPublicAsk(page, 'Make it warmer');
+  await host.locator('[data-ask-composer="true"]').fill('Make it brighter');
+  const second = await importCcFixture(page, 'CP18 explicitly chosen second source');
+  expect(second.id).not.toBe(first.id);
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeDisabled();
+  await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Make it brighter');
+  const reconcile = host.getByRole('button', { name: ASK_COPY.reconcile, exact: true });
+  await expectCcHitTarget(reconcile);
+  await reconcile.click();
+  await expect(host.locator('form button[type="submit"]')).toBeEnabled();
+  expect(await readCcDocument(page)).toEqual(second);
+  await submitPublicAsk(page, 'Make it brighter');
+  expect(await readCcDocument(page)).toEqual(second);
+  const kept = await keepPublicAsk(page, 1);
+  expect(kept.id).toBe(second.id);
+  expect(kept.layers[0]!.sourceHash).toBe(second.layers[0]!.sourceHash);
+  expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['exposure']);
+  await attachCpEvidence(testInfo, 'source-switch-receipts.json', JSON.stringify({ first, second, kept }), 'application/json');
+});
