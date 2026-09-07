@@ -3,8 +3,17 @@ import { expect, type Page, type TestInfo } from '@playwright/test';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import { manualChunkForPinnedSource } from '../../vite.config';
+import { isAgentExperienceOnDemandChunkName, isAgentLookOnDemandChunkName, isAgentRunOnDemandChunkName } from '../../scripts/chunk-policy';
 import { ccBytesHash, ccSourceFixture, expectCcHitTarget, readCcDocument } from './cc-fixtures';
 import { canvasArtifact } from './helpers';
+
+/** Directory names include eager contracts; the reviewed chunk registry owns family membership. */
+export function cpIsAgentFamilyRequest(path: string): boolean {
+  const chunk = manualChunkForPinnedSource(path);
+  return chunk !== undefined && (isAgentRunOnDemandChunkName(chunk)
+    || isAgentExperienceOnDemandChunkName(chunk) || isAgentLookOnDemandChunkName(chunk));
+}
 
 /** Persist passing evidence too: list reporters alone discard body attachments. */
 export async function attachCpEvidence(testInfo: TestInfo, name: string, body: string | Buffer, contentType: string) {

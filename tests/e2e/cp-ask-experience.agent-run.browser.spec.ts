@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
-import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
 
 test('CP18 public Ask: reviewed local Keep survives later global Keep and native Undo/Redo', async ({ page }, testInfo) => {
@@ -62,16 +62,18 @@ test('CP18 public Ask: reviewed local Keep survives later global Keep and native
 });
 
 test('CP18 public Ask: no-photo words and the same composer survive editor panels and explicit import', async ({ page }, testInfo) => {
-  const agentRequests: string[] = [];
+  const sourceRequests: string[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
-    if (/\/src\/(?:lib\/automation\/agent\/|ui\/automation\/agentRun\/|ui\/canvas\/agent\/|automationRuntime\/creativePartner\/)/u.test(path)) agentRequests.push(path);
+    if (path.startsWith('/src/')) sourceRequests.push(path);
   });
   await openFreshEditor(page);
   await expect.poll(() => page.evaluate(async () => (await import('/src/state/libraryStore.ts')).useLibraryStore.getState().hydrated)).toBe(true);
+  const agentRequests = sourceRequests.filter(cpIsAgentFamilyRequest);
   expect(agentRequests).toEqual([]);
-  await attachCpEvidence(testInfo, 'empty-hub-agent-requests.json', JSON.stringify(agentRequests), 'application/json');
+  await attachCpEvidence(testInfo, 'empty-hub-agent-requests.json', JSON.stringify({ sourceRequests, agentRequests }), 'application/json');
   const host = await openPublicAsk(page, 'hub');
+  expect(sourceRequests.filter(cpIsAgentFamilyRequest).length).toBeGreaterThan(0);
   const composer = host.locator('[data-ask-composer="true"]');
   const node = await composer.elementHandle();
   await composer.fill('Make it warmer');
