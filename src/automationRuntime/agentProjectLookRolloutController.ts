@@ -17,6 +17,7 @@
  * transient document is open.
  */
 
+import { awaitSeriesRunnerHold } from '@/lib/automation/recipe/bridge';
 import type { CreativeSeriesLiveExecutionV1 } from '@/lib/automation/project/jobs/creativeSeriesJobPort';
 import { CREATIVE_SERIES_RUNTIME_COPY } from '@/lib/automation/project/jobs/creativeSeriesRuntimeCopy';
 import { createId } from '@/model/Layer';
@@ -105,6 +106,11 @@ export function createProjectLookRolloutGateV1(
   return {
     hasLiveGrant: (jobId) => registry.hasLiveGrant(jobId, now()) || creativeSeriesExecutions.get(jobId)?.hasLiveGrant() === true,
     prepareSeriesTarget: async (jobId, plan, project, items, refId, port) => {
+      // R113 -- the development-only bridge hold, read before this target is
+      // admitted and so before any of its work begins. Dead branch in every
+      // production build; see docs/agents/e2e-discipline.md and
+      // src/lib/automation/recipe/bridge.ts for the standing absence proof.
+      if (import.meta.env.DEV) await awaitSeriesRunnerHold();
       const execution = creativeSeriesExecutions.get(jobId);
       const prepared = await execution?.prepareTarget(plan, project, items, refId, port);
       if (!execution || !prepared) return null;

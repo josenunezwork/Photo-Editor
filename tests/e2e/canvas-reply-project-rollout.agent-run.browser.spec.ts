@@ -463,11 +463,35 @@ test(story === 'changed-anchor' ? 'refuses fresh remaining acceptance when the e
     await stopControl.scrollIntoViewIfNeeded();
     await expect(stopControl).toBeEnabled();
   }
+  /*
+   * R113 — the warmed press narrowed the window and did not close it: the race
+   * returned about one run in three even alone, because the runner saturates
+   * the same main thread Playwright's actionability polling needs. So take the
+   * development-only bridge hold BEFORE the acceptance press. The runner then
+   * reaches its first target's admission and suspends there, having committed
+   * nothing; Stop lands against work that certainly remains; the release lets
+   * it read the revoked grant and park. The release stays in page scope
+   * because a function cannot cross `page.evaluate`.
+   *
+   * Measured: 24/24 runs (20 quiet, 4 under 24 CPU spinners) parked with all
+   * three accepted targets uncommitted. Releasing before Stop instead put a
+   * committed target back in 5 of 6 runs — the race, exactly.
+   */
+  if (stopRemaining) {
+    await page.waitForFunction(() => typeof window.__gimpshopSeriesRunnerHold === 'function');
+    await page.evaluate(() => {
+      window.__gimpshopSeriesRunnerReleaseHold = window.__gimpshopSeriesRunnerHold!();
+    });
+  }
   await manifest.getByRole('button', { name: MANIFEST.accept(stopRemaining ? 3 : 1), exact: true }).click();
   await expect(manifest.getByText(MANIFEST.submitted)).toBeVisible();
   if (stopRemaining) {
     await workspace.getByRole('button', { name: INTENT.stopRemaining, exact: true }).click();
     await expect(workspace.getByText(INTENT.stoppedSubmitted, { exact: true })).toBeVisible();
+    await page.evaluate(() => {
+      window.__gimpshopSeriesRunnerReleaseHold?.();
+      delete window.__gimpshopSeriesRunnerReleaseHold;
+    });
     await expect.poll(async () => page.evaluate(async () => {
       const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts');
       return (await automationJobsDatabase.list()).jobs.find((job) => job.plan.kind === 'creative-series-adaptation-v1')?.status;
