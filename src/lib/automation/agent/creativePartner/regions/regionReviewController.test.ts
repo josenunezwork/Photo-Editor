@@ -43,6 +43,11 @@ describe('one-area detached review lifecycle', () => {
     expect(f.controller.stageRectangle({ x: 0, y: 0, w: 4, h: 3 })).toBe(false);
     const second = fixture({ retainedRegionCount: 1 });
     expect(second.controller.getView().phase).toBe('capacity');
+    // The bound follows the release the build actually offers; a caller that states
+    // none keeps the one-area W1 bound, so a missing value can never widen it.
+    expect(fixture({ retainedRegionCount: 1, maximumRegionBindings: 3 }).controller.getView().phase).toBe('marking');
+    expect(fixture({ retainedRegionCount: 3, maximumRegionBindings: 3 }).controller.getView().phase).toBe('capacity');
+    expect(fixture({ retainedRegionCount: 0, maximumRegionBindings: 0 }).controller.getView().phase).toBe('unavailable');
     expect(second.controller.stageRectangle(rect)).toBe(false);
     expect(await second.controller.accept()).toBeNull();
     expect(second.releaseRegion).not.toHaveBeenCalled();

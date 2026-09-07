@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
@@ -55,6 +55,14 @@ function unboundView(): CreativeAssignmentViewV1 {
   return { ...view, actions: { ...view.actions, submit: { enabled: false, reason: 'needs-source' }, steer: { enabled: false, reason: 'needs-source' } } };
 }
 
+/** No area is reviewed in these fixtures, so the protected-area section renders nothing. */
+function protectionFixture(overrides: Partial<ReturnType<CreativePartnerProtectionControlsV1['getView']>> = {}): CreativePartnerProtectionControlsV1 {
+  const view = { held: null, pending: null, canProtect: false, canUpdate: false,
+    unavailable: 'no-area' as const, failure: null, working: false, ...overrides };
+  return { getView: () => view, subscribe: () => () => undefined, protect: vi.fn(async () => false),
+    proposeUpdate: vi.fn(async () => false), acceptUpdate: vi.fn(async () => false), cancelUpdate: vi.fn(), release: vi.fn(() => false) };
+}
+
 function sessionFixture(consumed: ReturnType<CreativePartnerCanvasSessionV1['context']['getConsumed']> = null) {
   const view = unboundView();
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
@@ -65,6 +73,7 @@ function sessionFixture(consumed: ReturnType<CreativePartnerCanvasSessionV1['con
     context: { getConsumed: () => consumed, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
     demonstration: createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined, reconciled: () => false, assignment: { client: { getView: () => view, subscribe: () => () => undefined, dispatch }, host: { notify: vi.fn(), dispose: vi.fn() } } }),
     provider: { getView: () => providerView, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: vi.fn(() => false), cancel: vi.fn() },
+    protection: protectionFixture(),
     client: { getView: () => view, subscribe: () => () => undefined, dispatch },
     admitSource, keep: vi.fn(async review => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const })),
     createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(),
@@ -120,6 +129,7 @@ function liveSessionFixture(demonstration?: DemonstrationWorkspaceControllerV1) 
       subscribeInvalidation: () => () => undefined, reconciled: () => false,
       assignment: { client, host: { notify: vi.fn(), dispose: vi.fn() } } }),
     provider: { getView: () => providerView, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: vi.fn(() => false), cancel: vi.fn() },
+    protection: protectionFixture(),
     client,
     admitSource: vi.fn(async () => ({ code: 'admitted' as const })),
     keep: vi.fn(async review => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const })),

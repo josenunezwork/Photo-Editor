@@ -33,6 +33,12 @@ export interface RegionReviewControllerOptionsV1 extends CreativeAssignmentRegio
   /** Exact object returned by the native host. Never clone this private lookup key. */
   readonly frame: CreativeAssignmentFrameV1;
   readonly retainedRegionCount: number;
+  /**
+   * How many retained bindings the running release admits. The host reads it from the
+   * capability registry; the default keeps the one-area W1 bound for every caller that
+   * does not state one, so a missing value can never widen the envelope.
+   */
+  readonly maximumRegionBindings?: number;
   readonly allocateId: (kind: 'region' | 'acceptance') => string;
   readonly localMatcher?: RegionLocalMatchPortV1;
 }
@@ -54,8 +60,10 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
   let pending: AbortController | null = null;
   let disposed = false;
   const listeners = new Set<() => void>();
+  const bound = options.maximumRegionBindings ?? 1;
   const phase: RegionReviewPhaseV1 = !Number.isSafeInteger(options.retainedRegionCount) || options.retainedRegionCount < 0
-    ? 'unavailable' : options.retainedRegionCount >= 1 ? 'capacity'
+    || !Number.isSafeInteger(bound) || bound < 1
+    ? 'unavailable' : options.retainedRegionCount >= bound ? 'capacity'
       : !regionGridIsAdmittedV1(source.width, source.height) || frame.quality !== 'exact' ? 'unavailable' : 'marking';
   let view: RegionReviewViewV1 = Object.freeze({ phase, width: source.width, height: source.height,
     maskGeneration: 0, canAccept: false, invalidGeometry: false, support: null,

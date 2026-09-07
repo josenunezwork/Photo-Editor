@@ -18,6 +18,57 @@ export interface CreativePartnerRegionReviewV1 {
   readonly controller: RegionReviewControllerV1;
 }
 
+/**
+ * The appearance a protection preserves. It is always an appearance the person
+ * inspected and kept — the live commit anchor — never the immutable admitted
+ * source and never an unkept draft (CP0 §3, CP1 §9).
+ */
+export interface CreativePartnerProtectedAppearanceV1 {
+  readonly regionId: string;
+  readonly branchId: string;
+  readonly graphDigest: string;
+  /** The private native reference frame; a proposed appearance has not frozen one yet. */
+  readonly referenceFrameId: string | null;
+  /** Bounded local PNG data URL of that exact appearance; never sent anywhere. */
+  readonly thumbnailUrl: string;
+  readonly thumbnailWidth: number;
+  readonly thumbnailHeight: number;
+}
+
+export type CreativePartnerProtectionUnavailableV1 =
+  | 'not-admitted' | 'no-area' | 'no-kept-appearance' | 'busy' | 'source-changed';
+
+export interface CreativePartnerProtectionViewV1 {
+  readonly held: CreativePartnerProtectedAppearanceV1 | null;
+  /** A newer inspected appearance offered for an explicit visual decision; holds nothing. */
+  readonly pending: CreativePartnerProtectedAppearanceV1 | null;
+  readonly canProtect: boolean;
+  /** True only when a newer kept appearance exists and a protection is already held. */
+  readonly canUpdate: boolean;
+  readonly unavailable: CreativePartnerProtectionUnavailableV1 | null;
+  readonly failure: CreativeAssignmentRefusalV1 | null;
+  readonly working: boolean;
+}
+
+/**
+ * Protection is an ongoing constraint, so it lives beside the assignment rather
+ * than inside one correction. Every member here either reads state or performs an
+ * explicit gesture; none of them can publish, keep, or advance the reference on
+ * its own.
+ */
+export interface CreativePartnerProtectionControlsV1 {
+  getView(): CreativePartnerProtectionViewV1;
+  subscribe(listener: () => void): () => void;
+  /** Freezes the active reviewed area against the appearance last kept. */
+  protect(): Promise<boolean>;
+  /** Offers the newer kept appearance for a decision. Changes no reference. */
+  proposeUpdate(): Promise<boolean>;
+  /** The explicit visual decision CP1 §9 requires before a reference may advance. */
+  acceptUpdate(): Promise<boolean>;
+  cancelUpdate(): void;
+  release(): boolean;
+}
+
 export interface CreativePartnerTasteReviewV1 {
   readonly decisionId: string;
   readonly axis: 'temperature' | 'exposure';
@@ -54,6 +105,7 @@ export interface CreativePartnerProviderControlsV1 {
 export interface CreativePartnerCanvasSessionV1 {
   readonly client: CreativeAssignmentClientV1;
   readonly provider: CreativePartnerProviderControlsV1;
+  readonly protection: CreativePartnerProtectionControlsV1;
   readonly demonstration: DemonstrationWorkspaceControllerV1;
   readonly context: Readonly<{ getConsumed: () => Readonly<{ manifest: ProjectContextManifestV1; dependencies: readonly ContextDependencyV1[] }> | null; install: ProjectContextControllerOptions['installContext']; invalidate: () => void;
     canCaptureDirection: () => boolean;

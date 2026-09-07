@@ -10,12 +10,14 @@ import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/cre
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
-import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1,
-  CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusalV1,
+  CreativeAssignmentRegionV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { screenTasteComparisonV1 } from '@/lib/automation/agent/creativePartner/taste/tasteComparisonProjection';
 import { tasteCoordinateValueV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { createLocalRegionMatcherAdapterV1 } from '@/ui/automation/agentRun/creative/partner/regions/localRegionMatcherAdapter';
 import { createRegionReviewControllerV1, type RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
+import { applyCreativePartnerProtectionV1, creativePartnerNativeStrategyV1, creativePartnerProtectionAdmittedV1,
+  creativePartnerRegionBindingLimitV1, CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1 } from '@/lib/automation/agent/creativePartner/regions/regionProtection';
 import { createId } from '@/model/Layer';
 import { createSelectionFromMask, type PointShape, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -130,7 +132,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     admission += 1;
     nativeReview = null; reviewFrameId = null;
     clearProgressive();
-    clearRegion(); clearTaste(); provider.invalidate();
+    clearRegion(); clearTaste(); dropProtection(); provider.invalidate();
     controller.host.notify({ type: 'source-invalidated', available });
   };
   const registeredFrameFor = (shown: CreativeAssignmentFrameV1 | null): NativeFrame | null => {
@@ -171,6 +173,153 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return Object.freeze({ displayId: held.displayId, attemptId: held.attemptId, branchId: held.branchId, graphDigest: held.graphDigest });
   };
 
+  /**
+   * The ongoing protected appearance (CP0 §3, CP1 §9, ADR 0082). It is deliberately
+   * session state rather than draft state: it survives corrections, it is applied to
+   * every graph this host interprets, and only an explicit gesture creates, advances
+   * or releases it. The private native reference lives in the adapter; what is held
+   * here is its binding plus the bounded thumbnail the person actually inspected.
+   */
+  type HeldProtection = Readonly<{ binding: NonNullable<CreativeAssignmentGraphV1['protection']>; regionId: string;
+    thumbnailUrl: string; thumbnailWidth: number; thumbnailHeight: number }>;
+  type ProposedProtection = Readonly<{ regionId: string; branchId: string; graphDigest: string;
+    thumbnailUrl: string; thumbnailWidth: number; thumbnailHeight: number }>;
+  let heldProtection: HeldProtection | null = null;
+  let proposed: ProposedProtection | null = null;
+  let protectionWorking = false;
+  let protectionFailure: CreativeAssignmentRefusalV1 | null = null;
+  const protectionListeners = new Set<() => void>();
+  const notifyProtection = () => { for (const listener of [...protectionListeners]) listener(); };
+  const dropProtection = () => {
+    if (!heldProtection && !proposed && !protectionFailure) return;
+    if (heldProtection && native) native.releaseProtection(heldProtection.binding);
+    heldProtection = null; proposed = null; protectionFailure = null; notifyProtection();
+  };
+  const keptGraph = () => native && environmentCurrent() ? native.readOnlyKeptGraph() : null;
+  /** The reviewed area a protection names: the active target, or the only kept area. */
+  const protectionTarget = (): CreativeAssignmentRegionV1 | null => {
+    const kept = keptGraph();
+    if (!kept || !kept.isCurrent()) return null;
+    const regions = kept.draft.graph.regions;
+    const scope = controller.client.getView().scope;
+    const scoped = scope.kind === 'region' ? regions.find(region => region.regionId === scope.regionId) : undefined;
+    return scoped ?? (regions.length === 1 ? regions[0]! : null);
+  };
+  /**
+   * “No reviewed area yet” is reported before anything else, so presentation can stay
+   * silent until the person actually has an area — and so a build that cannot qualify a
+   * frozen protection says exactly that, at the moment it is asked, instead of hiding
+   * the offer and leaving the reason unsaid.
+   */
+  const protectionUnavailable = (): 'not-admitted' | 'no-area' | 'no-kept-appearance' | 'busy' | 'source-changed' | null => {
+    const view = controller.client.getView();
+    const kept = keptGraph();
+    if ((view.currentDraft?.graph.regions.length ?? 0) === 0 && (kept?.draft.graph.regions.length ?? 0) === 0) return 'no-area';
+    if (!creativePartnerProtectionAdmittedV1()) return 'not-admitted';
+    if (disposed || recovering || publishing || protectionWorking || currentRegion) return 'busy';
+    if (!native || !environmentCurrent() || view.sourceStatus !== 'current') return 'source-changed';
+    // An open decision that still needs an answer is already reported as a non-idle
+    // execution; a Partial listing that survives its own Keep is not a busy state.
+    if (view.execution !== 'idle') return 'busy';
+    if (!kept || !kept.isCurrent()) return 'no-kept-appearance';
+    return protectionTarget() ? null : 'no-area';
+  };
+  /**
+   * The bounded picture of the appearance a protection preserves. It is captured from
+   * the live commit anchor through the adapter's own committed-capture path, which
+   * refuses unless the captured bytes still hash to the current source digest — so a
+   * thumbnail can never show one appearance while the frozen reference holds another.
+   */
+  const captureKeptAppearance = async (adapter: CreativePartnerCandidateAdapterV1,
+    kept: NonNullable<ReturnType<CreativePartnerCandidateAdapterV1['readOnlyKeptGraph']>>, signal: AbortSignal) => {
+    const input = controller.client.getView().inputContext;
+    if (!input) return null;
+    const attempt: CreativeAssignmentAttemptV1 = Object.freeze({ sessionId, assignmentId, intentRevision: input.intentRevision,
+      workEpoch: input.workEpoch, attemptId: createId('cp-protection-reference'), source: adapter.getSource(),
+      parentBranchId: input.parentBranchId, origin: 'local' });
+    const capture = await adapter.captureProviderImage({ attempt, role: 'derived', committedBranchId: kept.draft.branchId }, signal);
+    if (capture.code !== 'captured' || !capture.isCurrent() || adapter !== native || !kept.isCurrent()) return null;
+    return Object.freeze({ thumbnailUrl: capture.capture.dataUrl, thumbnailWidth: capture.part.width, thumbnailHeight: capture.part.height });
+  };
+  const freezeAgainstKept = async (): Promise<boolean> => {
+    if (protectionUnavailable() !== null) return false;
+    const adapter = native, kept = keptGraph(), region = protectionTarget();
+    if (!adapter || !kept || !region) return false;
+    protectionWorking = true; protectionFailure = null; notifyProtection();
+    const abort = new AbortController();
+    try {
+      const appearance = await captureKeptAppearance(adapter, kept, abort.signal);
+      if (!appearance) { protectionFailure = 'proof-unavailable'; return false; }
+      const frozen = await adapter.freezeProtection({ region, committedBranchId: kept.draft.branchId }, abort.signal);
+      if (frozen.code !== 'frozen') { protectionFailure = frozen.reason; return false; }
+      if (adapter !== native || disposed || !environmentCurrent() || !kept.isCurrent()) {
+        adapter.releaseProtection(frozen.protection); protectionFailure = 'stale-source'; return false;
+      }
+      heldProtection = Object.freeze({ binding: frozen.protection, regionId: region.regionId, ...appearance });
+      proposed = null;
+      return true;
+    } catch { protectionFailure = 'proof-unavailable'; return false; }
+    finally { protectionWorking = false; notifyProtection(); }
+  };
+  const protection = Object.freeze({
+    getView() {
+      const kept = keptGraph();
+      const unavailable = protectionUnavailable();
+      const newerKept = !!heldProtection && !!kept && kept.isCurrent()
+        && (kept.draft.branchId !== heldProtection.binding.referenceBranchId || kept.draft.graphDigest !== heldProtection.binding.referenceGraphDigest);
+      return Object.freeze({
+        held: heldProtection ? Object.freeze({ regionId: heldProtection.regionId, branchId: heldProtection.binding.referenceBranchId,
+          graphDigest: heldProtection.binding.referenceGraphDigest, referenceFrameId: heldProtection.binding.referenceFrameId,
+          thumbnailUrl: heldProtection.thumbnailUrl, thumbnailWidth: heldProtection.thumbnailWidth, thumbnailHeight: heldProtection.thumbnailHeight }) : null,
+        pending: proposed ? Object.freeze({ regionId: proposed.regionId, branchId: proposed.branchId, graphDigest: proposed.graphDigest,
+          referenceFrameId: null, thumbnailUrl: proposed.thumbnailUrl,
+          thumbnailWidth: proposed.thumbnailWidth, thumbnailHeight: proposed.thumbnailHeight }) : null,
+        canProtect: !heldProtection && unavailable === null,
+        canUpdate: newerKept && unavailable === null,
+        unavailable: heldProtection && unavailable === 'no-kept-appearance' ? null : unavailable,
+        failure: protectionFailure, working: protectionWorking,
+      });
+    },
+    subscribe(listener: () => void) { protectionListeners.add(listener); return () => { protectionListeners.delete(listener); }; },
+    async protect() { return heldProtection ? false : freezeAgainstKept(); },
+    /** Shows the newer kept appearance. Nothing is frozen and no reference moves. */
+    async proposeUpdate() {
+      if (!heldProtection || !protection.getView().canUpdate) return false;
+      const adapter = native, kept = keptGraph();
+      if (!adapter || !kept) return false;
+      protectionWorking = true; protectionFailure = null; notifyProtection();
+      const abort = new AbortController();
+      try {
+        const appearance = await captureKeptAppearance(adapter, kept, abort.signal);
+        if (!appearance || adapter !== native) { protectionFailure = 'proof-unavailable'; return false; }
+        proposed = Object.freeze({ regionId: heldProtection.regionId, branchId: kept.draft.branchId, graphDigest: kept.draft.graphDigest, ...appearance });
+        return true;
+      } catch { protectionFailure = 'proof-unavailable'; return false; }
+      finally { protectionWorking = false; notifyProtection(); }
+    },
+    /** CP1 §9: only this explicit decision may advance the reference. */
+    async acceptUpdate() {
+      const offered = proposed, kept = keptGraph();
+      if (!heldProtection || !offered || !kept || !kept.isCurrent()
+        || kept.draft.branchId !== offered.branchId || kept.draft.graphDigest !== offered.graphDigest) return false;
+      const previous = heldProtection;
+      heldProtection = null;
+      const frozen = await freezeAgainstKept();
+      if (!frozen) { heldProtection = previous; notifyProtection(); return false; }
+      proposed = null; notifyProtection();
+      return true;
+    },
+    cancelUpdate() { if (proposed) { proposed = null; notifyProtection(); } },
+    release() {
+      if (!heldProtection || !native) return false;
+      const released = native.releaseProtection(heldProtection.binding);
+      heldProtection = null; proposed = null; protectionFailure = null;
+      if (controller.client.getView().currentDraft?.graph.protection) controller.client.dispatch({ type: 'dismiss-preview' });
+      notifyProtection();
+      return released;
+    },
+  });
+
   const context = createCreativePartnerContextHostV1({ assignment: () => controller,
     changed: () => { nativeReview = null; reviewFrameId = null; clearProgressive(); clearRegion(); clearTaste(); provider.invalidate(); },
   });
@@ -185,7 +334,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async interpret(request, signal) {
       if (signal.aborted) return refused('cancelled');
       const interpreted = interpretCreativeAssignmentLocallyV1(request);
-      return interpreted.code === 'interpreted' ? applyCreativeAssignmentContextV1({ ...request, brief: interpreted.brief, graph: interpreted.graph }) : interpreted;
+      if (interpreted.code !== 'interpreted') return interpreted;
+      const contextual = applyCreativeAssignmentContextV1({ ...request, brief: interpreted.brief, graph: interpreted.graph });
+      if (contextual.code !== 'interpreted' || !heldProtection) return contextual;
+      // CP0 §3: the constraint is ongoing, so it is re-applied to every later correction
+      // — a global update that cannot carry it is refused rather than quietly dropping it.
+      const composed = applyCreativePartnerProtectionV1({ graph: contextual.graph, protection: heldProtection.binding });
+      return composed.code === 'composed' ? { ...contextual, graph: composed.graph }
+        : refused(CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1[composed.reason]);
     },
     async propose(request, signal) {
       if (signal.aborted) return refused('cancelled');
@@ -312,7 +468,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         || live.bridge !== environment.bridge || live.renderer !== environment.renderer || live.documentEpoch !== environment.documentEpoch
         || live.contextGeneration !== environment.contextGeneration) return false;
       bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
-      nativeReview = null; reviewFrameId = null; frames.clear(); clearRegion(); clearTaste();
+      nativeReview = null; reviewFrameId = null; frames.clear(); clearRegion(); clearTaste(); dropProtection();
       provider.bindSource(native.getSource());
       return true;
     },
@@ -360,7 +516,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   });
   const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
     recovering = true; notifyInvalidation();
-    if (!disposed) { clearRegion(); controller.host.notify({ type: 'source-invalidated', available: false }); }
+    if (!disposed) { clearRegion(); dropProtection(); controller.host.notify({ type: 'source-invalidated', available: false }); }
   });
 
   const direction = () => {
@@ -382,6 +538,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return result;
     } }),
     provider: provider.controls,
+    protection,
     demonstration,
     context: Object.freeze({ getConsumed() {
       const view = controller.client.getView(), draft = view.currentDraft, brief = view.brief, raw = rawFrameFor(view.displayedFrame);
@@ -412,6 +569,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (publishing) return refused('busy');
       const sequence = ++admission;
       const next = await createCreativePartnerCandidateAdapterV1({ ...ports, capturePublicationContext: context.capturePublicationContext, expectedDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
+        // Only the masked backdrop strategy can compile and prove a frozen reference, so the
+        // native strategy follows the capability registry rather than a second constant.
+        nativeStrategy: creativePartnerNativeStrategyV1(),
         ownerToken: createId('creative-partner-canvas'), presentation: { visualLabel: COPY.draftPreview, announceShown: COPY.draftShown, announceCleared: COPY.draftCleared },
         onDisplayedPreview: displayedPreview,
         onRecovery: () => { recovering = true; } });
@@ -419,7 +579,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!next) return refused('unsupported');
       const live = read();
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
-      notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
+      notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       native = next; bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
       const source = next.getSource();
       provider.bindSource(source);
@@ -463,6 +623,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const adapter = native;
       const decisionId = createId('creative-partner-region-review');
       const region = createRegionReviewControllerV1({ frame: raw.frame, retainedRegionCount: view.currentDraft?.graph.regions.length ?? 0,
+        maximumRegionBindings: creativePartnerRegionBindingLimitV1(),
         allocateId: kind => createId(`creative-partner-${kind}`), isFrameCurrent: frame => environmentCurrent() && adapter.isFrameCurrent(frame),
         adoptRegion: (input, signal) => adapter.adoptRegion(input, signal), releaseRegion: region => adapter.releaseRegion(region),
         localMatcher: createLocalRegionMatcherAdapterV1({ frame: raw.frame,
@@ -508,7 +669,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
       releaseSeriesSource(); demonstration.dispose(); invalidationListeners.clear();
       progressive = null; progressiveListeners.clear();
-      context.dispose(); clearRegion(); clearTaste(); controller.host.dispose(); provider.dispose(); native?.dispose(); frames.clear();
+      context.dispose(); clearRegion(); clearTaste(); dropProtection(); protectionListeners.clear(); controller.host.dispose(); provider.dispose(); native?.dispose(); frames.clear();
     },
   };
   return Object.freeze(session);

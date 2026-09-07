@@ -27,6 +27,7 @@ export function RegionReviewPanel({ controller, onAccepted, onCancel, onMark }: 
     } }}>
     <h3 id={id} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
     <p className="text-[12px] leading-5 text-secondary" role="status">{COPY[view.phase]}</p>
+    {view.phase === 'capacity' ? <p className="text-[12px] leading-5 text-secondary">{COPY.capacityOptions}</p> : null}
     {view.invalidGeometry ? <p className="text-[12px] text-secondary">{COPY.invalidGeometry}</p> : null}
     {view.matchStatus === 'unavailable' ? <p className="text-[12px] text-secondary">{COPY.matchUnavailable}</p> : null}
     {view.matchStatus === 'no-match' ? <p className="text-[12px] text-secondary">{COPY.noMatch}</p> : null}

@@ -13,6 +13,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
+import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
@@ -405,7 +406,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             /* The CP taste flow writes no witnessed comparison event, so no compared
                choice has real provenance here. Fabricating one is refused by storage. */
             comparedChoice={null}
-            onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session && <DemonstrationHistoryPanel controller={session.demonstration}
+            onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <ProtectedAreaControls controls={session.protection} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
           onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
           onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button>
           {view.publication === 'committed' ? <div className="grid gap-1">
