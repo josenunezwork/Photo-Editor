@@ -1,3 +1,6 @@
+import type { SeriesPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { countSeriesTargets, projectSeriesTargets, type SeriesPublicationPresentation, type SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
+import { seriesBudgetCopy } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { ACTIVITY_COPY as COPY, activityOutcomeCopy, activityProgressCopy } from './activityCopy';
@@ -15,7 +18,7 @@ export interface ActivityCardView extends ActivityIdentity {
   readonly key: string;
   readonly review: ActivityReviewTarget;
   readonly section: ActivitySection;
-  readonly origin: 'live' | 'metadata';
+  readonly origin: 'live' | 'metadata' | 'preparation';
   readonly status: string;
   readonly progress: string | null;
   readonly detail: string | null;
@@ -35,9 +38,9 @@ export function projectAssignmentActivity(view: CreativeAssignmentViewV1, identi
   return {
     ...identity, key: `assignment:${view.assignmentId}`, review: { kind: 'assignment', id: view.assignmentId },
     section: attention ? 'attention' : busy ? 'current' : view.publication === 'committed' ? 'completed' : 'parked',
-    origin: 'live', status: uncertain ? COPY.unknown : view.publication === 'committed' ? COPY.kept
-      : view.currentDraft ? (view.publicationReview ? COPY.draft : COPY.developingDraft) : busy ? COPY.working : view.execution === 'paused' ? COPY.paused : COPY.stopped,
-    progress: null, detail: null, partial, snapshotsAvailable: true, canStop: view.actions.stop.enabled,
+    origin: 'live', status: uncertain ? COPY.unknown : busy ? COPY.working : view.publication === 'committed' ? COPY.kept
+      : view.currentDraft ? (view.publicationReview ? COPY.draft : COPY.developingDraft) : view.execution === 'paused' ? COPY.paused : COPY.stopped,
+    progress: null, detail: busy && view.publication === 'committed' ? COPY.kept : null, partial, snapshotsAvailable: view.sourceStatus !== 'unavailable', canStop: view.actions.stop.enabled,
   };
 }
 
@@ -46,7 +49,9 @@ export function projectJobActivity(job: AutomationJobRecord, items: readonly Aut
   identity: ActivityIdentity, snapshotsAvailable = false): ActivityCardView {
   const targets = items?.filter(item => item.jobId === job.id) ?? [];
   const expected = job.batchSummary?.total ?? (items ? targets.length : null);
-  const missing = expected !== null && targets.length !== expected;
+  const missing = expected !== null && (targets.length !== expected
+    || new Set(targets.map(item => item.documentRefId)).size !== targets.length
+    || new Set(targets.map(item => item.ordinal)).size !== targets.length);
   const uncertain = targets.filter(item => item.status === 'uncertain'
     || item.libraryReviewJournal?.state === 'uncertain' || item.libraryReviewJournal?.state === 'intent'
     || item.libraryVersion?.state === 'intent' || item.libraryVersion?.state === 'prepared').length;
@@ -70,6 +75,37 @@ export function projectJobActivity(job: AutomationJobRecord, items: readonly Aut
     detail: activityOutcomeCopy(saved, uncertain, pending, skipped), partial, snapshotsAvailable,
     // A persisted running flag is not a live capability; the Jobs host owns its controls.
     canStop: false,
+  };
+}
+
+
+/** Uses the preparation ledger without decoding a single photo or treating a ready draft as saved. */
+export function projectSeriesActivity(state: SeriesPreparationStateV1, identity: ActivityIdentity,
+  presentation: readonly SeriesTargetPresentation[], publications?: SeriesPublicationPresentation,
+  context: Readonly<{ live?: boolean; snapshotsAvailable?: boolean; canStop?: boolean; partialRequest?: boolean }> = {}): ActivityCardView {
+  const targets = projectSeriesTargets(state, presentation, [], publications);
+  const counts = countSeriesTargets(targets);
+  const unknownCount = targets.filter(target => target.status === 'unknown').length;
+  const unknown = unknownCount > 0;
+  const partial = context.partialRequest === true || counts.attention > 0 || counts.unavailable > 0 || (state.status === 'stopped' && counts.pending > 0);
+  const busy = state.status === 'preparing' || state.status === 'stopping';
+  const attention = partial || counts.ready > 0;
+  const complete = counts.total > 0 && counts.pending === 0 && counts.excluded < counts.total;
+  const attempts = state.budget.targets.reduce((sum, target) => sum + target.initialAttemptsSpent + target.rebuildAttemptsSpent, 0);
+  return {
+    ...identity, key: `series:${state.scope.seriesId}`, review: { kind: 'series', id: state.scope.seriesId },
+    section: attention ? 'attention' : busy ? 'current' : complete ? 'completed' : 'parked',
+    origin: context.live ? 'live' : 'preparation', status: unknown ? COPY.unknown
+      : targets.some(target => target.status === 'failed') ? COPY.failed
+      : targets.some(target => target.status === 'needs-decision') ? COPY.needsDecision
+      : counts.unavailable > 0 ? COPY.unavailable
+      : counts.ready > 0 ? COPY.draft : busy ? COPY.working : counts.saved > 0 ? COPY.saved
+      : counts.unchanged > 0 ? COPY.unchanged : COPY.stopped,
+    progress: activityProgressCopy(counts.total - counts.pending - unknownCount, counts.total),
+    detail: seriesBudgetCopy(attempts, state.scope.targetRefIds.length, state.budget.activeMillisecondsSpent),
+    partial, snapshotsAvailable: context.snapshotsAvailable === true,
+    // Preparation metadata alone never proves that a live controller can accept Stop.
+    canStop: context.live === true && context.canStop === true,
   };
 }
 

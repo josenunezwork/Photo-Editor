@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentViewFixtureV1, seriesPreparationStateFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createInteractiveAgentRunJobPlan, type AutomationJobItem, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { ACTIVITY_COPY as COPY } from './activityCopy';
-import { groupActivityCards, projectAssignmentActivity, projectJobActivity } from './activityProjection';
+import { ACTIVITY_COPY as COPY, activityProgressCopy } from './activityCopy';
+import { groupActivityCards, projectAssignmentActivity, projectJobActivity, projectSeriesActivity } from './activityProjection';
 const identity = { title: 'Portraits', project: 'Project', direction: null, updatedAt: 1 };
 function job(): AutomationJobRecord {
   return { schemaVersion: 1, id: 'job', dedupeKey: 'key', createdAt: 0, updatedAt: 1, pinned: false,
@@ -30,6 +30,22 @@ describe('Activity evidence projections', () => {
     }
     const unreviewed = projectJobActivity(job(), [item()], identity);
     expect(unreviewed).toMatchObject({ section: 'attention', status: COPY.unreviewed });
+  });
+  it('shows series drafts and missing outcomes without inventing saved versions or a live controller', () => {
+    const initial = seriesPreparationStateFixtureV1();
+    const state = { ...initial, status: 'settled' as const, targets: [
+      { documentRefId: 'target-1', phase: 'ready' as const, evidence: { draftId: 'd', graphDigest: 'g', outputDigest: 'o', proofDigest: 'p', sourceDigest: 's' } },
+      { documentRefId: 'target-2', phase: 'needs-decision' as const, reason: 'needs-clarification' as const },
+    ] };
+    expect(projectSeriesActivity(state, identity, [])).toMatchObject({ section: 'attention', status: COPY.needsDecision,
+      partial: true, origin: 'preparation', canStop: false, snapshotsAvailable: false });
+    const ready = { ...state, targets: state.targets.slice(0, 1), scope: { ...state.scope, targetRefIds: ['target-1'] } };
+    expect(projectSeriesActivity(ready, identity, [], undefined, { live: true, canStop: true, snapshotsAvailable: true })).toMatchObject({
+      status: COPY.draft, section: 'attention', origin: 'live', canStop: true });
+    const uncertain = { ...item(), documentRefId: 'target-1', status: 'uncertain' as const };
+    const result = projectSeriesActivity(ready, identity, [], { seriesId: ready.scope.seriesId, scopeRevision: 1, jobId: 'job', items: [uncertain] });
+    expect(result.status).toBe(COPY.unknown);
+    expect(result.progress).toBe(activityProgressCopy(0, 1));
   });
   it('partitions cards once in attention/current/parked/completed and sorts without changing inputs', () => {
     const views = [projectAssignmentActivity(creativeAssignmentViewFixtureV1({ execution: 'rendering' }), identity),

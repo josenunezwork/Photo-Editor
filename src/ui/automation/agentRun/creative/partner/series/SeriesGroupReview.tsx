@@ -41,7 +41,7 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
     <h4 id={id} className="text-[12px] font-medium text-primary">{COPY.neutral}</h4>
     <p id={`${id}-help`} className="text-[12px] text-secondary">{COPY.neutralInstruction}</p>
     {props.sourceUrl && geometry ? <div className="max-h-80 overflow-auto rounded border border-border">
-      <svg viewBox={`0 0 ${width} ${height}`} width={`${zoom * 100}%`} style={{ minWidth: `${zoom * 100}%`, touchAction: 'none' }}
+      <svg viewBox={`0 0 ${width} ${height}`} width={`${zoom * 100}%`} style={{ minWidth: `${zoom * 100}%`, height: 'auto', aspectRatio: `${width} / ${height}`, touchAction: 'none' }}
         role="img" tabIndex={editable ? 0 : -1} aria-label={COPY.neutralArea} aria-describedby={`${id}-help`}
         className="focus-ring block select-none"
         onKeyDown={event => {
@@ -58,9 +58,12 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
           if (!bounds.width || !bounds.height) return;
           const x = Math.max(0, Math.min(width - 1, Math.floor((event.clientX - bounds.left) * width / bounds.width)));
           const y = Math.max(0, Math.min(height - 1, Math.floor((event.clientY - bounds.top) * height / bounds.height)));
-          drag.current = { pointerId: event.pointerId, source, x, y };
+          const handle = event.target instanceof Element ? event.target.getAttribute('data-neutral-handle') : null;
+          const anchorX = handle ? patch.rect.x + (handle.includes('left') ? patch.rect.width - 1 : 0) : x;
+          const anchorY = handle ? patch.rect.y + (handle.includes('top') ? patch.rect.height - 1 : 0) : y;
+          drag.current = { pointerId: event.pointerId, source, x: anchorX, y: anchorY };
           event.currentTarget.setPointerCapture(event.pointerId); event.currentTarget.focus();
-          change({ x, y, width: 1, height: 1 });
+          if (!handle) change({ x, y, width: 1, height: 1 });
         }}
         onPointerMove={event => {
           const start = drag.current;
@@ -76,6 +79,10 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
         <image href={props.sourceUrl} x="0" y="0" width={width} height={height} />
         <rect x={patch.rect.x} y={patch.rect.y} width={patch.rect.width} height={patch.rect.height}
           fill="var(--accent-veil)" stroke="var(--accent-hover)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        {editable ? (['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const).map(corner => <circle key={corner}
+          data-neutral-handle={corner} cx={patch.rect.x + (corner.includes('right') ? patch.rect.width : 0)}
+          cy={patch.rect.y + (corner.includes('bottom') ? patch.rect.height : 0)} r={Math.max(1, Math.min(width, height) / 60)}
+          fill="var(--bg-panel)" stroke="var(--accent-hover)" strokeWidth="2" vectorEffect="non-scaling-stroke" />) : null}
       </svg>
     </div> : <p className="text-[12px] text-secondary">{COPY.neutralUnavailable}</p>}
     <div className="flex flex-wrap gap-2">
@@ -138,6 +145,6 @@ export function SeriesGroupReview(props: SeriesGroupReviewProps) {
         <button type="button" className={CONTROL} disabled={target.status === 'unavailable'} onClick={() => props.onChooseNeutral(target.documentRefId)}>{COPY.neutral}</button>
       </div>
     </fieldset>)}
-    {props.neutralArea ? <SeriesNeutralAreaPicker {...props.neutralArea} /> : null}
+    {props.neutralArea ? <SeriesNeutralAreaPicker {...props.neutralArea} disabled={props.disabled || props.neutralArea.disabled} /> : null}
   </section>;
 }

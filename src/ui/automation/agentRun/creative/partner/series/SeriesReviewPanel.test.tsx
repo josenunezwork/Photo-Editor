@@ -55,6 +55,15 @@ describe('Series controlled review', () => {
     expect(screen.getByText(COPY.partial)).toBeTruthy();
   });
 
+  it('withholds another Keep and group edits during publication even if an old review remains mounted', () => {
+    const input = props(); const onKeep = vi.fn();
+    render(<SeriesReviewPanel {...input} selectedIds={['target-1']} publicationBusy publicationStopping
+      keepReview={{ reviewedIds: ['target-1'], canKeep: true, blockedReason: null, onKeep }} />);
+    fireEvent.click(screen.getByRole('button', { name: seriesKeepCopy(1) }));
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: COPY.stopping })).toBeTruthy();
+  });
+
   it('offers keyboard-accessible group movement without silently moving or excluding another photo', () => {
     const input = props(); const onMove = vi.fn(); const onExclude = vi.fn();
     render(<SeriesGroupReview groups={[{ id: 'group-a', anchorRefId: 'example', targetRefIds: ['target-1'] }, { id: 'group-b', anchorRefId: 'example-2', targetRefIds: ['target-2'] }]}

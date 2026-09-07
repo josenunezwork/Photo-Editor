@@ -19,6 +19,7 @@ export interface SeriesReviewPanelProps {
   readonly canStop: boolean;
   readonly canReviewRemaining: boolean;
   readonly publicationBusy: boolean;
+  readonly publicationStopping?: boolean;
   readonly partial: boolean;
   readonly blockedReason: string | null;
   readonly groupReview?: Omit<SeriesGroupReviewProps, 'targets'>;
@@ -39,7 +40,8 @@ export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
   const id = useId();
   const targets = projectSeriesTargets(props.state, props.targets, props.selectedIds, props.publications);
   const counts = countSeriesTargets(targets);
-  const busy = props.state.status === 'preparing' || props.state.status === 'stopping' || props.publicationBusy;
+  const stopping = props.state.status === 'stopping' || props.publicationStopping === true;
+  const busy = props.state.status === 'preparing' || stopping || props.publicationBusy;
   const attempts = props.state.budget.targets.reduce((sum, target) => sum + target.initialAttemptsSpent + target.rebuildAttemptsSpent, 0);
   return <section aria-labelledby={id} className="grid min-w-0 gap-4 p-3 text-primary">
     <header className="grid gap-1">
@@ -51,16 +53,16 @@ export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
     <p className="text-[12px] text-secondary">{seriesBudgetCopy(attempts, props.state.scope.targetRefIds.length, props.state.budget.activeMillisecondsSpent)}</p>
     {!targets.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
     {props.blockedReason ? <p className="text-[12px] text-secondary">{props.blockedReason}</p> : null}
-    {props.groupReview ? <SeriesGroupReview {...props.groupReview} targets={targets} /> : null}
+    {props.groupReview ? <SeriesGroupReview {...props.groupReview} targets={targets} disabled={props.groupReview.disabled || busy} /> : null}
     <div className="flex flex-wrap gap-3">
-      <button type="button" className={CONTROL} disabled={!props.canPrepare || busy || !targets.length} onClick={props.onPrepare}>{COPY.prepare}</button>
-      <button type="button" className={CONTROL} disabled={!props.canStop || props.state.status === 'stopping'} onClick={props.onStop}>
-        {props.state.status === 'stopping' ? COPY.stopping : props.publicationBusy ? COPY.stopRemaining : COPY.stopPreparing}</button>
+      <button type="button" className={CONTROL} disabled={!props.canPrepare || busy || !props.state.scope.targetRefIds.length} onClick={props.onPrepare}>{COPY.prepare}</button>
+      <button type="button" className={CONTROL} disabled={!props.canStop || stopping} onClick={props.onStop}>
+        {stopping ? COPY.stopping : props.publicationBusy ? COPY.stopRemaining : COPY.stopPreparing}</button>
     </div>
     {busy ? <p className="text-[12px] text-secondary">{COPY.stopConsequence}</p> : null}
     <SeriesContactSheet targets={targets} filter={props.filter} onFilter={props.onFilter} onSelect={props.onSelect} onInspect={props.onInspect} />
     {props.comparison}
-    {props.keepReview ? <SeriesKeepReview {...props.keepReview} targets={targets} selectedIds={props.selectedIds} /> : null}
+    {props.keepReview ? <SeriesKeepReview {...props.keepReview} canKeep={props.keepReview.canKeep && !busy} targets={targets} selectedIds={props.selectedIds} /> : null}
     <SeriesResultReview targets={targets} partial={props.partial} putBackActions={props.putBackActions} />
     <div className="flex flex-wrap gap-3">
       <button type="button" className={CONTROL} disabled={!props.canReviewRemaining || busy} onClick={props.onReviewRemaining}>{COPY.reviewRemaining}</button>
