@@ -174,15 +174,15 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       const original = await capture(request, 'original', null, signal);
       if (original.code === 'refused') return original;
       if (epoch !== preparationEpoch || !current(request.attempt, signal)) { captures.delete(original.part.partId); return refused('cancelled'); }
-      for (const old of pendingImages) captures.delete(old.part.partId);
-      pendingImages = [original];
       const scope: CreativePartnerSharingScopeV1 = { version: 'creative-partner-sharing-scope-v1', agreementId: agreementId ?? id('agreement'),
         assignmentId: request.attempt.assignmentId, sessionId: request.attempt.sessionId, provider: recipient.provider, model: recipient.model,
         sources: [structuredClone(original.part.source)], referenceDigests: [original.part.digest], allowDerived: true,
         selectedText: [...new Set([request.brief.originalText, ...request.brief.clauses.map(clause => clause.wording)])], context: structuredClone(request.brief.context),
         operations: [...new Set(request.brief.clauses.flatMap(clause => clause.operation ? [clause.operation.kind] : []))], maxImageBytes: 1_048_576, maxImageEdge: 1024 };
       const review = coverage ? coverage.prepareScope(scope) : (coverage = createCreativePartnerCoverageV1(scope, { ...options.host, imageIsCurrentAndCovered: capturedCurrent }))?.getReview() ?? null;
-      if (!review) return refused('invalid-input');
+      if (!review) { captures.delete(original.part.partId); return refused('invalid-input'); }
+      for (const old of pendingImages) captures.delete(old.part.partId);
+      pendingImages = [original];
       agreementId = scope.agreementId; notify(); return review;
     },
     approveSharing(token: object): boolean {

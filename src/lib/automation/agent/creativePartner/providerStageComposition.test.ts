@@ -98,6 +98,20 @@ describe('CP07 actual stage composition', () => {
     expect(helper.approveSharing(review.token)).toBe(true);
     expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 1, expiresAt: old.expiresAt });
   });
+
+  it('preserves the exact pending review and its images when replacement scope is invalid', async () => {
+    const { helper, request } = await fixture();
+    const recipient = { provider: 'openai' as const, model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai };
+    await helper.prepareSharing(request, recipient, signal());
+    const before = helper.getSharingReview()!;
+    const replacement = await helper.prepareSharing({ ...request, brief: { ...request.brief, clauses: [] } }, recipient, signal());
+    expect(replacement).toEqual({ code: 'refused', reason: 'invalid-input' });
+    const after = helper.getSharingReview()!;
+    expect(after.review.token).toBe(before.review.token);
+    expect(after.review.scope).toEqual(before.review.scope);
+    expect(after.images).toEqual(before.images);
+    expect(helper.approveSharing(after.review.token)).toBe(true);
+  });
 });
 
 it('admits a coordinator-owned alternative attempt within the same work and counts failed rendering', async () => {
