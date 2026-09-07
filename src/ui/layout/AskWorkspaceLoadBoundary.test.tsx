@@ -36,7 +36,7 @@ describe('Ask optional workspace load recovery', () => {
 
   it('offers only the supplied project navigation and never navigates automatically', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    function MissingModule(): never { throw new Error('Loading chunk 14 failed.'); }
+    function MissingModule(): never { throw new Error('Error loading dynamically imported module: /agent-lazy/ask-workspace.js'); }
     const onOpenHub = vi.fn(), onReturnToEditor = vi.fn();
     render(<AskWorkspaceLoadBoundary onOpenHub={onOpenHub} onReturnToEditor={onReturnToEditor}><MissingModule /></AskWorkspaceLoadBoundary>);
     expect(onOpenHub).not.toHaveBeenCalled();

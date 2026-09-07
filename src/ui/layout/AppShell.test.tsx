@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -67,6 +68,14 @@ vi.mock('@/ui/layout/DocumentTabStrip', () => ({
  * handshake without the Agent Run loop: it echoes the effective mode AppShell
  * committed and offers a button that requests a transition.
  */
+/**
+ * CP17 — a rejected optional Ask chunk reaches the nearest error boundary as a
+ * throw during the lazy element's render. This harness reproduces that exact
+ * position so the mounted `AskWorkspaceLoadBoundary` join is exercised, not
+ * merely present in the tree.
+ */
+const agentShellLoad = vi.hoisted(() => ({ failure: null as Error | null, pending: null as Promise<void> | null }));
+
 vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
   AgentWorkspaceShell: ({
     active = true,
@@ -81,7 +90,17 @@ vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
     onRequestSheetMode?: (request: { mode: 'review' | 'peek'; insetPx: number }) => void;
     presentation: 'column' | 'sheet';
     sheetMode?: 'review' | 'peek';
-  }) => (
+  }) => {
+    if (agentShellLoad.failure) {
+      // Suspend once first, exactly as a cold chunk does, so AppShell's loading
+      // surface mounts and records the opener before the rejection arrives.
+      if (!agentShellLoad.pending) {
+        agentShellLoad.pending = new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+        throw agentShellLoad.pending;
+      }
+      throw agentShellLoad.failure;
+    }
+    return (
     <div
       aria-label="Agent Run"
       data-active={active ? 'true' : 'false'}
@@ -104,9 +123,11 @@ vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
         Request review
       </button>
     </div>
-  ),
+    );
+  },
 }));
 
+import { ASK_WORKSPACE_LOAD_COPY } from './askWorkspaceLoadCopy';
 import {
   AgentWorkspaceLoadingSurface,
   AppShell,
@@ -139,6 +160,8 @@ function setViewportWidth(width: number): void {
 
 afterEach(() => {
   cleanup();
+  agentShellLoad.failure = null;
+  agentShellLoad.pending = null;
   useEditorStore.setState({
     automationDocumentIsolationActive: false,
     automationIsolationQuarantine: null,
@@ -359,6 +382,43 @@ describe('AppShell Agent workspace lifetime', () => {
     ).toBeNull();
     expect(canvas?.closest('[inert]')).toBeNull();
     expect(menu?.closest('[inert]')).toBeNull();
+  });
+});
+
+/**
+ * Placed ahead of the Studio-recovery suite on purpose: that suite arms a
+ * deliberately terminal, un-resettable publication witness, after which every
+ * later AppShell render mounts a modal that hides the rest of the tree from the
+ * accessibility queries this case depends on.
+ */
+describe('AppShell optional Ask workspace load failure', () => {
+  it('keeps the editor and its unsaved work usable when the optional Ask chunk never loads', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    setViewportWidth(720);
+    const opener = document.createElement('button');
+    opener.textContent = 'Open Ask';
+    document.body.append(opener);
+    opener.focus();
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    agentShellLoad.failure = new TypeError('Failed to fetch dynamically imported module: /assets/agent-run-DEADBEEF.js');
+
+    render(<AppShell />);
+
+    const recovery = await screen.findByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
+    expect(within(recovery).getByRole('alert').textContent).toContain(ASK_WORKSPACE_LOAD_COPY.message);
+    // A module-scope React.lazy caches its rejection, so there is no honest retry
+    // and no forced reload of the unsaved editor behind this surface.
+    expect(within(recovery).queryByRole('button', { name: /reload|retry/iu })).toBeNull();
+    expect(screen.queryByTestId('mock-agent-workspace-shell')).toBeNull();
+    // The editor is outside the boundary and stays mounted throughout.
+    expect(document.querySelector('#canvas-workspace')).not.toBeNull();
+
+    fireEvent.click(within(recovery).getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor }));
+    await waitFor(() => expect(useAgentWorkspaceStore.getState().open).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(document.querySelector('#canvas-workspace')).not.toBeNull();
+    opener.remove();
   });
 });
 

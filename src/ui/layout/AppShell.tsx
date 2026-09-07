@@ -23,6 +23,7 @@ import type {
   AgentWorkspaceSheetModeRequest,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
+import { AskWorkspaceLoadBoundary } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import {
   ConfirmDialog,
   Dialog,
@@ -808,26 +809,35 @@ export function AppShell() {
                         width={agentWorkspaceWidth}
                       />
                     ) : null}
-                    <Suspense
-                      fallback={
-                        <AgentWorkspaceLoadingSurface
+                    {/* CP17 — Ask is an optional chunk. A cold offline failure must leave the
+                        editor and its unsaved work usable, so the boundary sits inside this
+                        preserved host and outside nothing else. Module-scope `React.lazy` caches
+                        its rejection: there is no honest Retry and no forced reload here. */}
+                    <AskWorkspaceLoadBoundary
+                      onReturnToEditor={closeAgentWorkspace}
+                      returnFocusRef={agentWorkspaceReturnFocusRef}
+                    >
+                      <Suspense
+                        fallback={
+                          <AgentWorkspaceLoadingSurface
+                            active={agentWorkspaceActive}
+                            onClose={closeAgentWorkspace}
+                            presentation={agentWorkspacePresentation}
+                            returnFocusRef={agentWorkspaceReturnFocusRef}
+                          />
+                        }
+                      >
+                        <AgentWorkspaceShell
                           active={agentWorkspaceActive}
+                          editorPanelsVisible={agentManualPanelsActive}
                           onClose={closeAgentWorkspace}
+                          onRequestSheetMode={requestAgentSheetMode}
                           presentation={agentWorkspacePresentation}
                           returnFocusRef={agentWorkspaceReturnFocusRef}
+                          sheetMode={effectiveAgentSheetMode}
                         />
-                      }
-                    >
-                      <AgentWorkspaceShell
-                        active={agentWorkspaceActive}
-                        editorPanelsVisible={agentManualPanelsActive}
-                        onClose={closeAgentWorkspace}
-                        onRequestSheetMode={requestAgentSheetMode}
-                        presentation={agentWorkspacePresentation}
-                        returnFocusRef={agentWorkspaceReturnFocusRef}
-                        sheetMode={effectiveAgentSheetMode}
-                      />
-                    </Suspense>
+                      </Suspense>
+                    </AskWorkspaceLoadBoundary>
                   </div>
                 ) : null}
                 {hubOpen ? null : zenMode ? (
