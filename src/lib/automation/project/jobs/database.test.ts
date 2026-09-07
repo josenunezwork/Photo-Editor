@@ -736,6 +736,71 @@ describe('AutomationJobsDatabase', () => {
     expect(decodeAutomationJobRecord(cancelled.job)).toEqual(cancelled.job);
   });
 
+  /**
+   * R107 — a cancel taken on a live batch is a durable write that queues behind
+   * the runner's own transactions, so it can land on either side of the
+   * runner's last boundary. Both sides must be truthful: one applies, the other
+   * says the job finished first. Neither may be a silent no-op.
+   */
+  it('keeps a cancel that lands while the job still runs authoritative over a later success', async () => {
+    await database.submit(submission('in-time-cancel'));
+    const claim = await database.claim('job-in-time-cancel', 'worker', 10_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('job-in-time-cancel', claim.fence, 'export', { status: 'running' });
+    await database.updateStep('job-in-time-cancel', claim.fence, 'export', { status: 'succeeded' });
+
+    expect((await database.requestControl('job-in-time-cancel', 'cancel', 'operator')).status).toBe('updated');
+    // The runner reaching its boundary after the request cannot settle the job
+    // as anything but cancelled; that is what makes the request applying, not
+    // merely recorded, a guarantee rather than a race the runner might win.
+    expect((await database.transition('job-in-time-cancel', claim.fence, { status: 'succeeded' })).status).toBe('invalid-transition');
+    expect((await database.transition('job-in-time-cancel', claim.fence, { status: 'cancelled' })).status).toBe('updated');
+    expect((await database.load('job-in-time-cancel')).job?.status).toBe('cancelled');
+    expect((await database.load('job-in-time-cancel')).job?.control).toEqual({ kind: 'none' });
+  });
+
+  it('records a cancel the runner outran on the settled job instead of refusing it', async () => {
+    await database.submit(submission('outran-cancel'));
+    const claim = await database.claim('job-outran-cancel', 'worker', 10_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('job-outran-cancel', claim.fence, 'export', { status: 'running' });
+    await database.updateStep('job-outran-cancel', claim.fence, 'export', { status: 'succeeded' });
+    expect((await database.transition('job-outran-cancel', claim.fence, { status: 'succeeded' })).status).toBe('updated');
+    const settledAt = (await database.load('job-outran-cancel')).job?.outcome;
+
+    now += 14_100;
+    const late = await database.requestControl('job-outran-cancel', 'cancel', 'operator');
+    if (late.status !== 'updated') throw new Error('a cancel that lost its race must not be refused');
+    expect(late.job.status).toBe('succeeded');
+    // The settled outcome is untouched: nothing was cancelled, and the record
+    // must not pretend otherwise.
+    expect(late.job.outcome).toEqual(settledAt);
+    expect(late.job.control).toEqual({ kind: 'cancel', requestedAt: now, requestedBy: 'operator' });
+    // The existing control shape, so a v5 reader still decodes the row.
+    expect(decodeAutomationJobRecord(late.job)).toEqual(late.job);
+    const reloaded = (await database.load('job-outran-cancel')).job;
+    expect(reloaded).toEqual(late.job);
+
+    now += 5;
+    const repeated = await database.requestControl('job-outran-cancel', 'cancel', 'operator-b');
+    expect(repeated).toEqual({ status: 'updated', job: reloaded });
+  });
+
+  it('records a cancel the runner outran on a failed job without reopening it', async () => {
+    await database.submit(submission('outran-failure'));
+    const claim = await database.claim('job-outran-failure', 'worker', 10_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    expect((await database.transition('job-outran-failure', claim.fence, { status: 'failed', error: 'Export refused.' })).status).toBe('updated');
+
+    now += 4_000;
+    const late = await database.requestControl('job-outran-failure', 'cancel', 'operator');
+    if (late.status !== 'updated') throw new Error('a cancel that lost its race must not be refused');
+    expect(late.job.status).toBe('failed');
+    expect(late.job.outcome).toEqual({ kind: 'failed', completedAt: expect.any(Number), error: 'Export refused.' });
+    expect(late.job.control).toEqual({ kind: 'cancel', requestedAt: now, requestedBy: 'operator' });
+    expect(decodeAutomationJobRecord(late.job)).toEqual(late.job);
+  });
+
   it('creates the v5 jobs schema and inert series store with required indexes', async () => {
     await database.list();
     const db = await openRaw(factory, name);

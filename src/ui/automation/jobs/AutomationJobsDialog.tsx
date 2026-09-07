@@ -59,7 +59,9 @@ import AutomationJobCriticDisclosure, {
   useAutomationJobTerminalCriticSummary,
 } from './AutomationJobCriticDisclosure';
 import {
+  AUTOMATION_JOB_LATE_CANCEL_COPY,
   automationJobInterruptedMessage,
+  automationJobLateCancelNotice,
   automationJobLiveStatus,
   automationJobUncertaintyMessage,
   automationJobControlError,
@@ -760,8 +762,9 @@ function JobRow({
     useAutomationJobCoordinator();
   const [feedback, setFeedback] = useState<string | null>(null);
   const [pending, setPending] = useState<
+    // No `cancel`: R107 leaves the cancel request un-`pending` on purpose, so
+    // the runner's own transactions can never disable this row's controls.
     | 'pause'
-    | 'cancel'
     | 'resume'
     | 'review'
     | 'pin'
@@ -834,11 +837,35 @@ function JobRow({
   // status transition; this hook decides only whether a sentence exists.
   const criticSummary = useAutomationJobTerminalCriticSummary(job, displayName);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const saveFailedFeedback =
+    'This local change could not be saved. Retry after refreshing Jobs.';
   const runControl = async (action: 'pause' | 'cancel' | 'resume') => {
-    // Close the nested confirmation synchronously before its row can be
-    // reclassified/unmounted by a durable mutation. This keeps Radix from
-    // treating the outer Jobs dialog as the returning focus destination.
-    if (action === 'cancel') setConfirmCancel(false);
+    if (action === 'cancel') {
+      // Close the nested confirmation synchronously before its row can be
+      // reclassified/unmounted by a durable mutation. This keeps Radix from
+      // treating the outer Jobs dialog as the returning focus destination.
+      setConfirmCancel(false);
+      // R107 — the cancel record queues behind the runner's own IndexedDB
+      // transactions on a live batch (14.1 s measured on the shipped
+      // artifact). Nothing on this surface may wait on that write: the request
+      // is acknowledged now and left un-`pending`, so every other control on
+      // the row stays usable, and the settled record replaces the sentence
+      // with what actually happened. Pressing again while it settles is
+      // harmless — a repeated cancel is idempotent in the ledger.
+      setFeedback(AUTOMATION_JOB_LATE_CANCEL_COPY.requested);
+      void requestJobControl(job.id, 'cancel').then(
+        (result) => {
+          setFeedback(
+            result.status === 'updated'
+              ? (automationJobLateCancelNotice(result.job) ??
+                  'Cancel request recorded.')
+              : automationJobControlError(result.status),
+          );
+        },
+        () => setFeedback(saveFailedFeedback),
+      );
+      return;
+    }
     setPending(action);
     setFeedback(null);
     try {
@@ -849,15 +876,13 @@ function JobRow({
       }
       setFeedback(
         result.status === 'updated'
-          ? result.job.control.kind === 'cancel' && action !== 'cancel'
+          ? result.job.control.kind === 'cancel'
             ? `Cancellation is already requested; the ${action} request was not recorded.`
-            : `${action === 'resume' ? 'Resume' : action[0]!.toUpperCase() + action.slice(1)} request recorded.`
+            : `${action === 'resume' ? 'Resume' : 'Pause'} request recorded.`
           : automationJobControlError(result.status),
       );
     } catch {
-      setFeedback(
-        'This local change could not be saved. Retry after refreshing Jobs.',
-      );
+      setFeedback(saveFailedFeedback);
     } finally {
       setPending(null);
     }
@@ -1410,7 +1435,11 @@ function JobRow({
       {job.control.kind !== 'none' ? (
         <p className="mt-2 text-[11px] text-secondary">
           {job.control.kind === 'cancel'
-            ? 'Cancel request pending at the next safe checkpoint.'
+            ? // R107 — a cancel on a terminal job is a request the runner
+              // outran. This row is the durable place that says so; the
+              // press-time acknowledgement is transient component state.
+              (automationJobLateCancelNotice(job) ??
+              'Cancel request pending at the next safe checkpoint.')
             : 'Pausing after the current target reaches a safe checkpoint.'}
         </p>
       ) : null}

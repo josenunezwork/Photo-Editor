@@ -1827,6 +1827,16 @@ export class AutomationJobsDatabase {
           } catch {
             return { status: 'corrupt' };
           }
+        } else if (record.status === 'succeeded' || record.status === 'failed') {
+          // R107 — the runner outran this request. `transition` refuses to
+          // settle a job that already carries a cancel, so a request that lands
+          // while the job still runs always applies; one that lands after the
+          // runner passed its last boundary never can. Record it on the
+          // existing control shape rather than refusing as an invalid
+          // transition, which reads to the person as a silent no-op. No new
+          // persisted key, so a v5 rollback still decodes the row.
+          if (record.control.kind === 'cancel') return { status: 'updated', job: record };
+          next = { ...record, updatedAt: bumpedTime(record, now), control: { kind: 'cancel', requestedAt: now, requestedBy } } as AutomationJobRecord;
         } else if (!isTerminalAutomationJob(record.status)) {
           next = { ...record, status: 'cancelled', updatedAt: bumpedTime(record, now), control: { kind: 'none' }, lease: null, outcome: { kind: 'cancelled', completedAt: now, reason: `Cancelled by ${requestedBy}.` } } as AutomationJobRecord;
           if (isCheckpointedProjectJobKind(next.plan.kind)) {

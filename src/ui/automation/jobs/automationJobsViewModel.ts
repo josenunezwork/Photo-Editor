@@ -850,6 +850,56 @@ export function automationJobPlanningReceiptsSummary(
   return { configuredRoundCaps, observedRounds, receiptCount, providerGroups };
 }
 
+/**
+ * R107 — the sentences a cancel request owns once it can lose its race.
+ *
+ * A cancel taken on a live batch is a durable write that queues behind the
+ * runner's own IndexedDB transactions (measured at 14.1 s on the shipped
+ * artifact), so the surface cannot report the outcome at press time. It
+ * acknowledges the request instead, and the settled record supplies the truth
+ * afterwards. `transition` refuses to settle a job that already carries a
+ * cancel, so a request that lands while the job still runs always applies; one
+ * that lands after the runner passed its last boundary never can, and says so
+ * rather than refusing as an unexplained invalid transition.
+ */
+export const AUTOMATION_JOB_LATE_CANCEL_COPY = {
+  /** Displayed the moment the request is taken, before its record settles. */
+  requested: 'Cancel requested. It applies at the next safe checkpoint.',
+  batchFinished:
+    'This batch finished before the cancel applied. Nothing was cancelled.',
+  batchStopped:
+    'This batch had already stopped before the cancel applied. Nothing was cancelled.',
+  jobFinished:
+    'This job finished before the cancel applied. Nothing was cancelled.',
+  jobStopped:
+    'This job had already stopped before the cancel applied. Nothing was cancelled.',
+} as const;
+
+/**
+ * The durable sentence for a cancel request the runner outran.
+ *
+ * A terminal job carrying a cancel request is exactly that record: the request
+ * was persisted (the existing control shape, so a v5 rollback still decodes the
+ * row) after the job had already settled. A cancelled job never reaches here —
+ * cancelling clears the control — so this is never a second reading of an
+ * applied cancel.
+ */
+export function automationJobLateCancelNotice(
+  job: Pick<AutomationJobRecord, 'control' | 'plan' | 'status'>,
+): string | null {
+  if (job.control.kind !== 'cancel') return null;
+  const isBatch = job.plan.kind === 'project-batch-v1';
+  if (job.status === 'succeeded')
+    return isBatch
+      ? AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished
+      : AUTOMATION_JOB_LATE_CANCEL_COPY.jobFinished;
+  if (job.status === 'failed')
+    return isBatch
+      ? AUTOMATION_JOB_LATE_CANCEL_COPY.batchStopped
+      : AUTOMATION_JOB_LATE_CANCEL_COPY.jobStopped;
+  return null;
+}
+
 export function automationJobControlError(
   status: 'missing' | 'corrupt' | 'fenced' | 'invalid-transition',
 ): string {

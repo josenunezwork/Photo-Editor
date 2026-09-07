@@ -7,7 +7,9 @@ import type { ProjectTargetPredicateV1 } from '@/lib/automation/project/projectT
 import type { LibraryProject } from '@/lib/library/types';
 
 import {
+  AUTOMATION_JOB_LATE_CANCEL_COPY,
   automationJobInterruptedMessage,
+  automationJobLateCancelNotice,
   automationJobLiveStatus,
   automationJobBatchProgress,
   automationJobActiveElapsedMs,
@@ -1326,5 +1328,55 @@ describe('automation jobs view model', () => {
     expect(automationJobLiveStatus(running)).toBe(
       'Running. 3 of 5 targets completed. Active target 4.',
     );
+  });
+});
+
+/**
+ * R107 — a cancel request the runner outran is durably kept on the settled
+ * job's control shape. These are the sentences that make it visible; without
+ * them the record is a silent no-op to the person who pressed Cancel.
+ */
+describe('a cancel request the runner outran', () => {
+  function withLateCancel(
+    status: AutomationJobRecord['status'],
+    kind: 'generic-v1' | 'project-batch-v1' = 'project-batch-v1',
+  ): AutomationJobRecord {
+    const source = job(status);
+    source.plan = { ...source.plan, kind };
+    source.control = { kind: 'cancel', requestedAt: 9, requestedBy: 'operator' };
+    return source;
+  }
+
+  it('says a settled batch finished before the cancel applied', () => {
+    expect(automationJobLateCancelNotice(withLateCancel('succeeded'))).toBe(
+      AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished,
+    );
+    expect(automationJobLateCancelNotice(withLateCancel('failed'))).toBe(
+      AUTOMATION_JOB_LATE_CANCEL_COPY.batchStopped,
+    );
+  });
+
+  it('names a generic job as a job rather than a batch', () => {
+    expect(
+      automationJobLateCancelNotice(withLateCancel('succeeded', 'generic-v1')),
+    ).toBe(AUTOMATION_JOB_LATE_CANCEL_COPY.jobFinished);
+    expect(
+      automationJobLateCancelNotice(withLateCancel('failed', 'generic-v1')),
+    ).toBe(AUTOMATION_JOB_LATE_CANCEL_COPY.jobStopped);
+  });
+
+  it('never reports a live request, or an applied cancellation, as outrun', () => {
+    for (const status of ['queued', 'running', 'paused', 'interrupted'] as const)
+      expect(automationJobLateCancelNotice(withLateCancel(status))).toBeNull();
+    // Applying a cancel clears the control, so a cancelled job can never carry
+    // one; a fabricated row must still not be read as "finished first".
+    expect(automationJobLateCancelNotice(withLateCancel('cancelled'))).toBeNull();
+    expect(automationJobLateCancelNotice(job('succeeded'))).toBeNull();
+  });
+
+  it('leaves the pause request wording alone', () => {
+    const paused = job('running');
+    paused.control = { kind: 'pause', requestedAt: 9, requestedBy: 'operator' };
+    expect(automationJobLateCancelNotice(paused)).toBeNull();
   });
 });
