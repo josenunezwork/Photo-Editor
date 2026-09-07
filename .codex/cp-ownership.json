@@ -466,7 +466,10 @@
         "src/ui/hub/ProjectHub.ask.test.tsx",
         "src/state/slices/workspaceSlice.ts",
         "src/state/slices/workspaceSlice.ask.test.ts",
-        "src/state/editorStore.ts"
+        "src/state/editorStore.ts",
+        "src/ui/layout/CommandPalette.agentOffer.test.tsx",
+        "src/ui/layout/commandPaletteCore.ts",
+        "src/ui/layout/commandPaletteCore.test.ts"
       ]
     },
     "CP19-rollback": {
