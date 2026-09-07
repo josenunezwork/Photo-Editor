@@ -43,6 +43,8 @@ import {
   isInsideOpenGimpshopFocusLayer,
 } from '@/lib/shell/focusLayer';
 import { AgentRunWorkspace } from '@/ui/automation/agentRun/AgentRunWorkspace';
+import { CreativePartnerWorkspaceHost } from '@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import {
   agentWorkspacePeekOwnerV1,
   AgentWorkspacePeekProvider,
@@ -113,7 +115,7 @@ function useAgentWorkspaceOpeningFocus(
     const claimFocus = () => {
       const body = bodyRef.current;
       const root = rootRef.current;
-      const target = body?.querySelector<HTMLElement>(AGENT_RUN_FOCUS_SELECTOR);
+      const target = body ? agentWorkspacePreferredTarget(body, AGENT_RUN_FOCUS_SELECTOR) : null;
       const active = typeof document === 'undefined' ? null : document.activeElement;
 
       // Crossing sheet -> column, leaving Zen/Hub, or resolving a nested
@@ -169,7 +171,7 @@ function visibleAgentWorkspaceFocusables(root: HTMLElement): HTMLElement[] {
     root.querySelectorAll<HTMLElement>(AGENT_WORKSPACE_FOCUSABLE_SELECTOR),
   ).filter(
     (element) =>
-      !element.closest('[inert], [aria-hidden="true"]') &&
+      !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
       (!rootHasLayout || element.getClientRects().length > 0) &&
       // AX9. Chrome renders a closed <details>' content as
       // `content-visibility: hidden`, whose skipped children still report
@@ -184,10 +186,15 @@ function visibleAgentWorkspaceFocusables(root: HTMLElement): HTMLElement[] {
 
 function agentWorkspaceModalFocusTarget(root: HTMLElement): HTMLElement {
   return (
-    root.querySelector<HTMLElement>(AGENT_RUN_SHEET_FOCUS_SELECTOR) ??
+    agentWorkspacePreferredTarget(root, AGENT_RUN_SHEET_FOCUS_SELECTOR) ??
     visibleAgentWorkspaceFocusables(root)[0] ??
     root
   );
+}
+
+function agentWorkspacePreferredTarget(root: HTMLElement, selector: string): HTMLElement | null {
+  return Array.from(root.querySelectorAll<HTMLElement>(selector))
+    .find(element => !element.closest('[hidden], [inert], [aria-hidden="true"]')) ?? null;
 }
 
 function focusAgentWorkspaceModalTarget(root: HTMLElement): void {
@@ -361,7 +368,7 @@ function containAgentWorkspaceModalKeyDown(
   body: HTMLElement | null,
   requestClose: () => void,
 ): void {
-  if (event.defaultPrevented) return;
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const target = event.target;
   if (!(target instanceof Node) || !root.contains(target)) return;
 
@@ -522,6 +529,8 @@ function CloseWorkspaceConfirmDialog({
 export interface AgentWorkspaceShellProps {
   /** False while Hub or Zen keeps the live workspace mounted but hidden. */
   readonly active?: boolean;
+  /** Presentation only: keep Ask mounted while the ordinary dock is restored. */
+  readonly editorPanelsVisible?: boolean;
   /**
    * `column` sits beside the canvas in AppShell's main grid. `sheet` is the
    * narrow-viewport presentation: a full-height dialog over the canvas, since
@@ -544,6 +553,7 @@ export interface AgentWorkspaceShellProps {
 
 export function AgentWorkspaceShell({
   active = true,
+  editorPanelsVisible = false,
   onClose,
   onRequestSheetMode,
   presentation,
@@ -556,6 +566,11 @@ export function AgentWorkspaceShell({
   const liveRunGuard = useAgentWorkspaceStore((state) => state.liveRunGuard);
   const parkable = useAgentWorkspaceStore((state) => state.parkable);
   const parkRun = useAgentWorkspaceStore((state) => state.parkRun);
+  const surface = useAgentWorkspaceStore((state) => state.surface);
+  const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);
+  const setSurface = useAgentWorkspaceStore((state) => state.setSurface);
+  const [askMounted, setAskMounted] = useState(surface === 'ask');
+  useEffect(() => { if (surface === 'ask') setAskMounted(true); }, [surface]);
   const [confirmingClose, setConfirmingClose] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -576,10 +591,11 @@ export function AgentWorkspaceShell({
   >([]);
   const [peekHost, setPeekHost] = useState<HTMLElement | null>(null);
   const peekHostRef = useRef<HTMLElement | null>(null);
-  const sheetPresentation = presentation === 'sheet' && active;
+  const sheetPresentation = presentation === 'sheet' && active && !editorPanelsVisible;
   const peekOwner = agentWorkspacePeekOwnerV1(peekRegistrations);
-  const peekRequested = sheetPresentation && peekOwner !== null;
-  const peekActive = sheetPresentation && sheetMode === 'peek' && peekRequested;
+  const manualPresentation = active && editorPanelsVisible;
+  const peekRequested = (sheetPresentation || manualPresentation) && peekOwner !== null;
+  const peekActive = peekRequested && (manualPresentation || sheetMode === 'peek');
   // In peek the sheet is NOT a dialog: no backdrop, no aria-modal, no focus
   // containment — because the canvas behind it is the thing under review.
   const modalActive = sheetPresentation && !peekActive;
@@ -634,7 +650,7 @@ export function AgentWorkspaceShell({
    */
   useEffect(() => {
     const nodes = [columnRef.current, ledgerRef.current].filter((node): node is HTMLElement => node !== null);
-    if (!peekActive) return;
+    if (!peekActive && !manualPresentation) return;
     for (const node of nodes) {
       node.setAttribute('inert', '');
       node.setAttribute('aria-hidden', 'true');
@@ -645,7 +661,7 @@ export function AgentWorkspaceShell({
         node.removeAttribute('aria-hidden');
       }
     };
-  }, [peekActive]);
+  }, [manualPresentation, peekActive]);
 
   const peekContext = useMemo<AgentWorkspacePeekContextValue>(() => Object.freeze({
     effectiveSheetMode: peekActive ? 'peek' as const : 'review' as const,
@@ -657,7 +673,7 @@ export function AgentWorkspaceShell({
   useAgentWorkspaceOpeningFocus(
     bodyRef,
     rootRef,
-    active && presentation === 'column',
+    active && !editorPanelsVisible && presentation === 'column',
     focusRequest,
   );
   useAgentWorkspaceModalFocus({
@@ -673,13 +689,17 @@ export function AgentWorkspaceShell({
   // confirms exactly while a run is nonterminal. A plain close — no live
   // run — stays one click.
   const requestClose = useCallback(() => {
+    if (surface === 'ask') {
+      showEditorPanels();
+      return;
+    }
     if (liveRunGuard) {
       setConfirmingClose(true);
       return;
     }
 
     onClose();
-  }, [liveRunGuard, onClose]);
+  }, [liveRunGuard, onClose, showEditorPanels, surface]);
 
   // AX9. Park first, close only after the park provably settled. A failed or
   // unavailable park throws so the confirm dialog stays open with a recovery
@@ -712,7 +732,7 @@ export function AgentWorkspaceShell({
   useEffect(() => {
     if (!modalActive) return;
     const closeOnUnhandledEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.key !== 'Escape') return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.key !== 'Escape') return;
       const root = rootRef.current;
       const target = event.target;
       if (!root || !(target instanceof Node) || !root.contains(target)) return;
@@ -751,9 +771,9 @@ export function AgentWorkspaceShell({
 
   const column = (
     <div
-      aria-label="Agent workspace"
+      aria-label={surface === 'ask' ? CREATIVE_PARTNER_HOST_COPY.title : 'Agent workspace'}
       className={
-        peekActive
+        peekActive || manualPresentation
           ? 'hidden'
           : presentation === 'sheet'
             ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
@@ -782,7 +802,12 @@ export function AgentWorkspaceShell({
         carry their own 44 px targets, and at 390 × 720 every pixel above the
         goal field competes with the primary action for the first screen.
       */}
-      <header className="flex min-h-11 shrink-0 items-center justify-end gap-2 border-b border-strong bg-app px-4">
+      <header className={surface === 'ask' ? 'hidden' : 'flex min-h-11 shrink-0 items-center justify-end gap-2 border-b border-strong bg-app px-4'}>
+        <button type="button" className="focus-ring mr-auto min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
+          disabled={liveRunGuard} title={liveRunGuard ? CREATIVE_PARTNER_HOST_COPY.pilotUnavailable : undefined}
+          onClick={() => { if (!useAgentWorkspaceStore.getState().liveRunGuard) setSurface('ask'); }}>
+          {CREATIVE_PARTNER_HOST_COPY.openPilot}
+        </button>
         {ledgerToggle}
         <Tooltip content="Close the Agent workspace" side="bottom">
           <IconButton
@@ -802,14 +827,19 @@ export function AgentWorkspaceShell({
         />
       </header>
       <div
-        className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden"
+        className={surface === 'ask' ? 'min-h-0 min-w-0 flex-1 overflow-hidden' : 'min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden'}
         data-agent-workspace-body="true"
         ref={bodyRef}
       >
+        <div hidden={surface === 'ask'} className={surface === 'ask' ? 'hidden' : 'contents'}>
         <AgentRunWorkspace
           executionAvailable={executionAvailable}
           presentation="workspace"
         />
+        </div>
+        {askMounted ? <div hidden={surface !== 'ask'} className={surface === 'ask' ? 'h-full min-h-0' : 'hidden'}><CreativePartnerWorkspaceHost active={active && surface === 'ask'}
+          presentation={manualPresentation ? 'editor-panels' : presentation === 'column' ? 'column' : peekActive ? 'sheet-peek' : 'sheet-review'}
+          onLegacy={() => setSurface('legacy')} /></div> : null}
       </div>
     </div>
   );
@@ -818,7 +848,7 @@ export function AgentWorkspaceShell({
     <section
       aria-label="Run ledger"
       className={
-        peekActive
+        peekActive || manualPresentation || surface === 'ask'
           ? 'hidden'
           : presentation === 'sheet'
             ? 'shrink-0 border-t border-strong bg-panel'
@@ -857,10 +887,12 @@ export function AgentWorkspaceShell({
 
   return (
     <div
-      aria-label={modalActive ? 'Agent Run' : undefined}
+      aria-label={modalActive ? surface === 'ask' ? CREATIVE_PARTNER_HOST_COPY.title : 'Agent Run' : undefined}
       aria-modal={modalActive ? true : undefined}
       className={
-        peekActive
+        manualPresentation
+          ? 'fixed bottom-[var(--statusbar-h)] left-[var(--toolbar-w)] right-auto top-auto z-30 flex h-auto max-h-[35vh] w-[min(420px,calc(100vw-var(--toolbar-w)))] flex-col border border-strong bg-panel shadow-xl shadow-black/30 outline-none'
+          : peekActive
           // Peek replaces the full-height geometry outright: `top: auto` plus a
           // bottom anchor above the status bar and an `auto` height, so the
           // strip is exactly as tall as its own content and the rest of the

@@ -48,6 +48,7 @@ export interface AgentWorkspaceSheetModeRequest {
  * 375-px geometry — all of which stay CR1's.
  */
 export type AgentWorkspacePeekOwnerKind =
+  | 'creative-partner'
   | 'creative-session'
   | 'canvas-reply'
   | 'run-history'
@@ -72,6 +73,7 @@ export type AgentWorkspacePeekOwnerKind =
  */
 const AGENT_WORKSPACE_PEEK_OWNER_PRECEDENCE_V1: readonly AgentWorkspacePeekOwnerKind[] = [
   'canvas-reply',
+  'creative-partner',
   'creative-session',
   'run-history',
   'look-marks',
@@ -162,7 +164,13 @@ export interface AgentWorkspaceCreativeSessionPeekOwnerV1 extends AgentWorkspace
   readonly kind: 'creative-session';
 }
 
+/** Ask publishes a separate status strip while its composer stays mounted. */
+export interface AgentWorkspaceCreativePartnerPeekOwnerV1 extends AgentWorkspacePeekOwnerIdentityV1 {
+  readonly kind: 'creative-partner';
+}
+
 export type AgentWorkspacePeekRegistration =
+  | AgentWorkspaceCreativePartnerPeekOwnerV1
   | AgentWorkspaceCreativeSessionPeekOwnerV1
   | AgentWorkspaceCanvasReplyPeekOwnerV1
   | AgentWorkspaceRunHistoryPeekOwnerV1

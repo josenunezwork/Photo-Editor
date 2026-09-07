@@ -1110,6 +1110,7 @@ export function CanvasView() {
   // is persisted, serialized, or readable by any automation surface.
   const [circleItArmed, setCircleItArmed] = useState(false);
   const [creativeCanvasSessionActive, setCreativeCanvasSessionActive] = useState(false);
+  const [creativePartnerCanvasSessionActive, setCreativePartnerCanvasSessionActive] = useState(false);
   const [circleItRegion, setCircleItRegion] = useState<CircleItRegionSourceV1 | null>(null);
   const [removeBackgroundReview, setRemoveBackgroundReview] = useState<RemoveBackgroundReviewBinding | null>(null);
   const localSegmentationCaptureSequenceRef = useRef(0);
@@ -8084,6 +8085,28 @@ export function CanvasView() {
     return { ...controller, dispose() { controller.dispose(); setCreativeCanvasSessionActive(false); } };
   }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
 
+  const createCreativePartnerSession: NonNullable<AgentCanvasGatewayCommands['createCreativePartnerSession']> = useCallback(async () => {
+    const module = await import('./agent/partner/creativePartnerCanvasHost');
+    const session = module.createCreativePartnerCanvasSessionV1({
+      readEnvironment: () => {
+        const live = readCreativeStudioEnvironment();
+        return live ? { document: live.document, history: live.history, bridge: live.resourceBridge,
+          renderer: live.compositor, documentEpoch: live.documentReplacementEpoch, contextGeneration: live.canvasGeneration } : null;
+      },
+      previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame,
+      liveFrame: () => presentedTransientFrameRef.current,
+      subscribeRuntimeInvalidation: listener => {
+        const canvas = canvasRef.current;
+        canvas?.addEventListener('webglcontextlost', listener);
+        return () => canvas?.removeEventListener('webglcontextlost', listener);
+      },
+      requestRegion: requestCreativeRegion, previewRegion: previewSelectionOverlay,
+      markDirty: () => { dirtyRef.current = true; },
+    });
+    setCreativePartnerCanvasSessionActive(true);
+    return { ...session, dispose() { session.dispose(); setCreativePartnerCanvasSessionActive(false); } };
+  }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
+
   const createCreativeStudioReview: AgentCanvasGatewayCommands['createCreativeStudioReview'] = useCallback(async (input) => {
     try {
       const studio = await loadCreativeStudioCanvasArtifacts();
@@ -8124,6 +8147,7 @@ export function CanvasView() {
     register: setCanvasActions,
     commands: {
       createCreativeSession,
+      createCreativePartnerSession,
       createCreativeStudioReview,
       markCreativeStudioPreviewPresented,
       markCreativeStudioEvidencePresented,
@@ -8412,7 +8436,7 @@ export function CanvasView() {
     return () => { resize.disconnect(); style?.disconnect(); };
   }, []);
   useEffect(() => {
-    if (!creativeCanvasSessionActive || transientCanvasMarksBottomInsetPx <= 0) return;
+    if ((!creativeCanvasSessionActive && !creativePartnerCanvasSessionActive) || transientCanvasMarksBottomInsetPx <= 0) return;
     const editor = useEditorStore.getState();
     if (!editor.document) return;
     // Fit into the actual photograph space above the measured peek and its
@@ -8421,7 +8445,7 @@ export function CanvasView() {
     const visibleHeight = Math.max(1, editor.canvasSize.height - transientCanvasMarksBottomInsetPx - topBand);
     const fitted = fitViewport(editor.document, { ...editor.canvasSize, height: visibleHeight }, 12);
     editor.setViewport({ ...fitted, panY: fitted.panY + topBand });
-  }, [creativeCanvasSessionActive, transientCanvasMarksBottomInsetPx, canvasSize.width, canvasSize.height]);
+  }, [creativeCanvasSessionActive, creativePartnerCanvasSessionActive, transientCanvasMarksBottomInsetPx, canvasSize.width, canvasSize.height]);
 
   /*
     CR6b — the post-edit half of the marks seam.

@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+
+const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  useEditorStore.setState({ document: null });
+  useAgentWorkspaceStore.setState({ surface: 'legacy', editorPanelsVisible: false, open: false });
+});
+
+function unboundView(): CreativeAssignmentViewV1 {
+  const view = creativeAssignmentViewFixtureV1({ brief: null, source: null, sourceStatus: 'unavailable', inputContext: null });
+  return { ...view, actions: { ...view.actions, submit: { enabled: false, reason: 'needs-source' }, steer: { enabled: false, reason: 'needs-source' } } };
+}
+
+function sessionFixture() {
+  const view = unboundView();
+  const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  const admitSource = vi.fn<CreativePartnerCanvasSessionV1['admitSource']>(async () => ({ code: 'admitted' }));
+  const session: CreativePartnerCanvasSessionV1 = {
+    client: { getView: () => view, subscribe: () => () => undefined, dispatch },
+    admitSource, keep: vi.fn(async review => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const })),
+    createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(),
+    dispose: vi.fn(),
+  };
+  actions.createCreativePartnerSession.mockResolvedValue(session);
+  return { session, dispatch, admitSource };
+}
+
+describe('Ask production workspace host', () => {
+  it('keeps one composer and its words across body and presentation changes', async () => {
+    const { session } = sessionFixture();
+    const props = { active: true, onLegacy: vi.fn() };
+    const mounted = render(<CreativePartnerWorkspaceHost {...props} presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'Keep this unsent direction' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.context }));
+    expect(screen.getByRole('textbox', { name: ASK_COPY.initialLabel })).toBe(composer);
+    mounted.rerender(<CreativePartnerWorkspaceHost {...props} presentation="editor-panels" />);
+    expect(document.querySelector('[data-ask-composer="true"]')).toBe(composer);
+    mounted.rerender(<CreativePartnerWorkspaceHost {...props} presentation="sheet-review" />);
+    expect(screen.getByRole('textbox', { name: ASK_COPY.initialLabel })).toBe(composer);
+    expect((composer as HTMLTextAreaElement).value).toBe('Keep this unsent direction');
+    expect(session.dispose).not.toHaveBeenCalled();
+    expect(actions.createCreativePartnerSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('does no source admission on open or file change and admits once on an explicit request', async () => {
+    const { dispatch, admitSource } = sessionFixture();
+    useEditorStore.setState({ document: null });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'Warmer overall' } });
+    expect(admitSource).not.toHaveBeenCalled();
+    const document = createBlankDocument(9, 5, 'Portrait');
+    act(() => useEditorStore.setState({ document }));
+    expect(admitSource).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+    expect(admitSource).toHaveBeenCalledExactlyOnceWith(document);
+    expect(dispatch).toHaveBeenCalledWith({ type: 'submit', text: 'Warmer overall', context: null });
+    expect((composer as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('retains newer typing while source admission is pending and rejects duplicate admission', async () => {
+    const { dispatch, admitSource } = sessionFixture();
+    let finish!: (result: Readonly<{ code: 'admitted' }>) => void;
+    admitSource.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'Warmer overall' } });
+    const submit = screen.getByRole('button', { name: ASK_COPY.submit });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    fireEvent.change(composer, { target: { value: 'Warmer overall, and brighter' } });
+    await act(async () => { finish({ code: 'admitted' }); });
+    expect(admitSource).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect((composer as HTMLTextAreaElement).value).toBe('Warmer overall, and brighter');
+  });
+});

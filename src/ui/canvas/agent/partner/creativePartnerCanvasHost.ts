@@ -1,0 +1,246 @@
+import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
+import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
+import { parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1,
+  CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { createRegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
+import { createId } from '@/model/Layer';
+import { createSelectionFromMask, type PointShape, type Selection } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1,
+  type CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
+import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from './creativePartnerCanvasTypes';
+
+export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
+  'readEnvironment' | 'previewTransientDocument' | 'previewTransientResources' | 'awaitDisplayedTransientFrame' | 'liveFrame' | 'markDirty'> {
+  readonly requestRegion: (signal: AbortSignal) => Promise<readonly PointShape[] | null>;
+  readonly previewRegion: (selection: Selection | null) => void;
+  readonly subscribeRuntimeInvalidation: (listener: () => void) => () => void;
+}
+
+type Environment = NonNullable<ReturnType<CreativePartnerCanvasDependenciesV1['readEnvironment']>>;
+type NativeFrame = Readonly<{ attempt: CreativeAssignmentAttemptV1; frame: CreativeAssignmentFrameV1 }>;
+const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
+const NONE: CreativeAssignmentAllowanceV1 = Object.freeze({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 0,
+  modelAttemptsSpent: 0, modelAttemptsLimit: 0, automaticRevisionsSpent: 0, automaticRevisionsLimit: 0,
+  activeMillisecondsSpent: 0, activeMillisecondsLimit: 0, expiresAt: null });
+
+/** One private composition. Opening it captures nothing; explicit admission binds a real source. */
+export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionV1 {
+  let native: CreativePartnerCandidateAdapterV1 | null = null;
+  let bound: Environment | null = null;
+  let boundModel = '';
+  let disposed = false;
+  let recovering = false;
+  let publishing = false;
+  let publicationAbort: AbortController | null = null;
+  let admission = 0;
+  let preparingReview = false;
+  let reviewFrameId: string | null = null;
+  let nativeReview: CreativeAssignmentPublicationReviewV1 | null = null;
+  let currentRegion: CreativePartnerRegionReviewV1 | null = null;
+  let regionAbort: AbortController | null = null;
+  let unsubscribeRegion: (() => void) | null = null;
+  const frames = new Map<string, NativeFrame>();
+  const sessionId = createId('creative-partner-session');
+  const assignmentId = createId('assignment');
+
+  const read = (): Environment | null => { try { return ports.readEnvironment(); } catch { return null; } };
+  const environmentCurrent = (): boolean => {
+    const live = read();
+    return !disposed && !recovering && !!bound && !!live && live.document === bound.document && live.history === bound.history
+      && live.bridge === bound.bridge && live.renderer === bound.renderer && live.documentEpoch === bound.documentEpoch
+      && live.contextGeneration === bound.contextGeneration && JSON.stringify(live.document) === boundModel;
+  };
+  const clearRegion = () => {
+    regionAbort?.abort(); regionAbort = null;
+    unsubscribeRegion?.(); unsubscribeRegion = null;
+    currentRegion?.controller.dispose(); currentRegion = null;
+    ports.previewRegion(null);
+  };
+  const invalidate = () => {
+    if (disposed || publishing || !bound || environmentCurrent()) return;
+    admission += 1;
+    nativeReview = null; reviewFrameId = null;
+    clearRegion();
+    controller.host.notify({ type: 'source-changed', source: null });
+  };
+  const rawFrameFor = (shown: CreativeAssignmentFrameV1 | null): NativeFrame | null => {
+    if (!shown || !native || !environmentCurrent()) return null;
+    const raw = frames.get(shown.frameId);
+    if (!raw || JSON.stringify(parseCreativeAssignmentFrameV1(raw.frame)) !== JSON.stringify(shown)
+      || !native.isFrameCurrent(raw.frame)) return null;
+    return raw;
+  };
+
+  const stages: CreativeAssignmentStagePortsV1 = {
+    async observe(request, signal) {
+      if (signal.aborted) return refused('cancelled');
+      if (!native || !environmentCurrent()) return refused('stale-source');
+      const source = native.getSource();
+      return source.sourceDigest === request.attempt.source.sourceDigest && source.revision === request.attempt.source.revision
+        ? { code: 'observed', source } : refused('stale-source');
+    },
+    async interpret(request, signal) { return signal.aborted ? refused('cancelled') : interpretCreativeAssignmentLocallyV1(request); },
+    async propose(request, signal) {
+      if (signal.aborted) return refused('cancelled');
+      if (!request.brief.clauses.some(clause => clause.support === 'executable')) return refused('needs-clarification');
+      const draft = await createCreativeAssignmentDraftV1({ assignmentId, branchId: createId('creative-partner-branch'),
+        parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph: request.graph });
+      return !signal.aborted && draft ? { code: 'proposed', drafts: [draft] } : refused(signal.aborted ? 'cancelled' : 'invalid-input');
+    },
+    async render(request, signal) {
+      if (!native || !environmentCurrent()) return refused('stale-source');
+      const result = await native.native.prepare(request.attempt, request.draft, signal);
+      if (result.code === 'draft-ready') frames.set(result.frame.frameId, { attempt: request.attempt, frame: result.frame });
+      return result;
+    },
+    async evaluate(request, signal) {
+      if (signal.aborted) return refused('cancelled');
+      if (!rawFrameFor(request.frame)) return refused('stale-frame');
+      // Native preparation already supplied exhaustive mechanical evidence.
+      // This local W1 stage makes no semantic or aesthetic quality assertion.
+      return { code: 'evaluated', evaluation: { disposition: request.currentDraft?.graphDigest === request.draft.graphDigest ? 'no-change' : 'present',
+        branchId: request.draft.branchId, clauseIds: request.brief.clauses.filter(clause => clause.support === 'executable').map(clause => clause.clauseId), evidence: request.evidence } };
+    },
+    release(attempt) {
+      const raw = [...frames.values()].find(frame => frame.attempt.attemptId === attempt.attemptId);
+      native?.native.release(raw?.attempt ?? attempt);
+      for (const [id, frame] of frames) if (frame.attempt.attemptId === attempt.attemptId) frames.delete(id);
+    },
+    dismissPreview() { native?.dismissPreview(); nativeReview = null; reviewFrameId = null; },
+  };
+  const controller = createCreativeAssignmentCoordinatorV1({ sessionId, assignmentId, source: null, graph: null, stages,
+    coverage: { getSnapshot: () => NONE, admit: attempt => attempt.origin === 'local' ? { code: 'admitted' } : refused('permission-required'),
+      revoke() {}, continue: () => environmentCurrent() ? { code: 'covered' } : refused('stale-source') } });
+
+  const prepareReview = () => {
+    if (disposed || preparingReview || publishing || currentRegion || !native || !environmentCurrent()) return;
+    const view = controller.client.getView();
+    if (view.execution !== 'idle' || view.presentation !== 'exact-draft' || view.publicationReview || view.decision
+      || view.publication === 'uncertain' || view.publication === 'committing') return;
+    const raw = rawFrameFor(view.displayedFrame);
+    if (!raw || raw.frame.frameId === reviewFrameId) return;
+    preparingReview = true;
+    try {
+      const review = native.preparePublicationReview(raw.attempt, raw.frame.branchId);
+      if ('code' in review) return;
+      nativeReview = review;
+      controller.host.notify({ type: 'publication-review-prepared', review });
+      if (controller.client.getView().publicationReview) reviewFrameId = raw.frame.frameId;
+    } finally { preparingReview = false; }
+  };
+  const unsubscribeRuntime = controller.client.subscribe(() => {
+    const view = controller.client.getView();
+    if (currentRegion && view.decision?.decisionId !== currentRegion.decisionId) clearRegion();
+    // CP03 settles its stage ownership in the synchronous tail after notifying.
+    // Preparing the review in the next microtask observes that settled boundary.
+    queueMicrotask(prepareReview);
+  });
+  const unsubscribeStore = useEditorStore.subscribe(() => invalidate());
+  const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
+    recovering = true;
+    if (!disposed) { clearRegion(); controller.host.notify({ type: 'source-changed', source: null }); }
+  });
+
+  const session: CreativePartnerCanvasSessionV1 = {
+    client: Object.freeze({ ...controller.client, dispatch(input: CreativeAssignmentInputV1) {
+      if (input.type === 'stop') publicationAbort?.abort();
+      return controller.client.dispatch(input);
+    } }),
+    async admitSource(expectedDocument) {
+      if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
+      if (publishing) return refused('busy');
+      const sequence = ++admission;
+      const next = await createCreativePartnerCandidateAdapterV1({ ...ports, expectedDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
+        ownerToken: createId('creative-partner-canvas'), presentation: { visualLabel: COPY.draftPreview, announceShown: COPY.draftShown, announceCleared: COPY.draftCleared },
+        onRecovery: () => { recovering = true; } });
+      if (disposed || sequence !== admission) { next?.dispose(); return refused('stale-source'); }
+      if (!next) return refused('unsupported');
+      const live = read();
+      if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
+      clearRegion(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
+      native = next; bound = live; boundModel = JSON.stringify(live.document);
+      const source = next.getSource();
+      controller.host.notify({ type: 'source-changed', source });
+      const result = controller.client.dispatch({ type: 'reconcile-source', source });
+      return result.code === 'refused' ? result : { code: 'admitted' as const };
+    },
+    async keep(review) {
+      const view = controller.client.getView();
+      const original = nativeReview;
+      if (disposed || publishing || currentRegion || !native || !original || view.publicationReview !== review
+        || !view.actions.keep.enabled || !rawFrameFor(view.displayedFrame)
+        || JSON.stringify(parseCreativeAssignmentPublicationReviewV1(original)) !== JSON.stringify(review)) {
+        return { code: 'refused' as const, reviewId: review.reviewId, reason: 'stale-frame' as const };
+      }
+      publishing = true; nativeReview = null;
+      publicationAbort = new AbortController();
+      controller.host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
+      try {
+        const outcome = await native.keep(original, publicationAbort.signal);
+        if (outcome.code === 'committed') {
+          const live = read();
+          if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
+            bound = live; boundModel = JSON.stringify(live.document);
+          }
+        }
+        controller.host.notify({ type: 'publication-settled', outcome });
+        return outcome;
+      } catch {
+        recovering = true;
+        const outcome = { code: 'uncertain' as const, reviewId: review.reviewId };
+        controller.host.notify({ type: 'publication-settled', outcome });
+        return outcome;
+      } finally { publishing = false; publicationAbort = null; invalidate(); }
+    },
+    createRegionReview() {
+      const view = controller.client.getView();
+      const raw = rawFrameFor(view.displayedFrame);
+      if (disposed || publishing || recovering || currentRegion || !native || !raw || view.execution !== 'idle') return null;
+      const adapter = native;
+      const decisionId = createId('creative-partner-region-review');
+      const region = createRegionReviewControllerV1({ frame: raw.frame, retainedRegionCount: view.currentDraft?.graph.regions.length ?? 0,
+        allocateId: kind => createId(`creative-partner-${kind}`), isFrameCurrent: frame => environmentCurrent() && adapter.isFrameCurrent(frame),
+        adoptRegion: (input, signal) => adapter.adoptRegion(input, signal), releaseRegion: region => adapter.releaseRegion(region) });
+      const review = Object.freeze({ decisionId, controller: region });
+      currentRegion = review;
+      controller.host.notify({ type: 'region-review-started', decisionId, frame: raw.frame });
+      if (controller.client.getView().decision?.decisionId !== decisionId) { clearRegion(); return null; }
+      unsubscribeRegion = region.subscribe(() => {
+        const mask = region.getPreviewMask();
+        if (!mask) { ports.previewRegion(null); return; }
+        const values = new Float32Array(mask.length);
+        for (let index = 0; index < mask.length; index += 1) values[index] = mask[index]! / 255;
+        ports.previewRegion(createSelectionFromMask(raw.frame.attempt.source.width, raw.frame.attempt.source.height, values));
+      });
+      return review;
+    },
+    async markRegion(review) {
+      if (disposed || currentRegion !== review) return false;
+      regionAbort?.abort();
+      const abort = new AbortController(); regionAbort = abort;
+      review.controller.beginMark();
+      const points = await ports.requestRegion(abort.signal);
+      if (abort.signal.aborted || currentRegion !== review || !points) return false;
+      return review.controller.stageRing(points);
+    },
+    cancelRegionReview(review) {
+      if (currentRegion !== review) return;
+      review.controller.cancel(); clearRegion();
+      controller.host.notify({ type: 'region-review-cancelled', decisionId: review.decisionId });
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true; admission += 1; publicationAbort?.abort();
+      unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
+      clearRegion(); controller.host.dispose(); native?.dispose(); frames.clear();
+    },
+  };
+  return Object.freeze(session);
+}

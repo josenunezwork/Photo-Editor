@@ -1,4 +1,5 @@
 import type { CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
@@ -196,6 +197,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   documentTabsMemoryLabel: string;
   /** Human-only Creative Session controller; never exposed to provider or automation tools. */
   createCreativeSession?: (input: Readonly<{ expectedDocument: Document; initialText: string }>) => Promise<CreativeWorkspaceSessionControllerV1 | null>;
+  /** Opens an unbound, on-device Ask session. Source admission requires a later explicit action. */
+  createCreativePartnerSession?: () => Promise<CreativePartnerCanvasSessionV1 | null>;
   /** Human-only, local read-only Creative Studio review; absent from AutomationCanvasActions. */
   createCreativeStudioReview: (input: CreateCreativeStudioArtifactReviewInputV1) => Promise<CreateCreativeStudioReviewResultV1>;
   markCreativeStudioPreviewPresented: (

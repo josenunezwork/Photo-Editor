@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
+import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
+import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
+import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import type { AskBody, AskDraft, AskMessage, AskPresentation } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
+import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
+
+export interface CreativePartnerWorkspaceHostProps {
+  readonly active: boolean;
+  readonly presentation: AskPresentation;
+  readonly onLegacy: () => void;
+}
+
+/** Presentation owns unsent words; the Canvas session owns all native work. */
+export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }: CreativePartnerWorkspaceHostProps) {
+  const actions = useCanvasActions();
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const currentDocument = useEditorStore(state => state.document);
+  const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);
+  const returnToWorkspace = useAgentWorkspaceStore(state => state.returnToWorkspace);
+  const peek = useAgentWorkspacePeek();
+  const [session, setSession] = useState<CreativePartnerCanvasSessionV1 | null>(null);
+  const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
+  const [view, setView] = useState<CreativeAssignmentViewV1 | null>(null);
+  const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
+  const [body, setBody] = useState<AskBody>('conversation');
+  const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+  const [peekRequested, setPeekRequested] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [regionReview, setRegionReview] = useState<CreativePartnerRegionReviewV1 | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkingRef = useRef(false);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const mounted = useRef(true);
+  const startSequence = useRef(0);
+  const sourceLabel = useRef(COPY.currentPhoto as string);
+  const factoryAvailable = actions?.createCreativePartnerSession !== undefined;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      startSequence.current += 1;
+      sessionRef.current?.dispose();
+      sessionRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!active || sessionRef.current) return;
+    const create = actionsRef.current?.createCreativePartnerSession;
+    if (!create) { setFailure(COPY.unavailable); return; }
+    const sequence = ++startSequence.current;
+    setFailure(null);
+    void create().then(next => {
+      if (!mounted.current || sequence !== startSequence.current) { next?.dispose(); return; }
+      if (!next) { setFailure(COPY.unavailable); return; }
+      sessionRef.current = next;
+      setSession(next);
+      setView(next.client.getView());
+    }).catch(() => { if (mounted.current && sequence === startSequence.current) setFailure(COPY.unavailable); });
+    return () => { if (startSequence.current === sequence) startSequence.current += 1; };
+  }, [active, factoryAvailable, retry]);
+
+  useEffect(() => {
+    if (!session) return;
+    const refresh = () => setView(session.client.getView());
+    refresh();
+    return session.client.subscribe(refresh);
+  }, [session]);
+
+  const compact = active && (presentation === 'editor-panels' || peekRequested);
+  const registerPeek = peek.registerPeek;
+  useEffect(() => {
+    if (!compact) return;
+    return registerPeek({ kind: 'creative-partner', ownerToken: 'creative-partner-workspace', active: true });
+  }, [compact, registerPeek]);
+
+  const requestReview = () => {
+    setPeekRequested(false);
+    returnToWorkspace();
+  };
+  const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>) => {
+    setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text: input.text }]);
+    // Clear only the words actually submitted; newer typing always survives.
+    setDraft(current => current.text === input.text ? { text: '', context: null } : current);
+  };
+  const admitSource = async (): Promise<boolean> => {
+    const live = sessionRef.current;
+    const document = useEditorStore.getState().document;
+    if (!live || !document || checkingRef.current) return false;
+    checkingRef.current = true;
+    setChecking(true);
+    setFailure(null);
+    try {
+      const result = await live.admitSource(document);
+      if (!mounted.current || sessionRef.current !== live) return false;
+      if (result.code !== 'admitted') { setFailure(ASK_REFUSAL_COPY[result.reason]); return false; }
+      sourceLabel.current = document.name;
+      setDraft(current => ({ ...current, context: live.client.getView().inputContext }));
+      return true;
+    } catch { if (mounted.current) setFailure(COPY.admitFailed); return false; }
+    finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
+  };
+  const onInput = (input: CreativeAssignmentInputV1) => {
+    const live = sessionRef.current;
+    if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
+    if (input.type === 'submit' && !live.client.getView().source) {
+      void admitSource().then(admitted => {
+        if (!admitted || sessionRef.current !== live) return;
+        const rebound = { ...input, context: live.client.getView().inputContext };
+        const result = live.client.dispatch(rebound);
+        if (result.code === 'refused') setFailure(ASK_REFUSAL_COPY[result.reason]);
+        else recordSubmission(input);
+      });
+      return;
+    }
+    const result = live.client.dispatch(input);
+    if ((result.code === 'accepted' || result.code === 'queued') && (input.type === 'submit' || input.type === 'steer')) recordSubmission(input);
+    if (result.code === 'accepted' && (input.type === 'set-scope' || input.type === 'accept-region')) {
+      setDraft(current => ({ ...current, context: live.client.getView().inputContext }));
+    }
+    return result;
+  };
+  const markRegion = (review: CreativePartnerRegionReviewV1) => {
+    const live = sessionRef.current;
+    if (!live) return;
+    setPeekRequested(true);
+    void live.markRegion(review).then(() => {
+      if (mounted.current && sessionRef.current === live && live.client.getView().decision?.decisionId === review.decisionId) requestReview();
+    }).catch(() => { if (mounted.current) { setFailure(COPY.actionFailed); requestReview(); } });
+  };
+  const startRegion = () => {
+    const review = sessionRef.current?.createRegionReview();
+    if (!review) return;
+    setRegionReview(review);
+    markRegion(review);
+  };
+  const endAndOpenLegacy = () => {
+    const publication = sessionRef.current?.client.getView().publication;
+    if (publication === 'committing' || publication === 'uncertain') return;
+    startSequence.current += 1;
+    sessionRef.current?.dispose();
+    sessionRef.current = null;
+    setSession(null);
+    setView(null);
+    setPeekRequested(false);
+    onLegacy();
+  };
+
+  return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true">
+    {!view ? <div className="grid gap-3 p-4">
+      <p role="status" className="text-[12px] leading-5 text-secondary">{failure ?? COPY.loading}</p>
+      {failure ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => setRetry(value => value + 1)}>{COPY.retry}</button> : null}
+      <button type="button" className={ASK_CONTROL_CLASS} onClick={endAndOpenLegacy}>{COPY.legacy}</button>
+    </div> : <>
+      {failure || checking ? <p role="status" className="px-3 py-2 text-[12px] leading-5 text-secondary">{checking ? COPY.sourceChecking : failure}</p> : null}
+      <AskExperience view={view} draft={draft} onDraftChange={setDraft} onInput={onInput}
+        canAdmitCurrentPhoto={currentDocument !== null && !checking}
+        onKeep={async review => {
+          const live = sessionRef.current;
+          if (!live) return;
+          const outcome = await live.keep(review);
+          if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
+        }} presentation={presentation} activeBody={body} onBodyChange={setBody}
+        onShowEditorPanels={showEditorPanels} onRequestReview={requestReview} onRequestPeek={() => setPeekRequested(true)}
+        onClose={showEditorPanels} onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
+        onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocument?.name}
+        messages={messages} composerRef={composerRef} onMarkArea={startRegion}
+        slots={{ decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {
+          decisionId: regionReview.decisionId,
+          content: <RegionReviewPanel controller={regionReview.controller} onMark={() => markRegion(regionReview)}
+            onAccepted={region => {
+              const live = sessionRef.current;
+              const context = live?.client.getView().inputContext;
+              if (context) onInput({ type: 'accept-region', region, context });
+              setRegionReview(null);
+            }} onCancel={() => { sessionRef.current?.cancelRegionReview(regionReview); setRegionReview(null); requestReview(); }} />,
+        } : undefined, advanced: <button type="button" className={ASK_CONTROL_CLASS} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
+          title={view.publication === 'committing' || view.publication === 'uncertain' ? COPY.legacyUnavailable : undefined} onClick={endAndOpenLegacy}>{COPY.legacy}</button> }} />
+      {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={view} onInput={onInput} onRequestReview={requestReview} />, peek.peekHost) : null}
+    </>}
+  </div>;
+}

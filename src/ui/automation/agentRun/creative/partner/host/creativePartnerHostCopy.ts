@@ -1,0 +1,17 @@
+export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
+  title: 'Ask',
+  openPilot: 'Try Ask',
+  pilotUnavailable: 'Finish or stop the current run before opening Ask',
+  loading: 'Opening Ask…',
+  unavailable: 'Ask could not load. Your current photo and edits are unchanged.',
+  retry: 'Try Again',
+  legacy: 'End Ask & Open Agent Run',
+  legacyUnavailable: 'Wait for this Keep to settle before ending Ask',
+  admitFailed: 'This photo could not be prepared for Ask. Your current photo and edits are unchanged.',
+  actionFailed: 'This action could not finish. Review the current photo before continuing.',
+  sourceChecking: 'Checking this photo…',
+  currentPhoto: 'This Photo',
+  draftPreview: 'Ask Draft Preview',
+  draftShown: 'Showing the Ask draft preview',
+  draftCleared: 'Showing the current photo',
+});

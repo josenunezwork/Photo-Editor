@@ -70,11 +70,13 @@ vi.mock('@/ui/layout/DocumentTabStrip', () => ({
 vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
   AgentWorkspaceShell: ({
     active = true,
+    editorPanelsVisible = false,
     onRequestSheetMode,
     presentation,
     sheetMode = 'review',
   }: {
     active?: boolean;
+    editorPanelsVisible?: boolean;
     onClose: () => void;
     onRequestSheetMode?: (request: { mode: 'review' | 'peek'; insetPx: number }) => void;
     presentation: 'column' | 'sheet';
@@ -83,9 +85,10 @@ vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
     <div
       aria-label="Agent Run"
       data-active={active ? 'true' : 'false'}
+      data-editor-panels={editorPanelsVisible ? 'true' : 'false'}
       data-sheet-mode={sheetMode}
       data-testid="mock-agent-workspace-shell"
-      role={active && presentation === 'sheet' && sheetMode === 'review' ? 'dialog' : 'region'}
+      role={active && !editorPanelsVisible && presentation === 'sheet' && sheetMode === 'review' ? 'dialog' : 'region'}
     >
       <textarea aria-label="Agent Run goal" />
       <button
@@ -147,6 +150,8 @@ afterEach(() => {
     focusRequest: 0,
     liveRunGuard: false,
     open: false,
+    surface: 'legacy',
+    editorPanelsVisible: false,
   });
 });
 
@@ -213,6 +218,43 @@ describe('AppShell dock resize separator', () => {
 });
 
 describe('AppShell Agent workspace lifetime', () => {
+  it('restores manual panels while preserving the Ask host and the saved panel preference', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: false });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    render(<AppShell />);
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    const composer = screen.getByRole('textbox', { name: 'Agent Run goal' });
+    fireEvent.change(composer, { target: { value: 'Retain this next direction' } });
+    expect(screen.queryByRole('button', { name: 'Panel dock action' })).toBeNull();
+
+    useAgentWorkspaceStore.getState().showEditorPanels();
+    await screen.findByRole('button', { name: 'Panel dock action' });
+    expect(screen.getByTestId('mock-agent-workspace-shell')).toBe(shell);
+    expect(shell.dataset.editorPanels).toBe('true');
+    expect((composer as HTMLTextAreaElement).value).toBe('Retain this next direction');
+    expect(useEditorStore.getState().showPanels).toBe(false);
+
+    useAgentWorkspaceStore.getState().returnToWorkspace();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Panel dock action' })).toBeNull());
+    expect(screen.getByRole('textbox', { name: 'Agent Run goal' })).toBe(composer);
+    expect(useAgentWorkspaceStore.getState().open).toBe(true);
+  });
+
+  it('removes the narrow Ask modal isolation while the manual panels are available', async () => {
+    setViewportWidth(720);
+    useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: false });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    render(<AppShell />);
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    await waitFor(() => expect(document.querySelector('[data-agent-workspace-modal-layer="backdrop"]')).not.toBeNull());
+    useAgentWorkspaceStore.getState().showEditorPanels();
+    await waitFor(() => expect(document.querySelector('[data-agent-workspace-modal-layer="backdrop"]')).toBeNull());
+    expect(shell.getAttribute('role')).toBe('region');
+    expect(document.querySelector('[data-agent-workspace-inert-owned]')).toBeNull();
+    expect(useEditorStore.getState().showPanels).toBe(false);
+  });
+
   it('owns focus and an honest cancel action while a cold narrow workspace loads', async () => {
     const user = userEvent.setup();
     const opener = document.createElement('button');

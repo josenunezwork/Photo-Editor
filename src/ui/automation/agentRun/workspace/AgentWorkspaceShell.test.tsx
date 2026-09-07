@@ -106,6 +106,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { AgentWorkspaceShell } from './AgentWorkspaceShell';
 import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
 import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from './copy';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -132,6 +133,8 @@ afterEach(() => {
     ledgerOpen: false,
     liveRunGuard: false,
     open: false,
+    surface: 'legacy',
+    editorPanelsVisible: false,
     parkable: false,
     parkRun: null,
   });
@@ -375,7 +378,7 @@ describe('AgentWorkspaceShell close guard', () => {
     expect(document.activeElement).not.toBe(background);
     background.remove();
 
-    const first = screen.getByRole('button', { name: 'Ledger' });
+    const first = screen.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.openPilot });
     const last = screen.getByRole('button', { name: 'Mock primary action' });
     last.focus();
     await user.tab();
@@ -431,7 +434,7 @@ describe('AgentWorkspaceShell close guard', () => {
     portalledAction.focus();
     await user.tab();
     expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Ledger' }),
+      screen.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.openPilot }),
     );
   });
 

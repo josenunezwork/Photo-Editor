@@ -433,6 +433,7 @@ export function AppShell() {
   const narrowWorkspace = useNarrowPanelDockWorkspace();
   // IMP30 Lane A — the agent's own home, independent of Essentials/Pro.
   const agentWorkspaceOpen = useAgentWorkspaceStore((state) => state.open);
+  const agentEditorPanelsVisible = useAgentWorkspaceStore((state) => state.editorPanelsVisible);
   const creativeStudioOpen = useCreativeStudioLayoutStore((state) => state.open);
   const creativeStudioFocusRequest = useCreativeStudioLayoutStore((state) => state.focusRequest);
   const creativeStudioReturnFocus = useCreativeStudioLayoutStore((state) => state.returnFocus);
@@ -456,6 +457,7 @@ export function AppShell() {
     AgentWorkspaceShell !== null && agentWorkspaceOpen;
   const agentWorkspaceActive =
     agentWorkspaceMounted && !zenMode && !hubOpen;
+  const agentManualPanelsActive = agentWorkspaceActive && agentEditorPanelsVisible;
   // Below ~900 px there is no canvas left to stage beside a 380 px column, so
   // the workspace presents as a full-height sheet over the canvas instead.
   const agentWorkspacePresentation: 'column' | 'sheet' = narrowAgentViewport
@@ -482,14 +484,14 @@ export function AppShell() {
   // A wide viewport, a closed workspace, or Hub/Zen taking the stage all ignore
   // a standing peek request: peek exists only inside the narrow sheet.
   const agentSheetPresentationActive =
-    agentWorkspaceActive && agentWorkspacePresentation === 'sheet';
+    agentWorkspaceActive && !agentManualPanelsActive && agentWorkspacePresentation === 'sheet';
   const effectiveAgentSheetMode: AgentWorkspaceSheetMode =
     agentSheetPresentationActive && agentSheetMode.mode === 'peek' ? 'peek' : 'review';
   const agentPeekInsetPx = effectiveAgentSheetMode === 'peek' ? agentSheetMode.insetPx : 0;
   const agentWorkspaceModalActive =
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
-    agentWorkspaceActive && agentWorkspacePresentation === 'column';
+    agentWorkspaceActive && !agentManualPanelsActive && agentWorkspacePresentation === 'column';
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
   const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
     'automation' | 'inspector'
@@ -748,9 +750,9 @@ export function AppShell() {
                         : // The agent's narrow sheet floats over the canvas, so
                           // the right column collapses away entirely rather
                           // than leaving a dock-shaped hole behind it.
-                          narrowWorkspace || agentWorkspaceActive
+                          narrowWorkspace || (agentWorkspaceActive && !agentManualPanelsActive)
                           ? 'var(--toolbar-w) minmax(0, 1fr)'
-                          : showPanels
+                          : showPanels || agentManualPanelsActive
                             ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' +
                               panelWidth.toString() +
                               'px'
@@ -818,6 +820,7 @@ export function AppShell() {
                     >
                       <AgentWorkspaceShell
                         active={agentWorkspaceActive}
+                        editorPanelsVisible={agentManualPanelsActive}
                         onClose={closeAgentWorkspace}
                         onRequestSheetMode={requestAgentSheetMode}
                         presentation={agentWorkspacePresentation}
@@ -829,8 +832,8 @@ export function AppShell() {
                 ) : null}
                 {hubOpen ? null : zenMode ? (
                   <ZenModeChrome onExit={() => setZenMode(false)} />
-                ) : agentWorkspaceActive ? null : narrowWorkspace ? (
-                  showPanels ? (
+                ) : agentWorkspaceActive && !agentManualPanelsActive ? null : narrowWorkspace ? (
+                  showPanels || agentManualPanelsActive ? (
                     <>
                       <NarrowPanelDockOpenButton
                         buttonRef={narrowPanelTriggerRef}
@@ -850,7 +853,7 @@ export function AppShell() {
                   ) : (
                     <PanelDockRestoreButton onClick={togglePanels} />
                   )
-                ) : showPanels ? (
+                ) : showPanels || agentManualPanelsActive ? (
                   <>
                     <PanelDockResizeHandle
                       onWidthChange={setPanelWidth}
