@@ -32,7 +32,9 @@
         "src/ui/canvas/agent/creativePartnerNativeProof.test.ts",
         "src/lib/automation/agent/creative/creativePartnerNativeResources.ts",
         "src/lib/automation/agent/creative/creativePartnerNativeResources.test.ts",
-        "src/ui/canvas/agent/creativePartnerCandidateAdapter.parity.browser.test.ts"
+        "src/ui/canvas/agent/creativePartnerCandidateAdapter.parity.browser.test.ts",
+        "src/lib/automation/agent/execution/agentExactStoreCommand.ts",
+        "src/lib/automation/agent/execution/agentExactStoreCommand.test.ts"
       ]
     },
     "CP03": {
