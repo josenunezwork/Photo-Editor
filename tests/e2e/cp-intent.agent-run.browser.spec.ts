@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
-import { attachCpEvidence, cpCanvasArtifact, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
 
 /**
@@ -142,7 +142,7 @@ test('CP18 public intent: an ambiguous phrase, an unsupported request and a shor
   errors.assertClean();
 });
 
-test('CP18 public intent: a partial draft shows both dispositions and publishes nothing', async ({ page }, testInfo) => {
+test('CP18 public intent: a partial draft keeps its supported changes and stays partial', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   const external = collectExternalRequests(page);
   await openFreshEditor(page);
@@ -168,14 +168,38 @@ test('CP18 public intent: a partial draft shows both dispositions and publishes 
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-partial-draft')).hash).not.toBe(before.hash);
 
-  // CP1 §13.4 asks for the unmet work to survive an actual Keep. Today the
-  // runtime never escalates a partial draft to an exact proof, so its Keep is
-  // refused for this named reason and the scenario cannot reach Keep at all.
-  // This assertion is deliberately the one that goes red when partial drafts
-  // become keepable — extend the scenario through Keep at that point.
-  await expect(host.locator('[id$="-keep-reason"]')).toHaveText(ASK_REFUSAL_COPY['proof-unavailable']);
-  await expect(keepPartial).toBeDisabled();
+  // CP1 §13.4: the unmet work must survive an actual Keep. The supported subset is
+  // proven, so Keep Supported Changes is offered, and its reason line says exactly what
+  // it will and will not do rather than borrowing the complete draft's promise.
+  await expect(keepPartial).toBeEnabled();
+  await expect(host.locator('[id$="-keep-reason"]')).toHaveText(ASK_COPY.keepPartialDetail);
+  await expectCcHitTarget(keepPartial);
+  await keepPartial.click();
+
+  // One Keep is one native command over the same photo bytes, with the warming applied.
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
+  const kept = (await readCcDocument(page))!;
+  expect(kept.layers).toHaveLength(original.layers.length);
+  expect(kept.layers[0]!.sourceHash).toBe(original.layers[0]!.sourceHash);
+  expect(kept.layers[0]!.effects[0]!.params.temperature).toBeGreaterThan(0);
+  expect(kept.redo).toBe(0);
+
+  // The vintage film look was not made, was not published, and is still on the page as
+  // unmet work under the Partial Draft heading — Keep did not upgrade it.
+  await expect(askRemaining(host).getByRole('heading', { name: ASK_COPY.partial, exact: true })).toBeVisible();
+  await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
+  await expect(host.getByRole('status')).toHaveText(ASK_ANNOUNCEMENT_COPY.partial);
+  const afterKeepClauses = await openAskInterpretation(host);
+  await expect(afterKeepClauses).toHaveCount(2);
+  await expect(afterKeepClauses.nth(1)).toContainText(ASK_SUPPORT_COPY.unsupported);
+  await expect(afterKeepClauses.nth(1)).toContainText(ASK_ASSESSMENT_COPY.unserved);
+
+  // That one command is reversible through ordinary editor History.
+  await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
+  expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(original));
   expect(external).toEqual([]);
-  await attachCpEvidence(testInfo, 'cp-intent-partial.json', JSON.stringify({ original, external }), 'application/json');
+  await attachCpEvidence(testInfo, 'cp-intent-partial.json', JSON.stringify({ original, kept, external }), 'application/json');
   errors.assertClean();
 });

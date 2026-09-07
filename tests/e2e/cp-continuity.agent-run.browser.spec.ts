@@ -35,7 +35,7 @@ for (const mode of ['guide', 'collaborate', 'finish-draft'] as const) {
   });
 }
 
-test('CP18 public taste: distinct native comparisons and preference answers never publish', async ({ page }, testInfo) => {
+test('CP18 public taste: distinct native comparisons publish nothing until the favorite is kept', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
   const original = await importCcFixture(page, 'CP18 taste comparisons');
@@ -68,9 +68,22 @@ test('CP18 public taste: distinct native comparisons and preference answers neve
   expect(await readCcDocument(page)).toEqual(original);
   await decision.getByRole('button', { name: TASTE_COPY.done, exact: true }).click();
   await expect(decision).toHaveCount(0);
+  // CP1 §10/§11: the favorite is an exact checked frame, so the ordinary Keep — not a
+  // partial one — is offered. Answering a comparison is not a correction the person has
+  // to re-explain, and it does not demote the draft they already had.
+  await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
   await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Keep these next words');
   expect(await readCcDocument(page)).toEqual(original);
+  // Everything up to here created no native history at all; the single Keep creates one command.
+  const kept = await keepPublicAsk(page, 1);
+  expect(kept.layers[0]!.sourceHash).toBe(original.layers[0]!.sourceHash);
+  expect(kept.layers[0]!.effects[0]!.params.temperature).toBeGreaterThan(0);
+  await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Keep these next words');
+  await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
+  expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(original));
   await attachCpEvidence(testInfo, 'cp-taste-review.png', await page.screenshot(), 'image/png');
   errors.assertClean();
 });
