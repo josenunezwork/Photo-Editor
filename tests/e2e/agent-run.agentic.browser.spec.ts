@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
 
@@ -961,22 +961,30 @@ test('CP18 agentic Ask: a correction needs revised coverage and spends the same 
   expect(new Set(prompts.map(prompt => prompt.requestId)).size).toBe(4);
   // Approving revised coverage published nothing by itself: the photo is still the person's.
   expect(await agenticStatus(page)).toEqual(original);
+  // R67: that second review is correlated against the words this submission actually sent, so the
+  // model's verdict settles the correction's own clause. Discarding it left the clause unjudged and
+  // the draft partial, from a review the person had already paid a request for.
+  await host.getByText(ASK_COPY.interpretation, { exact: true }).click();
+  const settled = host.getByText(`${ASK_SUPPORT_COPY.executable} · ${ASK_ASSESSMENT_COPY['visually-supported']}`, { exact: true });
+  await expect(settled).toHaveCount(1);
+  await expect(settled).toBeVisible();
+  await expect(host.getByText(ASK_ASSESSMENT_COPY['needs-human-judgment'], { exact: false })).toHaveCount(0);
 
-  // A third correction raises the review a third time. Two requests are left of the original six —
-  // the ledger carried straight through two reviews — and Cancel spends none of them, leaves the
-  // words and the photo alone, and refunds nothing: the same two remain when it is asked again.
+  // R69. A third correction. Two requests are left of the original six — the ledger carried straight
+  // through two reviews — and CP0 §7 holds exactly two back for checking and revising the current
+  // draft. That remainder cannot fund another proposal, so the person is told the allowance is spent
+  // instead of being offered a sharing review that would refuse the request it had just authorized.
+  // Nothing is dispatched, nothing is refunded, and the photo and the kept words are left alone.
   await submit('Make it warmer again');
-  await expect(send).toBeEnabled();
-  await expect(selectedText()).toContainText('Make it warmer again');
-  await expect(review.getByText(CREATIVE_PARTNER_SHARING_COPY.remaining(2, 1), { exact: true })).toBeVisible();
-  await review.getByRole('button', { name: CREATIVE_PARTNER_SHARING_COPY.cancel, exact: true }).click();
+  await expect(host.getByText(ASK_REFUSAL_COPY['allowance-exhausted'], { exact: true }).first()).toBeVisible();
   await expect(review).toHaveCount(0);
   expect(prompts).toHaveLength(4);
   expect(await agenticStatus(page)).toEqual(original);
   await expect(host.getByText('Make it a little less warm', { exact: true }).first()).toBeVisible();
-  await host.getByRole('button', { name: ASK_COPY.resume, exact: true }).click();
-  await expect(send).toBeEnabled();
-  await expect(review.getByText(CREATIVE_PARTNER_SHARING_COPY.remaining(2, 1), { exact: true })).toBeVisible();
+  // Asking again neither refunds nor resets it: the same refusal, the same four requests.
+  await submit('Make it warmer again');
+  await expect(review).toHaveCount(0);
+  await expect(host.getByText(ASK_REFUSAL_COPY['allowance-exhausted'], { exact: true }).first()).toBeVisible();
   expect(prompts).toHaveLength(4);
   expect(await agenticStatus(page)).toEqual(original);
   const evidencePath = testInfo.outputPath('cp49-revised-coverage-wire.json');
