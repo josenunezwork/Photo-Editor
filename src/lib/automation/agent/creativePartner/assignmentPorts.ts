@@ -4,7 +4,7 @@ import type { CreativeAssignmentViewV1 } from './assignmentView';
 import type {
   CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1,
   CreativeAssignmentDraftV1, CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1,
-  CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusedV1,
+  CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusalV1, CreativeAssignmentRefusedV1,
   CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, ProjectContextMaterialV1,
 } from './assignmentTypes';
 
@@ -119,10 +119,29 @@ export interface CreativeAssignmentClientV1 {
   subscribe(listener: () => void): () => void;
   dispatch(input: CreativeAssignmentInputV1): CreativeAssignmentDispatchResultV1;
 }
+/** Why a synchronous context installation was refused. `invalid-input` is unparseable or
+ * manifest-mismatched material, `cancelled` a disposed controller, `busy` an in-flight publication
+ * attempt whose material is *not* deferred, and `stale-context` a receipt superseded before it
+ * returned — including by a synchronous subscriber re-entering during the same notification. */
+export type CreativeAssignmentContextInstallationRefusalV1 =
+  Extract<CreativeAssignmentRefusalV1, 'invalid-input' | 'cancelled' | 'busy' | 'stale-context'>;
+/** Explicit acknowledgment of a context installation. Only `installed` and `unchanged` are actual
+ * outcomes: `unchanged` means the canonical selection was byte-equal and no view was produced, so a
+ * host keeps its original private ticket. A host must never infer either from a generic view change. */
+export type CreativeAssignmentContextInstallationResultV1 =
+  | Readonly<{ code: 'installed' }>
+  | Readonly<{ code: 'unchanged' }>
+  | Readonly<{ code: 'refused'; reason: CreativeAssignmentContextInstallationRefusalV1 }>;
 export interface CreativeAssignmentControllerV1 {
   readonly client: CreativeAssignmentClientV1;
   /** Host composition reports facts. This channel is not passed to regular UI. */
-  readonly host: Readonly<{ notify(event: CreativeAssignmentHostEventV1): void; dispose(): void }>;
+  readonly host: Readonly<{
+    notify(event: CreativeAssignmentHostEventV1): void;
+    /** Optional acknowledging alternative to `notify` for `context-installed`. Absent on hosts that
+     * predate the acknowledgment contract; those keep the fire-and-forget `notify` path. */
+    installContext?(event: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' }>): CreativeAssignmentContextInstallationResultV1;
+    dispose(): void;
+  }>;
 }
 
 /** Private host composition only; neither copied frames nor region descriptions grant adoption. */

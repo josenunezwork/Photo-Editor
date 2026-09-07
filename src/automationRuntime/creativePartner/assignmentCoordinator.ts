@@ -10,7 +10,8 @@ import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1, verif
 import type { CreativeAssignmentHostEventV1, CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentCoveragePortV1, CreativeAssignmentDispatchResultV1,
-  CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1, CreativeAssignmentContextInstallationResultV1,
+  CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1,
+  CreativeAssignmentContextInstallationRefusalV1, CreativeAssignmentContextInstallationResultV1,
 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDraftV1, CreativeAssignmentDecisionV1, CreativeAssignmentDemonstrationV1,
@@ -111,6 +112,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   let attemptSerial = 0;
 
   const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentDispatchResultV1 => Object.freeze({ code: 'refused', reason });
+  // Acknowledged installation refusals are a narrower closed set than dispatch refusals; the host
+  // channel must not be able to hand a caller a reason outside the four the contract admits.
+  const contextRefused = (reason: CreativeAssignmentContextInstallationRefusalV1): CreativeAssignmentContextInstallationResultV1 => Object.freeze({ code: 'refused', reason });
   const announce = (code: NonNullable<CreativeAssignmentViewV1['announcement']>['code']) =>
     Object.freeze({ id: `${state.view.sessionId}:${state.view.viewRevision + 1}`, code });
   function update(view: Partial<CreativeAssignmentViewV1>, internal: Partial<Omit<AssignmentLifecycleV1, 'view'>> = {}): void {
@@ -831,12 +835,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   function installContext(event: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' | 'context-invalidated' }>, afterPublication = false): CreativeAssignmentContextInstallationResultV1 | Readonly<{ code: 'deferred' }> {
     let next = selectedContext;
     if (event.type === 'context-invalidated') {
-      if (event.manifestDigest !== selectedContext?.manifest.manifestDigest) return refused('stale-context');
+      if (event.manifestDigest !== selectedContext?.manifest.manifestDigest) return contextRefused('stale-context');
     } else if (event.manifest === null && event.material === null) next = null;
     else {
       const manifest = parseProjectContextManifestV1(event.manifest);
       const material = manifest && parseProjectContextMaterialV1(event.material, manifest);
-      if (!manifest || !material) return refused('invalid-input');
+      if (!manifest || !material) return contextRefused('invalid-input');
       next = Object.freeze({ manifest, material });
     }
     if (state.publicationAttempt) {
@@ -872,7 +876,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       announcement: announce('idle') }, { graph: baselineGraph, workEpoch: nextEpoch, pendingInput: null, lastInput: null,
       contextCurrent: event.type === 'context-installed' });
     return contextsEqual(selectedContext, next) && (event.type === 'context-invalidated' || state.contextCurrent)
-      ? Object.freeze({ code: 'installed' }) : refused('stale-context');
+      ? Object.freeze({ code: 'installed' }) : contextRefused('stale-context');
   }
   function stop(): void {
     pendingDemonstration = null;
@@ -1144,10 +1148,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       listeners.add(listener); return () => { listeners.delete(listener); };
     }, dispatch }),
     host: Object.freeze({ notify, installContext(event: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' }>): CreativeAssignmentContextInstallationResultV1 {
-      if (state.disposed) return refused('cancelled');
-      if (state.publicationAttempt) return refused('busy');
+      if (state.disposed) return contextRefused('cancelled');
+      // Refuse before the inner install runs: a busy receipt must leave the unseen material
+      // uninstalled and undeferred, not queued behind the publication attempt.
+      if (state.publicationAttempt) return contextRefused('busy');
       const result = installContext(event);
-      return result.code === 'deferred' ? refused('busy') : result;
+      return result.code === 'deferred' ? contextRefused('busy') : result;
     }, dispose() {
       if (state.disposed) return;
       stop();
