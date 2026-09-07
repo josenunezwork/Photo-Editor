@@ -152,7 +152,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   let committedMask: Mask | null = null;
   let committedWitness: LayerResourceResidencyWitnessV1 | null = null;
   const candidates = new Map<string, Candidate>();
-  let retainedAttempt: CreativeAssignmentAttemptV1 | null = null;
+  let retainedScope: CreativeAssignmentAttemptV1 | null = null;
+  const sameWorkScope = (attempt: CreativeAssignmentAttemptV1) => !!retainedScope
+    && attempt.sessionId === retainedScope.sessionId && attempt.assignmentId === retainedScope.assignmentId
+    && attempt.intentRevision === retainedScope.intentRevision && attempt.workEpoch === retainedScope.workEpoch
+    && same(attempt.source, retainedScope.source);
   const frames = new WeakMap<object, Candidate>();
   const masks = new Map<string, Mask>();
   const reviews = new WeakMap<object, CreativePartnerKeepTicketV1>();
@@ -327,10 +331,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (compiled.code !== 'compiled') return compiled;
         if (!anchorCurrent() || signal.aborted || invocation !== preparationEpoch) return refused('stale-attempt');
         // Admission failures retain the previous checked draft. Only a valid replacement revokes its frame.
-        if (retainedAttempt !== inputAttempt) {
+        if (!sameWorkScope(attempt)) {
           epoch++;
           for (const retained of candidates.values()) release(retained);
-          candidates.clear(); retainedAttempt = inputAttempt;
+          candidates.clear(); retainedScope = attempt;
         } else if (!candidates.has(draft.branchId) && candidates.size >= 3) return refused('unsupported');
         const replaced = candidates.get(draft.branchId);
         if (replaced) release(replaced);
@@ -338,7 +342,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const c: Candidate = { inputAttempt, attempt, draft, ids: nativeIds, compiled, anchor, masks: accepted as Mask[], controller,
           detach: () => signal.removeEventListener('abort', abort), epoch, model: JSON.stringify(compiled.document),
           lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, visit: 0 };
-        const abort = () => { controller.abort(); clear(c); };
+        const abort = () => { controller.abort(); clear(c); if (candidates.get(c.draft.branchId) === c) candidates.delete(c.draft.branchId); };
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) abort();
         candidates.set(draft.branchId, c);
@@ -347,7 +351,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       dismissPreview() { return !active || clear(active); },
       async show(attempt, branchId, signal) { const c = candidates.get(branchId); if (!c || c.inputAttempt !== attempt || signal.aborted) return refused('stale-attempt'); return show(c, signal); },
       release(attempt) { for (const [id, c] of candidates) if (c.inputAttempt === attempt) { release(c); candidates.delete(id); } },
-      isCurrent(attempt) { return retainedAttempt === attempt && [...candidates.values()].some(c => current(c)); },
+      isCurrent(attempt) { return [...candidates.values()].some(c => c.inputAttempt === attempt && current(c)); },
     },
     async captureProviderImage(input, signal) {
       const attempt = parseCreativeAssignmentAttemptV1(input.attempt);

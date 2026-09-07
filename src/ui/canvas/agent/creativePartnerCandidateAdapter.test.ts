@@ -223,4 +223,22 @@ describe('Creative Partner private native candidate correlation', () => {
     useEditorStore.getState().undo(); expect(captured.isCurrent()).toBe(false); h.adapter.dispose();
   });
 
+  it('retains unique per-branch attempts within one work scope without weakening exact attempt authority', async () => {
+    const h = await harness(); const r = await h.request(1);
+    const a = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await a;
+    const attempt = { ...r.attempt, attemptId: 'model-revision', parentBranchId: r.draft.branchId };
+    const draft = (await createCreativeAssignmentDraftV1({ assignmentId: r.draft.assignmentId, intentRevision: r.draft.intentRevision,
+      parentBranchId: r.draft.branchId, graph: r.draft.graph, branchId: 'revised-branch' }))!;
+    const b = h.adapter.native.prepare(attempt, draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present(); const result = await b;
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    expect(h.adapter.native.isCurrent(r.attempt)).toBe(true); expect(h.adapter.native.isCurrent(attempt)).toBe(true);
+    expect((await h.adapter.native.show({ ...r.attempt }, r.draft.branchId, r.controller.signal)).code).toBe('refused');
+    h.adapter.native.release(r.attempt); expect(h.adapter.isFrameCurrent(result.frame)).toBe(true);
+    expect(h.adapter.native.isCurrent(r.attempt)).toBe(false); expect(h.adapter.native.isCurrent(attempt)).toBe(true);
+    const review = h.adapter.preparePublicationReview(attempt, draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep(review)).code).toBe('committed'); h.adapter.dispose();
+  });
+
 });
