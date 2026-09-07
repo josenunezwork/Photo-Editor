@@ -109,6 +109,8 @@ export interface CreativeAssignmentClauseV1 {
   readonly assessment: CreativeAssignmentAssessmentV1;
   readonly dependsOn: readonly string[];
   readonly conflictsWith: readonly string[];
+  /** Exact selected dependencies actually used for this clause, not an inclusion claim. */
+  readonly contextDependencies?: readonly ContextDependencyV1[];
 }
 export interface ContextDependencyV1 {
   readonly kind: 'project-brief' | 'direction' | 'preference' | 'veto' | 'unresolved-choice';
@@ -311,4 +313,25 @@ export interface CreativeAssignmentDemonstrationV1 {
   readonly baseBranchId: string;
   readonly commandIds: readonly string[];
   readonly selectionId: string;
+}
+
+export interface ProjectContextStandingBriefV1 {
+  readonly objective: string;
+  readonly keep: readonly string[];
+  readonly avoid: readonly string[];
+  readonly successChecks: readonly string[];
+  readonly updatedAt: number;
+}
+/** Material comes from the private current-context ticket resolver. Stored payloads and
+ * these serializable checked-value descriptions are not authority to execute or publish. */
+export interface ProjectContextMaterialV1 {
+  readonly version: 'project-context-material-v1';
+  readonly manifestDigest: string;
+  readonly standingBrief: Readonly<{ dependency: ContextDependencyV1; brief: ProjectContextStandingBriefV1 }> | null;
+  readonly entries: readonly Readonly<{
+    dependency: ContextDependencyV1;
+    payload: ProjectContextPayloadV1;
+    /** Derived only from a validated selected local example. Null remains unresolved. */
+    temperaturePermille: number | null;
+  }>[];
 }

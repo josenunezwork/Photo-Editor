@@ -5,7 +5,7 @@ import type {
   CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1,
   CreativeAssignmentDraftV1, CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1,
   CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusedV1,
-  CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1,
+  CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, ProjectContextMaterialV1,
 } from './assignmentTypes';
 
 export type CreativeAssignmentNativeStrategyV1 = 'raster-carrier-v1' | 'masked-adjustment-v1';
@@ -88,6 +88,8 @@ export interface CreativeAssignmentStageRequestV1 {
   readonly graph: CreativeAssignmentGraphV1;
   readonly currentDraft: CreativeAssignmentDraftV1 | null;
   readonly scope: CreativeAssignmentScopeV1;
+  /** Snapshot captured with the accepted intent; omission is the legacy no-context path. */
+  readonly contextMaterial?: ProjectContextMaterialV1 | null;
 }
 export interface CreativeAssignmentStagePortsV1 {
   /** View-only native lookup; absent means retained alternatives are unqualified. Return the

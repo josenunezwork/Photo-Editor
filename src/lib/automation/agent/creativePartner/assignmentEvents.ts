@@ -1,6 +1,6 @@
 import type {
   CreativeAssignmentAllowanceV1, CreativeAssignmentDemonstrationV1, CreativeAssignmentFrameV1, CreativeAssignmentInputContextV1, CreativeAssignmentInvolvementV1,
-  CreativeAssignmentPublicationOutcomeV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1,
+  CreativeAssignmentPublicationOutcomeV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, ProjectContextManifestV1, ProjectContextMaterialV1,
 } from './assignmentTypes';
 
 /** UI inputs cannot report publication, mint grants or convert an answer into Keep. */
@@ -21,6 +21,9 @@ export type CreativeAssignmentInputV1 =
 
 /** Trusted composition channel, withheld from ordinary UI and provider inputs. */
 export type CreativeAssignmentHostEventV1 =
+  | Readonly<{ type: 'context-installed'; manifest: ProjectContextManifestV1; material: ProjectContextMaterialV1 }>
+  | Readonly<{ type: 'context-installed'; manifest: null; material: null }>
+  | Readonly<{ type: 'context-invalidated'; manifestDigest: string }>
   | Readonly<{ type: 'demonstration-ready'; demonstration: CreativeAssignmentDemonstrationV1 }>
   | Readonly<{ type: 'source-invalidated'; available: boolean }>
   | Readonly<{ type: 'source-changed'; source: CreativeAssignmentSourceV1 | null }>

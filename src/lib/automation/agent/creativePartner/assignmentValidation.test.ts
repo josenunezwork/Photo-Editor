@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { seriesPublicationJournalFixtureV1, seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
-import { parseCreativeAssignmentDemonstrationV1, parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
+import { projectContextMaterialFixtureV1, seriesPublicationJournalFixtureV1, seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
+import { parseCreativeAssignmentDemonstrationV1, parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextMaterialV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
 
 describe('Creative Partner finite detached contracts', () => {
   it('detaches and recursively freezes a native-order global/local graph', () => {
@@ -79,7 +79,7 @@ describe('Creative Partner finite detached contracts', () => {
   });
   it('keeps typed yes ordinary input and rejects every host/publication input', () => {
     expect(parseCreativeAssignmentInputV1({ type: 'submit', text: 'yes', context: null })).toEqual({ type: 'submit', text: 'yes', context: null });
-    for (const type of ['source-invalidated', 'keep', 'publication-started', 'publication-settled', 'source-changed', 'execute']) expect(parseCreativeAssignmentInputV1({ type })).toBeNull();
+    for (const type of ['context-installed', 'context-invalidated', 'source-invalidated', 'keep', 'publication-started', 'publication-settled', 'source-changed', 'execute']) expect(parseCreativeAssignmentInputV1({ type })).toBeNull();
     expect(parseCreativeAssignmentInputV1({ type: 'stop', grant: 'x' })).toBeNull();
     expect(parseCreativeAssignmentInputV1({ type: 'steer', text: 'cooler', context: null })).toBeNull();
   });
@@ -237,6 +237,37 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseCreativeAssignmentInputV1({ type: 'demonstration-ready', demonstration })).toBeNull();
     const decision = { decisionId: demonstration.reviewId, kind: 'demonstration', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: [], delegatedResolutionAllowed: true };
     expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision, evidence: [] })).toBeNull();
+  });
+
+  it('retains every selected context member and checks exact material provenance', async () => {
+    const { material, manifest } = await projectContextMaterialFixtureV1();
+    expect(parseProjectContextMaterialV1(material, manifest)).toEqual(material);
+    expect(parseProjectContextMaterialV1({ ...material, standingBrief: null }, manifest)).toBeNull();
+    expect(parseProjectContextMaterialV1({ ...material, entries: [] }, manifest)).toBeNull();
+    expect(parseProjectContextMaterialV1({ ...material, manifestDigest: '0'.repeat(64) }, manifest)).toBeNull();
+    expect(parseProjectContextMaterialV1({ ...material, entries: material.entries.map(entry => ({ ...entry, dependency: { ...entry.dependency, revision: 2 } })) }, manifest)).toBeNull();
+    expect(parseProjectContextMaterialV1({ ...material, entries: material.entries.map(entry => ({ ...entry, temperaturePermille: null })) }, manifest)).not.toBeNull();
+    expect(parseProjectContextMaterialV1({ ...material, entries: material.entries.map(entry => ({ ...entry, temperaturePermille: 601 })) }, manifest)).toBeNull();
+    expect(parseProjectContextMaterialV1({ ...material, grant: 'anything' }, manifest)).toBeNull();
+  });
+  it('keeps empty standing brief fields inert and refuses numeric execution values on written vetoes', async () => {
+    const { material, manifest } = await projectContextMaterialFixtureV1();
+    const standingBrief = material.standingBrief!;
+    expect(parseProjectContextMaterialV1({ ...material, standingBrief: { ...standingBrief, brief: { objective: '', keep: [''], avoid: [], successChecks: [], updatedAt: standingBrief.brief.updatedAt } } }, manifest)).not.toBeNull();
+    expect(parseProjectContextMaterialV1({ ...material, standingBrief: { ...standingBrief, brief: { ...standingBrief.brief, updatedAt: 11 } } }, manifest)).toBeNull();
+    const dependency = { kind: 'veto', id: 'veto-1', revision: 1, digest: 'a'.repeat(64) };
+    const vetoMaterial = { version: 'project-context-material-v1', manifestDigest: manifest.manifestDigest, standingBrief: null, entries: [{ dependency, payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'written', text: 'Avoid warm skin', reference: null }, temperaturePermille: null }] };
+    const vetoManifest = { ...manifest, dependencies: [{ ...dependency }] };
+    expect(parseProjectContextMaterialV1(vetoMaterial, vetoManifest)).not.toBeNull();
+    expect(parseProjectContextMaterialV1({ ...vetoMaterial, entries: vetoMaterial.entries.map(entry => ({ ...entry, temperaturePermille: 100 })) }, vetoManifest)).toBeNull();
+  });
+  it('allows clause provenance only for exact dependencies of its accepted context', async () => {
+    const { manifest } = await projectContextMaterialFixtureV1(); const seed = creativeAssignmentBriefFixtureV1();
+    const brief = { ...seed, context: manifest, clauses: seed.clauses.map(clause => ({ ...clause, contextDependencies: [{ ...manifest.dependencies[0]! }] })) };
+    expect(parseCreativeAssignmentBriefV1(brief)).not.toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...brief, context: null })).toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...brief, clauses: brief.clauses.map(clause => ({ ...clause, contextDependencies: clause.contextDependencies.map(dependency => ({ ...dependency, digest: '0'.repeat(64) })) })) })).toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...seed, clauses: seed.clauses.map(clause => ({ ...clause, contextDependencies: [] })) })).not.toBeNull();
   });
 
 });

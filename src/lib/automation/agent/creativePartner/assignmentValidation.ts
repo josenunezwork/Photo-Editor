@@ -5,17 +5,18 @@ import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDemonstrationV1, CreativeAssignmentDraftV1,
   CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
   CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
-  ProjectContextManifestV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1,
+  ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1,
 } from './assignmentTypes';
 
 export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 });
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
 type Data = Record<string, unknown>;
-function fields(value: unknown, keys: string): value is Data {
+function fields(value: unknown, keys: string, optionalKeys = ''): value is Data {
   if (!isExactDataRecord(value)) return false;
   const expected = keys.split(' ');
-  return Object.keys(value).length === expected.length && expected.every(key => Object.prototype.hasOwnProperty.call(value, key));
+  const allowed = new Set([...expected, ...(optionalKeys ? optionalKeys.split(' ') : [])]);
+  return expected.every(key => Object.prototype.hasOwnProperty.call(value, key)) && Object.keys(value).every(key => allowed.has(key));
 }
 function id(value: unknown): value is string { return typeof value === 'string' && ID.test(value); }
 function digest(value: unknown): value is string { return typeof value === 'string' && DIGEST.test(value); }
@@ -107,20 +108,31 @@ function graph(value: unknown): boolean {
   return target !== undefined && id(p.referenceBranchId) && id(p.referenceFrameId) && digest(p.referenceGraphDigest)
     && regions.every(item => item.polarity !== 'protect-inside' || item.regionId === p.regionId);
 }
+function contextDependency(value: unknown): boolean {
+  return fields(value, 'kind id revision digest') && oneOf(value.kind, 'project-brief|direction|preference|veto|unresolved-choice') && id(value.id) && integer(value.revision) && digest(value.digest);
+}
+function dependencyKey(value: Data): string { return `${String(value.kind)}:${String(value.id)}`; }
+function dependencyMatches(left: Data, right: Data): boolean {
+  return left.kind === right.kind && left.id === right.id && left.revision === right.revision && left.digest === right.digest;
+}
+function contextDependencies(value: unknown, max: number): value is Data[] {
+  return list(value, max, contextDependency) && new Set((value as Data[]).map(dependencyKey)).size === value.length;
+}
+
 function contextManifest(value: unknown): boolean {
   return fields(value, 'version projectId projectRevision lifecycleDigest dependencies manifestDigest') && value.version === 'project-context-manifest-v1'
     && id(value.projectId) && integer(value.projectRevision) && digest(value.lifecycleDigest) && digest(value.manifestDigest)
-    && list(value.dependencies, 32, item => fields(item, 'kind id revision digest') && oneOf(item.kind, 'project-brief|direction|preference|veto|unresolved-choice') && id(item.id) && integer(item.revision) && digest(item.digest))
-    && new Set(value.dependencies.map(item => { const entry = item as Data; return `${String(entry.kind)}:${String(entry.id)}`; })).size === value.dependencies.length;
+    && contextDependencies(value.dependencies, 32);
 }
 function brief(value: unknown): boolean {
   if (!fields(value, 'version assignmentId originalText intentRevision clauses context involvement') || value.version !== 'creative-assignment-v1'
     || !id(value.assignmentId) || !text(value.originalText, 2000) || !integer(value.intentRevision) || !oneOf(value.involvement, 'guide|collaborate|finish-draft')
     || !(value.context === null || contextManifest(value.context)) || !list(value.clauses, 8, item => {
-      if (!fields(item, 'clauseId wording operation scope support assessment dependsOn conflictsWith required acceptanceMethod') || !id(item.clauseId) || !text(item.wording, 2000)
+      if (!fields(item, 'clauseId wording operation scope support assessment dependsOn conflictsWith required acceptanceMethod', 'contextDependencies') || !id(item.clauseId) || !text(item.wording, 2000)
         || !(item.operation === null || operation(item.operation, false)) || !scope(item.scope) || typeof item.required !== 'boolean'
         || !oneOf(item.acceptanceMethod, 'mechanical|semantic-advisory|human') || !oneOf(item.support, 'executable|needs-target|needs-clarification|guided|unsupported|already-satisfied')
-        || !oneOf(item.assessment, 'unattempted|mechanically-verified|visually-supported|human-confirmed|needs-human-judgment|contradicted|unserved') || !ids(item.dependsOn, 7) || !ids(item.conflictsWith, 7)) return false;
+        || !oneOf(item.assessment, 'unattempted|mechanically-verified|visually-supported|human-confirmed|needs-human-judgment|contradicted|unserved') || !ids(item.dependsOn, 7) || !ids(item.conflictsWith, 7)
+        || item.contextDependencies !== undefined && !contextDependencies(item.contextDependencies, 8)) return false;
       if (item.assessment === 'mechanically-verified' && item.acceptanceMethod !== 'mechanical' || item.assessment === 'visually-supported' && item.acceptanceMethod !== 'semantic-advisory' || item.assessment === 'human-confirmed' && item.acceptanceMethod !== 'human') return false;
       return !oneOf(item.support, 'unsupported|guided|needs-target|needs-clarification') || !oneOf(item.assessment, 'mechanically-verified|visually-supported|human-confirmed');
     })) return false;
@@ -130,6 +142,9 @@ function brief(value: unknown): boolean {
   for (const clause of clauses) {
     const dependencies = clause.dependsOn as string[];
     const conflicts = clause.conflictsWith as string[];
+    const consumed = (clause.contextDependencies ?? []) as Data[];
+    const included = value.context === null ? [] : (value.context as Data).dependencies as Data[];
+    if (consumed.some(dependency => !included.some(member => dependencyMatches(dependency, member)))) return false;
     if ([...dependencies, ...conflicts].some(ref => ref === clause.clauseId || !byId.has(ref)) || dependencies.some(ref => conflicts.includes(ref))) return false;
   }
   const complete = new Set<string>(); const active = new Set<string>();
@@ -382,6 +397,30 @@ function demonstration(value: unknown): boolean {
   return before.documentId === after.documentId && before.width === after.width && before.height === after.height;
 }
 
+function standingBrief(value: unknown): boolean {
+  return fields(value, 'objective keep avoid successChecks updatedAt') && typeof value.objective === 'string' && value.objective.length <= 400 && integer(value.updatedAt)
+    && ['keep', 'avoid', 'successChecks'].every(key => list(value[key], 6, item => typeof item === 'string' && item.length <= 240));
+}
+function contextMaterial(value: unknown, manifest: ProjectContextManifestV1): boolean {
+  if (!fields(value, 'version manifestDigest standingBrief entries') || value.version !== 'project-context-material-v1' || value.manifestDigest !== manifest.manifestDigest
+    || !list(value.entries, 24, item => {
+      if (!fields(item, 'dependency payload temperaturePermille') || !contextDependency(item.dependency) || !contextPayload(item.payload)
+        || !(item.temperaturePermille === null || integer(item.temperaturePermille, -600, 600))) return false;
+      const payload = item.payload as Data;
+      if ((item.dependency as Data).kind !== payload.kind) return false;
+      return !((payload.kind === 'veto' && payload.origin === 'written') || payload.kind === 'unresolved-choice') || item.temperaturePermille === null;
+    })) return false;
+  const covered = (value.entries as Data[]).map(entry => entry.dependency as Data);
+  if (value.standingBrief !== null) {
+    if (!fields(value.standingBrief, 'dependency brief') || !contextDependency(value.standingBrief.dependency) || !standingBrief(value.standingBrief.brief)) return false;
+    const dependency = value.standingBrief.dependency as Data; const briefData = value.standingBrief.brief as Data;
+    if (dependency.kind !== 'project-brief' || dependency.id !== manifest.projectId || dependency.revision !== briefData.updatedAt) return false;
+    covered.push(dependency);
+  }
+  return covered.length === manifest.dependencies.length && new Set(covered.map(dependencyKey)).size === covered.length
+    && covered.every(dependency => manifest.dependencies.some(member => dependencyMatches(dependency, member as unknown as Data)));
+}
+
 export function parseCreativeAssignmentSourceV1(value: unknown): CreativeAssignmentSourceV1 | null { return parse(value, source); }
 export function parseCreativeAssignmentOperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false)); }
 export function parseCreativeAssignmentRegionV1(value: unknown): CreativeAssignmentRegionV1 | null { return parse(value, region); }
@@ -416,3 +455,9 @@ export function parseSeriesPublicationJournalV1(value: unknown): SeriesPublicati
 
 /** Parsing cannot replace the native manual-span witness or create an ownership-reconciliation grant. */
 export function parseCreativeAssignmentDemonstrationV1(value: unknown): CreativeAssignmentDemonstrationV1 | null { return parse(value, demonstration); }
+
+/** Exact membership and shape only. Live value provenance is checked by CP12, not this parser. */
+export function parseProjectContextMaterialV1(value: unknown, manifestValue: unknown): ProjectContextMaterialV1 | null {
+  const manifest = parseProjectContextManifestV1(manifestValue);
+  return manifest ? parse(value, material => contextMaterial(material, manifest)) : null;
+}

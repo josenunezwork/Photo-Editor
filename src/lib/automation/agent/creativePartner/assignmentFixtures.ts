@@ -1,7 +1,10 @@
 /** Test-only detached fixtures. Production modules must not import this module. */
-import { createCreativeAssignmentDraftV1, digestSeriesDraftManifestV1, digestSeriesKeepReviewV1 } from './assignmentCanonical';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Text } from '@/lib/automation/core/digest';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 } from './assignmentValidation';
+import { digestProjectContextManifestV1, digestProjectContextPayloadV1, createCreativeAssignmentDraftV1, digestSeriesDraftManifestV1, digestSeriesKeepReviewV1 } from './assignmentCanonical';
 import type { CreativeAssignmentViewV1 } from './assignmentView';
-import type { CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesPublicationJournalV1 } from './assignmentTypes';
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesPublicationJournalV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1, ContextDependencyV1 } from './assignmentTypes';
 export function creativeAssignmentSourceFixtureV1(): CreativeAssignmentSourceV1 {
   return { documentId: 'document-1', revision: 0, replacementEpoch: 0, historyEpoch: 0, resourceGeneration: 1, rendererGeneration: 1,
     width: 9, height: 5, sourceDigest: 'a'.repeat(64), sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' };
@@ -79,4 +82,14 @@ export async function seriesPublicationJournalFixtureV1(): Promise<SeriesPublica
   const review = { ...seedReview, reviewDigest: (await digestSeriesKeepReviewV1(seedReview))! };
   return { version: 'series-publication-journal-v1', jobId: 'job-1', manifest, review, createdAt: 100, updatedAt: 100, status: 'running',
     targets: review.selectedRefIds.map((documentRefId, index) => ({ documentRefId, publicationId: `publication-${index}`, versionId: `version-${index}`, nextHeadTileDocumentId: `library/output-${index}`, status: 'not-dispatched' })) };
+}
+
+export async function projectContextMaterialFixtureV1(): Promise<Readonly<{ manifest: ProjectContextManifestV1; material: ProjectContextMaterialV1 }>> {
+  const payload: ProjectContextPayloadV1 = { version: 'project-context-payload-v1', scope: 'project', kind: 'direction', name: 'Warm direction', property: 'temperature', reference: { exampleId: 'example-1', previewDigest: 'a'.repeat(64) } };
+  const direction: ContextDependencyV1 = { kind: 'direction', id: 'direction-1', revision: 1, digest: (await digestProjectContextPayloadV1(payload))! };
+  const brief = { objective: 'Keep the portrait natural', keep: ['Skin texture'], avoid: ['Strong orange skin'], successChecks: ['Balanced tones'], updatedAt: 10 };
+  const briefDependency: ContextDependencyV1 = { kind: 'project-brief', id: 'project-1', revision: 10, digest: await sha256Text(canonicalStableJson(brief, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1), { domain: 'project-context-brief-v1' }) };
+  const unsigned: ProjectContextManifestV1 = { version: 'project-context-manifest-v1', projectId: 'project-1', projectRevision: 1, lifecycleDigest: 'b'.repeat(64), dependencies: [{ ...direction }, { ...briefDependency }], manifestDigest: '0'.repeat(64) };
+  const manifest = { ...unsigned, manifestDigest: (await digestProjectContextManifestV1(unsigned))! };
+  return { manifest, material: { version: 'project-context-material-v1', manifestDigest: manifest.manifestDigest, standingBrief: { dependency: briefDependency, brief }, entries: [{ dependency: direction, payload, temperaturePermille: 180 }] } };
 }

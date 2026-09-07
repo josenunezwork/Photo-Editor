@@ -1,9 +1,9 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
-import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, ProjectContextManifestV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1 } from './assignmentTypes';
+import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, ProjectContextManifestV1, ProjectContextMaterialV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1 } from './assignmentTypes';
 import {
   CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentDraftV1,
-  parseCreativeAssignmentGraphV1, parseProjectContextManifestV1, parseProjectContextPayloadV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPublicationJournalV1,
+  parseCreativeAssignmentGraphV1, parseProjectContextManifestV1, parseProjectContextMaterialV1, parseProjectContextPayloadV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPublicationJournalV1,
 } from './assignmentValidation';
 
 /** Stable semantic order is retained; keys are canonicalized, operations never reordered. */
@@ -95,4 +95,19 @@ export async function verifySeriesPublicationJournalV1(value: unknown): Promise<
   const journal = parseSeriesPublicationJournalV1(value);
   if (!journal || !await verifySeriesKeepReviewV1(journal.review, journal.manifest)) return null;
   return journal;
+}
+
+/** Verifies immutable material payloads and membership. It cannot certify the derived
+ * numeric values: those require the private current-context resolver and its example checks. */
+export async function verifyProjectContextMaterialV1(value: unknown, manifestValue: unknown): Promise<ProjectContextMaterialV1 | null> {
+  const manifestSnapshot = parseProjectContextManifestV1(manifestValue);
+  if (!manifestSnapshot) return null;
+  const material = parseProjectContextMaterialV1(value, manifestSnapshot);
+  if (!material || !await verifyProjectContextManifestV1(manifestSnapshot)) return null;
+  for (const entry of material.entries) if (await digestProjectContextPayloadV1(entry.payload) !== entry.dependency.digest) return null;
+  if (material.standingBrief) {
+    const briefDigest = await sha256Text(canonicalStableJson(material.standingBrief.brief, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1), { domain: 'project-context-brief-v1' });
+    if (briefDigest !== material.standingBrief.dependency.digest) return null;
+  }
+  return material;
 }
