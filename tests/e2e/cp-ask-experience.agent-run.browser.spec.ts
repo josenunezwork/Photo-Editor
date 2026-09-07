@@ -80,18 +80,18 @@ test('CP18 public Ask: no-photo words and the same composer survive editor panel
   await node?.dispose();
 });
 
-test('CP18 public Ask: Stop withdraws an unkept exact draft without a history command', async ({ page }, testInfo) => {
+test('CP18 public Ask: Stop revokes Keep while retaining the unkept draft and words', async ({ page }, testInfo) => {
   await openFreshEditor(page);
   const source = await importCcFixture(page, 'CP18 stop checked draft');
   const host = await openPublicAsk(page);
-  const original = await canvasArtifact(page, testInfo, 'cp-stop-original');
   await submitPublicAsk(page, 'Make it warmer');
+  const draft = await canvasArtifact(page, testInfo, 'cp-stop-draft');
   await host.locator('[data-ask-composer="true"]').fill('Make it brighter');
   await host.getByRole('button', { name: ASK_COPY.stop, exact: true }).click();
-  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeDisabled();
   await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Make it brighter');
   expect(await readCcDocument(page)).toEqual(source);
-  expect((await canvasArtifact(page, testInfo, 'cp-stopped-source')).hash).toBe(original.hash);
+  expect((await canvasArtifact(page, testInfo, 'cp-stopped-draft')).hash).toBe(draft.hash);
 });
 
 test('CP18 public Ask: imported-photo words and caret survive Context and editor panels', async ({ page }, testInfo) => {
