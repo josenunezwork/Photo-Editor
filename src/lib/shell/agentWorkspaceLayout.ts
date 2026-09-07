@@ -56,12 +56,14 @@ export const AGENT_WORKSPACE_NARROW_MAX_WIDTH = 899;
  * 535 is the cliff for *today's* 101 px decision card; the compacted decision
  * band is capped at 40% of the surface and a partial-result card measures 133 px
  * on the phone rows, so a threshold at the cliff would scroll the header again
- * the first time a taller decision is on screen. And 640 is already THE
- * short-viewport number in this experience — AskHeader's involvement-meaning
- * rule, AskWorkspaceFrame's body floor and decision cap and the composer's own
- * compaction are all `@media (max-height: 640px)`. One threshold, one meaning:
- * at or below it the chrome compacts *and* the workspace presents as a sheet,
- * which is the full layout height rather than what the editor column leaves.
+ * the first time a taller decision is on screen. And 640 was already THE
+ * short-viewport number in this experience when R72 landed. R94 (2026-09-07)
+ * separated the two questions it was answering: this constant still decides
+ * column-versus-sheet, while the chrome's own compaction moved to the higher
+ * `ASK_SHORT_CHROME_MAX_HEIGHT` (800, in `AskWorkspaceFrame.tsx`), because
+ * between 641 and 775 the column is kept and the uncompacted 248 px header does
+ * not fit it. So at or below 640 the chrome compacts *and* the workspace
+ * presents as a sheet; between 641 and 800 it compacts and stays a column.
  */
 export const AGENT_WORKSPACE_SHORT_MAX_HEIGHT = 640;
 

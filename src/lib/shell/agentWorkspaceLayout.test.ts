@@ -73,11 +73,12 @@ describe('agent workspace column sizing', () => {
   });
 
   /**
-   * R72. The height half of the same question, and it has to stay the number the
-   * chrome itself compacts at: AskHeader, AskWorkspaceFrame and the composer all
-   * key their short-viewport rules to `@media (max-height: 640px)`, and a sheet
-   * threshold that disagreed with them would compact the chrome at one height and
-   * give it the room at another.
+   * R72, amended by R94 (2026-09-07). The height half of the same question. It is
+   * no longer the number the chrome compacts at — that is
+   * `ASK_SHORT_CHROME_MAX_HEIGHT` (800) — but it must stay at or below it: a sheet
+   * threshold ABOVE the compaction threshold would hand the chrome the full layout
+   * height at a size it had already stopped compacting for. The relationship is
+   * asserted from the other side in `AskWorkspaceFrame.test.tsx`.
    */
   it('treats the column as too short to hold header, decision and composer at or below 640 px', () => {
     expect(AGENT_WORKSPACE_SHORT_MAX_HEIGHT).toBe(640);
