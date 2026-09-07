@@ -83,6 +83,7 @@ export const ASK_SUPPORT_COPY: Readonly<Record<CreativeAssignmentSupportV1, stri
 };
 export const ASK_ASSESSMENT_COPY: Readonly<Record<CreativeAssignmentAssessmentV1, string>> = {
   unattempted: 'Not checked yet', 'mechanically-verified': 'Edit verified', 'visually-supported': 'Visual evidence supports this',
+  'human-confirmed': 'Confirmed by you',
   'needs-human-judgment': 'Needs your judgment', contradicted: 'This requirement was not met', unserved: 'Not completed',
 };
 
