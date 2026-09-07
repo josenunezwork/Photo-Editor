@@ -46,7 +46,7 @@ export type CreativeExampleSnapshotResultV1 =
   | { code: 'refused'; reason: CreativeExampleRefusalV1 };
 
 const key = (kind: 'example' | 'event' | 'assignment-deleted' | 'settlement-revoked', ...ids: string[]) => JSON.stringify([kind, ...ids]);
-const refusal = (reason: CreativeExampleRefusalV1): CreativeExampleWriteResultV1 => ({ code: 'refused', reason });
+const refusal = (reason: CreativeExampleRefusalV1): Extract<CreativeExampleWriteResultV1, { code: 'refused' }> => ({ code: 'refused', reason });
 const positive = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 const exactKeys = (value: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(value).length === keys.length && keys.every((name) => Object.prototype.hasOwnProperty.call(value, name));
@@ -177,10 +177,17 @@ async function validatePreview(blob: Blob) {
   return image;
 }
 
-/** Explicit Save Example; an optional inspected settlement is stored atomically. */
-export async function saveCreativeExampleV1(
-  input: CreativeProjectExampleV1, preview: Blob, initialEvent?: CreativeMemoryEventV1,
-): Promise<CreativeExampleWriteResultV1> {
+declare const preparedExampleBrand: unique symbol;
+export interface PreparedCreativeExampleSaveV1 { readonly [preparedExampleBrand]: true }
+interface PreparedExampleState {
+  example: CreativeProjectExampleV1; event: CreativeMemoryEventV1 | null; initial: StoredRow[];
+  image: NonNullable<Awaited<ReturnType<typeof validatePreview>>>;
+}
+const preparedExamples = new WeakMap<PreparedCreativeExampleSaveV1, PreparedExampleState>();
+
+/** Validated bytes only; no store write or publication permission. */
+export async function prepareCreativeExampleSaveV1(input: CreativeProjectExampleV1, preview: Blob,
+  initialEvent?: CreativeMemoryEventV1): Promise<{ code: 'ready'; ticket: PreparedCreativeExampleSaveV1 } | Extract<CreativeExampleWriteResultV1, { code: 'refused' }>> {
   const example = parseCreativeProjectExampleV1(input);
   const event = initialEvent === undefined ? null : parseCreativeMemoryEventV1(initialEvent);
   if (!example || (initialEvent !== undefined && (!event || event.verdict === 'revoked'
@@ -197,7 +204,19 @@ export async function saveCreativeExampleV1(
   try { image = await validatePreview(preview); } catch { return refusal('invalid-preview'); }
   if (!image) return refusal('invalid-preview');
   if (await sha256Blob(image.blob) !== example.previewDigest) return refusal('invalid-preview');
-  return runCreativeExampleTransactionV1<CreativeExampleWriteResultV1>('readwrite', (projects, values, store, continuity) => {
+  const ticket = Object.freeze({}) as PreparedCreativeExampleSaveV1;
+  preparedExamples.set(ticket, { example, event, initial, image });
+  return { code: 'ready', ticket };
+}
+
+/** Exact shared-transaction insertion, also used by atomic Save Direction. */
+export function commitPreparedCreativeExampleSaveV1(ticket: PreparedCreativeExampleSaveV1,
+  projects: readonly { id: string }[], values: readonly unknown[], store: IDBObjectStore,
+  continuity: readonly unknown[]): CreativeExampleWriteResultV1 {
+  const prepared = preparedExamples.get(ticket);
+  if (!prepared) return refusal('invalid');
+  const { example, event, initial, image } = prepared;
+
     const rows = rowsFrom(values);
     if (!rows) return refusal('corrupt-store');
     if (event && globalMemoryClosed(rows)) return refusal('memory-paused');
@@ -228,7 +247,16 @@ export async function saveCreativeExampleV1(
     if (!existing) store.put(row);
     if (newEvent) store.put(newEvent);
     return { code: existing && !newEvent ? 'unchanged' : 'saved', revision: existing && 'revision' in existing ? existing.revision : 1, totals: counted };
-  });
+
+}
+
+/** Explicit Save Example; an optional inspected settlement is stored atomically. */
+export async function saveCreativeExampleV1(input: CreativeProjectExampleV1, preview: Blob,
+  initialEvent?: CreativeMemoryEventV1): Promise<CreativeExampleWriteResultV1> {
+  const prepared = await prepareCreativeExampleSaveV1(input, preview, initialEvent);
+  if (prepared.code !== 'ready') return prepared;
+  return runCreativeExampleTransactionV1('readwrite', (projects, values, store, continuity) =>
+    commitPreparedCreativeExampleSaveV1(prepared.ticket, projects, values, store, continuity));
 }
 
 export async function appendCreativeMemoryEventV1(projectId: string, assignmentId: string, input: CreativeMemoryEventV1): Promise<CreativeExampleWriteResultV1> {

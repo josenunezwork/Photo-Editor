@@ -1,4 +1,6 @@
 /** Project-local intent persistence. Stored rows never grant execution or sharing authority. */
+import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import { parseCreativeProjectExampleV1 } from '@/lib/automation/agent/creative/memoryEvents';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -7,7 +9,7 @@ import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPaylo
 import { parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { LibraryProject, LibraryProjectBriefV1 } from './types';
 import { creativeContinuityMetadataUsageV1, creativeContinuityProjectIdV1, pushProjectDocumentVersionIfCapacityV1, runCreativeExampleTransactionV1 } from './libraryDb';
-import { inspectCreativeExampleStorageV1, loadCreativeExamplesV1, type CreativeExampleTotalsV1,
+import { commitPreparedCreativeExampleSaveV1, prepareCreativeExampleSaveV1, inspectCreativeExampleStorageV1, loadCreativeExamplesV1, type CreativeExampleTotalsV1,
   type CreativeExampleSnapshotResultV1 } from './creativeExampleDb';
 
 export interface ProjectContextRecordV1 {
@@ -337,4 +339,51 @@ export async function pushProjectDocumentVersionWithCurrentContextV1(
     expectedProjectUpdatedAt: options.expectedProjectUpdatedAt, assertMaySave: options.assertMaySave,
     projectContext: { ticket: options.contextTicket, incarnation: options.expectedProjectIncarnation, manifestDigest: options.expectedContextManifestDigest },
   });
+}
+
+
+/** Save Direction commits its validated preview/example and named record together, or neither. */
+export async function saveProjectDirectionWithExampleV1(input: SaveProjectContextRecordV1,
+  exampleInput: CreativeProjectExampleV1, preview: Blob): Promise<ProjectContextWriteResultV1> {
+  const payload = parseProjectContextPayloadV1(input.payload);
+  const example = parseCreativeProjectExampleV1(exampleInput);
+  if (!validId(input.projectId) || !validId(input.id) || input.id === 'state' || !payload || payload.kind !== 'direction'
+    || !example || example.projectId !== input.projectId || example.assignmentId !== input.assignmentId
+    || payload.reference.exampleId !== example.id || payload.reference.previewDigest !== example.previewDigest
+    || !positive(input.expectedProjectRevision) || !(input.expectedRevision === null || positive(input.expectedRevision))) return refused('invalid');
+  const request = { ...input, payload };
+  try {
+    const prepared = await prepareCreativeExampleSaveV1(example, preview);
+    if (prepared.code !== 'ready') return refused(prepared.reason === 'quota' ? 'quota' : 'reference-unavailable');
+    return await runCreativeExampleTransactionV1('readwrite', (projects, values, exampleStore, continuity, store) => {
+      if (!projects.some(project => project.id === request.projectId)) return refused('project-missing');
+      const parsed = parseContext(continuity, request.projectId);
+      if (!parsed) return refused('corrupt-store');
+      if (parsed.revision !== request.expectedProjectRevision) return refused('stale');
+      if (parsed.paused) return refused('context-paused');
+      if (parsed.revoked.has(request.id)) return refused('record-revoked');
+      const before = parsed.records.find(row => row.recordId === request.id);
+      if ((before?.revision ?? null) !== request.expectedRevision) return refused('stale');
+      const unchanged = before && same(before.payload, payload) && before.assignmentId === request.assignmentId;
+      const revision = unchanged ? before.revision : (before?.revision ?? 0) + 1;
+      const projectRevision = unchanged ? parsed.revision : parsed.revision + 1;
+      if (!positive(revision) || !positive(projectRevision)) return refused('quota');
+      const now = Date.now();
+      const row: StoredContext = { id: key(request.projectId, request.id), kind: 'context-record', recordId: request.id,
+        projectId: request.projectId, assignmentId: request.assignmentId, exampleId: example.id,
+        revision, createdAt: before?.createdAt ?? now, updatedAt: Math.max(now, before?.updatedAt ?? now), payload };
+      const state = { id: key(request.projectId, 'state'), kind: 'context-state', projectId: request.projectId, revision: projectRevision };
+      const after = unchanged ? [...continuity]
+        : [...continuity.filter(value => isExactDataRecord(value) && value.id !== row.id && value.id !== state.id), row, state];
+      const lifecycle = continuity.find(value => isExactDataRecord(value) && value.id === 'lifecycle')
+        ?? { id: 'lifecycle', epoch: crypto.randomUUID() };
+      if (!continuity.includes(lifecycle)) after.push(lifecycle);
+      if (!parseContext(after, request.projectId)) return refused('quota');
+      const saved = commitPreparedCreativeExampleSaveV1(prepared.ticket, projects, values, exampleStore, after);
+      if (saved.code === 'refused') return refused(saved.reason === 'quota' ? 'quota' : saved.reason === 'stale' ? 'stale' : 'reference-unavailable');
+      if (!unchanged) { store.put(row); store.put(state); }
+      if (!continuity.includes(lifecycle)) store.put(lifecycle);
+      return { code: unchanged && saved.code === 'unchanged' ? 'unchanged' : 'saved', revision, projectRevision };
+    });
+  } catch { return refused('storage-unavailable'); }
 }

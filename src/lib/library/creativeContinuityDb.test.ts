@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { pngFixture } from '@/lib/referenceImages/testFixtures';
-import { appendCreativeMemoryEventV1, deleteCreativeExampleV1, revokeCreativeMemorySettlementV1, saveCreativeExampleV1 } from './creativeExampleDb';
+import { appendCreativeMemoryEventV1, loadCreativeExamplesV1, deleteCreativeExampleV1, revokeCreativeMemorySettlementV1, saveCreativeExampleV1 } from './creativeExampleDb';
 import { clearCreativeExampleDataV1, readProjectIncarnationV1, loadProjectStrict, runCreativeExampleTransactionV1, mutateProject, saveProject } from './libraryDb';
-import { deleteProjectContextRecordV1, loadProjectContextV1, pushProjectDocumentVersionWithCurrentContextV1, readProjectContextV1, withCurrentProjectContextV1, saveProjectContextRecordV1, type ProjectContextTicketV1, type SaveProjectContextRecordV1 } from './creativeContinuityDb';
+import { deleteProjectContextRecordV1, loadProjectContextV1, pushProjectDocumentVersionWithCurrentContextV1, readProjectContextV1, withCurrentProjectContextV1, saveProjectDirectionWithExampleV1, saveProjectContextRecordV1, type ProjectContextTicketV1, type SaveProjectContextRecordV1 } from './creativeContinuityDb';
 
 let example: CreativeProjectExampleV1;
 const request = (id = 'direction'): SaveProjectContextRecordV1 => ({ projectId: 'project', id, assignmentId: null,
@@ -229,5 +229,51 @@ describe('Library archive-head context transaction join', () => {
     expect(await pushProjectDocumentVersionWithCurrentContextV1('project', 'doc', { tileDocumentId: 'new-head', estimatedBytes: 16 }, 'version', 2,
       { ...options, expectedHeadRevisionAtAdd: 2, expectedProjectIncarnation: crypto.randomUUID() })).toEqual({ status: 'refused', reason: 'context-moved' });
     expect((await loadProjectStrict('project'))?.documents[0].versions).toBeUndefined();
+  });
+});
+
+
+describe('atomic Save Direction with a new example', () => {
+  function newDirection(): { savedExample: CreativeProjectExampleV1; input: SaveProjectContextRecordV1 } {
+    const savedExample = { ...example, id: 'new-example', candidateId: 'new-candidate' };
+    return { savedExample, input: { ...request('new-direction'), payload: {
+      version: 'project-context-payload-v1', scope: 'project', kind: 'direction', name: 'Quiet warmth', property: 'temperature',
+      reference: { exampleId: savedExample.id, previewDigest: savedExample.previewDigest },
+    } } };
+  }
+
+  it('commits the checked preview and named record in one transaction', async () => {
+    const { input, savedExample } = newDirection();
+    expect(await saveProjectDirectionWithExampleV1(input, savedExample, pngFixture())).toEqual({ code: 'saved', revision: 1, projectRevision: 2 });
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ id: 'new-direction', disposition: 'usable', payload: input.payload }] });
+    const examples = await loadCreativeExamplesV1('project');
+    if (examples.code !== 'ready') throw new Error('Expected examples');
+    expect(examples.examples.map(row => row.example.id)).toContain('new-example');
+    expect(await saveProjectDirectionWithExampleV1({ ...input, expectedProjectRevision: 2, expectedRevision: 1 }, savedExample, pngFixture()))
+      .toEqual({ code: 'unchanged', revision: 1, projectRevision: 2 });
+  });
+
+  it('leaves no orphan preview when the context write aborts', async () => {
+    const { input, savedExample } = newDirection();
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
+      const result = put.apply(this, args);
+      if (this.name === 'creativeContinuity') this.transaction.abort();
+      return result;
+    });
+    expect(await saveProjectDirectionWithExampleV1(input, savedExample, pngFixture())).toEqual({ code: 'refused', reason: 'storage-unavailable' });
+    const examples = await loadCreativeExamplesV1('project');
+    if (examples.code !== 'ready') throw new Error('Expected examples');
+    expect(examples.examples.map(row => row.example.id)).toEqual(['example']);
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
+  });
+
+  it('refuses stale context before writing its prepared preview', async () => {
+    const { input, savedExample } = newDirection();
+    expect(await saveProjectDirectionWithExampleV1({ ...input, expectedProjectRevision: 8 }, savedExample, pngFixture()))
+      .toEqual({ code: 'refused', reason: 'stale' });
+    const examples = await loadCreativeExamplesV1('project');
+    if (examples.code !== 'ready') throw new Error('Expected examples');
+    expect(examples.examples).toHaveLength(1);
   });
 });
