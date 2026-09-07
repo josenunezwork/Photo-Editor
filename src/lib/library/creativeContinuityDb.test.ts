@@ -182,6 +182,16 @@ describe('process-local context tickets and the synchronous final fence', () => 
     })).toEqual({ status: 'action-ran', value: { native: 'proven' }, storage: 'failed-after-action' });
   });
 
+  it.each(['promise', 'thenable'] as const)('reports an invoked ordinary %s tail without claiming no side effect', async kind => {
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: 1 });
+    if (read.status !== 'current') throw new Error('Expected current context');
+    const started = vi.fn();
+    const action = (): unknown => { started(); return kind === 'promise' ? Promise.resolve('late') : { then: () => undefined }; };
+    // An unknown runtime return cannot prove the synchronous host contract statically.
+    expect(await withCurrentProjectContextV1(read.ticket, read.manifest.manifestDigest, action)).toEqual({ status: 'action-result-unavailable', reason: 'async-action' });
+    expect(started).toHaveBeenCalledOnce();
+  });
+
   it('refuses async callbacks and reports a thrown tail without promising no dispatch', async () => {
     const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: 1 });
     if (read.status !== 'current') throw new Error('Expected current context');
@@ -213,6 +223,25 @@ describe('Library archive-head context transaction join', () => {
       { ...options, expectedHeadTileDocumentId: 'new-head', expectedVersionCount: 1, expectedProjectUpdatedAt: 2, assertMaySave: () => true }))
       .toEqual({ status: 'refused', reason: 'context-moved' });
     expect((await loadProjectStrict('project'))?.documents[0].source).toMatchObject({ tileDocumentId: 'new-head' });
+  });
+
+  it.each(['id', 'head', 'revision', 'versions'] as const)('compares the example %s inside the archive transaction even when project time is unchanged', async field => {
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: ['target', 'example'].map(id => ({ id, title: id,
+      width: 2, height: 2, layerCount: 1, thumbnail: '', source: { kind: 'snapshot' as const, tileDocumentId: `${id}-head` }, addedAt: 1 })) });
+    const incarnation = await readProjectIncarnationV1('project');
+    const read = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: null });
+    if (!incarnation || read.status !== 'current') throw new Error('Expected current project');
+    const expectedExampleHead = { documentRefId: field === 'id' ? 'missing' : 'example', headTileDocumentId: field === 'head' ? 'old-example' : 'example-head',
+      revisionAtAdd: field === 'revision' ? 1 : null, versionCount: field === 'versions' ? 1 : 0 };
+    const options = { expectedHeadTileDocumentId: 'target-head', expectedHeadRevisionAtAdd: null, expectedVersionCount: 0,
+      expectedExampleHead, expectedProjectUpdatedAt: 1, expectedProjectIncarnation: incarnation, contextTicket: read.ticket,
+      expectedContextManifestDigest: read.manifest.manifestDigest, assertMaySave: () => true };
+    expect(await pushProjectDocumentVersionWithCurrentContextV1('project', 'target', { tileDocumentId: 'new-head', estimatedBytes: 16 }, 'version', 2, options))
+      .toEqual({ status: 'refused', reason: 'source-moved' });
+    expect((await loadProjectStrict('project'))?.documents[0].versions).toBeUndefined();
+    expect(await pushProjectDocumentVersionWithCurrentContextV1('project', 'target', { tileDocumentId: 'new-head', estimatedBytes: 16 }, 'version', 2,
+      { ...options, expectedExampleHead: { documentRefId: 'example', headTileDocumentId: 'example-head', revisionAtAdd: null, versionCount: 0 } }))
+      .toMatchObject({ status: 'changed' });
   });
 
   it('refuses a changed source revision or project incarnation before archiving any version', async () => {

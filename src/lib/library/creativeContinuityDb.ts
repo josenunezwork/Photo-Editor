@@ -329,6 +329,7 @@ export async function pushProjectDocumentVersionWithCurrentContextV1(
   projectId: string, refId: string, next: Parameters<typeof pushProjectDocumentVersionIfCapacityV1>[2],
   versionId: string, savedAt: number, options: Readonly<{
     expectedHeadTileDocumentId: string; expectedHeadRevisionAtAdd: number | null; expectedVersionCount: number;
+    expectedExampleHead?: Readonly<{ documentRefId: string; headTileDocumentId: string; revisionAtAdd: number | null; versionCount: number }>;
     expectedProjectUpdatedAt: number; expectedProjectIncarnation: string; contextTicket: ProjectContextTicketV1; expectedContextManifestDigest: string;
     assertMaySave: () => boolean;
   }>,
@@ -336,6 +337,7 @@ export async function pushProjectDocumentVersionWithCurrentContextV1(
   return pushProjectDocumentVersionIfCapacityV1(projectId, refId, next, versionId, savedAt, {
     mode: 'archive-head', expectedHeadTileDocumentId: options.expectedHeadTileDocumentId,
     expectedHeadRevisionAtAdd: options.expectedHeadRevisionAtAdd, expectedVersionCount: options.expectedVersionCount,
+    expectedExampleHead: options.expectedExampleHead,
     expectedProjectUpdatedAt: options.expectedProjectUpdatedAt, assertMaySave: options.assertMaySave,
     projectContext: { ticket: options.contextTicket, incarnation: options.expectedProjectIncarnation, manifestDigest: options.expectedContextManifestDigest },
   });

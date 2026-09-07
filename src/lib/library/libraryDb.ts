@@ -1292,6 +1292,8 @@ export interface CapacitySafeVersionOptionsV1 {
   /** The head tile this caller believes is installed right now. */
   readonly expectedHeadTileDocumentId?: string;
   readonly expectedHeadRevisionAtAdd?: number | null;
+  /** Optional saved example source, compared in this same publication transaction. */
+  readonly expectedExampleHead?: Readonly<{ documentRefId: string; headTileDocumentId: string; revisionAtAdd: number | null; versionCount: number }>;
   readonly projectContext?: Readonly<{ ticket: import('./creativeContinuityDb').ProjectContextTicketV1; incarnation: string; manifestDigest: string }>;
   /** The number of retained versions this caller believes exists right now. */
   readonly expectedVersionCount?: number;
@@ -1319,7 +1321,7 @@ export async function pushProjectDocumentVersionIfCapacityV1(
   options?: CapacitySafeVersionOptionsV1,
 ): Promise<CapacitySafeVersionResultV1> {
   // Freeze the supplied expectations before waiting for the lock/transaction.
-  options = options ? { ...options, ...(options.projectContext ? { projectContext: { ...options.projectContext } } : {}) } : undefined;
+  options = options ? { ...options, ...(options.expectedExampleHead ? { expectedExampleHead: { ...options.expectedExampleHead } } : {}), ...(options.projectContext ? { projectContext: { ...options.projectContext } } : {}) } : undefined;
   next = { ...next };
   const mode = options?.mode ?? 'archive-head';
   // The transform runs exactly once, inside the transaction, so this closure is
@@ -1340,6 +1342,14 @@ export async function pushProjectDocumentVersionIfCapacityV1(
       return null;
     }
     if (options) {
+      if (options.expectedExampleHead) {
+        const expected = options.expectedExampleHead;
+        const example = project.documents.find(document => document.id === expected.documentRefId);
+        if (!example || example.source.kind !== 'snapshot' || example.source.tileDocumentId !== expected.headTileDocumentId
+          || (example.revisionAtAdd ?? null) !== expected.revisionAtAdd || (example.versions?.length ?? 0) !== expected.versionCount) {
+          refusal = 'source-moved'; return null;
+        }
+      }
       // The compare-and-swap, stated once for every mode that supplies one.
       if (options.expectedHeadTileDocumentId !== undefined
         && options.expectedHeadTileDocumentId !== ref.source.tileDocumentId) {
