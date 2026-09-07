@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import {
   HUE_RANGE_LABELS,
   SELECTIVE_COLOR_RANGES,
@@ -111,6 +113,44 @@ interface ScalarSliderControlProps {
   onSet: (value: number) => void;
 }
 
+const SLIDER_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
+
+/** Start before the first changed value; finish once per drag or held keyboard gesture. */
+function ParameterSlider({ begin, commit, spec, value, onPreview, label = spec.label }: Pick<ScalarSliderControlProps, 'begin' | 'commit' | 'spec' | 'value' | 'onPreview'> & { label?: string }) {
+  const gesture = useRef({ active: false, keys: new Set<string>() });
+  const finish = () => {
+    if (!gesture.current.active) return;
+    gesture.current.active = false;
+    commit();
+  };
+  const endGesture = () => { gesture.current.keys.clear(); finish(); };
+  return <div
+    onKeyDownCapture={event => {
+      if (!event.defaultPrevented && !event.nativeEvent.isComposing && SLIDER_STEP_KEYS.has(event.key)) gesture.current.keys.add(event.key);
+    }}
+    onKeyUpCapture={event => {
+      if (!SLIDER_STEP_KEYS.has(event.key)) return;
+      gesture.current.keys.delete(event.key);
+      if (gesture.current.keys.size === 0) finish();
+    }}
+    onBlurCapture={endGesture}
+    onPointerDownCapture={() => { if (gesture.current.keys.size > 0) endGesture(); }}
+    onPointerCancelCapture={endGesture}
+    onLostPointerCapture={() => { if (gesture.current.keys.size === 0) finish(); }}
+  >
+    <Slider label={label} max={spec.max} min={spec.min} step={spec.step} value={value}
+      onChange={next => {
+        if (!gesture.current.active) { begin(); gesture.current.active = true; }
+        onPreview(next);
+      }}
+      onCommit={() => {
+        // Radix commits each keydown before its controlled change callback;
+        // hold that transaction until keyup/blur, including auto-repeat.
+        if (gesture.current.keys.size === 0) finish();
+      }} />
+  </div>;
+}
+
 export function ScalarSliderControl({ begin, commit, spec, value, onPreview, onSet }: ScalarSliderControlProps) {
   return (
     <div className="space-y-1">
@@ -131,8 +171,8 @@ export function ScalarSliderControl({ begin, commit, spec, value, onPreview, onS
           value={value}
         />
       </div>
-      <div className="grid grid-cols-[1fr_68px] items-center gap-2" onPointerDown={begin}>
-        <Slider label={spec.label} max={spec.max} min={spec.min} onChange={onPreview} onCommit={commit} step={spec.step} value={value} />
+      <div className="grid grid-cols-[1fr_68px] items-center gap-2">
+        <ParameterSlider begin={begin} commit={commit} spec={spec} value={value} onPreview={onPreview} />
         <NumberInput
           label=""
           max={spec.max}
@@ -195,8 +235,8 @@ function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: Ar
                 value={entry}
               />
             </div>
-            <div className="grid grid-cols-[1fr_62px] items-center gap-2" onPointerDown={begin}>
-              <Slider label={spec.label + ' ' + label} max={spec.max} min={spec.min} onChange={(next) => update(next, true)} onCommit={commit} step={spec.step} value={entry} />
+            <div className="grid grid-cols-[1fr_62px] items-center gap-2">
+              <ParameterSlider begin={begin} commit={commit} spec={spec} value={entry} label={spec.label + ' ' + label} onPreview={next => update(next, true)} />
               <input
                 className="focus-ring numeric h-7 rounded border border-control-border bg-input px-1.5 text-right text-[11px] text-primary"
                 max={spec.max}
