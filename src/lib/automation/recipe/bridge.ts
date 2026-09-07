@@ -345,6 +345,16 @@ export async function awaitSeriesRunnerHold(): Promise<void> {
   }
 }
 
-if (import.meta.env.DEV && typeof window !== 'undefined') {
-  window.__gimpshopSeriesRunnerHold = holdSeriesRunner;
+// The `try` is not defensive programming, it is the Node import graph: Playwright
+// transpiles a spec's static `@/…` imports itself, without Vite, so `import.meta.env`
+// is `undefined` there and reading `.DEV` throws at import time — which would take
+// down every spec whose graph reaches this module. Nothing else may go inside it:
+// the operand order is what a production build folds away (`false && …`), and the
+// grep in the block comment above is the proof that it does.
+try {
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    window.__gimpshopSeriesRunnerHold = holdSeriesRunner;
+  }
+} catch {
+  /* No Vite env: a Node transpile of an importer, never a browser. */
 }
