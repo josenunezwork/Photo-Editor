@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CONTEXT_COPY } from '@/ui/automation/agentRun/creative/partner/context/contextCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
@@ -65,13 +65,19 @@ test('CP12 public Forget: one project loses its saved context while another proj
   await expect(host.getByText(CONTEXT_COPY.forgotten(1, 1), { exact: true })).toBeVisible();
   await expect(host.getByText(CONTEXT_COPY.forgottenState, { exact: true })).toBeVisible();
 
-  // The other tab's Keep is still bound to the forgotten project's context. Pressing
-  // it must settle as refused: the context ticket is re-read inside the publication
-  // transaction, so no native command may run and nothing may be committed.
-  await pendingKeep.click();
+  // The other tab's Keep was bound to the forgotten project's context. That tab is
+  // told by the cross-tab hint and re-reads the authoritative revision for itself, so
+  // the Keep is withdrawn with its reason rather than left pressable. Nothing was
+  // committed: the publication boundary was never reached, and the photo is still the
+  // imported one.
+  await expect(pendingKeep).toHaveCount(0);
+  // The Ask host's one polite announcement region, not the composer's own repeat of
+  // the same reason next to the words it is protecting.
+  await expect(secondHost.locator('div[role="status"][aria-live="polite"][aria-atomic="true"]'))
+    .toHaveText(ASK_REFUSAL_COPY['stale-context']);
   await expect.poll(async () => (await readCcDocument(second))?.undo).toBe(0);
   expect(await readCcDocument(second)).toEqual(target);
-  await attachCpEvidence(testInfo, 'cp-context-forget-refused-keep.png', await second.screenshot(), 'image/png');
+  await attachCpEvidence(testInfo, 'cp-context-forget-revoked-keep.png', await second.screenshot(), 'image/png');
 
   // Project B's saved direction is still usable in an explicit new request.
   await chooser.selectOption(projectB.id);
