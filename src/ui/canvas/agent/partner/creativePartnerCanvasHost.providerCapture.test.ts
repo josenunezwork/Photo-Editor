@@ -55,7 +55,7 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
     readOnlyKeptGraph: () => null,
     prepareManualDemonstration: vi.fn(async () => ({ code: 'refused' as const, reason: 'unsupported' as const })),
     acceptManualDemonstration: vi.fn(async () => ({ code: 'refused' as const, reason: 'unsupported' as const })),
-    admitDraftGraph: vi.fn<CreativePartnerCandidateAdapterV1['admitDraftGraph']>(async () => ({ code: 'refused', reason: 'unsupported' })),
+    admitDraftGraph: vi.fn<CreativePartnerCandidateAdapterV1['admitDraftGraph']>(async () => ({ code: 'admitted', capability: 'admitted', protection: 'compatible' })),
     // The exact identities a review binds to: the immutable source for `reference`, the requested
     // native frame's own branch and frame for `derived`. A wrong frame here is a wrong before/after.
     captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async input => {
@@ -126,9 +126,11 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
 
 const proposal = (request: CreativePartnerProviderRequestV1) => ({ version: 'creative-partner-proposal-v1', requestId: request.requestId,
   candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: 180, tintPermille: 0 }] }] });
-const review = (request: CreativePartnerProviderRequestV1) => ({ version: 'creative-partner-semantic-review-v1', requestId: request.requestId,
-  judgments: request.clauses.map(clause => ({ clauseId: clause.clauseId, verdict: 'supports', inspectedPartIds: request.images.map(part => part.partId),
-    observation: 'The photograph reads warmer than the original without a colour cast.' })) });
+const review = (request: CreativePartnerProviderRequestV1, verdict: 'supports' | 'uncertain' = 'supports') => ({
+  version: 'creative-partner-semantic-review-v1', requestId: request.requestId,
+  judgments: request.clauses.map(clause => ({ clauseId: clause.clauseId, verdict, inspectedPartIds: request.images.map(part => part.partId),
+    observation: verdict === 'supports' ? 'The photograph reads warmer than the original without a colour cast.'
+      : 'The photograph is warmer, but the shift may be stronger than the words asked for.' })) });
 
 describe('mounted model route capture and evidence seams', () => {
   beforeEach(() => { useEditorStore.setState({ document: createBlankDocument(9, 5) }); });
@@ -151,6 +153,24 @@ describe('mounted model route capture and evidence seams', () => {
     expect(correction.images.map(part => part.role)).toEqual(['derived']);
     expect(correction.images[0]!.branchId).toBe(draft!.branchId);
     expect(correction.images[0]!.frameId).not.toBeNull();
+  });
+
+  it('spends exactly four requests, two model renders and one revision on the bounded loop', async () => {
+    let reviews = 0;
+    const f = await fixture(request => request.purpose === 'review'
+      ? review(request, ++reviews === 1 ? 'uncertain' : 'supports')
+      : { version: 'creative-partner-proposal-v1', requestId: request.requestId,
+        candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: request.purpose === 'revision' ? 100 : 180, tintPermille: 0 }] }] });
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await vi.waitFor(() => expect(f.requests.map(request => request.purpose)).toEqual(['proposal', 'review', 'revision', 'review']));
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    // One uncertain clause buys exactly one evidence-driven revision, and every request that
+    // crossed the transport stays spent: the limits are a ledger, not a retry budget.
+    expect(new Set(f.requests.map(request => request.requestId)).size).toBe(4);
+    expect(f.allowance()).toMatchObject({ requestsSpent: 4, modelAttemptsSpent: 2, automaticRevisionsSpent: 1,
+      requestsLimit: 6, modelAttemptsLimit: 3, automaticRevisionsLimit: 1 });
+    expect(f.requests[3]!.images.map(part => part.role)).toEqual(['reference', 'derived']);
   });
 
   it('refuses partial publication of a semantic-advisory clause whose review never arrived', async () => {
