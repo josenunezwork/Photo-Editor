@@ -21,6 +21,7 @@ function fixture() {
   let frame: CreativeAssignmentFrameV1 | null = null;
   let originalReview: CreativeAssignmentPublicationReviewV1 | null = null;
   const adapter: CreativePartnerCandidateAdapterV1 = {
+    readOnlyKeptGraph: () => null,
     captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     getSource: () => source, isFrameCurrent: candidate => candidate === frame,

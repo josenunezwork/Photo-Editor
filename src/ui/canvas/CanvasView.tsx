@@ -1,3 +1,4 @@
+import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
@@ -216,7 +217,6 @@ import {
 import {
   planTransientResources,
   transientResourcePlaneMatchesLease,
-  type TransientLayerResourceRequestV1,
   type TransientResourcePlaneReleaseRequestV1,
   type TransientResourcePlaneRequestV1,
   type TransientResourcePlaneResultV1,
@@ -1263,7 +1263,7 @@ export function CanvasView() {
     /** The exact bridge object every entry was created against. */
     bridge: LayerResourceBridge;
     /** In install order; released in the exact inverse. */
-    installed: readonly { layerId: string; kind: TransientLayerResourceRequestV1['kind'] }[];
+    installed: readonly InstalledTransientResource[];
   } | null>(null);
   /**
    * CR3 — the single canvas-edge overlay occupant, and the record of which
@@ -1859,15 +1859,7 @@ export function CanvasView() {
     transientResourcePlaneRef.current = null;
     const bridge = useEditorStore.getState().resourceBridge;
     if (bridge === current.bridge) {
-      for (let index = current.installed.length - 1; index >= 0; index -= 1) {
-        const entry = current.installed[index]!;
-        try {
-          if (entry.kind === 'mask') bridge.deleteMask(entry.layerId);
-          else bridge.disposeLayer(entry.layerId);
-        } catch {
-          // One failed free must not strand the rest of the plane.
-        }
-      }
+      releaseTransientResources(bridge, current.installed);
     }
     dirtyRef.current = true;
     return true;
@@ -2209,41 +2201,18 @@ export function CanvasView() {
     // a repair.
     if (!planned) return { code: 'rejected' };
 
-    const installed: { layerId: string; kind: TransientLayerResourceRequestV1['kind'] }[] = [];
-    const releasePartialInstall = (): void => {
-      for (let index = installed.length - 1; index >= 0; index -= 1) {
-        const entry = installed[index]!;
-        try {
-          if (entry.kind === 'mask') bridge.deleteMask(entry.layerId);
-          else bridge.disposeLayer(entry.layerId);
-        } catch {
-          // Fail-closed cleanup: preserve the original failure.
-        }
-      }
-    };
-
-    try {
-      for (const resource of planned) {
-        const previewLayer = findLayerById(lease.previewDocument.layers, resource.layerId);
-        if (!previewLayer) throw new Error('The speculative layer disappeared while installing its resources.');
-        if (resource.kind === 'duplicate-raster') {
-          bridge.duplicateLayer(resource.sourceLayerId, previewLayer);
-          installed.push({ layerId: resource.layerId, kind: 'duplicate-raster' });
-        } else {
-          bridge.createMask(previewLayer, 0);
-          installed.push({ layerId: resource.layerId, kind: 'mask' });
-          bridge.uploadMask(resource.layerId, resource.width, resource.height, resource.data);
-        }
-        // Re-checked after every call: a bridge that rotated mid-install owns
-        // neither what came before nor what would come next.
-        if (useEditorStore.getState().resourceBridge !== bridge) {
-          throw new Error('The canvas backing store changed while installing a transient resource.');
-        }
-      }
-    } catch {
-      releasePartialInstall();
-      return { code: 'unavailable' };
-    }
+    const compositor = compositorRef.current;
+    if (!compositor || compositor.isContextLost()) return { code: 'unavailable' };
+    const installed = installTransientResources({
+      bridge,
+      resources: planned,
+      findLayer: id => findLayerById(lease.previewDocument.layers, id),
+      resourceAbsent: id => compositor.layerResourceAbsent(id),
+      isCurrent: () => useEditorStore.getState().resourceBridge === bridge
+        && compositorRef.current === compositor && !compositor.isContextLost()
+        && transientDocumentPreviewRef.current === lease,
+    });
+    if (!installed) return { code: 'unavailable' };
 
     transientResourcePlaneRef.current = {
       ownerToken: request.ownerToken,
