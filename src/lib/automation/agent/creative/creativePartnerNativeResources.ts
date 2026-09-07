@@ -5,7 +5,6 @@ import type { LayerResourceBridge } from '@/state/editorStore';
 import type { Layer } from '@/model/Layer';
 import type { CreativeAcceptedRegionSnapshotV1 } from './creativeSessionTypes';
 import type { CreativePartnerAcceptedMaskV1, CreativePartnerResourceOwnerV1 } from './creativePartnerNativePorts';
-import { createCreativeCorrectionResourceOwnerV1 } from './creativeCorrectionResources';
 import { buildCreativeRegionMaskResourceV1, creativeMaskReadbackMatchesRegionV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { creativeAcceptedRegionIsValidV1 } from '@/lib/automation/agent/creative/regions/reviewedRegion';
 
@@ -17,23 +16,6 @@ export function creativePartnerRegionSnapshotV1(mask: CreativePartnerAcceptedMas
       maskDigest: r.maskDigest, sourceGridMapping: 'identity-v1', source: { documentId: r.source.documentId,
         revision: r.source.revision, generation: r.source.replacementEpoch, resourceGeneration: r.source.resourceGeneration,
         snapshotId: r.source.sourceDigest } } };
-}
-
-/** W1 allocates one new carrier; later Keeps retain its exact resource witness. */
-export function createCreativePartnerRegionResourceOwnerV1(input: Readonly<{
-  sourceLayerId: string; layer: Layer; mask: CreativePartnerAcceptedMaskV1; renderer: Compositor; bridge: LayerResourceBridge;
-  sourceIsCurrent: () => boolean; bridgeIsCurrent: () => boolean; onRecovery: () => void;
-}>): CreativePartnerResourceOwnerV1 | null {
-  const { sourceLayerId, layer, renderer, bridge, sourceIsCurrent, bridgeIsCurrent, onRecovery } = input;
-  return createCreativeCorrectionResourceOwnerV1({ sourceLayerId, correctionLayer: layer,
-    region: creativePartnerRegionSnapshotV1(input.mask) }, {
-    getBridge: () => bridgeIsCurrent() ? bridge : null,
-    sourceResourcesAreCurrent: sourceIsCurrent,
-    resourceAbsent: id => renderer.layerResourceAbsent(id),
-    captureCorrectionWitness: (id, width, height) => renderer.captureLayerResourceWitness(id, width, height),
-    correctionWitnessIsCurrent: witness => renderer.layerResourceWitnessMatches(witness as LayerResourceResidencyWitnessV1),
-    onRecovery,
-  });
 }
 
 /** Host-only identity. A structural copy or an identity from another registry is never admitted. */
