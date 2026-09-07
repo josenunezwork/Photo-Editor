@@ -1,4 +1,4 @@
-import { chromium } from '@playwright/test';
+import { chromium, type Page } from '@playwright/test';
 import { describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
@@ -332,4 +332,303 @@ describe('Creative Partner native candidate, proof and history', () => {
       }
     } finally { await browser.close(); await server.close(); }
   }, 60_000);
+});
+
+/**
+ * CP02 frozen protection at the 3 MP source size, promoted from the qualified 9×5 matrix above.
+ *
+ * The oracle is that matrix's, unchanged. Where edit coverage is zero (mask 255) the published pixels must
+ * equal the independent frozen reference exactly; where edit coverage is full (mask 0) they must equal the
+ * same composite with the protection layer removed and must differ from the reference, so the later global
+ * change is proven to have reached everything outside the protected area.
+ *
+ * ADR 0076's 512 MiB proof ceiling (`CREATIVE_MAX_PROOF_BYTES_V1`) is a resource fact, not part of that
+ * oracle. At 3 MP the fixed term alone is 3,000,000 × (9 × carrier bytes + 13); on the float backend that
+ * is 449.2 MiB and leaves too little headroom for the doubled frozen reference, so the adapter is expected
+ * to refuse `capacity` before capturing anything and to leave the earlier native Keep intact. The gate
+ * below pins each backend to exactly one of the two branches: a float qualification and an RGBA8 refusal
+ * are both red, because either would mean the accounted retention changed and needs a recorded decision.
+ */
+async function qualifyFrozenProtectionAt3Mp(page: Page, fallback: boolean) {
+  return page.evaluate(async fallback => {
+    const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+    const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+    const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
+    const store = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const native = await (0, eval)('import("/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts")') as typeof import('./creativePartnerCandidateAdapter');
+    const compiler = await (0, eval)('import("/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts")') as typeof import('@/lib/automation/agent/creativePartner/ownedGraphCompiler');
+    const canonical = await (0, eval)('import("/src/lib/automation/agent/creativePartner/assignmentCanonical.ts")') as typeof import('@/lib/automation/agent/creativePartner/assignmentCanonical');
+    const maskDigest = await (0, eval)('import("/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts")') as typeof import('@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan');
+    const budgets = await (0, eval)('import("/src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts")') as typeof import('@/lib/automation/agent/creative/regions/regionalPreservationBudget');
+    type Region = import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1;
+    type Protection = import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentGraphV1['protection'];
+    type Operation = import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentOperationV1;
+    type Model = import('@/model/Document').Document;
+    const width = 2000, height = 1500, count = width * height;
+    const assert = (condition: boolean, message: string) => { if (!condition) throw new Error(message); };
+    const timings: Record<string, number> = {};
+    const unaccounted = { shape: 0, untracked: 0, format: 0 };
+    const audit = { created: 0, deleted: 0, liveTextures: 0, liveBytes: 0, peakTextures: 0, peakBytes: 0 };
+    const started = performance.now();
+    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; document.body.appendChild(canvas);
+    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
+    if (!gl) throw new Error('WebGL2 unavailable');
+    const extension = gl.getExtension.bind(gl);
+    if (fallback) gl.getExtension = name => name === 'EXT_color_buffer_float' ? null : extension(name);
+    const allocations = new Map<WebGLTexture, number>();
+    const create = gl.createTexture.bind(gl), remove = gl.deleteTexture.bind(gl), upload = gl.texImage2D.bind(gl);
+    gl.createTexture = () => { const texture = create(); if (texture) {
+      allocations.set(texture, 0); audit.created++; audit.liveTextures++; audit.peakTextures = Math.max(audit.peakTextures, audit.liveTextures);
+    } return texture; };
+    gl.deleteTexture = texture => { remove(texture); if (texture && allocations.has(texture)) {
+      audit.liveBytes -= allocations.get(texture)!; allocations.delete(texture); audit.liveTextures--; audit.deleted++;
+    } };
+    // Counted, not thrown: an unaccounted upload must be reported as an accounting gap at the gate rather
+    // than surface as an opaque adapter `proof-unavailable`.
+    gl.texImage2D = (...args: unknown[]) => {
+      Reflect.apply(upload, gl, args);
+      if (args[0] !== gl.TEXTURE_2D || args.length < 9 || typeof args[3] !== 'number' || typeof args[4] !== 'number') { unaccounted.shape++; return; }
+      const texture = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+      if (!texture || !allocations.has(texture)) { unaccounted.untracked++; return; }
+      const bpp = args[2] === gl.RGBA16F ? 8 : args[2] === gl.RGBA8 || args[2] === gl.RGBA ? 4 : args[2] === gl.R16F ? 2 : args[2] === gl.R8 ? 1 : 0;
+      if (!bpp) { unaccounted.format++; return; }
+      const bytes = args[3] * args[4] * bpp;
+      audit.liveBytes += bytes - allocations.get(texture)!; allocations.set(texture, bytes);
+      audit.peakBytes = Math.max(audit.peakBytes, audit.liveBytes);
+    };
+    const renderer = new engine.Compositor(canvas);
+    assert(renderer.deepColorReadbackSupported() === !fallback, 'Actual requested native backend');
+    const storage = fallback ? 'rgba8' as const : 'rgba16f-float32' as const;
+    const nativeBytes = width * height * (storage === 'rgba16f-float32' ? 16 : 4);
+    // The adapter's own freeze accounting, restated here so the gate can check the exact equation.
+    const freezeBudget = budgets.creativePreservationAllocationBudgetV1(width, height, storage,
+      nativeBytes * 2 + width * height * 7 + 32 * 1024 * 1024);
+    const source = docs.createDocument({ id: 'cp02-protection-3mp', name: 'Protected native source', width, height,
+      layers: [layers.createRasterLayer({ id: 'source', name: 'Immutable source', width, height })], activeLayerId: 'source' });
+    const sourceModel = JSON.stringify(source);
+    const pixels = Uint8Array.from({ length: count * 4 }, (_, index) => index % 4 === 3 ? 255 : 13 + (index * 29) % 229);
+    renderer.uploadPixelsToLayer('source', width, height, pixels);
+    const witness = renderer.captureLayerResourceWitness('source', width, height);
+    if (!witness) throw new Error('Source residency witness unavailable');
+    const sourceCurrent = () => assert(renderer.layerResourceWitnessMatches(witness), 'Original source resource was written or replaced');
+    const snapshot = (model: Model, sourceId?: string) => {
+      renderer.invalidate();
+      const raw = renderer.captureCreativeNativeSnapshot(model, sourceId);
+      if (!raw || raw.width !== width || raw.height !== height || raw.storage !== storage) throw new Error('Native full-size snapshot unavailable');
+      return raw;
+    };
+    const digest = async (model: Model, sourceId?: string) => {
+      const raw = snapshot(model, sourceId);
+      const hashed = await crypto.subtle.digest('SHA-256', new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength).slice());
+      return Array.from(new Uint8Array(hashed), value => value.toString(16).padStart(2, '0')).join('');
+    };
+    const sourceDigest = await digest(source, 'source');
+    store.useEditorStore.getState().setDocument(source);
+    const bridge = { copyLayerChecked: (from: string, to: string) => renderer.copyLayerTexture(from, to),
+      createMask: (layer: import('@/model/Layer').Layer, fill: number) => renderer.createMask(layer, fill),
+      uploadMask: (id: string, w: number, h: number, data: Float32Array) => renderer.resources.uploadMaskData(id, w, h, data),
+      readMaskPixels: (layer: import('@/model/Layer').Layer) => renderer.readMaskPixelsSrgb(layer),
+      disposeLayer: (id: string) => renderer.disposeLayerResource(id) } as unknown as import('@/state/editorStore').LayerResourceBridge;
+    let preview: Model | null = null;
+    let liveFrame: import('./agentDisplayedTransientFrameInspection').DisplayedTransientFrameV1 | null = null;
+    let clearCallback: (() => void) | null = null;
+    let sequence = 0, token = '';
+    const temporary = new Set<string>();
+    const recoveries: string[] = [];
+    let adapter: Awaited<ReturnType<typeof native.createCreativePartnerCandidateAdapterV1>> = null;
+    try {
+      adapter = await native.createCreativePartnerCandidateAdapterV1({ expectedDocument: source, nativeStrategy: 'masked-adjustment-v1',
+        compiler: compiler.CREATIVE_ASSIGNMENT_COMPILER_V1, ownerToken: 'cp02-protection-3mp',
+        presentation: { visualLabel: 'Protected native qualification', announceShown: 'Shown', announceCleared: 'Cleared' },
+        readEnvironment: () => { const state = store.useEditorStore.getState(); return state.document
+          ? { document: state.document, history: state.history, renderer, bridge, documentEpoch: 1, contextGeneration: 1 } : null; },
+        liveFrame: () => liveFrame, markDirty: () => undefined, onRecovery: () => recoveries.push('recovery'),
+        previewTransientDocument(request) {
+          if (request.kind === 'show') { preview = request.previewDocument; token = `protect-lease-${++sequence}`;
+            clearCallback = () => request.onCleared?.('owner-cleared'); return { code: 'shown', leaseToken: token }; }
+          if (request.leaseToken !== token) return { code: 'stale' };
+          for (const id of temporary) renderer.disposeLayerResource(id);
+          temporary.clear(); preview = null; liveFrame = null;
+          const callback = clearCallback; clearCallback = null; callback?.(); return { code: 'cleared' };
+        },
+        previewTransientResources(request) {
+          if ('kind' in request) return { code: 'released' };
+          for (const resource of request.resources) {
+            temporary.add(resource.layerId);
+            if (resource.kind === 'duplicate-raster') throw new Error('Masked backend unexpectedly duplicated a raster carrier');
+            if (renderer.layerResourceAbsent(resource.layerId)) {
+              const layer = preview?.layers.find(value => value.id === resource.layerId);
+              if (!layer) return { code: 'unavailable' }; renderer.createMask(layer, 0);
+            }
+            renderer.resources.uploadMaskData(resource.layerId, resource.width, resource.height, resource.data);
+          }
+          return { code: 'installed', installedLayerIds: [...temporary] };
+        },
+        async awaitDisplayedTransientFrame(ownerToken, leaseToken) {
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+          if (!preview || leaseToken !== token) return null;
+          renderer.invalidate(); renderer.render(preview, { zoom: 1, panX: 0, panY: 0 }, { width, height, dpr: 1 });
+          liveFrame = Object.freeze({ lease: Object.freeze({}), ownerToken, leaseToken, frameSequence: sequence, documentId: source.id,
+            sourceRevision: store.useEditorStore.getState().document!.revision, transientRenderRevision: -sequence - 1 });
+          return liveFrame;
+        },
+      });
+      if (!adapter) throw new Error('3MP protected source admission refused');
+      const owner = adapter;
+      assert(owner.getSource().sourceTier === 'S0' && owner.getSource().sourceDigest === sourceDigest, 'Exact admitted S0 source');
+      let revision = 0;
+      let parentBranchId: string | null = null;
+      const request = async (temperaturePermille: number, regions: readonly Region[], protection: Protection = null) => {
+        const n = ++revision;
+        const operations: Operation[] = [
+          { instanceId: 'global-exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 250 },
+          { instanceId: 'global-temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille, tintPermille: 0 },
+        ];
+        for (const region of regions) operations.push({ instanceId: `local-temperature-${region.regionId}`,
+          scope: { kind: 'region', regionId: region.regionId }, kind: 'temperature', temperaturePermille: -120, tintPermille: 0 });
+        const graph: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentGraphV1 = {
+          version: 'creative-assignment-graph-v1', sourceDigest, operations, regions, protection };
+        const attempt: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentAttemptV1 = {
+          sessionId: 'cp02-protection-session', assignmentId: 'cp02-protection-assignment', intentRevision: n, workEpoch: n,
+          attemptId: `protection-attempt-${n}`, source: owner.getSource(), parentBranchId, origin: 'local' };
+        const draft = await canonical.createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId, branchId: `protection-branch-${n}`, parentBranchId, intentRevision: n, graph });
+        if (!draft) throw new Error(`Canonical graph ${n} refused`);
+        const start = performance.now();
+        const result = await owner.native.prepare(attempt, draft, new AbortController().signal);
+        timings[`prepare${n}Ms`] = performance.now() - start;
+        if (result.code !== 'draft-ready') throw new Error(`3MP protected preparation ${n}: ${result.reason}`);
+        parentBranchId = result.draft.branchId;
+        return { attempt, result };
+      };
+      const publish = async (prepared: Awaited<ReturnType<typeof request>>) => {
+        const review = owner.preparePublicationReview(prepared.attempt, prepared.result.draft.branchId);
+        if ('code' in review) throw new Error(`Publication review: ${review.reason}`);
+        const start = performance.now();
+        const kept = await owner.keep(review);
+        timings[`keep${revision}Ms`] = performance.now() - start;
+        if (kept.code !== 'committed') throw new Error(`Keep: ${kept.code}`);
+        sourceCurrent();
+        return digest(store.useEditorStore.getState().document!);
+      };
+      // Coverage 255 at index%7 === 1 or 6, coverage 0 at index%7 === 0 or 4: exact endpoints on both sides,
+      // with fractional coverage in between. This is the 9x5 mask pattern at the 3 MP source size.
+      const alpha8 = Uint8Array.from({ length: count }, (_, index) => [0, 255, 32, 170, 0, 85, 255][index % 7]!);
+      const coverageAt = (index: number) => [0, 255, 32, 170, 0, 85, 255][index % 7]!;
+      const global = await request(180, []);
+      const adopted = await owner.adoptRegion({ frame: global.result.frame, alpha8,
+        region: { regionId: 'protected-area', acceptanceId: 'protected-area-accepted', source: owner.getSource(),
+          referenceBranchId: global.result.frame.branchId, referenceFrameId: global.result.frame.frameId, width, height,
+          mapping: 'identity-v1', maskGeneration: 1, maskDigest: maskDigest.reviewedSelectionAlpha8DigestV1(width, height, alpha8)!,
+          provenance: 'drawn', polarity: 'edit-inside' } }, new AbortController().signal);
+      if (adopted.code !== 'accepted') throw new Error(`3MP adoption: ${adopted.reason}`);
+      alpha8.fill(0); // Accepted preview, protection and History must retain independent canonical bytes.
+      const region = adopted.region;
+      const treatedDigest = await publish(await request(180, [region]));
+      // The independent frozen reference: the committed appearance the protection must restore exactly.
+      const reference = snapshot(store.useEditorStore.getState().document!);
+      const freezeStarted = performance.now();
+      const frozen = await owner.freezeProtection({ region, committedBranchId: parentBranchId! }, new AbortController().signal);
+      timings.freezeMs = performance.now() - freezeStarted;
+      if (frozen.code !== 'frozen') {
+        assert(await digest(source, 'source') === sourceDigest && JSON.stringify(source) === sourceModel, 'Refused freeze altered the original source');
+        return { kind: 'protection-capacity-refused' as const, stage: 'freeze', reason: frozen.reason, storage, freezeBudget,
+          history: store.useEditorStore.getState().history.undoStack.length, treatedDigest,
+          sourceUnchanged: true, audit, unaccounted, timings, recoveries };
+      }
+      const independentReference = frozen.protection.referenceFrameId !== region.referenceFrameId;
+      let protectedDraft: Awaited<ReturnType<typeof request>>;
+      try { protectedDraft = await request(-200, [region], frozen.protection); }
+      catch (error) {
+        assert(await digest(source, 'source') === sourceDigest && JSON.stringify(source) === sourceModel, 'Refused protected preparation altered the original source');
+        return { kind: 'protection-capacity-refused' as const, stage: 'proof', reason: error instanceof Error ? error.message : String(error),
+          storage, freezeBudget, history: store.useEditorStore.getState().history.undoStack.length, treatedDigest,
+          sourceUnchanged: true, audit, unaccounted, timings, recoveries };
+      }
+      const evidence = protectedDraft.result.evidence.map(value => value.channel === 'mechanical' ? value.kind : value.channel);
+      const protectedDigest = await publish(protectedDraft);
+      const protectedDocument = store.useEditorStore.getState().document!;
+      const protectedLayerId = protectedDocument.layers[protectedDocument.layers.length - 1]!.id;
+      const protectedNative = snapshot(protectedDocument);
+      // The same published composite without its protection layer: what every pixel would have become.
+      const currentOutside = snapshot({ ...protectedDocument, layers: protectedDocument.layers.slice(0, -1) });
+      // Same oracle as the qualified 9x5 protection cells: exact equality with the independent frozen
+      // reference where edit coverage is zero, exact equality with the unprotected composite where it is
+      // full, and at least one full-coverage channel actually moved away from the reference. The changed
+      // and checked channel counts are reported rather than turned into an invented threshold, because
+      // quantization legitimately leaves some channels on the same value after a temperature change.
+      let endpointExact = true, protectedSamples = 0, outsideSamples = 0;
+      let outsideChangedChannels = 0, outsideCheckedChannels = 0;
+      const compareStarted = performance.now();
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const coverage = coverageAt((height - 1 - y) * width + x);
+        if (coverage !== 0 && coverage !== 255) continue;
+        if (coverage === 255) protectedSamples++; else outsideSamples++;
+        for (let channel = 0; channel < 3; channel++) {
+          const index = (y * width + x) * 4 + channel;
+          if (coverage === 255 && protectedNative.data[index] !== reference.data[index]) endpointExact = false;
+          if (coverage === 0 && protectedNative.data[index] !== currentOutside.data[index]) endpointExact = false;
+          if (coverage === 0) { outsideCheckedChannels++; if (protectedNative.data[index] !== reference.data[index]) outsideChangedChannels++; }
+        }
+      }
+      timings.compareMs = performance.now() - compareStarted;
+      if (!owner.releaseProtection(frozen.protection)) throw new Error('Protection release unavailable');
+      const releasedDigest = await publish(await request(20, [region]));
+      const removed = renderer.layerResourceAbsent(protectedLayerId);
+      const history = store.useEditorStore.getState().history.undoStack.length;
+      assert(await digest(source, 'source') === sourceDigest, 'Source native bytes changed during protected editing');
+      owner.dispose();
+      const snapshots = [treatedDigest, protectedDigest, releasedDigest];
+      const undo: string[] = [], redo: string[] = [];
+      const historyStarted = performance.now();
+      for (let index = 0; index < 3; index++) { store.useEditorStore.getState().undo(); undo.push(await digest(store.useEditorStore.getState().document!)); sourceCurrent(); }
+      for (let index = 0; index < 3; index++) { store.useEditorStore.getState().redo(); redo.push(await digest(store.useEditorStore.getState().document!)); sourceCurrent(); }
+      timings.historyMs = performance.now() - historyStarted;
+      assert(await digest(source, 'source') === sourceDigest && JSON.stringify(source) === sourceModel, 'Original source identity after full history traversal');
+      timings.fixtureMs = performance.now() - started;
+      return { kind: 'protection-3mp-qualified' as const, storage, freezeBudget, endpointExact, outsideChangedChannels, outsideCheckedChannels, protectedSamples, outsideSamples,
+        independentReference, evidence, removed, history, snapshots, undo, redo, sourceDigest, distinct: new Set(snapshots).size,
+        audit, unaccounted, timings, recoveries };
+    } finally { adapter?.dispose(); store.useEditorStore.getState().setDocument(null); renderer.dispose(); canvas.remove(); }
+  }, fallback);
+}
+
+describe('Creative Partner frozen protection at the 3 MP source size', () => {
+  it.each([false, true])('freezes, preserves exactly against the independent reference and reverses, or refuses its accounted ceiling (RGBA8=%s)', async fallback => {
+    const { server, url } = await startModuleBrowserServer();
+    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    try {
+      const page = await browser.newPage();
+      await page.goto(url);
+      const result = await qualifyFrozenProtectionAt3Mp(page, fallback);
+      console.info('CP02_3MP_PROTECTION_RECEIPT', JSON.stringify(result));
+      expect(result.unaccounted).toEqual({ shape: 0, untracked: 0, format: 0 });
+      expect(result.recoveries).toEqual([]);
+      expect(result.audit.created).toBeGreaterThan(0);
+      expect(result.audit.deleted).toBe(result.audit.created);
+      expect(result.audit.liveTextures).toBe(0); expect(result.audit.liveBytes).toBe(0);
+      if (result.kind === 'protection-capacity-refused') {
+        // Only the float backend may refuse, and only because the accounted retention exceeds the ceiling.
+        expect(fallback).toBe(false);
+        expect(result.freezeBudget.allowed).toBe(false);
+        expect(result.freezeBudget.requiredBytes).toBeGreaterThan(result.freezeBudget.limitBytes);
+        expect(result.freezeBudget.limitBytes).toBe(512 * 1024 * 1024);
+        expect(result.reason).toBe('capacity');
+        expect(result.stage).toBe('freeze');
+        expect(result.history).toBe(1); // The earlier regional Keep survives a refused freeze.
+        expect(result.sourceUnchanged).toBe(true);
+        return;
+      }
+      expect(fallback).toBe(true);
+      expect(result.freezeBudget.allowed).toBe(true);
+      expect(result.endpointExact).toBe(true); expect(result.outsideChangedChannels).toBeGreaterThan(0);
+      expect(result.protectedSamples).toBeGreaterThan(0); expect(result.outsideSamples).toBeGreaterThan(0);
+      expect(result.outsideCheckedChannels).toBe(result.outsideSamples * 3);
+      expect(result.independentReference).toBe(true);
+      expect(result.evidence).toEqual(['whole-photo-exact', 'preserve-complement', 'protected-reference']);
+      expect(result.removed).toBe(true);
+      expect(result.history).toBe(3); expect(result.distinct).toBe(3);
+      expect(result.undo).toEqual([result.snapshots[1], result.snapshots[0], result.sourceDigest]);
+      expect(result.redo).toEqual(result.snapshots);
+    } finally { await browser.close(); await server.close(); }
+  }, 300_000);
 });
