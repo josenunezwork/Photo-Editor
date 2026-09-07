@@ -51,7 +51,7 @@ vi.mock('./ProjectSyncController', () => ({
 
 import type { HostedAccessConfig } from '@/lib/hosted/config';
 import { HostedApiError, type HostedAccessGrant, type HostedCapacityResponse } from '@/lib/hosted/types';
-import { TooltipProvider } from '@/ui/primitives';
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 
 import { useHostedAccess } from './HostedAccessContext';
 import HostedAccessGateImpl from './HostedAccessGateImpl';
@@ -162,13 +162,20 @@ function GateActionProbe() {
   );
 }
 
+/*
+ * Render the gate exactly as `App.tsx` composes it: `<HostedAccessGate>` wraps
+ * `<AppShell/>`, and `AppShell` is where `TooltipProvider` is mounted — so the
+ * gate's own surfaces have no provider above them in production. This helper
+ * deliberately supplies none. It used to wrap the gate in a `TooltipProvider`
+ * the real tree never provides, which is why the sign-out choice dialog could
+ * crash hosted sign-out with `Tooltip` must be used within `TooltipProvider`
+ * while this suite stayed green (R61).
+ */
 function renderGate(children: ReactNode = <WorkspaceProbe />) {
   return render(
-    <TooltipProvider>
-      <HostedAccessGateImpl>
-        {children}
-      </HostedAccessGateImpl>
-    </TooltipProvider>,
+    <HostedAccessGateImpl>
+      {children}
+    </HostedAccessGateImpl>,
   );
 }
 
@@ -562,6 +569,34 @@ describe('HostedAccessGateImpl account action wiring', () => {
     expect(await screen.findByRole('heading', { name: 'Open your editing workspace' })).toBeTruthy();
     expect(installed.signOut).toHaveBeenCalledWith({ scope: 'local' });
     expect(screen.queryByText('Project sync active')).toBeNull();
+  });
+
+  /*
+   * R61 regression guard. `renderGate` supplies no `TooltipProvider`, matching
+   * `App.tsx`, where the gate sits above the `AppShell` that mounts one. The
+   * shared `Dialog` renders its close affordance inside a `Tooltip` whenever
+   * `showCloseButton` is true, so without a provider of the gate's own this
+   * throws and hosted sign-out never reaches the Erase choice. Asserting the
+   * close control specifically is the point: it is the only element in the
+   * dialog that needs the provider, and the two choice arms below would still
+   * pass if `showCloseButton` were silently turned off instead of fixed.
+   */
+  it('renders the sign-out choice, close affordance included, with no tooltip provider above the gate', async () => {
+    const user = userEvent.setup();
+    installClient({ data: { session: signedInSession }, error: null });
+    hostedMocks.accessSession.mockResolvedValue(accessGrant());
+
+    renderGate(<GateActionProbe />);
+
+    await screen.findByText('Project sync active');
+    await user.click(screen.getByRole('button', { name: 'Request sign out' }));
+
+    const prompt = await screen.findByRole('alertdialog', { name: 'Sign out of this browser?' });
+    expect(prompt).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: dialogCloseMeta('Sign out of this browser?').ariaLabel }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Erase local workspace and sign out' })).toBeTruthy();
   });
 
   it.each([

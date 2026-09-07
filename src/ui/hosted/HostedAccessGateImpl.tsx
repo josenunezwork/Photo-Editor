@@ -50,6 +50,7 @@ import {
   type HostedCapacityResponse,
 } from '@/lib/hosted/types';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
 import ProjectSyncController from './ProjectSyncController';
@@ -695,19 +696,33 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       {currentGrant && userId && getSyncClient ? (
         <ProjectSyncController getSyncClient={getSyncClient} userId={userId} />
       ) : null}
-      {blocked ? <HostedBlockingOverlay announcement={blockingAnnouncement(gateState)}>{blockingScreen}</HostedBlockingOverlay> : null}
-      {!blocked && billingNoticeText ? (
-        <div aria-live="polite" className="fixed left-1/2 top-12 z-40 max-w-[520px] -translate-x-1/2 rounded border border-accent-muted bg-panel-raised px-4 py-2 text-[11px] text-secondary shadow-lg" role="status">
-          {billingNoticeText}
-          <button aria-label="Dismiss billing notice" className="focus-ring ml-3 rounded px-1.5 py-0.5 text-muted hover:bg-hover hover:text-primary" onClick={() => setBillingNoticeText(null)} type="button">Dismiss</button>
-        </div>
-      ) : null}
-      <SignOutChoiceDialog
-        busy={signOutBusy}
-        onCancel={() => setSignOutPromptOpen(false)}
-        onConfirm={(erase: boolean) => void performSignOut(erase)}
-        open={signOutPromptOpen}
-      />
+      {/*
+        * The gate is mounted ABOVE `AppShell` (see `App.tsx`), and `AppShell` is
+        * where the editor's `TooltipProvider` lives — so nothing the gate renders
+        * itself has a provider above it. Shared primitives reach for one:
+        * `Dialog` wraps its close affordance in a `Tooltip`, which throws
+        * `Tooltip must be used within TooltipProvider` and drops hosted sign-out
+        * into the error boundary before the Erase choice can appear (R61).
+        * Give the gate's own surfaces their own provider. `children` stays
+        * outside it so `AppShell` keeps owning the editor's tooltip behaviour.
+        * Radix's provider renders no DOM node, so the sibling order the blocking
+        * overlay and the dialog rely on is unchanged.
+        */}
+      <TooltipProvider>
+        {blocked ? <HostedBlockingOverlay announcement={blockingAnnouncement(gateState)}>{blockingScreen}</HostedBlockingOverlay> : null}
+        {!blocked && billingNoticeText ? (
+          <div aria-live="polite" className="fixed left-1/2 top-12 z-40 max-w-[520px] -translate-x-1/2 rounded border border-accent-muted bg-panel-raised px-4 py-2 text-[11px] text-secondary shadow-lg" role="status">
+            {billingNoticeText}
+            <button aria-label="Dismiss billing notice" className="focus-ring ml-3 rounded px-1.5 py-0.5 text-muted hover:bg-hover hover:text-primary" onClick={() => setBillingNoticeText(null)} type="button">Dismiss</button>
+          </div>
+        ) : null}
+        <SignOutChoiceDialog
+          busy={signOutBusy}
+          onCancel={() => setSignOutPromptOpen(false)}
+          onConfirm={(erase: boolean) => void performSignOut(erase)}
+          open={signOutPromptOpen}
+        />
+      </TooltipProvider>
     </HostedAccessContext.Provider>
   );
 }
