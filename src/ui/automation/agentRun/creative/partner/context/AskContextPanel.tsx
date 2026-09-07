@@ -4,7 +4,7 @@ import { contextConsumptionIsCurrent, contextContainsDependency, contextDependen
 import { CONTEXT_COPY as COPY } from './contextCopy';
 
 /** The host supplies current manifests; mounting never loads, saves or interprets context. */
-export function AskContextPanel({ projectId, records, includedManifest, consumedManifest, consumedDependencies = [], currentness, startFreshAvailability = currentness, operationStatus, brief, sharing,
+export function AskContextPanel({ projectId, records, includedManifest, consumedManifest, consumedDependencies = [], forgotten = false, currentness, startFreshAvailability = currentness, operationStatus, brief, sharing,
   onInspect, onSetIncluded, onDelete, onStartFresh, onEditProjectBrief, onReturnToConversation }: AskContextPanelProps) {
   const current = currentness.enabled && includedManifest?.projectId === projectId;
   const consumed = current && contextConsumptionIsCurrent(includedManifest, consumedManifest);
@@ -13,7 +13,7 @@ export function AskContextPanel({ projectId, records, includedManifest, consumed
     <p className="text-[12px] text-secondary">{COPY.local}</p>
     {brief}
     {!projectId ? <p className="text-[12px] text-secondary">{COPY.noProject}</p>
-      : records.length === 0 ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : records.map(record => <ContextRecordCard
+      : records.length === 0 ? <p className="text-[12px] text-secondary">{forgotten ? COPY.forgottenState : COPY.empty}</p> : records.map(record => <ContextRecordCard
         key={`${record.dependency.kind}:${record.dependency.id}`} record={currentness.enabled ? record : { ...record, include: currentness }}
         included={contextContainsDependency(includedManifest, projectId, record.dependency)}
         consumed={consumed && contextContainsDependency(consumedManifest, projectId, record.dependency) && contextDependenciesContain(consumedDependencies, record.dependency)}

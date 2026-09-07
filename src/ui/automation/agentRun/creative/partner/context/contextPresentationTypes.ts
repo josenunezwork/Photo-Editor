@@ -37,6 +37,8 @@ export interface AskContextPanelProps {
   readonly consumedManifest: ProjectContextManifestV1 | null;
   /** Actual supported clause provenance; selection alone never proves use. */
   readonly consumedDependencies?: readonly ContextDependencyV1[];
+  /** Storage's content-free Forget fence; an empty list alone never implies it. */
+  readonly forgotten?: boolean;
   readonly currentness: CreativeAssignmentActionAvailabilityV1;
   readonly startFreshAvailability?: CreativeAssignmentActionAvailabilityV1;
   readonly operationStatus?: ReactNode;

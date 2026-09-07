@@ -150,6 +150,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
         void controller.save(payload).then(saved => { if (saved) setChoice(null); }); }} onCancel={() => setChoice(null)} />}
     <AskContextPanel projectId={state.project?.id ?? null} records={records} includedManifest={state.includedManifest} consumedManifest={consumedManifest}
       consumedDependencies={consumedDependencies}
+      forgotten={state.inventory?.code === 'ready' && Boolean(state.inventory.fence)}
       currentness={available} operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}
       onInspect={dependency => { setRenaming(null); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
       onDelete={dependency => { void controller.delete(dependency); }} onStartFresh={controller.startFresh}

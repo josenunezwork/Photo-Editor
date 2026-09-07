@@ -262,6 +262,9 @@ describe('CP13 project Forget and live preference leaf actions', () => {
     await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
     expect(screen.getByText(COPY.forgotten(1, 0))).not.toBeNull();
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [], fence: { revision: 3 } });
+    // An empty list after Forget is named, not left ambiguous.
+    expect(screen.getByText(COPY.forgottenState)).not.toBeNull();
+    expect(screen.queryByText(COPY.empty)).toBeNull();
     // The project itself and its human-authored brief are untouched.
     expect((await loadProjectStrict('project'))?.brief).toMatchObject({ objective: 'Natural light' });
   });
