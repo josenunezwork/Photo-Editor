@@ -1,0 +1,76 @@
+import { expect, test } from '@playwright/test';
+import { ASK_COPY, ASK_MODE_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import { TASTE_COPY } from '@/ui/automation/agentRun/creative/partner/taste/tasteCopy';
+import { importCcFixture, readCcDocument } from './cc-fixtures';
+import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, openLegacyAgentRunFromAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { collectBrowserErrors, openFreshEditor } from './helpers';
+
+for (const mode of ['guide', 'collaborate', 'finish-draft'] as const) {
+  test(`CP18 public involvement ${mode}: checked draft requires explicit Keep and remains undoable`, async ({ page }, testInfo) => {
+    const errors = collectBrowserErrors(page);
+    await openFreshEditor(page);
+    const original = await importCcFixture(page, `CP18 ${mode}`);
+    const host = await openPublicAsk(page);
+    const control = host.getByRole('combobox', { name: ASK_COPY.involvement, exact: true });
+    await control.selectOption(mode);
+    await expect(control).toHaveValue(mode);
+    await expect(host.getByText(ASK_MODE_COPY[mode].description, { exact: false })).toBeVisible();
+    await submitPublicAsk(page, 'Make it warmer');
+    expect(await readCcDocument(page)).toEqual(original);
+    const draft = await cpCanvasArtifact(page, testInfo, `cp-${mode}-draft`);
+    const composer = host.locator('[data-ask-composer="true"]');
+    await expect(composer).toHaveValue('');
+    await composer.fill('Leave these next words unsent');
+    const kept = await keepPublicAsk(page, 1);
+    expect(kept.layers[0]!.sourceHash).toBe(original.layers[0]!.sourceHash);
+    expect(kept.layers[0]!.effects[0]!.params.temperature).toBeGreaterThan(0);
+    await expect(composer).toHaveValue('Leave these next words unsent');
+    await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
+    expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(original));
+    await attachCpEvidence(testInfo, `cp-${mode}-receipt.json`, JSON.stringify({ original, kept, draftHash: draft.hash }), 'application/json');
+    errors.assertClean();
+  });
+}
+
+test('CP18 public taste: distinct native comparisons and preference answers never publish', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const original = await importCcFixture(page, 'CP18 taste comparisons');
+  const host = await openPublicAsk(page);
+  await submitPublicAsk(page, 'Make it warmer');
+  await host.locator('[data-ask-composer="true"]').fill('Keep these next words');
+  await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.compareTaste, exact: true }).click();
+  const decision = host.locator('[data-taste-decision]');
+  const prefer = decision.getByRole('button', { name: TASTE_COPY.preferA, exact: true });
+  await expect(prefer).toBeEnabled();
+  const previews = await decision.locator('img').evaluateAll(images => images.map(image => ({ source: image.getAttribute('src'), width: image.naturalWidth, height: image.naturalHeight })));
+  expect(previews).toHaveLength(2);
+  expect(previews[0]!.source).not.toBe(previews[1]!.source);
+  expect(previews.map(image => [image.width, image.height])).toEqual([[384, 240], [384, 240]]);
+  expect(await readCcDocument(page)).toEqual(original);
+  const firstId = await decision.getAttribute('data-taste-decision');
+  await prefer.click();
+  await expect(decision).not.toHaveAttribute('data-taste-decision', firstId!);
+  await expect(decision.getByRole('button', { name: TASTE_COPY.similar, exact: true })).toBeEnabled();
+  expect(await readCcDocument(page)).toEqual(original);
+  await decision.getByRole('button', { name: TASTE_COPY.done, exact: true }).click();
+  await expect(decision).toHaveCount(0);
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+  await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Keep these next words');
+  expect(await readCcDocument(page)).toEqual(original);
+  await attachCpEvidence(testInfo, 'cp-taste-review.png', await page.screenshot(), 'image/png');
+  errors.assertClean();
+});
+
+test('CP18 public legacy fallback ends Ask without applying its draft', async ({ page }) => {
+  await openFreshEditor(page);
+  const original = await importCcFixture(page, 'CP18 explicit legacy fallback');
+  await openPublicAsk(page);
+  await submitPublicAsk(page, 'Make it warmer');
+  await openLegacyAgentRunFromAsk(page);
+  await expect(page.getByRole('region', { name: 'Interactive Agent Run', exact: true })).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(original);
+});

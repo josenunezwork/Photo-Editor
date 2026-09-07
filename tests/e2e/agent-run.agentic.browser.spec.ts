@@ -1,7 +1,13 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import { PNG } from 'pngjs';
+import { CREATIVE_PARTNER_SHARING_COPY } from '@/ui/automation/agentRun/creative/partner/creativePartnerSharingCopy';
+import { CREATIVE_PARTNER_PROPOSAL_TOOL_V1, CREATIVE_PARTNER_REVIEW_TOOL_V1 } from '@/lib/automation/agent/creativePartner/providerPrompt';
 import { join } from 'node:path';
 
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
 
 /* -------------------------------------------------------------------------- *
@@ -131,7 +137,7 @@ function agentRunWorkspace(page: Page): Locator {
 }
 
 function agentRunShortcut(page: Page): Locator {
-  return page.getByRole('button', { name: 'Open Agent Run' });
+  return page.locator('[data-agent-run-topbar-shortcut]').and(page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true }));
 }
 
 async function openAgenticEditor(page: Page): Promise<void> {
@@ -172,9 +178,18 @@ async function prepareProLayeredDocument(page: Page): Promise<void> {
   await expect(agentRunShortcut(page)).toBeVisible();
 }
 
+async function enterSpecializedLegacy(page: Page): Promise<void> {
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true }).click();
+  await expect(host).toHaveCount(0);
+}
+
 async function openWorkspace(page: Page): Promise<Locator> {
   await prepareProLayeredDocument(page);
   await agentRunShortcut(page).click();
+  await enterSpecializedLegacy(page);
   const workspace = agentRunWorkspace(page);
   await expect(workspace).toBeVisible();
   await expect(workspace.getByLabel('Agent Run goal')).toBeVisible();
@@ -456,6 +471,7 @@ test('stores a key, which makes the OpenAI source selectable and survives a relo
   await openAgenticLayeredSample(page);
   await enterProWorkspace(page);
   await agentRunShortcut(page).click();
+  await enterSpecializedLegacy(page);
   const reopened = agentRunWorkspace(page);
   await expect(reopened).toBeVisible();
   const reopenedKeys = await openProviderKeys(reopened);
@@ -736,4 +752,95 @@ test('serves a CSP naming exactly the two ADR 0046 provider origins, with no wil
     expect(policy).not.toContain('supabase.co');
     expect(policy).not.toContain('challenges.cloudflare.com');
   }
+});
+
+
+interface CpProviderPrompt {
+  requestId: string;
+  purpose: 'proposal' | 'review' | 'revision';
+  text: string;
+  clauses: Array<{ clauseId: string; text: string }>;
+  imageParts: Array<{ partId: string; role: string }>;
+}
+
+/** Cassette replies inspect the real wire; no coordinator or brief is injected. */
+test('CP18 agentic Ask: explicit sharing admits one bounded model revision and Keep alone publishes', async ({ page }, testInfo) => {
+  const prompts: CpProviderPrompt[] = [];
+  const wires: unknown[] = [];
+  await page.route(`${GEMINI_ORIGIN}/**`, route => route.abort('blockedbyclient'));
+  await page.route(`${OPENAI_ORIGIN}/**`, async route => {
+    const request = route.request();
+    expect(request.url()).toBe(`${OPENAI_ORIGIN}/v1/responses`);
+    expect(request.headers().authorization).toBe(`Bearer ${SYNTHETIC_PROVIDER_KEY}`);
+    const wire = request.postDataJSON() as { input: Array<{ content: Array<{ type: string; text?: string; image_url?: string }> }> };
+    const promptPart = wire.input[0]!.content.find(part => part.type === 'input_text' && part.text?.startsWith('{'));
+    expect(promptPart).toBeDefined();
+    const prompt = JSON.parse(promptPart!.text!) as CpProviderPrompt;
+    prompts.push(prompt); wires.push(wire);
+    const pictures = wire.input[0]!.content.filter(part => part.type === 'input_image');
+    expect(pictures.length).toBe(prompt.purpose === 'review' ? 2 : 1);
+    expect(pictures.every(part => part.image_url?.startsWith('data:image/png;base64,'))).toBe(true);
+    const review = prompt.purpose === 'review';
+    const finalReview = prompts.filter(row => row.purpose === 'review').length === 2;
+    const reply = review ? { version: 'creative-partner-semantic-review-v1', requestId: prompt.requestId,
+      judgments: prompt.clauses.map(clause => ({ clauseId: clause.clauseId,
+        verdict: finalReview ? 'supports' : 'uncertain', inspectedPartIds: prompt.imageParts.map(part => part.partId),
+        observation: finalReview ? 'The revised treatment adds restrained warmth relative to the original photo.'
+          : 'The treatment warms the photo, but the result may be stronger than requested.' })) }
+      : { version: 'creative-partner-proposal-v1', requestId: prompt.requestId,
+        candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: prompt.purpose === 'revision' ? 100 : 180, tintPermille: 0 }] }] };
+    // Any accidental extra request is retained as a failure and never reaches a provider.
+    expect(prompts.length).toBeLessThanOrEqual(4);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: `cp18-response-${prompts.length}`,
+      status: 'completed', output: [{ type: 'function_call', call_id: `cp18-call-${prompts.length}`,
+        name: review ? CREATIVE_PARTNER_REVIEW_TOOL_V1 : CREATIVE_PARTNER_PROPOSAL_TOOL_V1, arguments: JSON.stringify(reply) }] }) });
+  });
+  await openAgenticEditor(page);
+  const picture = new PNG({ width: 384, height: 240 });
+  for (let i = 0; i < picture.data.length; i += 4) {
+    const pixel = i / 4;
+    picture.data[i] = 70 + pixel % 110;
+    picture.data[i + 1] = 65 + Math.floor(pixel / 384) % 95;
+    picture.data[i + 2] = 90 + pixel % 70;
+    picture.data[i + 3] = 255;
+  }
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: 'cp18-model-photo.png', mimeType: 'image/png', buffer: PNG.sync.write(picture) });
+  await expect.poll(async () => (await agenticStatus(page)).structure.layerCount).toBe(1);
+  const original = await agenticStatus(page);
+  await agentRunShortcut(page).click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  const composer = host.locator('[data-ask-composer="true"]');
+  await expect(composer).toBeVisible();
+  await host.getByRole('combobox', { name: ASK_COPY.involvement, exact: true }).selectOption('finish-draft');
+  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
+  await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true }).click();
+  await composer.fill('Make it warmer');
+  await host.locator('form button[type="submit"]').click();
+  const review = host.getByRole('region', { name: CREATIVE_PARTNER_SHARING_COPY.title, exact: true });
+  const send = review.getByRole('button', { name: CREATIVE_PARTNER_SHARING_COPY.send, exact: true });
+  await expect(send).toBeEnabled();
+  await expect(review.getByLabel(CREATIVE_PARTNER_SHARING_COPY.text, { exact: true })).toContainText('Make it warmer');
+  await expect(review.locator('img')).toHaveCount(1);
+  expect(await review.locator('img').getAttribute('src')).toMatch(/^data:image\/png;base64,/u);
+  expect(prompts).toEqual([]);
+  expect(await agenticStatus(page)).toEqual(original);
+  await composer.fill('These newer words stay unsent');
+  await send.click();
+  const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  await expect(keep).toBeEnabled();
+  expect(prompts.map(prompt => prompt.purpose)).toEqual(['proposal', 'review', 'revision', 'review']);
+  expect(new Set(prompts.map(prompt => prompt.requestId)).size).toBe(4);
+  expect(prompts.every(prompt => prompt.text === 'Make it warmer')).toBe(true);
+  expect(await agenticStatus(page)).toEqual(original);
+  await expect(composer).toHaveValue('These newer words stay unsent');
+  await keep.click();
+  await expect.poll(async () => (await agenticStatus(page)).history.undoCount).toBe(original.history.undoCount + 1);
+  await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await agenticStatus(page)).history.undoCount).toBe(original.history.undoCount);
+  expect(prompts).toHaveLength(4);
+  const evidencePath = testInfo.outputPath('cp18-real-wire-mocked-replies.json');
+  await writeFile(evidencePath, JSON.stringify({ original, prompts, wires }, null, 2));
+  await testInfo.attach('cp18-real-wire-mocked-replies', { path: evidencePath, contentType: 'application/json' });
 });
