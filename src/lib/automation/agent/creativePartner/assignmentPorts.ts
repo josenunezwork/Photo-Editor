@@ -5,7 +5,7 @@ import type {
   CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1,
   CreativeAssignmentDraftV1, CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1,
   CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusedV1,
-  CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
+  CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1,
 } from './assignmentTypes';
 
 /** Native IDs are allocated locally, separately from stable semantic instance IDs. */
@@ -51,6 +51,8 @@ export type CreativeAssignmentNativeResultV1 = Readonly<{
 export interface CreativeAssignmentNativePortV1 {
   prepare(attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1, signal: AbortSignal): Promise<CreativeAssignmentNativeResultV1>;
   show(attempt: CreativeAssignmentAttemptV1, branchId: string, signal: AbortSignal): Promise<CreativeAssignmentNativeResultV1>;
+  /** Restore the live view without destroying retained draft tickets. */
+  dismissPreview(): void;
   release(attempt: CreativeAssignmentAttemptV1): void;
   isCurrent(attempt: CreativeAssignmentAttemptV1): boolean;
 }
@@ -59,6 +61,7 @@ export interface CreativeAssignmentStageRequestV1 {
   readonly brief: CreativeAssignmentBriefV1;
   readonly graph: CreativeAssignmentGraphV1;
   readonly currentDraft: CreativeAssignmentDraftV1 | null;
+  readonly scope: CreativeAssignmentScopeV1;
 }
 export interface CreativeAssignmentStagePortsV1 {
   observe(request: CreativeAssignmentStageRequestV1, signal: AbortSignal): Promise<Readonly<{ code: 'observed'; source: CreativeAssignmentSourceV1 }> | CreativeAssignmentRefusedV1>;
@@ -66,12 +69,17 @@ export interface CreativeAssignmentStagePortsV1 {
   propose(request: CreativeAssignmentStageRequestV1, signal: AbortSignal): Promise<Readonly<{ code: 'proposed'; drafts: readonly CreativeAssignmentDraftV1[] }> | CreativeAssignmentRefusedV1>;
   render(request: CreativeAssignmentStageRequestV1 & Readonly<{ draft: CreativeAssignmentDraftV1 }>, signal: AbortSignal): Promise<CreativeAssignmentNativeResultV1>;
   evaluate(request: CreativeAssignmentStageRequestV1 & Readonly<{ draft: CreativeAssignmentDraftV1; frame: CreativeAssignmentFrameV1; evidence: readonly CreativeAssignmentEvidenceV1[] }>, signal: AbortSignal): Promise<Readonly<{ code: 'evaluated'; evaluation: CreativeAssignmentEvaluationV1 }> | CreativeAssignmentRefusedV1>;
+  /** Restore the live view without destroying retained draft tickets. */
+  dismissPreview(): void;
   release(attempt: CreativeAssignmentAttemptV1): void;
 }
 export interface CreativeAssignmentCoveragePortV1 {
   getSnapshot(): CreativeAssignmentAllowanceV1;
+  /** Non-spending scheduler preflight. Exact request dispatch admission stays private to CP07. */
   admit(attempt: CreativeAssignmentAttemptV1, stage: 'interpret' | 'propose' | 'evaluate'): Readonly<{ code: 'admitted' }> | CreativeAssignmentRefusedV1;
+  /** Stop revokes live handles; the consumed ledger and reviewed agreement survive. */
   revoke(): void;
+  /** Revalidate current coverage without replenishing its allowance. */
   continue(source: CreativeAssignmentSourceV1): Readonly<{ code: 'covered' }> | CreativeAssignmentRefusedV1;
 }
 export type CreativeAssignmentDispatchResultV1 = Readonly<{ code: 'accepted' | 'queued' }> | CreativeAssignmentRefusedV1;
@@ -84,4 +92,11 @@ export interface CreativeAssignmentControllerV1 {
   readonly client: CreativeAssignmentClientV1;
   /** Host composition reports facts. This channel is not passed to regular UI. */
   readonly host: Readonly<{ notify(event: CreativeAssignmentHostEventV1): void; dispose(): void }>;
+}
+
+/** Private host composition only; neither copied frames nor region descriptions grant adoption. */
+export interface CreativeAssignmentRegionAdoptionPortV1 {
+  isFrameCurrent(frame: CreativeAssignmentFrameV1): boolean;
+  adoptRegion(input: Readonly<{ region: CreativeAssignmentRegionV1; alpha8: Uint8Array; frame: CreativeAssignmentFrameV1 }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1 }> | CreativeAssignmentRefusedV1>;
+  releaseRegion(region: CreativeAssignmentRegionV1): void;
 }

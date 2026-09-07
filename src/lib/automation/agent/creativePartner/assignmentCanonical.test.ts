@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { canonicalCreativeAssignmentGraphV1, createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, digestProjectContextManifestV1, verifyCreativeAssignmentDraftV1, verifyProjectContextManifestV1 } from './assignmentCanonical';
+import { creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
+
+describe('Creative Partner canonical graph identity', () => {
+  it('ignores object insertion order but retains explicit neutral nodes', async () => {
+    const graph = creativeAssignmentGraphFixtureV1();
+    const reverseKeys = Object.fromEntries(Object.entries(graph).reverse());
+    expect(canonicalCreativeAssignmentGraphV1(reverseKeys)).toBe(canonicalCreativeAssignmentGraphV1(graph));
+    expect(await digestCreativeAssignmentGraphV1(reverseKeys)).toBe(await digestCreativeAssignmentGraphV1(graph));
+    const absent = { ...graph, operations: [], regions: [] };
+    const zero = { ...absent, operations: [{ instanceId: 'temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 0, tintPermille: 0 }] };
+    expect(await digestCreativeAssignmentGraphV1(absent)).not.toBe(await digestCreativeAssignmentGraphV1(zero));
+  });
+  it('replaces one owned global value while retaining local identity and canonical digest changes', async () => {
+    const graph = creativeAssignmentGraphFixtureV1();
+    const next = { ...graph, operations: graph.operations.map(op => op.instanceId === 'global-temperature' ? { ...op, temperaturePermille: 40 } : op) };
+    expect(await digestCreativeAssignmentGraphV1(next)).not.toBe(await digestCreativeAssignmentGraphV1(graph));
+    expect(next.operations[2]).toBe(graph.operations[2]);
+  });
+  it('freezes a complete snapshot before async hashing and rejects digest substitution', async () => {
+    const input = { assignmentId: 'assignment-1', branchId: 'branch-1', parentBranchId: null, intentRevision: 1, graph: creativeAssignmentGraphFixtureV1() };
+    const promise = createCreativeAssignmentDraftV1(input);
+    input.branchId = 'changed'; input.graph = { ...input.graph, operations: [] };
+    const draft = (await promise)!;
+    expect(draft.branchId).toBe('branch-1'); expect(draft.graph.operations).toHaveLength(3);
+    expect(Object.isFrozen(draft.graph.operations)).toBe(true);
+    expect(await verifyCreativeAssignmentDraftV1(draft)).toEqual(draft);
+    expect(await verifyCreativeAssignmentDraftV1({ ...draft, graphDigest: '0'.repeat(64) })).toBeNull();
+    expect(await verifyCreativeAssignmentDraftV1({ ...draft, graph: { ...draft.graph, operations: [] } })).toBeNull();
+  });
+  it('rejects invalid factory envelopes and unknown operations before hashing', async () => {
+    expect(await createCreativeAssignmentDraftV1({ assignmentId: 'a', branchId: 'b', parentBranchId: 'b', intentRevision: 0, graph: creativeAssignmentGraphFixtureV1() })).toBeNull();
+    expect(await digestCreativeAssignmentGraphV1({ ...creativeAssignmentGraphFixtureV1(), operations: [{ kind: 'execute', code: 'anything' }] })).toBeNull();
+  });
+  it('binds context revision and dependencies while excluding the self digest', async () => {
+    const manifest = { version: 'project-context-manifest-v1', projectId: 'project-1', projectRevision: 1, lifecycleDigest: 'c'.repeat(64), dependencies: [{ kind: 'project-brief', id: 'brief-1', revision: 1, digest: 'a'.repeat(64) }], manifestDigest: '0'.repeat(64) };
+    const signed = { ...manifest, manifestDigest: (await digestProjectContextManifestV1(manifest))! };
+    expect(await verifyProjectContextManifestV1(signed)).toEqual(signed);
+    expect(await verifyProjectContextManifestV1({ ...signed, projectRevision: 2 })).toBeNull();
+    expect(await verifyProjectContextManifestV1({ ...signed, dependencies: [] })).toBeNull();
+  });
+});

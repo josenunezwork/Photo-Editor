@@ -1,0 +1,227 @@
+import { isExactDataRecord } from '@/lib/automation/guards';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import type { CreativeAssignmentInputV1 } from './assignmentEvents';
+import type {
+  CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDraftV1,
+  CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
+  CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
+  ProjectContextManifestV1,
+} from './assignmentTypes';
+
+export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 });
+const ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
+const DIGEST = /^[a-f0-9]{64}$/;
+type Data = Record<string, unknown>;
+function fields(value: unknown, keys: string): value is Data {
+  if (!isExactDataRecord(value)) return false;
+  const expected = keys.split(' ');
+  return Object.keys(value).length === expected.length && expected.every(key => Object.prototype.hasOwnProperty.call(value, key));
+}
+function id(value: unknown): value is string { return typeof value === 'string' && ID.test(value); }
+function digest(value: unknown): value is string { return typeof value === 'string' && DIGEST.test(value); }
+function integer(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER - 1): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && !Object.is(value, -0) && value >= min && value <= max; }
+function oneOf(value: unknown, values: string): boolean { return typeof value === 'string' && values.split('|').includes(value); }
+function text(value: unknown, max: number): value is string { return typeof value === 'string' && value.trim().length > 0 && value.length <= max; }
+function optionalId(value: unknown): boolean { return value === null || id(value); }
+function list(value: unknown, max: number, check: (item: unknown) => boolean): value is unknown[] { return Array.isArray(value) && value.length <= max && value.every(check); }
+function ids(value: unknown, max: number): value is string[] { return list(value, max, id) && new Set(value).size === value.length; }
+function freeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object') { for (const item of Object.values(value)) freeze(item); Object.freeze(value); }
+  return value;
+}
+/** Snapshot before inspecting fields: getters, aliases, cycles and hidden properties are rejected. */
+function parse<T>(value: unknown, check: (data: unknown) => boolean): T | null {
+  try {
+    const detached: unknown = JSON.parse(canonicalStableJson(value, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1));
+    return check(detached) ? freeze(detached as T) : null;
+  } catch { return null; }
+}
+function source(value: unknown): boolean {
+  return fields(value, 'documentId revision replacementEpoch historyEpoch resourceGeneration rendererGeneration width height sourceDigest sourceDigestAlgorithm sourceTier')
+    && id(value.documentId) && ['revision', 'replacementEpoch', 'historyEpoch', 'resourceGeneration', 'rendererGeneration'].every(key => integer(value[key]))
+    && integer(value.width, 1, 65536) && integer(value.height, 1, 65536) && digest(value.sourceDigest)
+    && value.sourceDigestAlgorithm === 'sha256-native-source-v1' && oneOf(value.sourceTier, 'S0|S1|S2|S3');
+}
+function scope(value: unknown): boolean { return fields(value, 'kind') && value.kind === 'whole-photo' || fields(value, 'kind regionId') && value.kind === 'region' && id(value.regionId); }
+const OP_PARAMS: Readonly<Record<string, readonly (readonly [string, number, number])[]>> = {
+  exposure: [['exposureMilliEv', -2000, 2000]],
+  'brightness-contrast': [['brightnessPermille', -300, 300], ['contrastPermille', -300, 300]],
+  temperature: [['temperaturePermille', -600, 600], ['tintPermille', -250, 250]],
+  vibrance: [['vibrancePermille', -400, 400], ['saturationPermille', -400, 400]],
+  clarity: [['amountPermille', -300, 300], ['radiusPixels', 1, 64]],
+  'gaussian-blur': [['stdDevMilliPixels', 0, 24000]],
+  sharpen: [['stdDevMilliPixels', 240, 2000], ['scalePermille', 0, 1500], ['thresholdPermille', 0, 100]],
+};
+const OP_ORDER = Object.keys(OP_PARAMS);
+function operation(value: unknown, scoped: boolean): boolean {
+  if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(OP_PARAMS, value.kind)) return false;
+  const params = OP_PARAMS[value.kind]!;
+  return fields(value, ['kind', ...params.map(([key]) => key), ...(scoped ? ['instanceId', 'scope'] : [])].join(' '))
+    && params.every(([key, min, max]) => integer(value[key], min, max)) && (!scoped || id(value.instanceId) && scope(value.scope));
+}
+function region(value: unknown): boolean {
+  if (!fields(value, 'regionId acceptanceId source referenceBranchId referenceFrameId width height mapping maskGeneration maskDigest provenance polarity')
+    || !id(value.regionId) || !id(value.acceptanceId) || !source(value.source) || !id(value.referenceBranchId) || !id(value.referenceFrameId)
+    || !integer(value.width, 1, 65536) || !integer(value.height, 1, 65536) || value.mapping !== 'identity-v1' || !integer(value.maskGeneration)
+    || !oneOf(value.provenance, 'drawn|local-match|refined') || !oneOf(value.polarity, 'edit-inside|protect-inside')) return false;
+  const origin = value.source as Data;
+  if (value.width !== origin.width || value.height !== origin.height || typeof value.maskDigest !== 'string') return false;
+  const match = /^a8:([1-9][0-9]*)x([1-9][0-9]*):([1-9][0-9]*):([0-9]+):([0-9]+)$/.exec(value.maskDigest);
+  return match !== null && match[1] === String(value.width) && match[2] === String(value.height) && match[3] === String(value.width * value.height)
+    && [match[4], match[5]].every(part => part !== undefined && String(Number(part)) === part && integer(Number(part), 0, 0xffffffff));
+}
+function graph(value: unknown): boolean {
+  if (!fields(value, 'version sourceDigest operations regions protection') || value.version !== 'creative-assignment-graph-v1' || !digest(value.sourceDigest)
+    || !list(value.operations, 8, item => operation(item, true)) || !list(value.regions, 3, region)) return false;
+  const regions = value.regions as Data[];
+  const operations = value.operations as Data[];
+  if (new Set(regions.map(item => item.regionId)).size !== regions.length || new Set(regions.map(item => item.acceptanceId)).size !== regions.length
+    || new Set(operations.map(item => item.instanceId)).size !== operations.length) return false;
+  // Region references may be accepted against a later kept live anchor. The immutable graph base stays fixed.
+  if (regions.length > 0 && !regions.every(item => item.width === regions[0]!.width && item.height === regions[0]!.height && (item.source as Data).documentId === (regions[0]!.source as Data).documentId)) return false;
+  let previousScope = -1;
+  let previousKind = -1;
+  const used = new Set<string>();
+  for (const op of operations) {
+    const target = op.scope as Data;
+    const scopeIndex = target.kind === 'whole-photo' ? -1 : regions.findIndex(item => item.regionId === target.regionId);
+    if (target.kind === 'region' && (scopeIndex < 0 || regions[scopeIndex]!.polarity !== 'edit-inside')) return false;
+    const rank = OP_ORDER.indexOf(op.kind as string);
+    if (scopeIndex < previousScope || scopeIndex === previousScope && rank <= previousKind) return false;
+    if (scopeIndex !== previousScope) previousKind = -1;
+    previousScope = scopeIndex; previousKind = rank;
+    const key = `${scopeIndex}:${String(op.kind)}`;
+    if (used.has(key) || op.kind === 'sharpen' && used.has(`${scopeIndex}:gaussian-blur`)) return false;
+    used.add(key);
+  }
+  if (value.protection === null) return regions.every(item => item.polarity === 'edit-inside');
+  if (!fields(value.protection, 'regionId referenceBranchId referenceFrameId referenceGraphDigest')) return false;
+  const p = value.protection;
+  const target = regions.find(item => item.regionId === p.regionId);
+  return target !== undefined && target.polarity === 'protect-inside' && target.referenceBranchId === p.referenceBranchId && target.referenceFrameId === p.referenceFrameId
+    && digest(p.referenceGraphDigest) && regions.filter(item => item.polarity === 'protect-inside').length === 1;
+}
+function contextManifest(value: unknown): boolean {
+  return fields(value, 'version projectId projectRevision lifecycleDigest dependencies manifestDigest') && value.version === 'project-context-manifest-v1'
+    && id(value.projectId) && integer(value.projectRevision) && digest(value.lifecycleDigest) && digest(value.manifestDigest)
+    && list(value.dependencies, 32, item => fields(item, 'kind id revision digest') && oneOf(item.kind, 'project-brief|direction|preference|veto|unresolved-choice') && id(item.id) && integer(item.revision) && digest(item.digest))
+    && new Set(value.dependencies.map(item => { const entry = item as Data; return `${String(entry.kind)}:${String(entry.id)}`; })).size === value.dependencies.length;
+}
+function brief(value: unknown): boolean {
+  if (!fields(value, 'version assignmentId originalText intentRevision clauses context involvement') || value.version !== 'creative-assignment-v1'
+    || !id(value.assignmentId) || !text(value.originalText, 2000) || !integer(value.intentRevision) || !oneOf(value.involvement, 'guide|collaborate|finish-draft')
+    || !(value.context === null || contextManifest(value.context)) || !list(value.clauses, 8, item => {
+      if (!fields(item, 'clauseId wording operation scope support assessment dependsOn conflictsWith required acceptanceMethod') || !id(item.clauseId) || !text(item.wording, 2000)
+        || !(item.operation === null || operation(item.operation, false)) || !scope(item.scope) || typeof item.required !== 'boolean'
+        || !oneOf(item.acceptanceMethod, 'mechanical|semantic-advisory|human') || !oneOf(item.support, 'executable|needs-target|needs-clarification|guided|unsupported|already-satisfied')
+        || !oneOf(item.assessment, 'unattempted|mechanically-verified|visually-supported|needs-human-judgment|contradicted|unserved') || !ids(item.dependsOn, 7) || !ids(item.conflictsWith, 7)) return false;
+      if (item.assessment === 'mechanically-verified' && item.acceptanceMethod !== 'mechanical' || item.assessment === 'visually-supported' && item.acceptanceMethod !== 'semantic-advisory') return false;
+      return !oneOf(item.support, 'unsupported|guided|needs-target|needs-clarification') || !oneOf(item.assessment, 'mechanically-verified|visually-supported');
+    })) return false;
+  const clauses = value.clauses as Data[];
+  const byId = new Map(clauses.map(item => [item.clauseId as string, item]));
+  if (byId.size !== clauses.length) return false;
+  for (const clause of clauses) {
+    const dependencies = clause.dependsOn as string[];
+    const conflicts = clause.conflictsWith as string[];
+    if ([...dependencies, ...conflicts].some(ref => ref === clause.clauseId || !byId.has(ref)) || dependencies.some(ref => conflicts.includes(ref))) return false;
+  }
+  const complete = new Set<string>(); const active = new Set<string>();
+  const visit = (key: string): boolean => {
+    if (active.has(key)) return false;
+    if (complete.has(key)) return true;
+    active.add(key);
+    for (const dependency of byId.get(key)!.dependsOn as string[]) if (!visit(dependency)) return false;
+    active.delete(key); complete.add(key); return true;
+  };
+  return [...byId.keys()].every(visit);
+}
+function draft(value: unknown): boolean {
+  return fields(value, 'assignmentId branchId parentBranchId intentRevision sourceDigest graphDigest graph') && id(value.assignmentId) && id(value.branchId)
+    && optionalId(value.parentBranchId) && value.parentBranchId !== value.branchId && integer(value.intentRevision) && digest(value.sourceDigest) && digest(value.graphDigest)
+    && graph(value.graph) && (value.graph as Data).sourceDigest === value.sourceDigest;
+}
+function attempt(value: unknown): boolean {
+  return fields(value, 'sessionId assignmentId intentRevision workEpoch attemptId source parentBranchId origin') && id(value.sessionId) && id(value.assignmentId)
+    && integer(value.intentRevision) && integer(value.workEpoch) && id(value.attemptId) && source(value.source) && optionalId(value.parentBranchId) && oneOf(value.origin, 'local|model');
+}
+function frame(value: unknown): boolean {
+  return fields(value, 'frameId branchId graphDigest attempt renderGeneration quality') && id(value.frameId) && id(value.branchId) && digest(value.graphDigest)
+    && attempt(value.attempt) && integer(value.renderGeneration) && oneOf(value.quality, 'progressive|exact');
+}
+function inputContext(value: unknown): boolean {
+  return fields(value, 'sourceDigest intentRevision workEpoch parentBranchId decisionId') && digest(value.sourceDigest) && integer(value.intentRevision)
+    && integer(value.workEpoch) && optionalId(value.parentBranchId) && optionalId(value.decisionId);
+}
+function input(value: unknown): boolean {
+  if (!isExactDataRecord(value)) return false;
+  switch (value.type) {
+    case 'submit': return fields(value, 'type text context') && text(value.text, 2000) && (value.context === null || inputContext(value.context));
+    case 'steer': return fields(value, 'type text context') && text(value.text, 2000) && inputContext(value.context);
+    case 'choose-direction': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
+    case 'accept-region': return fields(value, 'type region context') && region(value.region) && inputContext(value.context);
+    case 'set-scope': return fields(value, 'type scope context') && scope(value.scope) && inputContext(value.context);
+    case 'set-involvement': return fields(value, 'type involvement') && oneOf(value.involvement, 'guide|collaborate|finish-draft');
+    case 'dismiss-preview': case 'pause': case 'continue': case 'stop': return fields(value, 'type');
+    case 'reconcile-source': return fields(value, 'type source') && source(value.source);
+    default: return false;
+  }
+}
+
+function evidence(value: unknown): boolean {
+  if (!isExactDataRecord(value)) return false;
+  const shared = 'evidenceId binding clauseIds';
+  const suffix = value.channel === 'mechanical' ? 'channel kind status proofDigest reason' : value.channel === 'semantic' ? 'channel requestId verdict inspectedPartIds observation' : value.channel === 'human' ? 'channel decisionId kind scope' : null;
+  if (!suffix || !fields(value, `${shared} ${suffix}`) || !id(value.evidenceId) || !ids(value.clauseIds, 8)
+    || !fields(value.binding, 'attempt branchId graphDigest frameId renderGeneration quality contextManifestDigest')) return false;
+  const binding = value.binding;
+  if (!attempt(binding.attempt) || !id(binding.branchId) || !digest(binding.graphDigest) || !id(binding.frameId) || !integer(binding.renderGeneration)
+    || !oneOf(binding.quality, 'exact|progressive') || !(binding.contextManifestDigest === null || digest(binding.contextManifestDigest))) return false;
+  switch (value.channel) {
+    case 'mechanical':
+      return oneOf(value.kind, 'whole-photo-exact|preserve-complement|protected-reference|resource-currentness|source-currentness|alpha|declared-numerical')
+        && oneOf(value.status, 'proven|failed|unavailable') && (value.proofDigest === null || digest(value.proofDigest))
+        && (value.reason === null || oneOf(value.reason, 'invalid-input|unsupported|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused'))
+        && (value.status !== 'proven' || binding.quality === 'exact' && digest(value.proofDigest) && value.reason === null);
+    case 'semantic': return id(value.requestId) && oneOf(value.verdict, 'supports|tradeoff|uncertain') && ids(value.inspectedPartIds, 32) && value.inspectedPartIds.length > 0 && text(value.observation, 2000);
+    case 'human': return id(value.decisionId) && oneOf(value.kind, 'selected|rejected|neither|too-similar|correction|veto') && oneOf(value.scope, 'assignment|project');
+    default: return false;
+  }
+}
+
+function review(value: unknown): boolean {
+  return fields(value, 'reviewId branchId graphDigest source finalFrameId proofDigests destination count') && id(value.reviewId) && id(value.branchId) && digest(value.graphDigest)
+    && source(value.source) && id(value.finalFrameId) && list(value.proofDigests, 16, digest) && value.proofDigests.length > 0
+    && new Set(value.proofDigests).size === value.proofDigests.length && value.destination === 'active-document' && value.count === 1;
+}
+function evaluation(value: unknown): boolean {
+  if (!isExactDataRecord(value) || !list(value.evidence, 64, evidence)) return false;
+  if (value.disposition === 'ask') {
+    if (!fields(value, 'disposition decision evidence') || !fields(value.decision, 'decisionId kind attempt branchIds clauseIds delegatedResolutionAllowed')) return false;
+    const decision = value.decision;
+    return id(decision.decisionId) && oneOf(decision.kind, 'meaningful-local|taste|clarification|permission|target|constraint|keep-review|partial|no-change|recovery')
+      && attempt(decision.attempt) && ids(decision.branchIds, 3) && ids(decision.clauseIds, 8) && typeof decision.delegatedResolutionAllowed === 'boolean'
+      && (!decision.delegatedResolutionAllowed || oneOf(decision.kind, 'meaningful-local|taste'));
+  }
+  if (value.disposition === 'revise') return fields(value, 'disposition branchId clauseIds graph evidence') && id(value.branchId) && ids(value.clauseIds, 8) && value.clauseIds.length > 0 && graph(value.graph);
+  return fields(value, 'disposition branchId clauseIds evidence') && oneOf(value.disposition, 'present|no-change|stop') && optionalId(value.branchId) && ids(value.clauseIds, 8);
+}
+
+export function parseCreativeAssignmentSourceV1(value: unknown): CreativeAssignmentSourceV1 | null { return parse(value, source); }
+export function parseCreativeAssignmentOperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false)); }
+export function parseCreativeAssignmentRegionV1(value: unknown): CreativeAssignmentRegionV1 | null { return parse(value, region); }
+export function parseCreativeAssignmentGraphV1(value: unknown): CreativeAssignmentGraphV1 | null { return parse(value, graph); }
+export function parseProjectContextManifestV1(value: unknown): ProjectContextManifestV1 | null { return parse(value, contextManifest); }
+export function parseCreativeAssignmentBriefV1(value: unknown): CreativeAssignmentBriefV1 | null { return parse(value, brief); }
+/** Shape and internal correlation only. Use verifyCreativeAssignmentDraftV1 for the graph digest. */
+export function parseCreativeAssignmentDraftV1(value: unknown): CreativeAssignmentDraftV1 | null { return parse(value, draft); }
+export function parseCreativeAssignmentAttemptV1(value: unknown): CreativeAssignmentAttemptV1 | null { return parse(value, attempt); }
+export function parseCreativeAssignmentFrameV1(value: unknown): CreativeAssignmentFrameV1 | null { return parse(value, frame); }
+export function parseCreativeAssignmentInputContextV1(value: unknown): CreativeAssignmentInputContextV1 | null { return parse(value, inputContext); }
+export function parseCreativeAssignmentInputV1(value: unknown): CreativeAssignmentInputV1 | null { return parse(value, input); }
+
+/** A parsed mechanical report still needs its private native proof ticket. */
+export function parseCreativeAssignmentEvidenceV1(value: unknown): CreativeAssignmentEvidenceV1 | null { return parse(value, evidence); }
+
+export function parseCreativeAssignmentPublicationReviewV1(value: unknown): CreativeAssignmentPublicationReviewV1 | null { return parse(value, review); }
+export function parseCreativeAssignmentEvaluationV1(value: unknown): CreativeAssignmentEvaluationV1 | null { return parse(value, evaluation); }

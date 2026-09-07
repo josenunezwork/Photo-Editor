@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
+import { parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextManifestV1 } from './assignmentValidation';
+
+describe('Creative Partner finite detached contracts', () => {
+  it('detaches and recursively freezes a native-order global/local graph', () => {
+    const input = creativeAssignmentGraphFixtureV1();
+    const parsed = parseCreativeAssignmentGraphV1(input)!;
+    expect(parsed).toEqual(input); expect(parsed).not.toBe(input);
+    expect(Object.isFrozen(parsed.operations[0]!.scope)).toBe(true);
+    expect(Object.isFrozen(parsed.regions[0]!.source)).toBe(true);
+  });
+  it('rejects hidden authority, getters without invoking them, aliases and sparse arrays', () => {
+    let reads = 0;
+    const getter = { ...creativeAssignmentGraphFixtureV1() };
+    Object.defineProperty(getter, 'sourceDigest', { enumerable: true, get() { reads += 1; return 'a'.repeat(64); } });
+    expect(parseCreativeAssignmentGraphV1(getter)).toBeNull(); expect(reads).toBe(0);
+    const hidden = { ...creativeAssignmentGraphFixtureV1() };
+    Object.defineProperty(hidden, 'grant', { value: 'invented' });
+    expect(parseCreativeAssignmentGraphV1(hidden)).toBeNull();
+    expect(parseCreativeAssignmentGraphV1({ ...creativeAssignmentGraphFixtureV1(), publish: 'document.replace' })).toBeNull();
+    const graph = creativeAssignmentGraphFixtureV1();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, operations: [graph.operations[0], graph.operations[0]] })).toBeNull();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, operations: new Array(1) })).toBeNull();
+    expect(parseCreativeAssignmentGraphV1(Object.assign(Object.create({ grant: true }), graph))).toBeNull();
+    expect(parseCreativeAssignmentGraphV1(Object.assign(Object.create(null), graph))).toEqual(graph);
+  });
+  it('rejects nonfinite, out-of-range and nonintegral parameters without clamping', () => {
+    for (const exposureMilliEv of [NaN, Infinity, 2001, -2001, 0.25]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'exposure', exposureMilliEv })).toBeNull();
+    expect(parseCreativeAssignmentOperationValueV1({ kind: 'temperature', temperaturePermille: 0, tintPermille: 0 })).not.toBeNull();
+    expect(parseCreativeAssignmentOperationValueV1({ kind: 'sharpen', stdDevMilliPixels: 239, scalePermille: 100, thresholdPermille: 0 })).toBeNull();
+  });
+  it('rejects reordering, duplicate instances, missing targets and same-scope blur plus sharpen', () => {
+    const graph = creativeAssignmentGraphFixtureV1();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, operations: [...graph.operations].reverse() })).toBeNull();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, operations: graph.operations.map(op => ({ ...op, instanceId: 'same' })) })).toBeNull();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, regions: [] })).toBeNull();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, operations: [
+      { kind: 'gaussian-blur', stdDevMilliPixels: 1000, instanceId: 'blur', scope: { kind: 'whole-photo' } },
+      { kind: 'sharpen', stdDevMilliPixels: 1000, scalePermille: 100, thresholdPermille: 0, instanceId: 'sharpen', scope: { kind: 'whole-photo' } },
+    ] })).toBeNull();
+  });
+  it('bounds semantic operations independently from retained masks and validates mask shape', () => {
+    const region = creativeAssignmentRegionFixtureV1();
+    expect(parseCreativeAssignmentRegionV1({ ...region, maskDigest: 'a8:9x5:46:1:2' })).toBeNull();
+    expect(parseCreativeAssignmentRegionV1({ ...region, maskDigest: 'a8:9x5:45:01:2' })).toBeNull();
+    expect(parseCreativeAssignmentRegionV1({ ...region, width: 8 })).toBeNull();
+    const graph = creativeAssignmentGraphFixtureV1();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, regions: [region, { ...region, source: { ...region.source }, regionId: 'region-2' }] })).toBeNull();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, operations: Array.from({ length: 9 }, (_, i) => ({ kind: 'exposure', exposureMilliEv: 0, instanceId: `op-${i}`, scope: { kind: 'whole-photo' } })) })).toBeNull();
+  });
+  it('keeps protection reference separate and refuses an unbound protected mask', () => {
+    const region = { ...creativeAssignmentRegionFixtureV1(), polarity: 'protect-inside' as const };
+    const graph = { ...creativeAssignmentGraphFixtureV1(), operations: [], regions: [region] };
+    expect(parseCreativeAssignmentGraphV1(graph)).toBeNull();
+    const protection = { regionId: region.regionId, referenceBranchId: region.referenceBranchId, referenceFrameId: region.referenceFrameId, referenceGraphDigest: 'b'.repeat(64) };
+    expect(parseCreativeAssignmentGraphV1({ ...graph, protection })).not.toBeNull();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, protection: { ...protection, referenceFrameId: 'other' } })).toBeNull();
+  });
+  it('rejects clause cycles, unsupported success and a mechanical claim for semantic judgment', () => {
+    const brief = creativeAssignmentBriefFixtureV1(); const clause = brief.clauses[0]!;
+    expect(parseCreativeAssignmentBriefV1(brief)).not.toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ ...clause, support: 'unsupported', assessment: 'mechanically-verified' }] })).toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ ...clause, acceptanceMethod: 'human', assessment: 'mechanically-verified' }] })).toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...brief, clauses: [
+      { ...clause, dependsOn: ['clause-2'] },
+      { ...clause, operation: null, scope: { kind: 'whole-photo' }, clauseId: 'clause-2', dependsOn: ['clause-1'], conflictsWith: [] },
+    ] })).toBeNull();
+    expect(parseCreativeAssignmentBriefV1({ ...brief, originalText: 'x'.repeat(2001) })).toBeNull();
+  });
+  it('keeps typed yes ordinary input and rejects every host/publication input', () => {
+    expect(parseCreativeAssignmentInputV1({ type: 'submit', text: 'yes', context: null })).toEqual({ type: 'submit', text: 'yes', context: null });
+    for (const type of ['keep', 'publication-started', 'publication-settled', 'source-changed', 'execute']) expect(parseCreativeAssignmentInputV1({ type })).toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'stop', grant: 'x' })).toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'steer', text: 'cooler', context: null })).toBeNull();
+  });
+  it('preserves immutable source S0 while a later attempt follows kept live anchor H1', () => {
+    const graph = creativeAssignmentGraphFixtureV1();
+    const attempt = { ...creativeAssignmentAttemptFixtureV1(), source: { ...creativeAssignmentSourceFixtureV1(), revision: 1, historyEpoch: 1, sourceDigest: 'b'.repeat(64) } };
+    expect(parseCreativeAssignmentAttemptV1(attempt)).toEqual(attempt);
+    const draft = { assignmentId: 'assignment-1', branchId: 'branch-2', parentBranchId: 'branch-1', intentRevision: 2, sourceDigest: graph.sourceDigest, graphDigest: 'c'.repeat(64), graph };
+    expect(parseCreativeAssignmentDraftV1(draft)).toEqual(draft);
+    expect(parseCreativeAssignmentDraftV1({ ...draft, sourceDigest: attempt.source.sourceDigest })).toBeNull();
+    expect(parseCreativeAssignmentDraftV1({ ...draft, parentBranchId: draft.branchId })).toBeNull();
+  });
+  it('checks digest domains, exact context dependencies and source bounds', () => {
+    expect(parseCreativeAssignmentSourceV1({ ...creativeAssignmentSourceFixtureV1(), sourceDigestAlgorithm: 'sha256-tile-root-v1' })).toBeNull();
+    expect(parseCreativeAssignmentSourceV1({ ...creativeAssignmentSourceFixtureV1(), width: 0 })).toBeNull();
+    const dependency = { kind: 'project-brief', id: 'note-1', revision: 1, digest: 'a'.repeat(64) };
+    const manifest = { version: 'project-context-manifest-v1', projectId: 'project-1', projectRevision: 1, lifecycleDigest: 'c'.repeat(64), dependencies: [dependency], manifestDigest: 'b'.repeat(64) };
+    expect(parseProjectContextManifestV1(manifest)).not.toBeNull();
+    expect(parseProjectContextManifestV1({ ...manifest, dependencies: [dependency, { ...dependency }] })).toBeNull();
+    expect(parseProjectContextManifestV1({ ...manifest, write: 'anything' })).toBeNull();
+  });
+  it('keeps mechanical, semantic and human evidence disjoint and exact frame claims truthful', () => {
+    const binding = { attempt: creativeAssignmentAttemptFixtureV1(), branchId: 'branch-1', graphDigest: 'b'.repeat(64), frameId: 'frame-1', renderGeneration: 1, quality: 'exact', contextManifestDigest: null };
+    const proof = { evidenceId: 'evidence-1', binding, clauseIds: ['clause-1'], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'c'.repeat(64), reason: null };
+    expect(parseCreativeAssignmentEvidenceV1(proof)).toEqual(proof);
+    expect(parseCreativeAssignmentEvidenceV1({ ...proof, binding: { ...binding, quality: 'progressive' } })).toBeNull();
+    expect(parseCreativeAssignmentEvidenceV1({ ...proof, proofDigest: null })).toBeNull();
+    expect(parseCreativeAssignmentEvidenceV1({ ...proof, channel: 'semantic' })).toBeNull();
+    const opinion = { evidenceId: 'opinion-1', binding, clauseIds: ['clause-1'], channel: 'semantic', requestId: 'request-1', verdict: 'supports', inspectedPartIds: ['part-1'], observation: 'Natural skin tone' };
+    expect(parseCreativeAssignmentEvidenceV1(opinion)).toEqual(opinion);
+    expect(parseCreativeAssignmentEvidenceV1({ ...opinion, verdict: 'verified' })).toBeNull();
+    expect(parseCreativeAssignmentEvidenceV1({ ...opinion, inspectedPartIds: [] })).toBeNull();
+  });
+
+  it('requires explicit decision correlation for scope changes and limits delegated decisions', () => {
+    const context = { sourceDigest: 'a'.repeat(64), intentRevision: 1, workEpoch: 1, parentBranchId: null, decisionId: 'decision-1' };
+    expect(parseCreativeAssignmentInputV1({ type: 'set-scope', scope: { kind: 'whole-photo' }, context })).not.toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'choose-direction', decisionId: 'other', branchId: 'branch-1', context })).toBeNull();
+    const decision = { decisionId: 'decision-1', kind: 'permission', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: [], clauseIds: [], delegatedResolutionAllowed: false };
+    expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision, evidence: [] })).not.toBeNull();
+    expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision: { ...decision, delegatedResolutionAllowed: true }, evidence: [] })).toBeNull();
+    expect(parseCreativeAssignmentEvaluationV1({ disposition: 'publish', branchId: 'branch-1', clauseIds: [], evidence: [] })).toBeNull();
+  });
+  it('requires exact bounded publication review correlation without accepting serialized authority', () => {
+    const review = { reviewId: 'review-1', branchId: 'branch-1', graphDigest: 'b'.repeat(64), source: creativeAssignmentSourceFixtureV1(), finalFrameId: 'frame-1', proofDigests: ['c'.repeat(64)], destination: 'active-document', count: 1 };
+    expect(parseCreativeAssignmentPublicationReviewV1(review)).toEqual(review);
+    expect(parseCreativeAssignmentPublicationReviewV1({ ...review, proofDigests: [] })).toBeNull();
+    expect(parseCreativeAssignmentPublicationReviewV1({ ...review, count: 2 })).toBeNull();
+    expect(parseCreativeAssignmentPublicationReviewV1({ ...review, grant: 'x' })).toBeNull();
+  });
+
+});

@@ -65,6 +65,7 @@ export interface CreativeAssignmentDraftV1 {
   readonly branchId: string;
   readonly parentBranchId: string | null;
   readonly intentRevision: number;
+  /** Immutable creative base; attempt.source separately follows the current live commit anchor. */
   readonly sourceDigest: string;
   readonly graphDigest: string;
   readonly graph: CreativeAssignmentGraphV1;
@@ -98,6 +99,8 @@ export type CreativeAssignmentAssessmentV1 = 'unattempted' | 'mechanically-verif
 export interface CreativeAssignmentClauseV1 {
   readonly clauseId: string;
   readonly wording: string;
+  readonly required: boolean;
+  readonly acceptanceMethod: 'mechanical' | 'semantic-advisory' | 'human';
   readonly operation: CreativeAssignmentOperationValueV1 | null;
   readonly scope: CreativeAssignmentScopeV1;
   readonly support: CreativeAssignmentSupportV1;
@@ -114,7 +117,10 @@ export interface ContextDependencyV1 {
 export interface ProjectContextManifestV1 {
   readonly version: 'project-context-manifest-v1';
   readonly projectId: string;
+  /** Dedicated project context revision, never incidental Library updatedAt metadata. */
   readonly projectRevision: number;
+  /** Binds both legacy-example and continuity lifecycle epochs, including erase/recreate. */
+  readonly lifecycleDigest: string;
   readonly dependencies: readonly ContextDependencyV1[];
   readonly manifestDigest: string;
 }
@@ -141,17 +147,26 @@ export type CreativeAssignmentRefusalV1 =
   | 'permission-required' | 'allowance-exhausted' | 'provider-unavailable'
   | 'recovery-required' | 'publication-refused';
 export type CreativeAssignmentRefusedV1 = Readonly<{ code: 'refused'; reason: CreativeAssignmentRefusalV1 }>;
-export interface CreativeAssignmentEvidenceV1 {
-  readonly evidenceId: string;
+export interface CreativeAssignmentEvidenceBindingV1 {
+  readonly attempt: CreativeAssignmentAttemptV1;
   readonly branchId: string;
-  readonly frameId: string;
-  readonly sourceDigest: string;
   readonly graphDigest: string;
-  readonly kind: 'whole-photo-exact' | 'preserve-complement' | 'protected-reference' | 'technical-diagnostic' | 'semantic-observation' | 'human-decision';
-  readonly clauseIds: readonly string[];
-  readonly verdict: 'verified' | 'supports' | 'tradeoff' | 'uncertain' | 'contradicted';
-  readonly digest: string;
+  readonly frameId: string;
+  readonly renderGeneration: number;
+  readonly quality: 'exact' | 'progressive';
+  readonly contextManifestDigest: string | null;
 }
+interface CreativeAssignmentEvidenceBaseV1 {
+  readonly evidenceId: string;
+  readonly binding: CreativeAssignmentEvidenceBindingV1;
+  readonly clauseIds: readonly string[];
+}
+/** Semantic opinions and human preferences cannot impersonate a native mechanical proof. */
+export type CreativeAssignmentEvidenceV1 = CreativeAssignmentEvidenceBaseV1 & (
+  | Readonly<{ channel: 'mechanical'; kind: 'whole-photo-exact' | 'preserve-complement' | 'protected-reference' | 'resource-currentness' | 'source-currentness' | 'alpha' | 'declared-numerical'; status: 'proven' | 'failed' | 'unavailable'; proofDigest: string | null; reason: CreativeAssignmentRefusalV1 | null }>
+  | Readonly<{ channel: 'semantic'; requestId: string; verdict: 'supports' | 'tradeoff' | 'uncertain'; inspectedPartIds: readonly string[]; observation: string }>
+  | Readonly<{ channel: 'human'; decisionId: string; kind: 'selected' | 'rejected' | 'neither' | 'too-similar' | 'correction' | 'veto'; scope: 'assignment' | 'project' }>
+);
 /** Accounting is a read-only projection; currentness and permission remain CP07-private. */
 export interface CreativeAssignmentAllowanceV1 {
   readonly allowanceId: string | null;
