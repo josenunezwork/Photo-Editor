@@ -162,7 +162,11 @@
         "src/engine/gl/creativePartnerCaptureLease.ts",
         "src/engine/gl/creativePartnerCaptureLease.test.ts",
         "src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts",
-        "src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.test.ts"
+        "src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.test.ts",
+        "src/engine/gl/fboPool.ts",
+        "src/engine/gl/fboPool.test.ts",
+        "src/engine/ResourceManager.ts",
+        "src/engine/ResourceManager.test.ts"
       ]
     },
     "CP12": {
