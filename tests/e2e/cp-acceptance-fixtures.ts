@@ -43,21 +43,23 @@ export async function openCpFixtureAsDocument(page: Page, name: string) {
 
 /** Public entry only; document observations below grant no session authority. */
 export async function openPublicAsk(page: Page, entryPoint: 'editor' | 'hub' = 'editor') {
-  if (entryPoint === 'hub') {
-    const entry = page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true });
-    await expectCcHitTarget(entry);
-    await entry.click();
-  } else {
-    const launcher = page.getByRole('button', { name: 'Open Agent Run', exact: true });
-    await expect(launcher).toBeVisible();
-    await launcher.click();
-    const entry = page.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.openPilot, exact: true });
-    await expectCcHitTarget(entry);
-    await entry.click();
-  }
+  const entry = page.locator(entryPoint === 'hub' ? '[data-hub-open-ask]' : '[data-agent-run-topbar-shortcut]');
+  await expect(entry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
+  await expectCcHitTarget(entry);
+  await entry.click();
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
   return host;
+}
+
+/** Specialized legacy coverage must take the explicit public exit from Ask. */
+export async function openLegacyAgentRunFromAsk(page: Page) {
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  const legacy = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
+  await expectCcHitTarget(legacy);
+  await legacy.click();
+  await expect(host).toHaveCount(0);
 }
 
 export async function submitPublicAsk(page: Page, text: string) {
