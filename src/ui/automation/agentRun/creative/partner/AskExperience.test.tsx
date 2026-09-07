@@ -157,6 +157,23 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onDraftChange).not.toHaveBeenCalled();
   });
 
+  it('leaves marking to the active area review and disables new marking during work', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const onMarkArea = vi.fn();
+    const target = { decisionId: 'target-1', kind: 'target' as const, attempt: creativeAssignmentAttemptFixtureV1(), branchIds: [], clauseIds: [], delegatedResolutionAllowed: false };
+    const input = props({ view: { ...view, decision: target }, onMarkArea,
+      slots: { decision: { decisionId: target.decisionId, content: <button type="button">{ASK_COPY.markArea}</button> } } });
+    const rendered = render(<AskExperience {...input} />);
+    expect(screen.getAllByRole('button', { name: ASK_COPY.markArea })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.markArea }));
+    expect(onMarkArea).not.toHaveBeenCalled();
+    rendered.rerender(<AskExperience {...input} slots={undefined} view={{ ...view, execution: 'rendering' }} />);
+    const mark = screen.getByRole('button', { name: ASK_COPY.markArea }) as HTMLButtonElement;
+    expect(mark.disabled).toBe(true);
+    fireEvent.click(mark);
+    expect(onMarkArea).not.toHaveBeenCalled();
+  });
+
   it('shows a refused short reply without dropping text or pretending new work happened', () => {
     const view = creativeAssignmentViewFixtureV1();
     const input = props({ view, draft: { text: 'that one', context: view.inputContext }, onInput: vi.fn(() => ({ code: 'refused' as const, reason: 'needs-clarification' as const })) });

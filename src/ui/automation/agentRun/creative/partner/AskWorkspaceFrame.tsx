@@ -16,7 +16,8 @@ export function AskWorkspaceFrame({ presentation, titleId, header, body, decisio
   return <section role="region" aria-labelledby={titleId} hidden={hidden} data-ask-experience="true" data-ask-presentation={presentation}
     data-automation-workspace-host="true" className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-panel'}>
     {header}
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{body}</div>
+    {/* A short visual viewport must scroll rather than collapse status and body controls to zero. */}
+    <div className="flex min-h-64 flex-1 flex-col overflow-y-auto overscroll-contain">{body}</div>
     {decision}
     {composer}
   </section>;
