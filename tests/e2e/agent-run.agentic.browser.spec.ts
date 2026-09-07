@@ -825,6 +825,16 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   expect(await review.locator('img').getAttribute('src')).toMatch(/^data:image\/png;base64,/u);
   expect(prompts).toEqual([]);
   expect(await agenticStatus(page)).toEqual(original);
+  await composer.fill('Retain this unsent correction through Cancel');
+  await review.getByRole('button', { name: CREATIVE_PARTNER_SHARING_COPY.cancel, exact: true }).click();
+  await expect(review).toHaveCount(0);
+  await expect(composer).toHaveValue('Retain this unsent correction through Cancel');
+  expect(prompts).toEqual([]);
+  expect(await agenticStatus(page)).toEqual(original);
+  await composer.fill('Make it warmer');
+  await host.locator('form button[type="submit"]').click();
+  await expect(send).toBeEnabled();
+  expect(prompts).toEqual([]);
   await composer.fill('These newer words stay unsent');
   await send.click();
   const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
