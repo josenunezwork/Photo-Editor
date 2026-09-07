@@ -1,5 +1,6 @@
+import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
-import { applyCreativeAssignmentContextV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
+import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
 import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
@@ -233,6 +234,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
   });
 
+  const releaseSeriesSource = bindCreativePartnerSeriesSourceV1(() => environmentCurrent() ? native?.readOnlyKeptGraph() ?? null : null);
   const demonstration = createCreativePartnerDemonstrationAdapterV1({ native: () => native, readEnvironment: read, assignment: controller,
     subscribeInvalidation(listener) { invalidationListeners.add(listener); return () => { invalidationListeners.delete(listener); }; },
     reconciled(environment) {
@@ -301,7 +303,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     } }),
     provider: provider.controls,
     demonstration,
-    context: Object.freeze({ install: context.install, invalidate: context.invalidate, canCaptureDirection: () => direction() !== null,
+    context: Object.freeze({ getConsumed() {
+      const view = controller.client.getView(), draft = view.currentDraft, brief = view.brief, raw = rawFrameFor(view.displayedFrame);
+      if (!raw || !draft || !brief?.context || view.sourceStatus !== 'current' || draft.intentRevision !== brief.intentRevision
+        || raw.frame.branchId !== draft.branchId || raw.frame.graphDigest !== draft.graphDigest || !context.contextIsCurrent(brief.context)) return null;
+      return { manifest: brief.context, dependencies: creativeAssignmentConsumedContextDependenciesV1(brief, draft.graph) };
+    }, install: context.install, invalidate: context.invalidate, canCaptureDirection: () => direction() !== null,
       async captureDirection(projectId) {
         const held = direction(), adapter = native;
         if (!held || !adapter) return null;
@@ -418,7 +425,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (disposed) return;
       disposed = true; admission += 1; publicationAbort?.abort();
       unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
-      demonstration.dispose(); invalidationListeners.clear();
+      releaseSeriesSource(); demonstration.dispose(); invalidationListeners.clear();
       context.dispose(); clearRegion(); clearTaste(); controller.host.dispose(); provider.dispose(); native?.dispose(); frames.clear();
     },
   };

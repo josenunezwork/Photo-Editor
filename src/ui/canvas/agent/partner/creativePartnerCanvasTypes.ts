@@ -4,7 +4,7 @@ import type {
   CreativeAssignmentPublicationReviewV1,
   CreativeAssignmentRefusedV1,
   CreativeAssignmentRefusalV1,
-  CreativeAssignmentAllowanceV1,
+  CreativeAssignmentAllowanceV1, ProjectContextManifestV1, ContextDependencyV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerProviderV1, CreativePartnerSharingScopeV1, CreativePartnerProviderImageV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import type { TastePreviewV1 } from '@/ui/automation/agentRun/creative/partner/taste/tastePresentationTypes';
@@ -55,7 +55,7 @@ export interface CreativePartnerCanvasSessionV1 {
   readonly client: CreativeAssignmentClientV1;
   readonly provider: CreativePartnerProviderControlsV1;
   readonly demonstration: DemonstrationWorkspaceControllerV1;
-  readonly context: Readonly<{ install: ProjectContextControllerOptions['installContext']; invalidate: () => void;
+  readonly context: Readonly<{ getConsumed: () => Readonly<{ manifest: ProjectContextManifestV1; dependencies: readonly ContextDependencyV1[] }> | null; install: ProjectContextControllerOptions['installContext']; invalidate: () => void;
     canCaptureDirection: () => boolean;
     captureDirection: (projectId: string) => ReturnType<NonNullable<ProjectContextControllerOptions['captureDirection']>> }>;
   getTasteReview(decisionId: string): CreativePartnerTasteReviewV1 | null;

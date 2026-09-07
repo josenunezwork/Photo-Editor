@@ -1,5 +1,4 @@
 import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
-import { creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -207,6 +206,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     };
   }, [active, endAndOpenLegacy]);
 
+  const consumedContext = session?.context.getConsumed() ?? null;
   const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;
 
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true">
@@ -237,8 +237,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           <ProjectContextWorkspaceMount assignmentId={view.assignmentId} handoff={contextHandoff} installContext={session.context.install}
             invalidateContext={session.context.invalidate} captureDirection={session.context.captureDirection}
             canCaptureDirection={session.context.canCaptureDirection()} captureUnavailableReason={COPY.directionUnavailable}
-            consumedManifest={view.currentDraft ? view.brief?.context ?? null : null}
-            consumedDependencies={view.currentDraft && view.brief ? creativeAssignmentConsumedContextDependenciesV1(view.brief, view.currentDraft.graph) : []}
+            consumedManifest={consumedContext?.manifest ?? null}
+            consumedDependencies={consumedContext?.dependencies ?? []}
             onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session && <DemonstrationHistoryPanel controller={session.demonstration} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
           onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button></>, activity: <ActivityPanel cards={view.brief ? [projectAssignmentActivity(view, {
           title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
