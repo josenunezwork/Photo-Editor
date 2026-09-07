@@ -80,6 +80,15 @@ describe('Creative Partner native candidate, proof and history', () => {
         });
         if (!adapter) throw new Error('Native source admission refused');
         const originalDigest = adapter.getSource().sourceDigest;
+        const nativeSha = async (values: ArrayBufferView) => [...new Uint8Array(await crypto.subtle.digest('SHA-256',
+          new Uint8Array(values.buffer, values.byteOffset, values.byteLength).slice()))].map(value => value.toString(16).padStart(2, '0')).join('');
+        // The admitted source now streams through the capture lease. Its digest must remain the value
+        // a whole-frame hash reports, for both the composited graph and the historical raw base layer.
+        renderer.invalidate(); const nativeSourceFrame = renderer.captureCreativeNativeSnapshot(source);
+        renderer.invalidate(); const rawBaseFrame = renderer.captureCreativeNativeSnapshot(source, 'base');
+        if (!nativeSourceFrame || !rawBaseFrame) throw new Error('Source parity capture unavailable');
+        if (await nativeSha(nativeSourceFrame.data) !== originalDigest) throw new Error('Streamed source digest differs from the whole-frame composite hash');
+        if (await nativeSha(rawBaseFrame.data) !== originalDigest) throw new Error('Streamed source digest differs from the raw base-layer hash');
         let revision = 0;
         let parentBranchId: string | null = null;
         const request = async (temperature: number, region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 | readonly import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1[] | null, protection: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentGraphV1['protection'] = null) => {
@@ -113,6 +122,10 @@ describe('Creative Partner native candidate, proof and history', () => {
             const review = adapter.preparePublicationReview(global.attempt, global.result.draft.branchId);
             if ('code' in review || (await adapter.keep(review)).code !== 'committed') throw new Error('Manual baseline Keep unavailable');
             const priorSource = adapter.getSource();
+            // The kept whole-photo anchor digest is the streamed candidate proof. It must equal an
+            // independent whole-frame hash of the published composite.
+            renderer.invalidate(); const keptFrame = renderer.captureCreativeNativeSnapshot(store.useEditorStore.getState().document!);
+            if (!keptFrame || await nativeSha(keptFrame.data) !== priorSource.sourceDigest) throw new Error('Streamed whole-photo proof digest differs from the whole-frame hash');
             const node = store.useEditorStore.getState().document!.layers[0]!.effects.find(value => value.type === 'color-temperature')!;
             store.useEditorStore.getState().setEffectParam('base', node.id, 'temperature', 0.07);
             const manualDocument = store.useEditorStore.getState().document!; const manualHistory = store.useEditorStore.getState().history;

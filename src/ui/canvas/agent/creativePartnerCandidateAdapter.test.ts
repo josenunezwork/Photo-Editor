@@ -9,6 +9,7 @@ import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creative
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1 } from './creativePartnerCandidateAdapter';
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
+import { sha256Bytes } from '@/lib/automation/core';
 
 async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}) {
   const sourceDocument = createDocument({ id: 'source', name: 'Source', width: 2, height: 2,
@@ -19,9 +20,30 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
   const waits = new Map<string, (frame: DisplayedTransientFrameV1 | null) => void>();
   const raw = { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 2,
     storage: 'rgba8', data: new Uint8Array([50, 60, 70, 255, 60, 70, 80, 255, 70, 80, 90, 255, 80, 90, 100, 255]) };
+  // Native capture lease: one retained ticket at a time, tiles delivered in webgl-lower-left rows
+  // from the same bytes the full-frame snapshot reports, so the streamed digest must agree with it.
+  const captures = { opened: 0, released: 0, live: new Set<object>() };
+  const readTile = (tile: { x: number; glY: number; width: number; height: number }, target: Uint8Array | Float32Array) => {
+    if (!(target instanceof Uint8Array) || target.length !== tile.width * tile.height * 4) return false;
+    for (let row = 0; row < tile.height; row++) {
+      const from = ((tile.glY + row) * raw.width + tile.x) * 4;
+      target.set(raw.data.subarray(from, from + tile.width * 4), row * tile.width * 4);
+    }
+    return true;
+  };
   const renderer = { deepColorReadbackSupported: () => false, captureLayerResourceWitness: () => ({}),
     captureCreativeNativeSnapshot: () => structuredClone(raw), captureCompositeSample: () => ({ width: 2, height: 2, data: raw.data }), layerResourceWitnessMatches: () => resourcesCurrent,
-    isContextLost: () => !resourcesCurrent, layerResourceAbsent: () => true, invalidate: () => undefined } as unknown as Compositor;
+    isContextLost: () => !resourcesCurrent, layerResourceAbsent: () => true, invalidate: () => undefined,
+    openCreativeNativeCapture: async () => {
+      if (!resourcesCurrent) return null;
+      captures.opened++; const ticket = { token: Object.freeze({}), width: raw.width, height: raw.height, storage: raw.storage, retainedBytes: raw.data.byteLength };
+      captures.live.add(ticket); return ticket;
+    },
+    readCreativeNativeCaptureTileInto: async (ticket: object, request: { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array }) =>
+      captures.live.has(ticket) && resourcesCurrent && readTile(request.tile, request.target),
+    creativeNativeCaptureIsCurrent: (ticket: object) => captures.live.has(ticket) && resourcesCurrent,
+    releaseCreativeNativeCapture: (ticket: object) => { if (captures.live.delete(ticket)) captures.released++; },
+  } as unknown as Compositor;
   const bridge = {} as LayerResourceBridge;
   let onClear: (() => void) | undefined;
   const ports: CreativePartnerCandidateAdapterDependenciesV1 = { expectedDocument: sourceDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
@@ -51,7 +73,7 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
     if (token === lease) live = frame;
     waits.get(token)?.(frame);
   };
-  return { adapter, ports, request, waits, present, lease: () => lease,
+  return { adapter, ports, request, waits, present, captures, raw, lease: () => lease,
     loseResources: () => { resourcesCurrent = false; }, rotateRenderer: () => { runtimeGeneration++; } };
 }
 afterEach(() => useEditorStore.getState().setDocument(null));
@@ -367,5 +389,26 @@ describe('actual displayed preview before exact proof', () => {
     const pending = h.adapter.native.prepare(r.attempt, r.draft, stop.signal);
     await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
     expect((await pending).code).toBe('refused'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
+  });
+});
+
+describe('streamed native source and whole-photo candidate', () => {
+  it('records the same admitted source digest the whole-frame hash reports, through the capture lease', async () => {
+    const h = await harness();
+    expect(h.adapter.getSource().sourceDigest).toBe(await sha256Bytes(h.raw.data));
+    expect(h.adapter.getSource().sourceDigestAlgorithm).toBe('sha256-native-source-v1');
+    expect(h.captures.opened).toBe(1); expect(h.captures.released).toBe(1); expect(h.captures.live.size).toBe(0);
+    h.adapter.dispose();
+  });
+  it('streams whole-photo candidate evidence and releases every lease it opened', async () => {
+    const h = await harness(); const opened = h.captures.opened;
+    const r = await h.request(1);
+    const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    const result = await pending; if (result.code !== 'draft-ready') throw new Error(result.reason);
+    expect(result.evidence.map(value => value.channel === 'mechanical' ? value.kind : value.channel)).toEqual(['whole-photo-exact']);
+    expect(h.captures.opened).toBe(opened + 1);
+    expect(h.captures.released).toBe(h.captures.opened); expect(h.captures.live.size).toBe(0);
+    h.adapter.dispose();
   });
 });

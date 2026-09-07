@@ -21,12 +21,12 @@ import type { CreativePartnerResourceOwnerV1, CreativePartnerAcceptedMaskV1, Cre
 import { createCreativePartnerNativeKeepV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
 import { createCreativePartnerFrozenReferenceResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1, createCreativePartnerAdjustmentMaskResourceOwnerV1, type CreativePartnerNativeResourceHandleV1, createCreativePartnerRegionResourceOwnerV1, creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
-import { admitCreativeInitialSourceV1, creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
+import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { sha256Bytes, canonicalStableJson } from '@/lib/automation/core';
 import { displayedTransientFrameIsLiveV1, type DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
-import { proveCreativePartnerMaskedGraphV1, proveCreativePartnerNativeGraphV1, type CreativePartnerNativeProofV1 } from './creativePartnerNativeProof';
+import { digestCreativePartnerNativeFrameV1, proveCreativePartnerMaskedGraphV1, proveCreativePartnerNativeGraphV1, type CreativePartnerNativeProofV1 } from './creativePartnerNativeProof';
 
 /** Host-only closure over the actual accepted project context ticket; never a serializable grant. */
 export interface CreativePartnerPublicationContextV1 {
@@ -169,10 +169,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!creativeSourcePixelsAreOpaqueV1(renderer.captureCreativeNativeSnapshot(original, id))) return null;
     }
   }
-  renderer.invalidate();
-  const raw = renderer.captureCreativeNativeSnapshot(original, simpleSource ? baseId : undefined);
-  if (!raw || (simpleSource ? admitCreativeInitialSourceV1(original, raw) !== null : !creativeSourcePixelsAreOpaqueV1(raw))) return null;
-  const sourceDigest = await sha256Bytes(new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength).slice());
+  // Streamed admitted source: bounded tile reads and an incremental raw SHA over the composited
+  // graph, with no full-resolution CPU carrier. CP10's compositor parity proved the identity
+  // composite reproduces the historical raw base-layer SHA on both backends, so the recorded
+  // sourceDigest is unchanged. Shape eligibility is already decided above; the stream itself
+  // examines every alpha sample, so an unqualified translucent source still refuses here.
+  const streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
+    width: original.width, height: original.height, storage, isCurrent: () => ports.readEnvironment()?.document === original });
+  if (!streamedSource) return null;
+  const sourceDigest = streamedSource.nativeDigest;
   const stableInitial = ports.readEnvironment();
   if (!stableInitial || stableInitial.document !== original || stableInitial.history !== initial.history || stableInitial.renderer !== renderer
     || stableInitial.bridge !== initial.bridge || stableInitial.documentEpoch !== initial.documentEpoch || stableInitial.contextGeneration !== initial.contextGeneration

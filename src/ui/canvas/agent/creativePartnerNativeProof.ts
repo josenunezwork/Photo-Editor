@@ -6,9 +6,59 @@ import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1 } from '@/lib
 import type { CreativePartnerAcceptedMaskV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
 import { creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
-import { creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
+import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_PROOF_BYTES_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
+import { createCreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
+import { digestCreativePartnerNativeSourceV1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { evaluateCreativeTwoRegionCompositionV1 } from '@/lib/automation/agent/creative/regions/regionalCompositionProof';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core';
+
+export interface CreativePartnerStreamedNativeFrameV1 {
+  readonly nativeDigest: string;
+  readonly examinedBytes: number;
+  readonly examinedChannels: number;
+  readonly tileCount: number;
+  /** Bounded pool reservation for this stream. Accounting, never a process RSS measurement. */
+  readonly reservedWorkingBytes: number;
+}
+
+/**
+ * Streams one complete native frame through the Compositor capture lease: bounded tile reads into a
+ * pool reservation and an incremental raw SHA, with no full-resolution CPU carrier and no extra full
+ * texture copy. The digest is the same value as hashing the whole frame, so every stored source and
+ * proof digest stays comparable across the streamed and full-frame paths.
+ *
+ * The stream examines every channel for finiteness and every alpha sample for opacity. It does not
+ * repeat `creativeNativeColorPixelsAreValidV1`'s magnitude bound: the storage the lease reports is
+ * the renderer's own RGBA8/RGBA16F destination, whose readback cannot exceed that range finitely.
+ */
+export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
+  renderer: Compositor; document: Document; width: number; height: number;
+  storage: 'rgba16f-float32' | 'rgba8'; isCurrent: () => boolean;
+}>): Promise<CreativePartnerStreamedNativeFrameV1 | null> {
+  const { renderer, document, width, height, storage, isCurrent } = input;
+  const pool = createCreativePartnerProofBufferPoolV1();
+  if (!pool || !isCurrent()) return null;
+  const controller = new AbortController();
+  let capture: Awaited<ReturnType<Compositor['openCreativeNativeCapture']>> = null;
+  try {
+    renderer.invalidate();
+    capture = await renderer.openCreativeNativeCapture(document, { signal: controller.signal, isCurrent, maxRetainedBytes: CREATIVE_MAX_PROOF_BYTES_V1 });
+    if (!capture || capture.width !== width || capture.height !== height || capture.storage !== storage || !isCurrent()) return null;
+    const ticket = capture;
+    const current = () => isCurrent() && renderer.creativeNativeCaptureIsCurrent(ticket);
+    const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current,
+      readTileInto: (tile, target, lease) => renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: current }) });
+    if (!result || !current()) return null;
+    return Object.freeze({ nativeDigest: result.sourceDigest, examinedBytes: result.examinedBytes,
+      examinedChannels: result.examinedChannels, tileCount: result.tileCount, reservedWorkingBytes: result.reservedWorkingBytes });
+  } catch { return null; }
+  finally {
+    controller.abort();
+    if (capture) renderer.releaseCreativeNativeCapture(capture);
+    pool.dispose();
+    renderer.invalidate();
+  }
+}
 
 export interface CreativePartnerNativeProofV1 {
   readonly nativeDigest: string;
@@ -27,11 +77,17 @@ export async function proveCreativePartnerNativeGraphV1(input: Readonly<{
   if (compiled.strategy !== 'raster-carrier-v1' || compiled.proofStages.length !== 0 || !input.isCurrent() || draft.graph.protection !== null || compiled.resourcePlan.length > 1
     || !creativePreservationAllocationBudgetV1(width, height, storage, width * height * 4 + 32 * 1024 * 1024).allowed) return null;
   try {
-    renderer.invalidate();
-    const candidate = renderer.captureCreativeNativeSnapshot(compiled.document);
-    if (!creativeSourcePixelsAreOpaqueV1(candidate) || !candidate || !input.isCurrent()) return null;
     const kinds: ('whole-photo-exact' | 'preserve-complement')[] = ['whole-photo-exact'];
-    if (compiled.resourcePlan.length === 1) {
+    let nativeDigest: string | null = null;
+    if (compiled.resourcePlan.length === 0) {
+      // Whole-photo evidence streams through the capture lease; no full-resolution CPU frame is held.
+      const streamed = await digestCreativePartnerNativeFrameV1({ renderer, document: compiled.document, width, height, storage, isCurrent: input.isCurrent });
+      if (!streamed || !input.isCurrent()) return null;
+      nativeDigest = streamed.nativeDigest;
+    } else {
+      renderer.invalidate();
+      const candidate = renderer.captureCreativeNativeSnapshot(compiled.document);
+      if (!creativeSourcePixelsAreOpaqueV1(candidate) || !candidate || !input.isCurrent()) return null;
       if (!mask || !input.reference || mask.region.polarity !== 'edit-inside') return null;
       const resource = compiled.resourcePlan[0]!;
       if (resource.kind !== 'copy-region') return null;
@@ -58,11 +114,11 @@ export async function proveCreativePartnerNativeGraphV1(input: Readonly<{
           rendererGeneration: mask.region.source.rendererGeneration, proofDigest: 'pending' } });
       if (report.code !== 'proven') return null;
       kinds.push('preserve-complement');
+      // Copy before hashing yields, so renderer/caller reuse cannot alter the evidence.
+      const bytes = new Uint8Array(candidate.data.buffer, candidate.data.byteOffset, candidate.data.byteLength).slice();
+      nativeDigest = await sha256Bytes(bytes);
     }
-    // Copy before hashing yields, so renderer/caller reuse cannot alter the evidence.
-    const bytes = new Uint8Array(candidate.data.buffer, candidate.data.byteOffset, candidate.data.byteLength).slice();
-    const nativeDigest = await sha256Bytes(bytes);
-    if (!input.isCurrent()) return null;
+    if (!nativeDigest || !input.isCurrent()) return null;
     const proofDigest = await sha256Text(JSON.stringify({ domain: 'creative-partner-native-proof-v1', nativeDigest,
       graphDigest: draft.graphDigest, maskDigest: mask?.region.maskDigest ?? null, width, height, storage }));
     return input.isCurrent() ? Object.freeze({ nativeDigest, proofDigest, kinds: Object.freeze(kinds) }) : null;
@@ -171,8 +227,19 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
     || !input.isCurrent() || !creativePreservationAllocationBudgetV1(width, height, storage, width * height * (4 + masks.length) + (protection?.pixels.data.byteLength ?? 0) * 2 + 32 * 1024 * 1024).allowed) return null;
   const capture = (document: Document) => { renderer.invalidate(); return renderer.captureCreativeNativeSnapshot(document); };
   try {
-    const final = capture(compiled.document);
-    if (!maskedFrameValid(final, width, height, storage) || !input.isCurrent()) return null;
+    // A whole-photo masked graph has nothing to compare stage by stage, so its evidence streams
+    // through the capture lease. Ordered regions and frozen protection compare complete frames and
+    // still hold them.
+    let final: RawTextureSnapshot | null = null;
+    let nativeDigest: string | null = null;
+    if (compiled.proofStages.length === 0 && !protection) {
+      const streamed = await digestCreativePartnerNativeFrameV1({ renderer, document: compiled.document, width, height, storage, isCurrent: input.isCurrent });
+      if (!streamed || !input.isCurrent()) return null;
+      nativeDigest = streamed.nativeDigest;
+    } else {
+      final = capture(compiled.document);
+      if (!maskedFrameValid(final, width, height, storage) || !input.isCurrent()) return null;
+    }
     let previousIndex = -1;
     for (let stageIndex = 0; stageIndex < compiled.proofStages.length; stageIndex++) {
       const stage = compiled.proofStages[stageIndex]!;
@@ -206,10 +273,10 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
       renderer.invalidate(); const installed = renderer.captureCreativeNativeSnapshot(compiled.document, layer.id);
       if (!maskedFrameValid(installed, width, height, storage) || installed.data.some((value, index) => value !== protection.pixels.data[index])) return null;
       const outside = capture({ ...compiled.document, layers: compiled.document.layers.slice(0, -1) });
-      if (!outside || !input.isCurrent() || !creativePartnerProtectedFramesMatchV1(outside, protection.pixels, final, mask.alpha8)) return null;
+      if (!outside || !final || !input.isCurrent() || !creativePartnerProtectedFramesMatchV1(outside, protection.pixels, final, mask.alpha8)) return null;
     }
-    const nativeDigest = await sha256Bytes(new Uint8Array(final.data.buffer, final.data.byteOffset, final.data.byteLength).slice());
-    if (!input.isCurrent()) return null;
+    if (final) nativeDigest = await sha256Bytes(new Uint8Array(final.data.buffer, final.data.byteOffset, final.data.byteLength).slice());
+    if (!nativeDigest || !input.isCurrent()) return null;
     const proofDigest = await sha256Text(JSON.stringify({ domain: 'creative-partner-masked-native-proof-v1', nativeDigest,
       graphDigest: draft.graphDigest, masks: masks.map(mask => mask.region.maskDigest), protection: protection?.binding ?? null, stages: compiled.proofStages, width, height, storage }));
     return input.isCurrent() ? Object.freeze({ nativeDigest, proofDigest,

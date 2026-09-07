@@ -7,8 +7,8 @@ import { creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creati
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { canonicalStableJson } from '@/lib/automation/core';
-import { creativePartnerEditCoverageV1, creativePartnerMaskedFramesMatchV1, creativePartnerMaskedSampleBoundV1,
+import { canonicalStableJson, sha256Bytes } from '@/lib/automation/core';
+import { creativePartnerEditCoverageV1, digestCreativePartnerNativeFrameV1, creativePartnerMaskedFramesMatchV1, creativePartnerMaskedSampleBoundV1,
   creativePartnerProtectedFramesMatchV1, creativePartnerProtectionBindingsMatchV1, proveCreativePartnerNativeGraphV1 } from './creativePartnerNativeProof';
 
 function fixture() {
@@ -129,5 +129,70 @@ describe('Creative Partner frozen protection semantics', () => {
     // Exchanging the frozen reference for the edited stack is likewise a different appearance.
     expect(creativePartnerProtectedFramesMatchV1(frame(200), frame(40), frame(expected), new Uint8Array([32]))).toBe(false);
     expect(creativePartnerProtectedFramesMatchV1(frame(40), frame(200), frame(expected + 8), new Uint8Array([32]))).toBe(false);
+  });
+});
+
+describe('Creative Partner streamed native frame', () => {
+  // Two tile columns and two tile rows exercise placement, not just a single full-frame read.
+  const width = 300, height = 260;
+  function harness(overrides: Partial<{ ticketWidth: number; ticketHeight: number; storage: string; unavailable: boolean }> = {}) {
+    const data = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : (index * 37 + 11) % 251);
+    const state = { opened: 0, released: 0, reads: 0, live: new Set<object>(), current: true, invalidations: 0 };
+    const readTile = (tile: { x: number; glY: number; width: number; height: number }, target: Uint8Array | Float32Array) => {
+      if (!(target instanceof Uint8Array)) return false;
+      for (let row = 0; row < tile.height; row++) {
+        const from = ((tile.glY + row) * width + tile.x) * 4;
+        target.set(data.subarray(from, from + tile.width * 4), row * tile.width * 4);
+      }
+      return true;
+    };
+    const renderer = {
+      invalidate: () => { state.invalidations++; },
+      openCreativeNativeCapture: async () => {
+        if (overrides.unavailable) return null;
+        state.opened++;
+        const ticket = { token: Object.freeze({}), width: overrides.ticketWidth ?? width, height: overrides.ticketHeight ?? height,
+          storage: overrides.storage ?? 'rgba8', retainedBytes: data.byteLength };
+        state.live.add(ticket); return ticket;
+      },
+      readCreativeNativeCaptureTileInto: async (ticket: object, request: { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array }) => {
+        state.reads++; return state.live.has(ticket) && state.current && readTile(request.tile, request.target);
+      },
+      creativeNativeCaptureIsCurrent: (ticket: object) => state.live.has(ticket) && state.current,
+      releaseCreativeNativeCapture: (ticket: object) => { if (state.live.delete(ticket)) state.released++; },
+    } as unknown as Compositor;
+    const document = createDocument({ id: 'streamed', name: 'Streamed', width, height,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width, height })], activeLayerId: 'base' });
+    return { data, state, renderer,
+      run: (isCurrent: () => boolean = () => true) => digestCreativePartnerNativeFrameV1({ renderer, document, width, height, storage: 'rgba8', isCurrent }) };
+  }
+
+  it('reproduces the whole-frame digest without retaining a full-resolution carrier', async () => {
+    const h = harness(); const result = await h.run();
+    expect(result?.nativeDigest).toBe(await sha256Bytes(h.data));
+    expect(result?.examinedBytes).toBe(width * height * 4);
+    expect(result?.tileCount).toBe(Math.ceil(width / 256) * Math.ceil(height / 256));
+    // One strip plus one tile: the reservation is bounded by the tile edge and never by frame height.
+    expect(result!.reservedWorkingBytes).toBeLessThanOrEqual((width + 256) * 256 * 4 + 1024);
+    expect(h.state.opened).toBe(1); expect(h.state.released).toBe(1); expect(h.state.live.size).toBe(0);
+  });
+  it('refuses and releases nothing when the capture lease is unavailable', async () => {
+    const h = harness({ unavailable: true });
+    expect(await h.run()).toBeNull(); expect(h.state.opened).toBe(0); expect(h.state.released).toBe(0);
+  });
+  it.each([['ticketWidth', { ticketWidth: width - 1 }], ['ticketHeight', { ticketHeight: height + 1 }], ['storage', { storage: 'rgba16f-float32' }]] as const)(
+    'refuses a lease whose %s does not match the admitted source, and releases it', async (_field, override) => {
+      const h = harness(override);
+      expect(await h.run()).toBeNull(); expect(h.state.opened).toBe(1); expect(h.state.released).toBe(1); expect(h.state.live.size).toBe(0);
+    });
+  it('abandons the stream when currentness drops after the first tile read', async () => {
+    const h = harness(); let current = true;
+    const original = h.renderer.readCreativeNativeCaptureTileInto.bind(h.renderer);
+    h.renderer.readCreativeNativeCaptureTileInto = async (ticket, request) => { const value = await original(ticket, request); current = false; return value; };
+    expect(await h.run(() => current)).toBeNull();
+    expect(h.state.reads).toBe(1); expect(h.state.released).toBe(1); expect(h.state.live.size).toBe(0);
+  });
+  it('refuses before opening a lease when the caller is already stale', async () => {
+    const h = harness(); expect(await h.run(() => false)).toBeNull(); expect(h.state.opened).toBe(0);
   });
 });
