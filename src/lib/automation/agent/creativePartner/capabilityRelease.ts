@@ -185,18 +185,6 @@ export function creativeAssignmentDefaultReleaseProfileV1(graph: CreativeAssignm
   return graph.protection !== null || graph.regions.length > 1 ? 'masked-pointwise-v1' : 'w1-local-v1';
 }
 
-/** Compiler availability is separate from the native adapter's resource/pixel proof. */
-export const CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1 = Object.freeze({
-  version: 'creative-assignment-capabilities-w1' as const,
-  profileId: 'w1-local-v1' as const,
-  operations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1,
-  sourceTiers: Object.freeze(['S0'] as const),
-  maximumPixels: 3_000_000,
-  maximumEditRegions: 1,
-  protection: false,
-  nativeProofRequired: true,
-});
-
 export function creativeAssignmentOperationSupportV1(input: Readonly<{
   operation: CreativeAssignmentOperationValueV1;
   source: CreativeAssignmentSourceV1;

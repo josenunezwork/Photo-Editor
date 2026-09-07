@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentGraphFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
 import { CREATIVE_STREAMED_SOURCE_PIXELS_V1, creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
-import { CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1, CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentGraphSupportV1, creativeAssignmentOperationSupportV1, creativeAssignmentReleaseProfileV1, creativeAssignmentStreamedTierAdmitsV1 } from './capabilityRelease';
+import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentGraphSupportV1, creativeAssignmentOperationSupportV1, creativeAssignmentReleaseProfileV1, creativeAssignmentStreamedTierAdmitsV1 } from './capabilityRelease';
 
 describe('W1 capability release', () => {
   const input = () => ({ operation: { kind: 'temperature' as const, temperaturePermille: 180, tintPermille: 0 }, source: creativeAssignmentSourceFixtureV1(), graph: creativeAssignmentGraphFixtureV1(), scope: { kind: 'whole-photo' as const } });
-  it('declares two compiled operations and independent native proof', () => {
-    expect(CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1.operations).toEqual(['exposure', 'temperature']);
-    expect(CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1.nativeProofRequired).toBe(true);
+  // R91 removed `CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1`, a standalone W1 descriptor no production
+  // code read; the registry row `w1-local-v1` carries the same declaration and is the one the support
+  // gate actually asks. What that descriptor asserted about the release is asserted on the row here.
+  it('declares two compiled operations, one area and independent native proof on the W1 row', () => {
+    const row = creativeAssignmentReleaseProfileV1('w1-local-v1');
+    expect(row.wholePhotoOperations).toEqual(['exposure', 'temperature']);
+    expect(row.localOperations).toEqual(['exposure', 'temperature']);
+    expect(row.sourceTiers).toEqual(['S0']);
+    expect(row.maximumPolicyPixels).toBe(3_000_000);
+    expect(row.maximumRegionBindings).toBe(1);
+    expect(row.maximumProtectedAppearances).toBe(0);
+    expect(creativeAssignmentGraphSupportV1({ graph: creativeAssignmentGraphFixtureV1(), source: creativeAssignmentSourceFixtureV1(), profileId: 'w1-local-v1' }).nativeProofRequired).toBe(true);
     expect(creativeAssignmentOperationSupportV1(input())).toBe('executable');
   });
   it('does not promote source-tier metadata, scale, tint, or schema-only operations', () => {
