@@ -771,9 +771,12 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   /**
    * Opens ({@code true}) or leaves ({@code false}) the Project Hub. Leaving is a
    * guarded no-op when no live document exists, upholding the invariant that the
-   * hub is always open with no document to return to.
+   * hub stays open with no document to return to. Explicit Ask navigation uses
+   * leaveHubForAsk instead, because its empty state supports starting without a photo.
    */
   setHubOpen: (open: boolean) => void;
+  /** Human Ask navigation only; changes no document, mode, panels, or execution state. */
+  leaveHubForAsk: () => void;
   setCompareEffectsEnabled: (enabled: boolean) => void;
   toggleCompareEffects: () => void;
   setCompareEffectsSplit: (split: number) => void;

@@ -440,7 +440,7 @@ export function ProjectHub(props: ProjectHubProps) {
         {__AGENT_RUNS__ ? <button type="button" aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
           className={clsx('focus-ring inline-flex min-h-11 shrink-0 items-center rounded border border-accent-muted bg-accent-surface px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50', mobileSearchOpen && 'max-sm:hidden')}
           disabled={legacyRunActive} title={legacyRunActive ? ASK_ENTRY_COPY.legacyBusy : ASK_ENTRY_COPY.description}
-          onClick={() => { if (openAskEntry(__AGENT_RUNS__)) setHubOpen(false); }}>{ASK_ENTRY_COPY.label}</button> : null}
+          onClick={() => { if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk(); }}>{ASK_ENTRY_COPY.label}</button> : null}
 
         {/* Hub-wide search — gated on the library having content to search (empty
             profiles show no search affordance). Below sm it collapses to an

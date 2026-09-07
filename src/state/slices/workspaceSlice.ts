@@ -75,6 +75,7 @@ export interface WorkspaceSliceActions {
   toggleZenMode(): void;
   setZenMode(zenMode: boolean): void;
   setHubOpen(open: boolean): void;
+  leaveHubForAsk(): void;
   setCompareEffectsEnabled(enabled: boolean): void;
   toggleCompareEffects(): void;
   setCompareEffectsSplit(split: number): void;
@@ -144,6 +145,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     toggleRulers: () => set((state) => ({ showRulers: !state.showRulers })), toggleGuides: () => set((state) => ({ showGuides: !state.showGuides })), toggleAnnotations: () => set((state) => ({ showAnnotations: !state.showAnnotations })), toggleGuideSnapping: () => set((state) => ({ snapToGuides: !state.snapToGuides })), togglePixelGrid: () => set((state) => ({ showPixelGrid: !state.showPixelGrid })),
     togglePanels: () => set((state) => { const showPanels = !state.showPanels; persistPanelLayout(state.activeEssentialPanel, state.collapsedPanels, showPanels); return { showPanels }; }), togglePerfHud: () => set((state) => ({ showPerfHud: !state.showPerfHud })), toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })), setZenMode: (zenMode) => set({ zenMode }),
     setHubOpen: (hubOpen) => { assertWorkspaceMutationAllowed(); set((state) => !hubOpen && state.document === null ? {} : { hubOpen }); },
+    leaveHubForAsk: () => { assertWorkspaceMutationAllowed(); set({ hubOpen: false }); },
     setCompareEffectsEnabled: (compareEffectsEnabled) => { assertWorkspaceMutationAllowed(); set((state) => compareEffectsEnabled === state.compareEffectsEnabled || (compareEffectsEnabled && !effectComparisonSummary(state.document).available) ? {} : { compareEffectsEnabled }); },
     toggleCompareEffects: () => { assertWorkspaceMutationAllowed(); set((state) => state.compareEffectsEnabled ? { compareEffectsEnabled: false } : effectComparisonSummary(state.document).available ? { compareEffectsEnabled: true } : {}); },
     setCompareEffectsSplit: (split) => { assertWorkspaceMutationAllowed(); set((state) => { if (!state.compareEffectsEnabled || !effectComparisonSummary(state.document).available) return {}; const compareEffectsSplit = normalizeEffectComparisonSplit(split); return compareEffectsSplit === state.compareEffectsSplit ? {} : { compareEffectsSplit }; }); },
