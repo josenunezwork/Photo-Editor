@@ -3,6 +3,8 @@ import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
+import type { CreativePartnerProviderImageV1, CreativePartnerProviderCaptureV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
+import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createId } from '@/model/Layer';
 import type { LayerResourceBridge } from '@/state/editorStore';
@@ -43,8 +45,16 @@ export interface CreativePartnerComparisonCaptureV1 {
   readonly pixels: Readonly<{ width: number; height: number; data: Uint8Array }>;
   readonly thumbnail: Readonly<{ imageUrl: string; width: number; height: number; coordinate: 'top-left' }>;
 }
+export interface CreativePartnerNativeProviderCaptureV1 {
+  readonly code: 'captured';
+  readonly part: CreativePartnerProviderImageV1;
+  readonly capture: CreativePartnerProviderCaptureV1;
+  readonly isCurrent: () => boolean;
+}
 export interface CreativePartnerCandidateAdapterV1 {
   readonly native: CreativeAssignmentNativePortV1;
+  /** Original/reference both mean the immutable admitted original, not a regional protection reference. */
+  captureProviderImage(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; role: 'original' | 'reference' | 'derived'; frame?: CreativeAssignmentFrameV1 }>, signal: AbortSignal): Promise<CreativePartnerNativeProviderCaptureV1 | CreativeAssignmentRefusedV1>;
   captureComparison(frame: CreativeAssignmentFrameV1, signal: AbortSignal, retainedBytes: number): Promise<CreativePartnerComparisonCaptureV1 | CreativeAssignmentRefusedV1>;
   getSource(): CreativeAssignmentSourceV1;
   isFrameCurrent(frame: CreativeAssignmentFrameV1): boolean;
@@ -129,6 +139,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   let source: CreativeAssignmentSourceV1 = Object.freeze({ documentId: original.id, revision: original.revision,
     replacementEpoch: initial.documentEpoch, historyEpoch: 0, resourceGeneration: initial.contextGeneration, rendererGeneration: initial.contextGeneration,
     width: original.width, height: original.height, sourceDigest, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: tier });
+  const immutableSource = source;
+  const sourceFrameId = createId('cp-source-frame'); const sourceBranchId = createId('cp-source-branch');
   let disposed = false;
   let recovery = false;
   let epoch = 0;
@@ -174,7 +186,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const lease = c.lease; c.lease = null; c.displayed = null;
     if (active === c) active = null;
     try { ports.previewTransientDocument({ kind: 'clear', ownerToken: ports.ownerToken, leaseToken: lease }); } catch { /* Absence is checked below. */ }
-    if (!runtimeCurrent() || !absent(c)) { block(); return false; }
+    if (!absent(c)) { block(); return false; }
     return true;
   };
   const displayedCurrent = (c: Candidate) => current(c) && active === c && c.displayed !== null
@@ -279,6 +291,21 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       source = Object.freeze({ ...source, revision: publication.published.revision, historyEpoch: source.historyEpoch + 1, sourceDigest: c.proof!.nativeDigest });
     },
   });
+  function capturePixels(document: Document, edge: number) {
+    renderer.invalidate();
+    const captured = renderer.captureCompositeSample(document, edge);
+    if (!Number.isSafeInteger(captured.width) || !Number.isSafeInteger(captured.height) || captured.width < 1 || captured.height < 1
+      || Math.max(captured.width, captured.height) > edge || captured.data.length !== captured.width * captured.height * 4) throw new Error('cp-capture-invalid');
+    const data = new Uint8Array(captured.data.length);
+    const rowBytes = captured.width * 4;
+    for (let y = 0; y < captured.height; y++) data.set(captured.data.subarray(y * rowBytes, (y + 1) * rowBytes), (captured.height - 1 - y) * rowBytes);
+    return { width: captured.width, height: captured.height, data };
+  }
+  function pngDataUrl(png: Uint8Array) {
+    let binary = '';
+    for (let offset = 0; offset < png.length; offset += 8192) binary += String.fromCharCode(...png.subarray(offset, offset + 8192));
+    return `data:image/png;base64,${btoa(binary)}`;
+  }
   const adapter: CreativePartnerCandidateAdapterV1 = {
     native: {
       async prepare(inputAttempt, inputDraft, signal) {
@@ -319,6 +346,36 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       release(attempt) { for (const [id, c] of candidates) if (c.inputAttempt === attempt) { release(c); candidates.delete(id); } },
       isCurrent(attempt) { return retainedAttempt === attempt && [...candidates.values()].some(c => current(c)); },
     },
+    async captureProviderImage(input, signal) {
+      const attempt = parseCreativeAssignmentAttemptV1(input.attempt);
+      const role = input.role; const frame = input.frame;
+      const c = frame ? frames.get(frame) : undefined;
+      if (!attempt || !['original', 'reference', 'derived'].includes(role) || !same(attempt.source, source)
+        || role === 'derived' && (!frame || !c || !same(attempt, c.attempt))
+        || role !== 'derived' && frame !== undefined) return refused('invalid-input');
+      const captureSource = source;
+      const isCurrent = () => !signal.aborted && anchorCurrent() && source === captureSource
+        && (role !== 'derived' || !!frame && adapter.isFrameCurrent(frame));
+      if (!isCurrent() || !creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
+        sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed) return refused('stale-frame');
+      try {
+        const document = role === 'derived' ? c!.compiled.document : sourceDocument;
+        let edge: number = CREATIVE_PARTNER_PROVIDER_LIMITS_V1.imageEdge;
+        let pixels = capturePixels(document, edge); let png = encodeRgba8Png(pixels);
+        while (png.length > CREATIVE_PARTNER_PROVIDER_LIMITS_V1.imageBytes && edge > 256) {
+          edge = Math.floor(edge / 2); pixels = capturePixels(document, edge); png = encodeRgba8Png(pixels);
+        }
+        if (png.length > CREATIVE_PARTNER_PROVIDER_LIMITS_V1.imageBytes || !isCurrent()) return refused('proof-unavailable');
+        const digest = await sha256Bytes(png);
+        if (!isCurrent()) return refused('stale-frame');
+        const partId = createId('cp-image');
+        const part: CreativePartnerProviderImageV1 = Object.freeze({ partId, role, source: role === 'derived' ? c!.attempt.source : immutableSource,
+          branchId: role === 'derived' ? c!.draft.branchId : role === 'reference' ? sourceBranchId : null,
+          frameId: role === 'derived' ? frame!.frameId : role === 'reference' ? sourceFrameId : null,
+          digest, width: pixels.width, height: pixels.height, bytes: png.length });
+        return Object.freeze({ code: 'captured', part, capture: Object.freeze({ partId, dataUrl: pngDataUrl(png) }), isCurrent });
+      } catch { return refused('proof-unavailable'); }
+    },
     async captureComparison(frame, signal, retainedBytes) {
       const c = frames.get(frame);
       const width = sourceDocument.width; const height = sourceDocument.height;
@@ -328,22 +385,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         || !creativePreservationAllocationBudgetV1(width, height, storage, scratch).allowed) return refused('unsupported');
       if (!c || signal.aborted || !adapter.isFrameCurrent(frame)) return refused('stale-frame');
       try {
-        renderer.invalidate();
-        const captured = renderer.captureCompositeSample(c.compiled.document, Math.max(width, height));
-        if (captured.width !== width || captured.height !== height || captured.data.length !== width * height * 4) return refused('proof-unavailable');
-        const data = new Uint8Array(captured.data.length);
-        for (let y = 0; y < height; y++) data.set(captured.data.subarray(y * width * 4, (y + 1) * width * 4), (height - 1 - y) * width * 4);
-        const thumb = renderer.captureCompositeSample(c.compiled.document, 256);
-        if (thumb.width < 1 || thumb.height < 1 || Math.max(thumb.width, thumb.height) > 256
-          || thumb.data.length !== thumb.width * thumb.height * 4) return refused('proof-unavailable');
-        const thumbBytes = new Uint8Array(thumb.data.length);
-        for (let y = 0; y < thumb.height; y++) thumbBytes.set(thumb.data.subarray(y * thumb.width * 4, (y + 1) * thumb.width * 4), (thumb.height - 1 - y) * thumb.width * 4);
-        const png = encodeRgba8Png({ ...thumb, data: thumbBytes });
-        let binary = '';
-        for (let offset = 0; offset < png.length; offset += 8192) binary += String.fromCharCode(...png.subarray(offset, offset + 8192));
+        const pixels = capturePixels(c.compiled.document, Math.max(width, height));
+        if (pixels.width !== width || pixels.height !== height) return refused('proof-unavailable');
+        const thumb = capturePixels(c.compiled.document, 256);
+        const png = encodeRgba8Png(thumb);
         if (signal.aborted || !adapter.isFrameCurrent(frame)) return refused('stale-frame');
-        return Object.freeze({ code: 'captured', frame, pixels: Object.freeze({ width, height, data }),
-          thumbnail: Object.freeze({ imageUrl: `data:image/png;base64,${btoa(binary)}`, width: thumb.width, height: thumb.height, coordinate: 'top-left' }) });
+        return Object.freeze({ code: 'captured', frame, pixels: Object.freeze(pixels),
+          thumbnail: Object.freeze({ imageUrl: pngDataUrl(png), width: thumb.width, height: thumb.height, coordinate: 'top-left' }) });
       } catch { return refused('proof-unavailable'); }
     },
     getSource: () => source,

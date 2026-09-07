@@ -178,4 +178,32 @@ describe('Creative Partner private native candidate correlation', () => {
     expect((await h.adapter.captureComparison(result.frame, r.controller.signal, 0)).code).toBe('refused'); h.adapter.dispose();
   });
 
+  it('captures immutable original/reference deterministically and derived images require the exact live frame', async () => {
+    const h = await harness(); const r = await h.request(1);
+    const original = await h.adapter.captureProviderImage({ attempt: r.attempt, role: 'original' }, r.controller.signal);
+    const reference = await h.adapter.captureProviderImage({ attempt: r.attempt, role: 'reference' }, r.controller.signal);
+    if (original.code !== 'captured' || reference.code !== 'captured') throw new Error('Original capture failed');
+    expect(reference.part.digest).toBe(original.part.digest); expect(reference.capture.dataUrl).toBe(original.capture.dataUrl);
+    expect(reference.part.frameId).not.toBeNull(); expect(original.part.frameId).toBeNull();
+    const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    expect((await h.adapter.captureProviderImage({ attempt: r.attempt, role: 'derived', frame: { ...result.frame } }, r.controller.signal)).code).toBe('refused');
+    const derived = await h.adapter.captureProviderImage({ attempt: r.attempt, role: 'derived', frame: result.frame }, r.controller.signal);
+    if (derived.code !== 'captured') throw new Error(derived.reason);
+    expect(derived.part.frameId).toBe(result.frame.frameId); expect(derived.isCurrent()).toBe(true);
+    h.adapter.dismissPreview(); expect(derived.isCurrent()).toBe(false); expect(original.isCurrent()).toBe(true);
+    r.controller.abort(); expect(original.isCurrent()).toBe(false); h.adapter.dispose();
+  });
+  it('refuses a capture cancelled during hashing and releases stale-source display without false quarantine', async () => {
+    const h = await harness(); const r = await h.request(1); const signal = new AbortController();
+    const capture = h.adapter.captureProviderImage({ attempt: r.attempt, role: 'original' }, signal.signal);
+    signal.abort(); expect((await capture).code).toBe('refused');
+    const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
+    h.rotateRenderer(); h.adapter.native.release(r.attempt);
+    expect(h.adapter.recoveryRequired()).toBe(false); expect(h.ports.onRecovery).not.toHaveBeenCalled();
+    expect(h.adapter.native.isCurrent(r.attempt)).toBe(false); h.adapter.dispose();
+  });
+
 });
