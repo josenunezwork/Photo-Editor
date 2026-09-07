@@ -59,7 +59,8 @@ async function setup() {
     readEnvironment: () => { const live = useEditorStore.getState(); return live.document ? { document: live.document, history: live.history, renderer, bridge,
       documentEpoch: live.documentReplacementEpoch, contextGeneration: 1 } : null; },
     subscribeInvalidation(listener) { invalidate = listener; return () => {}; }, reconciled: vi.fn(() => true) };
-  return { controller: createCreativePartnerDemonstrationAdapterV1(ports), ports, native, prepared, snapshot, assignment, invalidate: () => invalidate() };
+  return { controller: createCreativePartnerDemonstrationAdapterV1(ports), ports, native, prepared, snapshot, assignment, invalidate: () => invalidate(),
+    globalStop() { view = { ...view, viewRevision: view.viewRevision + 1, execution: 'stopped', refusal: 'cancelled' }; for (const listener of subscribers) listener(); } };
 }
 
 describe('private demonstration native and Ask join', () => {
@@ -135,6 +136,16 @@ describe('private demonstration native and Ask join', () => {
     finish({ code: 'reconciled', source: snapshot.source, graph: snapshot.graph }); await work;
     expect(assignment.host.notify).not.toHaveBeenCalled(); expect(assignment.client.dispatch).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(snapshot.document); expect(useEditorStore.getState().history).toBe(snapshot.history);
+  });
+  it('global Ask Stop during native proof aborts adoption and cannot restart Ask from a late result', async () => {
+    const { controller, native, assignment, snapshot, globalStop } = await setup(); controller.open(); await controller.select(1);
+    let finish!: (value: Awaited<ReturnType<typeof native.acceptManualDemonstration>>) => void;
+    vi.mocked(native.acceptManualDemonstration).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const work = controller.propose(controller.getView().review.reviewId!); globalStop();
+    expect(vi.mocked(native.acceptManualDemonstration).mock.calls[0][1].aborted).toBe(true);
+    finish({ code: 'reconciled', source: snapshot.source, graph: snapshot.graph }); await work;
+    expect(assignment.host.notify).not.toHaveBeenCalled(); expect(assignment.client.dispatch).not.toHaveBeenCalled();
+    expect(assignment.client.getView().execution).toBe('stopped');
   });
   it('rejects a native result that substitutes a different graph before any Ask registration', async () => {
     const { controller, native, snapshot, assignment } = await setup(); controller.open(); await controller.select(1);

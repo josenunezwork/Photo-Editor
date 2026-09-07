@@ -87,9 +87,17 @@ export function createCreativePartnerDemonstrationAdapterV1(ports: CreativePartn
         || !previous.currentDraft || !same(previous.currentDraft.graph, held.prepared.snapshot.graph)) return refused('stale-source');
       const canonicalBaseBranchId = previous.currentDraft.branchId;
       held.consumed = true;
-      const result = await held.native.acceptManualDemonstration(held.prepared, signal);
+      const acceptance = new AbortController();
+      const abortAcceptance = () => acceptance.abort();
+      signal.addEventListener('abort', abortAcceptance, { once: true });
+      const unsubscribeAcceptance = ports.assignment.client.subscribe(() => {
+        if (ports.assignment.client.getView().viewRevision !== previous.viewRevision) acceptance.abort();
+      });
+      let result: Awaited<ReturnType<Native['acceptManualDemonstration']>>;
+      try { result = await held.native.acceptManualDemonstration(held.prepared, acceptance.signal); }
+      finally { unsubscribeAcceptance(); signal.removeEventListener('abort', abortAcceptance); }
       const live = read();
-      if (signal.aborted || selected !== held || !live || !listCurrent() || ports.native() !== held.native) return refused('stale-source');
+      if (signal.aborted || acceptance.signal.aborted || selected !== held || !live || !listCurrent() || ports.native() !== held.native) return refused('stale-source');
       if (result.code !== 'reconciled') return nativeRefusal(result.reason);
       if (!sameSource(result.source, held.prepared.snapshot.source) || !same(result.graph, expectedGraph) || !ports.reconciled(live)) return refused('stale-source');
       const reviewId = createId('demonstration-review');
