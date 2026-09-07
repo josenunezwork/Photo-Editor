@@ -1,3 +1,5 @@
+import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
+import type { CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import type { Document } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';
 import {
@@ -695,6 +697,8 @@ export class Compositor {
   private checkpointHandle: TransientComparisonCheckpointHandleV1 | null = null;
   private checkpointBindingKey: string | null = null;
   private contentGeneration = 0;
+  private creativeCaptures: CreativePartnerCaptureRegistryV1 | null = null;
+  private disposed = false;
   private backdropGeneration = 0;
   /**
    * Union of drawable region edits since the last composite (ADR 0016).
@@ -1346,6 +1350,7 @@ export class Compositor {
   }
 
   clear(canvasSize: CanvasSize): void {
+    this.creativeCaptures?.revokeAll();
     this.releaseComparisonSnapshot();
     // No document means no "before" for anything: the checkpoint's binding
     // could never match again, so hold its screen-sized texture no longer.
@@ -1357,6 +1362,7 @@ export class Compositor {
   }
 
   invalidate(): void {
+    this.creativeCaptures?.revokeAll();
     this.contentGeneration += 1;
     this.cachedRevision = -1;
     this.cachedDocumentId = null;
@@ -1367,12 +1373,16 @@ export class Compositor {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.creativeCaptures?.dispose();
     this.releaseComparisonSnapshot();
     this.releaseTransientComparisonCheckpoint();
     this.resources.disposeAll();
     this.pool.dispose();
     this.accumulatorA?.destroy();
     this.accumulatorB?.destroy();
+    this.accumulatorA = null; this.accumulatorB = null; this.cachedComposite = null;
     this.convertProgram.destroy();
     this.copyProgram.destroy();
     this.warpProgram.destroy();
@@ -1578,6 +1588,72 @@ export class Compositor {
     const texture = sourceLayerId ? this.resources.getTexture(sourceLayerId) : this.composite(document).texture;
     return texture ? captureRawTextureSnapshot(this.gl, texture, 'resource-color') : null;
   }
+
+  /** Private native evidence path. Settles once and transfers its accumulator, never its pixels. */
+  async openCreativeNativeCapture(document: Document, input: Readonly<{
+    signal: AbortSignal; isCurrent: () => boolean; maxRetainedBytes: number;
+  }>): Promise<CreativePartnerNativeCaptureV1 | null> {
+    const { signal, isCurrent, maxRetainedBytes } = input;
+    const { createCreativePartnerCaptureRegistryV1, withCreativePartnerCaptureGlStateV1 } = await import('./gl/creativePartnerCaptureLease');
+    try { if (this.disposed || signal.aborted || !isCurrent() || this.isContextLost()) return null; } catch { return null; }
+    this.creativeCaptures ??= createCreativePartnerCaptureRegistryV1(this.gl);
+    const bytes = document.width * document.height * (this.formats.internalFormat === this.gl.RGBA16F ? 8 : 4);
+    if (!Number.isSafeInteger(document.width) || !Number.isSafeInteger(document.height) || document.width < 1 || document.height < 1
+      || document.width > this.caps.maxTextureSize || document.height > this.caps.maxTextureSize || document.width * document.height > 24_000_000
+      || !this.creativeCaptures.canRetain(bytes, maxRetainedBytes)) return null;
+    let ownedTicket: CreativePartnerNativeCaptureV1 | null = null;
+    try {
+      return withCreativePartnerCaptureGlStateV1(this.gl, () => {
+        const witness = this.captureDocumentResourceWitness(document);
+        if (!witness) return null;
+        const accumulator = this.composite(document);
+        if (accumulator !== this.accumulatorA && accumulator !== this.accumulatorB) return null;
+        const layers = document.layers, revision = document.revision, generation = this.contentGeneration;
+        const ticket = this.creativeCaptures!.retain(accumulator, { signal, maxRetainedBytes,
+          isCurrent: () => isCurrent() && !this.disposed && generation === this.contentGeneration
+            && document.layers === layers && document.revision === revision && this.documentResourceWitnessMatches(witness) });
+        if (!ticket) return null;
+        ownedTicket = ticket;
+        if (accumulator === this.accumulatorA) this.accumulatorA = null;
+        if (accumulator === this.accumulatorB) this.accumulatorB = null;
+        this.cachedComposite = null; this.cachedRevision = -1; this.cachedLayers = null;
+        this.cachedDocumentId = null; this.cachedSelection = null; this.pendingDirty = null;
+        return ticket;
+      });
+    } catch { if (ownedTicket) this.creativeCaptures.release(ownedTicket); return null; }
+  }
+
+  async readCreativeNativeCaptureTileInto(ticket: CreativePartnerNativeCaptureV1,
+    input: Omit<CreativePartnerTileReadbackInputV1, 'gl' | 'texture'>): Promise<boolean> {
+    const { readCreativePartnerNativeTileV1 } = await import('./gl/creativePartnerTileReadback');
+    const accepted = this.creativeCaptures?.withTexture(ticket, texture => readCreativePartnerNativeTileV1({ ...input, gl: this.gl, texture })) ?? false;
+    if (!accepted) {
+      try {
+        if (input.target instanceof Float32Array) Float32Array.prototype.fill.call(input.target, 0);
+        else Uint8Array.prototype.fill.call(input.target, 0);
+      } catch { /* A detached or invalid target has no accepted readback. */ }
+    }
+    return accepted;
+  }
+
+  creativeNativeCaptureIsCurrent(ticket: CreativePartnerNativeCaptureV1): boolean {
+    return !this.disposed && (this.creativeCaptures?.isCurrent(ticket) ?? false);
+  }
+
+  releaseCreativeNativeCapture(ticket: CreativePartnerNativeCaptureV1): void { this.creativeCaptures?.release(ticket); }
+
+  /** Main native pixel allocations. Driver/shader overhead and incidental presentation owners are separate. */
+  creativeNativeAllocationStats() {
+    const resources = this.resources.allocationStats(), pool = this.pool.allocationStats();
+    const captures = this.creativeCaptures?.snapshot() ?? { captures: 0, retainedBytes: 0, disposed: this.disposed };
+    const pixelBytes = this.formats.type === this.gl.UNSIGNED_BYTE ? 4 : 8;
+    let accumulatorBytes = 0;
+    for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
+    const effectCacheBytes = this.ops.layerCacheRetainedBytes();
+    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes,
+      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes });
+  }
+
 
   captureLayerResourceWitness(layerId: string, width: number, height: number): LayerResourceResidencyWitnessV1 | null {
     const texture = this.resources.getTexture(layerId);
@@ -3174,9 +3250,9 @@ export class Compositor {
       return;
     }
 
-    this.accumulatorA?.destroy();
-    this.accumulatorB?.destroy();
-    this.accumulatorA = Framebuffer.create(this.gl, {
+    if (this.accumulatorA && (this.accumulatorA.texture.width !== width || this.accumulatorA.texture.height !== height)) { this.accumulatorA.destroy(); this.accumulatorA = null; }
+    if (this.accumulatorB && (this.accumulatorB.texture.width !== width || this.accumulatorB.texture.height !== height)) { this.accumulatorB.destroy(); this.accumulatorB = null; }
+    this.accumulatorA ??= Framebuffer.create(this.gl, {
       width,
       height,
       internalFormat: this.formats.internalFormat,
@@ -3185,7 +3261,7 @@ export class Compositor {
       filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    this.accumulatorB = Framebuffer.create(this.gl, {
+    this.accumulatorB ??= Framebuffer.create(this.gl, {
       width,
       height,
       internalFormat: this.formats.internalFormat,
@@ -3227,6 +3303,7 @@ export class Compositor {
    * what lets `compositeVariant` replay only the affected tiles.
    */
   private bumpLayerSourceRevisionRegion(layerId: string, kind: DrawableKind, rect: RegionRect): void {
+    this.creativeCaptures?.revokeAll();
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.ops.markLayerStale(layerId);
     this.contentGeneration += 1;

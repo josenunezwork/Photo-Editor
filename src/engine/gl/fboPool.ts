@@ -71,6 +71,15 @@ export class FboPool {
     this.pruneIdle();
   }
 
+  /** On-demand allocation accounting; no handles escape and no per-frame scan is added. */
+  allocationStats(): Readonly<{ acquired: number; idle: number; acquiredBytes: number; idleBytes: number; estimatedTextureBytes: number }> {
+    const pixelBytes = this.formats.type === this.gl.UNSIGNED_BYTE ? 4 : 8;
+    let acquiredBytes = 0, idleBytes = 0;
+    for (const framebuffer of this.inUse) acquiredBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
+    for (const framebuffer of this.available) idleBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
+    return Object.freeze({ acquired: this.inUse.size, idle: this.available.size, acquiredBytes, idleBytes, estimatedTextureBytes: acquiredBytes + idleBytes });
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

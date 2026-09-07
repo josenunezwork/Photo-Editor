@@ -380,3 +380,15 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(restored.captureSnapshot(1024).selection?.storage).toBe('r16f-half');
   });
 });
+
+
+describe('native resource allocation accounting', () => {
+  it('includes history IDs, masks and selection without readback or handle exposure', () => {
+    const h = fakeGlHarness(), manager = new ResourceManager(h.gl, floatFormats(h.gl));
+    manager.createLayerTexture('document-layer', 4, 3); manager.createLayerTexture('history-backup', 4, 3);
+    manager.createMaskTexture('document-layer', 4, 3); manager.updateSelectionTexture(2, 2, new Float32Array(4));
+    const stats = manager.allocationStats();
+    expect(stats).toEqual({ textures: 4, sourceBytes: 192, maskBytes: 48, selectionBytes: 8, estimatedTextureBytes: 248, unclassifiedTextures: 0 });
+    expect(h.readPixels).not.toHaveBeenCalled(); manager.disposeAll(); expect(manager.allocationStats().estimatedTextureBytes).toBe(0);
+  });
+});

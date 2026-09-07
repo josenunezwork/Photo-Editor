@@ -31,6 +31,14 @@ const gl = {
 const formats = { internalFormat: 1, format: 2, type: 3 };
 
 describe('FboPool ownership', () => {
+  it('counts acquired and idle allocations once, without double-counting a reused framebuffer', () => {
+    const pool = new FboPool(gl, formats), first = pool.acquire(4, 5), second = pool.acquire(2, 3);
+    expect(pool.allocationStats()).toEqual({ acquired: 2, idle: 0, acquiredBytes: 208, idleBytes: 0, estimatedTextureBytes: 208 });
+    pool.release(first); expect(pool.allocationStats().idleBytes).toBe(160); expect(pool.acquire(4, 5)).toBe(first);
+    expect(pool.allocationStats().estimatedTextureBytes).toBe(208); pool.release(first); pool.release(second); pool.dispose();
+    expect(pool.allocationStats().estimatedTextureBytes).toBe(0);
+  });
+
   it('rejects double-release and keeps a released framebuffer reusable', () => {
     const pool = new FboPool(gl, formats);
     const framebuffer = pool.acquire(4, 5);

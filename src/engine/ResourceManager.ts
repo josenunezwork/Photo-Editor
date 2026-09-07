@@ -481,6 +481,24 @@ export class ResourceManager {
     this.resources.delete(layerId);
   }
 
+  /** Counts all unique retained native textures, including non-document history IDs.
+   * Format-based storage estimates exclude driver overhead and never expose resources. */
+  allocationStats(): Readonly<{ textures: number; sourceBytes: number; maskBytes: number; selectionBytes: number; estimatedTextureBytes: number; unclassifiedTextures: number }> {
+    const seen = new Set<Texture>(); let unclassifiedTextures = 0;
+    const count = (texture: Texture | null | undefined): number => {
+      if (!texture || seen.has(texture)) return 0; seen.add(texture);
+      const format = texture.internalFormat;
+      const bytes = format === this.gl.RGBA16F ? 8 : format === this.gl.RGBA8 ? 4 : format === this.gl.R16F ? 2 : format === this.gl.R8 ? 1 : 0;
+      if (bytes === 0) unclassifiedTextures += 1;
+      return texture.width * texture.height * bytes;
+    };
+    let sourceBytes = 0, maskBytes = 0;
+    for (const resource of this.resources.values()) sourceBytes += count(resource.texture);
+    for (const resource of this.resources.values()) maskBytes += count(resource.mask);
+    const selectionBytes = count(this.selection);
+    return Object.freeze({ textures: seen.size, sourceBytes, maskBytes, selectionBytes, estimatedTextureBytes: sourceBytes + maskBytes + selectionBytes, unclassifiedTextures });
+  }
+
   disposeAll(): void {
     for (const layerId of this.resources.keys()) {
       this.dispose(layerId);
