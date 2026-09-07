@@ -1,19 +1,22 @@
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
+import { selectDemonstrationSuffixV1, classifyDemonstrationSpanV1, type DemonstrationSelectionV1, type DemonstrationSourceSnapshotV1 } from '@/lib/automation/agent/creativePartner/demonstration/demonstrationSpanClassifier';
+import { interpretDemonstrationV1, reconcileDemonstrationGraphV1 } from '@/lib/automation/agent/creativePartner/demonstration/demonstrationInterpretation';
+import { readHistoryRecipeMintTransitionV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
 import type { CreativePartnerProviderImageV1, CreativePartnerProviderCaptureV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createId } from '@/model/Layer';
-import { commandPublishedForDocument, type LayerResourceBridge } from '@/state/editorStore';
+import { useEditorStore, commandPublishedForDocument, type LayerResourceBridge } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentCompiledV1, CreativeAssignmentNativeIdsV1, CreativeAssignmentNativePortV1, CreativeAssignmentNativeResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentPublicationOutcomeV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentAttemptV1, parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
-import { verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativePartnerResourceOwnerV1, CreativePartnerAcceptedMaskV1, CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerNativeEnvironmentV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
 import { createCreativePartnerNativeKeepV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
 import { createCreativePartnerNativeResourceRegistryV1, createCreativePartnerAdjustmentMaskResourceOwnerV1, type CreativePartnerNativeResourceHandleV1, createCreativePartnerRegionResourceOwnerV1, creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
@@ -61,7 +64,17 @@ export interface CreativePartnerNativeProviderCaptureV1 {
   readonly capture: CreativePartnerProviderCaptureV1;
   readonly isCurrent: () => boolean;
 }
+export interface CreativePartnerManualDemonstrationV1 {
+  readonly code: 'prepared';
+  readonly snapshot: DemonstrationSourceSnapshotV1;
+  readonly previousSource: CreativeAssignmentSourceV1;
+  readonly baseBranchId: string;
+  /** Environment currentness remains true after acceptance; the private ticket is separately consumed. */
+  readonly isCurrent: () => boolean;
+}
 export interface CreativePartnerCandidateAdapterV1 {
+  prepareManualDemonstration(count: number, signal: AbortSignal): Promise<CreativePartnerManualDemonstrationV1 | CreativeAssignmentRefusedV1>;
+  acceptManualDemonstration(prepared: CreativePartnerManualDemonstrationV1, signal: AbortSignal): Promise<Readonly<{ code: 'reconciled'; source: CreativeAssignmentSourceV1; graph: CreativeAssignmentGraphV1 }> | CreativeAssignmentRefusedV1>;
   readonly native: CreativeAssignmentNativePortV1;
   /** Original/reference both mean the immutable admitted original, not a regional protection reference. */
   captureProviderImage(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; role: 'original' | 'reference' | 'derived'; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<CreativePartnerNativeProviderCaptureV1 | CreativeAssignmentRefusedV1>;
@@ -175,6 +188,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     && attempt.intentRevision === retainedScope.intentRevision && attempt.workEpoch === retainedScope.workEpoch
     && same(attempt.source, retainedScope.source);
   const frames = new WeakMap<object, Candidate>();
+  const demonstrations = new WeakMap<object, { selection: DemonstrationSelectionV1; graph: CreativeAssignmentGraphV1; beforeAnchor: CreativePartnerNativeEnvironmentV1; environment: CreativePartnerNativeEnvironmentV1 }>();
   const masks = new Map<string, Mask>();
   const reviews = new WeakMap<object, CreativePartnerKeepTicketV1>();
   const candidateReviews = new Map<Candidate, Set<CreativeAssignmentPublicationReviewV1>>();
@@ -424,6 +438,72 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       async show(attempt, branchId, signal) { const c = candidates.get(branchId); if (!c || c.inputAttempt !== attempt || signal.aborted) return refused('stale-attempt'); return show(c, signal); },
       release(attempt) { for (const [id, c] of candidates) if (c.inputAttempt === attempt) { release(c); candidates.delete(id); } },
       isCurrent(attempt) { return [...candidates.values()].some(c => c.inputAttempt === attempt && current(c)); },
+    },
+    async prepareManualDemonstration(count, signal) {
+      if (signal.aborted || !runtimeCurrent() || pendingResources || !committedDraft || !committedIds || !committedBranchId
+        || committedDraft.graph.regions.length || committedDraft.graph.protection || committedIds.regionCarriers.length
+        || committedIds.regionAdjustments.length || committedIds.protectionLayerId !== null) return refused('unsupported');
+      const environment = ports.readEnvironment(); const beforeAnchor = anchor; const previousSource = source;
+      const draft = committedDraft; const ownedIds = committedIds; const baseBranchId = committedBranchId;
+      const state = useEditorStore.getState();
+      if (!environment || state.effectDraft !== null || state.opacityDraft !== null || !Number.isInteger(count) || count < 1 || count > 8
+        || environment.document.revision !== anchor.document.revision + count
+        || environment.history.undoStack.length !== anchor.history.undoStack.length + count
+        || anchor.history.undoStack.some((command, index) => environment.history.undoStack[index] !== command)) return refused('stale-source');
+      const model = JSON.stringify(environment.document);
+      const isCurrent = () => {
+        const current = ports.readEnvironment(); const state = useEditorStore.getState();
+        return !signal.aborted && sourceCurrent() && !!current && current.document === environment.document && current.history === environment.history
+          && current.renderer === renderer && current.bridge === initial.bridge && current.contextGeneration === initial.contextGeneration
+          && current.documentEpoch === environment.documentEpoch && state.effectDraft === null && state.opacityDraft === null
+          && JSON.stringify(current.document) === model;
+      };
+      try {
+        renderer.invalidate(); const pixels = renderer.captureCreativeNativeSnapshot(environment.document);
+        if (!pixels || !creativeSourcePixelsAreOpaqueV1(pixels) || !isCurrent()) return refused('proof-unavailable');
+        const digest = await sha256Bytes(new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength).slice());
+        if (!isCurrent()) return refused('stale-source');
+        const manualSource = Object.freeze({ ...source, revision: environment.document.revision, historyEpoch: source.historyEpoch + count, sourceDigest: digest });
+        const snapshot: DemonstrationSourceSnapshotV1 = Object.freeze({ document: environment.document, history: environment.history, source: manualSource,
+          settled: true, graph: draft.graph, ownedIds });
+        const selection = selectDemonstrationSuffixV1(snapshot, count);
+        if ('code' in selection) return refused('unsupported');
+        const first = selection.commands[0]!;
+        if (readHistoryRecipeMintTransitionV1(first.recipeMintWitness, first)?.before !== beforeAnchor.document) return refused('ownership-changed');
+        const classified = classifyDemonstrationSpanV1(selection, snapshot);
+        if (classified.code !== 'classified' || classified.scope.kind !== 'whole-photo') return refused('unsupported');
+        const interpretation = interpretDemonstrationV1(classified, '');
+        const graph = interpretation && reconcileDemonstrationGraphV1(draft.graph, interpretation);
+        if (!graph) return refused('unsupported');
+        const compiled = ports.compiler.compile({ sourceDocument, anchorDocument: environment.document, graph, ownedIds, regions: [] });
+        if (compiled.code !== 'compiled' || JSON.stringify(compiled.document) !== model || !isCurrent()) return refused('ownership-changed');
+        const prepared: CreativePartnerManualDemonstrationV1 = Object.freeze({ code: 'prepared', snapshot, previousSource, baseBranchId, isCurrent });
+        demonstrations.set(prepared, { selection, graph, beforeAnchor, environment }); return prepared;
+      } catch { return refused('proof-unavailable'); }
+    },
+    async acceptManualDemonstration(prepared, signal) {
+      const held = demonstrations.get(prepared); demonstrations.delete(prepared);
+      if (!held || signal.aborted || !prepared.isCurrent() || anchor !== held.beforeAnchor || source !== prepared.previousSource
+        || !committedIds || !committedDraft || committedBranchId !== prepared.baseBranchId) return refused('stale-source');
+      try {
+        const classified = classifyDemonstrationSpanV1(held.selection, prepared.snapshot);
+        const first = held.selection.commands[0]!;
+        if (classified.code !== 'classified' || readHistoryRecipeMintTransitionV1(first.recipeMintWitness, first)?.before !== anchor.document) return refused('ownership-changed');
+        const compiled = ports.compiler.compile({ sourceDocument, anchorDocument: held.environment.document, graph: held.graph, ownedIds: committedIds, regions: [] });
+        if (compiled.code !== 'compiled' || JSON.stringify(compiled.document) !== JSON.stringify(held.environment.document)) return refused('ownership-changed');
+        renderer.invalidate(); const raw = renderer.captureCreativeNativeSnapshot(held.environment.document);
+        if (!raw || !creativeSourcePixelsAreOpaqueV1(raw)) return refused('proof-unavailable');
+        const digest = await sha256Bytes(new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength).slice());
+        const draft = await createCreativeAssignmentDraftV1({ assignmentId: committedDraft.assignmentId, branchId: committedDraft.branchId,
+          parentBranchId: committedDraft.parentBranchId, intentRevision: committedDraft.intentRevision, graph: held.graph });
+        if (!draft || digest !== prepared.snapshot.source.sourceDigest || signal.aborted || !prepared.isCurrent() || anchor !== held.beforeAnchor) return refused('stale-source');
+        epoch++; preparationEpoch++;
+        for (const candidate of candidates.values()) release(candidate); candidates.clear();
+        if (recovery || signal.aborted || !prepared.isCurrent()) return refused('stale-source');
+        anchor = held.environment; anchorModel = JSON.stringify(anchor.document); source = prepared.snapshot.source;
+        committedDraft = draft; committedPublicationId = null; committedCommand = null; committedCaptureFrameId = createId('cp-manual-frame');
+        return Object.freeze({ code: 'reconciled', source, graph: held.graph });
+      } catch { return refused('proof-unavailable'); }
     },
     async captureProviderImage(input, signal) {
       const attempt = parseCreativeAssignmentAttemptV1(input.attempt);

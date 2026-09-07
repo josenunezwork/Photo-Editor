@@ -252,3 +252,54 @@ describe('Creative Partner private native candidate correlation', () => {
   });
 
 });
+
+async function keptManualHarness() {
+  const h = await harness(); const request = await h.request(1);
+  const pending = h.adapter.native.prepare(request.attempt, request.draft, request.controller.signal);
+  await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
+  const review = h.adapter.preparePublicationReview(request.attempt, request.draft.branchId);
+  if ('code' in review) throw new Error(review.reason);
+  if ((await h.adapter.keep(review)).code !== 'committed') throw new Error('Fixture Keep');
+  const keptSource = h.adapter.getSource();
+  const node = useEditorStore.getState().document!.layers[0]!.effects[0]!;
+  const tune = (temperature: number) => useEditorStore.getState().setEffectParam('base', node.id, 'temperature', temperature);
+  return { ...h, keptSource, tune };
+}
+
+describe('Creative Partner private manual reconciliation', () => {
+  it('adopts one exact manual absolute value without another command or source rebase', async () => {
+    const h = await keptManualHarness(); h.tune(-0.12);
+    const before = useEditorStore.getState(); const document = before.document; const history = before.history;
+    const prepared = await h.adapter.prepareManualDemonstration(1, new AbortController().signal);
+    expect(prepared.code).toBe('prepared'); if (prepared.code !== 'prepared') throw new Error(prepared.reason);
+    expect(h.adapter.getSource()).toBe(h.keptSource); expect(prepared.snapshot.document).toBe(document);
+    expect((await h.adapter.acceptManualDemonstration({ ...prepared }, new AbortController().signal)).code).toBe('refused');
+    const result = await h.adapter.acceptManualDemonstration(prepared, new AbortController().signal);
+    expect(result.code).toBe('reconciled'); if (result.code !== 'reconciled') throw new Error(result.reason);
+    expect(result.source).toBe(prepared.snapshot.source); expect(prepared.isCurrent()).toBe(true);
+    expect(result.graph.sourceDigest).toBe(prepared.snapshot.graph.sourceDigest);
+    expect(result.graph.operations[0]).toMatchObject({ instanceId: 'temperature', temperaturePermille: -120 });
+    expect(useEditorStore.getState().document).toBe(document); expect(useEditorStore.getState().history).toBe(history);
+    expect(h.adapter.readOnlyKeptGraph()).toBeNull();
+    expect((await h.adapter.acceptManualDemonstration(prepared, new AbortController().signal)).code).toBe('refused'); h.adapter.dispose();
+  });
+  it('requires the complete trusted suffix from the private committed anchor', async () => {
+    const h = await keptManualHarness(); h.tune(0.2); h.tune(0.3);
+    expect((await h.adapter.prepareManualDemonstration(1, new AbortController().signal)).code).toBe('refused');
+    const prepared = await h.adapter.prepareManualDemonstration(2, new AbortController().signal);
+    expect(prepared.code).toBe('prepared'); h.adapter.dispose();
+  });
+  it('revokes acceptance when a new manual edit changes the selected environment', async () => {
+    const h = await keptManualHarness(); h.tune(0.2);
+    const prepared = await h.adapter.prepareManualDemonstration(1, new AbortController().signal);
+    if (prepared.code !== 'prepared') throw new Error(prepared.reason);
+    h.tune(0.3); expect(prepared.isCurrent()).toBe(false);
+    expect((await h.adapter.acceptManualDemonstration(prepared, new AbortController().signal)).code).toBe('refused');
+    expect(h.adapter.getSource()).toBe(h.keptSource); h.adapter.dispose();
+  });
+  it('abandons native hashing after Stop without adopting the manual source', async () => {
+    const h = await keptManualHarness(); h.tune(0.2); const controller = new AbortController();
+    const pending = h.adapter.prepareManualDemonstration(1, controller.signal); controller.abort();
+    expect((await pending).code).toBe('refused'); expect(h.adapter.getSource()).toBe(h.keptSource); h.adapter.dispose();
+  });
+});
