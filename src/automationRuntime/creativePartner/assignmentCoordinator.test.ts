@@ -599,11 +599,20 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.render).not.toHaveBeenCalled();
   });
 
-  it.each(['guide', 'collaborate', 'finish-draft'] as const)('bounds a justified model revision in %s mode', async (mode) => {
+  it.each(['guide', 'collaborate', 'finish-draft', 'stop-during-admission'] as const)('bounds a justified model revision in %s mode', async (mode) => {
     const renderRevision = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
-    const f = fixture(false, { getOrigin: () => 'model', renderRevision, now: () => 1000,
-      admitRevision: () => ({ capability: 'admitted', protection: 'compatible' }) });
-    f.controller.client.dispatch({ type: 'set-involvement', involvement: mode });
+    const admissionStarted = deferred<void>();
+    const admissionGate = deferred<void>();
+    const admitRevision = vi.fn<NonNullable<CreativeAssignmentCoordinatorOptionsV1['admitRevision']>>(async (request, signal) => {
+      expect(request.attempt.parentBranchId).toBe(request.draft.parentBranchId);
+      expect(request.currentDraft?.branchId).toBe(request.draft.parentBranchId);
+      expect(signal.aborted).toBe(false);
+      admissionStarted.resolve();
+      if (mode === 'stop-during-admission') await admissionGate.promise;
+      return { capability: 'admitted', protection: 'compatible' };
+    });
+    const f = fixture(false, { getOrigin: () => 'model', renderRevision, now: () => 1000, admitRevision });
+    f.controller.client.dispatch({ type: 'set-involvement', involvement: mode === 'stop-during-admission' ? 'finish-draft' : mode });
     f.setAllowance({ allowanceId: 'allowance-1', status: 'current', requestsSpent: 2, requestsLimit: 6,
       modelAttemptsSpent: 1, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1,
       activeMillisecondsSpent: 10, activeMillisecondsLimit: 120000, expiresAt: 2000 });
@@ -624,6 +633,17 @@ describe('Creative Partner W1 local lifecycle', () => {
           graph: { ...request.graph, operations: [{ instanceId: 'exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 500 }] } } };
     });
     f.send();
+    if (mode === 'stop-during-admission') {
+      await admissionStarted.promise;
+      f.controller.client.dispatch({ type: 'stop' });
+      expect(admitRevision.mock.calls[0]![1].aborted).toBe(true);
+      admissionGate.resolve();
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      expect(renderRevision).not.toHaveBeenCalled();
+      expect(f.controller.client.getView().execution).toBe('stopped');
+      expect(f.controller.client.getView().currentDraft?.branchId).toBe('branch-1');
+      return;
+    }
     if (mode === 'guide') {
       await until(f.controller, (view) => view.execution === 'awaiting-choice');
       expect(renderRevision).not.toHaveBeenCalled();
@@ -636,6 +656,7 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(renderRevision).toHaveBeenCalledTimes(1);
     expect(f.stages.evaluate).toHaveBeenCalledTimes(2);
     expect(renderRevision.mock.calls[0]![0].attempt.parentBranchId).toBe('branch-1');
+    expect(renderRevision.mock.calls[0]![0].attempt).toBe(admitRevision.mock.calls[0]![0].attempt);
     expect(f.controller.client.getView().brief?.clauses[0]?.assessment).toBe('visually-supported');
     expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
   });
@@ -881,6 +902,55 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(render).toHaveBeenCalledTimes(2);
     expect(f.coverage.revoke).not.toHaveBeenCalled();
     expect(f.coverage.admit).not.toHaveBeenCalled();
+  });
+
+  it('accepts a private proven demonstration as one local direct-graph turn without reinterpretation or duplicate Keep', async () => {
+    let route: 'local' | 'model' = 'local';
+    const f = fixture(false, { getOrigin: () => route });
+    f.send(); await finished(f.controller);
+    const kept = beginKeep(f.controller);
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(kept) });
+    const previous = f.controller.client.getView();
+    f.controller.host.notify({ type: 'source-invalidated', available: true });
+    route = 'model';
+    const currentSource = { ...previous.source!, sourceDigest: 'c'.repeat(64), revision: 2, historyEpoch: 2 };
+    const graph: CreativeAssignmentGraphV1 = { ...previous.currentDraft!.graph,
+      operations: [{ instanceId: 'exposure', kind: 'exposure', exposureMilliEv: 500, scope: { kind: 'whole-photo' } }] };
+    f.controller.host.notify({ type: 'demonstration-ready', demonstration: { reviewId: 'demo-1', previousSource: previous.source!,
+      currentSource, graph, baseBranchId: previous.currentDraft!.branchId, commandIds: ['manual-1'], selectionId: 'selection-1' } });
+    const review = f.controller.client.getView();
+    expect(review.decision?.kind).toBe('demonstration');
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+    expect(f.controller.client.dispatch({ type: 'accept-demonstration', reviewId: 'demo-1', context: review.inputContext! }).code).toBe('accepted');
+    await until(f.controller, view => view.decision?.kind === 'no-change' && view.currentDraft?.intentRevision === 2);
+    const result = f.controller.client.getView();
+    expect(result.source).toEqual(currentSource);
+    expect(result.currentDraft?.graph).toEqual(graph);
+    expect(result.currentDraft?.sourceDigest).toBe(f.source.sourceDigest);
+    expect(result.currentDraft?.parentBranchId).toBe(previous.currentDraft!.branchId);
+    expect(result.brief?.originalText).toBe(previous.brief!.originalText);
+    expect(f.stages.interpret).toHaveBeenCalledTimes(1);
+    expect(f.stages.propose).toHaveBeenCalledTimes(1);
+    expect(f.stages.render).toHaveBeenCalledTimes(2);
+    expect(f.stages.render.mock.calls[1]![0].attempt.origin).toBe('local');
+    expect(f.coverage.admit).not.toHaveBeenCalled();
+    expect(result.actions.keep.enabled).toBe(false);
+    expect(f.controller.client.dispatch({ type: 'accept-demonstration', reviewId: 'demo-1', context: review.inputContext! }).code).toBe('refused');
+  });
+
+  it('Stop withdraws the registered demonstration and mode changes never accept it', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const previous = f.controller.client.getView();
+    f.controller.host.notify({ type: 'source-invalidated', available: true });
+    f.controller.host.notify({ type: 'demonstration-ready', demonstration: { reviewId: 'demo-stop', previousSource: previous.source!,
+      currentSource: { ...previous.source!, revision: 1, historyEpoch: 1, sourceDigest: 'c'.repeat(64) },
+      graph: previous.currentDraft!.graph, baseBranchId: previous.currentDraft!.branchId, commandIds: ['manual-1'], selectionId: 'selection-1' } });
+    const review = f.controller.client.getView();
+    f.controller.client.dispatch({ type: 'set-involvement', involvement: 'finish-draft' });
+    expect(f.controller.client.getView().decision?.kind).toBe('demonstration');
+    f.controller.client.dispatch({ type: 'stop' });
+    expect(f.controller.client.dispatch({ type: 'accept-demonstration', reviewId: 'demo-stop', context: review.inputContext! }).code).toBe('refused');
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
   });
 
 });

@@ -22,7 +22,7 @@ export interface AssignmentLifecycleV1 {
 }
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
-  'submit', 'steer', 'start-taste', 'view-taste', 'finish-taste', 'choose-direction', 'answer-taste', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
+  'submit', 'steer', 'accept-demonstration', 'start-taste', 'view-taste', 'finish-taste', 'choose-direction', 'answer-taste', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
   'pause', 'continue', 'stop', 'reconcile-source', 'keep',
 ];
 
@@ -48,6 +48,8 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
     if (id === 'stop') return stopped && !committing ? refused('cancelled') : { enabled: true };
     if (id === 'reconcile-source') return committing ? refused('busy') : view.publication === 'uncertain'
       ? refused('recovery-required') : view.sourceStatus === 'current' ? refused('stale-source') : { enabled: true };
+    if (id === 'accept-demonstration') return busy || committing ? refused('busy')
+      : stopped ? refused('cancelled') : view.decision?.kind === 'demonstration' ? { enabled: true } : refused('stale-attempt');
     if (unavailable) return refused(unavailable);
     if (id === 'continue') return busy || committing ? refused('busy')
       : view.execution === 'paused' || view.execution === 'stopped' || view.decision?.kind === 'permission' ? { enabled: true } : refused('busy');
