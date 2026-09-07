@@ -349,6 +349,28 @@
         "src/lib/automation/agent/creativePartner/existingGraphSnapshot.ts",
         "src/lib/automation/agent/creativePartner/existingGraphSnapshot.test.ts"
       ]
+    },
+    "CP15": {
+      "agent": "cp_activity",
+      "worktree": "/private/tmp/cp15-activity",
+      "files": [
+        "src/ui/automation/agentRun/creative/partner/series/SeriesReviewPanel.tsx",
+        "src/ui/automation/agentRun/creative/partner/series/SeriesReviewPanel.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/series/SeriesContactSheet.tsx",
+        "src/ui/automation/agentRun/creative/partner/series/SeriesTargetCard.tsx",
+        "src/ui/automation/agentRun/creative/partner/series/SeriesGroupReview.tsx",
+        "src/ui/automation/agentRun/creative/partner/series/SeriesKeepReview.tsx",
+        "src/ui/automation/agentRun/creative/partner/series/SeriesResultReview.tsx",
+        "src/ui/automation/agentRun/creative/partner/series/seriesCopy.ts",
+        "src/ui/automation/agentRun/creative/partner/series/seriesView.ts",
+        "src/ui/automation/agentRun/creative/partner/series/seriesView.test.ts",
+        "src/ui/automation/agentRun/creative/partner/activity/ActivityPanel.tsx",
+        "src/ui/automation/agentRun/creative/partner/activity/ActivityPanel.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/activity/ActivityCard.tsx",
+        "src/ui/automation/agentRun/creative/partner/activity/activityProjection.ts",
+        "src/ui/automation/agentRun/creative/partner/activity/activityProjection.test.ts",
+        "src/ui/automation/agentRun/creative/partner/activity/activityCopy.ts"
+      ]
     }
   }
 }
