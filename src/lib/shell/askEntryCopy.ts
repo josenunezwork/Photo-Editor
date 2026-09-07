@@ -7,6 +7,7 @@ export const ASK_ENTRY_COPY = Object.freeze({
   offer: 'Continue in Ask…',
   draftOnly: 'Draft only',
   searchTitle: 'Search Commands',
+  searchLoadFailure: 'Search Commands could not load. Reload the app to restore it.',
   searchDescription: 'Search tools, adjustments, presets, and menu commands. Describe a change in Ask.',
   searchPlaceholder: 'Search commands, presets, tools, and filters…',
   draftTooLong: 'Shorten this request to 2,000 characters before bringing it into Ask.',

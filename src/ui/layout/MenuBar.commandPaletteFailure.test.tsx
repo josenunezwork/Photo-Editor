@@ -5,6 +5,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { CommandPaletteLoadBoundary, CommandPaletteLoadFailureNotice } from './MenuBar';
 
 function RejectedPaletteImport(): never {
@@ -48,7 +49,7 @@ describe('rejected command-palette lazy import', () => {
     render(<RejectedPaletteHarness onReload={onReload} />);
 
     const notice = await screen.findByRole('alert');
-    expect(notice.textContent).toContain('Command palette could not load. Reload the app to restore it.');
+    expect(notice.textContent).toContain(ASK_ENTRY_COPY.searchLoadFailure);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open command palette' })));
     expect(screen.getByRole('main', { name: 'Editor remains available' }).textContent).toContain('Canvas editor stays mounted.');
 
