@@ -54,7 +54,7 @@ export interface CreativePartnerNativeProviderCaptureV1 {
 export interface CreativePartnerCandidateAdapterV1 {
   readonly native: CreativeAssignmentNativePortV1;
   /** Original/reference both mean the immutable admitted original, not a regional protection reference. */
-  captureProviderImage(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; role: 'original' | 'reference' | 'derived'; frame?: CreativeAssignmentFrameV1 }>, signal: AbortSignal): Promise<CreativePartnerNativeProviderCaptureV1 | CreativeAssignmentRefusedV1>;
+  captureProviderImage(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; role: 'original' | 'reference' | 'derived'; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<CreativePartnerNativeProviderCaptureV1 | CreativeAssignmentRefusedV1>;
   captureComparison(frame: CreativeAssignmentFrameV1, signal: AbortSignal, retainedBytes: number): Promise<CreativePartnerComparisonCaptureV1 | CreativeAssignmentRefusedV1>;
   getSource(): CreativeAssignmentSourceV1;
   isFrameCurrent(frame: CreativeAssignmentFrameV1): boolean;
@@ -146,6 +146,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   let epoch = 0;
   let preparationEpoch = 0;
   let active: Candidate | null = null;
+  let committedBranchId: string | null = null;
+  let committedCaptureFrameId: string | null = null;
   let committedIds: CreativeAssignmentNativeIdsV1 | null = null;
   let committedMask: Mask | null = null;
   let committedWitness: LayerResourceResidencyWitnessV1 | null = null;
@@ -281,6 +283,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     onPublication(p, publication) {
       const c = claimCandidates.get(p)!;
       committedIds = p.commitIds;
+      committedBranchId = c.draft.branchId; committedCaptureFrameId = createId('cp-kept-frame');
       committedMask = c.masks[0] ?? null;
       const carrier = committedIds.regionCarriers[0];
       committedWitness = carrier ? renderer.captureLayerResourceWitness(carrier.layerId, sourceDocument.width, sourceDocument.height) : null;
@@ -349,17 +352,28 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async captureProviderImage(input, signal) {
       const attempt = parseCreativeAssignmentAttemptV1(input.attempt);
       const role = input.role; const frame = input.frame;
+      const fromCommit = role === 'derived' && input.committedBranchId !== undefined;
+      const capturedBranchId = committedBranchId; const capturedAnchorFrameId = committedCaptureFrameId;
       const c = frame ? frames.get(frame) : undefined;
       if (!attempt || !['original', 'reference', 'derived'].includes(role) || !same(attempt.source, source)
-        || role === 'derived' && (!frame || !c || !same(attempt, c.attempt))
-        || role !== 'derived' && frame !== undefined) return refused('invalid-input');
+        || role === 'derived' && (fromCommit
+          ? frame !== undefined || !capturedBranchId || input.committedBranchId !== capturedBranchId || !capturedAnchorFrameId
+          : !frame || !c || !same(attempt, c.attempt))
+        || role !== 'derived' && (frame !== undefined || input.committedBranchId !== undefined)) return refused('invalid-input');
       const captureSource = source;
       const isCurrent = () => !signal.aborted && anchorCurrent() && source === captureSource
-        && (role !== 'derived' || !!frame && adapter.isFrameCurrent(frame));
+        && (role !== 'derived' || (fromCommit ? committedBranchId === capturedBranchId && committedCaptureFrameId === capturedAnchorFrameId
+          : !!frame && adapter.isFrameCurrent(frame)));
       if (!isCurrent() || !creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
         sourceDocument.width * sourceDocument.height * 4 + 32 * 1024 * 1024).allowed) return refused('stale-frame');
       try {
-        const document = role === 'derived' ? c!.compiled.document : sourceDocument;
+        const document = role === 'derived' ? fromCommit ? anchor.document : c!.compiled.document : sourceDocument;
+        if (fromCommit) {
+          renderer.invalidate(); const native = renderer.captureCreativeNativeSnapshot(document);
+          if (!native || !creativeSourcePixelsAreOpaqueV1(native)) return refused('proof-unavailable');
+          const bytes = new Uint8Array(native.data.buffer, native.data.byteOffset, native.data.byteLength).slice();
+          if (await sha256Bytes(bytes) !== captureSource.sourceDigest || !isCurrent()) return refused('stale-source');
+        }
         let edge: number = CREATIVE_PARTNER_PROVIDER_LIMITS_V1.imageEdge;
         let pixels = capturePixels(document, edge); let png = encodeRgba8Png(pixels);
         while (png.length > CREATIVE_PARTNER_PROVIDER_LIMITS_V1.imageBytes && edge > 256) {
@@ -369,9 +383,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const digest = await sha256Bytes(png);
         if (!isCurrent()) return refused('stale-frame');
         const partId = createId('cp-image');
-        const part: CreativePartnerProviderImageV1 = Object.freeze({ partId, role, source: role === 'derived' ? c!.attempt.source : immutableSource,
-          branchId: role === 'derived' ? c!.draft.branchId : role === 'reference' ? sourceBranchId : null,
-          frameId: role === 'derived' ? frame!.frameId : role === 'reference' ? sourceFrameId : null,
+        const part: CreativePartnerProviderImageV1 = Object.freeze({ partId, role, source: role === 'derived' ? captureSource : immutableSource,
+          branchId: role === 'derived' ? fromCommit ? capturedBranchId : c!.draft.branchId : role === 'reference' ? sourceBranchId : null,
+          frameId: role === 'derived' ? fromCommit ? capturedAnchorFrameId : frame!.frameId : role === 'reference' ? sourceFrameId : null,
           digest, width: pixels.width, height: pixels.height, bytes: png.length });
         return Object.freeze({ code: 'captured', part, capture: Object.freeze({ partId, dataUrl: pngDataUrl(png) }), isCurrent });
       } catch { return refused('proof-unavailable'); }

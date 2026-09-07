@@ -206,4 +206,21 @@ describe('Creative Partner private native candidate correlation', () => {
     expect(h.adapter.native.isCurrent(r.attempt)).toBe(false); h.adapter.dispose();
   });
 
+  it('captures a kept anchor only by its private publication identity and verifies its native source digest', async () => {
+    const h = await harness(); const r = await h.request(1);
+    const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep(review)).code).toBe('committed');
+    const next = await h.request(2);
+    expect((await h.adapter.captureProviderImage({ attempt: next.attempt, role: 'derived', frame: result.frame }, next.controller.signal)).code).toBe('refused');
+    expect((await h.adapter.captureProviderImage({ attempt: next.attempt, role: 'derived', committedBranchId: 'foreign' }, next.controller.signal)).code).toBe('refused');
+    const captured = await h.adapter.captureProviderImage({ attempt: next.attempt, role: 'derived', committedBranchId: r.draft.branchId }, next.controller.signal);
+    if (captured.code !== 'captured') throw new Error(captured.reason);
+    expect(captured.part.source).toEqual(h.adapter.getSource()); expect(captured.part.frameId).not.toBe(result.frame.frameId);
+    expect(captured.part.branchId).toBe(r.draft.branchId); expect(captured.isCurrent()).toBe(true);
+    useEditorStore.getState().undo(); expect(captured.isCurrent()).toBe(false); h.adapter.dispose();
+  });
+
 });
