@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentDecisionV1, CreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { answerTasteQuestionV1, createTasteActivityV1, finishTasteActivityV1, offerTasteQuestionV1, revisitTasteDecisionV1, widenTasteActivityV1, type TasteActivityV1 } from './tasteDecision';
-import { tasteFramesMatchQuestionV1 } from './tasteComparisonProjection';
+import { screenTasteComparisonV1, tasteFramesMatchQuestionV1 } from './tasteComparisonProjection';
 
 const attempt: CreativeAssignmentAttemptV1 = { sessionId: 'session', assignmentId: 'assignment', intentRevision: 1, workEpoch: 2,
   attemptId: 'attempt', parentBranchId: 'base', origin: 'local', source: { documentId: 'photo', revision: 0, replacementEpoch: 0,
@@ -67,5 +67,16 @@ describe('local taste activity', () => {
     expect(revisitTasteDecisionV1(revision.activity, 'q0')).toBeNull();
     const finished = answerTasteQuestionV1(offer(revision.activity, 2), 'neither', question(2).context)!;
     expect(revisitTasteDecisionV1(finished, 'q2')).toBeNull();
+  });
+  it('screens full actual captures and refuses thumbnails or stale-frame masquerades', () => {
+    const { decision } = question(0);
+    const captures = decision.branchIds.map((branchId, index) => ({
+      frame: { frameId: `screen${index}`, branchId, graphDigest: String(index).repeat(64), attempt, renderGeneration: 0, quality: 'exact' as const },
+      pixels: { width: 2, height: 2, data: new Uint8Array([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]) },
+    }));
+    expect(screenTasteComparisonV1(decision, captures)).toBe('no-difference');
+    captures[1]!.pixels.data[0] = 3;
+    expect(screenTasteComparisonV1(decision, captures)).toBe('distinct');
+    expect(screenTasteComparisonV1(decision, [captures[0]!, { ...captures[1]!, pixels: { width: 1, height: 1, data: new Uint8Array(4) } }])).toBe('unavailable');
   });
 });
