@@ -29,9 +29,10 @@ dial, the Ledger drawer or Reviewed Procedures, that is the chapter you want.
 
 - A second editor. Ask works with a small set of treatments (below). Anything outside them is
   reported as **Needs another editing workflow**, not attempted.
-- A file manager or a publisher. Ask never opens, saves, exports, uploads or deletes your files.
-  Saving Library versions happens only through **Review a Series**, and only after you review the
-  exact drafts you selected.
+- A file manager or a publisher. Beyond the **Open Photo…** and **Create Document** shortcuts it
+  offers when there is no photo yet, Ask does not save, export, upload or delete anything. Saving
+  Library versions happens only through **Review a Series**, and only after you review the exact
+  drafts you selected.
 - A conversation that is stored. The exchange you see is display-only for the current assignment.
   What *is* saved is what you deliberately save in **Context**.
 - A quality promise. "Edit verified" means the change Ask claimed was actually made, not that the
@@ -142,8 +143,8 @@ menu.
    you want* and *Continue shaping this photo*. It holds up to 2,000 characters, shown as a running
    count. `Cmd/Ctrl+Enter` sends; plain `Enter` starts a new line.
 
-2. **Send it** with **Show Me**. Once a request is in flight the button becomes
-   **Change Direction** for a follow-up, and **Reply** when Ask has asked you a question.
+2. **Send it** with **Show Me**. Once there is a request to build on, the button becomes
+   **Change Direction**; when Ask has asked you something, it becomes **Reply**.
 
 3. **Watch the stage line.** It moves through **Understanding Your Request…**,
    **Preparing a Direction…**, **Preparing Your Draft…** and **Checking Draft…**, and settles on
