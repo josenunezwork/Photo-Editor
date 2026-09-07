@@ -1,0 +1,295 @@
+{
+  "version": 1,
+  "checkpoint": "c67034db",
+  "rule": "Exact reservation only; dependency-ready dispatch activates writing. Unlisted existing files remain root CP19. Root records additions before edits. Tests are reserved, not a mandate to write implementation-mirroring tests.",
+  "packets": {
+    "CP01": {
+      "agent": "architecture_reset",
+      "worktree": "/private/tmp/cp00-proof",
+      "files": [
+        "src/lib/automation/agent/creativePartner/assignmentTypes.ts",
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+        "src/lib/automation/agent/creativePartner/assignmentCanonical.ts",
+        "src/lib/automation/agent/creativePartner/assignmentEvents.ts",
+        "src/lib/automation/agent/creativePartner/assignmentView.ts",
+        "src/lib/automation/agent/creativePartner/assignmentPorts.ts",
+        "src/lib/automation/agent/creativePartner/assignmentFixtures.ts",
+        "src/lib/automation/agent/creativePartner/assignmentValidation.test.ts",
+        "src/lib/automation/agent/creativePartner/assignmentCanonical.test.ts"
+      ]
+    },
+    "CP02": {
+      "agent": "recovery_confidence",
+      "worktree": "/private/tmp/cp02-native",
+      "files": [
+        "src/ui/canvas/agent/creativePartnerCandidateAdapter.ts",
+        "src/ui/canvas/agent/creativePartnerCandidateAdapter.test.ts",
+        "src/lib/automation/agent/creative/creativePartnerNativeKeep.ts",
+        "src/lib/automation/agent/creative/creativePartnerNativeKeep.test.ts",
+        "src/lib/automation/agent/creative/creativePartnerNativePorts.ts",
+        "src/lib/automation/agent/creative/creativePartnerNativePorts.test.ts"
+      ]
+    },
+    "CP03": {
+      "agent": "involvement_modes",
+      "worktree": "/private/tmp/cp03-runtime",
+      "files": [
+        "src/automationRuntime/creativePartner/assignmentCoordinator.ts",
+        "src/automationRuntime/creativePartner/assignmentCoordinator.test.ts",
+        "src/automationRuntime/creativePartner/assignmentLifecycle.ts",
+        "src/automationRuntime/creativePartner/assignmentLifecycle.test.ts",
+        "src/automationRuntime/creativePartner/assignmentScheduling.ts",
+        "src/automationRuntime/creativePartner/assignmentScheduling.test.ts",
+        "src/automationRuntime/creativePartner/assignmentInterruption.ts",
+        "src/automationRuntime/creativePartner/assignmentInterruption.test.ts",
+        "src/automationRuntime/creativePartner/assignmentCoordinator.races.test.ts",
+        "src/automationRuntime/creativePartner/assignmentCoordinator.accounting.test.ts"
+      ]
+    },
+    "CP04": {
+      "agent": "navigation_surface",
+      "worktree": "/private/tmp/cp04-ask",
+      "files": [
+        "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskWorkspaceFrame.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskDecisionSlot.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskInvolvementControl.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskCanvasStatus.tsx",
+        "src/ui/automation/agentRun/creative/partner/askPresentationTypes.ts",
+        "src/ui/automation/agentRun/creative/partner/askCopy.ts",
+        "src/ui/automation/agentRun/creative/partner/AskExperience.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskComposer.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskDecisionSlot.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/AskInvolvementControl.test.tsx"
+      ]
+    },
+    "CP05": {
+      "agent": "spatial_dialogue",
+      "worktree": "/private/tmp/cp05-regions",
+      "files": [
+        "src/lib/automation/agent/creativePartner/regions/regionAdmission.ts",
+        "src/lib/automation/agent/creativePartner/regions/regionAdmission.test.ts",
+        "src/lib/automation/agent/creativePartner/regions/regionMaskAlgebra.ts",
+        "src/lib/automation/agent/creativePartner/regions/regionMaskAlgebra.test.ts",
+        "src/lib/automation/agent/creativePartner/regions/regionRefinement.ts",
+        "src/lib/automation/agent/creativePartner/regions/regionRefinement.test.ts",
+        "src/lib/automation/agent/creativePartner/regions/regionReviewController.ts",
+        "src/lib/automation/agent/creativePartner/regions/regionReviewController.test.ts",
+        "src/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel.tsx",
+        "src/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/regions/RegionRefinementControls.tsx",
+        "src/ui/automation/agentRun/creative/partner/regions/RegionRefinementControls.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay.tsx",
+        "src/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/regions/localRegionMatcherAdapter.ts",
+        "src/ui/automation/agentRun/creative/partner/regions/localRegionMatcherAdapter.test.ts",
+        "src/ui/automation/agentRun/creative/partner/regions/regionCopy.ts",
+        "src/ui/automation/agentRun/creative/partner/regions/regionCopy.test.ts"
+      ]
+    },
+    "CP06": {
+      "agent": "capability_truth",
+      "worktree": "/private/tmp/cp06-capabilities",
+      "files": [
+        "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
+        "src/lib/automation/agent/creativePartner/treatmentMapping.test.ts",
+        "src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts",
+        "src/lib/automation/agent/creativePartner/ownedGraphCompiler.test.ts",
+        "src/lib/automation/agent/creativePartner/intentCompiler.ts",
+        "src/lib/automation/agent/creativePartner/intentCompiler.test.ts",
+        "src/lib/automation/agent/creativePartner/capabilityRelease.ts",
+        "src/lib/automation/agent/creativePartner/capabilityRelease.test.ts"
+      ]
+    },
+    "CP09": {
+      "agent": "creative_directions",
+      "worktree": "/private/tmp/cp09-taste",
+      "files": [
+        "src/lib/automation/agent/creativePartner/taste/tasteExperiment.ts",
+        "src/lib/automation/agent/creativePartner/taste/tasteExperiment.test.ts",
+        "src/lib/automation/agent/creativePartner/taste/tasteDecision.ts",
+        "src/lib/automation/agent/creativePartner/taste/tasteDecision.test.ts",
+        "src/lib/automation/agent/creativePartner/taste/tasteAttributeBorrow.ts",
+        "src/lib/automation/agent/creativePartner/taste/tasteAttributeBorrow.test.ts",
+        "src/lib/automation/agent/creativePartner/taste/tasteVeto.ts",
+        "src/lib/automation/agent/creativePartner/taste/tasteVeto.test.ts",
+        "src/lib/automation/agent/creativePartner/taste/tasteComparisonProjection.ts",
+        "src/lib/automation/agent/creativePartner/taste/tasteComparisonProjection.test.ts",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteDecisionCard.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteDecisionCard.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteComparisonViews.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteComparisonViews.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteAttributeChips.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteAttributeChips.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteVetoCard.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteVetoCard.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteDecisionHistory.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/TasteDecisionHistory.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/taste/tasteCopy.ts",
+        "src/ui/automation/agentRun/creative/partner/taste/tasteCopy.test.ts",
+        "src/ui/automation/agentRun/creative/partner/taste/tastePresentationTypes.ts",
+        "src/ui/automation/agentRun/creative/partner/taste/tastePresentationTypes.test.ts"
+      ]
+    },
+    "CP10": {
+      "agent": "latency_presence",
+      "worktree": "/private/tmp/cp10-resources",
+      "files": [
+        "src/engine/gl/creativePartnerTileReadback.ts",
+        "src/engine/gl/creativePartnerTileReadback.test.ts",
+        "src/lib/automation/agent/creativePartner/resources/tileCoverage.ts",
+        "src/lib/automation/agent/creativePartner/resources/tileCoverage.test.ts",
+        "src/lib/automation/agent/creativePartner/resources/streamedPreservation.ts",
+        "src/lib/automation/agent/creativePartner/resources/streamedPreservation.test.ts",
+        "src/lib/automation/agent/creativePartner/resources/proofBufferPool.ts",
+        "src/lib/automation/agent/creativePartner/resources/proofBufferPool.test.ts",
+        "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
+        "src/lib/automation/agent/creativePartner/resources/captureCache.test.ts",
+        "src/lib/automation/agent/creativePartner/resources/resourceAdmission.ts",
+        "src/lib/automation/agent/creativePartner/resources/resourceAdmission.test.ts",
+        "src/automationRuntime/creativePartner/previewSchedulerPort.ts",
+        "src/automationRuntime/creativePartner/previewSchedulerPort.test.ts"
+      ]
+    },
+    "CP12": {
+      "agent": "memory_continuity",
+      "worktree": "/private/tmp/cp12-context",
+      "files": [
+        "src/lib/library/libraryDb.ts",
+        "src/lib/library/libraryDb.test.ts",
+        "src/lib/library/creativeExampleDb.ts",
+        "src/lib/library/creativeExampleDb.test.ts",
+        "src/lib/library/types.ts",
+        "src/lib/library/projectBriefCloudBoundary.test.ts",
+        "src/lib/library/creativeContinuityDb.ts",
+        "src/lib/library/creativeContinuityDb.test.ts",
+        "src/lib/library/creativeContinuityCompatibility.test.ts",
+        "src/lib/library/creativeContinuityLifecycle.test.ts",
+        "src/lib/hosted/localPrivacy.test.ts"
+      ]
+    },
+    "CP13": {
+      "agent": "journey",
+      "worktree": "/private/tmp/cp13-context-ui",
+      "files": [
+        "src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/AskContextPanel.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/ContextRecordCard.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/ContextRecordCard.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/SaveDirectionPanel.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/SaveDirectionPanel.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/SavePreferencePanel.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/SavePreferencePanel.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/SaveUnresolvedChoicePanel.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/SaveUnresolvedChoicePanel.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/ProjectContextReturnCard.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/ProjectContextReturnCard.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.ts",
+        "src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.test.ts",
+        "src/ui/automation/agentRun/creative/partner/context/contextCopy.ts",
+        "src/ui/automation/agentRun/creative/partner/context/contextCopy.test.ts"
+      ]
+    },
+    "CP14": {
+      "agent": "series_delegation",
+      "worktree": "/private/tmp/cp14-series",
+      "files": [
+        "src/lib/automation/project/jobs/database.ts",
+        "src/lib/automation/project/jobs/database.test.ts",
+        "src/lib/automation/project/jobs/types.ts",
+        "src/lib/automation/project/jobs/types.test.ts",
+        "src/lib/automation/project/jobs/coordinator.ts",
+        "src/lib/automation/project/jobs/coordinator.test.ts",
+        "src/lib/automation/project/jobs/projectLookRolloutPlan.ts",
+        "src/lib/automation/project/jobs/projectLookRolloutPlan.test.ts",
+        "src/lib/automation/project/jobs/creativeSeriesJobPort.ts",
+        "src/lib/automation/project/jobs/creativeSeriesJobPort.test.ts",
+        "src/lib/automation/project/jobs/creativeSeriesContinuation.ts",
+        "src/lib/automation/project/jobs/creativeSeriesContinuation.test.ts",
+        "src/lib/automation/project/jobs/projectSeriesRestore.ts",
+        "src/lib/automation/project/jobs/projectSeriesRestore.test.ts",
+        "src/lib/automation/project/jobs/creativeSeriesJobPort.submission.test.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesIntent.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesIntent.test.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesPreparation.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesPreparation.test.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesBudget.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesBudget.test.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesArtifactRegistry.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesArtifactRegistry.test.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesKeepReview.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesKeepReview.test.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesContinuation.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesContinuation.test.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesProjection.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesProjection.test.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesPersistence.ts",
+        "src/lib/automation/agent/creativePartner/series/seriesPersistence.test.ts",
+        "src/automationRuntime/creativePartnerSeriesRuntime.ts",
+        "src/automationRuntime/creativePartnerSeriesRuntime.test.ts"
+      ]
+    },
+    "CP16": {
+      "agent": "radical_concepts",
+      "worktree": "/private/tmp/cp16-demonstration",
+      "files": [
+        "src/lib/automation/agent/creativePartner/demonstration/demonstrationSpanClassifier.ts",
+        "src/lib/automation/agent/creativePartner/demonstration/demonstrationSpanClassifier.test.ts",
+        "src/lib/automation/agent/creativePartner/demonstration/demonstrationInterpretation.ts",
+        "src/lib/automation/agent/creativePartner/demonstration/demonstrationInterpretation.test.ts",
+        "src/automationRuntime/creativePartner/demonstrationCoordinator.ts",
+        "src/automationRuntime/creativePartner/demonstrationCoordinator.test.ts",
+        "src/ui/automation/agentRun/creative/partner/demonstration/FollowThisEditReview.tsx",
+        "src/ui/automation/agentRun/creative/partner/demonstration/FollowThisEditReview.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.ts",
+        "src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.test.ts"
+      ]
+    },
+    "CP18": {
+      "agent": "quality_critic",
+      "worktree": "/private/tmp/cp18-evidence",
+      "files": [
+        "playwright.config.ts",
+        "playwright.agent.config.ts",
+        "playwright.shipped-agent-run.config.ts",
+        "playwright.agentic.config.ts",
+        "tests/e2e/agent-run.shipped.browser.spec.ts",
+        "tests/e2e/agent-run.agentic.browser.spec.ts",
+        "tests/e2e/cp-continuity.agent-run.browser.spec.ts",
+        "tests/e2e/cp-intent.agent-run.browser.spec.ts",
+        "tests/e2e/cp-permissions.agent-run.browser.spec.ts",
+        "tests/e2e/cp-source-integrity.agent-run.browser.spec.ts",
+        "tests/e2e/cp-series.agent-run.browser.spec.ts",
+        "tests/e2e/cp-context.agent-run.browser.spec.ts",
+        "tests/e2e/cp-ui.editor-canary.spec.ts",
+        "tests/e2e/cp-ask-experience.agent-run.browser.spec.ts",
+        "tests/e2e/cp-acceptance-fixtures.ts"
+      ]
+    },
+    "CP19-host": {
+      "agent": "cp_host",
+      "worktree": "/private/tmp/cp19-host",
+      "files": [
+        "src/ui/layout/AppShell.tsx",
+        "src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx",
+        "src/ui/automation/agentRun/workspace/AgentWorkspacePeekContext.tsx",
+        "src/ui/automation/agentRun/workspace/AgentWorkspaceShell.test.tsx",
+        "src/lib/shell/agentWorkspaceLayout.ts",
+        "src/lib/shell/agentWorkspaceLayout.test.ts",
+        "src/ui/canvas/CanvasActionsContext.tsx",
+        "src/ui/canvas/CanvasView.tsx",
+        "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
+        "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy.ts",
+        "src/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy.test.ts",
+        "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
+        "src/ui/canvas/agent/partner/creativePartnerCanvasHost.test.ts",
+        "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
+        "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.test.ts"
+      ]
+    }
+  }
+}

@@ -26,6 +26,8 @@ CP10 fresh M5 Pro/ANGLE Metal profile: four scenarios pass. Five plain warm samp
 
 ## Initial exact production ownership
 
+The [machine-readable exact file manifest](cp-ownership.json) reserves 204 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
+
 CP01 alone owns these files under `src/lib/automation/agent/creativePartner/`: `assignmentTypes.ts`, `assignmentValidation.ts`, `assignmentCanonical.ts`, `assignmentEvents.ts`, `assignmentView.ts`, `assignmentPorts.ts`, `assignmentFixtures.ts`, `assignmentValidation.test.ts`, `assignmentCanonical.test.ts`. Fixtures are test-only. CP00 owns the native proof test named above.
 
 Root owns docs/index/ADR/PLAN/CHANGELOG/build/bundle configuration. Before later production dispatch, root records each activated exact path manifest here. Unlisted existing files default to CP19; Library/Jobs/browser exceptions remain explicitly assigned. No shared checkout writers or overlapping file owners.
