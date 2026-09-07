@@ -4,7 +4,8 @@ import { sha256Blob } from '@/lib/automation/core/digest';
 import type { CreativeMemoryEventV1, CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { pngFixture } from '@/lib/referenceImages/testFixtures';
 import { appendCreativeMemoryEventV1, loadCreativeExamplesV1, revokeCreativeMemorySettlementV1, saveCreativeExampleV1 } from './creativeExampleDb';
-import { loadProjectStrict, openCreativeExampleDatabaseV1, runCreativeExampleTransactionV1, saveProject } from './libraryDb';
+import { creativeContinuityProjectIdV1, deleteProjectWithTileIntegrity, loadProjectStrict, openCreativeExampleDatabaseV1,
+  runCreativeExampleTransactionV1, saveProject } from './libraryDb';
 
 const projectId = 'project';
 let example: CreativeProjectExampleV1;
@@ -105,6 +106,29 @@ describe('CP12 schema-five rollback foundation', () => {
     // combined budget without deleting another project's saved context.
     expect(await revokeCreativeMemorySettlementV1(projectId, 'assignment', 'settlement-one')).toMatchObject({ code: 'revoked', memoryPaused: true });
     expect(await runCreativeExampleTransactionV1('readonly', (_projects, _examples, _store, rows) => rows.length)).toBe(18);
+  });
+
+  it('resolves, accounts for and deletes CP12 ownership rows through the unchanged rollback grammar', async () => {
+    await saveProject({ id: projectId, name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
+    await saveCreativeExampleV1(example, preview);
+    const before = await loadCreativeExamplesV1(projectId);
+    if (before.code !== 'ready') throw new Error('Missing baseline');
+    const owned = { id: JSON.stringify(['context', projectId, 'owned-preview:example']), kind: 'context-owned-preview',
+      projectId, assignmentId: null, recordId: 'direction', exampleId: 'example', exampleRevision: 1, previewDigest: 'a'.repeat(64) };
+    const fence = { id: JSON.stringify(['context', projectId, 'lifecycle']), kind: 'context-lifecycle',
+      projectId, epoch: '00000000-0000-4000-8000-000000000000', revision: 4 };
+    // The rollback target keeps the same key grammar, so a v5 build without CP12's
+    // writers still resolves these owners instead of poisoning the shared envelope.
+    for (const row of [owned, fence]) expect(creativeContinuityProjectIdV1(row.id)).toBe(projectId);
+    await seed(owned as unknown as ReturnType<typeof context>);
+    await seed(fence as unknown as ReturnType<typeof context>);
+    const after = await loadCreativeExamplesV1(projectId);
+    expect(after).toMatchObject({ code: 'ready', examples: [{ example }] });
+    if (after.code !== 'ready') throw new Error('Expected populated data to still open');
+    expect(after.totals.projectMetadataBytes).toBeGreaterThan(before.totals.projectMetadataBytes);
+    expect(after.totals.totalMetadataBytes).toBeGreaterThan(before.totals.totalMetadataBytes);
+    await deleteProjectWithTileIntegrity(projectId);
+    expect(await runCreativeExampleTransactionV1('readonly', (_projects, _examples, _store, rows) => rows)).toEqual([]);
   });
 
   it('does not count binary or cyclic sidecar payloads as empty JSON metadata', async () => {

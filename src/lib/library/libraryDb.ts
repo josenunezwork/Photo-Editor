@@ -447,7 +447,7 @@ async function transactProjectRows<T>(
           cursor.onsuccess = () => {
             const entry = cursor.result;
             if (!entry) return;
-            if (creativeCompanionProjectId(entry.primaryKey) === deleteCreativeProjectId) {
+            if (creativeCompanionProjectIdV1(entry.primaryKey) === deleteCreativeProjectId) {
               tx.objectStore(CREATIVE_EXAMPLES_STORE).delete(entry.primaryKey);
             }
             entry.continue();
@@ -528,7 +528,7 @@ export async function runCreativeExampleTransactionV1<T>(
 }
 
 /** Primary keys remain the ownership authority even if a secondary index is corrupt. */
-function creativeCompanionProjectId(key: IDBValidKey): string | null {
+export function creativeCompanionProjectIdV1(key: IDBValidKey): string | null {
   if (typeof key !== 'string') return null;
   try {
     const parts: unknown = JSON.parse(key);
@@ -550,6 +550,37 @@ export function creativeContinuityProjectIdV1(key: IDBValidKey): string | null {
       && parts.every((part) => typeof part === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(part))
       && JSON.stringify(parts) === key ? parts[1] as string : null;
   } catch { return null; }
+}
+
+/**
+ * Reserved continuity record ids. They deliberately stay inside the existing
+ * `['context', projectId, <recordId>]` key grammar so a rolled-back
+ * compatibility opener still resolves their owner, accounts for their bytes and
+ * deletes them; a brand-new key kind would read as unowned and poison the
+ * combined envelope. Compatibility never interprets their fields.
+ */
+export const CREATIVE_CONTINUITY_PROJECT_LIFECYCLE_ID_V1 = 'lifecycle';
+export const CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1 = 'owned-preview:';
+export const CREATIVE_CONTINUITY_STATE_ID_V1 = 'state';
+
+/** Ids a person's saved record may never claim. */
+export function creativeContinuityReservedRecordIdV1(recordId: string): boolean {
+  return recordId === CREATIVE_CONTINUITY_STATE_ID_V1 || recordId === CREATIVE_CONTINUITY_PROJECT_LIFECYCLE_ID_V1
+    || recordId.startsWith(CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1);
+}
+
+export function creativeContinuityKeyV1(projectId: string, recordId: string): string {
+  return JSON.stringify(['context', projectId, recordId]);
+}
+
+/**
+ * Per-project content-free lifecycle epoch. `null` means the project has never
+ * been forgotten. Envelope reading only: no CP payload is parsed or activated.
+ */
+export function creativeContinuityProjectEpochV1(values: readonly unknown[], projectId: string): string | null {
+  const id = creativeContinuityKeyV1(projectId, CREATIVE_CONTINUITY_PROJECT_LIFECYCLE_ID_V1);
+  const row = values.find((value) => isRecord(value) && value.id === id);
+  return isRecord(row) && typeof row.epoch === 'string' ? row.epoch : null;
 }
 
 /** Metadata only: binary values, non-JSON objects, cycles and excessive nesting

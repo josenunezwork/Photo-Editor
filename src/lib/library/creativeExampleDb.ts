@@ -6,7 +6,8 @@ import { sha256Blob } from '@/lib/automation/core/digest';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { validateEncodedImage } from '@/lib/referenceImages/encodedImage';
 
-import { creativeContinuityProjectIdV1, creativeContinuityMetadataUsageV1, creativeMemoryReservationBytesV1, runCreativeExampleTransactionV1 } from './libraryDb';
+import { CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1, creativeContinuityKeyV1, creativeContinuityProjectEpochV1, creativeContinuityProjectIdV1,
+  creativeContinuityMetadataUsageV1, creativeMemoryReservationBytesV1, runCreativeExampleTransactionV1 } from './libraryDb';
 
 export { runCreativeExampleTransactionV1, deleteCreativeAssignmentDataV1, clearCreativeAssignmentDataV1 } from './libraryDb';
 
@@ -182,17 +183,32 @@ export interface PreparedCreativeExampleSaveV1 { readonly [preparedExampleBrand]
 interface PreparedExampleState {
   example: CreativeProjectExampleV1; event: CreativeMemoryEventV1 | null; initial: StoredRow[];
   image: NonNullable<Awaited<ReturnType<typeof validatePreview>>>;
+  /**
+   * The project's content-free context epoch observed while preparing. A global
+   * epoch alone cannot see a single project's Forget, so a prepared write that
+   * straddles one would otherwise commit into a project that no longer keeps it.
+   */
+  projectEpoch: string | null;
+  /**
+   * An explicit standalone Save Example is an independent claim on the image; it
+   * revokes any exclusive preview ownership a saved direction still holds.
+   */
+  independent: boolean;
 }
 const preparedExamples = new WeakMap<PreparedCreativeExampleSaveV1, PreparedExampleState>();
 
 /** Validated bytes only; no store write or publication permission. */
 export async function prepareCreativeExampleSaveV1(input: CreativeProjectExampleV1, preview: Blob,
-  initialEvent?: CreativeMemoryEventV1): Promise<{ code: 'ready'; ticket: PreparedCreativeExampleSaveV1 } | Extract<CreativeExampleWriteResultV1, { code: 'refused' }>> {
+  initialEvent?: CreativeMemoryEventV1,
+  options?: Readonly<{ independent?: boolean }>,
+): Promise<{ code: 'ready'; ticket: PreparedCreativeExampleSaveV1 } | Extract<CreativeExampleWriteResultV1, { code: 'refused' }>> {
   const example = parseCreativeProjectExampleV1(input);
   const event = initialEvent === undefined ? null : parseCreativeMemoryEventV1(initialEvent);
   if (!example || (initialEvent !== undefined && (!event || event.verdict === 'revoked'
     || event.exampleId !== example.id || example.assignmentId === null))) return refusal('invalid');
-  const initial = await runCreativeExampleTransactionV1('readonly', (_projects, values) => rowsFrom(values));
+  const captured = await runCreativeExampleTransactionV1('readonly', (_projects, values, _store, continuity) =>
+    ({ rows: rowsFrom(values), projectEpoch: creativeContinuityProjectEpochV1(continuity, example.projectId) }));
+  const initial = captured.rows;
   if (!initial) return refusal('corrupt-store');
   const installed = initial.find((row): row is ExampleRow => row.kind === 'example' && row.projectId === example.projectId && row.example.id === example.id);
   if (installed) {
@@ -205,14 +221,15 @@ export async function prepareCreativeExampleSaveV1(input: CreativeProjectExample
   if (!image) return refusal('invalid-preview');
   if (await sha256Blob(image.blob) !== example.previewDigest) return refusal('invalid-preview');
   const ticket = Object.freeze({}) as PreparedCreativeExampleSaveV1;
-  preparedExamples.set(ticket, { example, event, initial, image });
+  preparedExamples.set(ticket, { example, event, initial, image, projectEpoch: captured.projectEpoch,
+    independent: options?.independent === true });
   return { code: 'ready', ticket };
 }
 
 /** Exact shared-transaction insertion, also used by atomic Save Direction. */
 export function commitPreparedCreativeExampleSaveV1(ticket: PreparedCreativeExampleSaveV1,
   projects: readonly { id: string }[], values: readonly unknown[], store: IDBObjectStore,
-  continuity: readonly unknown[]): CreativeExampleWriteResultV1 {
+  continuity: readonly unknown[], continuityStore?: IDBObjectStore): CreativeExampleWriteResultV1 {
   const prepared = preparedExamples.get(ticket);
   if (!prepared) return refusal('invalid');
   const { example, event, initial, image } = prepared;
@@ -221,6 +238,9 @@ export function commitPreparedCreativeExampleSaveV1(ticket: PreparedCreativeExam
     if (!rows) return refusal('corrupt-store');
     if (event && globalMemoryClosed(rows)) return refusal('memory-paused');
     if (epoch(rows) !== epoch(initial)) return refusal('stale');
+    // A project Forget deliberately leaves the global epoch alone, so the
+    // per-project epoch is the only thing that can see it from here.
+    if (creativeContinuityProjectEpochV1(continuity, example.projectId) !== prepared.projectEpoch) return refusal('stale');
     if (!projects.some((project) => project.id === example.projectId)) return refusal('project-missing');
     if (retired(rows, example.assignmentId)) return refusal('assignment-deleted');
     const id = key('example', example.projectId, example.id);
@@ -242,10 +262,21 @@ export function commitPreparedCreativeExampleSaveV1(ticket: PreparedCreativeExam
         next.push(newEvent);
       }
     }
-    const counted = totals(next, example.projectId, continuity);
+    // An explicit standalone Save Example is an independent claim on these
+    // pixels: it replaces a saved direction's exclusive ownership with a durable,
+    // content-free shared marker, so a later Delete keeps the image and says so.
+    const claimId = creativeContinuityKeyV1(example.projectId, `${CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1}${example.id}`);
+    const revokedClaim = prepared.independent && continuityStore
+      ? continuity.filter((value) => isExactDataRecord(value) && value.id === claimId && value.kind === 'context-owned-preview') : [];
+    const sharedMarker = revokedClaim.length > 0
+      ? { id: claimId, kind: 'context-shared-preview', projectId: example.projectId, assignmentId: null, exampleId: example.id } : null;
+    const nextContinuity = sharedMarker
+      ? [...continuity.filter((value) => !revokedClaim.includes(value)), sharedMarker] : continuity;
+    const counted = totals(next, example.projectId, nextContinuity);
     if (!withinQuota(counted)) return refusal('quota');
     if (!existing) store.put(row);
     if (newEvent) store.put(newEvent);
+    if (sharedMarker) continuityStore?.put(sharedMarker);
     return { code: existing && !newEvent ? 'unchanged' : 'saved', revision: existing && 'revision' in existing ? existing.revision : 1, totals: counted };
 
 }
@@ -253,10 +284,10 @@ export function commitPreparedCreativeExampleSaveV1(ticket: PreparedCreativeExam
 /** Explicit Save Example; an optional inspected settlement is stored atomically. */
 export async function saveCreativeExampleV1(input: CreativeProjectExampleV1, preview: Blob,
   initialEvent?: CreativeMemoryEventV1): Promise<CreativeExampleWriteResultV1> {
-  const prepared = await prepareCreativeExampleSaveV1(input, preview, initialEvent);
+  const prepared = await prepareCreativeExampleSaveV1(input, preview, initialEvent, { independent: true });
   if (prepared.code !== 'ready') return prepared;
-  return runCreativeExampleTransactionV1('readwrite', (projects, values, store, continuity) =>
-    commitPreparedCreativeExampleSaveV1(prepared.ticket, projects, values, store, continuity));
+  return runCreativeExampleTransactionV1('readwrite', (projects, values, store, continuity, continuityStore) =>
+    commitPreparedCreativeExampleSaveV1(prepared.ticket, projects, values, store, continuity, continuityStore));
 }
 
 export async function appendCreativeMemoryEventV1(projectId: string, assignmentId: string, input: CreativeMemoryEventV1): Promise<CreativeExampleWriteResultV1> {

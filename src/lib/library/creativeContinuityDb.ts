@@ -8,7 +8,9 @@ import { digestProjectContextManifestV1, digestProjectContextPayloadV1 } from '@
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseProjectContextMaterialV1, parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { LibraryProject, LibraryProjectBriefV1 } from './types';
-import { creativeContinuityMetadataUsageV1, creativeContinuityProjectIdV1, pushProjectDocumentVersionIfCapacityV1, runCreativeExampleTransactionV1 } from './libraryDb';
+import { CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1, CREATIVE_CONTINUITY_PROJECT_LIFECYCLE_ID_V1, creativeCompanionProjectIdV1, creativeContinuityKeyV1,
+  creativeContinuityMetadataUsageV1, creativeContinuityProjectEpochV1, creativeContinuityProjectIdV1, creativeContinuityReservedRecordIdV1,
+  pushProjectDocumentVersionIfCapacityV1, runCreativeExampleTransactionV1 } from './libraryDb';
 import { commitPreparedCreativeExampleSaveV1, prepareCreativeExampleSaveV1, inspectCreativeExampleStorageV1, loadCreativeExamplesV1, type CreativeExampleTotalsV1,
   type CreativeExampleSnapshotResultV1 } from './creativeExampleDb';
 
@@ -20,12 +22,29 @@ export interface ProjectContextRecordV1 {
 }
 export type ProjectContextRefusalV1 = 'invalid' | 'project-missing' | 'stale' | 'quota' | 'corrupt-store'
   | 'context-paused' | 'reference-unavailable' | 'provenance-unavailable' | 'record-revoked' | 'storage-unavailable';
+/**
+ * What actually happened to the record's preview bytes. `retained-not-owned` is a
+ * direction that named an existing example; `retained-shared` is an owned preview
+ * another reference, event or explicit standalone save has since claimed.
+ */
+export type ProjectContextPreviewDispositionV1 = 'none' | 'deleted' | 'retained-shared' | 'retained-not-owned';
 export type ProjectContextWriteResultV1 =
-  | Readonly<{ code: 'saved' | 'unchanged' | 'deleted'; projectRevision: number; revision: number }>
+  | Readonly<{ code: 'saved' | 'unchanged'; projectRevision: number; revision: number }>
+  | Readonly<{ code: 'deleted'; projectRevision: number; revision: number; preview: ProjectContextPreviewDispositionV1 }>
   | Readonly<{ code: 'refused'; reason: ProjectContextRefusalV1 }>;
+/** Content-free per-project fence left behind by Forget; never a copy of what was removed. */
+export interface ProjectContextFenceV1 { readonly epoch: string; readonly revision: number }
 export type ProjectContextSnapshotV1 =
   | Readonly<{ code: 'ready'; projectId: string; projectRevision: number; records: readonly ProjectContextRecordV1[];
-    brief: LibraryProjectBriefV1 | null; totals: CreativeExampleTotalsV1; paused: boolean }>
+    brief: LibraryProjectBriefV1 | null; totals: CreativeExampleTotalsV1; paused: boolean;
+    /** Optional so existing fixtures outside CP12 stay valid; the real reader always supplies it. */
+    fence?: ProjectContextFenceV1 | null }>
+  | Readonly<{ code: 'refused'; reason: ProjectContextRefusalV1 }>;
+export interface ProjectContextForgetCountsV1 {
+  readonly records: number; readonly previews: number; readonly events: number;
+}
+export type ProjectContextForgetResultV1 =
+  | Readonly<{ code: 'forgotten'; projectRevision: number; fence: ProjectContextFenceV1; removed: ProjectContextForgetCountsV1 }>
   | Readonly<{ code: 'refused'; reason: ProjectContextRefusalV1 }>;
 export interface SaveProjectContextRecordV1 {
   readonly projectId: string; readonly id: string; readonly assignmentId: string | null;
@@ -37,9 +56,25 @@ interface StoredContext {
   id: string; kind: 'context-record'; recordId: string; projectId: string; assignmentId: string | null;
   exampleId: string | null; revision: number; createdAt: number; updatedAt: number; payload: ProjectContextPayloadV1;
 }
-interface ParsedContext { records: StoredContext[]; revision: number; revoked: Set<string>; paused: boolean }
+/**
+ * Exclusive ownership of a preview created by Save Direction. It is a claim, not
+ * a permission: every field is re-checked against the actual example row before
+ * a single byte is deleted.
+ */
+interface OwnedPreviewClaim {
+  id: string; kind: 'context-owned-preview'; projectId: string; assignmentId: string | null;
+  recordId: string; exampleId: string; exampleRevision: number; previewDigest: string;
+}
+interface ParsedContext {
+  records: StoredContext[]; revision: number; revoked: Set<string>; paused: boolean;
+  claims: OwnedPreviewClaim[]; shared: Set<string>; fence: ProjectContextFenceV1 | null;
+}
 type ReadyExamples = Extract<CreativeExampleSnapshotResultV1, { code: 'ready' }>;
-const key = (projectId: string, recordId: string) => JSON.stringify(['context', projectId, recordId]);
+const key = (projectId: string, recordId: string) => creativeContinuityKeyV1(projectId, recordId);
+const claimKey = (projectId: string, exampleId: string) => key(projectId, `${CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1}${exampleId}`);
+const exampleKey = (projectId: string, exampleId: string) => JSON.stringify(['example', projectId, exampleId]);
+const digest64 = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value);
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const positive = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 const exact = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(value, key));
@@ -51,7 +86,8 @@ const same = (a: unknown, b: unknown) => canonicalStableJson(a, canonicalBudget)
 function parseContext(values: readonly unknown[], projectId: string): ParsedContext | null {
   const usage = creativeContinuityMetadataUsageV1(values, projectId);
   if (!Number.isFinite(usage.totalBytes)) return null;
-  const result: ParsedContext = { records: [], revision: 1, revoked: new Set(), paused: false };
+  const result: ParsedContext = { records: [], revision: 1, revoked: new Set(), paused: false, claims: [], shared: new Set(), fence: null };
+  let stateRevision = 1;
   for (const value of values) {
     if (!isExactDataRecord(value)) return null;
     if (value.id === 'lifecycle') { result.paused ||= value.contextClosed === true; continue; }
@@ -59,12 +95,35 @@ function parseContext(values: readonly unknown[], projectId: string): ParsedCont
     if (value.id === JSON.stringify(['context-closed', projectId])) { result.paused = true; continue; }
     if (value.id === key(projectId, 'state')) {
       if (!exact(value, ['id', 'kind', 'projectId', 'revision']) || value.kind !== 'context-state' || !positive(value.revision)) return null;
-      result.revision = value.revision; continue;
+      stateRevision = value.revision; continue;
+    }
+    if (value.id === key(projectId, CREATIVE_CONTINUITY_PROJECT_LIFECYCLE_ID_V1)) {
+      // Forget's content-free fence. Its revision is the project's monotonic
+      // floor, so a ticket or expectation from before Forget can never match again.
+      if (!exact(value, ['id', 'kind', 'projectId', 'epoch', 'revision']) || value.kind !== 'context-lifecycle'
+        || !uuid(value.epoch) || !positive(value.revision)) return null;
+      result.fence = { epoch: value.epoch, revision: value.revision }; continue;
     }
     const parts: unknown = JSON.parse(value.id);
     if (Array.isArray(parts) && parts[0] === 'context-revoked') {
       if (!exact(value, ['id', 'projectId'])) return null;
       result.revoked.add(String(parts[2])); continue;
+    }
+    if (Array.isArray(parts) && typeof parts[2] === 'string' && parts[2].startsWith(CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1)) {
+      if (value.kind === 'context-shared-preview') {
+        // Durable negative evidence: an explicit independent save happened here,
+        // so no direction may ever destroy these bytes as its own preview again.
+        if (!exact(value, ['id', 'kind', 'projectId', 'assignmentId', 'exampleId']) || value.assignmentId !== null
+          || !validId(value.exampleId) || value.id !== claimKey(projectId, value.exampleId)) return null;
+        result.shared.add(value.exampleId); continue;
+      }
+      if (!exact(value, ['id', 'kind', 'projectId', 'assignmentId', 'recordId', 'exampleId', 'exampleRevision', 'previewDigest'])
+        || value.kind !== 'context-owned-preview' || !validId(value.recordId) || creativeContinuityReservedRecordIdV1(value.recordId)
+        || !(value.assignmentId === null || validId(value.assignmentId)) || !validId(value.exampleId)
+        || value.id !== claimKey(projectId, value.exampleId) || !positive(value.exampleRevision) || !digest64(value.previewDigest)) return null;
+      result.claims.push({ id: value.id, kind: 'context-owned-preview', projectId, assignmentId: value.assignmentId,
+        recordId: value.recordId, exampleId: value.exampleId, exampleRevision: value.exampleRevision, previewDigest: value.previewDigest });
+      continue;
     }
     const payload = parseProjectContextPayloadV1(value.payload);
     if (!exact(value, ['id', 'kind', 'recordId', 'projectId', 'assignmentId', 'exampleId', 'revision', 'createdAt', 'updatedAt', 'payload'])
@@ -76,9 +135,45 @@ function parseContext(values: readonly unknown[], projectId: string): ParsedCont
       assignmentId: value.assignmentId, exampleId: value.exampleId as string | null, revision: value.revision,
       createdAt: value.createdAt, updatedAt: value.updatedAt, payload });
   }
+  // Later writes preserve Forget's floor rather than restarting the project at 1.
+  result.revision = Math.max(stateRevision, result.fence?.revision ?? 1);
   if (result.records.length > 24 || result.records.filter(row => row.payload.kind === 'direction').length > 3
-    || result.records.filter(row => row.payload.kind === 'unresolved-choice').length > 3) return null;
+    || result.records.filter(row => row.payload.kind === 'unresolved-choice').length > 3
+    || result.claims.length > 3 || result.shared.size > 3
+    || new Set(result.claims.map(claim => claim.recordId)).size !== result.claims.length) return null;
   return result;
+}
+
+/**
+ * Currentness for one project must not read unrelated global usage: combined
+ * quota totals move whenever any other project writes or is forgotten, and
+ * treating that as a change stales this project's live ticket for no reason.
+ * Quota enforcement itself stays combined and is untouched.
+ */
+function projectScopedExamples(examples: ReadyExamples) {
+  return { examples: examples.examples, events: examples.events, memoryPaused: examples.memoryPaused,
+    totals: { projectExamples: examples.totals.projectExamples, projectEvents: examples.totals.projectEvents,
+      projectMetadataBytes: examples.totals.projectMetadataBytes } };
+}
+
+/**
+ * True only when this record's own claim still matches the actual example row and
+ * nothing else independently owns those pixels. Anything short of that preserves
+ * the bytes; a preserved preview is reported, never silently dropped.
+ */
+function exclusivelyOwnedPreview(parsed: ParsedContext, recordId: string, projectId: string,
+  values: readonly unknown[]): OwnedPreviewClaim | null {
+  const claim = parsed.claims.find(candidate => candidate.recordId === recordId);
+  if (!claim) return null;
+  // Another saved record naming the same example is an independent reference.
+  if (parsed.records.some(row => row.recordId !== recordId && row.payload.reference?.exampleId === claim.exampleId)) return null;
+  // A witnessed comparison is independent evidence about the same image.
+  if (values.some(value => isExactDataRecord(value) && value.kind === 'event' && value.projectId === projectId
+    && isExactDataRecord(value.event) && value.event.exampleId === claim.exampleId)) return null;
+  const row = values.find(value => isExactDataRecord(value) && value.id === exampleKey(projectId, claim.exampleId));
+  if (!isExactDataRecord(row) || row.revision !== claim.exampleRevision
+    || !isExactDataRecord(row.example) || row.example.previewDigest !== claim.previewDigest) return null;
+  return claim;
 }
 
 function disposition(payload: ProjectContextPayloadV1, examples: ReadyExamples): ProjectContextRecordV1['disposition'] {
@@ -104,11 +199,11 @@ export async function loadProjectContextV1(projectId: string): Promise<ProjectCo
       const examples = inspectCreativeExampleStorageV1(projectId, projects, values, continuity);
       const parsed = parseContext(continuity, projectId);
       if (!parsed || examples.code !== 'ready') return refused('corrupt-store');
-      if (!same(checked, examples)) return refused('stale');
+      if (!same(projectScopedExamples(checked), projectScopedExamples(examples))) return refused('stale');
       const project = projects.find(project => project.id === projectId);
       if (!project) return refused('project-missing');
       return { code: 'ready', projectId, projectRevision: parsed.revision, brief: project.brief ?? null,
-        totals: examples.totals, paused: parsed.paused, records: parsed.records.map(row => ({
+        totals: examples.totals, paused: parsed.paused, fence: parsed.fence, records: parsed.records.map(row => ({
           id: row.recordId, projectId, assignmentId: row.assignmentId, revision: row.revision,
           createdAt: row.createdAt, updatedAt: row.updatedAt, payload: row.payload,
           disposition: parsed.paused || parsed.revoked.has(row.recordId) ? 'revoked' : disposition(row.payload, examples),
@@ -120,7 +215,7 @@ export async function loadProjectContextV1(projectId: string): Promise<ProjectCo
 /** Explicit project-scoped save; compared provenance must already be durably witnessed. */
 export async function saveProjectContextRecordV1(input: SaveProjectContextRecordV1): Promise<ProjectContextWriteResultV1> {
   const payload = parseProjectContextPayloadV1(input.payload);
-  if (!validId(input.projectId) || !validId(input.id) || input.id === 'state' || !payload
+  if (!validId(input.projectId) || !validId(input.id) || creativeContinuityReservedRecordIdV1(input.id) || !payload
     || !(input.assignmentId === null || validId(input.assignmentId)) || !positive(input.expectedProjectRevision)
     || !(input.expectedRevision === null || positive(input.expectedRevision))) return refused('invalid');
   // Copy caller data before crossing an await; later caller mutation cannot broaden the save.
@@ -133,7 +228,8 @@ export async function saveProjectContextRecordV1(input: SaveProjectContextRecord
       const examples = inspectCreativeExampleStorageV1(request.projectId, projects, values, continuity);
       const parsed = parseContext(continuity, request.projectId);
       if (examples.code !== 'ready' || !parsed) return refused('corrupt-store');
-      if (!same(checked, examples) || parsed.revision !== request.expectedProjectRevision) return refused('stale');
+      if (!same(projectScopedExamples(checked), projectScopedExamples(examples))
+        || parsed.revision !== request.expectedProjectRevision) return refused('stale');
       if (parsed.paused) return refused('context-paused');
       if (parsed.revoked.has(request.id)) return refused('record-revoked');
       if (request.assignmentId !== null && values.some(value => isExactDataRecord(value)
@@ -168,15 +264,20 @@ export async function saveProjectContextRecordV1(input: SaveProjectContextRecord
   } catch { return refused('storage-unavailable'); }
 }
 
-/** Delete destroys the saved record. Removing it from an Assignment is a separate in-memory action. */
+/**
+ * Delete destroys the saved record. Removing it from an Assignment is a separate
+ * in-memory action. A preview this record exclusively owns is destroyed in the
+ * same transaction; a shared or foreign preview is preserved and reported as
+ * preserved. This is never the Delete Reference cascade under another name.
+ */
 export async function deleteProjectContextRecordV1(input: Readonly<{
   projectId: string; id: string; expectedProjectRevision: number; expectedRevision: number;
 }>): Promise<ProjectContextWriteResultV1> {
-  if (!validId(input.projectId) || !validId(input.id) || input.id === 'state'
+  if (!validId(input.projectId) || !validId(input.id) || creativeContinuityReservedRecordIdV1(input.id)
     || !positive(input.expectedProjectRevision) || !positive(input.expectedRevision)) return refused('invalid');
   const request = { ...input };
   try {
-    return await runCreativeExampleTransactionV1('readwrite', (projects, values, _store, continuity, store) => {
+    return await runCreativeExampleTransactionV1('readwrite', (projects, values, exampleStore, continuity, store) => {
       if (!projects.some(project => project.id === request.projectId)) return refused('project-missing');
       const parsed = parseContext(continuity, request.projectId);
       if (!parsed) return refused('corrupt-store');
@@ -186,14 +287,72 @@ export async function deleteProjectContextRecordV1(input: Readonly<{
       if (row.revision !== request.expectedRevision) return refused('stale');
       const projectRevision = parsed.revision + 1;
       if (!positive(projectRevision)) return refused('quota');
+      const claim = parsed.claims.find(candidate => candidate.recordId === request.id);
+      const exclusive = exclusivelyOwnedPreview(parsed, request.id, request.projectId, values);
+      const reference = row.payload.reference;
+      const preview: ProjectContextPreviewDispositionV1 = exclusive ? 'deleted'
+        : !reference ? 'none'
+          : claim || parsed.shared.has(reference.exampleId) ? 'retained-shared' : 'retained-not-owned';
       const state = { id: key(request.projectId, 'state'), kind: 'context-state', projectId: request.projectId, revision: projectRevision };
       const tombstone = { id: JSON.stringify(['context-revoked', request.projectId, request.id]), projectId: request.projectId };
-      const after = [...continuity.filter(value => isExactDataRecord(value) && value.id !== row.id && value.id !== state.id), state, tombstone];
-      if (inspectCreativeExampleStorageV1(request.projectId, projects, values, after).code !== 'ready') return refused('quota');
-      store.delete(row.id); store.put(state); store.put(tombstone);
-      return { code: 'deleted', projectRevision, revision: row.revision };
+      const dropped = new Set([row.id, state.id, ...(claim ? [claim.id] : [])]);
+      const after = [...continuity.filter(value => isExactDataRecord(value) && !dropped.has(value.id as string)), state, tombstone];
+      // Deleting an owned preview must not rotate the global example epoch: that
+      // is what would stale every other project's live context.
+      const remainingExamples = exclusive
+        ? values.filter(value => !(isExactDataRecord(value) && value.id === exampleKey(request.projectId, exclusive.exampleId)))
+        : values;
+      if (inspectCreativeExampleStorageV1(request.projectId, projects, remainingExamples, after).code !== 'ready') return refused('quota');
+      store.delete(row.id);
+      if (claim) store.delete(claim.id);
+      if (exclusive) exampleStore.delete(exampleKey(request.projectId, exclusive.exampleId));
+      store.put(state); store.put(tombstone);
+      return { code: 'deleted', projectRevision, revision: row.revision, preview };
     });
   } catch { return refused('storage-unavailable'); }
+}
+
+/**
+ * Forget this project's companion context. Photos, versions, the project record
+ * and the explicit standing brief are preserved; a content-free per-project fence
+ * with a monotonic revision floor is retained so nothing written before Forget can
+ * be treated as current again. Neither global epoch rotates, so no other project
+ * is invalidated by one project's Forget.
+ */
+export async function forgetProjectContextV1(input: Readonly<{
+  projectId: string; expectedProjectRevision: number;
+}>): Promise<ProjectContextForgetResultV1> {
+  if (!validId(input.projectId) || !positive(input.expectedProjectRevision)) return { code: 'refused', reason: 'invalid' };
+  const request = { ...input };
+  try {
+    return await runCreativeExampleTransactionV1<ProjectContextForgetResultV1>('readwrite', (projects, values, exampleStore, continuity, store) => {
+      if (!projects.some(project => project.id === request.projectId)) return { code: 'refused', reason: 'project-missing' };
+      const parsed = parseContext(continuity, request.projectId);
+      if (!parsed) return { code: 'refused', reason: 'corrupt-store' };
+      if (parsed.revision !== request.expectedProjectRevision) return { code: 'refused', reason: 'stale' };
+      const projectRevision = parsed.revision + 1;
+      if (!positive(projectRevision)) return { code: 'refused', reason: 'quota' };
+      // Canonical primary keys stay the ownership authority; a damaged index
+      // field must not leave one project's sidecar behind or take another's.
+      const contextRows = continuity.filter(value => isExactDataRecord(value) && typeof value.id === 'string'
+        && creativeContinuityProjectIdV1(value.id) === request.projectId);
+      const companionRows = values.filter(value => isExactDataRecord(value) && typeof value.id === 'string'
+        && creativeCompanionProjectIdV1(value.id) === request.projectId);
+      const fence = { id: key(request.projectId, CREATIVE_CONTINUITY_PROJECT_LIFECYCLE_ID_V1), kind: 'context-lifecycle',
+        projectId: request.projectId, epoch: crypto.randomUUID(), revision: projectRevision };
+      const after = [...continuity.filter(value => !contextRows.includes(value)), fence];
+      const remaining = values.filter(value => !companionRows.includes(value));
+      if (!parseContext(after, request.projectId)
+        || inspectCreativeExampleStorageV1(request.projectId, projects, remaining, after).code !== 'ready') return { code: 'refused', reason: 'quota' };
+      const removed: ProjectContextForgetCountsV1 = { records: parsed.records.length,
+        previews: companionRows.filter(value => isExactDataRecord(value) && value.kind === 'example').length,
+        events: companionRows.filter(value => isExactDataRecord(value) && value.kind === 'event').length };
+      for (const value of contextRows) if (isExactDataRecord(value) && typeof value.id === 'string') store.delete(value.id);
+      for (const value of companionRows) if (isExactDataRecord(value) && typeof value.id === 'string') exampleStore.delete(value.id);
+      store.put(fence);
+      return { code: 'forgotten', projectRevision, fence: { epoch: fence.epoch, revision: fence.revision }, removed };
+    });
+  } catch { return { code: 'refused', reason: 'storage-unavailable' }; }
 }
 
 export interface ProjectContextSelectionV1 {
@@ -231,10 +390,14 @@ function captureContext(selection: ProjectContextSelectionV1, projects: readonly
   const legacyLifecycle = values.find(value => isExactDataRecord(value) && value.id === 'lifecycle');
   const contextLifecycle = continuity.find(value => isExactDataRecord(value) && value.id === 'lifecycle');
   const epochs = canonicalStableJson({ legacy: isExactDataRecord(legacyLifecycle) ? legacyLifecycle.epoch : null,
-    context: isExactDataRecord(contextLifecycle) ? contextLifecycle.epoch : null }, canonicalBudget);
+    context: isExactDataRecord(contextLifecycle) ? contextLifecycle.epoch : null,
+    // One project's Forget is visible here and nowhere else; the global epochs
+    // deliberately stay put so unrelated projects keep their live tickets.
+    project: creativeContinuityProjectEpochV1(continuity, selection.projectId) }, canonicalBudget);
   const brief = selection.briefRevision === null ? null : project.brief ?? null;
   return { parsed, examples, brief, epochs,
-    fingerprint: canonicalStableJson({ projectId: selection.projectId, brief, epochs, localContext, examples }, canonicalBudget) };
+    fingerprint: canonicalStableJson({ projectId: selection.projectId, brief, epochs, localContext,
+      examples: projectScopedExamples(examples) }, canonicalBudget) };
 }
 
 /** Explicit inclusion snapshot, never an execution or provider-sharing grant. */
@@ -251,7 +414,7 @@ export async function readProjectContextV1(input: ProjectContextSelectionV1): Pr
     if (checked.code !== 'ready') return { status: 'unavailable', reason: 'reference-unavailable' };
     const capture = await runCreativeExampleTransactionV1('readonly', (projects, values, _store, continuity) =>
       captureContext(selection, projects, values, continuity));
-    if (!capture || !same(capture.examples, checked)) return { status: 'stale', reason: 'stale' };
+    if (!capture || !same(projectScopedExamples(capture.examples), projectScopedExamples(checked))) return { status: 'stale', reason: 'stale' };
     const dependencies: ContextDependencyV1[] = [];
     for (const selected of selection.records) {
       const row = capture.parsed.records.find(row => row.recordId === selected.id);
@@ -390,7 +553,7 @@ export async function saveProjectDirectionWithExampleV1(input: SaveProjectContex
   exampleInput: CreativeProjectExampleV1, preview: Blob): Promise<ProjectContextWriteResultV1> {
   const payload = parseProjectContextPayloadV1(input.payload);
   const example = parseCreativeProjectExampleV1(exampleInput);
-  if (!validId(input.projectId) || !validId(input.id) || input.id === 'state' || !payload || payload.kind !== 'direction'
+  if (!validId(input.projectId) || !validId(input.id) || creativeContinuityReservedRecordIdV1(input.id) || !payload || payload.kind !== 'direction'
     || !example || example.projectId !== input.projectId || example.assignmentId !== input.assignmentId
     || payload.reference.exampleId !== example.id || payload.reference.previewDigest !== example.previewDigest
     || !positive(input.expectedProjectRevision) || !(input.expectedRevision === null || positive(input.expectedRevision))) return refused('invalid');
@@ -418,13 +581,23 @@ export async function saveProjectDirectionWithExampleV1(input: SaveProjectContex
       const state = { id: key(request.projectId, 'state'), kind: 'context-state', projectId: request.projectId, revision: projectRevision };
       const after = unchanged ? [...continuity]
         : [...continuity.filter(value => isExactDataRecord(value) && value.id !== row.id && value.id !== state.id), row, state];
+      // Ownership is claimed only for a preview this save creates. Naming an
+      // already saved example never takes ownership of someone else's bytes.
+      const existingExample = values.some(value => isExactDataRecord(value) && value.id === exampleKey(request.projectId, example.id));
+      const claim = existingExample || parsed.shared.has(example.id)
+        || parsed.claims.some(candidate => candidate.exampleId === example.id) ? null
+        : { id: claimKey(request.projectId, example.id), kind: 'context-owned-preview', projectId: request.projectId,
+          assignmentId: request.assignmentId, recordId: request.id, exampleId: example.id, exampleRevision: 1,
+          previewDigest: example.previewDigest };
+      if (claim) after.push(claim);
       const lifecycle = continuity.find(value => isExactDataRecord(value) && value.id === 'lifecycle')
         ?? { id: 'lifecycle', epoch: crypto.randomUUID() };
       if (!continuity.includes(lifecycle)) after.push(lifecycle);
       if (!parseContext(after, request.projectId)) return refused('quota');
-      const saved = commitPreparedCreativeExampleSaveV1(prepared.ticket, projects, values, exampleStore, after);
+      const saved = commitPreparedCreativeExampleSaveV1(prepared.ticket, projects, values, exampleStore, after, store);
       if (saved.code === 'refused') return refused(saved.reason === 'quota' ? 'quota' : saved.reason === 'stale' ? 'stale' : 'reference-unavailable');
       if (!unchanged) { store.put(row); store.put(state); }
+      if (claim) store.put(claim);
       if (!continuity.includes(lifecycle)) store.put(lifecycle);
       return { code: unchanged && saved.code === 'unchanged' ? 'unchanged' : 'saved', revision, projectRevision };
     });

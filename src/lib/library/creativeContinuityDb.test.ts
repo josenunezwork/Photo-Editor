@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { pngFixture } from '@/lib/referenceImages/testFixtures';
-import { appendCreativeMemoryEventV1, loadCreativeExamplesV1, deleteCreativeExampleV1, revokeCreativeMemorySettlementV1, saveCreativeExampleV1 } from './creativeExampleDb';
+import { appendCreativeMemoryEventV1, commitPreparedCreativeExampleSaveV1, loadCreativeExamplesV1, deleteCreativeExampleV1, prepareCreativeExampleSaveV1, revokeCreativeMemorySettlementV1, saveCreativeExampleV1 } from './creativeExampleDb';
 import { clearCreativeExampleDataV1, readProjectIncarnationV1, loadProjectStrict, runCreativeExampleTransactionV1, mutateProject, saveProject } from './libraryDb';
-import { deleteProjectContextRecordV1, loadProjectContextV1, pushProjectDocumentVersionWithCurrentContextV1, readProjectContextV1, resolveProjectContextMaterialV1, withCurrentProjectContextV1, saveProjectDirectionWithExampleV1, saveProjectContextRecordV1, type ProjectContextTicketV1, type SaveProjectContextRecordV1 } from './creativeContinuityDb';
+import { deleteProjectContextRecordV1, forgetProjectContextV1, loadProjectContextV1, pushProjectDocumentVersionWithCurrentContextV1, readProjectContextV1, resolveProjectContextMaterialV1, withCurrentProjectContextV1, saveProjectDirectionWithExampleV1, saveProjectContextRecordV1, type ProjectContextTicketV1, type SaveProjectContextRecordV1 } from './creativeContinuityDb';
 
 let example: CreativeProjectExampleV1;
 const request = (id = 'direction'): SaveProjectContextRecordV1 => ({ projectId: 'project', id, assignmentId: null,
@@ -82,7 +82,8 @@ describe('explicit canonical project context persistence', () => {
   it('retains a content-free tombstone on Delete and refuses delayed recreation', async () => {
     await saveProjectContextRecordV1(request());
     expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'direction', expectedProjectRevision: 2, expectedRevision: 1 }))
-      .toEqual({ code: 'deleted', projectRevision: 3, revision: 1 });
+      // The direction named an example that was already saved, so its bytes are not this record's to destroy.
+      .toEqual({ code: 'deleted', projectRevision: 3, revision: 1, preview: 'retained-not-owned' });
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
     expect(await saveProjectContextRecordV1({ ...request(), expectedProjectRevision: 3 })).toEqual({ code: 'refused', reason: 'record-revoked' });
     const values = await runCreativeExampleTransactionV1('readonly', (_projects, _examples, _store, continuity) => continuity);
@@ -381,5 +382,244 @@ describe('atomic Save Direction with a new example', () => {
     const examples = await loadCreativeExamplesV1('project');
     if (examples.code !== 'ready') throw new Error('Expected examples');
     expect(examples.examples).toHaveLength(1);
+  });
+});
+
+
+describe('CP12 explicit preview ownership and honest direction deletion', () => {
+  const ownedDirection = (id = 'owned-direction', exampleId = 'owned-example'): SaveProjectContextRecordV1 => ({
+    projectId: 'project', id, assignmentId: null, expectedProjectRevision: 1, expectedRevision: null,
+    payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'direction', property: 'temperature',
+      name: 'Quiet warmth', reference: { exampleId, previewDigest: example.previewDigest } },
+  });
+  const ownedExample = (id = 'owned-example'): CreativeProjectExampleV1 => ({ ...example, id, candidateId: `candidate-${id}` });
+  const exampleIds = async (projectId = 'project') => {
+    const loaded = await loadCreativeExamplesV1(projectId);
+    if (loaded.code !== 'ready') throw new Error(`Expected examples for ${projectId}`);
+    return loaded.examples.map(row => row.example.id).sort();
+  };
+
+  it('deletes a direction and the preview it exclusively created in one transaction', async () => {
+    expect(await saveProjectDirectionWithExampleV1(ownedDirection(), ownedExample(), pngFixture())).toMatchObject({ code: 'saved' });
+    expect(await exampleIds()).toEqual(['example', 'owned-example']);
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'owned-direction', expectedProjectRevision: 2, expectedRevision: 1 }))
+      .toEqual({ code: 'deleted', projectRevision: 3, revision: 1, preview: 'deleted' });
+    expect(await exampleIds()).toEqual(['example']);
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
+  });
+
+  it('does not delete a preview the direction only named', async () => {
+    expect(await saveProjectContextRecordV1(request())).toMatchObject({ code: 'saved' });
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'direction', expectedProjectRevision: 2, expectedRevision: 1 }))
+      .toMatchObject({ code: 'deleted', preview: 'retained-not-owned' });
+    expect(await exampleIds()).toEqual(['example']);
+  });
+
+  it('preserves an owned preview a second saved record independently references', async () => {
+    await saveProjectDirectionWithExampleV1(ownedDirection(), ownedExample(), pngFixture());
+    expect(await saveProjectContextRecordV1({ projectId: 'project', id: 'written', assignmentId: null,
+      expectedProjectRevision: 2, expectedRevision: null,
+      payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'written',
+        text: 'Keep the shadows natural', reference: { exampleId: 'owned-example', previewDigest: example.previewDigest } } })).toMatchObject({ code: 'saved' });
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'owned-direction', expectedProjectRevision: 3, expectedRevision: 1 }))
+      .toMatchObject({ code: 'deleted', preview: 'retained-shared' });
+    expect(await exampleIds()).toEqual(['example', 'owned-example']);
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ id: 'written' }] });
+  });
+
+  it('preserves an owned preview a witnessed comparison depends on', async () => {
+    await saveProjectDirectionWithExampleV1(ownedDirection(), ownedExample(), pngFixture());
+    expect(await appendCreativeMemoryEventV1('project', 'assignment', { version: 'creative-memory-event-v1', eventId: 'event',
+      exampleId: 'owned-example', settlementId: 'settlement', comparedProperty: 'temperature', verdict: 'support',
+      sourceDigest: 'b'.repeat(64), createdAt: 2 })).toMatchObject({ code: 'saved' });
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'owned-direction', expectedProjectRevision: 2, expectedRevision: 1 }))
+      .toMatchObject({ code: 'deleted', preview: 'retained-shared' });
+    expect(await exampleIds()).toEqual(['example', 'owned-example']);
+  });
+
+  it('lets an explicit standalone Save Example revoke the exclusive claim', async () => {
+    await saveProjectDirectionWithExampleV1(ownedDirection(), ownedExample(), pngFixture());
+    expect(await saveCreativeExampleV1(ownedExample(), pngFixture())).toMatchObject({ code: 'unchanged' });
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'owned-direction', expectedProjectRevision: 2, expectedRevision: 1 }))
+      .toMatchObject({ code: 'deleted', preview: 'retained-shared' });
+    expect(await exampleIds()).toEqual(['example', 'owned-example']);
+  });
+
+  it('does not claim ownership of an example that was already saved independently', async () => {
+    await saveCreativeExampleV1(ownedExample(), pngFixture());
+    await saveProjectDirectionWithExampleV1(ownedDirection(), ownedExample(), pngFixture());
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'owned-direction', expectedProjectRevision: 2, expectedRevision: 1 }))
+      .toMatchObject({ code: 'deleted', preview: 'retained-not-owned' });
+    expect(await exampleIds()).toEqual(['example', 'owned-example']);
+  });
+
+  it('charges the ownership claim against the same combined project and global budget', async () => {
+    await saveProject({ id: 'other', name: 'Other', createdAt: 1, updatedAt: 1, documents: [] });
+    const before = await loadProjectContextV1('other');
+    if (before.code !== 'ready') throw new Error('Expected the other project inventory');
+    await saveProjectDirectionWithExampleV1(ownedDirection(), ownedExample(), pngFixture());
+    const after = await loadProjectContextV1('other');
+    if (after.code !== 'ready') throw new Error('Expected the other project inventory');
+    // Another project's ownership claim is still global metadata, and it is not this project's metadata.
+    expect(after.totals.totalMetadataBytes).toBeGreaterThan(before.totals.totalMetadataBytes);
+    expect(after.totals.projectMetadataBytes).toBe(before.totals.projectMetadataBytes);
+    const owner = await loadProjectContextV1('project');
+    if (owner.code !== 'ready') throw new Error('Expected the owning project inventory');
+    expect(owner.totals.projectMetadataBytes).toBeGreaterThan(before.totals.projectMetadataBytes);
+  });
+
+  it('refuses a saved record that tries to occupy a reserved storage identity', async () => {
+    for (const id of ['state', 'lifecycle', 'owned-preview:example']) {
+      expect(await saveProjectContextRecordV1({ ...request(), id })).toEqual({ code: 'refused', reason: 'invalid' });
+    }
+  });
+});
+
+
+describe('CP12 project Forget', () => {
+  const secondProject = 'other-project';
+  const directionFor = (projectId: string, id: string, exampleId: string, previewDigest: string): SaveProjectContextRecordV1 => ({
+    projectId, id, assignmentId: null, expectedProjectRevision: 1, expectedRevision: null,
+    payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'direction', property: 'temperature',
+      name: 'Quiet warmth', reference: { exampleId, previewDigest } },
+  });
+  const continuity = () => runCreativeExampleTransactionV1('readonly', (_projects, _examples, _store, rows) => rows);
+  const companions = () => runCreativeExampleTransactionV1('readonly', (_projects, rows) => rows);
+
+  async function seedSecondProject() {
+    await saveProject({ id: secondProject, name: 'Other project', createdAt: 1, updatedAt: 1, documents: [],
+      brief: { objective: 'Cool light', keep: [], avoid: [], successChecks: [], updatedAt: 1 } });
+    const other: CreativeProjectExampleV1 = { ...example, id: 'other-example', projectId: secondProject, candidateId: 'other-candidate' };
+    expect(await saveProjectDirectionWithExampleV1(directionFor(secondProject, 'other-direction', other.id, other.previewDigest), other, pngFixture()))
+      .toMatchObject({ code: 'saved' });
+  }
+
+  it('removes only this project’s companion context and keeps a content-free fence', async () => {
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [{ id: 'doc', title: 'Photo',
+      width: 2, height: 2, layerCount: 1, thumbnail: '', source: { kind: 'snapshot', tileDocumentId: 'head' }, addedAt: 1 }],
+      brief: { objective: 'Natural light', keep: [], avoid: [], successChecks: [], updatedAt: 1 } });
+    await seedSecondProject();
+    await saveProjectContextRecordV1(request());
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 2 }))
+      .toEqual({ code: 'forgotten', projectRevision: 3, fence: { epoch: expect.any(String), revision: 3 },
+        removed: { records: 1, previews: 1, events: 0 } });
+    const forgotten = await loadProjectContextV1('project');
+    expect(forgotten).toMatchObject({ code: 'ready', records: [], projectRevision: 3,
+      brief: { objective: 'Natural light' }, fence: { revision: 3 } });
+    // Photos, versions, the project record and the human-authored brief all survive.
+    expect((await loadProjectStrict('project'))?.documents).toHaveLength(1);
+    const fence = (await continuity()).filter(row => typeof row === 'object' && row !== null && (row as { projectId?: unknown }).projectId === 'project');
+    expect(fence).toEqual([{ id: JSON.stringify(['context', 'project', 'lifecycle']), kind: 'context-lifecycle',
+      projectId: 'project', epoch: expect.any(String), revision: 3 }]);
+    expect(JSON.stringify(fence)).not.toContain('Warm daylight');
+    // The other project keeps its saved direction, its preview and its own revision.
+    expect(await loadProjectContextV1(secondProject)).toMatchObject({ code: 'ready', projectRevision: 2,
+      records: [{ id: 'other-direction', disposition: 'usable' }] });
+    const others = await loadCreativeExamplesV1(secondProject);
+    expect(others).toMatchObject({ code: 'ready', examples: [{ example: { id: 'other-example' } }] });
+  });
+
+  it('keeps the project revision monotonic across later writes', async () => {
+    await saveProjectContextRecordV1(request());
+    await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 2 });
+    // An expectation captured before Forget can never match again.
+    expect(await saveProjectContextRecordV1({ ...request('later'), expectedProjectRevision: 2 })).toEqual({ code: 'refused', reason: 'stale' });
+    await saveCreativeExampleV1(example, pngFixture());
+    expect(await saveProjectContextRecordV1({ ...request('later'), expectedProjectRevision: 3 })).toEqual({ code: 'saved', revision: 1, projectRevision: 4 });
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', projectRevision: 4, fence: { revision: 3 } });
+  });
+
+  it('refuses a stale expectation and leaves no partial state when the write aborts', async () => {
+    await saveProjectContextRecordV1(request());
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 })).toEqual({ code: 'refused', reason: 'stale' });
+    expect(await forgetProjectContextV1({ projectId: 'missing', expectedProjectRevision: 2 })).toEqual({ code: 'refused', reason: 'project-missing' });
+    const before = { continuity: await continuity(), companions: await companions() };
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
+      const result = put.apply(this, args);
+      if (this.name === 'creativeContinuity') this.transaction.abort();
+      return result;
+    });
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 2 })).toEqual({ code: 'refused', reason: 'storage-unavailable' });
+    vi.restoreAllMocks();
+    expect(await continuity()).toEqual(before.continuity);
+    expect(await companions()).toEqual(before.companions);
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ id: 'direction' }] });
+  });
+
+  it('refuses a prepared example write that straddles Forget without rotating a global epoch', async () => {
+    const fresh: CreativeProjectExampleV1 = { ...example, id: 'prepared-example', candidateId: 'prepared-candidate' };
+    const before = (await companions()).find(row => typeof row === 'object' && row !== null && (row as { id?: unknown }).id === 'lifecycle');
+    const prepared = await prepareCreativeExampleSaveV1(fresh, pngFixture());
+    if (prepared.code !== 'ready') throw new Error('Expected a prepared example');
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 })).toMatchObject({ code: 'forgotten' });
+    expect(await runCreativeExampleTransactionV1('readwrite', (projects, values, store, rows, contextStore) =>
+      commitPreparedCreativeExampleSaveV1(prepared.ticket, projects, values, store, rows, contextStore)))
+      .toEqual({ code: 'refused', reason: 'stale' });
+    expect((await companions()).find(row => typeof row === 'object' && row !== null && (row as { id?: unknown }).id === 'lifecycle')).toEqual(before);
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [] });
+  });
+
+  it('stales the forgotten project’s pending ticket while another project’s ticket stays usable', async () => {
+    await seedSecondProject();
+    await saveProjectContextRecordV1(request());
+    const forgotten = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 2,
+      records: [{ id: 'direction', revision: 1 }], briefRevision: null });
+    const retained = await readProjectContextV1({ projectId: secondProject, expectedProjectRevision: 2,
+      records: [{ id: 'other-direction', revision: 1 }], briefRevision: 1 });
+    if (forgotten.status !== 'current' || retained.status !== 'current') throw new Error('Expected two current tickets');
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 2 })).toMatchObject({ code: 'forgotten' });
+    const forgottenTail = vi.fn(() => 'native-result');
+    expect(await withCurrentProjectContextV1(forgotten.ticket, forgotten.manifest.manifestDigest, forgottenTail)).toMatchObject({ status: 'stale' });
+    expect(forgottenTail).not.toHaveBeenCalled();
+    // Forgetting one project must not withdraw an unrelated project's reviewed context.
+    const retainedTail = vi.fn(() => 'native-result');
+    expect(await withCurrentProjectContextV1(retained.ticket, retained.manifest.manifestDigest, retainedTail))
+      .toEqual({ status: 'action-ran', value: 'native-result', storage: 'completed' });
+    expect(await resolveProjectContextMaterialV1(retained.ticket, retained.manifest.manifestDigest)).toMatchObject({ status: 'current' });
+  });
+
+  it('refuses a final Keep bound to the forgotten project and keeps the other project’s Keep authority', async () => {
+    const document = (id: string) => ({ id, title: 'Photo', width: 2, height: 2, layerCount: 1, thumbnail: '',
+      source: { kind: 'snapshot' as const, tileDocumentId: `${id}-head` }, addedAt: 1 });
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [document('doc')] });
+    await saveProject({ id: secondProject, name: 'Other project', createdAt: 1, updatedAt: 1, documents: [document('other-doc')] });
+    const incarnations = { project: await readProjectIncarnationV1('project'), other: await readProjectIncarnationV1(secondProject) };
+    const forgotten = await readProjectContextV1({ projectId: 'project', expectedProjectRevision: 1, records: [], briefRevision: null });
+    const retained = await readProjectContextV1({ projectId: secondProject, expectedProjectRevision: 1, records: [], briefRevision: null });
+    if (forgotten.status !== 'current' || retained.status !== 'current' || !incarnations.project || !incarnations.other) throw new Error('Expected two current tickets');
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 })).toMatchObject({ code: 'forgotten' });
+    const options = (refId: string, incarnation: string, read: Extract<typeof forgotten, { status: 'current' }>) => ({
+      expectedHeadTileDocumentId: `${refId}-head`, expectedHeadRevisionAtAdd: null, expectedVersionCount: 0,
+      expectedProjectUpdatedAt: 1, expectedProjectIncarnation: incarnation, contextTicket: read.ticket,
+      expectedContextManifestDigest: read.manifest.manifestDigest, assertMaySave: () => true });
+    expect(await pushProjectDocumentVersionWithCurrentContextV1('project', 'doc', { tileDocumentId: 'new-head', estimatedBytes: 16 }, 'version', 2,
+      options('doc', incarnations.project, forgotten))).toEqual({ status: 'refused', reason: 'context-moved' });
+    expect((await loadProjectStrict('project'))?.documents[0].versions).toBeUndefined();
+    expect(await pushProjectDocumentVersionWithCurrentContextV1(secondProject, 'other-doc', { tileDocumentId: 'other-new-head', estimatedBytes: 16 }, 'version', 2,
+      options('other-doc', incarnations.other, retained))).toMatchObject({ status: 'changed' });
+  });
+
+  it('does not stale an unrelated project when combined usage changes', async () => {
+    await seedSecondProject();
+    const retained = await readProjectContextV1({ projectId: secondProject, expectedProjectRevision: 2,
+      records: [{ id: 'other-direction', revision: 1 }], briefRevision: 1 });
+    if (retained.status !== 'current') throw new Error('Expected a current ticket');
+    // Both of these move the combined byte totals without touching this project.
+    expect(await saveProjectContextRecordV1(request())).toMatchObject({ code: 'saved' });
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 2 })).toMatchObject({ code: 'forgotten' });
+    const tail = vi.fn(() => 'native-result');
+    expect(await withCurrentProjectContextV1(retained.ticket, retained.manifest.manifestDigest, tail))
+      .toEqual({ status: 'action-ran', value: 'native-result', storage: 'completed' });
+    expect(tail).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the fence in place for Erase Local Data to clear with everything else', async () => {
+    await saveProjectContextRecordV1(request());
+    await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 2 });
+    expect(await clearCreativeExampleDataV1()).toBe(true);
+    expect(await continuity()).toEqual([{ id: 'lifecycle', epoch: expect.any(String) }]);
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [], fence: null,
+      brief: { objective: 'Natural light' } });
   });
 });
