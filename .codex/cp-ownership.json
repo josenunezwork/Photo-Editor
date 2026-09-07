@@ -397,7 +397,6 @@
         "src/ui/projects/ProjectDetail.test.ts",
         "src/ui/panels/ProjectPanel.tsx",
         "src/ui/panels/ProjectPanel.test.tsx",
-        "src/ui/hub/ProjectHub.tsx",
         "src/ui/projects/ProjectCleanupNotice.tsx",
         "src/ui/projects/ProjectCleanupNotice.test.tsx",
         "src/ui/projects/projectCleanupCopy.ts"
@@ -409,6 +408,26 @@
       "files": [
         "src/engine/Compositor.ts",
         "src/engine/Compositor.adjustmentMasks.parity.browser.test.ts"
+      ]
+    },
+    "CP17": {
+      "agent": "navigation_surface",
+      "worktree": "/private/tmp/cp17-entry",
+      "files": [
+        "src/lib/shell/askEntryRouting.ts",
+        "src/lib/shell/askEntryRouting.test.ts",
+        "src/lib/shell/askWorkspaceDraft.ts",
+        "src/lib/shell/askWorkspaceDraft.test.ts",
+        "src/lib/shell/askEntryCopy.ts",
+        "src/ui/layout/LocalAgentRunShortcut.tsx",
+        "src/ui/layout/LocalAgentRunShortcut.test.tsx",
+        "src/ui/layout/MenuBar.tsx",
+        "src/ui/layout/CommandPalette.tsx",
+        "src/ui/layout/commandPaletteAgentOffer.ts",
+        "src/ui/layout/commandPaletteAgentOffer.test.ts",
+        "src/ui/panels/AutomationPanel.tsx",
+        "src/ui/hub/ProjectHub.tsx",
+        "src/ui/hub/ProjectHub.ask.test.tsx"
       ]
     }
   }

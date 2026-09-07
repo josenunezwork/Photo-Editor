@@ -26,7 +26,7 @@ CP10 fresh M5 Pro/ANGLE Metal profile: four scenarios pass. Five plain warm samp
 
 ## Initial exact production ownership
 
-The [machine-readable exact file manifest](cp-ownership.json) reserves 282 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
+The [machine-readable exact file manifest](cp-ownership.json) reserves 295 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
 
 CP01 alone owns these files under `src/lib/automation/agent/creativePartner/`: `assignmentTypes.ts`, `assignmentValidation.ts`, `assignmentCanonical.ts`, `assignmentEvents.ts`, `assignmentView.ts`, `assignmentPorts.ts`, `assignmentFixtures.ts`, `assignmentValidation.test.ts`, `assignmentCanonical.test.ts`. Fixtures are test-only. CP00 owns the native proof test named above.
 
@@ -75,3 +75,5 @@ Each packet needs actual mounted, native, artifact/privacy, performance and qual
 **W2 representation decision:** after read-only native algebra/resource review, implement one mask application after each complete local adjustment stack: `Pi = mix(Pi-1, Li(Pi-1), mi)`. Use native masked backdrop adjustment layers; do not pass masks as per-effect selection clipping or duplicate exponential prefix groups. CP19-native-masks owns the two-file core proof. CP01/06/02 extend private IDs/compiler/resources only after core proof. Initial protection remains opaque native-reference restoration with separate exact endpoint proof. W1/S2/S3 stay available while this new backend qualifies.
 
 **Mounted gates:** `npm run verify` passes at `24a74ead` with the explicit Node24.20.0 executable path; standalone privacy passes. Bundle gate is red (boot531.95/524kB, Agent521.67/487kB), under matched-baseline investigation without fence changes. CP11 independently passes30nativeS2/S3cells bothbackends/all7ops on9x5fixtures. First public Ask case exposes ring/source observer invalidation; CP19 fixes before repeating.
+
+**Entry ownership:** CP17 now owns the fourteen exact general Ask navigation/mailbox files, including ProjectHub transferred after the cleanup owner completed. Immediate phase adds a real no-photo public Hub entry and isolated draft intake without automatic submission. Existing recipe/Studio/project-specific legacy handoffs keep their recipient until separately qualified. CP19 retains AppShell/layout/private Ask host composition.
