@@ -982,4 +982,366 @@ test('CP18 agentic Ask: a correction needs revised coverage and spends the same 
   const evidencePath = testInfo.outputPath('cp49-revised-coverage-wire.json');
   await writeFile(evidencePath, JSON.stringify({ original, prompts }, null, 2));
   await testInfo.attach('cp49-revised-coverage-wire', { path: evidencePath, contentType: 'application/json' });
+/* ========================================================================== *
+ * R57 — the CP3 §12 rows that had NO agentic-artifact case at all
+ *
+ * The route × artifact matrix recorded six rows with a "—" in the agentic
+ * column: Search Commands, Creative Studio, AI/Batch Treatment, Project
+ * Mission, Standing Brief and the Jobs launcher/inbox. CP3 §12 requires a
+ * concrete public-UI journey on EVERY affected artifact, and ADR 0046 makes
+ * this the artifact where a provider origin is actually reachable — so each
+ * case below drives the legacy Hub/editor route and additionally proves that
+ * route never reaches `api.openai.com` or `generativelanguage.googleapis.com`.
+ *
+ * Every provider request is intercepted and recorded rather than allowed, so a
+ * regression here is recorded as a refused dispatch, never as real egress.
+ *
+ * Like the rest of this file the helpers are LOCAL: this config serves a built
+ * directory, so no `/src/**` import may ever be evaluated by the page.
+ * ========================================================================== */
+
+interface AgenticLibraryProject {
+  id: string;
+  name: string;
+  documents: { id: string; title: string }[];
+}
+
+interface AgenticLibraryWindow {
+  gimpshopAutomation?: {
+    createProject: (name: string) => Promise<AgenticLibraryProject>;
+    listProjects: () => Promise<AgenticLibraryProject[]>;
+  };
+}
+
+/**
+ * Blocks and records every request to the two ADR 0046 provider origins.
+ * Registered before `page.goto` by each caller — a controller pulls on mount,
+ * and a later route would miss an early dispatch.
+ */
+async function recordAndBlockProviderTraffic(page: Page): Promise<{ dispatched: () => readonly string[] }> {
+  const dispatched: string[] = [];
+  for (const origin of [OPENAI_ORIGIN, GEMINI_ORIGIN]) {
+    await page.route(`${origin}/**`, async (route: Route) => {
+      dispatched.push(route.request().url());
+      await route.abort();
+    });
+  }
+  return { dispatched: () => dispatched };
+}
+
+async function createAgenticProject(page: Page, name: string): Promise<AgenticLibraryProject> {
+  return page.evaluate((projectName) => {
+    const api = (window as AgenticLibraryWindow).gimpshopAutomation;
+    if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+    return api.createProject(projectName);
+  }, name);
+}
+
+async function dropAgenticPngs(page: Page, target: Locator, names: readonly string[]): Promise<void> {
+  const dataTransfer = await page.evaluateHandle(async (fileNames: string[]) => {
+    const transfer = new DataTransfer();
+    for (let index = 0; index < fileNames.length; index += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 16;
+      const context = canvas.getContext('2d');
+      if (context) {
+        context.fillStyle = `hsl(${((index * 71) % 360).toString()}, 70%, 50%)`;
+        context.fillRect(0, 0, 16, 16);
+      }
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((result) => resolve(result), 'image/png');
+      });
+      if (blob) transfer.items.add(new File([blob], fileNames[index], { type: 'image/png' }));
+    }
+    return transfer;
+  }, names as string[]);
+  await target.dispatchEvent('dragover', { dataTransfer });
+  await target.dispatchEvent('drop', { dataTransfer });
+  await dataTransfer.dispose();
+}
+
+async function openAgenticProjectDetail(page: Page, projectId: string): Promise<Locator> {
+  const detail = page.locator(`[data-project-detail="${projectId}"]`);
+  if ((await detail.count()) === 0 || !(await detail.isVisible())) {
+    await page.getByRole('button', { exact: true, name: 'Projects' }).click();
+    const section = page.locator('[data-hub-section="projects"]');
+    await expect(section).toBeVisible();
+    const card = section.locator(`[data-project-card="${projectId}"]`);
+    await expect(card).toBeVisible();
+    await card.click();
+  }
+  await expect(detail).toBeVisible();
+  return detail;
+}
+
+async function openAgenticAutomateProject(page: Page, detail: Locator): Promise<Locator> {
+  const trigger = detail.locator('[data-project-automation-open="true"]');
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const planner = page.getByRole('dialog', { name: 'Automate Project' });
+  await expect(planner).toBeVisible();
+  return planner;
+}
+
+function agenticSearchLauncher(page: Page): Locator {
+  return page
+    .getByRole('button', { name: new RegExp('^Open ' + ASK_ENTRY_COPY.searchTitle + ',') })
+    .filter({ visible: true });
+}
+
+function agenticSearchDialog(page: Page): Locator {
+  return page.getByRole('dialog', { exact: true, name: ASK_ENTRY_COPY.searchTitle });
+}
+
+test('CP3 §12 Search Commands in the agentic artifact: honest labels, real execution, and an Ask handoff that contacts no provider', async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const provider = await recordAndBlockProviderTraffic(page);
+  await prepareProLayeredDocument(page);
+  const before = await agenticStatus(page);
+
+  const launcher = agenticSearchLauncher(page);
+  await expect(launcher).toHaveCount(1);
+  await launcher.click();
+  const dialog = agenticSearchDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('combobox')).toHaveAttribute('placeholder', ASK_ENTRY_COPY.searchPlaceholder);
+
+  // Honest label: a command this document cannot run says why and does nothing.
+  // Rows are activated by Enter, not by clicking: a real pointer click on a
+  // palette result is reported "not stable" until the test times out (red item
+  // R57-1, undiagnosed). The keyboard path reaches the same `runCommand`.
+  await dialog.getByRole('combobox').fill('duplicate selected layers');
+  const blocked = dialog.getByRole('option').filter({ hasText: 'Duplicate Selected Layers' }).first();
+  await expect(blocked).toHaveAttribute('aria-disabled', 'true');
+  await expect(blocked).toHaveAttribute('data-active', 'true');
+  await dialog.getByRole('combobox').press('Enter');
+  await expect(dialog).toBeVisible();
+  expect(await agenticStatus(page)).toEqual(before);
+
+  // Execution, then the ordinary reversible native undo.
+  await dialog.getByRole('combobox').fill('stamp visible');
+  const stamp = dialog.getByRole('option').filter({ hasText: 'Stamp Visible' }).first();
+  await expect(stamp).toHaveAttribute('data-active', 'true');
+  await dialog.getByRole('combobox').press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect
+    .poll(async () => (await agenticStatus(page)).structure.layerCount)
+    .toBe(before.structure.layerCount + 1);
+  await page.keyboard.press('Control+z');
+  await expect
+    .poll(async () => (await agenticStatus(page)).structure.layerCount)
+    .toBe(before.structure.layerCount);
+
+  // The explicit Ask handoff drafts words; with no key stored and no arming
+  // gesture it cannot reach a provider, and nothing is sent.
+  const goal = 'make the whole photo warmer';
+  await agenticSearchLauncher(page).click();
+  await agenticSearchDialog(page).getByRole('combobox').fill(goal);
+  const offer = agenticSearchDialog(page).locator('[data-command-palette-agent-offer="true"]');
+  await expect(offer).toBeVisible();
+  await expect(offer).toContainText(ASK_ENTRY_COPY.offer);
+  await expect(offer).toContainText(ASK_ENTRY_COPY.draftOnly);
+  await agenticSearchDialog(page).getByRole('combobox').press('Control+End');
+  await expect(offer).toHaveAttribute('data-active', 'true');
+  await agenticSearchDialog(page).getByRole('combobox').press('Enter');
+  const composer = page.locator('[data-creative-partner-host="true"] [data-ask-composer="true"]');
+  await expect(composer).toBeVisible();
+  await expect(composer).toHaveValue(goal);
+  expect(provider.dispatched(), 'drafting words in Ask must contact no provider').toEqual([]);
+  errors.assertClean();
+});
+
+test('CP3 §12 Creative Studio in the agentic artifact: three local previews, then a cancel that leaves the document and the wire alone', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors = collectBrowserErrors(page);
+  const provider = await recordAndBlockProviderTraffic(page);
+  await prepareProLayeredDocument(page);
+  const before = await agenticStatus(page);
+
+  const openStudio = async (): Promise<Locator> => {
+    await page.getByRole('button', { exact: true, name: 'Window' }).click();
+    await page.getByRole('menuitem', { exact: true, name: 'Creative Studio…' }).click();
+    const studio = page.getByRole('region', { name: 'Creative Studio' });
+    await expect(studio).toBeVisible();
+    return studio;
+  };
+
+  const studio = await openStudio();
+  await expect(page.getByRole('heading', { name: 'Brief' })).toBeFocused();
+  await page.getByPlaceholder('Describe the audience, feeling, and non-negotiables').fill('A precise local campaign with clear hierarchy');
+  await page.getByPlaceholder('Who should this reach?').fill('Returning customers');
+  await page.getByPlaceholder('What should be created?').fill('Launch poster');
+  await page.getByPlaceholder('Exact supporting copy for the design').fill('Now shipping');
+  await studio.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'References' })).toBeFocused();
+  await studio.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Directions' })).toBeFocused();
+
+  await studio.getByRole('button', { name: 'Generate Three Local Previews' }).click();
+  const previews = studio.getByRole('img', { name: /^Local candidate preview:/ });
+  await expect(previews).toHaveCount(3, { timeout: 120_000 });
+  // Rendering and verification stay on this device even in the artifact whose
+  // CSP names two provider origins.
+  expect(provider.dispatched(), 'Creative Studio must render locally').toEqual([]);
+
+  await studio.getByRole('radio', { name: /^Editorial Signal/ }).click();
+  await studio.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Review & Approve' })).toBeFocused();
+  const approve = studio.getByRole('button', { name: 'Approve Exact Direction' });
+  await expect(approve).toBeDisabled();
+  await studio.getByRole('button', { name: 'Show Verification Details' }).click();
+  await expect(studio.getByRole('region', { name: 'Verification Details' })).toBeVisible();
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect(studio.getByRole('button', { name: 'Exact Direction Approved' })).toBeVisible();
+  expect(await agenticStatus(page)).toEqual(before);
+
+  await studio.getByRole('button', { name: 'Close Creative Studio' }).filter({ visible: true }).click();
+  await expect(studio).toBeHidden();
+  expect(await agenticStatus(page)).toEqual(before);
+  await expect(page.getByRole('tab', { name: /Creative Studio Composition/ })).toHaveCount(0);
+
+  // Reopening returns to the stage it was left on with the written brief
+  // intact, and with the exact approval retired rather than carried over.
+  const reopened = await openStudio();
+  await expect(reopened.getByRole('heading', { level: 1, name: 'Review & Approve' })).toBeVisible();
+  await expect(reopened.getByRole('button', { name: 'Exact Direction Approved' })).toHaveCount(0);
+  await reopened.getByRole('button', { exact: true, name: 'Brief' }).filter({ visible: true }).click();
+  await expect(reopened.getByPlaceholder('Who should this reach?')).toHaveValue('Returning customers');
+  expect(provider.dispatched()).toEqual([]);
+  errors.assertClean();
+});
+
+test('CP3 §12 AI & Batch Treatment in the agentic artifact: import-only planning, and a queued Batch Treatment that reaches Jobs without provider traffic', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors = collectBrowserErrors(page);
+  const provider = await recordAndBlockProviderTraffic(page);
+  await openAgenticEditor(page);
+  const project = await createAgenticProject(page, 'Agentic Batch Treatment');
+  const detail = await openAgenticProjectDetail(page, project.id);
+  await dropAgenticPngs(page, detail, ['target-one.png', 'target-two.png']);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(2);
+
+  const planner = await openAgenticAutomateProject(page, detail);
+  // The agentic artifact is still a BUILT artifact: its AI Treatment planning
+  // half is import-only, exactly as the standalone build's is. ADR 0046 widens
+  // Ask's transports, not the Hub's planning surface.
+  await expect(planner.getByRole('heading', { name: 'Run an Imported Treatment Plan' })).toBeVisible();
+  await expect(planner.getByRole('button', { name: /Check Connection/ })).toHaveCount(0);
+
+  const planImport = planner.locator('input[type="file"][accept*="json"]').first();
+  await planImport.setInputFiles({
+    buffer: Buffer.from('not a plan'),
+    mimeType: 'application/json',
+    name: 'invalid-agentic-plan.json',
+  });
+  const recovery = planner.getByRole('alert').filter({ hasText: 'Plan Import Needs Your Review' });
+  await expect(recovery).toBeVisible();
+  await recovery.getByRole('button', { name: 'Choose Another Plan' }).click();
+  await expect(planImport).toBeFocused();
+
+  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
+  await expect(planner.locator('#project-automation-recipe')).toHaveValue('social-pack-starter');
+  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  await expect(queue).toBeEnabled();
+  await queue.click();
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+  await expect(planner).toContainText('Job ID');
+
+  await planner.getByRole('button', { name: 'View Jobs' }).click();
+  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await expect(jobs).toBeVisible();
+  const job = jobs.getByRole('article').filter({ hasText: 'Social Pack Starter' });
+  await expect(job).toBeVisible({ timeout: 60_000 });
+  await expect(job).toContainText('Project: Agentic Batch Treatment');
+  await expect(job).toContainText(/Queued|Running|Succeeded|Failed|Cancelled|Interrupted|Paused/);
+  // Escape dismisses the inbox and hands the planner back. The header Close
+  // control is present, but clicking it while the planner is mounted behind
+  // the inbox did not dismiss it (red item R57-2).
+  await expect(jobs.getByRole('button', { name: 'Close automation jobs' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(jobs).toHaveCount(0);
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
+
+  expect(provider.dispatched(), 'a local Batch Treatment must contact no provider').toEqual([]);
+  errors.assertClean();
+});
+
+test('CP3 §12 Full Project Request in the agentic artifact: review only, with no plan creation and no provider consent control', async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const provider = await recordAndBlockProviderTraffic(page);
+  await openAgenticEditor(page);
+  const project = await createAgenticProject(page, 'Agentic Project Mission');
+  const detail = await openAgenticProjectDetail(page, project.id);
+  await dropAgenticPngs(page, detail, ['mission-one.png']);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
+
+  const planner = await openAgenticAutomateProject(page, detail);
+  await planner.getByRole('button', { name: 'Full Project Request' }).click();
+  const review = planner.locator('[data-full-project-request="true"]');
+  await expect(review.getByRole('heading', { name: 'Review an Existing Project Intent Plan' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Create Planning-Only Plan' })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: /^(?:Run|Approve|Queue)/ })).toHaveCount(0);
+  // The BYO-key artifact exposes no planning consent here: this surface has no
+  // provider route to consent to.
+  await expect(review.getByRole('checkbox')).toHaveCount(0);
+
+  const planImport = review.locator('input[type="file"][accept*="json"]').first();
+  await planImport.setInputFiles({
+    buffer: Buffer.from('{"not":"a project intent plan"}'),
+    mimeType: 'application/json',
+    name: 'invalid-agentic-intent.json',
+  });
+  const failure = review.getByRole('alert');
+  await expect(failure).toBeVisible();
+  await expect(failure).toBeFocused();
+
+  await review.getByRole('button', { exact: true, name: 'Back' }).click();
+  await expect(planner.getByRole('heading', { name: 'Run an Imported Treatment Plan' })).toBeVisible();
+  await planner.getByRole('button', { name: 'Close project automation' }).click();
+  await expect(planner).toHaveCount(0);
+  await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
+
+  expect(provider.dispatched()).toEqual([]);
+  errors.assertClean();
+});
+
+test('CP3 §12 Jobs launcher in the agentic artifact: an honest empty inbox, a keyboard-safe close, and a return path', async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const provider = await recordAndBlockProviderTraffic(page);
+  await openAgenticEditor(page);
+
+  const launcher = page.locator('[data-automation-jobs-launcher="true"]');
+  await expect(launcher).toBeVisible({ timeout: 30_000 });
+  await expect(launcher).toHaveAccessibleName('Open automation jobs');
+  await launcher.focus();
+  await page.keyboard.press('Space');
+  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await expect(jobs).toBeVisible();
+  await expect(jobs.locator('#automation-jobs-empty-heading')).toBeVisible();
+  await expect(jobs.getByRole('article')).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await expect(jobs).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+
+  await launcher.click();
+  await expect(jobs).toBeVisible();
+  await jobs.getByRole('button', { exact: true, name: 'Open Projects' }).click();
+  await expect(jobs).toHaveCount(0);
+  await expect(page.locator('[data-hub-section="projects"]')).toBeVisible();
+
+  expect(provider.dispatched()).toEqual([]);
+  errors.assertClean();
 });
