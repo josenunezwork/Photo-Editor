@@ -6,6 +6,8 @@ export interface AskWorkspaceLoadBoundaryProps {
   readonly children: ReactNode;
   readonly onReturnToEditor: () => void;
   readonly onOpenHub?: () => void;
+  /** The sheet presentation paints over an isolated editor; the dock one sits in the grid. */
+  readonly presentation?: 'column' | 'sheet';
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
@@ -19,11 +21,11 @@ export class AskWorkspaceLoadBoundary extends Component<AskWorkspaceLoadBoundary
     if (!this.state.error) return this.props.children;
     if (!isModulePreloadError(this.state.error)) throw this.state.error;
     return <AskWorkspaceLoadFailure onReturnToEditor={this.props.onReturnToEditor}
-      onOpenHub={this.props.onOpenHub} returnFocusRef={this.props.returnFocusRef} />;
+      onOpenHub={this.props.onOpenHub} presentation={this.props.presentation} returnFocusRef={this.props.returnFocusRef} />;
   }
 }
 
-function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, returnFocusRef }: Omit<AskWorkspaceLoadBoundaryProps, 'children'>) {
+function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, returnFocusRef }: Omit<AskWorkspaceLoadBoundaryProps, 'children'>) {
   const returnButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { returnButton.current?.focus({ preventScroll: true }); }, []);
   function returnToEditor() {
@@ -33,7 +35,12 @@ function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, returnFocusRef }
       if (target?.isConnected && !target.closest('[inert]')) target.focus({ preventScroll: true });
     });
   }
-  return <section className="grid min-h-0 gap-3 overflow-y-auto border border-border bg-panel p-4 text-[12px] text-primary"
+  // The sheet presentation isolates the editor behind a fixed backdrop, so this surface must
+  // stack above it exactly like the workspace it replaces. A surface nobody can click is not a
+  // recovery: it is a second failure on top of the first.
+  return <section className={presentation === 'sheet'
+    ? 'focus-ring fixed inset-y-0 right-0 z-50 grid min-h-0 w-[min(520px,calc(100vw-var(--toolbar-w)))] content-start gap-3 overflow-y-auto border-l border-strong bg-panel p-4 text-[12px] text-primary shadow-2xl shadow-black/45'
+    : 'grid min-h-0 gap-3 overflow-y-auto border border-border bg-panel p-4 text-[12px] text-primary'}
     aria-label={COPY.title}>
     <div role="alert"><h2 className="text-[13px] font-medium">{COPY.title}</h2>
       <p className="mt-2 leading-5 text-secondary">{COPY.message}</p></div>

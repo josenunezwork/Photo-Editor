@@ -815,6 +815,7 @@ export function AppShell() {
                         its rejection: there is no honest Retry and no forced reload here. */}
                     <AskWorkspaceLoadBoundary
                       onReturnToEditor={closeAgentWorkspace}
+                      presentation={agentWorkspacePresentation}
                       returnFocusRef={agentWorkspaceReturnFocusRef}
                     >
                       <Suspense
