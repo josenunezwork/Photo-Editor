@@ -95,14 +95,20 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
   let config: SeriesPreparationConfigurationV1 | null = null; let reviewToken: object | null = null;
   const emit = (patch: Partial<CreativePartnerSeriesSnapshotV1>) => {
     const next = { ...state, ...patch };
+    const rebuildUnspent = (id: string) => next.preparation?.budget.targets.find(target => target.documentRefId === id)?.rebuildAttemptsSpent === 0;
+    const neverPrepared = (id: string) => next.preparation?.targets.find(target => target.documentRefId === id)?.phase === 'not-started'
+      || failedWithoutPublication.has(id);
     const eligible = next.busy || !next.manifest || next.journal && !['stopped', 'settled'].includes(next.journal.status) ? []
       : next.preparation?.scope.targetRefIds.filter(id => {
         if (next.journal) {
           const target = next.journal.targets.find(target => target.documentRefId === id);
-          return (!target && next.manifest?.targets.find(target => target.documentRefId === id)?.disposition === 'ready' || target?.status === 'not-dispatched')
-            && next.preparation?.budget.targets.find(target => target.documentRefId === id)?.rebuildAttemptsSpent === 0;
+          // A settled or stopped publication cannot consume work that never ran: targets that
+          // were never started, and preparation failures proven undispatched, stay eligible.
+          if (!target) return next.manifest?.targets.find(target => target.documentRefId === id)?.disposition === 'ready'
+            ? rebuildUnspent(id) : neverPrepared(id);
+          return target.status === 'not-dispatched' && rebuildUnspent(id);
         }
-        return next.preparation?.targets.find(target => target.documentRefId === id)?.phase === 'not-started' || failedWithoutPublication.has(id);
+        return neverPrepared(id);
       }) ?? [];
     state = Object.freeze({ ...next, remainingRefIds: Object.freeze(eligible) });
     for (const listener of listeners) { try { listener(); } catch { /* Presentation cannot change settlement. */ } }

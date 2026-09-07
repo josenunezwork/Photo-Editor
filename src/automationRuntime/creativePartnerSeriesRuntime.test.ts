@@ -9,19 +9,20 @@ import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb'
 import type { LibraryProject } from '@/lib/library/types';
 import { createCreativePartnerSeriesRuntimeV1, type CreativePartnerSeriesRuntimeDepsV1, type SeriesPreparationConfigurationV1 } from './creativePartnerSeriesRuntime';
 
-async function fixture() {
+async function fixture(targetCount = 3, excludedRefIds: readonly string[] = ['target-3'], anchorRefId = 'target-2') {
   let sequence = 0; let now = 100;
+  const targetRefIds = Array.from({ length: targetCount }, (_, index) => `target-${index + 1}`);
   const draft = await createCreativeAssignmentDraftV1({ assignmentId: 'assignment-1', branchId: 'kept-1', parentBranchId: null, intentRevision: 1,
     graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [{ instanceId: 'kept-exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 250 }], regions: [], protection: null } });
   if (!draft) throw new Error('Invalid draft fixture.');
-  const project: LibraryProject = { id: 'project-1', name: 'Series', createdAt: 1, updatedAt: 10, documents: ['example-1', 'target-1', 'target-2', 'target-3'].map(id => ({
+  const project: LibraryProject = { id: 'project-1', name: 'Series', createdAt: 1, updatedAt: 10, documents: ['example-1', ...targetRefIds].map(id => ({
     id, title: id, width: 64, height: 32, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: `library/${id}` }, addedAt: 1, revisionAtAdd: 1,
   })) };
   const manifestSeed: ProjectContextManifestV1 = { version: 'project-context-manifest-v1', projectId: project.id, projectRevision: 1,
     lifecycleDigest: 'b'.repeat(64), dependencies: [], manifestDigest: '0'.repeat(64) };
   const context: ProjectContextManifestV1 = { ...manifestSeed, manifestDigest: (await digestProjectContextManifestV1(manifestSeed))! };
-  const configuration: SeriesPreparationConfigurationV1 = { projectId: project.id, exampleRefId: 'example-1', targetRefIds: ['target-1', 'target-2', 'target-3'], excludedRefIds: ['target-3'],
-    groups: [{ groupId: 'group-1', anchorRefId: 'target-2', targetRefIds: ['target-1', 'target-2', 'target-3'] }],
+  const configuration: SeriesPreparationConfigurationV1 = { projectId: project.id, exampleRefId: 'example-1', targetRefIds: [...targetRefIds], excludedRefIds: [...excludedRefIds],
+    groups: [{ groupId: 'group-1', anchorRefId, targetRefIds: [...targetRefIds] }],
     contextSelection: { projectId: project.id, expectedProjectRevision: 1, records: [], briefRevision: null } };
   const rows = new Map<string, SeriesDraftRecordV1>(); const writes: SeriesDraftRecordV1[] = [];
   const tickets = new Map<object, SeriesNativeArtifactEvidenceV1>(); const snapshots = new Set<object>();
@@ -230,6 +231,61 @@ describe('application-owned draft-first series runtime', () => {
     expect(f.runtime.getSnapshot().preparation).toEqual(previous);
     expect(f.rows.get(previous.scope.seriesId)?.payload).toEqual(previous);
     f.runtime.dispose(); expect(f.native.dispose).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the CP0 nine-ready/one-failed/thirteen-not-started partition and admits the leftovers to one fresh local allowance', async () => {
+    const f = await fixture(23, [], 'target-1');
+    const prepare = vi.mocked(f.native.preparation.prepare).getMockImplementation()!;
+    let attempts = 0;
+    vi.mocked(f.native.preparation.prepare).mockImplementation(async (input, signal) => {
+      attempts += 1;
+      if (attempts < 10) return prepare(input, signal);
+      f.runtime.stop();
+      return { code: 'refused' as const, reason: 'proof-unavailable' as const };
+    });
+    expect(await f.runtime.prepare(f.configuration)).toBe(true);
+    expect(attempts).toBe(10);
+    const preparation = f.runtime.getSnapshot().preparation!;
+    expect(preparation.status).toBe('stopped');
+    const phases = preparation.targets.map(target => target.phase);
+    expect(phases.filter(phase => phase === 'ready')).toHaveLength(9);
+    expect(phases.filter(phase => phase === 'failed')).toHaveLength(1);
+    expect(phases.filter(phase => phase === 'not-started')).toHaveLength(13);
+    expect(preparation.targets.find(target => target.documentRefId === 'target-10')?.phase).toBe('failed');
+    // Exactly ten deterministic attempts were charged; the thirteen untouched targets cost nothing and nothing was rebuilt.
+    expect(preparation.budget.targets.filter(target => target.initialAttemptsSpent === 1).map(target => target.documentRefId))
+      .toEqual(Array.from({ length: 10 }, (_, index) => `target-${index + 1}`));
+    expect(preparation.budget.targets.filter(target => target.rebuildAttemptsSpent !== 0)).toEqual([]);
+    // Stop published nothing at all.
+    expect(f.deps.publish).not.toHaveBeenCalled(); expect(f.deps.saveSnapshot).not.toHaveBeenCalled();
+    expect(f.runtime.getSnapshot().manifest!.targets.filter(target => target.disposition === 'ready')).toHaveLength(9);
+    // Two of the nine checked drafts are saved; that is the only Library write in this trace.
+    expect(await f.runtime.prepareKeep(['target-1', 'target-2'])).toBe(true);
+    expect(await f.runtime.keep()).toBe(true);
+    expect(f.deps.publish).toHaveBeenCalledTimes(2);
+    const leftovers = Array.from({ length: 21 }, (_, index) => `target-${index + 3}`);
+    expect(f.runtime.getSnapshot().remainingRefIds).toEqual(leftovers);
+    const previous = structuredClone(f.runtime.getSnapshot().preparation!);
+    const previousJournal = structuredClone(f.runtime.getSnapshot().journal!);
+    const remainingConfiguration = { ...f.configuration, targetRefIds: leftovers, excludedRefIds: [],
+      groups: [{ groupId: 'remaining-group', anchorRefId: 'target-3', targetRefIds: [...leftovers] }] };
+    const child = f.runtime.createRemaining(remainingConfiguration)!;
+    expect(child).not.toBeNull();
+    vi.mocked(f.native.preparation.prepare).mockImplementation(prepare);
+    expect(await child.prepare(remainingConfiguration)).toBe(true);
+    const next = child.getSnapshot().preparation!;
+    // A fresh review names its own local allowance and correlates, never renews, the provider one.
+    expect(next.budget.allowanceId).not.toBe(previous.budget.allowanceId);
+    expect(next.budget.previousAllowanceId).toBe(previous.budget.allowanceId);
+    expect(next.budget.providerAllowanceId).toBe(previous.budget.providerAllowanceId);
+    expect(next.scope.seriesId).not.toBe(previous.scope.seriesId);
+    expect(next.scope.targetRefIds).toEqual(leftovers);
+    expect(next.budget.targets.map(target => target.initialAttemptsSpent)).toEqual(leftovers.map(() => 1));
+    // The earlier job, counters and journal stay exactly as reviewed.
+    expect(f.runtime.getSnapshot().preparation).toEqual(previous);
+    expect(f.runtime.getSnapshot().journal).toEqual(previousJournal);
+    expect(f.rows.get(previous.scope.seriesId)?.payload).toEqual(previous);
+    f.runtime.dispose();
   });
 
   it('leaves unselected ready drafts visible and admits them only through a new explicit remaining preparation', async () => {
