@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentGraphFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
-import { CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1, creativeAssignmentOperationSupportV1 } from './capabilityRelease';
+import { CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1, CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentOperationSupportV1, creativeAssignmentReleaseProfileV1 } from './capabilityRelease';
 
 describe('W1 capability release', () => {
   const input = () => ({ operation: { kind: 'temperature' as const, temperaturePermille: 180, tintPermille: 0 }, source: creativeAssignmentSourceFixtureV1(), graph: creativeAssignmentGraphFixtureV1(), scope: { kind: 'whole-photo' as const } });
@@ -20,5 +20,16 @@ describe('W1 capability release', () => {
   it('requires the exact accepted area identity', () => {
     expect(creativeAssignmentOperationSupportV1({ ...input(), scope: { kind: 'region', regionId: 'region-1' } })).toBe('executable');
     expect(creativeAssignmentOperationSupportV1({ ...input(), scope: { kind: 'region', regionId: 'other' } })).toBe('needs-target');
+  });
+  it('keeps native fixture evidence separate from resource qualification and runtime authority', () => {
+    const whole = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1'), masked = creativeAssignmentReleaseProfileV1('masked-pointwise-v1');
+    expect(whole.wholePhotoOperations).toHaveLength(7); expect(whole.nativeEvidence).toMatchObject({ width: 9, height: 5, boundary: 'factory', caseCount: 30 });
+    expect(whole.resourceQualifiedPixels).toBeNull(); expect(whole.hostEnabled).toBe(false);
+    expect(masked.nativeEvidence).toMatchObject({ boundary: 'compositor-core', caseCount: 24 });
+    expect(masked.maximumRegionBindings).toBe(3); expect(masked.maximumProtectedAppearances).toBe(1);
+    expect(masked.admission).toBe('pending-native-and-resource-qualification'); expect(masked.resourceQualifiedPixels).toBeNull();
+    expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'whole-photo-seven-v1' })).toBe('guided');
+    expect(creativeAssignmentOperationSupportV1({ ...input(), profileId: 'masked-pointwise-v1' })).toBe('guided');
+    expect(Object.isFrozen(CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1)).toBe(true); expect(Object.isFrozen(masked.nativeEvidence)).toBe(true);
   });
 });
