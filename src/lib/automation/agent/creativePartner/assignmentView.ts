@@ -20,6 +20,8 @@ export interface CreativeAssignmentViewV1 {
   readonly scope: CreativeAssignmentScopeV1;
   readonly execution: CreativeAssignmentExecutionPhaseV1;
   readonly publication: CreativeAssignmentPublicationPhaseV1;
+  /** Last asynchronous refusal remains visible until a new input is accepted. */
+  readonly refusal: CreativeAssignmentRefusalV1 | null;
   readonly presentation: CreativeAssignmentPresentationV1;
   readonly currentDraft: CreativeAssignmentDraftV1 | null;
   readonly retainedDrafts: readonly CreativeAssignmentDraftV1[];

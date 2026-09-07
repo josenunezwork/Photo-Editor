@@ -30,7 +30,7 @@ export function creativeAssignmentViewFixtureV1(overrides: Partial<CreativeAssig
   const source = creativeAssignmentSourceFixtureV1();
   return {
     sessionId: 'session-1', assignmentId: 'assignment-1', viewRevision: 1, brief: creativeAssignmentBriefFixtureV1(), source, sourceStatus: 'current',
-    scope: { kind: 'whole-photo' }, execution: 'idle', publication: 'none', presentation: 'live-document', currentDraft: null, retainedDrafts: [],
+    scope: { kind: 'whole-photo' }, execution: 'idle', publication: 'none', refusal: null, presentation: 'live-document', currentDraft: null, retainedDrafts: [],
     displayedFrame: null, publicationReview: null, inputContext: { sourceDigest: source.sourceDigest, intentRevision: 1, workEpoch: 1, parentBranchId: null, decisionId: null },
     decision: null, involvement: { selected: 'collaborate', effective: 'collaborate', pending: null, revision: 1, qualified: ['guide', 'collaborate'] },
     actions: { submit: { enabled: true }, steer: { enabled: true }, 'choose-direction': { enabled: false, reason: 'invalid-input' }, 'answer-taste': { enabled: false, reason: 'invalid-input' }, 'accept-region': { enabled: false, reason: 'needs-target' },
