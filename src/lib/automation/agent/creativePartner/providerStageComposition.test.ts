@@ -148,6 +148,27 @@ describe('CP07 actual stage composition', () => {
     expect((await helper.proposeRevision(request, signal())).code).toBe('refused');
     expect(helper.coverage.getSnapshot().requestsSpent).toBe(1);
   });
+  it('lets a proven native render outlive its stage while cancellation and revocation still abort it', async () => {
+    const { helper, request, local, approve } = await fixture(true); await approve();
+    const proposed = await helper.stages.propose(request, signal()); if (proposed.code !== 'proposed') throw new Error('proposal');
+    expect(proposed.drafts).toHaveLength(2);
+    const lent: AbortSignal[] = [];
+    vi.mocked(local.render).mockImplementation(async (value, renderSignal) => { lent.push(renderSignal);
+      return { code: 'draft-ready', draft: value.draft, evidence: [],
+        frame: { frameId: 'frame-' + value.draft.branchId, branchId: value.draft.branchId, graphDigest: value.draft.graphDigest, attempt: value.attempt, renderGeneration: 1, quality: 'exact' } }; });
+    const first = new AbortController(), second = new AbortController();
+    expect((await helper.stages.render({ ...request, attempt: { ...request.attempt, attemptId: 'render-first' }, draft: proposed.drafts[0]! }, first.signal)).code).toBe('draft-ready');
+    expect((await helper.stages.render({ ...request, attempt: { ...request.attempt, attemptId: 'render-second' }, draft: proposed.drafts[1]! }, second.signal)).code).toBe('draft-ready');
+    // The native host is told to release a preview lease, its displayed frame and its installed
+    // resources by aborting this signal. A stage that merely finished must not say that: the
+    // review, Keep and every later stage read exactly that product.
+    expect(lent.map(item => item.aborted)).toEqual([false, false]);
+    first.abort();
+    expect(lent.map(item => item.aborted)).toEqual([true, false]);
+    // Stop and coverage revocation still reach it.
+    helper.coverage.revoke();
+    expect(lent.map(item => item.aborted)).toEqual([true, true]);
+  });
   it('charges deterministic revision without inventing another provider request', async () => {
     const { helper, request, fetcher, approve } = await fixture(); await approve();
     const draft = (await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: 'local-revision', parentBranchId: null, intentRevision: request.attempt.intentRevision, graph: request.graph }))!;

@@ -173,9 +173,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     capture: async (request, role, explicitFrame, signal) => {
       if (!native || !environmentCurrent()) return refused('stale-source');
       if (role !== 'derived') return native.captureProviderImage({ attempt: request.attempt, role }, signal);
-      const shown = explicitFrame ?? (request.currentDraft
-        ? [...frames.values()].find(item => item.frame.branchId === request.currentDraft!.branchId)?.frame ?? null : null);
-      const raw = rawFrameFor(shown);
+      // An explicit frame comes from the runtime view, so it is matched against the canonical
+      // projection of its registered native frame. The current-draft fallback already holds that
+      // native frame; projecting it only to compare it against itself fails on canonical key order
+      // alone. Both paths still pass the same live displayed-frame gate before anything is captured.
+      const registered = explicitFrame ? registeredFrameFor(explicitFrame)
+        : request.currentDraft ? [...frames.values()].find(item => item.frame.branchId === request.currentDraft!.branchId) ?? null : null;
+      const raw = registered && native.isFrameCurrent(registered.frame) ? registered : null;
       if (raw) return native.captureProviderImage({ attempt: request.attempt, role, frame: raw.frame }, signal);
       const kept = native.readOnlyKeptGraph();
       if (!explicitFrame && request.currentDraft && kept?.isCurrent() && kept.draft.branchId === request.currentDraft.branchId && kept.draft.graphDigest === request.currentDraft.graphDigest) {

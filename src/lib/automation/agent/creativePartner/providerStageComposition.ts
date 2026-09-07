@@ -85,7 +85,15 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     const snapshot = Object.freeze({ part: freezeDto(structuredClone(result.part)), capture: Object.freeze({ ...result.capture }), isCurrent: result.isCurrent });
     captures.set(snapshot.part.partId, snapshot); return snapshot;
   }
-  async function active<T>(request: CreativeAssignmentStageRequestV1, signal: AbortSignal, run: (token: object, activeSignal: AbortSignal) => Promise<T>): Promise<T | CreativeAssignmentRefusedV1> {
+  /**
+   * One accounted stage. `retainProduct` marks a stage whose result outlives the call: the native
+   * render leaves a live preview lease, a displayed frame and installed resources that the review,
+   * Keep and every later stage read. The signal handed to such a stage therefore may not be aborted
+   * merely because the stage returned — an abort is how the native host is told to tear that
+   * product down, which is why the local route lets the assignment's own signal own it.
+   */
+  async function active<T>(request: CreativeAssignmentStageRequestV1, signal: AbortSignal, run: (token: object, activeSignal: AbortSignal) => Promise<T>,
+    retainProduct = false): Promise<T | CreativeAssignmentRefusedV1> {
     if (!current(request.attempt, signal) || !coverage) return refused('permission-required');
     const token = coverage.beginActiveStage();
     if (!token) return refused('allowance-exhausted');
@@ -94,16 +102,28 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     let settle!: (value: CreativeAssignmentRefusedV1) => void;
     const boundary = new Promise<CreativeAssignmentRefusedV1>(resolve => { settle = resolve; });
     const abort = () => { controller.abort(); settle(refused(timeout ? 'allowance-exhausted' : 'cancelled')); };
-    activeAborters.add(abort);
-    signal.addEventListener('abort', abort, { once: true });
+    const release = () => { activeAborters.delete(cancel); signal.removeEventListener('abort', cancel); };
+    const cancel = () => { abort(); release(); };
+    activeAborters.add(cancel);
+    signal.addEventListener('abort', cancel, { once: true });
     const snapshot = owner.port.getSnapshot();
-    const timer = setTimeout(() => { timeout = true; abort(); }, Math.max(1, snapshot.activeMillisecondsLimit - snapshot.activeMillisecondsSpent));
+    const timer = setTimeout(() => { timeout = true; cancel(); }, Math.max(1, snapshot.activeMillisecondsLimit - snapshot.activeMillisecondsSpent));
+    let retained = false;
     try {
-      if (signal.aborted) abort();
+      if (signal.aborted) cancel();
       const result = await Promise.race([run(token, controller.signal), boundary]);
-      return current(request.attempt, controller.signal) && owner.activeStageIsCurrent(token) ? result : refused(timeout ? 'allowance-exhausted' : 'cancelled');
+      const settled = current(request.attempt, controller.signal) && owner.activeStageIsCurrent(token);
+      retained = retainProduct && settled;
+      return settled ? result : refused(timeout ? 'allowance-exhausted' : 'cancelled');
     } catch { return refused('provider-unavailable'); }
-    finally { activeAborters.delete(abort); clearTimeout(timer); controller.abort(); signal.removeEventListener('abort', abort); owner.endActiveStage(token); notify(); }
+    finally {
+      clearTimeout(timer);
+      // A retained product keeps its cancellation wired: `cancel` stays registered here and on the
+      // assignment's signal, so Stop, supersession, active-work expiry, coverage revocation and
+      // disposal still abort it. Only a stage that merely finished stops aborting it.
+      if (!retained) { release(); controller.abort(); }
+      owner.endActiveStage(token); notify();
+    }
   }
   async function send(request: CreativeAssignmentStageRequestV1, purpose: 'proposal' | 'review' | 'revision', token: object, signal: AbortSignal, frame: CreativeAssignmentFrameV1 | null = null) {
     const held: CreativePartnerStageCaptureV1[] = [];
@@ -160,7 +180,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
         ...(registered.purpose === 'revision' ? { revisionRequestId: registered.requestId! } : {}) })) return refused('allowance-exhausted');
       registered.renderAttemptId = request.attempt.attemptId;
       return options.localStages.render(request, activeSignal);
-    });
+    }, true);
   }
   const stages = Object.freeze<CreativeAssignmentStagePortsV1>({
     async observe(request, signal) {
