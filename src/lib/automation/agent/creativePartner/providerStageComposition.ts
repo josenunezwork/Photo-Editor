@@ -6,7 +6,7 @@ import { createCreativePartnerCoverageV1, type CreativePartnerCoverageHostV1, ty
 import { requestCreativePartnerProviderV1, type CreativePartnerProviderTransportV1 } from './providerAdapter';
 import { prepareCreativePartnerProviderRequestV1, type CreativePartnerPreparedRequestV1 } from './providerRequest';
 import { canonicalCreativePartnerProviderV1 } from './providerValidation';
-import type { CreativePartnerProviderCaptureV1, CreativePartnerProviderImageV1, CreativePartnerProviderRequestV1, CreativePartnerProviderV1, CreativePartnerSharingScopeV1 } from './providerTypes';
+import type { CreativePartnerContextDispatchV1, CreativePartnerProviderCaptureV1, CreativePartnerProviderImageV1, CreativePartnerProviderRequestV1, CreativePartnerProviderV1, CreativePartnerSharingScopeV1 } from './providerTypes';
 
 type RenderRequest = Parameters<CreativeAssignmentStagePortsV1['render']>[0];
 type EvaluateRequest = Parameters<CreativeAssignmentStagePortsV1['evaluate']>[0];
@@ -23,7 +23,8 @@ export interface CreativePartnerProviderStageOptionsV1 {
   readonly localStages: CreativeAssignmentStagePortsV1;
   readonly host: Omit<CreativePartnerCoverageHostV1, 'imageIsCurrentAndCovered'>;
   capture(request: CreativeAssignmentStageRequestV1, role: CreativePartnerProviderImageV1['role'], frame: CreativeAssignmentFrameV1 | null, signal: AbortSignal): Promise<CreativePartnerStageCaptureV1 | CreativeAssignmentRefusedV1>;
-  transport(input: Readonly<{ prepared: CreativePartnerPreparedRequestV1; coverage: CreativePartnerCoverageV1; signal: AbortSignal; activeStage: object }>): ReturnType<CreativePartnerProviderTransportV1>;
+  transport(input: Readonly<{ prepared: CreativePartnerPreparedRequestV1; coverage: CreativePartnerCoverageV1; signal: AbortSignal; activeStage: object; contextDispatch?: CreativePartnerContextDispatchV1 }>): ReturnType<CreativePartnerProviderTransportV1>;
+  readonly contextDispatch?: CreativePartnerContextDispatchV1;
   applyOperations(request: CreativeAssignmentStageRequestV1, values: readonly CreativeAssignmentOperationValueV1[], instanceIds: readonly string[]): CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1;
   evaluateModel(request: EvaluateRequest, semantic: CreativePartnerSemanticTransportResultV1, allowance: CreativeAssignmentAllowanceV1): Promise<EvaluateResult>;
   /** Local, inert interpretation for the model route; never a transport or capability grant. */
@@ -118,7 +119,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       const prepared = await prepareCreativePartnerProviderRequestV1(descriptor, held.map(image => ({ ...image.capture })), signal);
       if (!prepared || !coverage || !current(request.attempt, signal)) return refused('stale-attempt');
       const owner = coverage;
-      return await requestCreativePartnerProviderV1(prepared, (value, activeSignal) => options.transport({ prepared: value, coverage: owner, signal: activeSignal, activeStage: token }), signal);
+      return await requestCreativePartnerProviderV1(prepared, (value, activeSignal) => options.transport({ prepared: value, coverage: owner, signal: activeSignal, activeStage: token, contextDispatch: options.contextDispatch }), signal);
     } finally { for (const image of held) captures.delete(image.part.partId); }
   }
   let approvedRecipient: Readonly<{ provider: CreativePartnerProviderV1; model: string }> | null = null;

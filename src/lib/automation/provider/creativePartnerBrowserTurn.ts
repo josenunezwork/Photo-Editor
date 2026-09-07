@@ -1,7 +1,7 @@
 import { getProviderKey } from '@/lib/library/providerKeyStore';
 import type { CreativePartnerCoverageV1 } from '@/lib/automation/agent/creativePartner/providerCoverage';
 import { consumeCreativePartnerPreparedRequestV1, type CreativePartnerPreparedRequestV1 } from '@/lib/automation/agent/creativePartner/providerRequest';
-import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 as LIMITS, type CreativePartnerProviderFailureV1, type CreativePartnerProviderRefusedV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
+import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 as LIMITS, type CreativePartnerContextDispatchV1, type CreativePartnerProviderFailureV1, type CreativePartnerProviderRefusedV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { CREATIVE_PARTNER_PROPOSAL_TOOL_V1, CREATIVE_PARTNER_REVIEW_TOOL_V1, createCreativePartnerProviderWireV1 } from '@/lib/automation/agent/creativePartner/providerPrompt';
 import { parseCreativePartnerProviderProposalV1 } from '@/lib/automation/agent/creativePartner/providerResponse';
 import { agentBrowserProviderTurnAvailable, AGENT_BROWSER_PROVIDER_MODELS_V1, createAgentBrowserProviderResponderV1 } from './agentBrowserProviderTurn';
@@ -19,12 +19,14 @@ export async function runCreativePartnerBrowserTurnV1(input: {
   readonly timeoutMs?: number;
   /** Existing CP07 stage token covers capture plus transport without double accounting. */
   readonly activeStage?: object;
+  readonly contextDispatch?: CreativePartnerContextDispatchV1;
 }): Promise<CreativePartnerBrowserTurnResultV1> {
   if (!agentBrowserProviderTurnAvailable()) return { code: 'refused', reason: 'provider-unavailable' };
   if (input.signal.aborted) return { code: 'refused', reason: 'cancelled' };
   const material = consumeCreativePartnerPreparedRequestV1(input.prepared);
   if (!material) return { code: 'refused', reason: 'invalid-request' };
   const { request, payloadDigest } = material.prepared;
+  if (request.context !== null && !input.contextDispatch) return { code: 'refused', reason: 'stale-context' };
   if (request.model !== AGENT_BROWSER_PROVIDER_MODELS_V1[request.provider]) return { code: 'refused', reason: 'provider-unavailable' };
   const activeStage = input.activeStage ?? input.coverage.beginActiveStage();
   if (!activeStage || !input.coverage.activeStageIsCurrent(activeStage)) return { code: 'refused', reason: 'permission-required' };
@@ -56,9 +58,23 @@ export async function runCreativePartnerBrowserTurnV1(input: {
       assertCurrent();
       if (apiKey === null) { outcome = 'provider-unavailable'; throw new Error('closed'); }
       const boundedFetcher: typeof fetch = async (url, init) => {
-        assertCurrent();
-        if (!input.coverage.beginDispatch(lease)) { outcome = 'allowance-exhausted'; throw new Error('closed'); }
-        const response = await (input.fetcher ?? fetch)(url, { ...init, signal: controller.signal });
+        const started: { response: Promise<Response> | null } = { response: null };
+        let dispatchOpen = true, invoked = false;
+        const dispatch = (): boolean => {
+          if (!dispatchOpen || invoked) return false;
+          invoked = true;
+          assertCurrent();
+          if (!input.coverage.beginDispatch(lease)) { outcome = 'allowance-exhausted'; throw new Error('closed'); }
+          // Start the request inside the synchronous storage tail. Never return its Promise to IDB.
+          started.response = (input.fetcher ?? fetch)(url, { ...init, signal: controller.signal });
+          void started.response.catch(() => undefined);
+          return true;
+        };
+        let admitted = false;
+        try { admitted = request.context === null ? dispatch() : await input.contextDispatch!(request.context.manifestDigest, dispatch); }
+        finally { dispatchOpen = false; }
+        if (!admitted || started.response === null) { if (!controller.signal.aborted) outcome = 'stale-context'; throw new Error('closed'); }
+        const response = await started.response;
         assertCurrent();
         let body: string;
         try { body = await readBoundedJsonResponseText(response, { maxBytes: LIMITS.responseBytes, signal: controller.signal }); }

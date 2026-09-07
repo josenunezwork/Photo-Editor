@@ -5,6 +5,8 @@ export type CreativePartnerProviderV1 = 'openai' | 'gemini';
 export type CreativePartnerProviderPurposeV1 = 'proposal' | 'review' | 'revision';
 export type CreativePartnerProviderFailureV1 = 'invalid-request' | 'invalid-response' | 'permission-required' | 'stale-request' | 'stale-context' | 'expired' | 'allowance-exhausted' | 'cancelled' | 'timeout' | 'provider-unavailable' | 'provider-request-failed' | 'busy';
 export type CreativePartnerProviderRefusedV1 = Readonly<{ code: 'refused'; reason: CreativePartnerProviderFailureV1 }>;
+/** Private host fence. The storage ticket stays in its closure; the action must run synchronously. */
+export type CreativePartnerContextDispatchV1 = (manifestDigest: string, action: () => boolean) => Promise<boolean>;
 export interface CreativePartnerProviderImageV1 {
   readonly partId: string;
   readonly role: 'original' | 'reference' | 'derived';
