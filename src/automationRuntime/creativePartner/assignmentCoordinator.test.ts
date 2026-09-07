@@ -591,10 +591,11 @@ describe('Creative Partner W1 local lifecycle', () => {
 
   it('captures explicit model origin and preflights without ever falling back to local work', async () => {
     const f = fixture(false, { getOrigin: () => 'model' });
-    f.coverage.admit.mockReturnValueOnce({ code: 'refused', reason: 'sharing-required' } as never);
+    f.coverage.admit.mockReturnValueOnce({ code: 'refused', reason: 'permission-required' } as never);
     f.send(); await until(f.controller, (view) => view.refusal !== null);
     expect(f.stages.observe.mock.calls[0]![0].attempt.origin).toBe('model');
-    expect(f.stages.interpret).not.toHaveBeenCalled();
+    expect(f.stages.interpret).toHaveBeenCalledTimes(1);
+    expect(f.stages.propose).not.toHaveBeenCalled();
     expect(f.stages.render).not.toHaveBeenCalled();
   });
 
@@ -771,6 +772,58 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(latest.currentDraft?.branchId).toBe(shown.branchId);
     expect(latest.attempt.parentBranchId).toBe(shown.branchId);
     expect(render).toHaveBeenCalledTimes(2);
+  });
+
+  it('prepares exact sharing from local interpretation and resumes only after reviewed coverage plus Continue', async () => {
+    const onSharingNeeded = vi.fn();
+    const f = fixture(false, { getOrigin: () => 'model', onSharingNeeded });
+    f.coverage.admit.mockReturnValueOnce({ code: 'refused', reason: 'permission-required' } as never);
+    f.send(); await until(f.controller, (view) => view.decision?.kind === 'permission');
+    expect(f.stages.interpret).toHaveBeenCalledTimes(1);
+    expect(onSharingNeeded).toHaveBeenCalledTimes(1);
+    expect(onSharingNeeded.mock.calls[0]![0].attempt).toEqual(f.stages.interpret.mock.calls[0]![0].attempt);
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.controller.client.dispatch({ type: 'continue' })).toEqual({ code: 'refused', reason: 'permission-required' });
+    f.controller.client.dispatch({ type: 'set-involvement', involvement: 'finish-draft' });
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    f.setAllowance({ allowanceId: 'reviewed', status: 'current', requestsSpent: 0, requestsLimit: 6,
+      modelAttemptsSpent: 0, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1,
+      activeMillisecondsSpent: 0, activeMillisecondsLimit: 120000, expiresAt: Date.now() + 10000 });
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.controller.client.dispatch({ type: 'continue' }).code).toBe('accepted');
+    await finished(f.controller);
+    expect(f.stages.interpret).toHaveBeenCalledTimes(1);
+    expect(f.stages.propose).toHaveBeenCalledTimes(1);
+    expect(f.coverage.continue).toHaveBeenCalledTimes(1);
+  });
+
+  it('Stop cancels a pending sharing continuation without dispatch', async () => {
+    const f = fixture(false, { getOrigin: () => 'model', onSharingNeeded: vi.fn() });
+    f.coverage.admit.mockReturnValueOnce({ code: 'refused', reason: 'permission-required' } as never);
+    f.send(); await until(f.controller, (view) => view.decision?.kind === 'permission');
+    f.controller.client.dispatch({ type: 'stop' });
+    await until(f.controller, (view) => view.execution === 'stopped');
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.stages.render).not.toHaveBeenCalled();
+  });
+
+  it('reviews the actual reminted final model frame instead of retargeting earlier semantic evidence', async () => {
+    const f = fixture(false, { getOrigin: () => 'model' });
+    f.stages.propose.mockImplementation(async (request) => ({ code: 'proposed', drafts: (await Promise.all([250, 500].map((value, index) =>
+      createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `final-${index}`,
+        parentBranchId: null, intentRevision: request.attempt.intentRevision, graph: { ...request.graph,
+          operations: [{ instanceId: 'exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: value }] } })))) as CreativeAssignmentDraftV1[] }));
+    f.stages.showRetained.mockImplementation(async (request) => {
+      const result = prepared(request);
+      if (result.code === 'refused') return result;
+      const frame = { ...result.frame, frameId: 'reminted-final' };
+      return { ...result, frame, evidence: result.evidence.map((row) => ({ ...row, binding: { ...row.binding, frameId: frame.frameId } })) };
+    });
+    f.send(); await finished(f.controller);
+    expect(f.stages.evaluate).toHaveBeenCalledTimes(3);
+    expect(f.stages.evaluate.mock.calls[2]![0].frame.frameId).toBe('reminted-final');
+    expect(f.controller.client.getView().displayedFrame?.frameId).toBe('reminted-final');
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe('final-0');
   });
 
 });

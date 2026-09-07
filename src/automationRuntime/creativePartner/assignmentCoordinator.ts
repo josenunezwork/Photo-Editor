@@ -37,6 +37,8 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly coverage: CreativeAssignmentCoveragePortV1;
   /** Chosen by explicit host routing, never inferred from allowance or local failure. */
   readonly getOrigin?: () => CreativeAssignmentAttemptV1['origin'];
+  /** Local prepared request only. Opens the exact host sharing review and sends nothing. */
+  readonly onSharingNeeded?: (request: CreativeAssignmentStageRequestV1) => void;
   readonly renderRevision?: CreativeAssignmentStagePortsV1['render'];
   readonly now?: () => number;
   readonly taste?: Readonly<{
@@ -157,6 +159,24 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (admission.code === 'refused') { stageRefused(admission.reason); return false; }
     return !state.disposed && state.workEpoch === attempt.workEpoch && state.view.sourceStatus === 'current';
   }
+  async function sharingBoundary(request: CreativeAssignmentStageRequestV1): Promise<boolean> {
+    if (request.attempt.origin === 'local') return current(request.attempt);
+    const admitted = options.coverage.admit(request.attempt, 'propose');
+    syncAllowance();
+    if (!current(request.attempt)) return false;
+    if (admitted.code === 'admitted') return true;
+    if (admitted.reason !== 'permission-required' || !options.onSharingNeeded) { stageRefused(admitted.reason); return false; }
+    const decision: CreativeAssignmentDecisionV1 = Object.freeze({ decisionId: `${request.attempt.attemptId}:sharing`, kind: 'permission',
+      attempt: request.attempt, branchIds: Object.freeze([]), clauseIds: Object.freeze(request.brief.clauses.map((clause) => clause.clauseId)),
+      delegatedResolutionAllowed: false });
+    const continuation = new Promise<boolean>((resolve) => { resumeStage = resolve; });
+    update({ execution: 'awaiting-choice', decision, publicationReview: null, refusal: 'permission-required',
+      inputContext: Object.freeze({ ...context(), decisionId: decision.decisionId }), announcement: announce('choice-required') });
+    if (!current(request.attempt)) { resumeStage?.(false); resumeStage = null; return false; }
+    options.onSharingNeeded(Object.freeze({ ...request }));
+    if (!await continuation || !await boundary(request.attempt)) return false;
+    return covered(request.attempt, 'propose') && current(request.attempt);
+  }
   function candidateMatches(attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1): boolean {
     return draft.assignmentId === attempt.assignmentId && draft.intentRevision === attempt.intentRevision
       && draft.parentBranchId === attempt.parentBranchId && draft.sourceDigest === state.graph?.sourceDigest
@@ -233,9 +253,16 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const shown = await showRetained(candidate, signal);
       if (!await boundary(candidate.attempt)) return;
       if (!shown) { stageRefused('stale-frame'); return; }
+      const completeness = state.view.brief && projectCreativeAssignmentCompletenessV1(state.view.brief,
+        projectCreativeAssignmentEvidenceV1({ ...shown, currentAttempt: candidate.attempt,
+          contextManifestDigest: state.view.brief.context?.manifestDigest ?? null }));
       update({ currentDraft: shown.draft, displayedFrame: shown.frame, execution: 'idle',
+        brief: state.view.brief && completeness ? Object.freeze({ ...state.view.brief,
+          clauses: Object.freeze(state.view.brief.clauses.map((clause) => Object.freeze({ ...clause,
+            assessment: completeness.clauses.find((row) => row.clauseId === clause.clauseId)!.assessment }))) }) : state.view.brief,
         presentation: presentationDismissed ? 'live-document' : 'exact-draft', publication: 'none',
-        inputContext: Object.freeze({ ...context(), parentBranchId: shown.draft.branchId, decisionId: null }), announcement: announce('draft-ready') },
+        inputContext: Object.freeze({ ...context(), parentBranchId: shown.draft.branchId, decisionId: null }),
+        announcement: announce(completeness?.status === 'partial' ? 'partial' : 'draft-ready') },
       { graph: shown.draft.graph });
       if (presentationDismissed && current(candidate.attempt)) options.stages.dismissPreview();
     } catch { if (current(candidate.attempt)) stageRefused('proof-unavailable'); }
@@ -260,7 +287,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         sourceChanged(observedSource); return;
       }
       update({ execution: 'interpreting' });
-      if (!current(attempt) || !covered(attempt, 'interpret')) return;
+      if (!current(attempt)) return;
       const interpreted = await options.stages.interpret({ ...request, text: input.text }, signal);
       if (!await boundary(attempt)) return;
       if (interpreted.code === 'refused') { stageRefused(interpreted.reason); return; }
@@ -272,7 +299,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       request = { ...request, brief, graph: interpretedGraph };
       update({ brief, execution: 'proposing' });
-      if (!current(attempt) || !covered(attempt, 'propose')) return;
+      if (!current(attempt) || !await sharingBoundary(request)) return;
       const proposed = await options.stages.propose(request, signal);
       if (!await boundary(attempt)) return;
       if (proposed.code === 'refused') { stageRefused(proposed.reason); return; }
@@ -411,7 +438,31 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const restored = await showRetained(selected, signal);
         if (!await boundary(attempt)) return;
         if (!restored) { stageRefused('stale-frame'); return; }
+        const needsReview = restored.attempt.origin === 'model' && (restored.frame.frameId !== selected.frame.frameId
+          || restored.frame.renderGeneration !== selected.frame.renderGeneration);
         selected = restored;
+        if (needsReview) {
+          update({ execution: 'evaluating', currentDraft: selected.draft, displayedFrame: selected.frame });
+          if (!current(attempt)) return;
+          if (!covered(selected.attempt, 'evaluate')) terminalRefusal = state.view.refusal ?? 'proof-unavailable';
+          else {
+            const reviewed = await options.stages.evaluate({ ...request, attempt: selected.attempt, graph: selected.draft.graph,
+              currentDraft: selected.draft, draft: selected.draft, frame: selected.frame, evidence: selected.evidence }, signal);
+            if (!await boundary(attempt)) return;
+            const evaluation = reviewed.code === 'evaluated' ? parseCreativeAssignmentEvaluationV1(reviewed.evaluation) : null;
+            if (!evaluation || (evaluation.disposition === 'ask' ? !assignmentAttemptsMatchV1(evaluation.decision.attempt, selected.attempt)
+              : evaluation.branchId !== selected.draft.branchId && evaluation.branchId !== null)) {
+              terminalRefusal = reviewed.code === 'refused' ? reviewed.reason : 'proof-unavailable';
+            } else {
+              const evidence = Object.freeze([...selected.evidence.filter((item) => item.channel === 'mechanical'),
+                ...evaluation.evidence.filter((item) => item.channel !== 'mechanical')]);
+              const checked = projectCreativeAssignmentEvidenceV1({ ...selected, evidence, currentAttempt: attempt,
+                contextManifestDigest: brief.context?.manifestDigest ?? null });
+              if (checked.status !== 'checked') terminalRefusal = 'proof-unavailable';
+              else { selected = Object.freeze({ ...selected, evidence }); retained.set(selected.draft.branchId, selected); finalEvaluation = evaluation; }
+            }
+          }
+        }
       }
       const projection = projectCreativeAssignmentEvidenceV1({ ...selected, currentAttempt: attempt,
         contextManifestDigest: brief.context?.manifestDigest ?? null });
@@ -505,10 +556,6 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const decision: CreativeAssignmentDecisionV1 = Object.freeze({ decisionId: `${attempt.attemptId}:question-${questionIndex}`,
           kind: 'taste', attempt: questionAttempt, branchIds: Object.freeze(pair.map((candidate) => candidate.draft.branchId)),
           clauseIds: Object.freeze([]), delegatedResolutionAllowed: false });
-        const shown = await showRetained(pair[0]!, signal);
-        if (!await boundary(attempt)) return;
-        if (!shown) { stageRefused('stale-frame'); return; }
-        pair[0] = shown;
         const screening = await local.screen(decision, pair.map((candidate) => candidate.frame), signal);
         if (!await boundary(attempt)) return;
         if (screening !== 'distinct') {
@@ -521,6 +568,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           noDistinctPair = screening === 'no-difference';
           break;
         }
+        const shown = await showRetained(pair[0]!, signal);
+        if (!await boundary(attempt)) return;
+        if (!shown) { stageRefused('stale-frame'); return; }
+        pair[0] = shown;
         const questionContext = Object.freeze({ sourceDigest: attempt.source.sourceDigest, intentRevision: attempt.intentRevision,
           workEpoch: attempt.workEpoch, parentBranchId: questionAttempt.parentBranchId, decisionId: decision.decisionId });
         const offered = offerTasteQuestionV1(activity, { decision, context: questionContext });
@@ -703,6 +754,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       case 'continue': {
         if (!state.view.source) return refused('needs-source');
+        if (state.view.decision?.kind === 'permission' && state.view.allowance.allowanceId === null) return refused('permission-required');
         if (state.view.allowance.allowanceId !== null) {
           const admitted = options.coverage.continue(state.view.source);
           syncAllowance();
@@ -710,7 +762,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         }
         if (resumeStage) {
           const resume = resumeStage; resumeStage = null;
-          update({ execution: 'interpreting', refusal: null, announcement: announce('working') }); resume(true);
+          update({ execution: 'interpreting', decision: null, refusal: null,
+            inputContext: Object.freeze({ ...context(), decisionId: null }), announcement: announce('working') }); resume(true);
         } else {
           const unfinished = state.lastInput && state.view.currentDraft?.intentRevision !== state.intentRevision;
           update({ execution: 'idle', refusal: null, announcement: announce(state.view.currentDraft ? 'draft-ready' : 'idle') });

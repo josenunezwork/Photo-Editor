@@ -50,7 +50,7 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
       ? refused('recovery-required') : view.sourceStatus === 'current' ? refused('stale-source') : { enabled: true };
     if (unavailable) return refused(unavailable);
     if (id === 'continue') return busy || committing ? refused('busy')
-      : view.execution === 'paused' || view.execution === 'stopped' ? { enabled: true } : refused('busy');
+      : view.execution === 'paused' || view.execution === 'stopped' || view.decision?.kind === 'permission' ? { enabled: true } : refused('busy');
     if (stopped) return refused('cancelled');
     if (id === 'submit' || id === 'steer') return { enabled: true };
     if (id === 'pause') return busy && !committing && view.execution !== 'pause-requested'
