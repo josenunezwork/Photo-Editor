@@ -58,6 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
+- ⬜ **Creative Partner — CP00–CP19 (2026-09-06)** — Detailed implementation plan for persistent Ask, three involvement modes, composed photographic editing, project context and draft-first series. Six specifications define seven delivery waves and twenty owned packets; product implementation has not started. [Program, scope and execution order](.codex/north-star-creative-partner.md).
 - ✅ **Creative Continuity — CC0–CC9 (2026-09-06)** — All six waves are implemented and verified locally: continuous correction/Keep/Undo, Light Balance, retained directions, reviewed visual planning, explicit local examples/preferences and adaptive series. Full gate and artifact checks pass; measured latency and supported-source limits remain explicit. [Program and execution order](.codex/north-star-creative-continuity.md).
 - ✅ **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. GPU/workflow and serial-worker improvements are published. The qualified two-worker ordinary mode is accepted; browser scheduling experiments are preserved separately at the owner-requested stopping point. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
 
@@ -2418,3 +2419,32 @@ measurement, with all five deltas and the no-duplication/boundary audit recorded
 Entry, boot, install, non-Agent and WASM ceilings remain fixed. The [program closeout](.codex/north-star-creative-continuity.md#final-implementation-and-verification-closeout--2026-09-06)
 records the exact commands, known expected failure, native proof, latency limits and local-only
 delivery boundary. All required CC feature waves are complete.
+
+## Creative Partner — detailed experience and delivery planning (2026-09-06) ✅
+
+The owner requested a creative rethink of the agentic harness, followed by a detailed UI/UX
+implementation plan for many agents working in parallel and in waves. This documentation round
+uses clean `main` at `29f2682e` as its source baseline and records the plan on
+`codex/creative-partner-plan`. Product implementation remains todo.
+
+The [CP program](.codex/north-star-creative-partner.md) and five linked specifications define
+persistent Ask; Guide Me, Work With Me and Finish for Me; global/local/Keep/global continuity;
+typed photographic composition; reviewed regions/protection; visual comparisons; explicit
+project context; draft-first series; Activity; manual demonstration; and route migration.
+The experience specification includes desktop/phone/keyboard/IME states, ordinary conversational
+replies, partial/no-change/unsupported outcomes, source drift, Stop/recovery and return to manual
+editing. Finish prepares an editable result for exact final Keep.
+
+Twenty owned execution packets run through W0–W6. CP06-A supplies the first-wave pure compiler
+alongside CP02 native resources; later operation expansion follows native qualification. W0
+requires design/prototype dispositions and an exact path-to-owner manifest, with later proof
+assigned to explicit joins. Storage compatibility precedes writes, and the W4 context-consumer
+join covers interpretation, dispatch, stale-work invalidation and private publication. Shared
+integration has one writer, with explicit Library/Jobs/verification exceptions. Source-scale,
+human/model quality and deployment evidence retain separate status.
+
+**Planning verification:** `npm run docs:check` passes; all six documents are indexed; 38 local
+links/anchors resolve; CP00–CP19 coverage and a 33-node staged dependency DAG check pass;
+independent architecture, UX and adversarial review findings are reconciled; `git diff --check`
+is clean. The existing product, build and dependency files are unchanged. No product tests,
+provider calls, human study, implementation completion or deployment are claimed by this plan.

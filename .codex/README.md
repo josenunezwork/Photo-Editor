@@ -1,7 +1,7 @@
 # `.codex/` — milestone specs
 
 Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index lists
-all 228 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
+all 235 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
 when you add a spec. Deviations from a spec are recorded inside the spec file itself
 (`docs/agents/spec-authoring.md`). Status lives in `PLAN.md` and its archive under `docs/plan/`,
 not here.
@@ -19,8 +19,9 @@ not here.
 | `qr<N>`, one-offs | Quality rounds and single repairs | `PLAN.md` |
 | `cr<N>` | Canvas Reply program (the asking experience) | `PLAN.md` |
 | `cc<N>` | Creative Continuity (selective correction, instruments, references and series) | `PLAN.md` |
+| `cp<N>` | Creative Partner (Ask, involvement, context and draft-first series; CP00–CP19 execution packets) | `PLAN.md` |
 
-## North-star program plans (11)
+## North-star program plans (12)
 
 `north-star-<program>.md` — the standing description of a multi-milestone program (agent experience, agent perception, Creative Studio, Designer Team, frontier agency, outcome editor, UX/agent sweep). Read one before any lane in its program.
 
@@ -30,6 +31,7 @@ not here.
 | [`north-star-agent-perception.md`](north-star-agent-perception.md) | North star: the Sighted Agent (IMP43–47) |
 | [`north-star-canvas-reply.md`](north-star-canvas-reply.md) | North star — the Canvas Reply program (CR1–CR9) |
 | [`north-star-creative-continuity.md`](north-star-creative-continuity.md) | North star — Creative Continuity (CC0–CC9), implementation waves |
+| [`north-star-creative-partner.md`](north-star-creative-partner.md) | North star — Creative Partner, detailed experience and seven delivery waves |
 | [`north-star-creative-studio.md`](north-star-creative-studio.md) | North star: Creative Studio (written retroactively 2026-08-17) |
 | [`north-star-cycle2-daily-driver.md`](north-star-cycle2-daily-driver.md) | North star, cycle 2: the Daily Driver (IMP48–53) |
 | [`north-star-designer-team.md`](north-star-designer-team.md) | North star: the Designer Team (DT0–DT8) — DRAFT for owner review, 2026-08-17 |
@@ -258,6 +260,18 @@ not here.
 | [`cc8-experience-and-release-evidence.md`](cc8-experience-and-release-evidence.md) | CC8 — Experience and release evidence |
 | [`cc9-integration-and-wave-execution.md`](cc9-integration-and-wave-execution.md) | CC9 — Integration and wave execution |
 | [`cc-resource-evidence.md`](cc-resource-evidence.md) | CC8 — Native resource, fallback and mutation evidence |
+
+## CP — Creative Partner (5)
+
+`cp<N>-<slug>.md` — five specifications supporting the [CP program](north-star-creative-partner.md). CP0–CP4 are documents; CP00–CP19 are the twenty owned execution packets in CP4.
+
+| Spec | Title |
+|---|---|
+| [`cp0-contracts-and-decisions.md`](cp0-contracts-and-decisions.md) | CP0 — Canonical contracts, involvement and authority decisions |
+| [`cp1-ask-experience.md`](cp1-ask-experience.md) | CP1 — Ask journeys, screen states, modes and accessibility |
+| [`cp2-runtime-and-capabilities.md`](cp2-runtime-and-capabilities.md) | CP2 — Runtime, photographic capabilities, spatial proof and resources |
+| [`cp3-context-series-and-migration.md`](cp3-context-series-and-migration.md) | CP3 — Project context, draft-first series, Activity and migration |
+| [`cp4-execution-and-verification.md`](cp4-execution-and-verification.md) | CP4 — Twenty parallel work packets, wave gates and release evidence |
 
 ## DT — Designer Team (10)
 
