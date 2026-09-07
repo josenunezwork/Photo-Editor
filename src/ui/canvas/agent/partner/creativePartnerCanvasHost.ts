@@ -172,6 +172,17 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     getOrigin: provider.composition.getOrigin,
     onSharingNeeded: request => { void provider.sharingNeeded(request); },
     renderRevision: provider.composition.renderRevision,
+    proposeRevision: provider.composition.proposeRevision,
+    hasDispatchedRevision: provider.composition.hasDispatchedRevision,
+    async admitRevision(request, signal) {
+      if (!native || signal.aborted || !environmentCurrent()
+        || creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source, profileId: 'w1-local-v1' }).support !== 'executable') {
+        return { capability: 'refused', protection: 'unavailable' };
+      }
+      const admitted = await native.admitDraftGraph({ attempt: request.attempt, draft: request.draft }, signal);
+      return admitted.code === 'admitted' && !signal.aborted && environmentCurrent()
+        ? { capability: admitted.capability, protection: admitted.protection } : { capability: 'refused', protection: 'unavailable' };
+    },
     taste: {
       async render(request, signal) {
         const result = await stages.render(request, signal);
