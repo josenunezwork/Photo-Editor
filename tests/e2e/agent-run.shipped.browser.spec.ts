@@ -723,11 +723,13 @@ test('ships Search Commands with honest labels, real execution, and the explicit
   // 2. Honest labels — a command this document cannot run is shown disabled,
   //    WITH its reason, and activating it changes nothing.
   //
-  //    Activation is by Enter rather than by clicking the row: a real pointer
-  //    click on a palette result never passes Playwright's actionability check
-  //    in this artifact — the row resolves but is reported "not stable" until
-  //    the test times out (red item R57-1, undiagnosed). The keyboard path is
-  //    a real public gesture and reaches the same `runCommand`.
+  //    Activation is by Enter rather than by clicking the row: this row is
+  //    `aria-disabled`, and Playwright reports such an option "not enabled"
+  //    forever after the palette's 150 ms entrance settles (R73, diagnosed by
+  //    lane artifact-defects — not a product defect). Real pointer clicks on
+  //    enabled rows are proven on this artifact by
+  //    `cp-palette.agent-run.shipped.browser.spec.ts`. The keyboard path is a
+  //    real public gesture and reaches the same `runCommand`.
   await search.fill('duplicate selected layers');
   const blocked = dialog.getByRole('option').filter({ hasText: 'Duplicate Selected Layers' }).first();
   await expect(blocked).toHaveAttribute('aria-disabled', 'true');
@@ -914,9 +916,9 @@ test('ships AI & Batch Treatment as an import-only surface and queues a real Bat
   await expect(job).toContainText('Project: Shipped Batch Treatment');
   await expect(job).toContainText(/Queued|Running|Succeeded|Failed|Cancelled|Interrupted|Paused/);
   // Return: Escape dismisses the inbox and hands the planner back. The header
-  // Close control is present and reachable, but clicking it while the planner
-  // is still mounted behind the inbox did NOT dismiss it in this artifact —
-  // recorded as a red item rather than asserted as working.
+  // Close control is asserted present here; its click while the batch runner
+  // churns tabs was a real defect (R74: the input fence refused an SVG icon
+  // target), fixed and proven by `cp-jobs-inbox.agent-run.browser.spec.ts`.
   await expect(jobs.getByRole('button', { name: 'Close automation jobs' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(jobs).toHaveCount(0);
