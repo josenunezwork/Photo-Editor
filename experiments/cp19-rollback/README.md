@@ -1,0 +1,24 @@
+# CP19 native browser upgrade and compatible rollback
+
+This experiment builds the unmodified standalone application at candidate `389e96d8` and rollback `24a74ead`. The rollback is schema-five compatible; a schema-four binary must fail with `VersionError`. The separately bundled `fixtureProbe.ts` is test-only and is never included in either application artifact.
+
+Run `node experiments/cp19-rollback/build-fixtures.mjs`, then `npx playwright test --config experiments/cp19-rollback/playwright.cp19-rollback.config.ts --list` and the same command without `--list`. Both application artifacts are served serially at one origin, with Chromium service workers blocked solely to force the selected artifact rather than a previously installed cache. Each build's actual SHA is recorded in the evidence. Coordinate the browser slot with the other native verification lanes.
+
+The browser seeds native IndexedDB Library/Jobs version-four stores and two editable 2×2 native snapshots (head plus distinct saved history) in the unchanged tile database. It checks legacy project, example, memory-event and historical Jobs records through upgrade, writes a current named direction and canonical idle series record through candidate production APIs, reloads, and then boots the older compatible application. Rollback inspection and collection must retain unknown new series envelopes without activating them. Future context remains stored and returns an explicit refusal. The actual rollback project UI opens the retained saved-history snapshot.
+
+Evidence is written to `/private/tmp/cp19-rollback-evidence`: full structured data/digests, actual artifact SHAs, browser version, request/write observations, runner results, and Hub/native-history screenshots. Source/probe inspection is distinguished from public UI actions. No providers are called, no project content leaves localhost, and no production files are edited.
+
+## Observed qualification — 2026-09-06
+
+Passed one serial Chromium 149.0.7827.55 scenario, zero retries, 1.9 s test / 2.4 s runner. Both standalone `npm run build` runs passed on Node 26.3.0. Experiment ESLint, strict TypeScript checking, collection and diff checking passed. One initial runner setup attempt exited before launching Chromium because its server command used a repository-relative path from the configuration directory; the final configuration uses its own directory correctly.
+
+- Candidate: `389e96d82a559df8117fe2cebbcebc5fed13986d`.
+- Compatible rollback: `24a74ead3361953b44a6df21ce806674430cd5dc`.
+- Native Library and Jobs versions advanced 4 → 5; tile database remained version 2. Both old version-four openers returned `VersionError` afterward.
+- Native project head and historical snapshot remained editable, with distinct composite digests preserved across candidate save/reload and rollback boot. All native tile-store content retained digest `33480fc30928bef5c68549b787e9a1b723978b49149c7e7a887d612522890465` in this run. Project version records, legacy example/PNG, memory event, and historical Jobs records were retained.
+- Candidate production APIs saved an example, named direction and canonical idle series preparation record. Reopening did not advance its work counters, create jobs or append execution events.
+- Rollback reported the newer series envelope as one unknown record: `writesEnabled: false`, `influenceEnabled: false`, `overLimit: null`. Its entire row survived both initial boot and explicit inert garbage collection. This proves conservative retention, not understanding of the new `revision` field.
+- An explicitly injected future context payload remained byte-for-byte present and returned `{ code: 'refused', reason: 'corrupt-store' }`; legacy example reads remained ready. This is the production storage API's truthful unavailable disposition, not a claim that an unavailable-context message was mounted in the old app UI.
+- Initial rollback boot had no user action or mutation probe before readonly inspection. Observed cross-origin requests and browser POST/write requests were both zero; all retained job/series data stayed unchanged. After that check, real project UI clicks opened the saved historical snapshot in the native editor. The reviewed screenshot shows the four colored pixels and its native layer.
+
+The full structured receipt and screenshots are local at `/private/tmp/cp19-rollback-evidence`. These native IndexedDB fixtures use synthetic tiny photos and intentionally inert historical Jobs records. They qualify storage fidelity and native reopening, not photographic quality, performance, execution of a legacy queued job, every historical schema variant, mounted context UX, or service-worker rollback behavior. Service workers were blocked to force loading each selected unmodified artifact at the same origin. No complete release or Node 24 qualification is implied by this bounded run.
