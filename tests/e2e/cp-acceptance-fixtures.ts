@@ -1,7 +1,22 @@
-import { expect, type Page } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
+import { expect, type Page, type TestInfo } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { expectCcHitTarget, readCcDocument } from './cc-fixtures';
+import { canvasArtifact } from './helpers';
+
+/** Persist passing evidence too: list reporters alone discard body attachments. */
+export async function attachCpEvidence(testInfo: TestInfo, name: string, body: string | Buffer, contentType: string) {
+  const path = testInfo.outputPath(name);
+  await writeFile(path, body);
+  await testInfo.attach(name, { path, contentType });
+}
+
+export async function cpCanvasArtifact(page: Page, testInfo: TestInfo, name: string) {
+  const artifact = await canvasArtifact(page, testInfo, name);
+  await attachCpEvidence(testInfo, `${name}.png`, artifact.bytes, 'image/png');
+  return artifact;
+}
 
 /** Public entry only; document observations below grant no session authority. */
 export async function openPublicAsk(page: Page) {

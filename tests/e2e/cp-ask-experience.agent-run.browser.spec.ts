@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
-import { cpDocumentContent, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { canvasArtifact, collectBrowserErrors, openFreshEditor } from './helpers';
+import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { collectBrowserErrors, openFreshEditor } from './helpers';
 
 test('CP18 public Ask: reviewed local Keep survives later global Keep and native Undo/Redo', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
@@ -46,7 +46,7 @@ test('CP18 public Ask: reviewed local Keep survives later global Keep and native
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(2);
   expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(global));
   expect((await canvasArtifact(page, testInfo, 'cp-redo-global')).hash).toBe(globalCanvas.hash);
-  await testInfo.attach('native-document-receipts', { body: JSON.stringify({ source, local, global }), contentType: 'application/json' });
+  await attachCpEvidence(testInfo, 'native-document-receipts.json', JSON.stringify({ source, local, global }), 'application/json');
   errors.assertClean();
 });
 
@@ -73,7 +73,7 @@ test('CP18 public Ask: no-photo words and the same composer survive editor panel
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   await expect(composer).toHaveValue('Make it warmer\n');
   expect(await readCcDocument(page)).toEqual(source);
-  await testInfo.attach('no-photo-words-after-import', { body: await page.screenshot(), contentType: 'image/png' });
+  await attachCpEvidence(testInfo, 'no-photo-words-after-import.png', await page.screenshot(), 'image/png');
   await host.locator('form button[type="submit"]').click();
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
   expect(await readCcDocument(page)).toEqual(source);
@@ -113,7 +113,7 @@ test('CP18 public Ask: imported-photo words and caret survive Context and editor
   expect(await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }))).toEqual(caret);
   await expect(composer).toHaveValue('Make it warmer');
   expect(await readCcDocument(page)).toEqual(source);
-  await testInfo.attach('manual-panel-return', { body: await page.screenshot(), contentType: 'image/png' });
+  await attachCpEvidence(testInfo, 'manual-panel-return.png', await page.screenshot(), 'image/png');
   await node?.dispose();
 });
 
