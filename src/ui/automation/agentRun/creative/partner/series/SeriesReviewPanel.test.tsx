@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { seriesPreparationStateFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { SeriesReviewPanel, type SeriesReviewPanelProps } from './SeriesReviewPanel';
 import { SeriesGroupReview, SeriesNeutralAreaPicker, type SeriesNeutralAreaProps } from './SeriesGroupReview';
@@ -8,6 +8,14 @@ import { SeriesKeepReview } from './SeriesKeepReview';
 import { SeriesResultReview } from './SeriesResultReview';
 import { projectSeriesTargets } from './seriesView';
 import { SERIES_COPY as COPY, seriesKeepCopy, seriesTargetLabel } from './seriesCopy';
+/** jsdom ships no PointerEvent; the picker reads pointerId, button and client coordinates. */
+class TestPointerEvent extends MouseEvent {
+  readonly pointerId: number;
+  constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; }
+}
+const noPointerEvents = !('PointerEvent' in globalThis);
+if (noPointerEvents) Object.defineProperty(globalThis, 'PointerEvent', { value: TestPointerEvent, configurable: true, writable: true });
+afterAll(() => { if (noPointerEvents) Reflect.deleteProperty(globalThis, 'PointerEvent'); });
 afterEach(cleanup);
 const evidence = { draftId: 'draft', graphDigest: 'g', outputDigest: 'o', proofDigest: 'p', sourceDigest: 's' };
 function props(): SeriesReviewPanelProps {
@@ -90,6 +98,48 @@ describe('Series controlled review', () => {
     rendered.rerender(<SeriesNeutralAreaPicker {...input} confirmed sourceUrl={null} />);
     expect(screen.getByText(COPY.neutralUnavailable)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.neutralAccept })); expect(input.onAccept).toHaveBeenCalledOnce();
+  });
+
+  it('draws the neutral rectangle from real pointer, handle, coordinate and zoom gestures on the full source', () => {
+    const input = neutralProps(); const onCancel = vi.fn();
+    render(<SeriesNeutralAreaPicker {...input} onCancel={onCancel} />);
+    const area = screen.getByRole('img', { name: COPY.neutralArea });
+    (area as Element & { setPointerCapture: (pointerId: number) => void }).setPointerCapture = () => undefined;
+    vi.spyOn(area, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 200, height: 200, right: 200, bottom: 200, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerDown(area, { pointerId: 7, button: 0, clientX: 20, clientY: 40 });
+    expect(input.onChange).toHaveBeenLastCalledWith({ ...input.patch, rect: { x: 10, y: 20, width: 1, height: 1 } });
+    expect(input.onConfirm).toHaveBeenLastCalledWith(false);
+    fireEvent.pointerMove(area, { pointerId: 7, clientX: 120, clientY: 160 });
+    expect(input.onChange).toHaveBeenLastCalledWith({ ...input.patch, rect: { x: 10, y: 20, width: 51, height: 61 } });
+    fireEvent.pointerUp(area, { pointerId: 7 });
+    const settled = vi.mocked(input.onChange).mock.calls.length;
+    fireEvent.pointerMove(area, { pointerId: 7, clientX: 4, clientY: 4 });
+    expect(vi.mocked(input.onChange).mock.calls).toHaveLength(settled);
+    // Every corner handle keeps a 44 px hit area independent of the displayed zoom.
+    const handles = [...document.querySelectorAll('[data-neutral-handle]')];
+    expect(handles.map(handle => handle.getAttribute('data-neutral-handle'))).toEqual(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+    for (const handle of handles) {
+      expect(handle.getAttribute('stroke-width')).toBe('44');
+      expect(handle.getAttribute('vector-effect')).toBe('non-scaling-stroke');
+    }
+    const bottomRight = handles.find(handle => handle.getAttribute('data-neutral-handle') === 'bottom-right')!;
+    fireEvent.pointerDown(bottomRight, { pointerId: 9, button: 0, clientX: 80, clientY: 120 });
+    expect(vi.mocked(input.onChange).mock.calls).toHaveLength(settled);
+    fireEvent.pointerMove(area, { pointerId: 9, clientX: 60, clientY: 100 });
+    expect(input.onChange).toHaveBeenLastCalledWith({ ...input.patch, rect: { x: 10, y: 20, width: 21, height: 31 } });
+    fireEvent.pointerUp(area, { pointerId: 9 });
+    // The exact coordinates stay editable in Details, and zoom is presentation only.
+    fireEvent.click(screen.getByText(COPY.neutralDetails));
+    fireEvent.change(screen.getByRole('spinbutton', { name: COPY.width }), { target: { value: '25' } });
+    expect(input.onChange).toHaveBeenLastCalledWith({ ...input.patch, rect: { ...input.patch.rect, width: 25 } });
+    expect(area.getAttribute('width')).toBe('100%');
+    fireEvent.click(screen.getByRole('button', { name: COPY.zoomIn }));
+    expect(screen.getByRole('img', { name: COPY.neutralArea }).getAttribute('width')).toBe('200%');
+    fireEvent.click(screen.getByRole('button', { name: COPY.zoomOut }));
+    expect(screen.getByRole('img', { name: COPY.neutralArea }).getAttribute('width')).toBe('100%');
+    expect(input.onAccept).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.closeSourcePreview }));
+    expect(onCancel).toHaveBeenCalledOnce(); expect(input.onAccept).not.toHaveBeenCalled();
   });
 
   it('does not offer Put Back for uncertain completion or bypass a later-head conflict', () => {

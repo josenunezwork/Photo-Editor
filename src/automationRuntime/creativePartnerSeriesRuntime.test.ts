@@ -27,8 +27,10 @@ async function fixture() {
   const tickets = new Map<object, SeriesNativeArtifactEvidenceV1>(); const snapshots = new Set<object>();
   const measures = { sampled: 2048, valid: 2048, medianLuminance: 0.3, probableMonochrome: false };
   const native: CreativePartnerSeriesRuntimeDepsV1['native'] = {
-    preparation: { releaseSource: vi.fn(), assessNeutral: vi.fn(() => null),
-      inspectSource: vi.fn(async () => ({ code: 'inspected' as const, sourceDigest: 'a'.repeat(64), measurements: measures })),
+    preparation: { releaseSource: vi.fn(), assessNeutral: vi.fn(() => ({ reliableSamples: 1024, meanChroma: 4.5, meanLightness: 82 })),
+      inspectSource: vi.fn<CreativePartnerSeriesRuntimeDepsV1['native']['preparation']['inspectSource']>(async (input, _signal, includePreview) => ({
+        code: 'inspected' as const, sourceDigest: 'a'.repeat(64), measurements: measures,
+        ...(includePreview ? { preview: { token: Object.freeze({}), width: 64, height: 32, sourceDigest: 'a'.repeat(64), previewUrl: `blob:inspected-${input.head.documentRefId}` } } : {}) })),
       prepare: vi.fn<CreativePartnerSeriesRuntimeDepsV1['native']['preparation']['prepare']>(async input => {
         const next = (await createCreativeAssignmentDraftV1({ assignmentId: input.assignmentId, branchId: input.draftId, parentBranchId: null, intentRevision: input.intentRevision,
           graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'c'.repeat(64), operations: input.values.map(value => ({ ...value, instanceId: 'series-value', scope: { kind: 'whole-photo' } })), regions: [], protection: null } }))!;
@@ -94,6 +96,52 @@ describe('application-owned draft-first series runtime', () => {
     expect(f.runtime.getSnapshot().manifest?.targets.map(target => target.disposition)).toEqual(['ready', 'ready', 'excluded']);
     expect(f.deps.saveSnapshot).not.toHaveBeenCalled(); expect(f.deps.publish).not.toHaveBeenCalled();
     expect(f.project).toEqual(before); expect(f.writes.some(row => row.payload.version === 'series-publication-journal-v1')).toBe(false);
+    f.runtime.dispose();
+  });
+
+  it('inspects an exact reviewed source without preparing, saving or persisting anything', async () => {
+    const f = await fixture(); const before = structuredClone(f.project);
+    expect(await f.runtime.inspectSource(f.configuration, 'target-9')).toBe(false);
+    expect(f.runtime.getSnapshot().refusal).toBe('invalid-input');
+    expect(f.native.preparation.inspectSource).not.toHaveBeenCalled();
+    expect(await f.runtime.inspectSource(f.configuration, 'target-1')).toBe(true);
+    expect(vi.mocked(f.native.preparation.inspectSource).mock.calls[0]![2]).toBe(true);
+    const inspection = f.runtime.getSnapshot().sourceInspection!;
+    expect(inspection).toEqual({ documentRefId: 'target-1', head: { documentRefId: 'target-1', headTileDocumentId: 'library/target-1', headRevisionAtAdd: 1, versionCount: 0 },
+      width: 64, height: 32, sourceDigest: 'a'.repeat(64), previewUrl: 'blob:inspected-target-1' });
+    // Inspection is not preparation: no draft, no snapshot, no Library version and no durable row.
+    expect(f.runtime.getSnapshot().preparation).toBeNull(); expect(f.runtime.getSnapshot().manifest).toBeNull();
+    expect(f.native.preparation.prepare).not.toHaveBeenCalled(); expect(f.native.publication.rebuild).not.toHaveBeenCalled();
+    expect(f.deps.saveSnapshot).not.toHaveBeenCalled(); expect(f.deps.publish).not.toHaveBeenCalled();
+    expect(f.deps.put).not.toHaveBeenCalled(); expect(f.rows.size).toBe(0); expect(f.project).toEqual(before);
+    const rect = { x: 0, y: 0, width: 8, height: 8 };
+    expect(f.runtime.assessNeutral(rect)).toEqual({ reliableSamples: 1024, meanChroma: 4.5, meanLightness: 82 });
+    expect(vi.mocked(f.native.preparation.assessNeutral).mock.calls[0]![1]).toEqual(rect);
+    f.runtime.closeSourceInspection();
+    expect(f.native.preparation.releaseSource).toHaveBeenCalledOnce();
+    expect(f.runtime.getSnapshot().sourceInspection).toBeNull();
+    expect(f.runtime.assessNeutral(rect)).toBeNull();
+    f.runtime.dispose();
+  });
+
+  it('forwards only an exactly bound color intent and records a stale refusal against its own target', async () => {
+    const f = await fixture();
+    const sourceHead = { documentRefId: 'target-1', headTileDocumentId: 'library/target-1', headRevisionAtAdd: 1, versionCount: 0 };
+    const intent = { kind: 'neutral-patch' as const, sourceHead, sourceDigest: 'a'.repeat(64), rect: { x: 0, y: 0, width: 16, height: 16 } };
+    expect(await f.runtime.prepare({ ...f.configuration, colorIntents: [{ documentRefId: 'target-2', intent }] })).toBe(false);
+    expect(f.runtime.getSnapshot().refusal).toBe('invalid-input');
+    expect(f.native.preparation.prepare).not.toHaveBeenCalled();
+    const prepare = vi.mocked(f.native.preparation.prepare).getMockImplementation()!;
+    // A source head that moved under the reviewed rectangle refuses that intent natively.
+    vi.mocked(f.native.preparation.prepare).mockImplementation(async (input, signal) => input.mode === 'initial' && input.colorIntent?.kind === 'neutral-patch'
+      ? { code: 'refused' as const, reason: 'stale-source' as const } : prepare(input, signal));
+    expect(await f.runtime.prepare({ ...f.configuration, colorIntents: [{ documentRefId: 'target-1', intent }] })).toBe(true);
+    expect(vi.mocked(f.native.preparation.prepare).mock.calls.map(([request]) => [request.head.documentRefId, request.mode === 'initial' ? request.colorIntent : null]))
+      .toEqual([['target-2', { kind: 'match-kept' }], ['target-1', intent]]);
+    const targets = f.runtime.getSnapshot().manifest!.targets;
+    expect(targets.find(target => target.documentRefId === 'target-1')).toMatchObject({ disposition: 'failed', evidence: null, colorIntent: intent });
+    expect(targets.find(target => target.documentRefId === 'target-2')).toMatchObject({ disposition: 'ready', colorIntent: { kind: 'match-kept' } });
+    expect(f.deps.publish).not.toHaveBeenCalled(); expect(f.deps.saveSnapshot).not.toHaveBeenCalled();
     f.runtime.dispose();
   });
 

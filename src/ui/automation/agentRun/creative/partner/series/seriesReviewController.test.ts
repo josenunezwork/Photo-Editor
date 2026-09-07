@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CreativePartnerSeriesRuntimeV1, CreativePartnerSeriesSnapshotV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
+import type { CreativePartnerSeriesRuntimeV1, CreativePartnerSeriesSnapshotV1, SeriesSourceInspectionV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
 import { seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectContextSnapshotV1 } from '@/lib/library/creativeContinuityDb';
@@ -8,8 +8,14 @@ import { SERIES_COPY as COPY } from './seriesCopy';
 function fixture(count = 3) {
   let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [], putBackReview: null, putBackJournals: [], sourceInspection: null };
   const listeners = new Set<() => void>();
+  const emit = (patch: Partial<CreativePartnerSeriesSnapshotV1>) => { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener(); };
+  const inspected = (documentRefId: string, versionCount = 0): SeriesSourceInspectionV1 => ({ documentRefId,
+    head: { documentRefId, headTileDocumentId: `tile-${documentRefId}`, headRevisionAtAdd: null, versionCount },
+    width: 64, height: 48, sourceDigest: `${documentRefId}-digest`, previewUrl: `blob:${documentRefId}` });
   const runtime: CreativePartnerSeriesRuntimeV1 = { getSnapshot: () => snapshot, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    inspectSource: vi.fn(async () => false), assessNeutral: vi.fn(() => ({ reliableSamples: 512, meanChroma: 0.03, meanLightness: 0.5 })), closeSourceInspection: vi.fn(),
+    inspectSource: vi.fn(async (_configuration, documentRefId) => { emit({ sourceInspection: inspected(documentRefId) }); return true; }),
+    assessNeutral: vi.fn(() => ({ reliableSamples: 512, meanChroma: 0.03, meanLightness: 0.5 })),
+    closeSourceInspection: vi.fn(() => emit({ sourceInspection: null })),
     prepare: vi.fn(async () => true), prepareKeep: vi.fn(async () => true), keep: vi.fn(async () => true), preparePutBack: vi.fn(async () => true), putBack: vi.fn(async () => true), createRemaining: vi.fn(() => null), stop: vi.fn(), dispose: vi.fn() };
   const project: LibraryProject = { id: 'project-1', name: 'Portraits', createdAt: 1, updatedAt: 2,
     documents: ['example-1', ...Array.from({ length: count }, (_, index) => `target-${index + 1}`)].map(id => ({ id, title: id, width: 32, height: 32, layerCount: 1,
@@ -17,7 +23,7 @@ function fixture(count = 3) {
   const context: ProjectContextSnapshotV1 = { code: 'ready', projectId: project.id, projectRevision: 7, records: [], brief: null, paused: false,
     totals: { projectExamples: 0, projectEvents: 0, projectMetadataBytes: 0, totalImageBytes: 0, totalMetadataBytes: 0 } };
   const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', readProject: async () => project, readContext: async () => context, readSaved: async () => ({ status: 'ready', records: [], unknownRecords: 0 }) });
-  return { controller, runtime, project, update(patch: Partial<CreativePartnerSeriesSnapshotV1>) { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener(); } };
+  return { controller, runtime, project, inspected, update: emit };
 }
 describe('Series UI controller intent boundaries', () => {
   it('loads metadata without native work and retains exact exclusions through a reviewed preparation', async () => {
@@ -33,6 +39,79 @@ describe('Series UI controller intent boundaries', () => {
       contextSelection: { projectId: 'project-1', expectedProjectRevision: 7, records: [], briefRevision: null }, colorIntents: [] });
     expect(input.runtime.keep).not.toHaveBeenCalled();
   });
+  it('reviews a neutral area on the exact inspected source, prepares nothing, and carries per-target color intents', async () => {
+    const input = fixture(); await input.controller.load();
+    expect(await input.controller.chooseNeutral('target-1')).toBe(true);
+    expect(input.runtime.inspectSource).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ projectId: 'project-1', exampleRefId: 'example-1' }), 'target-1');
+    // Inspecting a source is not a preparation and creates no draft or version.
+    expect(input.runtime.prepare).not.toHaveBeenCalled(); expect(input.runtime.keep).not.toHaveBeenCalled();
+    const opened = input.controller.getView();
+    expect(opened.neutralPatch).toEqual({ kind: 'neutral-patch', sourceHead: input.inspected('target-1').head, sourceDigest: 'target-1-digest', rect: { x: 0, y: 0, width: 32, height: 32 } });
+    expect(opened.fullSourcePreviewUrl).toBeNull();
+    expect(opened.reliableSamples).toBe(512);
+    // A reviewed area under edit is not yet a choice, so it cannot start a preparation.
+    input.controller.confirmGroup('lighting-group-1', true);
+    expect(input.controller.getView().canPrepare).toBe(false);
+    expect(input.controller.acceptNeutral()).toBe(false);
+    input.controller.confirmNeutral(true);
+    input.controller.changeNeutral({ x: 4, y: 6, width: 40, height: 30 });
+    expect(input.controller.getView().neutralConfirmed).toBe(false);
+    vi.mocked(input.runtime.assessNeutral).mockReturnValue({ reliableSamples: 255, meanChroma: 0.03, meanLightness: 0.5 });
+    input.controller.confirmNeutral(true);
+    expect(input.controller.getView().reliableSamples).toBe(255);
+    expect(input.controller.acceptNeutral()).toBe(false);
+    vi.mocked(input.runtime.assessNeutral).mockReturnValue({ reliableSamples: 256, meanChroma: 0.03, meanLightness: 0.5 });
+    input.controller.confirmNeutral(true);
+    expect(input.controller.getView().reliableSamples).toBe(256);
+    expect(input.controller.acceptNeutral()).toBe(true);
+    expect(input.runtime.closeSourceInspection).toHaveBeenCalled();
+    expect(input.controller.getView().neutralPatch).toBeNull();
+    expect(input.controller.getView().targets.find(target => target.documentRefId === 'target-1')?.changeSummary).toBe(COPY.neutralReady);
+    input.controller.preserveMood('target-2', true);
+    expect(input.controller.getView().targets.find(target => target.documentRefId === 'target-2')?.preserveColorMood).toBe(true);
+    input.controller.preserveMood('target-3', true); input.controller.preserveMood('target-3', false);
+    input.controller.confirmGroup('lighting-group-1', true);
+    expect(await input.controller.prepare()).toBe(true);
+    expect(vi.mocked(input.runtime.prepare).mock.calls[0]![0].colorIntents).toEqual([
+      { documentRefId: 'target-1', intent: { kind: 'neutral-patch', sourceHead: input.inspected('target-1').head, sourceDigest: 'target-1-digest', rect: { x: 4, y: 6, width: 40, height: 30 } } },
+      { documentRefId: 'target-2', intent: { kind: 'preserve-mood' } },
+      { documentRefId: 'target-3', intent: { kind: 'match-kept' } },
+    ]);
+  });
+
+  it('withdraws a reviewed area whose inspected source changed and keeps an accepted intent through Cancel', async () => {
+    const input = fixture(); await input.controller.load();
+    expect(await input.controller.chooseNeutral('target-1')).toBe(true);
+    input.controller.changeNeutral({ x: 2, y: 3, width: 33, height: 34 });
+    input.controller.confirmNeutral(true);
+    expect(input.controller.acceptNeutral()).toBe(true);
+    // Reopening the same current source restores the accepted rectangle; Cancel keeps the choice.
+    expect(await input.controller.chooseNeutral('target-1')).toBe(true);
+    expect(input.controller.getView().neutralPatch?.rect).toEqual({ x: 2, y: 3, width: 33, height: 34 });
+    expect(input.controller.getView().neutralConfirmed).toBe(false);
+    input.controller.closeNeutral();
+    expect(input.controller.getView().neutralPatch).toBeNull();
+    // A source head that moves under a reviewed area withdraws it; nothing may be accepted.
+    expect(await input.controller.chooseNeutral('target-2')).toBe(true);
+    input.controller.confirmNeutral(true);
+    input.update({ sourceInspection: { ...input.inspected('target-2', 1) } });
+    expect(input.controller.getView().neutralPatch).toBeNull();
+    expect(input.controller.acceptNeutral()).toBe(false);
+    input.controller.closeNeutral(); input.controller.confirmGroup('lighting-group-1', true);
+    expect(await input.controller.prepare()).toBe(true);
+    expect(vi.mocked(input.runtime.prepare).mock.calls[0]![0].colorIntents).toEqual([
+      { documentRefId: 'target-1', intent: { kind: 'neutral-patch', sourceHead: input.inspected('target-1').head, sourceDigest: 'target-1-digest', rect: { x: 2, y: 3, width: 33, height: 34 } } },
+    ]);
+    // Dropping a photo from the considered set drops its color intent with it.
+    input.controller.editScope();
+    input.controller.useExample('target-2', 'lighting-group-1');
+    input.controller.include('target-1', false);
+    expect(input.controller.getView().consideredIds).not.toContain('target-1');
+    input.controller.confirmGroup('lighting-group-1', true);
+    expect(await input.controller.prepare()).toBe(true);
+    expect(vi.mocked(input.runtime.prepare).mock.calls[1]![0].colorIntents).toEqual([]);
+  });
+
   it('requires a saved replacement anchor before moving/excluding it and invalidates confirmed groups', async () => {
     const input = fixture(); await input.controller.load(); input.controller.confirmGroup('lighting-group-1', true);
     input.controller.exclude('target-1', true);
