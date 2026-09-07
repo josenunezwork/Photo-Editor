@@ -4,7 +4,7 @@ import { creativeAssignmentFrameMatchesWorkV1 } from './assignmentEvidence';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentEvidenceV1 } from './assignmentValidation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import type { CreativeAssignmentStagePortsV1 } from './assignmentPorts';
-import { creativePartnerSubmittedTextV1, type CreativePartnerSemanticTransportResultV1 } from './providerStageComposition';
+import { creativePartnerSubmittedClausesV1, creativePartnerSubmittedTextV1, type CreativePartnerSemanticTransportResultV1 } from './providerStageComposition';
 import { decideCreativeAssignmentRevisionV1 } from './assignmentRevisionPolicy';
 
 /** CP07 projects an already-dispatched exact request here; this shape conveys no permission. */
@@ -100,6 +100,10 @@ function sameData(a: unknown, b: unknown): boolean {
  */
 export async function evaluateCreativeAssignmentModelV1(request: EvaluateRequest,
   semantic: CreativePartnerSemanticTransportResultV1, allowance: CreativeAssignmentAllowanceV1): Promise<EvaluateResult> {
+  // CP1 §5 / R109: the brief also lists unmet clauses carried in from earlier submissions. This
+  // review is about the work this submission asked for, so the subset the request was dispatched
+  // with is the subset the review may settle and the subset that decides this evaluation.
+  const submitted = creativePartnerSubmittedClausesV1(request);
   let admitted: readonly SemanticEvidence[] = [];
   try {
     if (semantic.code === 'received') {
@@ -113,7 +117,7 @@ export async function evaluateCreativeAssignmentModelV1(request: EvaluateRequest
         // CP1 §5: `originalText` is the assignment's first request, kept as history. A correction
         // dispatches its own wording, so correlate against the words this submission sent.
         && sent.text === creativePartnerSubmittedTextV1(request)
-        && sameData(sent.clauses, request.brief.clauses.map(clause => ({ clauseId: clause.clauseId, text: clause.wording })))
+        && sameData(sent.clauses, submitted.map(clause => ({ clauseId: clause.clauseId, text: clause.wording })))
         && sent.images.length === 2 && before?.role === 'reference' && after?.role === 'derived'
         && before.source.sourceDigest === request.draft.sourceDigest
         && before.source.documentId === request.attempt.source.documentId
@@ -122,7 +126,7 @@ export async function evaluateCreativeAssignmentModelV1(request: EvaluateRequest
         && after.branchId === request.frame.branchId && after.frameId === request.frame.frameId) {
         const result = admitCreativeAssignmentSemanticReviewV1({ requestId: sent.requestId, frame: request.frame,
           contextManifestDigest: request.brief.context?.manifestDigest ?? null,
-          clauseIds: request.brief.clauses.map(clause => clause.clauseId), imageParts: [
+          clauseIds: submitted.map(clause => clause.clauseId), imageParts: [
             { partId: before.partId, role: 'reference', branchId: before.branchId, frameId: before.frameId, digest: before.digest },
             { partId: after.partId, role: 'candidate', branchId: after.branchId, frameId: after.frameId, digest: after.digest },
           ] }, semantic.reply, { attempt: request.attempt, contextManifestDigest: request.brief.context?.manifestDigest ?? null });
@@ -130,7 +134,11 @@ export async function evaluateCreativeAssignmentModelV1(request: EvaluateRequest
       }
     }
   } catch { /* An invalid descriptor leaves semantic review unavailable; native facts remain separate. */ }
-  const result = decideCreativeAssignmentRevisionV1({ brief: request.brief, currentAttempt: request.attempt,
+  // R70: a carried clause stays listed and stays unmet, but it is not work this submission left
+  // behind. It may not raise its own question here, withhold this result as evidence essential to a
+  // review nobody asked for, or crowd out this submission's clauses in the disclosed outcome. The
+  // brief keeps every clause and the runtime still assesses all of them; only the decision narrows.
+  const result = decideCreativeAssignmentRevisionV1({ brief: Object.freeze({ ...request.brief, clauses: submitted }), currentAttempt: request.attempt,
     candidates: [{ draft: request.draft, frame: request.frame,
       evidence: [...request.evidence.filter(row => row.channel !== 'semantic'), ...admitted] }],
     incumbentBranchId: request.draft.branchId, allowance,

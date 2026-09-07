@@ -190,3 +190,77 @@ it('admits an immutable reference without fabricating branch or frame identities
   expect(await evaluateCreativeAssignmentModelV1(request, { ...semantic, request: descriptor }, allowance))
     .toMatchObject({ code: 'evaluated', evaluation: { disposition: 'present', clauseIds: [] } });
 });
+
+/**
+ * CP1 §5 and CP0 §35 as amended (R101/R102): eight unmet clauses carried in from earlier
+ * submissions, listed beside the one executable request this submission actually made. The runtime
+ * hands over the very set it used to tell them apart, because the brief alone cannot: a carried
+ * clause and a current one are both listed and both unmet.
+ */
+function carriedClausesFixture() {
+  const base = modelStageFixture();
+  const current = base.request.brief.clauses[0]!;
+  const carried = Array.from({ length: 8 }, (_, index) => ({ ...current, clauseId: `carried-${index}`,
+    wording: `An earlier request this workflow cannot execute ${index}`, operation: null,
+    support: 'unsupported' as const, assessment: 'unserved' as const }));
+  const brief = { ...base.request.brief, clauses: [...carried, current] };
+  const request = { ...base.request, brief, carriedUnmetClauseIds: carried.map(clause => clause.clauseId) };
+  return { ...base, request, carried, current };
+}
+
+describe('semantic review of a submission carrying earlier unmet clauses', () => {
+  it('settles the clause this submission asked for and never asks about the eight carried ones', async () => {
+    const { request, semantic, allowance, carried } = carriedClausesFixture();
+    expect(request.brief.clauses).toHaveLength(9);
+    expect(semantic.request.clauses.map(clause => clause.clauseId)).toEqual(['clause-1']);
+    const result = await evaluateCreativeAssignmentModelV1(request, semantic, allowance);
+    expect(result).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'present', branchId: 'branch-1', clauseIds: [] } });
+    if (result.code !== 'evaluated') return;
+    expect(result.evaluation.evidence.map(row => row.channel)).toEqual(['mechanical', 'semantic']);
+    // The verdict is bound to this submission's clause alone. A carried clause was never sent, so
+    // no observation may name one — a review that never inspected that work cannot support it.
+    expect(result.evaluation.evidence.filter(row => row.channel === 'semantic').map(row => row.clauseIds)).toEqual([['clause-1']]);
+    const carriedIds = new Set(carried.map(clause => clause.clauseId));
+    expect(result.evaluation.evidence.some(row => row.clauseIds.some(id => carriedIds.has(id)))).toBe(false);
+  });
+
+  it.each(['whole-brief', 'a carried clause'])('refuses a descriptor that dispatched %s instead of this submission', async which => {
+    const { request, semantic, allowance, carried } = carriedClausesFixture();
+    const clauses = which === 'whole-brief'
+      ? request.brief.clauses.map(clause => ({ clauseId: clause.clauseId, text: clause.wording }))
+      : [{ clauseId: carried[0]!.clauseId, text: carried[0]!.wording }];
+    const result = await evaluateCreativeAssignmentModelV1(request, { ...semantic, request: { ...semantic.request, clauses } }, allowance);
+    if (result.code !== 'evaluated') throw new Error('Expected evaluation');
+    expect(result.evaluation.evidence.map(row => row.channel)).toEqual(['mechanical']);
+  });
+
+  it('ignores a carried set it cannot read rather than trusting the part it can', async () => {
+    const { request, semantic, allowance, carried } = carriedClausesFixture();
+    // Seven readable ids and one entry that is not an identifier at all. Trusting the readable part
+    // would review a subset the runtime never decided — here, one of the carried clauses — so a set
+    // this module cannot read is ignored outright and the earlier whole-brief meaning stands.
+    const damaged: Omit<typeof request, 'carriedUnmetClauseIds'> & Readonly<{ carriedUnmetClauseIds: unknown }> = { ...request,
+      carriedUnmetClauseIds: [...carried.slice(0, 7).map(clause => clause.clauseId), 7] };
+    const trusted = [carried[7]!, request.brief.clauses[8]!].map(clause => ({ clauseId: clause.clauseId, text: clause.wording }));
+    const result = await evaluateCreativeAssignmentModelV1(damaged, { ...semantic,
+      request: { ...semantic.request, clauses: trusted },
+      reply: { ...semantic.reply, judgments: [semantic.reply.judgments[0]!, { clauseId: carried[7]!.clauseId,
+        verdict: 'supports', inspectedPartIds: ['before', 'after'], observation: 'An observation about an earlier request' }] } }, allowance);
+    if (result.code !== 'evaluated') throw new Error('Expected evaluation');
+    expect(result.evaluation.evidence.map(row => row.channel)).toEqual(['mechanical']);
+  });
+
+  it.each([['every clause carried', (ids: readonly string[]): unknown => ids], ['no carried set', (): unknown => undefined],
+    ['an unusable carried set', (): unknown => 'clause-1']] as const)(
+    'keeps the whole brief on %s, exactly as the runtime does', async (_label, supply) => {
+    // The runtime never hands over a set covering the whole brief: a submission it cannot tell apart
+    // from its own carry keeps the gate it already had, rather than reviewing nothing at all. A host
+    // that supplies nothing usable keeps the earlier whole-brief meaning for the same reason.
+    const { request, semantic, allowance } = modelStageFixture();
+    const submission: typeof request & Readonly<{ carriedUnmetClauseIds: unknown }> = {
+      ...request, carriedUnmetClauseIds: supply(request.brief.clauses.map(clause => clause.clauseId)) };
+    const result = await evaluateCreativeAssignmentModelV1(submission, semantic, allowance);
+    expect(result).toMatchObject({ code: 'evaluated', evaluation: { disposition: 'present', branchId: 'branch-1', clauseIds: [] } });
+    if (result.code === 'evaluated') expect(result.evaluation.evidence.map(row => row.channel)).toEqual(['mechanical', 'semantic']);
+  });
+});

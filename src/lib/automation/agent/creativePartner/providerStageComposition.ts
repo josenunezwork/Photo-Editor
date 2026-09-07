@@ -1,6 +1,6 @@
 import { freezeDto } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import type { CreativeAssignmentCoveragePortV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
-import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
+import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentClauseV1, CreativeAssignmentDraftV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
 import { createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, verifyCreativeAssignmentDraftV1 } from './assignmentCanonical';
 import { createCreativePartnerCoverageV1, type CreativePartnerCoverageHostV1, type CreativePartnerCoverageReviewV1, type CreativePartnerCoverageSelectionV1, type CreativePartnerCoverageV1 } from './providerCoverage';
 import { requestCreativePartnerProviderV1, type CreativePartnerProviderTransportV1 } from './providerAdapter';
@@ -46,6 +46,23 @@ export interface CreativePartnerProviderStageOptionsV1 {
 export const creativePartnerSubmittedTextV1 = (request: CreativeAssignmentStageRequestV1): string => {
   const supplied = (request as CreativeAssignmentStageRequestV1 & Readonly<{ text?: unknown }>).text;
   return typeof supplied === 'string' && supplied.trim().length > 0 ? supplied : request.brief.originalText;
+};
+/**
+ * The clauses this submission is answerable for. CP1 §5 keeps an unmet clause listed across
+ * submissions and CP0 §35 (R101) bounds one submission at eight clauses with up to eight further
+ * carried ones retained beside them, so the brief's list is not this request's list: a dispatched
+ * request carries at most eight clauses, and a review is about the work this submission asked for.
+ * A carried clause is indistinguishable from a current one on the brief alone — both are listed,
+ * both unmet — so the runtime supplies the very set it used to decide that, travelling beside this
+ * submission's words exactly as they do; a host predating it keeps the earlier whole-brief meaning.
+ * A submission indistinguishable from its own carry keeps the whole brief, as the runtime does.
+ */
+export const creativePartnerSubmittedClausesV1 = (request: CreativeAssignmentStageRequestV1): readonly CreativeAssignmentClauseV1[] => {
+  const supplied = (request as CreativeAssignmentStageRequestV1 & Readonly<{ carriedUnmetClauseIds?: unknown }>).carriedUnmetClauseIds;
+  if (!Array.isArray(supplied) || supplied.some(id => typeof id !== 'string')) return request.brief.clauses;
+  const carried = new Set<unknown>(supplied);
+  const submitted = request.brief.clauses.filter(clause => !carried.has(clause.clauseId));
+  return submitted.length > 0 ? submitted : request.brief.clauses;
 };
 /**
  * Exactly the text and treatments a request built from this brief may carry. The sharing review
@@ -192,7 +209,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
         attempt: structuredClone(request.attempt), provider: approvedRecipient!.provider, model: approvedRecipient!.model,
         scope: structuredClone(request.scope), graphDigest: frame?.graphDigest ?? graphDigest, frameId: frame?.frameId ?? null,
         context: structuredClone(request.brief.context), text: creativePartnerSubmittedTextV1(request),
-        clauses: request.brief.clauses.map(clause => ({ clauseId: clause.clauseId, text: clause.wording })), operations,
+        clauses: creativePartnerSubmittedClausesV1(request).map(clause => ({ clauseId: clause.clauseId, text: clause.wording })), operations,
         images: held.map(image => structuredClone(image.part)),
       };
       const prepared = await prepareCreativePartnerProviderRequestV1(descriptor, held.map(image => ({ ...image.capture })), signal);

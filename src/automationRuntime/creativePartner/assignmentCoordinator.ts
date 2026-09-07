@@ -402,7 +402,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         involvement: state.view.involvement.effective });
       // CP1 §5: `originalText` stays the assignment's first request. The words this submission is
       // actually making travel beside it, so a correction is never sent as the original instruction.
-      let request: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }> = { attempt, brief: initialBrief, graph: state.graph,
+      let request: CreativeAssignmentStageRequestV1 & Readonly<{ text: string; carriedUnmetClauseIds?: readonly string[] }> = { attempt, brief: initialBrief, graph: state.graph,
         currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: contextSnapshot?.material ?? null, text: input.text };
       if (!await boundary(attempt)) return;
       const observed = await options.stages.observe(request, signal);
@@ -440,6 +440,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const submitted = brief.clauses.filter((clause) => !carriedUnmetClauseIds.has(clause.clauseId));
       const decidingBrief = submitted.length > 0 ? Object.freeze({ ...brief, clauses: Object.freeze(submitted) }) : brief;
       if (submitted.length === 0) carriedUnmetClauseIds = new Set<string>();
+      // R109: a dispatched request and its semantic review are about this submission's work too, and
+      // a stage cannot tell a carried clause from a current one by reading the brief — both are
+      // listed, both unmet, identical in shape. So the very set decided here travels beside this
+      // submission's words rather than being re-derived downstream, and the clauses that go out and
+      // the clauses a review may settle are the ones this submission is answerable for.
+      request = { ...request, carriedUnmetClauseIds: Object.freeze([...carriedUnmetClauseIds]) };
       update({ brief, execution: 'proposing' });
       if (!current(attempt)) return;
       const contextConflicts = creativeAssignmentContextConflictClauseIdsV1(decidingBrief);

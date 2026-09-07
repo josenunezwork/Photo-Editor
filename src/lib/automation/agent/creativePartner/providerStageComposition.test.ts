@@ -131,6 +131,43 @@ describe('CP07 actual stage composition', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 2, modelAttemptsSpent: 1 });
   });
+  /**
+   * CP1 §5 and CP0 §35 as amended (R101/R102): the brief's canonical list holds sixteen clauses so
+   * that unmet clauses carried in from earlier submissions stay listed, while a dispatched request
+   * carries at most eight — the ones one submission asked for. Sending the whole list refuses the
+   * request before it is ever prepared, taking the proposal and its review down with it.
+   */
+  it('dispatches only the clauses this submission is answerable for when earlier ones are carried', async () => {
+    const { helper, request, fetcher, evaluate } = await fixture();
+    const current = request.brief.clauses[0]!;
+    const carried = Array.from({ length: 8 }, (_, index) => ({ ...current, clauseId: `carried-${index}`,
+      wording: `An earlier request this workflow cannot execute ${index}`, operation: null,
+      support: 'unsupported' as const, assessment: 'unserved' as const }));
+    const submission = { ...request, brief: { ...request.brief, clauses: [...carried, current] },
+      carriedUnmetClauseIds: carried.map(clause => clause.clauseId) };
+    const review = await helper.prepareSharing(submission, { provider: 'openai', model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai }, new AbortController().signal);
+    if ('code' in review) throw new Error(review.reason);
+    expect(helper.approveSharing(review.token)).toBe(true);
+    const proposed = await helper.stages.propose(submission, signal());
+    expect(proposed.code).toBe('proposed'); if (proposed.code !== 'proposed') return;
+    const draft = proposed.drafts[0]!;
+    const rendered = await helper.stages.render({ ...submission, draft }, signal());
+    expect(rendered.code).toBe('draft-ready'); if (rendered.code !== 'draft-ready') return;
+    expect((await helper.stages.evaluate({ ...submission, ...rendered, draft }, signal())).code).toBe('evaluated');
+    const envelope = 'Edit instruction:\n';
+    const dispatched = fetcher.mock.calls.map(call => {
+      const body = JSON.parse(String((call[1] as RequestInit).body)) as Readonly<{ input: readonly Readonly<{ content: readonly Readonly<{ type: string; text?: string }>[] }>[] }>;
+      const part = body.input[0]!.content.find(item => item.type === 'input_text' && item.text?.startsWith(`${envelope}{`));
+      const prompt = JSON.parse(part!.text!.slice(envelope.length)) as Readonly<{ purpose: string; clauses: readonly Readonly<{ clauseId: string }>[] }>;
+      return [prompt.purpose, prompt.clauses.map(clause => clause.clauseId)];
+    });
+    expect(dispatched).toEqual([['proposal', ['clause-1']], ['review', ['clause-1']]]);
+    // The review descriptor CP08 correlates against carries the same subset, so the two cannot
+    // disagree about which clauses this submission put to the model.
+    const semantic = (evaluate.mock.calls[0] as unknown as [unknown, { request: { clauses: readonly Readonly<{ clauseId: string }>[] } }])[1];
+    expect(semantic.request.clauses.map(clause => clause.clauseId)).toEqual(['clause-1']);
+    expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 2, modelAttemptsSpent: 1, automaticRevisionsSpent: 0 });
+  });
   it('answers the preflight for the request a propose stage will actually reserve', async () => {
     const { helper, request, approve } = await fixture(); await approve();
     for (let index = 0; index < 4; index++) expect((await helper.stages.propose(request, signal())).code).toBe('proposed');
