@@ -632,3 +632,53 @@ describe('Creative Partner frozen protection at the 3 MP source size', () => {
     } finally { await browser.close(); await server.close(); }
   }, 300_000);
 });
+
+/**
+ * Per-path CPU proof-carrier census behind `CP_PROOF_CENSUS=1`.
+ *
+ * `creativePreservationAllocationBudgetV1` charges every caller the same blanket
+ * `w·h·(9·carrierBytes + 13)`, which was derived for the four-frames-in/four-clones-retained region
+ * registry and is simply inherited by paths that hold one or two frames. These cells walk each
+ * production path with the real adapter, Compositor and compiler and record what it actually
+ * allocates, so the per-path terms in `regionalPreservationBudget.ts` are pinned to receipts.
+ *
+ * They are gated because they are pure measurement, not a guard: the guards they feed are the
+ * receipt-pinned unit assertions in `regionalPreservationBudget.test.ts` and the qualification cells
+ * above, which run unconditionally. Liveness needs an exposed collector, so these launch Chromium
+ * with `--js-flags=--expose-gc`; without it the census reports allocation upper bounds and says so.
+ */
+describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path allocation census', () => {
+  const paths = ['region-registry-proof', 'whole-photo-stream', 'region-carrier-proof', 'masked-stage-proof',
+    'frozen-protection', 'manual-capture', 'provider-capture', 'comparison-capture'] as const;
+  const cells = paths.flatMap(path => [false, true].flatMap(fallback =>
+    // The float protection path is over the accounted ceiling at 3 MP today, so its carrier shape is
+    // measured at a size the unchanged budget admits and confirmed at 3 MP once the term is measured.
+    (!fallback && (path === 'frozen-protection' || path === 'masked-stage-proof') ? [[2000, 1500], [1400, 1050]] : [[2000, 1500]])
+      .map(([width, height]) => ({ path, fallback, width: width!, height: height! }))));
+  it.each(cells)('records $path allocations at $width x$height (RGBA8=$fallback)', async ({ path, fallback, width, height }) => {
+    const { server, url } = await startModuleBrowserServer();
+    const browser = await chromium.launch({ headless: true,
+      args: ['--enable-webgl', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
+    try {
+      const page = await browser.newPage();
+      await page.goto(url);
+      const receipt = await page.evaluate(async scenario => {
+        const harness = await (0, eval)('import("/experiments/cp10/nativeProductQualification.ts")') as typeof import('../../../../experiments/cp10/nativeProductQualification');
+        return harness.measureCreativeProofPathV1(scenario);
+      }, { width, height, fallback, path });
+      const { mkdir, writeFile } = await import('node:fs/promises');
+      const directory = '/private/tmp/cp-claude-evidence/proof-accounting/receipts';
+      await mkdir(directory, { recursive: true });
+      await writeFile(`${directory}/${path}-${width}x${height}-${fallback ? 'rgba8' : 'rgba16f'}.json`,
+        `${JSON.stringify({ observedAt: new Date().toISOString(), receipt }, null, 2)}\n`);
+      console.info('CP_PROOF_CENSUS_RECEIPT', JSON.stringify({ path, width, height, storage: receipt.storage, code: receipt.code,
+        detail: receipt.detail, peakLiveBytes: receipt.census.peakLiveBytes, peakLiveCarriers: receipt.census.peakLiveCarriers,
+        carrierEquivalents: receipt.census.peakLiveCarrierEquivalents, bytesPerPixel: receipt.census.peakLiveBytesPerPixel,
+        collectable: receipt.census.collectable, gpuPeak: receipt.gpu.peakBytes }));
+      expect(receipt.code).not.toBe('error');
+      expect(receipt.sourceUnchanged).toBe(true);
+      expect(receipt.recoveries).toEqual([]);
+      expect(receipt.census.collectable).toBe(true);
+    } finally { await browser.close(); await server.close(); }
+  }, 600_000);
+});
