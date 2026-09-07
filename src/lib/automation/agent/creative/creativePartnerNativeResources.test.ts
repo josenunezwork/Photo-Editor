@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
+import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import type { Compositor } from '@/engine/Compositor';
 import type { LayerResourceBridge } from '@/state/editorStore';
-import { createAdjustmentLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
-import { createCreativePartnerAdjustmentMaskResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1 } from './creativePartnerNativeResources';
+import { createCreativePartnerFrozenReferenceResourceOwnerV1, createCreativePartnerAdjustmentMaskResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1 } from './creativePartnerNativeResources';
 import type { CreativePartnerResourceOwnerV1 } from './creativePartnerNativePorts';
 
 function resource(bytes = 16) {
@@ -89,15 +91,17 @@ describe('Creative Partner private history resource leases', () => {
 });
 
 
-function maskHarness() {
+function maskHarness(reference?: RawTextureSnapshot) {
   const fixture = creativeAssignmentRegionFixtureV1();
   const alpha8 = Uint8Array.from({ length: 45 }, (_, i) => [0, 255, 32, 170, 0, 85, 255][i % 7]!);
   const region = { ...fixture, maskDigest: reviewedSelectionAlpha8DigestV1(9, 5, alpha8)! };
-  const layer = createAdjustmentLayer({ id: 'mask-only', name: 'Area', width: 9, height: 5, effects: [] }); layer.hasMask = true;
+  const layer = (reference ? createRasterLayer : createAdjustmentLayer)({ id: 'mask-only', name: 'Area', width: 9, height: 5, effects: [] }); layer.hasMask = true;
   let present = false; let generation = 0; let uploaded: Float32Array | null = null;
-  let current = true; const faults = { create: false, corrupt: false, disposal: false };
+  let current = true; const faults = { create: false, corrupt: false, disposal: false, restore: false };
+  const restored: RawTextureSnapshot[] = [];
   const witnesses = new WeakMap<object, number>(); const recovery = vi.fn();
-  const renderer = { layerResourceAbsent: () => !present,
+  const renderer = { layerResourceAbsent: () => !present, deepColorReadbackSupported: () => false,
+    restoreLayerResourceSnapshotChecked: (snapshot: LayerResourceSnapshot) => { present = true; generation++; if (faults.restore) throw new Error('restore-failed'); restored.push(structuredClone(snapshot.source)); },
     captureLayerResourceWitness: () => { const witness = {}; witnesses.set(witness, generation); return witness; },
     layerResourceWitnessMatches: (witness: object) => present && witnesses.get(witness) === generation,
   } as unknown as Compositor;
@@ -107,9 +111,9 @@ function maskHarness() {
     readMaskPixels: () => ({ width: 9, height: 5, data: Uint8Array.from({ length: 180 }, (_, i) => i % 4 === 3 ? 255 : faults.corrupt ? 0 : Math.round(uploaded![(4 - Math.floor(i / 36)) * 9 + Math.floor(i / 4) % 9]! * 255)) }),
     disposeLayer: vi.fn(() => { if (faults.disposal) throw new Error('disposal'); present = false; uploaded = null; generation++; }),
   } as unknown as LayerResourceBridge;
-  const owner = createCreativePartnerAdjustmentMaskResourceOwnerV1({ layer, mask: { region, alpha8 }, renderer, bridge,
-    sourceIsCurrent: () => current, bridgeIsCurrent: () => current, onRecovery: recovery })!;
-  return { owner, alpha8, bridge, faults, recovery, present: () => present, changeSource: () => { current = false; }, uploaded: () => uploaded?.slice() };
+  const input = { layer, mask: { region, alpha8 }, renderer, bridge, sourceIsCurrent: () => current, bridgeIsCurrent: () => current, onRecovery: recovery };
+  const owner = (reference ? createCreativePartnerFrozenReferenceResourceOwnerV1({ ...input, reference }) : createCreativePartnerAdjustmentMaskResourceOwnerV1(input))!;
+  return { owner, alpha8, bridge, faults, recovery, restored, present: () => present, changeSource: () => { current = false; }, uploaded: () => uploaded?.slice() };
 }
 describe('Creative Partner mask-only native adjustment owner', () => {
   it('copies exact canonical masks, owns the dummy source, and restores both through native history', () => {
@@ -131,5 +135,23 @@ describe('Creative Partner mask-only native adjustment owner', () => {
     const h = maskHarness(); h.faults.create = true; h.faults.disposal = true;
     expect(h.owner.prepare()).toBe(false); expect(h.owner.isBlocked()).toBe(true); expect(h.recovery).toHaveBeenCalled();
     const changed = maskHarness(); changed.changeSource(); expect(changed.owner.prepare()).toBe(false); expect(changed.bridge.createMask).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('independent frozen native reference owner', () => {
+  const reference = (): RawTextureSnapshot => ({ version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 9, height: 5, storage: 'rgba8',
+    data: Uint8Array.from({ length: 180 }, (_, index) => index % 4 === 3 ? 255 : index % 231) });
+  it('retains an independent native reference and exact mask across Undo and Redo', () => {
+    const raw = reference(); const expected = structuredClone(raw); const h = maskHarness(raw);
+    expect(h.owner.retainedMemoryBytes).toBe(225); raw.data.fill(0); h.alpha8.fill(255);
+    expect(h.owner.prepare()).toBe(true); expect(h.restored[0]).toEqual(expected);
+    h.owner.undo(); expect(h.present()).toBe(false); h.owner.redo(); expect(h.restored[1]).toEqual(expected);
+    expect(h.owner.verifyInstalled()).toBe(true); expect(h.recovery).not.toHaveBeenCalled();
+  });
+  it('refuses translucent references and cleans partial checked restore failures', () => {
+    const raw = reference(); raw.data[3] = 200; expect(maskHarness(raw).owner).toBeNull();
+    const h = maskHarness(reference()); h.faults.restore = true;
+    expect(h.owner.prepare()).toBe(false); expect(h.present()).toBe(false); expect(h.owner.isBlocked()).toBe(false);
   });
 });

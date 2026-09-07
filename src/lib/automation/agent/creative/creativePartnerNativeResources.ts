@@ -1,3 +1,5 @@
+import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
+import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { LayerResourceBridge } from '@/state/editorStore';
 import type { Layer } from '@/model/Layer';
@@ -158,20 +160,36 @@ export function createCreativePartnerNativeResourceRegistryV1(onRecovery: () => 
 }
 
 
+interface CreativePartnerMaskOwnerInputV1 {
+  readonly layer: Layer; readonly mask: CreativePartnerAcceptedMaskV1; readonly renderer: Compositor; readonly bridge: LayerResourceBridge;
+  readonly sourceIsCurrent: () => boolean; readonly bridgeIsCurrent: () => boolean; readonly onRecovery: () => void;
+}
+
 /** One fresh masked backdrop adjustment; canonical mask bytes are the only retained pixel data. */
-export function createCreativePartnerAdjustmentMaskResourceOwnerV1(input: Readonly<{
-  layer: Layer; mask: CreativePartnerAcceptedMaskV1; renderer: Compositor; bridge: LayerResourceBridge;
-  sourceIsCurrent: () => boolean; bridgeIsCurrent: () => boolean; onRecovery: () => void;
-}>): CreativePartnerResourceOwnerV1 | null {
+export function createCreativePartnerAdjustmentMaskResourceOwnerV1(input: CreativePartnerMaskOwnerInputV1): CreativePartnerResourceOwnerV1 | null {
+  return createMaskResourceOwner(input, null);
+}
+
+/** Opaque native reference restoration, independent of the immutable original and live anchor. */
+export function createCreativePartnerFrozenReferenceResourceOwnerV1(input: CreativePartnerMaskOwnerInputV1 & Readonly<{ reference: RawTextureSnapshot }>): CreativePartnerResourceOwnerV1 | null {
+  return createMaskResourceOwner(input, input.reference);
+}
+
+function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referenceInput: RawTextureSnapshot | null): CreativePartnerResourceOwnerV1 | null {
   const snapshot = creativePartnerRegionSnapshotV1(input.mask);
   const { width, height } = snapshot.binding;
   const supplied = input.layer;
-  if (!creativeAcceptedRegionIsValidV1(snapshot) || input.mask.region.polarity !== 'edit-inside' || !supplied.id || supplied.type !== 'adjustment'
-    || supplied.adjustmentScope !== 'backdrop' || supplied.parentId !== null || !supplied.hasMask || !supplied.maskEnabled || !supplied.maskLinked
+  if (!creativeAcceptedRegionIsValidV1(snapshot) || !supplied.id
+    || (referenceInput === null ? input.mask.region.polarity !== 'edit-inside' || supplied.type !== 'adjustment' || supplied.adjustmentScope !== 'backdrop'
+      : supplied.type !== 'raster' || supplied.effects.length !== 0 || !creativeSourcePixelsAreOpaqueV1(referenceInput)
+        || referenceInput.width !== width || referenceInput.height !== height
+        || referenceInput.storage !== (input.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8'))
+    || supplied.opacity !== 1 || supplied.blendMode !== 'normal' || supplied.parentId !== null || !supplied.hasMask || !supplied.maskEnabled || !supplied.maskLinked
     || supplied.sourceSize.w !== width || supplied.sourceSize.h !== height || supplied.size.w !== width || supplied.size.h !== height) return null;
   const layer = structuredClone(supplied);
   const { bridge, renderer, sourceIsCurrent, bridgeIsCurrent, onRecovery } = input;
-  const id = layer.id; const retainedMemoryBytes = snapshot.approvedAlpha8.byteLength;
+  let reference = referenceInput ? structuredClone(referenceInput) : null;
+  const id = layer.id; const retainedMemoryBytes = snapshot.approvedAlpha8.byteLength + (reference?.data.byteLength ?? 0);
   const binding = snapshot.binding; const resourceGeneration = snapshot.resourceGeneration;
   let bytes: Uint8Array | null = snapshot.approvedAlpha8;
   let witness: LayerResourceResidencyWitnessV1 | null = null;
@@ -192,6 +210,7 @@ export function createCreativePartnerAdjustmentMaskResourceOwnerV1(input: Readon
   const install = () => {
     if (!bytes || !safe(sourceCurrent) || !absent()) throw new Error('cp-mask-resource-unavailable');
     ownsAllocation = true; // createMask may allocate its dummy source before throwing.
+    if (reference) renderer.restoreLayerResourceSnapshotChecked({ id, source: reference, mask: null }, retainedMemoryBytes);
     bridge.createMask(layer, 0);
     if (!safe(sourceCurrent)) throw new Error('cp-mask-source-changed');
     const currentMask = { binding, resourceGeneration, approvedAlpha8: bytes };
@@ -229,7 +248,7 @@ export function createCreativePartnerAdjustmentMaskResourceOwnerV1(input: Readon
       if (retired || phase !== 'absent' || !absent() || !safe(sourceCurrent)) { block(); throw new Error('cp-mask-redo-unavailable'); }
       try { install(); } catch { rollback(); throw new Error('cp-mask-redo-compensated-or-blocked'); }
     },
-    disposeRetainedData() { retired = true; bytes = null; },
+    disposeRetainedData() { retired = true; bytes = null; reference = null; },
     isBlocked: () => phase === 'blocked',
   });
 }

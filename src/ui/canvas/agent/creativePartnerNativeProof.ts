@@ -2,7 +2,7 @@ import type { Compositor } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
 import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
-import type { CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerAcceptedMaskV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
 import { creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
@@ -13,7 +13,7 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core';
 export interface CreativePartnerNativeProofV1 {
   readonly nativeDigest: string;
   readonly proofDigest: string;
-  readonly kinds: readonly ('whole-photo-exact' | 'preserve-complement')[];
+  readonly kinds: readonly ('whole-photo-exact' | 'preserve-complement' | 'protected-reference')[];
 }
 
 /** Complete native carriers, never samples or an sRGB screenshot. The Canvas adapter binds the actual displayed frame separately. */
@@ -118,14 +118,17 @@ export function creativePartnerMaskedFramesMatchV1(outside: RawTextureSnapshot, 
 /** Separate CP backend: literal globals, then one masked native adjustment per ordered region. */
 export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
   renderer: Compositor; sourceDocument: Document; compiled: CreativeAssignmentCompiledV1; draft: CreativeAssignmentDraftV1;
-  masks: readonly CreativePartnerAcceptedMaskV1[]; isCurrent: () => boolean;
+  masks: readonly CreativePartnerAcceptedMaskV1[];
+  protection?: Readonly<{ binding: NonNullable<CreativeAssignmentGraphV1['protection']>; pixels: RawTextureSnapshot }> | null;
+  isCurrent: () => boolean;
 }>): Promise<CreativePartnerNativeProofV1 | null> {
   const { renderer, compiled, draft, masks } = input;
   const { width, height } = input.sourceDocument;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
-  if (compiled.strategy !== 'masked-adjustment-v1' || draft.graph.protection !== null || masks.length > 3
-    || compiled.resourcePlan.length !== compiled.proofStages.length || compiled.proofStages.length > 3
-    || !input.isCurrent() || !creativePreservationAllocationBudgetV1(width, height, storage, width * height * (4 + masks.length) + 32 * 1024 * 1024).allowed) return null;
+  const protection = input.protection ?? null;
+  if (compiled.strategy !== 'masked-adjustment-v1' || JSON.stringify(protection?.binding ?? null) !== JSON.stringify(draft.graph.protection) || masks.length > 3
+    || compiled.resourcePlan.length !== compiled.proofStages.length + (protection ? 1 : 0) || compiled.proofStages.length > 3
+    || !input.isCurrent() || !creativePreservationAllocationBudgetV1(width, height, storage, width * height * (4 + masks.length) + (protection?.pixels.data.byteLength ?? 0) * 2 + 32 * 1024 * 1024).allowed) return null;
   const capture = (document: Document) => { renderer.invalidate(); return renderer.captureCreativeNativeSnapshot(document); };
   try {
     const final = capture(compiled.document);
@@ -150,12 +153,28 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
       const candidate = index === compiled.document.layers.length - 1 ? final : capture(stageDocument);
       if (!outside || !inside || !candidate || !input.isCurrent() || !creativePartnerMaskedFramesMatchV1(outside, inside, candidate, mask.alpha8)) return null;
     }
+    if (protection) {
+      const resource = compiled.resourcePlan[compiled.resourcePlan.length - 1]!;
+      const layer = compiled.document.layers[compiled.document.layers.length - 1]!;
+      const mask = masks.find(value => value.region.regionId === protection.binding.regionId);
+      const nativeMask = renderer.resources.getMask(layer.id);
+      if (!mask || resource.kind !== 'frozen-reference' || resource.targetLayerId !== layer.id
+        || resource.regionId !== protection.binding.regionId || resource.referenceBranchId !== protection.binding.referenceBranchId
+        || resource.referenceFrameId !== protection.binding.referenceFrameId || resource.referenceGraphDigest !== protection.binding.referenceGraphDigest
+        || layer.type !== 'raster' || layer.effects.length !== 0 || !layer.hasMask || !layer.maskEnabled || layer.opacity !== 1
+        || !nativeMask || nativeMask.width !== width || nativeMask.height !== height || !maskedFrameValid(protection.pixels, width, height, storage)) return null;
+      renderer.invalidate(); const installed = renderer.captureCreativeNativeSnapshot(compiled.document, layer.id);
+      if (!maskedFrameValid(installed, width, height, storage) || installed.data.some((value, index) => value !== protection.pixels.data[index])) return null;
+      const outside = capture({ ...compiled.document, layers: compiled.document.layers.slice(0, -1) });
+      if (!outside || !input.isCurrent() || !creativePartnerMaskedFramesMatchV1(outside, protection.pixels, final, mask.alpha8)) return null;
+    }
     const nativeDigest = await sha256Bytes(new Uint8Array(final.data.buffer, final.data.byteOffset, final.data.byteLength).slice());
     if (!input.isCurrent()) return null;
     const proofDigest = await sha256Text(JSON.stringify({ domain: 'creative-partner-masked-native-proof-v1', nativeDigest,
-      graphDigest: draft.graphDigest, masks: masks.map(mask => mask.region.maskDigest), stages: compiled.proofStages, width, height, storage }));
+      graphDigest: draft.graphDigest, masks: masks.map(mask => mask.region.maskDigest), protection: protection?.binding ?? null, stages: compiled.proofStages, width, height, storage }));
     return input.isCurrent() ? Object.freeze({ nativeDigest, proofDigest,
-      kinds: Object.freeze(compiled.proofStages.length ? ['whole-photo-exact', 'preserve-complement'] as const : ['whole-photo-exact'] as const) }) : null;
+      kinds: Object.freeze(protection ? ['whole-photo-exact', 'preserve-complement', 'protected-reference'] as const
+        : compiled.proofStages.length ? ['whole-photo-exact', 'preserve-complement'] as const : ['whole-photo-exact'] as const) }) : null;
   } catch { return null; }
   finally { renderer.invalidate(); }
 }

@@ -19,7 +19,7 @@ import { parseCreativeAssignmentAttemptV1, parseCreativeAssignmentRegionV1 } fro
 import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativePartnerResourceOwnerV1, CreativePartnerAcceptedMaskV1, CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerNativeEnvironmentV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
 import { createCreativePartnerNativeKeepV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
-import { createCreativePartnerNativeResourceRegistryV1, createCreativePartnerAdjustmentMaskResourceOwnerV1, type CreativePartnerNativeResourceHandleV1, createCreativePartnerRegionResourceOwnerV1, creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
+import { createCreativePartnerFrozenReferenceResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1, createCreativePartnerAdjustmentMaskResourceOwnerV1, type CreativePartnerNativeResourceHandleV1, createCreativePartnerRegionResourceOwnerV1, creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { admitCreativeInitialSourceV1, creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
@@ -40,6 +40,8 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly nativeStrategy?: 'raster-carrier-v1' | 'masked-adjustment-v1';
   /** Capture once during preparation. A configured binder returning null refuses admission. */
   readonly capturePublicationContext?: (attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1) => CreativePartnerPublicationContextV1 | null;
+  /** Actual full-resolution pixels are visible; complete exact proof is still pending. */
+  readonly onDisplayedPreview?: (input: Readonly<{ attempt: CreativeAssignmentAttemptV1; draft: CreativeAssignmentDraftV1; frame: CreativeAssignmentFrameV1; isCurrent: () => boolean }>) => void;
   readonly readEnvironment: () => (CreativePartnerNativeEnvironmentV1 & Readonly<{ renderer: Compositor; bridge: LayerResourceBridge }>) | null;
   readonly compiler: CreativeAssignmentCompilerPortV1;
   readonly ownerToken: string;
@@ -93,6 +95,8 @@ export interface CreativePartnerCandidateAdapterV1 {
   isFrameCurrent(frame: CreativeAssignmentFrameV1): boolean;
   adoptRegion(input: Readonly<{ region: CreativeAssignmentRegionV1; alpha8: Uint8Array; frame: CreativeAssignmentFrameV1 }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1 }> | CreativeAssignmentRefusedV1>;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
+  freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
+  releaseProtection(binding: NonNullable<CreativeAssignmentGraphV1['protection']>): boolean;
   preparePublicationReview(attempt: CreativeAssignmentAttemptV1, branchId: string): CreativeAssignmentPublicationReviewV1 | CreativeAssignmentRefusedV1;
   /** Only the exact locally returned review identity is accepted; every attempt consumes it. */
   keep(review: CreativeAssignmentPublicationReviewV1, signal?: AbortSignal): Promise<CreativeAssignmentPublicationOutcomeV1>;
@@ -103,6 +107,8 @@ export interface CreativePartnerCandidateAdapterV1 {
 interface Candidate {
   readonly inputAttempt: CreativeAssignmentAttemptV1;
   readonly publicationContext: CreativePartnerPublicationContextV1 | null;
+  readonly protection: FrozenProtection | null;
+  readonly previewOwners: { id: string; owner: CreativePartnerResourceOwnerV1 }[];
   readonly attempt: CreativeAssignmentAttemptV1;
   readonly draft: CreativeAssignmentDraftV1;
   readonly ids: CreativeAssignmentNativeIdsV1;
@@ -122,6 +128,7 @@ interface Candidate {
   resourceWitnesses: readonly LayerResourceResidencyWitnessV1[];
 }
 interface Mask extends CreativePartnerAcceptedMaskV1 { readonly reference: RawTextureSnapshot | null; }
+interface FrozenProtection { readonly binding: NonNullable<CreativeAssignmentGraphV1['protection']>; readonly pixels: RawTextureSnapshot; }
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 const same = (left: unknown, right: unknown) => {
   try { const budget = { maxDepth: 24, maxNodes: 8192, maxStringCodeUnits: 131072, maxUtf8Bytes: 262144 };
@@ -141,7 +148,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const original = initial.document;
   const sourceDocument = structuredClone(original);
   const sourceModel = JSON.stringify(original);
-  const renderer = initial.renderer;
+  const renderer = initial.renderer; const initialBridge = initial.bridge;
   const initialContextGeneration = initial.contextGeneration;
   const baseId = original.layers[0]!.id;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
@@ -189,6 +196,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   let committedCaptureFrameId: string | null = null;
   let committedIds: CreativeAssignmentNativeIdsV1 | null = null;
   let committedMask: Mask | null = null;
+  let frozenProtection: FrozenProtection | null = null;
   let committedWitness: LayerResourceResidencyWitnessV1 | null = null;
   const candidates = new Map<string, Candidate>();
   let retainedScope: CreativeAssignmentAttemptV1 | null = null;
@@ -205,7 +213,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const claimCandidates = new WeakMap<object, Candidate>();
   const block = () => { recovery = true; try { ports.onRecovery(); } catch { /* Notification cannot reopen the owner. */ } };
   const registry = createCreativePartnerNativeResourceRegistryV1(block);
-  type RetainedResource = { handle: CreativePartnerNativeResourceHandleV1; acceptanceId: string };
+  type RetainedResource = { handle: CreativePartnerNativeResourceHandleV1; acceptanceId: string; referenceKey: string | null };
   let committedResources = new Map<string, RetainedResource>();
   let pendingResources: Map<string, RetainedResource> | null = null;
   let pendingOwner: CreativePartnerResourceOwnerV1 | null = null;
@@ -225,17 +233,27 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       && (pendingOwner?.verifyInstalled() || [...committedResources.values()].every(value => registry.isInstalled(value.handle))) && (!committedWitness || renderer.layerResourceWitnessMatches(committedWitness));
   };
   const contextCurrent = (c: Candidate) => { try { return !c.publicationContext || c.publicationContext.isCurrent(); } catch { return false; } };
-  const current = (c: Candidate) => contextCurrent(c) && anchorCurrent() && !c.controller.signal.aborted && c.epoch === epoch
+  const current = (c: Candidate) => c.protection === frozenProtection && contextCurrent(c) && anchorCurrent() && !c.controller.signal.aborted && c.epoch === epoch
     && c.anchor.document === anchor.document && c.anchor.history === anchor.history && JSON.stringify(c.compiled.document) === c.model
     && (c.lease === null || c.resourceWitnesses.every(witness => renderer.layerResourceWitnessMatches(witness)))
     && c.masks.every(m => masks.get(m.region.acceptanceId) === m);
   const absent = (c: Candidate) => c.compiled.resourcePlan.every(r => renderer.layerResourceAbsent(r.targetLayerId));
+  const releasePreviewOwners = (c: Candidate): boolean => {
+    let absent = true;
+    for (const { id, owner } of c.previewOwners.splice(0)) {
+      try { renderer.disposeLayerResource(id); } catch { /* Exact absence below decides cleanup. */ }
+      if (!renderer.layerResourceAbsent(id)) absent = false;
+      owner.disposeRetainedData();
+    }
+    if (!absent) block(); return absent;
+  };
   const clear = (c: Candidate): boolean => {
     if (c.frame) frames.delete(c.frame);
     for (const review of candidateReviews.get(c) ?? []) {
       const ticket = reviews.get(review); if (ticket) claims.delete(ticket.token); reviews.delete(review);
     }
     candidateReviews.delete(c);
+    if (!releasePreviewOwners(c)) return false;
     if (!c.lease) return true;
     const lease = c.lease; c.lease = null; c.displayed = null;
     if (active === c) active = null;
@@ -250,7 +268,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const prior = commit ? committedIds : null;
     const globals = graph.operations.filter(op => op.scope.kind === 'whole-photo');
     const regions = graph.regions.filter(r => graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === r.regionId));
-    if (maskedStrategy) return { strategy: 'masked-adjustment-v1', regionCarriers: [], protectionLayerId: null,
+    if (maskedStrategy) return { strategy: 'masked-adjustment-v1', regionCarriers: [],
+      protectionLayerId: graph.protection ? (() => {
+        const priorLayerId = prior?.protectionLayerId; const retained = priorLayerId ? committedResources.get(priorLayerId) : null;
+        const mask = graph.regions.find(region => region.regionId === graph.protection!.regionId);
+        return retained && retained.acceptanceId === mask?.acceptanceId && retained.referenceKey === JSON.stringify(graph.protection)
+          ? priorLayerId! : createId('cp-protection');
+      })() : null,
       adjustmentLayerId: tier === 'S3' ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
       globalEffects: globals.map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
       regionAdjustments: regions.map(region => {
@@ -292,10 +316,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     try {
       const shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
         previewDocument: c.compiled.document, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: ports.presentation,
-        onCleared() { if (active === c && c.lease === ownLease) { active = null; c.lease = null; c.displayed = null; if (!absent(c)) block(); } } });
+        onCleared() { if (active === c && c.lease === ownLease) { active = null; c.lease = null; c.displayed = null; if (!releasePreviewOwners(c) || !absent(c)) block(); } } });
       if (shown.code !== 'shown') return refused('stale-frame');
       c.lease = shown.leaseToken; ownLease = shown.leaseToken; active = c;
       const resourceRequests = c.compiled.resourcePlan.flatMap(r => {
+        if (r.kind === 'frozen-reference') return [];
         if (r.kind !== 'copy-region' && r.kind !== 'mask-only') throw new Error('cp-resource-strategy-unavailable');
         const mask = c.masks.find(m => m.region.regionId === r.regionId);
         const resource = mask && buildCreativeRegionMaskResourceV1(creativePartnerRegionSnapshotV1(mask), r.targetLayerId);
@@ -304,6 +329,16 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       });
       if (resourceRequests.length && ports.previewTransientResources({ ownerToken: ports.ownerToken, leaseToken: shown.leaseToken, resources: resourceRequests }).code !== 'installed') {
         clear(c); return refused('publication-refused');
+      }
+      for (const resource of c.compiled.resourcePlan) if (resource.kind === 'frozen-reference') {
+        const layer = c.compiled.document.layers.find(value => value.id === resource.targetLayerId);
+        const mask = c.masks.find(value => value.region.regionId === resource.regionId);
+        if (!layer || !mask || !c.protection) throw new Error('cp-protection-unavailable');
+        const owner = createCreativePartnerFrozenReferenceResourceOwnerV1({ layer, mask, reference: c.protection.pixels, renderer, bridge: initialBridge,
+          sourceIsCurrent: immutableResourceCurrent, bridgeIsCurrent: immutableResourceCurrent, onRecovery: block });
+        if (!owner) throw new Error('cp-protection-owner-unavailable');
+        c.previewOwners.push({ id: layer.id, owner });
+        if (!owner.prepare()) throw new Error('cp-protection-install-unavailable');
       }
       const resourceWitnesses = c.compiled.resourcePlan.map(resource => renderer.captureLayerResourceWitness(resource.targetLayerId, sourceDocument.width, sourceDocument.height));
       if (resourceWitnesses.some(witness => !witness)) { clearVisit(); return refused('ownership-changed'); }
@@ -317,8 +352,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       c.frame = Object.freeze({ frameId: createId('cp-frame'), branchId: c.draft.branchId, graphDigest: c.draft.graphDigest,
         attempt: c.attempt, renderGeneration: initialContextGeneration, quality: 'exact' });
       const proofCurrent = () => visitCurrent() && displayedCurrent(c);
+      if (ports.onDisplayedPreview) {
+        const progressiveFrame = Object.freeze({ ...c.frame, frameId: createId('cp-visible-frame'), quality: 'progressive' as const });
+        try { ports.onDisplayedPreview(Object.freeze({ attempt: c.inputAttempt, draft: c.draft, frame: progressiveFrame, isCurrent: proofCurrent })); }
+        catch { /* Presentation cannot mint a final frame or a publication grant. */ }
+      }
       const proof = await (maskedStrategy
-        ? proveCreativePartnerMaskedGraphV1({ renderer, sourceDocument, compiled: c.compiled, draft: c.draft, masks: c.masks, isCurrent: proofCurrent })
+        ? proveCreativePartnerMaskedGraphV1({ renderer, sourceDocument, compiled: c.compiled, draft: c.draft, masks: c.masks, protection: c.protection, isCurrent: proofCurrent })
         : proveCreativePartnerNativeGraphV1({ renderer, sourceDocument, compiled: c.compiled, draft: c.draft,
           mask: c.masks[0] ?? null, reference: c.masks[0]?.reference ?? null, isCurrent: proofCurrent }));
       if (!proof || !visitCurrent() || !displayedCurrent(c)) { clearVisit(); return refused('proof-unavailable'); }
@@ -342,21 +382,25 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (built.resourcePlan.length === 0 && committedResources.size === 0) return null;
         const after = new Map<string, RetainedResource>(); pendingResources = after;
         for (const resource of built.resourcePlan) {
-          if (resource.kind !== 'mask-only') throw new Error('cp-resource-strategy-unavailable');
+          if (resource.kind !== 'mask-only' && resource.kind !== 'frozen-reference') throw new Error('cp-resource-strategy-unavailable');
           const mask = p.masks.find(value => value.region.regionId === resource.regionId);
           const layer = built.document.layers.find(value => value.id === resource.targetLayerId);
           if (!mask || !layer) throw new Error('cp-resource-region-unavailable');
+          const referenceKey = resource.kind === 'frozen-reference' ? JSON.stringify(p.draft.graph.protection) : null;
           const previous = committedResources.get(resource.targetLayerId);
           if (previous) {
-            if (previous.acceptanceId !== mask.region.acceptanceId || !registry.isInstalled(previous.handle)) throw new Error('cp-resource-alias');
+            if (previous.acceptanceId !== mask.region.acceptanceId || previous.referenceKey !== referenceKey || !registry.isInstalled(previous.handle)) throw new Error('cp-resource-alias');
             after.set(resource.targetLayerId, previous); continue;
           }
-          const owner = createCreativePartnerAdjustmentMaskResourceOwnerV1({ layer, mask, renderer, bridge: initial.bridge,
-            sourceIsCurrent: immutableResourceCurrent, bridgeIsCurrent: immutableResourceCurrent, onRecovery: block });
+          const ownerInput = { layer, mask, renderer, bridge: initial.bridge, sourceIsCurrent: immutableResourceCurrent, bridgeIsCurrent: immutableResourceCurrent, onRecovery: block };
+          const c = claimCandidates.get(p);
+          const owner = resource.kind === 'frozen-reference'
+            ? c?.protection && createCreativePartnerFrozenReferenceResourceOwnerV1({ ...ownerInput, reference: c.protection.pixels })
+            : createCreativePartnerAdjustmentMaskResourceOwnerV1(ownerInput);
           if (!owner) throw new Error('cp-mask-owner-unavailable');
           const handle = registry.register(owner, () => renderer.layerResourceAbsent(resource.targetLayerId));
           if (!handle) { owner.disposeRetainedData(); throw new Error('cp-mask-registration-unavailable'); }
-          after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId });
+          after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId, referenceKey });
         }
         pendingOwner = registry.transition([...committedResources.values()].map(value => value.handle), [...after.values()].map(value => value.handle));
         if (!pendingOwner) throw new Error('cp-mask-transition-unavailable');
@@ -422,7 +466,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (signal.aborted || invocation !== preparationEpoch) return refused('cancelled');
         if (!attempt || !draft || !anchorCurrent() || !same(attempt.source, source) || draft.sourceDigest !== sourceDigest
           || draft.assignmentId !== attempt.assignmentId || draft.intentRevision !== attempt.intentRevision || draft.parentBranchId !== attempt.parentBranchId) return refused('stale-attempt');
-        if (pendingResources || draft.graph.protection || draft.graph.regions.length > (maskedStrategy ? 3 : 1) || !maskedStrategy && tier !== 'S0' && draft.graph.regions.length > 0) return refused('unsupported');
+        if (pendingResources || !maskedStrategy && draft.graph.protection || draft.graph.regions.length > (maskedStrategy ? 3 : 1) || !maskedStrategy && tier !== 'S0' && draft.graph.regions.length > 0) return refused('unsupported');
+        if (!same(draft.graph.protection, frozenProtection?.binding ?? null)) return refused('stale-region');
         const accepted = draft.graph.regions.map(r => masks.get(r.acceptanceId));
         if (accepted.some((m, i) => !m || !same(m.region, draft.graph.regions[i]))) return refused('stale-region');
         if (!maskedStrategy && committedMask && (!accepted[0] || !same(accepted[0].region, committedMask.region))) return refused('unsupported');
@@ -449,7 +494,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const replaced = candidates.get(draft.branchId);
         if (replaced) release(replaced);
         const controller = new AbortController();
-        const c: Candidate = { inputAttempt, publicationContext, attempt, draft, ids: nativeIds, compiled, anchor, masks: accepted as Mask[], controller,
+        const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, ids: nativeIds, compiled, anchor, masks: accepted as Mask[], controller,
           detach: () => signal.removeEventListener('abort', abort), epoch, model: JSON.stringify(compiled.document),
           lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, visit: 0, resourceWitnesses: [] };
         const abort = () => { controller.abort(); clear(c); if (candidates.get(c.draft.branchId) === c) candidates.delete(c.draft.branchId); };
@@ -598,7 +643,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!attempt || !draft || signal.aborted || !anchorCurrent() || !same(attempt.source, source)
         || draft.sourceDigest !== sourceDigest || draft.assignmentId !== attempt.assignmentId
         || draft.intentRevision !== attempt.intentRevision || draft.parentBranchId !== attempt.parentBranchId) return refused('stale-attempt');
-      if (draft.graph.protection) return refused('proof-unavailable');
+      if (!same(draft.graph.protection, frozenProtection?.binding ?? null)) return refused('proof-unavailable');
       if (draft.graph.regions.some(region => !same(masks.get(region.acceptanceId)?.region, region))) return refused('stale-region');
       const result = ports.compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: draft.graph,
         ownedIds: ids(draft.graph, false), regions: draft.graph.regions });
@@ -621,7 +666,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const region = parseCreativeAssignmentRegionV1(input.region);
       if (!maskedStrategy && tier !== 'S0' || !c || !region || !adapter.isFrameCurrent(input.frame) || signal.aborted || !same(region.source, c.attempt.source)
         || region.referenceBranchId !== c.draft.branchId || region.referenceFrameId !== input.frame.frameId
-        || region.width !== sourceDocument.width || region.height !== sourceDocument.height || region.polarity !== 'edit-inside'
+        || region.width !== sourceDocument.width || region.height !== sourceDocument.height || !maskedStrategy && region.polarity !== 'edit-inside'
         || !maskedStrategy && (committedMask !== null || masks.size >= 1)
         || maskedStrategy && new Set([...masks.values()].map(value => value.region.regionId)).size >= 3 && ![...masks.values()].some(value => value.region.regionId === region.regionId)) return refused('stale-region');
       if (!(input.alpha8 instanceof Uint8Array) || !(input.alpha8.buffer instanceof ArrayBuffer)
@@ -635,7 +680,44 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       masks.set(region.acceptanceId, mask);
       return Object.freeze({ code: 'accepted', region });
     },
-    releaseRegion(region) { const mask = masks.get(region.acceptanceId); if (mask && same(mask.region, region) && mask !== committedMask) masks.delete(region.acceptanceId); },
+    async freezeProtection(input, signal) {
+      if (!maskedStrategy || signal.aborted || !anchorCurrent() || pendingResources) return refused('unsupported');
+      const mask = masks.get(input.region.acceptanceId);
+      if (!mask || !same(mask.region, input.region)) return refused('stale-region');
+      const frame = input.frame; const fromCommit = input.committedBranchId !== undefined;
+      const candidate = frame ? frames.get(frame) : undefined;
+      if (fromCommit ? !!frame || input.committedBranchId !== committedBranchId || !committedDraft || !committedCaptureFrameId
+        : !frame || !candidate || !adapter.isFrameCurrent(frame)) return refused('stale-frame');
+      const document = fromCommit ? anchor.document : candidate!.compiled.document;
+      const captureSource = source; const oldProtection = frozenProtection;
+      const branchId = fromCommit ? committedBranchId! : candidate!.draft.branchId;
+      const frameId = fromCommit ? committedCaptureFrameId! : frame!.frameId;
+      const graphDigest = fromCommit ? committedDraft!.graphDigest : candidate!.draft.graphDigest;
+      const current = () => !signal.aborted && anchorCurrent() && source === captureSource && frozenProtection === oldProtection
+        && masks.get(mask.region.acceptanceId) === mask && (fromCommit ? committedBranchId === branchId && committedCaptureFrameId === frameId : adapter.isFrameCurrent(frame!));
+      const nativeBytes = sourceDocument.width * sourceDocument.height * (storage === 'rgba16f-float32' ? 16 : 4);
+      if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
+        nativeBytes * 2 + sourceDocument.width * sourceDocument.height * 7 + 32 * 1024 * 1024).allowed) return refused('capacity');
+      try {
+        renderer.invalidate(); const pixels = renderer.captureCreativeNativeSnapshot(document);
+        if (!pixels || !creativeSourcePixelsAreOpaqueV1(pixels) || !current()) return refused('proof-unavailable');
+        const digest = await sha256Bytes(new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength).slice());
+        if (!current() || fromCommit && digest !== captureSource.sourceDigest) return refused('stale-source');
+        const binding = Object.freeze({ regionId: mask.region.regionId, referenceBranchId: branchId, referenceFrameId: frameId, referenceGraphDigest: graphDigest });
+        frozenProtection = Object.freeze({ binding, pixels });
+        return Object.freeze({ code: 'frozen', protection: binding });
+      } catch { return refused('proof-unavailable'); }
+    },
+    releaseProtection(binding) {
+      if (!frozenProtection || !same(frozenProtection.binding, binding)) return false;
+      frozenProtection = null; return true;
+    },
+    releaseRegion(region) {
+      const mask = masks.get(region.acceptanceId);
+      if (mask && same(mask.region, region) && mask !== committedMask
+        && !committedDraft?.graph.regions.some(value => value.acceptanceId === region.acceptanceId)
+        && frozenProtection?.binding.regionId !== region.regionId) masks.delete(region.acceptanceId);
+    },
     preparePublicationReview(attempt, branchId) {
       const c = candidates.get(branchId);
       if (!c || c.inputAttempt !== attempt || !c.frame || !c.proof || !displayedCurrent(c)) return refused('stale-frame');
@@ -669,7 +751,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     },
     dismissPreview() { return !active || clear(active); },
     recoveryRequired: () => recovery,
-    dispose() { for (const c of candidates.values()) release(c); disposed = true; candidates.clear(); masks.clear();
+    dispose() { for (const c of candidates.values()) release(c); disposed = true; candidates.clear(); masks.clear(); frozenProtection = null;
       for (const value of committedResources.values()) registry.release(value.handle); committedResources.clear(); },
   };
   return Object.freeze(adapter);

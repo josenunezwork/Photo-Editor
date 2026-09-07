@@ -348,3 +348,24 @@ describe('candidate-held context publication closure', () => {
     expect((await h.adapter.keep(review)).code).toBe('refused'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
   });
 });
+
+describe('actual displayed preview before exact proof', () => {
+  it('emits a separate non-publishable frame only after actual display', async () => {
+    const observed: { frame: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentFrameV1; isCurrent: () => boolean }[] = [];
+    const h = await harness({ onDisplayedPreview: input => { observed.push(input); expect(h.adapter.isFrameCurrent(input.frame)).toBe(false);
+      expect(h.adapter.preparePublicationReview(input.attempt, input.draft.branchId)).toMatchObject({ code: 'refused' }); } });
+    const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); expect(observed).toHaveLength(0); h.present();
+    const result = await pending; if (result.code !== 'draft-ready') throw new Error(result.reason);
+    expect(observed).toHaveLength(1); expect(observed[0]!.frame.quality).toBe('progressive');
+    expect(observed[0]!.frame.frameId).not.toBe(result.frame.frameId); expect(result.frame.quality).toBe('exact');
+    expect((await h.adapter.captureComparison(observed[0]!.frame, new AbortController().signal, 0)).code).toBe('refused');
+    h.adapter.dismissPreview(); expect(observed[0]!.isCurrent()).toBe(false); h.adapter.dispose();
+  });
+  it('honors a reentrant Stop from the visible-frame observer before granting final proof', async () => {
+    const stop = new AbortController(); const h = await harness({ onDisplayedPreview: () => stop.abort() }); const r = await h.request(1);
+    const pending = h.adapter.native.prepare(r.attempt, r.draft, stop.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    expect((await pending).code).toBe('refused'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
+  });
+});

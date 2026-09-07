@@ -4,12 +4,14 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 /** Native adapter qualification. The mounted Canvas/Ask handoff is a separate CP19 browser gate. */
 describe('Creative Partner native candidate, proof and history', () => {
-  it.each([false, true].flatMap(masked => [false, true].flatMap(forceRgba8 => (['basic', 'gaussian', 'sharpen'] as const).map(recipe => ({ forceRgba8, recipe, masked })))))('qualifies native regional/history/capture behavior or refuses its closed-envelope limit ($recipe, RGBA8=$forceRgba8, masked=$masked)', async ({ forceRgba8, recipe, masked }) => {
+  it.each([...([false, true].flatMap(masked => [false, true].flatMap(forceRgba8 => (['basic', 'gaussian', 'sharpen'] as const).map(recipe => ({ forceRgba8, recipe, masked, manual: false, protect: false }))))),
+    ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, masked: false, manual: true, protect: false })),
+    ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, masked: true, manual: false, protect: true }))])('qualifies native regional/history/capture behavior or refuses its closed-envelope limit ($recipe, RGBA8=$forceRgba8, masked=$masked, manual=$manual, protect=$protect)', async ({ forceRgba8, recipe, masked, manual, protect }) => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
-      const result = await page.evaluate(async ({ fallback, recipe, masked }) => {
+      const result = await page.evaluate(async ({ fallback, recipe, masked, manual, protect }) => {
         const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
         const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
         const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
@@ -80,7 +82,7 @@ describe('Creative Partner native candidate, proof and history', () => {
         const originalDigest = adapter.getSource().sourceDigest;
         let revision = 0;
         let parentBranchId: string | null = null;
-        const request = async (temperature: number, region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 | readonly import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1[] | null) => {
+        const request = async (temperature: number, region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 | readonly import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1[] | null, protection: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentGraphV1['protection'] = null) => {
           const n = ++revision;
           const regions: readonly import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1[] = region === null ? [] : 'regionId' in region ? [region] : region;
           const graph: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: originalDigest,
@@ -94,7 +96,7 @@ describe('Creative Partner native candidate, proof and history', () => {
                   : [{ instanceId: 'detail', scope: { kind: 'whole-photo' as const }, kind: 'sharpen' as const, stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 30 }]),
               ] : []),
               ...regions.map(region => ({ instanceId: `local-temperature-${region.regionId}`, scope: { kind: 'region' as const, regionId: region.regionId }, kind: 'temperature' as const, temperaturePermille: region.regionId === 'region' ? -120 : region.regionId === 'region-2' ? -70 : -20, tintPermille: 0 }))],
-            regions, protection: null };
+            regions, protection };
           const attempt: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentAttemptV1 = { sessionId: 'session', assignmentId: 'assignment', intentRevision: n,
             workEpoch: n, attemptId: `attempt-${n}`, source: adapter.getSource(), parentBranchId, origin: 'local' };
           const draft = await canonical.createCreativeAssignmentDraftV1({ assignmentId: 'assignment', branchId: `branch-${n}`, parentBranchId, intentRevision: n, graph });
@@ -107,6 +109,31 @@ describe('Creative Partner native candidate, proof and history', () => {
         const sourcePixels = read();
         try {
           const global = await request(180, null);
+          if (manual) {
+            const review = adapter.preparePublicationReview(global.attempt, global.result.draft.branchId);
+            if ('code' in review || (await adapter.keep(review)).code !== 'committed') throw new Error('Manual baseline Keep unavailable');
+            const priorSource = adapter.getSource();
+            const node = store.useEditorStore.getState().document!.layers[0]!.effects.find(value => value.type === 'color-temperature')!;
+            store.useEditorStore.getState().setEffectParam('base', node.id, 'temperature', 0.07);
+            const manualDocument = store.useEditorStore.getState().document!; const manualHistory = store.useEditorStore.getState().history;
+            renderer.invalidate(); const manualNative = renderer.captureCreativeNativeSnapshot(manualDocument)!;
+            const manualDigest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(manualNative.data.buffer, manualNative.data.byteOffset, manualNative.data.byteLength).slice()))]
+              .map(value => value.toString(16).padStart(2, '0')).join('');
+            const prepared = await adapter.prepareManualDemonstration(1, new AbortController().signal);
+            if (prepared.code !== 'prepared') throw new Error(`Manual prepare: ${prepared.reason}`);
+            const result = await adapter.acceptManualDemonstration(prepared, new AbortController().signal);
+            if (result.code !== 'reconciled') throw new Error(`Manual accept: ${result.reason}`);
+            const unchanged = store.useEditorStore.getState().document === manualDocument && store.useEditorStore.getState().history === manualHistory;
+            const exactSource = result.source.sourceDigest === manualDigest && result.source.sourceDigest !== priorSource.sourceDigest;
+            const current = prepared.isCurrent();
+            const next = await request(40, null); const nextReview = adapter.preparePublicationReview(next.attempt, next.result.draft.branchId);
+            if ('code' in nextReview || (await adapter.keep(nextReview)).code !== 'committed') throw new Error('Keep after manual reconciliation unavailable');
+            const layersAfter = store.useEditorStore.getState().document!.layers;
+            return { kind: 'manual-qualified' as const, unchanged, exactSource, current, immutableGraph: result.graph.sourceDigest === originalDigest,
+              operation: result.graph.operations.find(value => value.instanceId === 'global-temperature'), historyCount: store.useEditorStore.getState().history.undoStack.length,
+              nativeEffects: layersAfter[0]!.effects.map(value => ({ type: value.type, params: value.params })), recoveries };
+          }
+
           const forgedFrameAccepted = adapter.isFrameCurrent({ ...global.result.frame });
           const capture = await adapter.captureComparison(global.result.frame, new AbortController().signal, 0);
           if (capture.code !== 'captured' || !preview) throw new Error('Native comparison capture refused');
@@ -158,6 +185,52 @@ describe('Creative Partner native candidate, proof and history', () => {
           const firstKeep = await adapter.keep(review);
           if (firstKeep.code !== 'committed') throw new Error(`Keep1: ${firstKeep.code}`);
           const firstPixels = read();
+          if (protect) {
+            const snapshots: number[][] = [firstPixels];
+            const inspect = await request(180, adopted.region);
+            const additional: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1[] = [];
+            for (let number = 2; number <= 3; number++) {
+              const bytes = Uint8Array.from({ length: width * height }, (_, index) => [0, 80, 128, 255][(index + number) % 4]!);
+              const accepted = await adapter.adoptRegion({ frame: inspect.result.frame, alpha8: bytes, region: { ...adopted.region,
+                regionId: `region-${number}`, acceptanceId: `region-${number}-accepted`, source: adapter.getSource(),
+                referenceBranchId: inspect.result.draft.branchId, referenceFrameId: inspect.result.frame.frameId,
+                maskDigest: maskDigest.reviewedSelectionAlpha8DigestV1(width, height, bytes)! } }, new AbortController().signal);
+              if (accepted.code !== 'accepted') throw new Error(`Protection extra area: ${accepted.reason}`); additional.push(accepted.region);
+            }
+            const regions = [adopted.region, ...additional];
+            const publish = async (value: Awaited<ReturnType<typeof request>>) => {
+              const review = adapter.preparePublicationReview(value.attempt, value.result.draft.branchId);
+              if ('code' in review || (await adapter.keep(review)).code !== 'committed') throw new Error('Protection publication unavailable');
+              snapshots.push(read());
+            };
+            const treated = await request(180, regions); await publish(treated);
+            renderer.invalidate(); const reference = renderer.captureCreativeNativeSnapshot(store.useEditorStore.getState().document!)!;
+            const frozen = await adapter.freezeProtection({ region: adopted.region, committedBranchId: treated.result.draft.branchId }, new AbortController().signal);
+            if (frozen.code !== 'frozen') throw new Error(`Freeze: ${frozen.reason}`);
+            const protectedDraft = await request(-200, regions, frozen.protection); await publish(protectedDraft);
+            const protectedDocument = store.useEditorStore.getState().document!; const protectedId = protectedDocument.layers.at(-1)!.id;
+            renderer.invalidate(); const protectedNative = renderer.captureCreativeNativeSnapshot(protectedDocument)!;
+            renderer.invalidate(); const currentOutside = renderer.captureCreativeNativeSnapshot({ ...protectedDocument, layers: protectedDocument.layers.slice(0, -1) })!;
+            let endpointExact = true; let outsideChanged = false;
+            for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+              const mask = [0, 255, 32, 170, 0, 85, 255][((height - 1 - y) * width + x) % 7]!;
+              for (let channel = 0; channel < 3; channel++) {
+                const index = (y * width + x) * 4 + channel;
+                if (mask === 255 && protectedNative.data[index] !== reference.data[index]) endpointExact = false;
+                if (mask === 0 && protectedNative.data[index] !== currentOutside.data[index]) endpointExact = false;
+                if (mask === 0 && protectedNative.data[index] !== reference.data[index]) outsideChanged = true;
+              }
+            }
+            const independentReference = frozen.protection.referenceFrameId !== adopted.region.referenceFrameId;
+            const evidence = protectedDraft.result.evidence.map(value => value.channel === 'mechanical' ? value.kind : value.channel);
+            if (!adapter.releaseProtection(frozen.protection)) throw new Error('Protection release unavailable');
+            await publish(await request(20, regions)); const removed = renderer.layerResourceAbsent(protectedId);
+            adapter.dispose(); const undo: number[][] = []; const redo: number[][] = [];
+            for (let index = 0; index < 4; index++) { store.useEditorStore.getState().undo(); undo.push(read()); }
+            for (let index = 0; index < 4; index++) { store.useEditorStore.getState().redo(); redo.push(read()); }
+            return { kind: 'protection-qualified' as const, snapshots, undo, redo, sourcePixels, endpointExact, outsideChanged, independentReference, evidence, removed, recoveries };
+          }
+
           const keptCapture = await adapter.captureProviderImage({ attempt: { ...first.attempt, source: adapter.getSource(), attemptId: 'after-keep-capture' },
             role: 'derived', committedBranchId: first.result.draft.branchId }, new AbortController().signal);
           if (keptCapture.code !== 'captured') throw new Error(`Kept capture: ${keptCapture.reason}`);
@@ -212,7 +285,19 @@ describe('Creative Partner native candidate, proof and history', () => {
             sourcePixels, firstPixels, secondPixels, undoSecond, undoFirst, redoFirst, redoSecond, absent, firstIds, secondIds,
             count, counts, extra, originalTopCornerError, originalBottomCornerError, originalReferenceMatches, derivedDiffers, providerDimensions, captureMatches, forgedFrameAccepted, forgedReview, repeated, evidenceKinds: second.result.evidence.map(e => e.channel === 'mechanical' ? e.kind : e.channel), recoveries };
         } finally { adapter.dispose(); store.useEditorStore.getState().setDocument(null); renderer.dispose(); }
-      }, { fallback: forceRgba8, recipe, masked });
+      }, { fallback: forceRgba8, recipe, masked, manual, protect });
+      if (result.kind === 'protection-qualified') {
+        expect(result.endpointExact).toBe(true); expect(result.outsideChanged).toBe(true); expect(result.independentReference).toBe(true);
+        expect(result.evidence).toEqual(['whole-photo-exact', 'preserve-complement', 'protected-reference']); expect(result.removed).toBe(true);
+        expect(result.undo).toEqual([result.snapshots[2], result.snapshots[1], result.snapshots[0], result.sourcePixels]);
+        expect(result.redo).toEqual(result.snapshots); expect(result.recoveries).toEqual([]); return;
+      }
+      if (result.kind === 'manual-qualified') {
+        expect(result.unchanged).toBe(true); expect(result.exactSource).toBe(true); expect(result.current).toBe(true); expect(result.immutableGraph).toBe(true);
+        expect(result.operation).toMatchObject({ temperaturePermille: 70 }); expect(result.historyCount).toBe(3);
+        expect(result.nativeEffects).toEqual([{ type: 'exposure', params: { exposure: 0.25, blackLevel: 0 } }, { type: 'color-temperature', params: { temperature: 0.04, tint: 0 } }]);
+        expect(result.recoveries).toEqual([]); return;
+      }
       if (result.kind === 'closed-envelope-refusal') {
         expect(forceRgba8).toBe(false); expect(recipe).toBe('sharpen'); expect(result.minimum).toBeLessThan(0);
         expect(result.count).toBe(0); expect(result.sourceUnchanged).toBe(true); expect(result.recoveries).toEqual([]); return;
