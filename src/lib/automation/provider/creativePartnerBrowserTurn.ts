@@ -3,6 +3,7 @@ import type { CreativePartnerCoverageV1 } from '@/lib/automation/agent/creativeP
 import { consumeCreativePartnerPreparedRequestV1, type CreativePartnerPreparedRequestV1 } from '@/lib/automation/agent/creativePartner/providerRequest';
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 as LIMITS, type CreativePartnerProviderFailureV1, type CreativePartnerProviderRefusedV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { CREATIVE_PARTNER_PROPOSAL_TOOL_V1, CREATIVE_PARTNER_REVIEW_TOOL_V1, createCreativePartnerProviderWireV1 } from '@/lib/automation/agent/creativePartner/providerPrompt';
+import { parseCreativePartnerProviderProposalV1 } from '@/lib/automation/agent/creativePartner/providerResponse';
 import { agentBrowserProviderTurnAvailable, AGENT_BROWSER_PROVIDER_MODELS_V1, createAgentBrowserProviderResponderV1 } from './agentBrowserProviderTurn';
 import { readBoundedJsonResponseText } from './boundedJsonResponse';
 import { parseOpenAiAutomationResponse } from './responsesProtocol';
@@ -16,6 +17,8 @@ export async function runCreativePartnerBrowserTurnV1(input: {
   /** Test/cassette seam; production uses the existing vendor adapter. */
   readonly fetcher?: typeof fetch;
   readonly timeoutMs?: number;
+  /** Existing CP07 stage token covers capture plus transport without double accounting. */
+  readonly activeStage?: object;
 }): Promise<CreativePartnerBrowserTurnResultV1> {
   if (!agentBrowserProviderTurnAvailable()) return { code: 'refused', reason: 'provider-unavailable' };
   if (input.signal.aborted) return { code: 'refused', reason: 'cancelled' };
@@ -23,19 +26,26 @@ export async function runCreativePartnerBrowserTurnV1(input: {
   if (!material) return { code: 'refused', reason: 'invalid-request' };
   const { request, payloadDigest } = material.prepared;
   if (request.model !== AGENT_BROWSER_PROVIDER_MODELS_V1[request.provider]) return { code: 'refused', reason: 'provider-unavailable' };
+  const activeStage = input.activeStage ?? input.coverage.beginActiveStage();
+  if (!activeStage || !input.coverage.activeStageIsCurrent(activeStage)) return { code: 'refused', reason: 'permission-required' };
   const lease = input.coverage.reserve(request, payloadDigest);
-  if (!lease) return { code: 'refused', reason: 'permission-required' };
+  if (!lease) {
+    if (!input.activeStage) input.coverage.endActiveStage(activeStage);
+    return { code: 'refused', reason: 'permission-required' };
+  }
   const controller = new AbortController();
   const coveredSignal = input.coverage.signal(lease)!;
   let outcome: CreativePartnerProviderFailureV1 | 'completed' = 'provider-request-failed';
   let handle: ReturnType<typeof createAgentBrowserProviderResponderV1> | null = null;
   let finishAbort: () => void = () => undefined;
   const boundary = new Promise<CreativePartnerBrowserTurnResultV1>(resolve => { finishAbort = () => resolve({ code: 'refused', reason: outcome === 'completed' ? 'cancelled' : outcome }); });
-  const abort = () => { controller.abort(); if (outcome !== 'timeout') outcome = 'cancelled'; finishAbort(); };
+  const abort = () => { controller.abort(); if (outcome !== 'timeout' && outcome !== 'allowance-exhausted') outcome = 'cancelled'; finishAbort(); };
   input.signal.addEventListener('abort', abort, { once: true }); coveredSignal.addEventListener('abort', abort, { once: true });
   const timeoutMs = Number.isFinite(input.timeoutMs) ? Math.max(1, Math.min(45_000, input.timeoutMs!)) : 45_000;
-  const timer = setTimeout(() => { outcome = 'timeout'; abort(); }, timeoutMs);
-  const current = () => !input.signal.aborted && !coveredSignal.aborted && !controller.signal.aborted && input.coverage.isCurrent(lease);
+  const accounting = input.coverage.port.getSnapshot();
+  const remainingActiveMs = Math.max(1, accounting.activeMillisecondsLimit - accounting.activeMillisecondsSpent);
+  const timer = setTimeout(() => { outcome = remainingActiveMs <= timeoutMs ? 'allowance-exhausted' : 'timeout'; abort(); }, Math.min(timeoutMs, remainingActiveMs));
+  const current = () => !input.signal.aborted && !coveredSignal.aborted && !controller.signal.aborted && input.coverage.isCurrent(lease) && input.coverage.activeStageIsCurrent(activeStage);
   const assertCurrent = () => { if (!current()) { if (!controller.signal.aborted) outcome = 'stale-request'; throw new Error('closed'); } };
   const run = async (): Promise<CreativePartnerBrowserTurnResultV1> => {
     try {
@@ -64,6 +74,9 @@ export async function runCreativePartnerBrowserTurnV1(input: {
       if (response.errors.length || response.outputText.trim() || response.functionCalls.length !== 1 || response.functionCalls[0]?.name !== expected) {
         outcome = 'invalid-response'; throw new Error('closed');
       }
+      if (request.purpose !== 'review' && !parseCreativePartnerProviderProposalV1(response.functionCalls[0].arguments, request)) {
+        outcome = 'invalid-response'; throw new Error('closed');
+      }
       outcome = 'completed';
       return Object.freeze({ code: 'response', request, payloadDigest, reply: response.functionCalls[0].arguments });
     } catch { return { code: 'refused', reason: outcome === 'completed' ? 'invalid-response' : outcome }; }
@@ -77,6 +90,8 @@ export async function runCreativePartnerBrowserTurnV1(input: {
     // Late key reads, replies and fetch attempts see a revoked local controller.
     const responder = handle as ReturnType<typeof createAgentBrowserProviderResponderV1> | null;
     responder?.dispose();
-    input.coverage.settle(lease, outcome);
+    const settled = outcome as CreativePartnerProviderFailureV1 | 'completed';
+    input.coverage.settle(lease, settled === 'completed' ? 'response-received' : settled);
+    if (!input.activeStage) input.coverage.endActiveStage(activeStage);
   }
 }

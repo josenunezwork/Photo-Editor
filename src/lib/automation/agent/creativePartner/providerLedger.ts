@@ -81,6 +81,7 @@ export function createCreativePartnerProviderLedgerV1(allowanceId: string, clock
       if (!room() || active) return null;
       const token = Object.freeze({}); active = { token, start: clock.monotonic() }; return token;
     },
+    activeStageIsCurrent: (token: object): boolean => active?.token === token && room(),
     endActiveStage(token: object): boolean {
       if (active?.token !== token) return false;
       settleActive(); return true;

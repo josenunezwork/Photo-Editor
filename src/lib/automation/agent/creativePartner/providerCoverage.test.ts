@@ -88,3 +88,14 @@ it('cannot promote unapproved replacement sharing through Continue; cancel resto
   expect(coverage.reserve({ ...request(), requestId: 'original-scope-request' }, 'd'.repeat(64))).not.toBeNull();
   expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
 });
+
+it('coarse propose preflight leaves the final revision and review to exact request admission', () => {
+  const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
+  for (let index = 0; index < 4; index++) {
+    const token = coverage.reserve({ ...request(), requestId: `request-${index}` }, 'd'.repeat(64))!;
+    coverage.beginDispatch(token); coverage.settle(token, 'completed');
+  }
+  expect(coverage.port.admit(request().attempt, 'propose')).toEqual({ code: 'admitted' });
+  expect(coverage.reserve({ ...request(), requestId: 'optional' }, 'd'.repeat(64))).toBeNull();
+  expect(coverage.reserve({ ...request(), requestId: 'revision', purpose: 'revision' }, 'd'.repeat(64))).not.toBeNull();
+});

@@ -57,5 +57,5 @@ export interface CreativePartnerProviderLedgerRowV1 {
   readonly reservedAt: number;
   readonly dispatchedAt: number | null;
   readonly settledAt: number | null;
-  readonly outcome: 'reserved' | 'dispatched' | 'completed' | 'not-sent' | CreativePartnerProviderFailureV1;
+  readonly outcome: 'reserved' | 'dispatched' | 'completed' | 'response-received' | 'not-sent' | CreativePartnerProviderFailureV1;
 }

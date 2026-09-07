@@ -42,10 +42,10 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
   const invalidateHandles = () => { generation++; for (const lease of leases.values()) lease.controller.abort(); };
   const port: CreativeAssignmentCoveragePortV1 = {
     getSnapshot: () => ledger?.getSnapshot() ?? Object.freeze({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 6, modelAttemptsSpent: 0, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1, activeMillisecondsSpent: 0, activeMillisecondsLimit: 120_000, expiresAt: null }),
-    admit(attempt, stage) {
+    admit(attempt, _stage) {
       if (!current()) return { code: 'refused', reason: 'permission-required' };
       if (!attemptCurrent(attempt)) return { code: 'refused', reason: 'stale-attempt' };
-      return ledger!.canRequest(stage === 'evaluate' ? 'review' : 'proposal') ? { code: 'admitted' } : { code: 'refused', reason: 'allowance-exhausted' };
+      return ledger!.canRequest('review') ? { code: 'admitted' } : { code: 'refused', reason: 'allowance-exhausted' };
     },
     revoke() { live = false; invalidateHandles(); ledger?.stop(); },
     continue(source) {
@@ -104,6 +104,7 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
       return current() && attempt.origin === 'model' && attemptCurrent(attempt) && ledger!.beginModelAttempt(candidateId, options.automaticRevision, options.revisionRequestId);
     },
     beginActiveStage(): object | null { return current() ? ledger!.beginActiveStage() : null; },
+    activeStageIsCurrent(token: object): boolean { return current() && (ledger?.activeStageIsCurrent(token) ?? false); },
     endActiveStage(token: object): boolean { return ledger?.endActiveStage(token) ?? false; },
     getLedger: () => ledger?.getRows() ?? Object.freeze([]),
     close(): void { live = false; closed = true; invalidateHandles(); ledger?.close(); },

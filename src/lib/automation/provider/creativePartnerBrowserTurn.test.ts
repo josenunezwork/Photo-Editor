@@ -65,6 +65,7 @@ describe('admitted CP browser transport', () => {
     const prepared = (await prepare())!;
     const result = await requestCreativePartnerProviderV1(prepared, (value, signal) => runCreativePartnerBrowserTurnV1({ prepared: value, coverage, signal, fetcher: async () => response('request-1', 99999) }), new AbortController().signal);
     expect(result).toEqual({ code: 'refused', reason: 'invalid-response' }); expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+    expect(coverage.getLedger()[0]?.outcome).toBe('invalid-response');
     const other = await fixture(); other.coverage.approve(other.coverage.getReview()!.token);
     expect((await runCreativePartnerBrowserTurnV1({ prepared: (await other.prepare())!, coverage: other.coverage, signal: new AbortController().signal, fetcher: async () => { throw new Error('sensitive provider error'); } })).code).toBe('refused');
     expect(other.coverage.port.getSnapshot().requestsSpent).toBe(1);
@@ -77,6 +78,7 @@ describe('admitted CP browser transport', () => {
     const running = runCreativePartnerBrowserTurnV1({ prepared, coverage, signal: new AbortController().signal, fetcher, timeoutMs: 20 });
     expect(await running).toEqual({ code: 'refused', reason: 'timeout' });
     expect(fetcher).toHaveBeenCalledOnce(); expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+    expect(coverage.port.getSnapshot().activeMillisecondsSpent).toBeGreaterThan(0);
     release(response()); await Promise.resolve();
     expect(coverage.getLedger()[0]?.outcome).toBe('timeout');
   });
