@@ -26,7 +26,7 @@ CP10 fresh M5 Pro/ANGLE Metal profile: four scenarios pass. Five plain warm samp
 
 ## Initial exact production ownership
 
-The [machine-readable exact file manifest](cp-ownership.json) reserves 319 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
+The [machine-readable exact file manifest](cp-ownership.json) reserves 383 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
 
 CP01 alone owns these files under `src/lib/automation/agent/creativePartner/`: `assignmentTypes.ts`, `assignmentValidation.ts`, `assignmentCanonical.ts`, `assignmentEvents.ts`, `assignmentView.ts`, `assignmentPorts.ts`, `assignmentFixtures.ts`, `assignmentValidation.test.ts`, `assignmentCanonical.test.ts`. Fixtures are test-only. CP00 owns the native proof test named above.
 
@@ -36,25 +36,25 @@ Root owns docs/index/ADR/PLAN/CHANGELOG/build/bundle configuration. Before later
 
 | Packet | Owner | Current join |
 |---|---|---|
-| CP00/01 | architecture_reset | W0 proof passes; CP01 starts after ADR checkpoint |
-| CP02 | recovery_confidence | Native adapter ready for CP01/06-A |
-| CP03 | involvement_modes | Runtime ready for CP01 |
-| CP04 | navigation_surface | Ask UI ready for CP01 fixtures |
-| CP05 | spatial_dialogue | Region seam ready for CP01/02 |
-| CP06 | capability_truth | Compiler ordering ready for CP01 |
-| CP07 | cp_provider | Provider implementation after cd35ff5b/manifest |
-| CP08 | cp_evaluation | Evidence policy after cd35ff5b/manifest |
-| CP09 | creative_directions | Taste seam ready for CP01/02/06 |
-| CP10 | latency_presence | Fresh profile passes; streaming follows native ports |
-| CP11 | cp_graphs | S2/S3 whole-photo inventory ready; native proof remains |
-| CP12 | memory_continuity | Storage prototype ready for CP01/0083 |
-| CP13 | journey | Context UI ready for CP01/12 |
-| CP14 | series_delegation | Draft-first design ready for CP01/0084 |
-| CP15 | cp_activity | Controlled series/Activity against CP14 frozen view |
-| CP16 | radical_concepts | Demonstration seam ready for CP01/03/06/11 |
-| CP17 | Root, later delegate | Route migration follows mounted parity |
-| CP18 | quality_critic | Current baseline passes; independent CP tests follow implementation |
-| CP19 | Root / cp_host | Stable shell pilot and private Canvas seams ready |
+| CP00/01 | architecture_reset | Strict graph/context contracts integrated; source-bound neutral intent joins W4 |
+| CP02 | recovery_confidence | Repeated native Keep/history, manual anchor adoption and context-held final publication integrated; frozen protection and actual streaming join active |
+| CP03 | involvement_modes | Three-mode scheduler, bounded provider/revision accounting and context invalidation integrated; public semantic-model join active |
+| CP04 | navigation_surface | Persistent Ask composer, decisions, mode selector, phone/manual return mounted |
+| CP05 | spatial_dialogue | Region admission/refinement mounted; three-mask backend qualified at small size; protection and larger source promotion pending |
+| CP06 | capability_truth | Seven ordered native operations qualified at 3 MP; context provenance/conflicts integrated; model interpreter follow-up active |
+| CP07 | cp_provider | Exact sharing review/dispatch and context transaction boundary integrated; actual mocked public transport qualification pending |
+| CP08 | cp_evaluation | Mechanical/semantic evidence and bounded revision policy integrated; public model interpretation join pending |
+| CP09 | creative_directions | Local comparisons, borrowing/veto and native correlation mounted; public verification active |
+| CP10 | latency_presence | Real zero-copy capture lease and streamed native SHA qualified at 3 MP; actual adapter 12/24 MP and twenty-cycle qualification active |
+| CP11 | cp_graphs | All seven operations pass S0/S2/S3 at 3 MP on both backends; 3 MP overlapping-mask qualification active |
+| CP12 | memory_continuity | Library v5 context, authoritative admission, cleanup and create-only snapshots integrated; offline maintenance routing verified structurally |
+| CP13 | journey | Explicit context/return controller and reviewed material selection integrated; actual host join and remaining context actions active |
+| CP14 | series_delegation | Detached prepare, exact subset Keep, immutable publication/restore journals and fresh remaining scope integrated; neutral/color-mood source inspection active |
+| CP15 | cp_activity | Runtime-backed contact sheets, saved Activity and exact Put Back review integrated; app-lifetime mount active |
+| CP16 | radical_concepts | Real History review and manual anchor acceptance mounted; first public run exposed preserved-draft rebinding issue, fix active |
+| CP17 | navigation_surface | Ask defaults and guarded specialized legacy handoffs integrated; route/artifact parity and retirement review active |
+| CP18 | quality_critic | Six public W1 cases pass; first full coverage run exposed eleven failures now fixed; W2/W3/context and final corpus gates pending |
+| CP19 | Root / cp_host | Integration through repeated Keep, taste, manual review and context-bound publication; Context/Series mounts and final artifact/bundle gates active |
 
 Each packet needs actual mounted, native, artifact/privacy, performance and quality dispositions; source compilation alone is not completion. Later updates record exact commits, commands and publication state.
 
@@ -85,3 +85,20 @@ Each packet needs actual mounted, native, artifact/privacy, performance and qual
 **Performance and bundle disposition:** matched native tile diagnostics reduce 24 MP float total time from 24.523 s to 11.918 s, but one tile stage still reaches 69.7 ms. The analytic fixture does not qualify the production graph or source hash. Matched Node24 bundle baseline is already over boot budget (525.190/524 kB); CP adds 6.755 kB boot and 36.670 kB Agent at `24a74ead`. Empty-Hub Agent loading is being repaired, and measured redundant legacy creative surfaces are candidates for retirement only after public replacement parity. Existing fences remain unchanged.
 
 **Current integration wave:** CP17 owns public Ask routing and recipient-specific drafts; CP13 owns actual persisted-context controller/adapters; CP16 owns explicit demonstration selection/controller/native adapter; CP12 owns the additive create-only snapshot seam used by CP14. CP19 owns private provider controls/host composition and transient resource cleanup. These are implementation assignments, not completion claims.
+
+
+## W4 integration checkpoint and remaining qualification
+
+At `827bfd02`, Node 24.20.0 `npm run build` passes. The six-case public W1 suite passed at product `37d64148` with fixtures `9dae85b6` (53.0 s, zero retries): fresh empty Hub, inert draft preservation, pointer region/local/global Keep with native Undo/Redo, Stop, external selection invalidation and explicit second-photo readmission. First Hub loading made 453 development-source requests without loading reviewed Agent families before Ask. New entry-route selectors are integrated in `827bfd02` and require the next public rerun.
+
+The full Node 24 coverage command at `37d64148` took 473.536 s and was **red**: 1,241 files (1,235 pass, five fail, one skip), 15,722 tests (15,710 pass, eleven fail, one skip). All eleven diagnosed failures now have targeted fixes, including the real storage spy mismatch under Node 24; this does not replace a final full coverage rerun. Coverage percentages were not produced and are not claimed.
+
+Native source qualification now includes 36 distinct cases: thirty small S2/S3 operation cases and six actual 2000×1500 S0/S2/S3 backend cases, with all seven operations, two Keep/two Undo/Redo cycles, independent raw source SHA and physical texture accounting. Float texture peaks were 168 MB for S0/S2 and 228 MB for S3; RGBA8 peaks were 84/120 MB. All owned textures were released. Native masked adjustment acceptance separately passes twelve small cases; 3 MP three-region and frozen-protection release remain unqualified.
+
+The actual Compositor capture lease passes both backends on nonuniform 257×259 and 3 MP fixtures. Two graph captures require exactly two compositions, preserve GL state and raw native SHA bytes, and release allocations. The 3 MP float source/candidate hashes measured 609.3/490.5 ms; RGBA8 225.4/206.4 ms. These are individual observations, not a universal latency guarantee or whole-process memory measurement. The actual product adapter still needs streaming integration, 12/24 MP admission and lifecycle qualification.
+
+The populated-data browser rollback experiment passes against an actual schema-5 compatible rollback build, preserving editable native/history data and rejecting v4 openers. It does not qualify the final three artifacts, hosted service behavior or live model quality. See `experiments/cp19-rollback` and its dated receipt.
+
+The current build budget remains **red**, with unchanged ceilings: boot 536.21/524 kB and Agent 544.15/487 kB gzip at `827bfd02`. That build also exposed static imports from install-cached tile/provider chunks into Agent-only families. Root is correcting the actual source routing before artifact qualification. Library maintenance stays install-precached for first-use offline save/delete/reconciliation while deferring boot parsing; its extraction is not a total-byte reduction claim. Obsolete creative runtime retirement requires replacement parity; source-size diagnostics alone do not justify deletion.
+
+Final completion still requires mounted Context/Series/Follow This Edit success and recovery, observable model/mode behavior, frozen protection, camera-size resource proof, route and artifact parity, full verification/coverage/browser inventory, privacy/offline/bundle dispositions, and the separate human/live-model evidence report. No provider request, deployment or push has occurred.

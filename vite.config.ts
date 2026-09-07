@@ -567,6 +567,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativeSessionCanvasHost.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/engine/gl/creativePartnerTileReadback.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderTurn.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/library/creativeExampleDb.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesRehearsalBinding.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesReview.ts' },
@@ -882,6 +884,7 @@ export default defineConfig(({ command }) => {
           // silent 100 kB.
           if (manualChunkForPinnedSource(id) === 'project-automation') return 'project-automation';
           if (manualChunkForPinnedSource(id) === 'agent-provider') return 'agent-provider';
+          if (manualChunkForPinnedSource(id) === 'library-maintenance') return 'library-maintenance';
           if (manualChunkForPinnedSource(id) === 'whole-layer-filters') return 'whole-layer-filters';
           if (manualChunkForPinnedSource(id) === 'whole-layer-pixel-ops') return 'whole-layer-pixel-ops';
           if (manualChunkForPinnedSource(id) === 'cull-mode') return 'cull-mode';

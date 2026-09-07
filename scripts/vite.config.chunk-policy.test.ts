@@ -119,6 +119,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     const manifest = JSON.parse(buildPrecacheManifest(['assets/library-maintenance-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/library-maintenance-abc123.js');
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryMaintenance.');
+    expect(viteConfigSource).toContain("if (manualChunkForPinnedSource(id) === 'library-maintenance') return 'library-maintenance';");
+  });
+
+  it('keeps CP native tile proof and provider definitions behind the Agent first-use boundary', () => {
+    expect(manualChunkForPinnedSource('/project/src/engine/gl/creativePartnerTileReadback.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentProviderTurn.ts')).toBe('agent-run');
   });
   it('routes every reserved chunk name to its own first-use root', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {

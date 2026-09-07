@@ -505,7 +505,10 @@
         "src/lib/command/commandPalette.test.ts",
         "src/ui/layout/MenuBar.test.tsx",
         "src/lib/automation/recipe/editorCommandCatalogPin.ts",
-        "src/ui/layout/MenuBar.commandPaletteFailure.test.tsx"
+        "src/ui/layout/MenuBar.commandPaletteFailure.test.tsx",
+        "src/ui/layout/AskWorkspaceLoadBoundary.tsx",
+        "src/ui/layout/AskWorkspaceLoadBoundary.test.tsx",
+        "src/ui/layout/askWorkspaceLoadCopy.ts"
       ]
     },
     "CP19-rollback": {
