@@ -35,7 +35,8 @@ import {
   type AutomationJobWorkerEventPayload,
 } from './types';
 import { isExactDataRecord } from '@/lib/automation/guards';
-import type { SeriesDraftCleanupV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import type { SeriesDraftCleanupV1, SeriesDraftPayloadV1, SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { InteractiveRunCheckpointV1 } from './interactiveRunCheckpoint';
 import {
   buildProjectBatchCancellationReport,
@@ -2033,7 +2034,7 @@ export class AutomationJobsDatabase {
       });
       return { records, measuredBytes, unknownRecords,
         overLimit: records > limits.maxRecords || measuredBytes > limits.maxTotalBytes ? true : unknownRecords > 0 ? null : false,
-        writesEnabled: false, influenceEnabled: false };
+        writesEnabled: true, influenceEnabled: false };
     });
   }
 
@@ -2137,6 +2138,106 @@ export class AutomationJobsDatabase {
       const fence = parseSeriesDraftCleanupFenceV1(raw);
       if (!fence || JSON.stringify(fence) !== JSON.stringify(capture)) throw new Error('Series cleanup cancellation fence changed.');
       await requestResult(drafts.delete(key));
+    });
+  }
+
+  /** Explicit CP metadata write. Hydration never calls this method or creates execution authority. */
+  async putSeriesDraftRecordV1(input: Readonly<{ id: string; projectId: string; projectIncarnation: string; payload: SeriesDraftPayloadV1;
+    expected: Readonly<{ incarnation: string; revision: number }> | null }>): Promise<Readonly<{ status: 'stored'; record: SeriesDraftRecordV1 }> | Readonly<{ status: 'refused' }>> {
+    let snapshot: typeof input;
+    try { snapshot = JSON.parse(canonicalStableJson(input, { maxDepth: 20, maxNodes: 20_000, maxStringCodeUnits: 262144, maxUtf8Bytes: 262144 })) as typeof input; }
+    catch { return { status: 'refused' }; }
+    if (!isExactDataRecord(snapshot) || Object.keys(snapshot).sort().join(',') !== 'expected,id,payload,projectId,projectIncarnation'
+      || snapshot.expected !== null && (!isExactDataRecord(snapshot.expected) || Object.keys(snapshot.expected).sort().join(',') !== 'incarnation,revision')) return { status: 'refused' };
+    const { verifySeriesDraftRecordV1, seriesDraftPayloadMayReplaceV1, inspectSeriesDraftStorageValueV1, parseSeriesDraftCleanupFenceV1, SERIES_DRAFT_STORAGE_LIMITS_V1: limits } =
+      await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    const { readProjectIncarnationV1 } = await import('@/lib/library/libraryDb');
+    const expected = snapshot.expected ? { ...snapshot.expected } : null;
+    const candidate = await verifySeriesDraftRecordV1({ storageVersion: 1, id: snapshot.id, projectId: snapshot.projectId,
+      projectIncarnation: snapshot.projectIncarnation, incarnation: crypto.randomUUID(), revision: 0, updatedAt: this.now, retiredAt: null, payload: snapshot.payload });
+    if (!candidate) return { status: 'refused' };
+    const before: unknown = await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readonly', async ({ store }) =>
+      requestResult(store(AUTOMATION_SERIES_DRAFTS_STORE).get(candidate.id)));
+    const previous = before === undefined ? null : await verifySeriesDraftRecordV1(before);
+    if (expected === null ? before !== undefined : !previous || previous.incarnation !== expected.incarnation || previous.revision !== expected.revision
+      || previous.projectId !== candidate.projectId || previous.projectIncarnation !== candidate.projectIncarnation || previous.retiredAt !== null
+      || !seriesDraftPayloadMayReplaceV1(previous.payload, candidate.payload)) return { status: 'refused' };
+    if (!previous && (candidate.payload.version === 'series-publication-journal-v1'
+      && (candidate.payload.status !== 'running' || candidate.payload.targets.some(target => target.status !== 'not-dispatched'))
+      || candidate.payload.version === 'series-preparation-state-v1'
+      && (candidate.payload.status !== 'idle' || candidate.payload.targets.some(target => target.phase !== 'not-started')))) return { status: 'refused' };
+    const next = await verifySeriesDraftRecordV1({ ...candidate, incarnation: previous?.incarnation ?? candidate.incarnation,
+      revision: previous ? previous.revision + 1 : 0, updatedAt: Math.max(candidate.updatedAt, previous?.updatedAt ?? 0) });
+    if (!next || await readProjectIncarnationV1(next.projectId) !== next.projectIncarnation) return { status: 'refused' };
+    const beforeJson = before === undefined ? null : JSON.stringify(before);
+    const stored = await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
+      const drafts = store(AUTOMATION_SERIES_DRAFTS_STORE);
+      const raw: unknown = await requestResult(drafts.get(next.id));
+      if ((raw === undefined ? null : JSON.stringify(raw)) !== beforeJson) return false;
+      let count = 1; let bytes = inspectSeriesDraftStorageValueV1(next)?.bytes;
+      if (bytes === undefined) return false;
+      let admitted = true;
+      await new Promise<void>((resolve, reject) => {
+        const request = drafts.openCursor();
+        request.onerror = () => reject(request.error ?? new Error('Series storage capacity inspection failed.'));
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) { resolve(); return; }
+          const fence = parseSeriesDraftCleanupFenceV1(cursor.value);
+          if (fence && fence.projectId === next.projectId && fence.projectIncarnation === next.projectIncarnation) admitted = false;
+          if (cursor.key !== next.id) {
+            count++;
+            const inspected = inspectSeriesDraftStorageValueV1(cursor.value);
+            if (!inspected) admitted = false; else bytes! += inspected.bytes;
+          }
+          cursor.continue();
+        };
+      });
+      if (!admitted || count > limits.maxRecords || bytes > limits.maxTotalBytes) return false;
+      await requestResult(drafts.put(next));
+      return true;
+    });
+    if (!stored) return { status: 'refused' };
+    if (await readProjectIncarnationV1(next.projectId) !== next.projectIncarnation) {
+      // A deletion/recreation raced the separate DB commit. Never erase a replacement row.
+      await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
+        const drafts = store(AUTOMATION_SERIES_DRAFTS_STORE);
+        const current: unknown = await requestResult(drafts.get(next.id));
+        if (isExactDataRecord(current) && current.incarnation === next.incarnation && current.revision === next.revision
+          && current.projectIncarnation === next.projectIncarnation) await requestResult(drafts.delete(next.id));
+      });
+      return { status: 'refused' };
+    }
+    return { status: 'stored', record: next };
+  }
+
+  /** Inert inspection only. Missing/recreated Library membership always removes influence. */
+  async readSeriesDraftRecordV1(id: string): Promise<SeriesDraftRecordV1 | null> {
+    const { verifySeriesDraftRecordV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    const { readProjectIncarnationV1 } = await import('@/lib/library/libraryDb');
+    const raw: unknown = await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readonly', async ({ store }) =>
+      requestResult(store(AUTOMATION_SERIES_DRAFTS_STORE).get(id)));
+    const record = await verifySeriesDraftRecordV1(raw);
+    return record && record.retiredAt === null && await readProjectIncarnationV1(record.projectId) === record.projectIncarnation ? record : null;
+  }
+
+  /** Explicit discard retires only the displayed creation/revision; GC may later reclaim it. */
+  async retireSeriesDraftRecordV1(id: string, expected: Readonly<{ incarnation: string; revision: number }>): Promise<boolean> {
+    const identity = { incarnation: expected.incarnation, revision: expected.revision };
+    const { verifySeriesDraftRecordV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    const raw: unknown = await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readonly', async ({ store }) =>
+      requestResult(store(AUTOMATION_SERIES_DRAFTS_STORE).get(id)));
+    const record = await verifySeriesDraftRecordV1(raw);
+    if (!record || record.incarnation !== identity.incarnation || record.revision !== identity.revision
+      || record.payload.version === 'series-publication-journal-v1' && ['running', 'stopping', 'uncertain'].includes(record.payload.status)
+      || record.payload.version === 'series-preparation-state-v1' && ['preparing', 'stopping'].includes(record.payload.status)) return false;
+    const updatedAt = Math.max(this.now, record.updatedAt);
+    const retired = await verifySeriesDraftRecordV1({ ...record, revision: record.revision + 1, updatedAt, retiredAt: updatedAt });
+    if (!retired) return false;
+    return this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
+      const drafts = store(AUTOMATION_SERIES_DRAFTS_STORE);
+      if (JSON.stringify(await requestResult(drafts.get(id))) !== JSON.stringify(raw)) return false;
+      await requestResult(drafts.put(retired)); return true;
     });
   }
 

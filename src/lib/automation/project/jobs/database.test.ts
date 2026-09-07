@@ -18,6 +18,9 @@ import {
   type AutomationJobPlan,
   type AutomationJobSubmission,
 } from './types';
+import * as libraryDb from '@/lib/library/libraryDb';
+import { seriesPreparationStateFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { reduceSeriesPreparationV1 } from '@/lib/automation/agent/creativePartner/series/seriesPreparation';
 import { fingerprintAdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope } from './adaptiveResolver';
 
@@ -1061,7 +1064,7 @@ describe('AutomationJobsDatabase', () => {
       };
     });
     expect(await database.inspectSeriesDraftStorageV1()).toEqual({ records: 0, measuredBytes: 0,
-      unknownRecords: 0, overLimit: false, writesEnabled: false, influenceEnabled: false });
+      unknownRecords: 0, overLimit: false, writesEnabled: true, influenceEnabled: false });
     const upgraded = await openRaw(factory, name);
     expect(upgraded.version).toBe(5);
     for (const [storeName, value] of originals) {
@@ -1090,7 +1093,7 @@ describe('AutomationJobsDatabase', () => {
     await expect(database.load('sidecar-only')).resolves.toEqual({ job: null, corrupt: false });
     await expect(database.claim('sidecar-only', 'worker', 1_000)).resolves.toMatchObject({ status: 'missing' });
     const inspection = await database.inspectSeriesDraftStorageV1();
-    expect(inspection).toMatchObject({ records: 1, writesEnabled: false, influenceEnabled: false });
+    expect(inspection).toMatchObject({ records: 1, writesEnabled: true, influenceEnabled: false });
     expect(inspection).not.toHaveProperty('payload');
   });
 
@@ -1211,6 +1214,71 @@ describe('AutomationJobsDatabase', () => {
     expect(await database.deleteCapturedSeriesDraftsV1(empty)).toEqual({ status: 'completed', deleted: 0, preserved: 0 });
     await database.cancelSeriesDraftCleanupV1(empty);
     expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 100 });
+  });
+
+  it('writes only bounded canonical CP sidecars with exact creation CAS and no work refunds', async () => {
+    const incarnation = vi.spyOn(libraryDb, 'readProjectIncarnationV1').mockResolvedValue('generation');
+    try {
+      const state = seriesPreparationStateFixtureV1();
+      const request = { id: 'series-state-1', projectId: 'project-1', projectIncarnation: 'generation', payload: state, expected: null };
+      const first = await database.putSeriesDraftRecordV1(request);
+      expect(first.status).toBe('stored');
+      if (first.status !== 'stored') throw new Error('Expected a stored fixture.');
+      expect(await database.putSeriesDraftRecordV1(request)).toEqual({ status: 'refused' });
+      const active = reduceSeriesPreparationV1(state, { type: 'begin-target', seriesId: 'series-1', scopeRevision: 1, documentRefId: 'target-1', attemptId: 'attempt-1', kind: 'initial' })!;
+      const expected = { incarnation: first.record.incarnation, revision: first.record.revision };
+      const second = await database.putSeriesDraftRecordV1({ ...request, payload: active, expected });
+      expect(second.status).toBe('stored');
+      if (second.status !== 'stored') throw new Error('Expected updated fixture.');
+      expect(second.record.revision).toBe(1);
+      expect(await database.putSeriesDraftRecordV1({ ...request, payload: active, expected })).toEqual({ status: 'refused' });
+      expect(await database.putSeriesDraftRecordV1({ ...request, expected: { incarnation: second.record.incarnation, revision: 1 } })).toEqual({ status: 'refused' });
+      expect((await database.readSeriesDraftRecordV1(request.id))?.payload).toEqual(active);
+      expect(await database.retireSeriesDraftRecordV1(request.id, { incarnation: 'different', revision: 1 })).toBe(false);
+      incarnation.mockResolvedValue('recreated-generation');
+      expect(await database.readSeriesDraftRecordV1(request.id)).toBeNull();
+      expect(await database.putSeriesDraftRecordV1({ ...request, payload: active, expected: { incarnation: second.record.incarnation, revision: 1 } })).toEqual({ status: 'refused' });
+    } finally { incarnation.mockRestore(); }
+  });
+
+  it('fences old project writers and self-cleans a write raced by committed deletion', async () => {
+    const incarnation = vi.spyOn(libraryDb, 'readProjectIncarnationV1').mockResolvedValue('generation');
+    try {
+      const request = { id: 'state-1', projectId: 'project-1', projectIncarnation: 'generation', payload: seriesPreparationStateFixtureV1(), expected: null };
+      const stored = await database.putSeriesDraftRecordV1(request);
+      if (stored.status !== 'stored') throw new Error('Expected fixture.');
+      const capture = await database.captureSeriesDraftCleanupV1('project-1', 'generation');
+      expect(await database.putSeriesDraftRecordV1({ ...request, id: 'state-2' })).toEqual({ status: 'refused' });
+      await database.cancelSeriesDraftCleanupV1(capture);
+      incarnation.mockResolvedValueOnce('generation').mockResolvedValueOnce(null);
+      expect(await database.putSeriesDraftRecordV1({ ...request, id: 'raced-state' })).toEqual({ status: 'refused' });
+      expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 1 });
+      incarnation.mockResolvedValue(null);
+      expect(await database.readSeriesDraftRecordV1('state-1')).toBeNull();
+    } finally { incarnation.mockRestore(); }
+  });
+
+  it('refuses unknown capacity and oversized or accessor payloads before positive storage', async () => {
+    const incarnation = vi.spyOn(libraryDb, 'readProjectIncarnationV1').mockResolvedValue('generation');
+    try {
+      await database.list();
+      await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, { id: 'unknown', projectId: 'project-1', payload: null });
+      const request = { id: 'state-1', projectId: 'project-1', projectIncarnation: 'generation', payload: seriesPreparationStateFixtureV1(), expected: null };
+      expect(await database.putSeriesDraftRecordV1(request)).toEqual({ status: 'refused' });
+      const read = vi.fn(() => request.payload);
+      const accessor = Object.defineProperty({ ...request }, 'payload', { get: read, enumerable: true });
+      expect(await database.putSeriesDraftRecordV1(accessor)).toEqual({ status: 'refused' });
+      expect(read).not.toHaveBeenCalled();
+      await database.clearSeriesDraftStorageV1();
+      const saved = await database.putSeriesDraftRecordV1(request);
+      expect(saved.status).toBe('stored');
+      if (saved.status !== 'stored') throw new Error('Expected fixture.');
+      expect(await database.retireSeriesDraftRecordV1(request.id, { incarnation: saved.record.incarnation, revision: 0 })).toBe(true);
+      expect(await database.readSeriesDraftRecordV1(request.id)).toBeNull();
+      expect(await database.retireSeriesDraftRecordV1(request.id, { incarnation: saved.record.incarnation, revision: 0 })).toBe(false);
+      now += 100 * 24 * 60 * 60 * 1000;
+      expect(await database.garbageCollectSeriesDraftsV1()).toBe(1);
+    } finally { incarnation.mockRestore(); }
   });
 
   it('quarantines an expired corrupt running index row without deleting it', async () => {

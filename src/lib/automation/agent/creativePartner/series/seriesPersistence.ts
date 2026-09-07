@@ -2,7 +2,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { assertDurableAutomationMetadataSafe } from '@/lib/automation/project/jobs/types';
 
-/** Compatibility limits only. Positive writes await the canonical series parser. */
+/** Finite sidecar and cleanup limits. Active records are never evicted to admit work. */
 export const SERIES_DRAFT_STORAGE_LIMITS_V1 = Object.freeze({
   maxRecords: 100,
   maxRecordBytes: 256 * 1024,
@@ -18,7 +18,7 @@ export interface SeriesDraftStorageInspectionV1 {
   readonly unknownRecords: number;
   /** Null means unknown records prevent a complete capacity assessment. */
   readonly overLimit: boolean | null;
-  readonly writesEnabled: false;
+  readonly writesEnabled: true;
   readonly influenceEnabled: false;
 }
 
@@ -83,10 +83,11 @@ export function inspectSeriesDraftStorageValueV1(value: unknown): Readonly<{
     if (fence) return { id: fence.operationId, projectId: fence.projectId, retiredAt: null,
       bytes: new TextEncoder().encode(encoded).byteLength };
     if (!isExactDataRecord(value) || value.storageVersion !== 1
-      || !Object.keys(value).every(key => ['id', 'payload', 'projectId', 'retiredAt', 'storageVersion', 'updatedAt', 'incarnation', 'projectIncarnation'].includes(key))
+      || !Object.keys(value).every(key => ['id', 'payload', 'projectId', 'retiredAt', 'storageVersion', 'updatedAt', 'incarnation', 'projectIncarnation', 'revision'].includes(key))
       || !Object.prototype.hasOwnProperty.call(value, 'payload') || !boundedIdentity(value.id) || !boundedIdentity(value.projectId)
       || value.incarnation !== undefined && !boundedIdentity(value.incarnation)
       || value.projectIncarnation !== undefined && !boundedIdentity(value.projectIncarnation)
+      || value.revision !== undefined && (!Number.isSafeInteger(value.revision) || (value.revision as number) < 0)
       || !Number.isSafeInteger(value.updatedAt) || (value.updatedAt as number) < 0
       || !(value.retiredAt === null || Number.isSafeInteger(value.retiredAt)
         && (value.retiredAt as number) >= 0 && (value.retiredAt as number) <= (value.updatedAt as number))) return null;
@@ -100,4 +101,80 @@ export function seriesDraftStorageMayCollectV1(value: unknown, now: number, rete
   if (!Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(retentionMs) || retentionMs < 0) return false;
   const record = inspectSeriesDraftStorageValueV1(value);
   return record !== null && record.retiredAt !== null && record.retiredAt < now - retentionMs;
+}
+
+export type SeriesDraftPayloadV1 = import('@/lib/automation/agent/creativePartner/assignmentTypes').SeriesPreparationStateV1
+  | import('@/lib/automation/agent/creativePartner/assignmentTypes').SeriesDraftManifestV1
+  | import('@/lib/automation/agent/creativePartner/assignmentTypes').SeriesPublicationJournalV1;
+export interface SeriesDraftRecordV1 {
+  readonly storageVersion: 1; readonly id: string; readonly projectId: string; readonly projectIncarnation: string;
+  readonly incarnation: string; readonly revision: number; readonly updatedAt: number; readonly retiredAt: number | null;
+  readonly payload: SeriesDraftPayloadV1;
+}
+
+/** Positive readers recognize only closed canonical payloads; legacy/newer data stays inert. */
+export async function verifySeriesDraftPayloadV1(value: unknown): Promise<SeriesDraftPayloadV1 | null> {
+  let snapshot: unknown;
+  try { snapshot = JSON.parse(boundedStorageJson(value)); } catch { return null; }
+  const { parseSeriesPreparationStateV1 } = await import('@/lib/automation/agent/creativePartner/assignmentValidation');
+  const { verifySeriesDraftManifestV1, verifySeriesPublicationJournalV1 } = await import('@/lib/automation/agent/creativePartner/assignmentCanonical');
+  return parseSeriesPreparationStateV1(snapshot) ?? await verifySeriesDraftManifestV1(snapshot) ?? await verifySeriesPublicationJournalV1(snapshot);
+}
+
+export function seriesDraftPayloadProjectV1(value: SeriesDraftPayloadV1): string {
+  return value.version === 'series-preparation-state-v1' ? value.scope.projectId
+    : value.version === 'series-draft-manifest-v1' ? value.scope.projectId : value.manifest.scope.projectId;
+}
+
+export async function verifySeriesDraftRecordV1(value: unknown): Promise<SeriesDraftRecordV1 | null> {
+  let snapshot: unknown;
+  try { snapshot = JSON.parse(boundedStorageJson(value)); } catch { return null; }
+  if (!isExactDataRecord(snapshot) || Object.keys(snapshot).sort().join(',') !== 'id,incarnation,payload,projectId,projectIncarnation,retiredAt,revision,storageVersion,updatedAt'
+    || snapshot.storageVersion !== 1 || !boundedIdentity(snapshot.id) || !boundedIdentity(snapshot.projectId)
+    || !boundedIdentity(snapshot.projectIncarnation) || !boundedIdentity(snapshot.incarnation)
+    || !Number.isSafeInteger(snapshot.revision) || (snapshot.revision as number) < 0
+    || !Number.isSafeInteger(snapshot.updatedAt) || (snapshot.updatedAt as number) < 0
+    || !(snapshot.retiredAt === null || Number.isSafeInteger(snapshot.retiredAt) && (snapshot.retiredAt as number) >= 0
+      && (snapshot.retiredAt as number) <= (snapshot.updatedAt as number))) return null;
+  const payload = await verifySeriesDraftPayloadV1(snapshot.payload);
+  if (!payload || seriesDraftPayloadProjectV1(payload) !== snapshot.projectId
+    || payload.version === 'series-draft-manifest-v1' && payload.projectIncarnation !== snapshot.projectIncarnation
+    || payload.version === 'series-publication-journal-v1' && payload.manifest.projectIncarnation !== snapshot.projectIncarnation) return null;
+  try { assertDurableAutomationMetadataSafe(snapshot); } catch { return null; }
+  return Object.freeze({ storageVersion: 1, id: snapshot.id, projectId: snapshot.projectId, projectIncarnation: snapshot.projectIncarnation,
+    incarnation: snapshot.incarnation, revision: snapshot.revision as number, updatedAt: snapshot.updatedAt as number,
+    retiredAt: snapshot.retiredAt as number | null, payload });
+}
+
+/** Durable bookkeeping can advance facts, never refund work or restart a stopped/uncertain run. */
+export function seriesDraftPayloadMayReplaceV1(previous: SeriesDraftPayloadV1, next: SeriesDraftPayloadV1): boolean {
+  if (previous.version !== next.version) return false;
+  if (previous.version === 'series-draft-manifest-v1') return JSON.stringify(previous) === JSON.stringify(next);
+  if (previous.version === 'series-preparation-state-v1' && next.version === 'series-preparation-state-v1') {
+    if (JSON.stringify(previous.scope) !== JSON.stringify(next.scope)
+      || previous.budget.allowanceId !== next.budget.allowanceId || previous.budget.previousAllowanceId !== next.budget.previousAllowanceId
+      || previous.budget.providerAllowanceId !== next.budget.providerAllowanceId || previous.budget.activeMillisecondsSpent > next.budget.activeMillisecondsSpent
+      || previous.status === 'stopped' && next.status !== 'stopped' || previous.status === 'stopping' && !['stopping', 'stopped'].includes(next.status)) return false;
+    return previous.budget.targets.every((target, index) => {
+      const updated = next.budget.targets[index];
+      return updated && updated.documentRefId === target.documentRefId && updated.initialAttemptsSpent >= target.initialAttemptsSpent
+        && updated.rebuildAttemptsSpent >= target.rebuildAttemptsSpent && updated.activeMillisecondsSpent >= target.activeMillisecondsSpent;
+    });
+  }
+  if (previous.version !== 'series-publication-journal-v1' || next.version !== 'series-publication-journal-v1') return false;
+  if (previous.jobId !== next.jobId || previous.createdAt !== next.createdAt || previous.updatedAt > next.updatedAt
+    || JSON.stringify(previous.manifest) !== JSON.stringify(next.manifest) || JSON.stringify(previous.review) !== JSON.stringify(next.review)
+    || previous.targets.length !== next.targets.length
+    || ['stopped', 'settled', 'uncertain'].includes(previous.status) && JSON.stringify(previous) !== JSON.stringify(next)
+    || previous.status === 'stopping' && next.status === 'running') return false;
+  let changedTargets = 0;
+  return previous.targets.every((target, index) => {
+    const updated = next.targets[index]!;
+    if (JSON.stringify(target) === JSON.stringify(updated)) return true;
+    changedTargets++;
+    if (changedTargets > 1 || target.documentRefId !== updated.documentRefId || target.publicationId !== updated.publicationId
+      || target.versionId !== updated.versionId || target.nextHeadTileDocumentId !== updated.nextHeadTileDocumentId) return false;
+    return target.status === 'not-dispatched' ? updated.status === 'dispatching' || updated.status === 'refused'
+      : target.status === 'dispatching' && ['committed', 'refused', 'uncertain'].includes(updated.status);
+  });
 }

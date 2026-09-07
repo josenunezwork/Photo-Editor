@@ -37,3 +37,32 @@ describe('series storage compatibility without payload hydration', () => {
     expect(seriesDraftStorageMayCollectV1({ ...retired, retiredAt: 101 }, 1_000, 100)).toBe(false);
   });
 });
+
+describe('canonical series sidecar facts', () => {
+  it('verifies exact payload digests and outer project incarnation correlation', async () => {
+    const { seriesPublicationJournalFixtureV1 } = await import('@/lib/automation/agent/creativePartner/assignmentFixtures');
+    const { verifySeriesDraftRecordV1 } = await import('./seriesPersistence');
+    const journal = await seriesPublicationJournalFixtureV1();
+    const record = { storageVersion: 1, id: journal.jobId, projectId: journal.manifest.scope.projectId,
+      projectIncarnation: journal.manifest.projectIncarnation, incarnation: 'record-generation', revision: 0, updatedAt: 100, retiredAt: null, payload: journal };
+    expect(await verifySeriesDraftRecordV1(record)).not.toBeNull();
+    expect(await verifySeriesDraftRecordV1({ ...record, projectIncarnation: 'recreated' })).toBeNull();
+    expect(await verifySeriesDraftRecordV1({ ...record, payload: { ...journal, manifest: { ...journal.manifest, templateDigest: 'f'.repeat(64) } } })).toBeNull();
+  });
+
+  it('refuses skipped dispatch, changed output identities, refunds and terminal restarts', async () => {
+    const { seriesPublicationJournalFixtureV1 } = await import('@/lib/automation/agent/creativePartner/assignmentFixtures');
+    const { seriesDraftPayloadMayReplaceV1 } = await import('./seriesPersistence');
+    const journal = await seriesPublicationJournalFixtureV1();
+    const target = journal.targets[0]!;
+    const dispatching = { ...journal, targets: journal.targets.map((entry, index) => index === 0 ? { ...entry, status: 'dispatching' as const, expectedProjectUpdatedAt: journal.manifest.projectUpdatedAt, startedAt: 101 } : entry), updatedAt: 101 };
+    expect(seriesDraftPayloadMayReplaceV1(journal, dispatching)).toBe(true);
+    const committed = { ...journal, targets: journal.targets.map((entry, index) => index === 0 ? { ...entry, status: 'committed' as const, projectUpdatedAtAfter: 102, savedAt: 102 } : entry), updatedAt: 102 };
+    expect(seriesDraftPayloadMayReplaceV1(journal, committed)).toBe(false);
+    expect(seriesDraftPayloadMayReplaceV1(dispatching, committed)).toBe(true);
+    expect(seriesDraftPayloadMayReplaceV1(committed, journal)).toBe(false);
+    expect(seriesDraftPayloadMayReplaceV1(dispatching, { ...committed, targets: [{ ...committed.targets[0]!, nextHeadTileDocumentId: `${target.nextHeadTileDocumentId}-changed` }, ...committed.targets.slice(1)] })).toBe(false);
+    const stopped = { ...journal, status: 'stopped' as const };
+    expect(seriesDraftPayloadMayReplaceV1(stopped, journal)).toBe(false);
+  });
+});
