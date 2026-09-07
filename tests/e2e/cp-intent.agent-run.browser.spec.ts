@@ -123,6 +123,14 @@ test('CP18 public intent: an ambiguous phrase, an unsupported request and a shor
   await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-after-unsupported')).hash).toBe(beforeUnsupported.hash);
+  // R27. Every clause of this request says "not supported here yet", so the attempt as a whole must
+  // say so too and point at another route. It may not raise the clarification prompt of case 1:
+  // there is no detail to answer, and asking for one sends the person back into wording that cannot
+  // help. The ambiguous request above still owns that prompt.
+  await expect
+    .poll(() => host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true }).count())
+    .toBeGreaterThan(0);
+  await expect(host.getByText(ASK_REFUSAL_COPY['needs-clarification'], { exact: true })).toHaveCount(0);
 
   // 3. A bare short reply weakens nothing: "less" alone carries no property, so
   //    it may not quietly reduce the warmth this session already discussed.
@@ -130,6 +138,10 @@ test('CP18 public intent: an ambiguous phrase, an unsupported request and a shor
   await expect(clauses).toHaveCount(3);
   await expect(clauses.nth(2)).toContainText(ASK_SUPPORT_COPY.unsupported);
   await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(2);
+  await expect
+    .poll(() => host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true }).count())
+    .toBeGreaterThan(0);
+  await expect(host.getByText(ASK_REFUSAL_COPY['needs-clarification'], { exact: true })).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-after-short-reply')).hash).toBe(beforeUnsupported.hash);

@@ -224,3 +224,32 @@ it('releasing a failed alternative leaves its sibling available for the next cou
   expect((await helper.stages.render({ ...request, attempt: second, draft: proposed.drafts[1]! }, signal())).code).toBe('draft-ready');
   expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 1, modelAttemptsSpent: 2 });
 });
+
+it('a further sharing review supersedes preparation without tearing down the retained native draft', async () => {
+  const { helper, request, local, approve } = await fixture(); await approve();
+  let renderSignal: AbortSignal | null = null;
+  local.render.mockImplementationOnce(async (value, activeSignal) => { renderSignal = activeSignal;
+    return { code: 'draft-ready', draft: value.draft, evidence: [],
+      frame: { frameId: `frame-${value.draft.branchId}`, branchId: value.draft.branchId, graphDigest: value.draft.graphDigest,
+        attempt: value.attempt, renderGeneration: 1, quality: 'exact' } }; });
+  const proposed = await helper.stages.propose(request, signal()); if (proposed.code !== 'proposed') throw new Error('proposal');
+  const draft = proposed.drafts[0]!;
+  expect((await helper.stages.render({ ...request, draft }, signal())).code).toBe('draft-ready');
+  const held = renderSignal as unknown as AbortSignal;
+  expect(held.aborted).toBe(false);
+
+  // A correction needs revised coverage, and reviewing it must not destroy the checked draft that
+  // correction is about to be applied to: the live preview, its displayed frame and its resources
+  // are a settled product, not a stage still in flight.
+  const review = await helper.prepareSharing({ ...request, brief: { ...request.brief, originalText: 'A little less of that' } },
+    { provider: 'openai', model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai }, signal());
+  expect('code' in review).toBe(false);
+  expect(held.aborted).toBe(false);
+  if ('code' in review) return;
+  expect(helper.approveSharing(review.token)).toBe(true);
+  expect(held.aborted).toBe(false);
+
+  // Stop and disposal still revoke it: the product is retained, not immortal.
+  helper.coverage.revoke();
+  expect(held.aborted).toBe(true);
+});

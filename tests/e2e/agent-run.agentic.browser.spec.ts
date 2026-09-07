@@ -866,3 +866,120 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   await writeFile(evidencePath, JSON.stringify({ original, prompts, wires }, null, 2));
   await testInfo.attach('cp18-real-wire-mocked-replies', { path: evidencePath, contentType: 'application/json' });
 });
+
+/**
+ * CP0 §7 and CP2 §5, R49/R50. A correction is new selected material: the agreement covered the
+ * words the person reviewed, so different words need a revised review before anything is prepared.
+ * That review renews nothing — the spent counters and the original expiry carry through it — and
+ * the request it authorizes carries the correction's own wording rather than the first request's.
+ * Cancel leaves the checked draft and the counters exactly where they were.
+ */
+test('CP18 agentic Ask: a correction needs revised coverage and spends the same allowance', async ({ page }, testInfo) => {
+  const prompts: CpProviderPrompt[] = [];
+  await page.route(`${GEMINI_ORIGIN}/**`, route => route.abort('blockedbyclient'));
+  await page.route(`${OPENAI_ORIGIN}/**`, async route => {
+    const request = route.request();
+    expect(request.headers().authorization).toBe(`Bearer ${SYNTHETIC_PROVIDER_KEY}`);
+    const wire = request.postDataJSON() as { input: Array<{ content: Array<{ type: string; text?: string }> }> };
+    const envelope = 'Edit instruction:\n';
+    const promptPart = wire.input[0]!.content.find(part => part.type === 'input_text' && part.text?.startsWith(`${envelope}{`));
+    const prompt = JSON.parse(promptPart!.text!.slice(envelope.length)) as CpProviderPrompt;
+    prompts.push(prompt);
+    const review = prompt.purpose === 'review';
+    const reply = review ? { version: 'creative-partner-semantic-review-v1', requestId: prompt.requestId,
+      judgments: prompt.clauses.map(clause => ({ clauseId: clause.clauseId, verdict: 'supports',
+        inspectedPartIds: prompt.imageParts.map(part => part.partId),
+        observation: 'The treatment matches the requested direction.' })) }
+      : { version: 'creative-partner-proposal-v1', requestId: prompt.requestId,
+        candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: prompt.text === 'Make it warmer' ? 180 : 100, tintPermille: 0 }] }] };
+    // A fifth request would mean the correction minted allowance; keep it as a failure.
+    expect(prompts.length).toBeLessThanOrEqual(4);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: `cp49-response-${prompts.length}`,
+      status: 'completed', output: [{ type: 'function_call', call_id: `cp49-call-${prompts.length}`,
+        name: review ? CREATIVE_PARTNER_REVIEW_TOOL_V1 : CREATIVE_PARTNER_PROPOSAL_TOOL_V1, arguments: JSON.stringify(reply) }] }) });
+  });
+  await openAgenticEditor(page);
+  const picture = new PNG({ width: 384, height: 240 });
+  for (let i = 0; i < picture.data.length; i += 4) {
+    const pixel = i / 4;
+    picture.data[i] = 60 + pixel % 120;
+    picture.data[i + 1] = 70 + Math.floor(pixel / 384) % 90;
+    picture.data[i + 2] = 95 + pixel % 60;
+    picture.data[i + 3] = 255;
+  }
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: 'cp49-correction-photo.png', mimeType: 'image/png', buffer: PNG.sync.write(picture) });
+  await expect.poll(async () => (await agenticStatus(page)).structure.layerCount).toBe(1);
+  const original = await agenticStatus(page);
+  await agentRunShortcut(page).click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  const composer = host.locator('[data-ask-composer="true"]');
+  await expect(composer).toBeVisible();
+  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
+  await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true }).click();
+
+  const review = host.getByRole('region', { name: CREATIVE_PARTNER_SHARING_COPY.title, exact: true });
+  const send = review.getByRole('button', { name: CREATIVE_PARTNER_SHARING_COPY.send, exact: true });
+  const selectedText = () => review.getByLabel(CREATIVE_PARTNER_SHARING_COPY.text, { exact: true });
+  const submit = async (text: string) => {
+    await composer.fill(text);
+    await host.locator('form button[type="submit"]').click();
+  };
+
+  // First request: the ordinary reviewed agreement, one bounded proposal and its review.
+  await submit('Make it warmer');
+  await expect(send).toBeEnabled();
+  await expect(selectedText()).toContainText('Make it warmer');
+  await expect(review.getByText(CREATIVE_PARTNER_SHARING_COPY.remaining(6, 3), { exact: true })).toBeVisible();
+  await send.click();
+  await expect.poll(() => prompts.map(prompt => prompt.purpose).join(','),
+    { message: 'The first model turn did not settle on the wire.', timeout: 30_000 }).toBe('proposal,review');
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+  expect(await agenticStatus(page)).toEqual(original);
+
+  // The correction. Its words were never in the reviewed agreement, so it may not be dispatched on
+  // the strength of the first review — and it may not dead-end either. A revised review appears,
+  // naming the new words and what is left of the same allowance, and renewing nothing.
+  await submit('Make it a little less warm');
+  await expect(send).toBeEnabled();
+  await expect(selectedText()).toContainText('Make it a little less warm');
+  await expect(selectedText()).not.toContainText('Make it warmer');
+  await expect(review.getByText(CREATIVE_PARTNER_SHARING_COPY.retainedLimits, { exact: true })).toBeVisible();
+  await expect(review.getByText(CREATIVE_PARTNER_SHARING_COPY.remaining(4, 2), { exact: true })).toBeVisible();
+  expect(prompts.map(prompt => prompt.purpose)).toEqual(['proposal', 'review']);
+
+  await send.click();
+  await expect.poll(() => prompts.map(prompt => prompt.purpose).join(','),
+    { message: 'The revised agreement never dispatched the correction.', timeout: 30_000 }).toBe('proposal,review,proposal,review');
+  // R50: the correction's own words are what left the device, and the first request's words are not
+  // re-sent as this instruction. Each request is distinct; four requests, one allowance.
+  expect(prompts.map(prompt => prompt.text)).toEqual([
+    'Make it warmer', 'Make it warmer', 'Make it a little less warm', 'Make it a little less warm',
+  ]);
+  expect(prompts.every(prompt => prompt.clauses.length === 1)).toBe(true);
+  expect(prompts.slice(2).every(prompt => prompt.clauses[0]!.text === 'Make it a little less warm')).toBe(true);
+  expect(new Set(prompts.map(prompt => prompt.requestId)).size).toBe(4);
+  // Approving revised coverage published nothing by itself: the photo is still the person's.
+  expect(await agenticStatus(page)).toEqual(original);
+
+  // A third correction raises the review a third time. Two requests are left of the original six —
+  // the ledger carried straight through two reviews — and Cancel spends none of them, leaves the
+  // words and the photo alone, and refunds nothing: the same two remain when it is asked again.
+  await submit('Make it warmer again');
+  await expect(send).toBeEnabled();
+  await expect(selectedText()).toContainText('Make it warmer again');
+  await expect(review.getByText(CREATIVE_PARTNER_SHARING_COPY.remaining(2, 1), { exact: true })).toBeVisible();
+  await review.getByRole('button', { name: CREATIVE_PARTNER_SHARING_COPY.cancel, exact: true }).click();
+  await expect(review).toHaveCount(0);
+  expect(prompts).toHaveLength(4);
+  expect(await agenticStatus(page)).toEqual(original);
+  await expect(host.getByText('Make it a little less warm', { exact: true }).first()).toBeVisible();
+  await host.getByRole('button', { name: ASK_COPY.resume, exact: true }).click();
+  await expect(send).toBeEnabled();
+  await expect(review.getByText(CREATIVE_PARTNER_SHARING_COPY.remaining(2, 1), { exact: true })).toBeVisible();
+  expect(prompts).toHaveLength(4);
+  expect(await agenticStatus(page)).toEqual(original);
+  const evidencePath = testInfo.outputPath('cp49-revised-coverage-wire.json');
+  await writeFile(evidencePath, JSON.stringify({ original, prompts }, null, 2));
+  await testInfo.attach('cp49-revised-coverage-wire', { path: evidencePath, contentType: 'application/json' });
+});

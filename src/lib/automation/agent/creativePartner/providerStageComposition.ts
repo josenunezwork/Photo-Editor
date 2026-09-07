@@ -82,7 +82,15 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
   let agreementId: string | null = null;
   let pendingImages: readonly CreativePartnerStageCaptureV1[] = [];
   const activeAborters = new Set<() => void>();
-  const abortStages = () => { for (const abort of activeAborters) abort(); };
+  /**
+   * Settled stages whose product is still live: the native draft preview, its displayed frame and
+   * the resources every later stage reads. Stop, coverage revocation and disposal still tear these
+   * down; preparing a *further* sharing review must not, or a review of a correction would destroy
+   * the very draft that correction is about to be applied to.
+   */
+  const retainedAborters = new Set<() => void>();
+  const abortStages = () => { for (const abort of [...activeAborters, ...retainedAborters]) abort(); };
+  const abortPendingStages = () => { for (const abort of [...activeAborters]) abort(); };
   const captures = new Map<string, CreativePartnerStageCaptureV1>();
   const drafts = new Map<string, { digest: string; attempt: string; purpose: 'proposal' | 'revision' | 'deterministic-revision'; requestId: string | null; creationAttemptId: string; renderAttemptId: string | null }>();
   const id = (kind: string) => `cp-${kind}-${++serial}`;
@@ -130,7 +138,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     let settle!: (value: CreativeAssignmentRefusedV1) => void;
     const boundary = new Promise<CreativeAssignmentRefusedV1>(resolve => { settle = resolve; });
     const abort = () => { controller.abort(); settle(refused(timeout ? 'allowance-exhausted' : 'cancelled')); };
-    const release = () => { activeAborters.delete(cancel); signal.removeEventListener('abort', cancel); };
+    const release = () => { activeAborters.delete(cancel); retainedAborters.delete(cancel); signal.removeEventListener('abort', cancel); };
     const cancel = () => { abort(); release(); };
     activeAborters.add(cancel);
     signal.addEventListener('abort', cancel, { once: true });
@@ -149,7 +157,8 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       // A retained product keeps its cancellation wired: `cancel` stays registered here and on the
       // assignment's signal, so Stop, supersession, active-work expiry, coverage revocation and
       // disposal still abort it. Only a stage that merely finished stops aborting it.
-      if (!retained) { release(); controller.abort(); }
+      if (retained) { activeAborters.delete(cancel); retainedAborters.add(cancel); }
+      else { release(); controller.abort(); }
       owner.endActiveStage(token); notify();
     }
   }
@@ -255,7 +264,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     getSharingReview: () => coverage?.getReview() ? Object.freeze({ review: coverage.getReview()!, images: pendingImages.map(image => ({ ...image.capture, ...image.part })) }) : null,
     async prepareSharing(request: CreativeAssignmentStageRequestV1, recipient: Readonly<{ provider: CreativePartnerProviderV1; model: string }>, signal: AbortSignal): Promise<CreativePartnerCoverageReviewV1 | CreativeAssignmentRefusedV1> {
       const epoch = ++preparationEpoch;
-      abortStages();
+      abortPendingStages();
       const original = await capture(request, 'original', null, signal);
       if (original.code === 'refused') return original;
       if (epoch !== preparationEpoch || !current(request.attempt, signal)) { captures.delete(original.part.partId); return refused('cancelled'); }
