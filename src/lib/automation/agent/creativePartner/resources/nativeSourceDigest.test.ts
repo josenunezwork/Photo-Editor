@@ -58,6 +58,66 @@ describe('bounded native-order source digest', () => {
       const h = fixture('rgba16f-float32'); h.raw[index!] = value!; expect(await digestCreativePartnerNativeSourceV1(h.input)).toBeNull(); expect(h.pool.snapshot().reservedBytes).toBe(0);
     }
   });
+  /**
+   * R81. The completeness tally at the end of `digestCreativePartnerNativeSourceV1` is the fence that
+   * a partially covered source can never produce a digest. These cases pin the coverage contract it
+   * enforces across every tile shape the edge produces — exact tile counts, exact examined bytes and
+   * channels, strict bottom-up row order — so a loop that stopped covering the frame changes an
+   * asserted number rather than only a hash.
+   *
+   * The tally itself cannot be driven red from this seam: `examinedBytes` and `tileCount` are summed
+   * by the loop from the same `width`/`height` the guard compares them against, so no `readTileInto`
+   * behaviour can make them disagree. Giving the guard a real red path needs the read port to report
+   * what it covered; that is CP10's source and is proposed rather than changed here (see
+   * `proposals/tier-enablement-nativeSourceDigest.md`).
+   */
+  it.each([[1, 1], [256, 256], [257, 1], [1, 257], [300, 260], [512, 513]])('tallies complete bottom-up coverage at %ix%i', async (width, height) => {
+    for (const storage of ['rgba8', 'rgba16f-float32'] as const) {
+      const h = fixture(storage, width!, height!);
+      const bytesPerPixel = storage === 'rgba8' ? 4 : 16;
+      const columns = Math.ceil(width! / 256), rows = Math.ceil(height! / 256);
+      const result = await digestCreativePartnerNativeSourceV1(h.input);
+      expect(result?.sourceDigest).toBe(createHash('sha256').update(new Uint8Array(h.raw.buffer)).digest('hex'));
+      expect(result?.tileCount).toBe(rows * columns);
+      expect(result?.examinedBytes).toBe(width! * height! * bytesPerPixel);
+      expect(result?.examinedChannels).toBe(width! * height! * 4);
+      // Strict bottom-up rows, left to right inside each row, every tile exactly once.
+      expect(h.tiles).toEqual(Array.from({ length: rows }, (_, row) => rows - 1 - row)
+        .flatMap(tileRow => Array.from({ length: columns }, (_, column) => tileRow * columns + column)));
+      expect(h.pool.snapshot().reservedBytes).toBe(0);
+    }
+  });
+
+  it('separates what the digest itself refuses from what only the caller\'s SHA comparison can catch', async () => {
+    const honestDigest = (await digestCreativePartnerNativeSourceV1(fixture('rgba8', 300, 260).input))?.sourceDigest;
+    expect(honestDigest).toEqual(expect.any(String));
+    // A read that reports success without writing leaves an unwritten carrier, and the alpha fence —
+    // not the digest's own comparison — is what refuses it.
+    const unwritten = fixture('rgba8', 300, 260);
+    expect(await digestCreativePartnerNativeSourceV1({ ...unwritten.input, readTileInto: async () => true })).toBeNull();
+    expect(unwritten.pool.snapshot().reservedBytes).toBe(0);
+    // A read that succeeds with complete, opaque, finite bytes from the WRONG place is not detectable
+    // here at all: coverage is nominally complete and every channel is valid. It produces a different
+    // digest, and only the caller comparing that digest against an independent oracle rejects it.
+    // Recording that boundary keeps the streamed digest from being read as a placement proof.
+    type Read = ReturnType<typeof fixture>['input']['readTileInto'];
+    for (const build of [
+      (honest: Read): Read => async (tile, target) => honest({ ...tile, x: 0, glY: 0 }, target),
+      (honest: Read): Read => async (tile, target) => {
+        await honest(tile, target);
+        for (let index = 0; index < target.length; index += 4) target[index] = (target[index]! + 1) & 255;
+        return true;
+      },
+    ]) {
+      const h = fixture('rgba8', 300, 260);
+      const result = await digestCreativePartnerNativeSourceV1({ ...h.input, readTileInto: build(h.input.readTileInto) });
+      expect(result?.tileCount).toBe(4);
+      expect(result?.examinedBytes).toBe(300 * 260 * 4);
+      expect(result?.sourceDigest).not.toBe(honestDigest);
+      expect(h.pool.snapshot().reservedBytes).toBe(0);
+    }
+  });
+
   it('rechecks source drift after native capture and releases cancelled pending reads', async () => {
     const stale = fixture('rgba8'); expect(await digestCreativePartnerNativeSourceV1({ ...stale.input, readTileInto: async () => { stale.stale(); return true; } })).toBeNull();
     const cancelled = fixture('rgba8'); const pending = digestCreativePartnerNativeSourceV1({ ...cancelled.input, readTileInto: () => new Promise<boolean>(() => undefined) });

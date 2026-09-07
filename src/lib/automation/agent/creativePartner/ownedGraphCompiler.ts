@@ -2,12 +2,14 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isCanonicalAgentDocumentAfter } from '@/lib/automation/agent/execution/agentCanonicalDocumentAfter';
-import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
+import { creativeStreamedSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
+import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import type {
   CreativeAssignmentCompileInputV1, CreativeAssignmentCompiledV1,
   CreativeAssignmentCompilerPortV1, CreativeAssignmentNativeIdsV1,
 } from './assignmentPorts';
-import type { CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
+import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentDefaultReleaseProfileV1, creativeAssignmentStreamedTierAdmitsV1 } from './capabilityRelease';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 import { parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
@@ -104,6 +106,33 @@ function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: 
 }
 
 /**
+ * CP2 §10's S1 row, read off the release registry rather than restated as a literal. Above the
+ * unchanged `CREATIVE_MAX_SOURCE_PIXELS_V1` bound the only admitted shape is the pristine opaque
+ * identity raster whose whole-photo proof streams over bounded tiles and never holds a
+ * full-resolution carrier, so this asks the registry three separate questions and refuses `capacity`
+ * unless all three hold:
+ *
+ * 1. the profile this graph would run under declares a streamed tier at all, and its envelope
+ *    (source tier, qualified pixels, maximum edge, whole-photo scope) admits this source;
+ * 2. the graph is whole-photo only — a region or a protected appearance retains full frames per
+ *    pixel, so both keep the 3 MP bound and the adapter refuses them there on its own measured term;
+ * 3. every operation is in the tier's own declared family. That family is the pointwise four; the
+ *    spatial three are qualified at 3 MP and nothing above it has been measured for their halo and
+ *    seam behaviour, so they stay refused here.
+ *
+ * The source tier passed to the envelope is `S1` because that is what this shape is: a pristine
+ * raster above the 3 MP bound, which is exactly what `createCreativePartnerCandidateAdapterV1`
+ * labels `S1` before it streams the source digest. The compiler's own `tier` below is a *graph*
+ * topology (`S0` for this shape, since nothing unowned exists to preserve) and is a different axis.
+ */
+function streamedTierAdmitsSource(graph: CreativeAssignmentGraphV1, width: number, height: number): boolean {
+  const qualification = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[creativeAssignmentDefaultReleaseProfileV1(graph)].streamedTierQualification;
+  if (!creativeAssignmentStreamedTierAdmitsV1(qualification, { sourceTier: 'S1', width, height }, { kind: 'whole-photo' })) return false;
+  if (graph.regions.length !== 0 || graph.protection !== null) return false;
+  return graph.operations.every(operation => operation.scope.kind === 'whole-photo' && qualification!.operations.includes(operation.kind));
+}
+
+/**
  * Pure S0/S2/S3 compiler. The native adapter must establish the source's opaque pixels,
  * source digest/resource witnesses, and exact private live anchor before use.
  * The anchor contributes its revision only; it is never a new raster input or
@@ -115,9 +144,15 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     const { sourceDocument: source, anchorDocument: anchor } = input;
     const graph = parseCreativeAssignmentGraphV1(input.graph);
     if (!graph) return refused('invalid-input');
-    const pristine = creativeInitialSourceShapeIsEligibleV1(source);
+    // Per-path source admission. A path that retains a full frame keeps the unchanged
+    // `CREATIVE_MAX_SOURCE_PIXELS_V1` bound — that is every already-edited stack, every region and
+    // every protected appearance. Only the pristine whole-photo streamed shape reaches beyond it, and
+    // only as far as the registry's measured tier admits.
+    const pristine = creativeStreamedSourceShapeIsEligibleV1(source);
+    if (source.width * source.height > CREATIVE_MAX_SOURCE_PIXELS_V1
+      && !(pristine && streamedTierAdmitsSource(graph, source.width, source.height))) return refused('capacity');
     const topology = pristine ? null : classifyCreativePartnerExistingGraphV1(source);
-    if (!pristine && (topology?.code !== 'topology-supported' || source.width * source.height > 3_000_000
+    if (!pristine && (topology?.code !== 'topology-supported'
       || topology.tier === 'S2' && source.layers[0]!.locked)) return refused('unsupported');
     const tier = pristine ? 'S0' : topology?.code === 'topology-supported' ? topology.tier : null;
     if (anchor.id !== source.id || anchor.width !== source.width || anchor.height !== source.height

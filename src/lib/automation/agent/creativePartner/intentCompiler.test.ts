@@ -9,6 +9,7 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, c
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { applyCreativeAssignmentOperationValuesV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1 } from './intentCompiler';
+import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
   return { attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [] },
@@ -148,7 +149,19 @@ describe('inert model or template operation application', () => {
     expect(applyCreativeAssignmentOperationValuesV1(input, [{ ...value, nativeId: 'injected' } as typeof value], ['new'])).toMatchObject({ code: 'refused' });
     expect(applyCreativeAssignmentOperationValuesV1(input, [value, { ...value }], ['one', 'two'])).toMatchObject({ code: 'refused' });
     expect(applyCreativeAssignmentOperationValuesV1(input, [{ kind: 'clarity', amountPermille: 100, radiusPixels: 8 }], ['new'])).toMatchObject({ operations: [{ kind: 'clarity', instanceId: 'new' }] });
-    expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, sourceTier: 'S1' } } }, [value], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
+    // S1 is admitted only inside the streamed tier's own declared envelope. A source outside it —
+    // here one edge past the declared maximum dimension — must not fall back onto the profile's 3 MP
+    // resource qualification, which was measured on S0/S2/S3 evidence and bought S1 nothing.
+    const streamed = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1['whole-photo-seven-v1'].streamedTierQualification!;
+    for (const source of [{ sourceTier: 'S1' as const, width: streamed.maximumDimension + 1, height: 1 },
+      { sourceTier: 'S1' as const, width: streamed.maximumDimension, height: streamed.qualifiedPixels / streamed.maximumDimension + 1 }]) {
+      expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, ...source } } }, [value], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
+    }
+    // The tier carries the pointwise family only; a spatial operation on an S1 source is refused at
+    // every size, because nothing above 3 MP was measured for its halo and seam behaviour.
+    expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, sourceTier: 'S1',
+      width: streamed.maximumDimension, height: streamed.qualifiedPixels / streamed.maximumDimension } } },
+      [{ kind: 'clarity', amountPermille: 100, radiusPixels: 8 }], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
   });
 });
 

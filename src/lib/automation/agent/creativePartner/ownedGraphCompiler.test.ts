@@ -4,6 +4,10 @@ import { createRasterLayer } from '@/model/Layer';
 import type { CreativeAssignmentCompileInputV1, CreativeAssignmentCompiledV1, CreativeAssignmentNativeIdsV1 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRegionV1 } from './assignmentTypes';
 import { compileCreativeAssignmentGraphV1, creativeAssignmentPreparedGraphsMatchV1 } from './ownedGraphCompiler';
+import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
+import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
+import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
+import { creativeInitialSourceShapeIsEligibleV1, creativeStreamedSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 
 const sourceDigest = 'a'.repeat(64);
 const source = () => createDocument({ id: 'photo', name: 'User source', width: 9, height: 5,
@@ -428,5 +432,95 @@ describe('Creative Partner preview/publication native ID equivalence', () => {
     const preview = compile(input(true, 'preview')), committed = compile(input(true, 'committed')), target = ids(true, 'committed');
     expect(creativeAssignmentPreparedGraphsMatchV1(preview, committed, { from: ids(true, 'preview'), to: { ...target, globalEffects: [...target.globalEffects].reverse() } })).toBe(false);
     expect(creativeAssignmentPreparedGraphsMatchV1(preview, committed, { from: ids(true, 'preview'), to: { ...target, globalEffects: target.globalEffects.map(entry => ({ ...entry, effectId: 'same' })) } })).toBe(false);
+  });
+});
+
+/**
+ * R79. The compiler used to bound every source at a literal `3_000_000`, which refused the streamed
+ * whole-photo tier before the release registry could apply. The bound is now per path and read off
+ * the registry: only a pristine whole-photo pointwise recipe inside the declared streamed envelope
+ * goes above `CREATIVE_MAX_SOURCE_PIXELS_V1`, and everything that retains a full-resolution frame
+ * refuses `capacity` there.
+ */
+describe('Creative Partner streamed source tier admission', () => {
+  const streamed = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1['whole-photo-seven-v1'].streamedTierQualification!;
+  const tierHeight = streamed.qualifiedPixels / streamed.maximumDimension;
+
+  function scaled(width: number, height: number, regional = false, prefix = 'preview'): CreativeAssignmentCompileInputV1 {
+    const request = input(regional, prefix), document = request.sourceDocument;
+    document.width = width; document.height = height;
+    for (const layer of document.layers) { layer.size = { w: width, h: height }; layer.sourceSize = { w: width, h: height }; }
+    const regions = request.graph.regions.map(entry => ({ ...entry, width, height,
+      maskDigest: `a8:${width}x${height}:${width * height}:0:0`, source: { ...entry.source, width, height } }));
+    const graph = { ...request.graph, regions };
+    return { ...request, sourceDocument: document, anchorDocument: document, graph, regions };
+  }
+
+  it('reproduces the pre-change classification: a pristine raster above three megapixels is not S0-shaped by the full-frame entry', () => {
+    const document = scaled(4000, 3000).sourceDocument;
+    expect(creativeInitialSourceShapeIsEligibleV1(document)).toBe(false);
+    expect(creativeStreamedSourceShapeIsEligibleV1(document)).toBe(true);
+    // Only the topology classifier can see it through the old entry, and it can only call a pristine
+    // raster `S2`. That mislabel is exactly why the shape bound is split rather than shared.
+    expect(classifyCreativePartnerExistingGraphV1(document)).toMatchObject({ code: 'topology-supported', tier: 'S2', existingEffectCount: 0 });
+  });
+
+  it.each([[4000, 3000], [6000, 4000]])('tracks the registry for a pristine whole-photo pointwise recipe at %ix%i', (width, height) => {
+    const result = compileCreativeAssignmentGraphV1(scaled(width!, height!));
+    if (!streamed.hostAdmitted) { expect(result).toEqual({ code: 'refused', reason: 'capacity' }); return; }
+    expect(result.code).toBe('compiled');
+    if (result.code !== 'compiled') return;
+    expect(result.document.layers).toHaveLength(1);
+    expect(result.document.layers[0]!.effects.map(effect => effect.type)).toEqual(['exposure', 'color-temperature']);
+    expect(result.affectedLayerIds).toEqual(['base']);
+    expect(result.proofRequirements).toEqual(['whole-photo-exact']);
+    expect(result.resourcePlan).toEqual([]);
+  });
+
+  it('refuses capacity for every shape that retains a full-resolution frame above the unchanged bound', () => {
+    // An already-edited stack: the S2 preservation path holds the frame, so it keeps the 3 MP bound.
+    const edited = scaled(4000, 3000);
+    edited.sourceDocument.layers[0]!.effects = [{ id: 'user-exposure', type: 'exposure', params: { exposure: .7 }, enabled: true }];
+    expect(compileCreativeAssignmentGraphV1(edited)).toEqual({ code: 'refused', reason: 'capacity' });
+    // A region and a protected appearance each retain frames per pixel.
+    expect(compileCreativeAssignmentGraphV1(scaled(4000, 3000, true))).toEqual({ code: 'refused', reason: 'capacity' });
+    const protectedGraph = scaled(4000, 3000, true);
+    expect(compileCreativeAssignmentGraphV1({ ...protectedGraph, graph: { ...protectedGraph.graph,
+      protection: { regionId: 'area', referenceBranchId: 'reference', referenceFrameId: 'frame', referenceGraphDigest: 'b'.repeat(64) } } }))
+      .toEqual({ code: 'refused', reason: 'capacity' });
+    // One pixel of area past the declared tier, and one pixel of edge past the declared maximum.
+    expect(compileCreativeAssignmentGraphV1(scaled(streamed.maximumDimension, tierHeight + 1))).toEqual({ code: 'refused', reason: 'capacity' });
+    // Past the declared maximum edge while comfortably inside the qualified area: a 6001x1000 source
+    // is 6 MP, so only the edge disqualifies it. `maximumDimension` is the widest edge measured.
+    const elongated = scaled(streamed.maximumDimension + 1, 1000);
+    expect(elongated.sourceDocument.width * elongated.sourceDocument.height).toBeLessThan(streamed.qualifiedPixels);
+    expect(compileCreativeAssignmentGraphV1(elongated)).toEqual({ code: 'refused', reason: 'capacity' });
+  });
+
+  it('refuses capacity for the spatial family above the bound and keeps it executable below it', () => {
+    for (const value of [{ kind: 'clarity' as const, amountPermille: 100, radiusPixels: 8 },
+      { kind: 'gaussian-blur' as const, stdDevMilliPixels: 1500 },
+      { kind: 'sharpen' as const, stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0 }]) {
+      expect(streamed.operations).not.toContain(value.kind);
+      const spatial = (width: number, height: number): CreativeAssignmentCompileInputV1 => {
+        const request = scaled(width, height);
+        const operations: CreativeAssignmentOperationV1[] = [{ ...value, instanceId: 'shape', scope: { kind: 'whole-photo' } }];
+        return { ...request, graph: { ...request.graph, operations },
+          ownedIds: { ...request.ownedIds, globalEffects: [{ instanceId: 'shape', effectId: 'preview-shape' }] } };
+      };
+      expect(compileCreativeAssignmentGraphV1(spatial(4000, 3000))).toEqual({ code: 'refused', reason: 'capacity' });
+      // Its unchanged 3 MP qualification is untouched: the same recipe still compiles at the bound.
+      const small = spatial(2000, 1500);
+      expect(small.sourceDocument.width * small.sourceDocument.height).toBe(CREATIVE_MAX_SOURCE_PIXELS_V1);
+      expect(compileCreativeAssignmentGraphV1(small).code).toBe('compiled');
+    }
+  });
+
+  it('leaves every shape at or below the unchanged bound exactly as it was', () => {
+    expect(compile(scaled(2000, 1500)).document.layers[0]!.effects.map(effect => effect.type)).toEqual(['exposure', 'color-temperature']);
+    expect(compile(scaled(2000, 1500, true)).resourcePlan).toEqual([{ kind: 'copy-region', sourceLayerId: 'base', targetLayerId: 'preview-area', regionId: 'area' }]);
+    const edited = scaled(2000, 1500);
+    edited.sourceDocument.layers[0]!.effects = [{ id: 'user-exposure', type: 'exposure', params: { exposure: .7 }, enabled: true }];
+    expect(compile(edited).document.layers[0]!.effects.map(effect => effect.id)).toEqual(['user-exposure', 'preview-e', 'preview-t']);
   });
 });

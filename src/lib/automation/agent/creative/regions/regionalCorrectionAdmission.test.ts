@@ -6,7 +6,8 @@ import type { CreativeCorrectionDocumentInputV1, CreativeWholePhotoTreatmentV1 }
 import { mapCreativeTypedCandidateV1 } from '@/lib/automation/agent/creative/instrumentCatalogV1';
 import { buildCreativeTypedCandidateDocumentV1 } from '@/lib/automation/agent/creative/candidateDerivationDirectionsV1';
 import { buildCreativeCorrectionDocumentV1 } from '@/lib/automation/agent/creative/candidateCorrectionDocumentV1';
-import { admitCreativeRegionalCorrectionV1, admitCreativeInitialSourceV1, creativeInitialSourceShapeIsEligibleV1, creativeRegionalCorrectionShapeIsEligibleV1 } from './regionalCorrectionAdmission';
+import { admitCreativeRegionalCorrectionV1, admitCreativeInitialSourceV1, creativeInitialSourceShapeIsEligibleV1, creativeRegionalCorrectionShapeIsEligibleV1, creativeStreamedSourceShapeIsEligibleV1 } from './regionalCorrectionAdmission';
+import { CREATIVE_MAX_SOURCE_PIXELS_V1, CREATIVE_STREAMED_SOURCE_PIXELS_V1 } from './regionalPreservationBudget';
 
 function source() { return createDocument({ id: 'doc', name: 'CC', width: 2, height: 2, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 })] }); }
 function correction(): CreativeCorrectionDocumentInputV1 {
@@ -14,6 +15,55 @@ function correction(): CreativeCorrectionDocumentInputV1 {
   const referenceDocument = { ...currentDocument, layers: [{ ...currentDocument.layers[0]!, effects: [{ id: 'base-temp', type: 'color-temperature' as const, params: { temperature: .18, tint: 0 }, enabled: true }] }] };
   return { referenceDocument, currentDocument, intent: { kind: 'correction', target: 'region', temperaturePermille: 80, tint: 0, preservation: 'keep-complement', semanticEditId: 'edit', regionAcceptanceId: 'region', parentCandidateId: 'parent', referenceCandidateId: 'reference' }, ownership: { baseLayerId: 'base', baseEffectId: 'base-temp', correctionLayerId: 'correction', correctionEffectId: 'correction-temp' }, region: { acceptanceId: 'region', referenceCandidateId: 'reference', source: { documentId: 'doc', revision: 1, generation: 1, resourceGeneration: 1, snapshotId: 'source' }, width: 2, height: 2, maskDigest: 'bound-by-resolver', sourceGridMapping: 'identity-v1' } };
 }
+
+/**
+ * R80. `eligibleGrid`'s source-pixel bound used to be one shared constant, so the whole-photo shape
+ * check and the regional entry could not disagree — and a pristine raster above 3 MP was therefore
+ * refused as a shape and reconstructed from an already-edited `S2` topology instead. The bound is now
+ * per path. These cases pin both halves: the streamed entry reaches the streamed tier for a pristine
+ * raster and nothing else, and every full-frame caller still stops at 3 MP.
+ */
+describe('per-path source-pixel bounds', () => {
+  const pristine = (width: number, height: number) => createDocument({ id: 'doc', name: 'Photo', width, height,
+    layers: [createRasterLayer({ id: 'base', name: 'Base', width, height })], activeLayerId: 'base' });
+
+  it('keeps the full-frame entry at three megapixels while the streamed entry reaches the streamed tier', () => {
+    expect(CREATIVE_STREAMED_SOURCE_PIXELS_V1).toBeGreaterThan(CREATIVE_MAX_SOURCE_PIXELS_V1);
+    const atBound = pristine(2000, 1500), overBound = pristine(4000, 3000), atTier = pristine(6000, 4000);
+    expect(atBound.width * atBound.height).toBe(CREATIVE_MAX_SOURCE_PIXELS_V1);
+    expect(atTier.width * atTier.height).toBe(CREATIVE_STREAMED_SOURCE_PIXELS_V1);
+    for (const document of [atBound, overBound, atTier]) expect(creativeStreamedSourceShapeIsEligibleV1(document)).toBe(true);
+    expect(creativeInitialSourceShapeIsEligibleV1(atBound)).toBe(true);
+    for (const document of [overBound, atTier]) expect(creativeInitialSourceShapeIsEligibleV1(document)).toBe(false);
+    // One pixel of area past the streamed tier is outside both entries.
+    for (const document of [pristine(2001, 1500), pristine(6000, 4001)]) {
+      expect(creativeInitialSourceShapeIsEligibleV1(document)).toBe(false);
+    }
+    expect(creativeStreamedSourceShapeIsEligibleV1(pristine(6000, 4001))).toBe(false);
+    expect(creativeStreamedSourceShapeIsEligibleV1(pristine(2001, 1500))).toBe(true);
+  });
+
+  it('still demands the whole pristine shape above three megapixels, not merely a smaller pixel count', () => {
+    const document = pristine(4000, 3000);
+    expect(creativeStreamedSourceShapeIsEligibleV1(document)).toBe(true);
+    expect(creativeStreamedSourceShapeIsEligibleV1({ ...document, selection: createSelectionFromMask(2, 2, Float32Array.from([1, 0, 0, 0])) })).toBe(false);
+    expect(creativeStreamedSourceShapeIsEligibleV1({ ...document, layers: [...document.layers, createRasterLayer({ name: 'foreign', width: 4000, height: 3000 })] })).toBe(false);
+    expect(creativeStreamedSourceShapeIsEligibleV1({ ...document, layers: [{ ...document.layers[0]!,
+      effects: [{ id: 'user-exposure', type: 'exposure', params: { exposure: .2 }, enabled: true }] }] })).toBe(false);
+    for (const change of [{ opacity: .5 }, { rotation: .1 }, { blendMode: 'legacy-normal' as const }, { locked: true }, { hasMask: true }, { visible: false }]) {
+      expect(creativeStreamedSourceShapeIsEligibleV1({ ...document, layers: [{ ...document.layers[0]!, ...change }] })).toBe(false);
+    }
+  });
+
+  it('never raises the regional entry, whose proof holds whole frames per pixel', () => {
+    const input = correction();
+    expect(creativeRegionalCorrectionShapeIsEligibleV1(input)).toBe(true);
+    const grow = (document: typeof input.referenceDocument) => ({ ...document, width: 4000, height: 3000,
+      layers: document.layers.map(layer => ({ ...layer, size: { w: 4000, h: 3000 }, sourceSize: { w: 4000, h: 3000 } })) });
+    expect(creativeRegionalCorrectionShapeIsEligibleV1({ ...input, referenceDocument: grow(input.referenceDocument),
+      currentDocument: grow(input.currentDocument), region: { ...input.region, width: 4000, height: 3000 } })).toBe(false);
+  });
+});
 
 describe('creative admission separates cheap structure from expensive pixel evidence', () => {
   it('requires pristine shape and treats missing alpha evidence as unverifiable', () => {

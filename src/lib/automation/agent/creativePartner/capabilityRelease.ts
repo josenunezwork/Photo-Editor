@@ -38,7 +38,9 @@ export interface CreativeAssignmentStreamedTierQualificationV1 {
  */
 export function creativeAssignmentStreamedTierAdmitsV1(
   qualification: CreativeAssignmentStreamedTierQualificationV1 | null,
-  source: CreativeAssignmentSourceV1,
+  /** Only the three fields the envelope actually reads, so the pure compiler need not invent a
+   *  digest, revision or generation it does not have to ask whether a shape is inside the tier. */
+  source: Readonly<Pick<CreativeAssignmentSourceV1, 'sourceTier' | 'width' | 'height'>>,
   scope: CreativeAssignmentScopeV1,
 ): boolean {
   return qualification !== null && qualification.hostAdmitted && scope.kind === 'whole-photo'
@@ -169,6 +171,11 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   const tierQualified = creativeAssignmentStreamedTierAdmitsV1(streamed, source, scope);
   const maximumPixels = tierQualified ? streamed!.qualifiedPixels
     : Math.min(profile.maximumPolicyPixels, profile.resourceQualifiedPixels ?? profile.maximumPolicyPixels);
+  // S1 exists on this profile only so its streamed row can be reached; it has no qualification of its
+  // own anywhere else. The profile's 3 MP `resourceQualifiedPixels` was measured on S0/S2/S3 native
+  // evidence, so an S1 source the streamed envelope does not admit stays guided rather than borrowing
+  // another tier's receipts.
+  if (source.sourceTier === 'S1' && !tierQualified) return 'guided';
   if (!profile.sourceTiers.includes(source.sourceTier) || source.width * source.height > maximumPixels
     || (graph.protection === null ? 0 : 1) > profile.maximumProtectedAppearances || graph.regions.length > profile.maximumRegionBindings) return 'guided';
   const operations = tierQualified ? streamed!.operations

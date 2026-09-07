@@ -4,12 +4,24 @@ import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { CreativeCorrectionDocumentInputV1, CreativeRefusalCodeV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { parseCreativeTypedCandidateV1 } from '@/lib/automation/agent/creative/creativeCandidateProposal';
 import { buildCreativeCorrectionDocumentV1 } from '@/lib/automation/agent/creative/candidateCorrectionDocumentV1';
-import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from './regionalPreservationBudget';
+import { CREATIVE_MAX_SOURCE_PIXELS_V1, CREATIVE_STREAMED_SOURCE_PIXELS_V1 } from './regionalPreservationBudget';
 import { creativeSourcePixelsAreOpaqueV1 } from './regionalCandidateAdmission';
 
-function eligibleGrid(document: Document): boolean {
+/**
+ * The source-pixel bound is a parameter, not a constant, because the entry points below do not retain
+ * remotely the same thing. Each caller passes the cap its own measured path bought; nothing here
+ * raises a bound for a caller that did not ask for it.
+ */
+function eligibleGrid(document: Document, maximumPixels: number): boolean {
   return [document.width, document.height].every(value => Number.isSafeInteger(value) && value > 0)
-    && document.width * document.height <= CREATIVE_MAX_SOURCE_PIXELS_V1 && document.selection === null;
+    && document.width * document.height <= maximumPixels && document.selection === null;
+}
+
+function pristineSourceShape(document: Document, maximumPixels: number): boolean {
+  try {
+    return eligibleGrid(document, maximumPixels) && document.layers.length === 1
+      && eligibleRaster(document.layers[0]!, document, false) && document.layers[0]!.effects.length === 0;
+  } catch { return false; }
 }
 
 function eligibleRaster(layer: Layer, document: Document, masked: boolean): boolean {
@@ -29,12 +41,26 @@ function ownedTemperature(layer: Layer, id: string): boolean {
     && node!.params.temperature >= -1 && node!.params.temperature <= 1 && node!.params.tint === 0;
 }
 
-/** Cheap shape refusal BEFORE the host allocates its native alpha readback. */
+/**
+ * Cheap shape refusal BEFORE the host allocates its native alpha readback. Its callers all retain a
+ * full-resolution frame — the legacy creative session reads the whole source back through
+ * `admitCreativeInitialSourceV1` below — so this entry keeps the unchanged
+ * `CREATIVE_MAX_SOURCE_PIXELS_V1` bound.
+ */
 export function creativeInitialSourceShapeIsEligibleV1(document: Document): boolean {
-  try {
-    return eligibleGrid(document) && document.layers.length === 1
-      && eligibleRaster(document.layers[0]!, document, false) && document.layers[0]!.effects.length === 0;
-  } catch { return false; }
+  return pristineSourceShape(document, CREATIVE_MAX_SOURCE_PIXELS_V1);
+}
+
+/**
+ * The same pristine shape, admitted to the streamed whole-photo source-pixel tier
+ * (`CREATIVE_STREAMED_SOURCE_PIXELS_V1`). Only a caller that never holds a full-resolution carrier may
+ * use it: today that is the owned-graph compiler's whole-photo streamed path, whose proof leases
+ * bounded tiles. Splitting the bound rather than raising it is deliberate — a pristine raster above
+ * 3 MP must be recognised as the pristine S0-shaped source it is instead of being reconstructed from
+ * an already-edited `S2` topology, while every full-frame caller keeps refusing at 3 MP.
+ */
+export function creativeStreamedSourceShapeIsEligibleV1(document: Document): boolean {
+  return pristineSourceShape(document, CREATIVE_STREAMED_SOURCE_PIXELS_V1);
 }
 
 export function admitCreativeInitialSourceV1(document: Document, sourcePixels: RawTextureSnapshot | null): CreativeRefusalCodeV1 | null {
@@ -47,7 +73,9 @@ export function admitCreativeInitialSourceV1(document: Document, sourcePixels: R
 export function creativeRegionalCorrectionShapeIsEligibleV1(input: CreativeCorrectionDocumentInputV1): boolean {
   try {
     const { referenceDocument: reference, currentDocument: current, ownership, region } = input;
-    if (!eligibleGrid(reference) || !eligibleGrid(current) || reference.id !== current.id || reference.width !== current.width || reference.height !== current.height) return false;
+    // The regional entry keeps the unchanged 3 MP bound: its proof holds four caller frames and four
+    // detached clones, which is exactly what that cap exists to refuse.
+    if (!eligibleGrid(reference, CREATIVE_MAX_SOURCE_PIXELS_V1) || !eligibleGrid(current, CREATIVE_MAX_SOURCE_PIXELS_V1) || reference.id !== current.id || reference.width !== current.width || reference.height !== current.height) return false;
     if (reference.layers.length !== 1 || current.layers.length < 1 || current.layers.length > 2) return false;
     if (region.width !== reference.width || region.height !== reference.height || region.source.documentId !== reference.id || region.sourceGridMapping !== 'identity-v1') return false;
     if (region.referenceCandidateId !== input.intent.referenceCandidateId || region.acceptanceId !== input.intent.regionAcceptanceId) return false;
