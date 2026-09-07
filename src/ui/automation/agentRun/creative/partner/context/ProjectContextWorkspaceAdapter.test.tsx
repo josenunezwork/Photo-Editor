@@ -55,6 +55,21 @@ describe('mounted context adapter with real persistence', () => {
     expect(capture).toHaveBeenCalledExactlyOnceWith('project');
   });
 
+  it('presents the explicitly claimed project handoff, then rereads its exact reviewed selection on Include', async () => {
+    const inventory = await loadProjectContextV1('project');
+    if (inventory.code !== 'ready') throw new Error('Missing inventory');
+    const install = vi.fn(() => true);
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={install} invalidateContext={vi.fn()}
+      canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()}
+      handoff={{ recipient: 'creative-partner-ask-v1', id: 'handoff', mode: 'preview', projectId: 'project', projectRevision: inventory.projectRevision,
+        records: [], briefRevision: inventory.brief?.updatedAt ?? null }} />);
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.includeReviewed }) as HTMLButtonElement).disabled).toBe(false));
+    expect(install).not.toHaveBeenCalled();
+    expect((screen.getByRole('combobox', { name: COPY.projectSelection }) as HTMLSelectElement).value).toBe('project');
+    fireEvent.click(screen.getByRole('button', { name: COPY.includeReviewed }));
+    await waitFor(() => expect(install).toHaveBeenCalledOnce());
+  });
+
   it('keeps the real hook usable after StrictMode reconnect and revokes on unmount', async () => {
     const invalidate = vi.fn();
     const install = vi.fn(() => true);

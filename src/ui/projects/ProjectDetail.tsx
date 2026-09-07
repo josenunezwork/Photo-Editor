@@ -59,6 +59,7 @@ import {
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
+import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
@@ -112,6 +113,13 @@ const AgentProjectBriefEditor = lazy(() =>
     .then((module) => module.loadAgentProjectBriefEditorV1())
     .catch(() => ({ default: AgentProjectBriefLoadFailure })),
 );
+
+function ProjectContextLoadFailure() {
+  return <p role="alert" className="p-3 text-[12px] text-primary">{PROJECT_CONTEXT_RETURN_COPY.unavailable}</p>;
+}
+const ProjectContextReturnMount = lazy(() => import('@/lib/shell/projectContextHandoff')
+  .then(module => module.loadProjectContextReturnMountV1())
+  .catch(() => ({ default: ProjectContextLoadFailure })));
 
 /** Keep unavailable project actions in the Tab order and explain their prerequisite. */
 const DisabledProjectAction = forwardRef<HTMLSpanElement, {
@@ -264,6 +272,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   // offline precache. Keep it unmounted until the operator opens this row so
   // cold-offline Project Detail remains fully usable.
   const [briefOpen, setBriefOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   // Notes is a collapsible disclosure (IMP10 D1): default open only when the
   // project already carries a note, so a fresh project keeps the documents grid
   // higher up. Re-seeded on project switch alongside the other per-project drafts.
@@ -361,6 +370,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     setTitleDraft(project.name);
     setNotesDraft(project.notes ?? '');
     setBriefOpen(false);
+    setContextOpen(false);
     setNotesOpen(notesDefaultOpen(project.notes));
     // Culling view state is ephemeral and per-project: reset it so a stale filter
     // never carries across into a different project's grid.
@@ -1107,6 +1117,15 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         </div>
       </div>
 
+      <section className="mt-5 overflow-hidden rounded border border-border bg-input" data-project-context-section="true">
+        <button type="button" aria-expanded={contextOpen} aria-controls="project-context-return"
+          className="focus-ring flex min-h-11 w-full items-center gap-2 bg-panel-raised px-3 py-2 text-left text-[12px] text-primary hover:bg-hover"
+          onClick={() => setContextOpen(open => !open)}>{PROJECT_CONTEXT_RETURN_COPY.title}</button>
+        {contextOpen && <div id="project-context-return"><Suspense fallback={<p role="status" className="p-3 text-[12px] text-secondary">{PROJECT_CONTEXT_RETURN_COPY.loading}</p>}>
+          <ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => setHubOpen(false)} />
+        </Suspense></div>}
+      </section>
+
       {/* Ingest progress — one line while a drop/pick/folder batch is in flight. */}
       {ingestProgress ? (
         <p
@@ -1572,6 +1591,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
       {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
+
 
       <div className="mt-5 overflow-hidden rounded border border-border bg-input" data-project-brief-section="true">
         <button

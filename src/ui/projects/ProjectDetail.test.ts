@@ -73,6 +73,15 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     );
   });
 
+  it('mounts saved project return only behind an explicit disclosure and the two-stage context handoff boundary', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain("import('@/lib/shell/projectContextHandoff')");
+    expect(PROJECT_DETAIL_SOURCE).toContain('module.loadProjectContextReturnMountV1()');
+    expect(PROJECT_DETAIL_SOURCE).toContain('{contextOpen &&');
+    expect(PROJECT_DETAIL_SOURCE).toContain('setContextOpen(false);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => setHubOpen(false)} />');
+    expect(PROJECT_DETAIL_SOURCE).not.toMatch(/import\s+.*ProjectContextReturnAdapter.*from/u);
+  });
+
   it('leads an empty project with tab-free add and drop options', () => {
     expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(
       'Add Files, Add Folder, or drop supported images here.',

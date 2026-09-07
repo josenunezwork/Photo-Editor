@@ -1,10 +1,11 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AgentProjectBriefEditor } from '@/ui/automation/agentRun/AgentProjectBriefEditor';
 import { ReferenceTray } from '@/ui/automation/agentRun/creative/references/ReferenceTray';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { useLibraryStore } from '@/state/libraryStore';
+import type { ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { AskContextPanel } from './AskContextPanel';
 import { SaveDirectionPanel } from './SaveDirectionPanel';
 import { SaveUnresolvedChoicePanel } from './SaveUnresolvedChoicePanel';
@@ -27,12 +28,16 @@ export interface ProjectContextWorkspaceAdapterProps {
 export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdapterProps, 'controller'>
   & Omit<ProjectContextControllerOptions, 'projectId' | 'captureDirection'> & {
     readonly captureDirection?: (projectId: string) => ReturnType<NonNullable<ProjectContextControllerOptions['captureDirection']>>;
+    /** Explicitly claimed by the Ask host; identity selection remains inert until reviewed inclusion. */
+    readonly handoff?: ProjectContextHandoffV1 | null;
   };
 
 /** Unsaved editor documents have no implicit project; choosing one is an explicit context action. */
 export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMountProps) {
   const projects = useLibraryStore(state => state.projects);
-  const [projectId, setProjectId] = useState('');
+  const [projectId, setProjectId] = useState(props.handoff?.projectId ?? '');
+  const handoffProjectId = props.handoff?.projectId, handoffId = props.handoff?.id;
+  useEffect(() => { if (handoffProjectId) setProjectId(handoffProjectId); }, [handoffProjectId, handoffId]);
   const selected = projects.find(project => project.id === projectId);
   return <div className="space-y-3">
     <label className="block space-y-1 text-[12px] text-primary">{COPY.projectSelection}
@@ -47,11 +52,18 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
   </div>;
 }
 
-function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, captureDirection, ...presentation }:
+function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, captureDirection, handoff, ...presentation }:
   ProjectContextWorkspaceMountProps & { readonly projectId: string }) {
-  const { controller } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext,
+  const { controller, snapshot } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext,
     captureDirection: captureDirection ? () => captureDirection(projectId) : undefined });
-  return <ProjectContextWorkspaceAdapter {...presentation} controller={controller} />;
+  return <>
+    {handoff?.projectId === projectId && <section className="space-y-2 rounded border border-border p-3">
+      <p className="text-[12px] text-secondary">{handoff.mode === 'fresh' ? COPY.freshMeaning : COPY.reviewHandoff}</p>
+      {handoff.mode === 'preview' && <button type="button" className={ASK_CONTROL_CLASS} disabled={snapshot.busy || snapshot.inventory?.code !== 'ready'}
+        onClick={() => { void controller.includeReviewed(handoff); }}>{COPY.includeReviewed}</button>}
+    </section>}
+    <ProjectContextWorkspaceAdapter {...presentation} controller={controller} />
+  </>;
 }
 
 /** Storage/controller actions are real; native capture and current consumption remain Canvas-owned. */

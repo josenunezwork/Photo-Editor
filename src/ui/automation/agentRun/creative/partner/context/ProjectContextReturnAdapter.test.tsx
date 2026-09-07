@@ -4,13 +4,19 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { saveProject } from '@/lib/library/libraryDb';
 import { createProjectContextController, type ProjectContextController } from './projectContextController';
-import { ProjectContextReturnAdapter } from './ProjectContextReturnAdapter';
+import { ProjectContextReturnAdapter, ProjectContextReturnMount } from './ProjectContextReturnAdapter';
+import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { CONTEXT_COPY as COPY } from './contextCopy';
 
 let owner: ProjectContextController;
 const install = vi.fn(() => true);
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory()); install.mockClear();
+  useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
+  useAgentWorkspaceStore.setState({ liveRunGuard: false });
   await saveProject({ id: 'project', name: 'Evening Portraits', createdAt: 1, updatedAt: 1, documents: [],
     brief: { objective: 'Natural light', keep: [], avoid: [], successChecks: [], updatedAt: 1 } });
   owner = createProjectContextController({ projectId: 'project', assignmentId: null, installContext: install, invalidateContext: vi.fn() });
@@ -41,4 +47,27 @@ it('queues only the named project without replacing another assignment or instal
   fireEvent.click(screen.getByRole('button', { name: COPY.queue }));
   expect(queue).toHaveBeenCalledExactlyOnceWith('project');
   expect(install).not.toHaveBeenCalled();
+});
+
+it('Project Detail reads stored context inertly and opens Ask with identities only after Preview', async () => {
+  const navigate = vi.fn();
+  render(<ProjectContextReturnMount project={{ id: 'project', name: 'Evening Portraits' }} onNavigateToAsk={navigate} />);
+  await screen.findByText(/Keep the sky\?/);
+  expect(useProjectContextHandoffStore.getState().pending).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.preview }));
+  expect(navigate).toHaveBeenCalledOnce();
+  expect(useProjectContextHandoffStore.getState().pending).toMatchObject({ recipient: 'creative-partner-ask-v1', projectId: 'project', mode: 'preview', records: [{ revision: 1 }] });
+  expect(install).not.toHaveBeenCalled();
+});
+
+it('Project Detail queues while Ask has an active assignment and never opens or replaces it', async () => {
+  useProjectContextHandoffStore.setState({ assignmentOccupied: true });
+  const navigate = vi.fn();
+  render(<ProjectContextReturnMount project={{ id: 'project', name: 'Evening Portraits' }} onNavigateToAsk={navigate} />);
+  await screen.findByText(/Keep the sky\?/);
+  expect(screen.queryByRole('button', { name: COPY.preview })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.queue }));
+  expect(navigate).not.toHaveBeenCalled();
+  expect(screen.getByText(COPY.handoffQueued)).not.toBeNull();
+  expect(useProjectContextHandoffStore.getState().pending?.projectId).toBe('project');
 });

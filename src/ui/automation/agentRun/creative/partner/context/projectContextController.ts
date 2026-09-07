@@ -2,21 +2,22 @@ import type { CreativeLocalReferenceV1, CreativeProjectExampleV1 } from '@/lib/a
 import { createCreativeReferenceResourcesV1 } from '@/lib/automation/agent/creative/referenceResources';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { sha256Blob } from '@/lib/automation/core/digest';
-import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { digestProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { loadProjectContextV1, readProjectContextV1, withCurrentProjectContextV1, saveProjectContextRecordV1,
+import { loadProjectContextV1, readProjectContextV1, resolveProjectContextMaterialV1, withCurrentProjectContextV1, saveProjectContextRecordV1,
   saveProjectDirectionWithExampleV1, deleteProjectContextRecordV1, type ProjectContextSnapshotV1,
   type ProjectContextTicketV1, type ProjectContextRecordV1, type ProjectContextWriteResultV1, type ProjectContextRefusalV1 } from '@/lib/library/creativeContinuityDb';
 import { readCreativeExamplePreviewV1, deleteCreativeExampleV1 } from '@/lib/library/creativeExampleDb';
 import { clearCreativeExampleDataV1, loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject, LibraryProjectBriefV1 } from '@/lib/library/types';
+import type { ProjectContextSelectionV1 } from '@/lib/shell/projectContextHandoff';
 
 export interface ProjectContextControllerOptions {
   readonly projectId: string;
   readonly assignmentId: string | null;
   /** Synchronous private composition only; must not dispatch or publish from the IDB callback. */
   readonly installContext: (manifest: ProjectContextManifestV1, ticket: ProjectContextTicketV1,
-    records: readonly ProjectContextRecordV1[], brief: LibraryProjectBriefV1 | null) => boolean;
+    records: readonly ProjectContextRecordV1[], brief: LibraryProjectBriefV1 | null, material: ProjectContextMaterialV1) => boolean;
   readonly invalidateContext: () => void;
   /** The Canvas owner supplies a current inspected candidate; this adapter fabricates no proof. */
   readonly captureDirection?: () => Promise<Readonly<{ example: CreativeProjectExampleV1; preview: Blob; isCurrent: () => boolean }> | null>;
@@ -118,11 +119,14 @@ export function createProjectContextController(options: ProjectContextController
         records: selected.map(record => ({ id: record.id, revision: record.revision })), briefRevision: includeBrief ? inventory.brief?.updatedAt ?? null : null });
       if (disposed || epoch !== currentEpoch) return false;
       if (result.status !== 'current') { update({ failure: result.reason }); return false; }
+      const resolved = await resolveProjectContextMaterialV1(result.ticket, result.manifest.manifestDigest);
+      if (disposed || epoch !== currentEpoch) return false;
+      if (resolved.status !== 'current') { update({ failure: resolved.reason }); return false; }
       const installed = await withCurrentProjectContextV1(result.ticket, result.manifest.manifestDigest, () => {
         if (disposed || epoch !== currentEpoch) return false;
         // The host can be disposed before IDB completion delivers its result.
         hostInstalled = true;
-        return options.installContext(result.manifest, result.ticket, selected, includeBrief ? inventory.brief : null);
+        return options.installContext(result.manifest, result.ticket, selected, includeBrief ? inventory.brief : null, resolved.material);
       });
       if (disposed || epoch !== currentEpoch) return false;
       if (installed.status !== 'action-ran' || !installed.value || installed.storage !== 'completed') {
@@ -160,6 +164,15 @@ export function createProjectContextController(options: ProjectContextController
       return installSelection(ids, snapshot.includeBrief);
     },
     setBriefIncluded: (included: boolean) => installSelection(snapshot.selectedRecordIds, included),
+    includeReviewed(selection: ProjectContextSelectionV1) {
+      const inventory = snapshot.inventory;
+      if (selection.projectId !== options.projectId || inventory?.code !== 'ready' || selection.projectRevision !== inventory.projectRevision
+        || selection.records.some(selected => !inventory.records.some(record => record.id === selected.id && record.revision === selected.revision))
+        || (selection.briefRevision !== null && inventory.brief?.updatedAt !== selection.briefRevision)) {
+        update({ failure: 'stale' }); return Promise.resolve(false);
+      }
+      return installSelection(selection.records.map(record => record.id), selection.briefRevision !== null);
+    },
     includeAll: () => installSelection(snapshot.inventory?.code === 'ready'
       ? snapshot.inventory.records.filter(record => record.disposition === 'usable' || record.disposition === 'unresolved').map(record => record.id) : [], true),
     startFresh() { if (disposed || snapshot.busy) return; invalidate(); update({ selectedRecordIds: [], includeBrief: false, notice: 'fresh', failure: null }); },

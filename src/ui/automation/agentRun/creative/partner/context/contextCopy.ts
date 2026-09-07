@@ -1,6 +1,12 @@
 export const CONTEXT_COPY = Object.freeze({
   title: 'Context', saved: 'Saved in This Project', included: 'Included in This Assignment', consumed: 'Used for This Draft',
   projectSelection: 'Project Context', chooseProject: 'Choose a project…',
+  reviewHandoff: 'Review this project’s saved context, then include it in this ask. Preparing a photo preview requires a current photo and a separate request.',
+  includeReviewed: 'Include Reviewed Project Context', handoffPending: 'Another project is already waiting in Ask. Return to it before choosing another.',
+  handoffQueued: 'This project is waiting in Ask. The current assignment remains unchanged.',
+  handoffOpened: 'This project is ready to review in Ask. No request has been submitted.',
+  handoffOpenFailed: 'This project is waiting in Ask. Open Ask to review it.',
+  handoffInvalid: 'This saved context changed or could not be read. Refresh it before continuing.',
   notIncluded: 'Not Included in This Assignment', notConsumed: 'Not Used for This Draft', historical: 'Earlier Context',
   empty: 'No saved directions or choices are available in this project.', noProject: 'Select a Library project to save project context.',
   local: 'Saving keeps this context on this device. Sharing with a model requires a separate review.',

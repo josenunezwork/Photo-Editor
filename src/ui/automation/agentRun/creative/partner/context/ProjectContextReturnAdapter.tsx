@@ -1,8 +1,61 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { loadProjectContextV1, type ProjectContextSnapshotV1 } from '@/lib/library/creativeContinuityDb';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
+import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { publishProjectContextHandoffV1, useProjectContextHandoffStore, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
+import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectContextController } from './projectContextController';
 import { ProjectContextReturnCard } from './ProjectContextReturnCard';
 import { CONTEXT_COPY as COPY } from './contextCopy';
+
+/** Project Hub inspection has no assignment installer. Its explicit handoff contains only selected identities. */
+export function ProjectContextReturnMount({ project, onNavigateToAsk }: { readonly project: Pick<LibraryProject, 'id' | 'name'>; readonly onNavigateToAsk: () => void }) {
+  const [inventory, setInventory] = useState<ProjectContextSnapshotV1 | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const assignmentOccupied = useProjectContextHandoffStore(state => state.assignmentOccupied);
+  const liveRunGuard = useAgentWorkspaceStore(state => state.liveRunGuard);
+  const composerOccupied = useAskWorkspaceDraftStore(state => state.composerOccupied || state.pending !== null);
+  const activeAssignment = assignmentOccupied || liveRunGuard || composerOccupied;
+  useEffect(() => {
+    let live = true, epoch = 0;
+    const refresh = () => {
+      const current = ++epoch;
+      void loadProjectContextV1(project.id).then(value => { if (live && current === epoch) setInventory(value); })
+        .catch(() => { if (live && current === epoch) setStatus(COPY.handoffInvalid); });
+    };
+    refresh(); window.addEventListener('focus', refresh);
+    return () => { live = false; window.removeEventListener('focus', refresh); };
+  }, [project.id]);
+
+  function handoff(mode: ProjectContextHandoffV1['mode'], queue = false) {
+    if (inventory?.code !== 'ready') { setStatus(COPY.handoffInvalid); return; }
+    const result = publishProjectContextHandoffV1({ projectId: project.id, projectRevision: inventory.projectRevision,
+      records: inventory.records.filter(record => record.disposition === 'usable' || record.disposition === 'unresolved')
+        .map(record => ({ id: record.id, revision: record.revision })), briefRevision: inventory.brief?.updatedAt ?? null }, mode);
+    if (result !== 'published') { setStatus(result === 'pending' ? COPY.handoffPending : COPY.handoffInvalid); return; }
+    const occupied = useProjectContextHandoffStore.getState().assignmentOccupied || useAskWorkspaceDraftStore.getState().composerOccupied
+      || useAskWorkspaceDraftStore.getState().pending !== null || useAgentWorkspaceStore.getState().liveRunGuard;
+    if (queue || occupied) { setStatus(COPY.handoffQueued); return; }
+    if (openAskEntry(true)) { setStatus(COPY.handoffOpened); onNavigateToAsk(); }
+    else setStatus(COPY.handoffOpenFailed);
+  }
+  const ready = inventory?.code === 'ready';
+  return <ProjectContextReturnCard projectName={project.name} objective={ready ? inventory.brief?.objective ?? null : null}
+    manifest={null} activeAssignment={activeAssignment} availability={ready ? { enabled: true } : { enabled: false, reason: 'stale-context' }}
+    canPreparePreview={ready} onPreparePreview={() => handoff('preview')} onPreview={() => handoff('preview')}
+    onEditContext={() => handoff('edit-context')} onStartFresh={() => handoff('fresh')}
+    onQueueProject={() => handoff('preview', true)}
+    onReturnToActive={() => { useAgentWorkspaceStore.getState().openWorkspace(); onNavigateToAsk(); }}
+    savedContext={<div className="space-y-2">
+      {ready && inventory.records.map(record => <p key={record.id} className="text-[12px] text-secondary">
+        {record.payload.kind === 'direction' ? record.payload.name : 'text' in record.payload ? record.payload.text : COPY.kind[record.payload.kind]}
+        {' · '}{COPY.disposition[record.disposition]}</p>)}
+      {inventory?.code === 'refused' && <p className="text-[12px] text-secondary">{COPY.storageFailure[inventory.reason]}</p>}
+      {status && <p role="status" className="text-[12px] text-secondary">{status}</p>}
+    </div>} />;
+}
 
 export function ProjectContextReturnAdapter({ controller, activeAssignment, onPreview, onEditContext, onStartFresh, onReturnToActive, onQueueProject }: {
   readonly controller: ProjectContextController;

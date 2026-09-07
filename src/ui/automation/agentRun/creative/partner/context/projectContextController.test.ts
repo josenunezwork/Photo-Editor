@@ -44,6 +44,8 @@ describe('project Context controller with actual Library transactions', () => {
     expect(await reopened.owner.setIncluded(reopened.owner.getSnapshot().dependencies.written!, true)).toBe(true);
     expect(reopened.installContext).toHaveBeenCalledOnce();
     const [manifest, ticket] = reopened.installContext.mock.calls[0]!;
+    expect(reopened.installContext.mock.calls[0]![4]).toMatchObject({ manifestDigest: manifest.manifestDigest,
+      entries: [{ payload: written, temperaturePermille: null }] });
     expect(await withCurrentProjectContextV1(ticket, manifest.manifestDigest, () => 'checked')).toMatchObject({ status: 'action-ran', value: 'checked' });
     expect(reopened.owner.getSnapshot()).not.toHaveProperty('ticket');
   });
@@ -127,6 +129,19 @@ describe('project Context controller with actual Library transactions', () => {
     input.installContext.mockReturnValue(false);
     expect(await input.owner.includeAll()).toBe(false);
     expect(input.owner.getSnapshot()).toMatchObject({ includedManifest: null, failure: 'stale' });
+  });
+
+  it('rereads a reviewed handoff selection and refuses it after its stored revision changes', async () => {
+    const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written');
+    const inventory = input.owner.getSnapshot().inventory;
+    if (inventory?.code !== 'ready') throw new Error('Missing inventory');
+    const selection = { projectId: 'project', projectRevision: inventory.projectRevision, records: [{ id: 'written', revision: 1 }], briefRevision: null };
+    expect(await input.owner.includeReviewed(selection)).toBe(true);
+    input.owner.startFresh(); input.installContext.mockClear();
+    await input.owner.save({ ...written, text: 'Keep natural skin' }, 'written');
+    expect(await input.owner.includeReviewed(selection)).toBe(false);
+    expect(input.installContext).not.toHaveBeenCalled();
+    expect(input.owner.getSnapshot().failure).toBe('stale');
   });
 
   it('revokes the synchronous host install if the owner deactivates before IDB completion', async () => {
