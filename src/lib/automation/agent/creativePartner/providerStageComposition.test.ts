@@ -161,7 +161,7 @@ describe('CP07 actual stage composition', () => {
     expect((await helper.proposeRevision(request, signal())).code).toBe('refused');
     expect(helper.coverage.getSnapshot().requestsSpent).toBe(1);
   });
-  it('lets a proven native render outlive its stage while cancellation and revocation still abort it', async () => {
+  it('lets a proven native render outlive its stage, its signal and Stop, until the runtime releases it', async () => {
     const { helper, request, local, approve } = await fixture(true); await approve();
     const proposed = await helper.stages.propose(request, signal()); if (proposed.code !== 'proposed') throw new Error('proposal');
     expect(proposed.drafts).toHaveLength(2);
@@ -176,10 +176,17 @@ describe('CP07 actual stage composition', () => {
     // resources by aborting this signal. A stage that merely finished must not say that: the
     // review, Keep and every later stage read exactly that product.
     expect(lent.map(item => item.aborted)).toEqual([false, false]);
+    // Stop aborts the assignment's own stage signal and revokes the allowance. CP0 §5 keeps the
+    // last settled view through both, so neither says "release that preview".
     first.abort();
-    expect(lent.map(item => item.aborted)).toEqual([true, false]);
-    // Stop and coverage revocation still reach it.
     helper.coverage.revoke();
+    expect(lent.map(item => item.aborted)).toEqual([false, false]);
+    // The runtime decides when a candidate is finished with, and that release does reach the host.
+    helper.stages.release({ ...request.attempt, attemptId: 'render-first' });
+    expect(vi.mocked(local.release).mock.calls.map(call => call[0].attemptId)).toEqual(['render-first']);
+    expect(lent.map(item => item.aborted)).toEqual([true, false]);
+    // So does disposal, for anything the runtime never released.
+    helper.dispose();
     expect(lent.map(item => item.aborted)).toEqual([true, true]);
   });
   it('charges deterministic revision without inventing another provider request', async () => {
@@ -262,7 +269,41 @@ it('a further sharing review supersedes preparation without tearing down the ret
   expect(helper.approveSharing(review.token)).toBe(true);
   expect(held.aborted).toBe(false);
 
-  // Stop and disposal still revoke it: the product is retained, not immortal.
+  // CP0 §5: Stop and a cancelled sharing review revoke the allowance's live execution handles, and
+  // the retained draft is not one of them — it is the last settled view Continue works from.
   helper.coverage.revoke();
+  expect(held.aborted).toBe(false);
+  expect(helper.coverage.getSnapshot()).toMatchObject({ status: 'revoked', requestsSpent: 1, modelAttemptsSpent: 1 });
+
+  // Disposal is what actually releases it: the product is retained, not immortal.
+  helper.dispose();
   expect(held.aborted).toBe(true);
+});
+
+it('Stop aborts the render still in flight while the settled draft before it stays displayed', async () => {
+  const { helper, request, local, approve } = await fixture(); await approve();
+  const signals: AbortSignal[] = [];
+  const ready = (value: Parameters<CreativeAssignmentStagePortsV1['render']>[0]) => ({ code: 'draft-ready' as const, draft: value.draft, evidence: [],
+    frame: { frameId: `frame-${value.draft.branchId}`, branchId: value.draft.branchId, graphDigest: value.draft.graphDigest,
+      attempt: value.attempt, renderGeneration: 1, quality: 'exact' as const } });
+  let releaseSecond: (() => void) | null = null;
+  vi.mocked(local.render)
+    .mockImplementationOnce(async (value, activeSignal) => { signals.push(activeSignal); return ready(value); })
+    .mockImplementationOnce(async (value, activeSignal) => { signals.push(activeSignal);
+      await new Promise<void>(resolve => { releaseSecond = resolve; }); return ready(value); });
+
+  const first = await helper.stages.propose(request, signal()); if (first.code !== 'proposed') throw new Error('proposal');
+  expect((await helper.stages.render({ ...request, draft: first.drafts[0]! }, signal())).code).toBe('draft-ready');
+  const second = await helper.stages.propose(request, signal()); if (second.code !== 'proposed') throw new Error('proposal');
+  const running = helper.stages.render({ ...request, draft: second.drafts[0]! }, signal());
+  await vi.waitFor(() => expect(signals).toHaveLength(2));
+
+  helper.coverage.revoke();
+  // Cancellable work is aborted; the product of the stage that already settled is not.
+  expect(signals[1]!.aborted).toBe(true);
+  expect(signals[0]!.aborted).toBe(false);
+  expect((await running).code).toBe('refused');
+  releaseSecond?.();
+  // Both attempts are still charged: Stop revokes handles, it does not refund.
+  expect(helper.coverage.getSnapshot()).toMatchObject({ status: 'revoked', requestsSpent: 2, modelAttemptsSpent: 2 });
 });

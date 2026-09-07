@@ -31,7 +31,7 @@ afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); v
 
 type Turn = Parameters<typeof import('@/lib/automation/provider/creativePartnerBrowserTurn').runCreativePartnerBrowserTurnV1>[0];
 
-async function fixture(answers: (request: CreativePartnerProviderRequestV1) => unknown) {
+async function fixture(answers: (request: CreativePartnerProviderRequestV1) => unknown, before?: (request: CreativePartnerProviderRequestV1) => Promise<void>) {
   const png = encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([130, 120, 110, 255]) });
   const digest = await sha256Bytes(png);
   const dataUrl = 'data:image/png;base64,' + btoa(String.fromCharCode(...png));
@@ -41,11 +41,19 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
   let frame: CreativeAssignmentFrameV1 | null = null;
   let frameSerial = 0, captureSerial = 0;
   const retained = new Map<string, { attempt: CreativeAssignmentAttemptV1; draft: CreativeAssignmentDraftV1 }>();
+  /**
+   * The settled native products this stand-in still displays, keyed by branch. The real adapter
+   * holds exactly one live candidate per branch and answers `isFrameCurrent` only for the frame
+   * whose preview lease, displayed frame and resources are still installed.
+   */
+  const displayed = new Map<string, CreativeAssignmentFrameV1>();
   const rendered = (attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1) => {
     // Key order is the real native adapter's, not canonical order: a frame that only compares equal
     // to its own sorted projection would hide the very mismatch this file guards.
     frame = Object.freeze({ frameId: `native-frame-${++frameSerial}`, branchId: draft.branchId, graphDigest: draft.graphDigest,
       attempt, renderGeneration: frameSerial, quality: 'exact' as const });
+    // The real adapter shows one candidate at a time: showing this one clears the previous lease.
+    displayed.clear(); displayed.set(draft.branchId, frame);
     return { code: 'draft-ready' as const, draft, frame, evidence: [{ evidenceId: `native-proof-${frameSerial}`, binding: {
       attempt, branchId: draft.branchId, graphDigest: draft.graphDigest, frameId: frame.frameId, renderGeneration: frameSerial, quality: 'exact' as const,
       contextManifestDigest: candidateDeps?.capturePublicationContext?.(attempt, draft)?.manifestDigest ?? null,
@@ -67,16 +75,35 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
           frameId: input.role === 'derived' ? input.frame!.frameId : input.role === 'reference' ? 'cp-source-frame' : null } };
     }),
     captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
-    getSource: () => source, isFrameCurrent: candidate => candidate === frame,
+    getSource: () => source, isFrameCurrent: candidate => displayed.get(candidate.branchId) === candidate,
     adoptRegion: vi.fn<CreativePartnerCandidateAdapterV1['adoptRegion']>(async () => ({ code: 'refused', reason: 'unsupported' })), releaseRegion: vi.fn(),
     freezeProtection: vi.fn<CreativePartnerCandidateAdapterV1['freezeProtection']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     releaseProtection: vi.fn<CreativePartnerCandidateAdapterV1['releaseProtection']>(() => false),
     native: {
-      prepare: vi.fn<CreativePartnerCandidateAdapterV1['native']['prepare']>(async (attempt, draft) => { retained.set(draft.branchId, { attempt, draft }); return rendered(attempt, draft); }),
+      // The real adapter registers `abort` on the render signal and, on that abort, clears the
+      // candidate's preview lease and deletes it. Modelling that here is what makes a torn-down
+      // draft observable: an abort must come from supersession, Dismiss or disposal, never from
+      // Stop or from cancelling a sharing review.
+      prepare: vi.fn<CreativePartnerCandidateAdapterV1['native']['prepare']>(async (attempt, draft, signal) => {
+        retained.set(draft.branchId, { attempt, draft });
+        const result = rendered(attempt, draft);
+        signal.addEventListener('abort', () => {
+          retained.delete(draft.branchId);
+          if (displayed.get(draft.branchId) === result.frame) displayed.delete(draft.branchId);
+        }, { once: true });
+        return result;
+      }),
       show: vi.fn<CreativePartnerCandidateAdapterV1['native']['show']>(async (attempt, branchId) => {
         const held = retained.get(branchId);
         return held?.attempt === attempt ? rendered(attempt, held.draft) : { code: 'refused', reason: 'stale-attempt' };
-      }), dismissPreview: vi.fn(), release: vi.fn(), isCurrent: () => true,
+      }),
+      dismissPreview: vi.fn(),
+      // The runtime's explicit release: the real adapter drops every candidate prepared for this
+      // attempt, with its preview lease and installed resources.
+      release: vi.fn<CreativePartnerCandidateAdapterV1['native']['release']>(attempt => {
+        for (const [branchId, item] of retained) if (item.attempt === attempt) { retained.delete(branchId); displayed.delete(branchId); }
+      }),
+      isCurrent: () => true,
     },
     preparePublicationReview: vi.fn<CreativePartnerCandidateAdapterV1['preparePublicationReview']>((attempt, branchId) => {
       if (!frame || attempt !== frame.attempt) return { code: 'refused', reason: 'stale-attempt' };
@@ -84,7 +111,7 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
         proofDigests: ['d'.repeat(64)], destination: 'active-document', count: 1 } satisfies CreativeAssignmentPublicationReviewV1;
     }),
     keep: vi.fn<CreativePartnerCandidateAdapterV1['keep']>(async review => ({ code: 'refused', reason: 'publication-refused', reviewId: review.reviewId })),
-    dismissPreview: vi.fn(() => true), recoveryRequired: () => false, dispose: vi.fn(),
+    dismissPreview: vi.fn(() => { displayed.clear(); return true; }), recoveryRequired: () => false, dispose: vi.fn(),
   };
   mocked.create.mockImplementation(async (deps: CreativePartnerCandidateAdapterDependenciesV1) => { candidateDeps = deps; return adapter; });
 
@@ -97,6 +124,7 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
     const lease = input.coverage.reserve(request, payloadDigest);
     if (!lease) return { code: 'refused' as const, reason: 'permission-required' as const };
     if (!input.coverage.beginDispatch(lease)) return { code: 'refused' as const, reason: 'permission-required' as const };
+    if (before) await before(request);
     const reply = answers(request);
     input.coverage.settle(lease, reply === null ? 'provider-unavailable' : 'response-received');
     return reply === null ? { code: 'refused' as const, reason: 'provider-unavailable' as const }
@@ -116,12 +144,25 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
   const submit = async (text: string) => {
     expect(session.client.dispatch({ type: 'submit', text, context: session.client.getView().inputContext }).code).toBe('accepted');
   };
-  const approveSharing = async () => {
+  const approveSharing = async (expectedRequests = 0) => {
     await vi.waitFor(() => expect(session.provider.getView().review).not.toBeNull());
-    expect(requests).toEqual([]);
+    expect(requests).toHaveLength(expectedRequests);
     expect(session.provider.approve(session.provider.getView().review!.reviewId)).toBe(true);
   };
-  return { session, adapter, document, requests, submit, approveSharing, allowance: () => session.client.getView().allowance };
+  const purposes = () => requests.map(request => request.purpose).join(',');
+  const settled = async (value: string) => {
+    await vi.waitFor(() => expect(purposes()).toBe(value));
+    await vi.waitFor(() => expect(session.client.getView().execution).toBe('idle'));
+  };
+  return { session, adapter, document, requests, submit, approveSharing, purposes, settled,
+    // The public Cancel gesture on the sharing review: `CreativePartnerWorkspaceHost` cancels the
+    // provider review and stops the assignment in one handler.
+    cancelSharingReview() {
+      session.provider.cancel();
+      expect(session.client.dispatch({ type: 'stop' }).code).toBe('accepted');
+    },
+    isDisplayed: (branchId: string) => displayed.has(branchId),
+    allowance: () => session.client.getView().allowance };
 }
 
 const proposal = (request: CreativePartnerProviderRequestV1) => ({ version: 'creative-partner-proposal-v1', requestId: request.requestId,
@@ -192,5 +233,124 @@ describe('mounted model route capture and evidence seams', () => {
     expect(f.adapter.keep).not.toHaveBeenCalled();
     // The unanswered request is still spent.
     expect(f.allowance().requestsSpent).toBeGreaterThanOrEqual(2);
+  });
+
+  /**
+   * CP0 §5 and §7. Stop aborts cancellable work and revokes the live execution handles, but the
+   * settled, displayed, unkept draft is the last settled view and stays. Explicit Continue
+   * revalidates the same agreement — spent counters intact — and the correction is prepared from
+   * that retained draft, so its request carries the draft's own native frame as the `derived`
+   * image instead of refusing `stale-frame` with nothing to share.
+   */
+  it('retains the settled draft through Stop, so Continue prepares the correction from it', async () => {
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request));
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await f.settled('proposal,review');
+    const draft = f.session.client.getView().currentDraft;
+    expect(draft).not.toBeNull();
+    const spent = f.allowance().requestsSpent;
+
+    expect(f.session.client.dispatch({ type: 'stop' }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    // Stop is not Undo and not Dismiss: the checked draft is still displayed and still the view's.
+    expect(f.isDisplayed(draft!.branchId)).toBe(true);
+    expect(f.session.client.getView().currentDraft).toEqual(draft);
+    expect(f.session.client.getView().displayedFrame?.branchId).toBe(draft!.branchId);
+    // Nothing was refunded and no successor ran while stopped.
+    expect(f.allowance().requestsSpent).toBe(spent);
+    expect(f.purposes()).toBe('proposal,review');
+
+    expect(f.session.client.dispatch({ type: 'continue' }).code).toBe('accepted');
+    await f.submit('Make it warmer');
+    await f.settled('proposal,review,proposal,review');
+    const correction = f.requests[2]!;
+    expect(correction.images.map(part => part.role)).toEqual(['derived']);
+    expect(correction.images[0]!.branchId).toBe(draft!.branchId);
+    // Continue revalidated the same agreement rather than minting a new one.
+    expect(f.allowance()).toMatchObject({ requestsSpent: 4, allowanceId: f.session.client.getView().allowance.allowanceId });
+    expect(new Set(f.requests.map(request => request.requestId)).size).toBe(4);
+  });
+
+  /**
+   * CP0 §5, R78. Cancelling a revised sharing review cancels that preparation and stops the
+   * assignment; it does not delete the draft the review was about. Continue re-raises the same
+   * revised review, and Send then dispatches exactly one proposal — the correction's own wording,
+   * the retained draft's frame — against the counters that were already spent.
+   */
+  it('dispatches once when a cancelled revised sharing review is continued and sent', async () => {
+    const f = await fixture(request => request.purpose === 'review' ? review(request)
+      : { version: 'creative-partner-proposal-v1', requestId: request.requestId,
+        candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: request.text === 'Make it warmer' ? 180 : 100, tintPermille: 0 }] }] });
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await f.settled('proposal,review');
+    const draft = f.session.client.getView().currentDraft;
+    expect(draft).not.toBeNull();
+
+    // New words are new selected material, so a revised review is raised before anything is sent.
+    await f.submit('Make it a little less warm');
+    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    expect(f.purposes()).toBe('proposal,review');
+
+    f.cancelSharingReview();
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    expect(f.session.provider.getView().review).toBeNull();
+    expect(f.purposes()).toBe('proposal,review');
+    expect(f.isDisplayed(draft!.branchId)).toBe(true);
+
+    expect(f.session.client.dispatch({ type: 'continue' }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    expect(f.purposes()).toBe('proposal,review');
+    await f.approveSharing(2);
+    await f.settled('proposal,review,proposal,review');
+    const correction = f.requests[2]!;
+    expect(correction.text).toBe('Make it a little less warm');
+    expect(correction.images.map(part => part.role)).toEqual(['derived']);
+    expect(correction.images[0]!.branchId).toBe(draft!.branchId);
+    // Exactly one dispatch per approval, and the revised review renewed nothing.
+    expect(new Set(f.requests.map(request => request.requestId)).size).toBe(4);
+    expect(f.allowance()).toMatchObject({ requestsSpent: 4, requestsLimit: 6 });
+  });
+
+  /**
+   * The same CP0 §5 truth on the other Stop path: Stop lands while the settled draft is still
+   * being checked, so it aborts the assignment's own stage signal as well as revoking the
+   * allowance. The checking request settles as stopped and the draft it was about stays displayed
+   * and correctable; Dismiss Draft, not Stop, is what puts the live photo back.
+   */
+  it('keeps the settled draft displayed when Stop lands while that draft is still being checked', async () => {
+    let open!: () => void;
+    const checking = new Promise<void>(resolve => { open = resolve; });
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request),
+      async request => { if (request.purpose === 'review') await checking; });
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await vi.waitFor(() => expect(f.purposes()).toBe('proposal,review'));
+    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+    const draft = f.session.client.getView().currentDraft!;
+    expect(f.isDisplayed(draft.branchId)).toBe(true);
+
+    expect(f.session.client.dispatch({ type: 'stop' }).code).toBe('accepted');
+    open();
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    expect(f.session.client.getView().currentDraft).toEqual(draft);
+    expect(f.isDisplayed(draft.branchId)).toBe(true);
+    // The checking request that was in flight is spent, not refunded and not retried.
+    expect(f.allowance().requestsSpent).toBe(2);
+    expect(f.purposes()).toBe('proposal,review');
+
+    // Continue works from exactly that draft, so a correction has an image to share.
+    expect(f.session.client.dispatch({ type: 'continue' }).code).toBe('accepted');
+    await f.submit('Make it warmer');
+    await f.settled('proposal,review,proposal,review');
+    expect(f.requests[2]!.images.map(part => part.role)).toEqual(['derived']);
+    expect(f.requests[2]!.images[0]!.branchId).toBe(draft.branchId);
+
+    // And the product is retained, not immortal: Dismiss Draft restores the live view.
+    const current = f.session.client.getView().currentDraft!;
+    expect(f.isDisplayed(current.branchId)).toBe(true);
+    expect(f.session.client.dispatch({ type: 'dismiss-preview' }).code).toBe('accepted');
+    expect(f.isDisplayed(current.branchId)).toBe(false);
   });
 });

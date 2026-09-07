@@ -84,13 +84,17 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
   const activeAborters = new Set<() => void>();
   /**
    * Settled stages whose product is still live: the native draft preview, its displayed frame and
-   * the resources every later stage reads. Stop, coverage revocation and disposal still tear these
-   * down; preparing a *further* sharing review must not, or a review of a correction would destroy
-   * the very draft that correction is about to be applied to.
+   * the resources every later stage reads. CP0 §5 keeps that last settled view through Stop and
+   * through cancelling a sharing review — both revoke this coverage — and CP0 §7 lets explicit
+   * Continue revalidate the same agreement and correct that very draft. So only disposal fires
+   * these; supersession by a newer settled draft, a source change and Dismiss Draft release the
+   * product through the native port itself, never through a revoked allowance.
    */
-  const retainedAborters = new Set<() => void>();
-  const abortStages = () => { for (const abort of [...activeAborters, ...retainedAborters]) abort(); };
+  const retainedAborters = new Set<{ readonly attemptId: string; readonly cancel: () => void }>();
+  const abortStages = () => { for (const abort of [...activeAborters]) abort(); for (const held of [...retainedAborters]) held.cancel(); };
   const abortPendingStages = () => { for (const abort of [...activeAborters]) abort(); };
+  /** The runtime is done with this attempt's product; releasing it is its decision, not a signal's. */
+  const releaseRetained = (attemptId: string) => { for (const held of [...retainedAborters]) if (held.attemptId === attemptId) held.cancel(); };
   const captures = new Map<string, CreativePartnerStageCaptureV1>();
   const drafts = new Map<string, { digest: string; attempt: string; purpose: 'proposal' | 'revision' | 'deterministic-revision'; requestId: string | null; creationAttemptId: string; renderAttemptId: string | null }>();
   const id = (kind: string) => `cp-${kind}-${++serial}`;
@@ -104,7 +108,10 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
   const port = Object.freeze<CreativePartnerCoveragePortV1>({
     getSnapshot: () => coverage?.port.getSnapshot() ?? noAllowance,
     admit: (attempt, stage) => coverage?.port.admit(attempt, stage) ?? refused('permission-required'),
-    revoke() { abortStages(); coverage?.port.revoke(); notify(); },
+    // Stop and a cancelled sharing review both land here. They abort work still in flight and let
+    // the coverage revoke every unspent execution handle, but they never tear down a settled,
+    // displayed, unkept draft: that is the last settled view Continue is offered to work from.
+    revoke() { abortPendingStages(); coverage?.port.revoke(); notify(); },
     continue(source) { const result = coverage?.port.continue(source) ?? refused('permission-required'); notify(); return result; },
     // Non-spending CP2 §5 preflight for the runtime: does the reviewed agreement already cover the
     // material this submission would send? A `false` means revised coverage, never a refusal.
@@ -138,8 +145,9 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     let settle!: (value: CreativeAssignmentRefusedV1) => void;
     const boundary = new Promise<CreativeAssignmentRefusedV1>(resolve => { settle = resolve; });
     const abort = () => { controller.abort(); settle(refused(timeout ? 'allowance-exhausted' : 'cancelled')); };
-    const release = () => { activeAborters.delete(cancel); retainedAborters.delete(cancel); signal.removeEventListener('abort', cancel); };
+    const release = () => { activeAborters.delete(cancel); retainedAborters.delete(held); signal.removeEventListener('abort', cancel); };
     const cancel = () => { abort(); release(); };
+    const held = Object.freeze({ attemptId: request.attempt.attemptId, cancel });
     activeAborters.add(cancel);
     signal.addEventListener('abort', cancel, { once: true });
     const snapshot = owner.port.getSnapshot();
@@ -154,10 +162,12 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     } catch { return refused('provider-unavailable'); }
     finally {
       clearTimeout(timer);
-      // A retained product keeps its cancellation wired: `cancel` stays registered here and on the
-      // assignment's signal, so Stop, supersession, active-work expiry, coverage revocation and
-      // disposal still abort it. Only a stage that merely finished stops aborting it.
-      if (retained) { activeAborters.delete(cancel); retainedAborters.add(cancel); }
+      // A retained product is a settled native display, not work still in flight, so it stops
+      // answering to the assignment's stage signal: Stop aborts that signal, and CP0 §5 keeps the
+      // last settled view through Stop. The runtime releases this product deliberately — through
+      // `release(attempt)`, supersession inside the native port, Dismiss Draft or disposal — and
+      // `releaseRetained` is how that decision reaches the abort the native host listens for.
+      if (retained) { activeAborters.delete(cancel); retainedAborters.add(held); signal.removeEventListener('abort', cancel); }
       else { release(); controller.abort(); }
       owner.endActiveStage(token); notify();
     }
@@ -254,7 +264,7 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       if (!current(request.attempt, signal)) return refused('stale-attempt');
       return result;
     } } satisfies Pick<CreativeAssignmentStagePortsV1, 'showRetained'> : {}),
-    release(attempt) { const key = workKey(attempt); for (const [branchId, draft] of drafts) if (draft.attempt === key && (draft.renderAttemptId === attempt.attemptId || draft.renderAttemptId === null && draft.creationAttemptId === attempt.attemptId)) drafts.delete(branchId); options.localStages.release(attempt); },
+    release(attempt) { const key = workKey(attempt); for (const [branchId, draft] of drafts) if (draft.attempt === key && (draft.renderAttemptId === attempt.attemptId || draft.renderAttemptId === null && draft.creationAttemptId === attempt.attemptId)) drafts.delete(branchId); releaseRetained(attempt.attemptId); options.localStages.release(attempt); },
   });
   return Object.freeze({
     stages, coverage: port,
