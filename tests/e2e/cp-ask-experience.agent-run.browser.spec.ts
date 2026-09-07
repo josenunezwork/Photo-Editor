@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, submitPublicAsk } from './cp-acceptance-fixtures';
@@ -207,11 +207,14 @@ test('CP19 public Ask: an unmet clause from an earlier request never demotes the
   await expect(remaining.getByText(unsupported, { exact: true })).toBeVisible();
   expect(await readCcDocument(page)).toEqual(source);
 
-  // The Keep control is offered on the draft itself. Its label is still the partial one: two Ask
-  // components re-derive "partial" from the listed clauses rather than from this disposition
-  // (AskDecisionSlot.tsx:41, AskConversation.tsx:32) — proposals are filed; the runtime is fixed.
-  const keep = host.getByRole('button', { name: new RegExp(`^(?:${ASK_COPY.keep}|${ASK_COPY.keepPartial})$`, 'u') });
+  // The Keep control is offered on the draft itself, under the complete draft's own label and
+  // promise: the two Ask components now read the runtime's disposition instead of counting the
+  // clauses on screen, so the carried clause no longer relabels this request's control.
+  const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
+  await expect(host.locator('[id$="-keep-reason"]')).toHaveText(ASK_COPY.keepDetail);
+  await expect(remaining.getByRole('heading', { name: ASK_COPY.remaining, exact: true })).toBeVisible();
+  await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
   await expectCcHitTarget(keep);
   await keep.click();
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
@@ -222,8 +225,62 @@ test('CP19 public Ask: an unmet clause from an earlier request never demotes the
   // One reversible edit was kept — the announcement says kept, not partial — and the clause the
   // person never withdrew is still there to answer or withdraw.
   await expect(host.locator('[data-ask-decision="kept"]')).toHaveCount(1);
+  await expect(host.getByRole('heading', { name: ASK_COPY.kept, exact: true })).toBeVisible();
   await expect(host.getByText(ASK_ANNOUNCEMENT_COPY.committed, { exact: true })).toHaveCount(1);
   await expect(remaining.getByText(unsupported, { exact: true })).toBeVisible();
+  await expect(remaining.getByRole('heading', { name: ASK_COPY.remaining, exact: true })).toBeVisible();
   await attachCpEvidence(testInfo, 'carried-clause-receipts.json', JSON.stringify({ source, kept }), 'application/json');
+  errors.assertClean();
+});
+
+/**
+ * R102, through the displayed UI. CP1 §5 keeps an unmet clause listed until the person withdraws
+ * it, and explicit withdrawal is the only way one leaves. Withdrawing must remove that clause and
+ * nothing else: the request that follows is unaffected, and the withdrawal itself is not work.
+ */
+test('CP19 public Ask: withdrawing an unmet clause removes only that clause', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'CP19 clause withdrawal');
+  const host = await openPublicAsk(page);
+  const vintage = 'Give it a vintage film look';
+  const painterly = 'Give it a painterly feel';
+  const composer = host.locator('[data-ask-composer="true"]');
+  const submit = host.locator('form button[type="submit"]');
+  const remaining = host.getByRole('region', { name: ASK_COPY.remaining });
+
+  for (const wording of [vintage, painterly]) {
+    await composer.fill(wording);
+    await expectCcHitTarget(submit);
+    await submit.click();
+    await expect(remaining.getByText(wording, { exact: true })).toBeVisible();
+  }
+  expect(await readCcDocument(page)).toEqual(source);
+
+  // The control names the clause it drops, so choosing between two of them is unambiguous.
+  const withdraw = host.getByRole('button', { name: askWithdrawLabel(vintage) });
+  await expect(withdraw).toBeEnabled();
+  await expectCcHitTarget(withdraw);
+  await withdraw.click();
+  await expect(remaining.getByText(vintage, { exact: true })).toHaveCount(0);
+  await expect(remaining.getByText(painterly, { exact: true })).toBeVisible();
+  await expect(host.getByRole('status')).toHaveText(ASK_ANNOUNCEMENT_COPY['clause-withdrawn']);
+  // Withdrawing corrects the brief; it is not work and it keeps nothing.
+  expect(await readCcDocument(page)).toEqual(source);
+
+  // The next request is its own complete checked draft, and withdrawing again empties the card.
+  const keep = await submitPublicAsk(page, 'Make it warmer');
+  await expect(remaining.getByText(painterly, { exact: true })).toBeVisible();
+  await expect(host.getByRole('heading', { name: ASK_COPY.remaining, exact: true })).toBeVisible();
+  await host.getByRole('button', { name: askWithdrawLabel(painterly) }).click();
+  await expect(host.getByRole('region', { name: ASK_COPY.remaining })).toHaveCount(0);
+  await expect(keep).toBeEnabled();
+  await keep.click();
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
+  const kept = (await readCcDocument(page))!;
+  expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['color-temperature']);
+  expect(kept.layers[0]!.sourceHash).toBe(source.layers[0]!.sourceHash);
+  await expect(host.getByRole('heading', { name: ASK_COPY.kept, exact: true })).toBeVisible();
+  await attachCpEvidence(testInfo, 'clause-withdrawal-receipts.json', JSON.stringify({ source, kept }), 'application/json');
   errors.assertClean();
 });

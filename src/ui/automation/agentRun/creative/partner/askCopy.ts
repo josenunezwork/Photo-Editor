@@ -24,6 +24,7 @@ export const ASK_COPY = Object.freeze({
   readyToAdmit: 'Ready to check this photo when you send your request.',
   interpretation: 'Working Understanding', user: 'You', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
+  withdraw: 'Withdraw',
   draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…',
   progressiveShown: 'A draft preview is showing while this draft is checked.',
   kept: 'Kept', keptReceipt: 'Kept. You can continue from this version.', keptChanges: 'What Changed',
@@ -100,6 +101,7 @@ export const ASK_ANNOUNCEMENT_COPY: Readonly<Record<NonNullable<CreativeAssignme
   idle: 'Ready for your request.', working: 'Working on your draft.', 'draft-ready': 'The checked draft is ready to review.',
   'choice-required': 'Your choice is needed.', paused: 'Work paused.', stopped: 'Work stopped. Review any edit already kept.',
   committed: 'The edit was kept. You can undo it in History.', partial: 'A partial draft is ready. Some parts of your request remain unmet.',
+  'clause-withdrawn': 'That part of your request was withdrawn. Everything else is unchanged.',
   'source-changed': ASK_COPY.sourceChanged, 'recovery-required': ASK_COPY.recovery,
 };
 
@@ -140,6 +142,15 @@ export function askKeptChanges(view: CreativeAssignmentViewV1): readonly Creativ
  */
 export function askKeptPartial(view: CreativeAssignmentViewV1): boolean {
   return view.publication === 'committed' && view.announcement?.code === 'partial';
+}
+
+/**
+ * CP1 §5: the accessible name of a Withdraw control names the clause it drops, so a person
+ * choosing between several of them is never asked to withdraw an unidentified "part". It opens
+ * with the visible label, so the visible name stays a prefix of the accessible one.
+ */
+export function askWithdrawLabel(wording: string): string {
+  return `${ASK_COPY.withdraw}: ${wording}`;
 }
 
 export function askCharacterCount(length: number, limit: number): string {

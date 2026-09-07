@@ -1303,6 +1303,56 @@ describe('Creative Partner carried clauses, host preview and protection proof', 
     expect(f.controller.client.getView().currentDraft).toBeNull();
   });
 
+  it('withdraws one carried clause explicitly and leaves the rest of the brief alone', async () => {
+    const f = local();
+    f.send('Give it a vintage film look');
+    await until(f.controller, (view) => view.refusal !== null);
+    f.send('Give it a painterly feel');
+    await until(f.controller, (view) => view.refusal === 'unsupported' && view.brief!.clauses.length === 2);
+    const withdrawn = clauseOf(f.controller, 'Give it a vintage film look')!;
+    const kept = clauseOf(f.controller, 'Give it a painterly feel')!;
+
+    const context = f.controller.client.getView().inputContext!;
+    expect(f.controller.client.dispatch({ type: 'withdraw-clause', clauseId: withdrawn.clauseId, context })).toEqual({ code: 'accepted' });
+    const view = f.controller.client.getView();
+    // CP1 §5: only that clause leaves. The other unmet clause keeps its wording and its state.
+    expect(view.brief?.clauses).toEqual([kept]);
+    expect(view.announcement?.code).toBe('clause-withdrawn');
+    // The refusal that named the unmet work does not outlive the clause it named, and it does not
+    // sit in the one live region this withdrawal has to speak through.
+    expect(view.refusal).toBeNull();
+    // Withdrawal is a correction, not work: no stage ran and no draft was proposed for it.
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(view.currentDraft).toBeNull();
+    expect(view.publicationReview).toBeNull();
+
+    // It stops being carried by being gone: the next executable request is a complete draft.
+    f.send('Make it warmer');
+    await finished(f.controller);
+    const after = f.controller.client.getView();
+    expect(after.decision).toBeNull();
+    expect(after.announcement?.code).toBe('draft-ready');
+    expect(after.brief?.clauses.map((clause) => clause.wording)).toEqual(['Give it a painterly feel', 'Make it warmer']);
+  });
+
+  it('refuses a withdrawal of work rather than of an unmet clause, and a stale one', async () => {
+    const f = local();
+    f.send('Make it warmer');
+    await finished(f.controller);
+    const served = clauseOf(f.controller, 'Make it warmer')!;
+    expect(served.support).toBe('executable');
+    const context = f.controller.client.getView().inputContext!;
+    // A clause the workflow made owns a graph operation and may already be kept. Undo owns that.
+    expect(f.controller.client.dispatch({ type: 'withdraw-clause', clauseId: served.clauseId, context }))
+      .toEqual({ code: 'refused', reason: 'invalid-input' });
+    expect(f.controller.client.dispatch({ type: 'withdraw-clause', clauseId: 'no-such-clause', context }))
+      .toEqual({ code: 'refused', reason: 'invalid-input' });
+    // Words written against an earlier view do not silently apply to this one.
+    expect(f.controller.client.dispatch({ type: 'withdraw-clause', clauseId: served.clauseId, context: { ...context, workEpoch: context.workEpoch + 1 } }))
+      .toEqual({ code: 'refused', reason: 'stale-attempt' });
+    expect(f.controller.client.getView().brief?.clauses).toEqual([served]);
+  });
+
   it('answers for its own unmet clause and only its own when the same request is repeated', async () => {
     const f = local();
     f.send('Brighten the sky');

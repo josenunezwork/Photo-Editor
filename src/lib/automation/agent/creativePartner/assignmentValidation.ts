@@ -192,6 +192,7 @@ function input(value: unknown): boolean {
     case 'accept-region': return fields(value, 'type region context') && region(value.region) && inputContext(value.context);
     case 'set-scope': return fields(value, 'type scope context') && scope(value.scope) && inputContext(value.context);
     case 'set-involvement': return fields(value, 'type involvement') && oneOf(value.involvement, 'guide|collaborate|finish-draft');
+    case 'withdraw-clause': return fields(value, 'type clauseId context') && id(value.clauseId) && inputContext(value.context);
     case 'dismiss-preview': case 'pause': case 'continue': case 'stop': return fields(value, 'type');
     case 'reconcile-source': return fields(value, 'type source') && source(value.source);
     default: return false;

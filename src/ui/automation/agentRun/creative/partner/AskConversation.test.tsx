@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskConversation } from './AskConversation';
-import { ASK_COPY, ASK_SUPPORT_COPY } from './askCopy';
+import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
 
 afterEach(cleanup);
 
@@ -51,5 +51,42 @@ describe('Ask conversation unmet-clause card', () => {
     expect(within(card).getByRole('heading', { name: ASK_COPY.remaining })).not.toBeNull();
     expect(within(card).queryByRole('heading', { name: ASK_COPY.partial })).toBeNull();
     expect(within(card).getByText('Give it a vintage film look')).not.toBeNull();
+  });
+});
+
+describe('Ask conversation clause withdrawal', () => {
+  it('offers one Withdraw per unmet clause, named for that clause, and sends only its id', async () => {
+    const view = await withUnmetClause();
+    const onWithdrawClause = vi.fn();
+    render(<AskConversation view={view} onWithdrawClause={onWithdrawClause} />);
+    const withdraw = screen.getByRole('button', { name: askWithdrawLabel('Give it a vintage film look') });
+    // The visible label opens the accessible name, so speaking what is on screen reaches it.
+    expect(withdraw.textContent).toBe(ASK_COPY.withdraw);
+    expect(askWithdrawLabel('Give it a vintage film look').startsWith(ASK_COPY.withdraw)).toBe(true);
+    fireEvent.click(withdraw);
+    expect(onWithdrawClause).toHaveBeenCalledExactlyOnceWith({ type: 'withdraw-clause',
+      clauseId: 'clause-unsupported', context: view.inputContext });
+  });
+
+  it('never offers to withdraw work the assignment actually made', async () => {
+    // A clause whose support is executable owns an operation and may already be kept; the card
+    // may still list it when its assessment is unserved, but Undo — not withdrawal — owns it.
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const attempted = { ...checked.brief!.clauses[0]!, wording: 'Make it warmer', assessment: 'unserved' as const };
+    const view: CreativeAssignmentViewV1 = { ...checked, brief: { ...checked.brief!, clauses: [attempted] } };
+    render(<AskConversation view={view} onWithdrawClause={vi.fn()} />);
+    expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText('Make it warmer')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: askWithdrawLabel('Make it warmer') })).toBeNull();
+  });
+
+  it('renders no control at all rather than an inert one when the runtime cannot take the input', async () => {
+    const view = await withUnmetClause();
+    // No handler bound: the card lists the clause and offers nothing that could only refuse.
+    const rendered = render(<AskConversation view={view} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.withdraw })).toBeNull();
+    // Bound but currently unavailable: the control is present and says so by being disabled.
+    rendered.rerender(<AskConversation view={{ ...view, actions: { ...view.actions, 'withdraw-clause': { enabled: false, reason: 'busy' } } }}
+      onWithdrawClause={vi.fn()} />);
+    expect((screen.getByRole('button', { name: askWithdrawLabel('Give it a vintage film look') }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

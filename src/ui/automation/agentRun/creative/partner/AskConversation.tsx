@@ -1,7 +1,8 @@
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskMessage } from './askPresentationTypes';
-import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askKeptPartial } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askKeptPartial, askWithdrawLabel } from './askCopy';
 
 /**
  * The clauses this assignment has not served. They are listed, never counted into a disposition:
@@ -13,13 +14,27 @@ function askUnmetClauses(view: CreativeAssignmentViewV1): readonly CreativeAssig
     || clause.assessment === 'contradicted' || clause.assessment === 'unserved') ?? [];
 }
 
+/**
+ * CP1 §5: only a clause this workflow never made can be withdrawn. A clause whose support is
+ * executable owns an operation in the graph and may already be kept — removing that from the brief
+ * would strand the node and rewrite work a person has. History undoes work; withdrawal does not.
+ */
+function askWithdrawableClause(clause: CreativeAssignmentClauseV1): boolean {
+  return clause.support === 'unsupported' || clause.support === 'guided'
+    || clause.support === 'needs-target' || clause.support === 'needs-clarification';
+}
+
 export interface AskConversationProps {
   readonly view: CreativeAssignmentViewV1;
   readonly messages?: readonly AskMessage[];
+  /** Absent where no runtime is bound; the control is then not rendered rather than inert. */
+  readonly onWithdrawClause?: (input: Extract<CreativeAssignmentInputV1, { type: 'withdraw-clause' }>) => void;
 }
 
-export function AskConversation({ view, messages = [] }: AskConversationProps) {
+export function AskConversation({ view, messages = [], onWithdrawClause }: AskConversationProps) {
   const unmet = askUnmetClauses(view);
+  const context = view.inputContext;
+  const withdrawable = onWithdrawClause !== undefined && context !== null;
   return <div className="grid gap-3 text-[12px] leading-5 text-primary">
     {messages.length ? <ol className="grid gap-3">{messages.map(message => <li key={message.id}
       className={message.role === 'user' ? 'rounded border border-border bg-input p-3' : 'px-1 py-2'}>
@@ -38,8 +53,15 @@ export function AskConversation({ view, messages = [] }: AskConversationProps) {
           request never claimed leaves the result complete, so the card goes back to naming what
           is still to address — which is also what its own accessible name says. */}
       <h3 className="font-medium">{view.decision?.kind === 'partial' || askKeptPartial(view) ? ASK_COPY.partial : ASK_COPY.remaining}</h3>
-      <ul className="mt-2 grid gap-2">{unmet.map(clause => <li key={clause.clauseId}><p className="break-words">{clause.wording}</p>
-        <p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]}</p></li>)}</ul>
+      <ul className="mt-2 grid gap-2">{unmet.map(clause => <li key={clause.clauseId} className="grid gap-1">
+        <p className="break-words">{clause.wording}</p>
+        <p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]}</p>
+        {/* CP1 §5: "ignore the dress constraint" removes only that clause. The same correction as
+            a control, so an unmet clause a person has stopped wanting has one honest way out. */}
+        {withdrawable && askWithdrawableClause(clause) ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
+          aria-label={askWithdrawLabel(clause.wording)} disabled={!view.actions['withdraw-clause'].enabled}
+          onClick={() => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); }}>{ASK_COPY.withdraw}</button> : null}
+      </li>)}</ul>
     </section> : null}
   </div>;
 }

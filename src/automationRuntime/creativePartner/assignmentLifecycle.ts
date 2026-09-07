@@ -24,7 +24,7 @@ export interface AssignmentLifecycleV1 {
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
   'submit', 'steer', 'accept-demonstration', 'start-taste', 'view-taste', 'finish-taste', 'choose-direction', 'answer-taste', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
-  'pause', 'continue', 'stop', 'reconcile-source', 'keep',
+  'withdraw-clause', 'pause', 'continue', 'stop', 'reconcile-source', 'keep',
 ];
 
 export function assignmentInputContextsMatchV1(left: CreativeAssignmentInputContextV1 | null, right: CreativeAssignmentInputContextV1 | null): boolean {
@@ -59,6 +59,10 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
     if (id === 'pause') return busy && !committing && view.execution !== 'pause-requested'
       ? { enabled: true } : refused('busy');
     if (busy || committing || view.execution === 'paused') return refused('busy');
+    // CP1 §5: withdrawing a clause the workflow never made corrects the brief. It needs no draft
+    // and no frame — an unmet clause is listed from the first interpretation — but it is a
+    // correction, so it waits for the current step exactly like the other typed inputs above.
+    if (id === 'withdraw-clause') return view.brief && view.brief.clauses.length > 0 ? { enabled: true } : refused('invalid-input');
     if (id === 'answer-taste' || id === 'view-taste' || id === 'finish-taste') return view.decision?.kind === 'taste' && !view.decision.delegatedResolutionAllowed ? { enabled: true } : refused('needs-clarification');
     if (id === 'start-taste') return !view.decision && view.currentDraft && view.displayedFrame?.quality === 'exact' && view.presentation === 'exact-draft'
       && view.currentDraft.graph.protection === null && view.currentDraft.graph.operations.some((item) => item.scope.kind === 'whole-photo'

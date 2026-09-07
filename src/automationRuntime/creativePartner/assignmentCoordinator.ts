@@ -1125,6 +1125,27 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const resolve = resumeChoice; resumeChoice = null; resolve?.(input.branchId);
         break;
       }
+      case 'withdraw-clause': {
+        if (!assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');
+        const brief = state.view.brief;
+        const clause = brief?.clauses.find((row) => row.clauseId === input.clauseId);
+        // CP1 §5: withdrawal removes an unmet clause, never work. A clause whose support is
+        // executable owns an operation in the graph and may have been kept already; taking it out
+        // of the brief would strand that node and rewrite what a person already has. Undo owns
+        // that, not the brief, so only a clause this workflow never made is withdrawable.
+        if (!brief || !clause || clause.support === 'executable' || clause.support === 'already-satisfied') return refused('invalid-input');
+        const next = parseCreativeAssignmentBriefV1({ ...brief, clauses: brief.clauses.filter((row) => row.clauseId !== input.clauseId) });
+        if (!next) return refused('invalid-input');
+        // It stops being carried by being gone; the remaining carries keep their state.
+        carriedUnmetClauseIds = new Set([...carriedUnmetClauseIds].filter((id) => id !== input.clauseId));
+        // A standing clause-shaped refusal describes the unmet work a withdrawal is answering, so
+        // it may not outlive it: keeping it would state a problem about a clause that is gone, and
+        // it holds the one live region this withdrawal has to speak through. Refusals about the
+        // source, the allowance or the provider say nothing about clauses and are left alone.
+        const answered = state.view.refusal === 'unsupported' || state.view.refusal === 'needs-clarification' || state.view.refusal === 'needs-target';
+        update({ brief: next, refusal: answered ? null : state.view.refusal, announcement: announce('clause-withdrawn') });
+        break;
+      }
       case 'set-scope': {
         if (!assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');
         const regionId = input.scope.kind === 'region' ? input.scope.regionId : null;

@@ -16,6 +16,13 @@ export type CreativeAssignmentInputV1 =
   | Readonly<{ type: 'accept-region'; region: CreativeAssignmentRegionV1; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'set-scope'; scope: CreativeAssignmentScopeV1; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'set-involvement'; involvement: CreativeAssignmentInvolvementV1 }>
+  /**
+   * CP1 §5: "ignore the dress constraint" removes only that clause. This is the same correction as
+   * a control rather than as wording: it drops one listed clause the workflow never made, and it
+   * neither undoes kept work nor changes the graph — a clause that owns an operation is not one of
+   * these. Explicit withdrawal is the only way an unmet clause leaves the brief.
+   */
+  | Readonly<{ type: 'withdraw-clause'; clauseId: string; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'dismiss-preview' | 'pause' | 'continue' | 'stop' }>
   | Readonly<{ type: 'reconcile-source'; source: CreativeAssignmentSourceV1 }>;
 

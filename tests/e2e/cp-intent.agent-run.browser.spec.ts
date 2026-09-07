@@ -123,9 +123,13 @@ test('CP18 public intent: an ambiguous phrase, an unsupported request and a shor
   await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-after-unsupported')).hash).toBe(beforeUnsupported.hash);
-  // The ambiguous clause of case 1 is still unanswered in this brief, so the attempt keeps its
-  // question. The unsupported-only announcement has its own case below.
-  await expect(host.getByText(ASK_REFUSAL_COPY['needs-clarification'], { exact: true })).toBeVisible();
+  // R70: this submission announces the reason it actually has. The ambiguous clause of case 1 is
+  // carried, not asked again — it may not raise its question for a request that never made it —
+  // so the announcement is this attempt's own unsupported wording. The carried question is not
+  // lost: it stays listed, with its own reason, in the card that names what is still to address.
+  await expect(host.getByRole('status')).toHaveText(ASK_REFUSAL_COPY.unsupported);
+  await expect(askRemaining(host).getByText('Make it warmer or cooler', { exact: true })).toBeVisible();
+  await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY['needs-clarification'], { exact: true })).toHaveCount(1);
 
   // 3. A bare short reply weakens nothing: "less" alone carries no property, so
   //    it may not quietly reduce the warmth this session already discussed.
