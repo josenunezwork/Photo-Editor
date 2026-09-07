@@ -6,6 +6,9 @@ import { createCreativePartnerCoverageV1, type CreativePartnerCoverageHostV1, ty
 import { requestCreativePartnerProviderV1, type CreativePartnerProviderTransportV1 } from './providerAdapter';
 import { prepareCreativePartnerProviderRequestV1, type CreativePartnerPreparedRequestV1 } from './providerRequest';
 import { canonicalCreativePartnerProviderV1 } from './providerValidation';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 } from './assignmentValidation';
+import { creativeAssignmentSubmittedClauseIdsV1 } from './intentCompiler';
 import type { CreativePartnerContextDispatchV1, CreativePartnerProviderCaptureV1, CreativePartnerProviderFailureV1, CreativePartnerProviderImageV1, CreativePartnerProviderRequestV1, CreativePartnerProviderV1, CreativePartnerSharingScopeV1 } from './providerTypes';
 
 type RenderRequest = Parameters<CreativeAssignmentStagePortsV1['render']>[0];
@@ -52,17 +55,42 @@ export const creativePartnerSubmittedTextV1 = (request: CreativeAssignmentStageR
  * submissions and CP0 §35 (R101) bounds one submission at eight clauses with up to eight further
  * carried ones retained beside them, so the brief's list is not this request's list: a dispatched
  * request carries at most eight clauses, and a review is about the work this submission asked for.
- * A carried clause is indistinguishable from a current one on the brief alone — both are listed,
- * both unmet — so the runtime supplies the very set it used to decide that, travelling beside this
- * submission's words exactly as they do; a host predating it keeps the earlier whole-brief meaning.
- * A submission indistinguishable from its own carry keeps the whole brief, as the runtime does.
+ *
+ * R112: the request states that set positively, as the interpretation that decided it stated it —
+ * bounded at eight by construction. Subtracting the carried-*unmet* ids from the brief could not
+ * be that set: a carried clause the workflow already executed is not unmet, so it stayed inside a
+ * subset it was never part of, and nothing bounded what was left. An unreadable or over-budget
+ * statement is ignored outright rather than half-trusted; a host predating it keeps the earlier
+ * carried-subtraction meaning, and a submission indistinguishable from its own carry keeps the
+ * whole brief, as the runtime does.
  */
 export const creativePartnerSubmittedClausesV1 = (request: CreativeAssignmentStageRequestV1): readonly CreativeAssignmentClauseV1[] => {
+  const stated = creativeAssignmentSubmittedClauseIdsV1(request);
+  if (stated) {
+    const ids = new Set<string>(stated);
+    const submitted = request.brief.clauses.filter(clause => ids.has(clause.clauseId));
+    if (submitted.length > 0) return submitted;
+  }
   const supplied = (request as CreativeAssignmentStageRequestV1 & Readonly<{ carriedUnmetClauseIds?: unknown }>).carriedUnmetClauseIds;
   if (!Array.isArray(supplied) || supplied.some(id => typeof id !== 'string')) return request.brief.clauses;
   const carried = new Set<unknown>(supplied);
   const submitted = request.brief.clauses.filter(clause => !carried.has(clause.clauseId));
   return submitted.length > 0 ? submitted : request.brief.clauses;
+};
+/**
+ * What one submission asked for, for an interpretation that states nothing itself. A composed
+ * interpretation is not the compiler alone — CP12 context clauses join this submission beside the
+ * carried ones, and a held protection is re-applied over the result — so this composition reads
+ * the same fact off the two briefs: a clause copied through byte-identically is work the
+ * submission started with; everything else is what this submission produced. The compiler touches
+ * at most its eight wordings and copies the rest through untouched, so it agrees with the set the
+ * compiler states, and it keeps context clauses inside the submission that raised them.
+ */
+const derivedSubmittedClauseIds = (before: readonly CreativeAssignmentClauseV1[],
+  after: readonly CreativeAssignmentClauseV1[]): readonly string[] => {
+  const started = new Set(before.map(clause => canonicalStableJson(clause, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)));
+  return Object.freeze(after.filter(clause => !started.has(canonicalStableJson(clause, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)))
+    .map(clause => clause.clauseId));
 };
 /**
  * Exactly the text and treatments a request built from this brief may carry. The sharing review
@@ -78,7 +106,7 @@ const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignm
 const ASSIGNMENT_REFUSALS: ReadonlySet<string> = new Set<CreativeAssignmentRefusalV1>([
   'invalid-input', 'unsupported', 'needs-source', 'needs-target', 'needs-clarification',
   'stale-source', 'stale-attempt', 'stale-frame', 'stale-region', 'stale-context',
-  'ownership-changed', 'proof-unavailable', 'capacity', 'cancelled', 'busy',
+  'ownership-changed', 'proof-unavailable', 'capacity', 'clause-budget', 'cancelled', 'busy',
   'permission-required', 'allowance-exhausted', 'provider-unavailable',
   'recovery-required', 'publication-refused',
 ]);
@@ -256,7 +284,14 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       if (!current(request.attempt, signal)) return refused('stale-attempt');
       const interpreter = request.attempt.origin === 'model' ? options.interpretModel ?? options.localStages.interpret : options.localStages.interpret;
       const result = await interpreter(request, signal);
-      return current(request.attempt, signal) ? result : refused('stale-attempt');
+      if (!current(request.attempt, signal)) return refused('stale-attempt');
+      // R112: an interpretation leaves here stating which clauses this submission asked for, so the
+      // runtime never has to guess it back out of the brief. The interpreter's own statement wins;
+      // a composed one that states nothing gets the fact read off the brief it started from.
+      if (result.code !== 'interpreted') return result;
+      return Object.freeze({ ...result,
+        submittedClauseIds: creativeAssignmentSubmittedClauseIdsV1(result)
+          ?? derivedSubmittedClauseIds(request.brief.clauses, result.brief.clauses) });
     },
     propose: (request, signal) => request.attempt.origin === 'local' ? options.localStages.propose(request, signal) : propose(request, signal, 'proposal'),
     render: (request, signal) => request.attempt.origin === 'local' ? options.localStages.render(request, signal) : render(request, signal),

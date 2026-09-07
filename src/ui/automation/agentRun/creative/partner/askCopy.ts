@@ -32,7 +32,7 @@ export const ASK_COPY = Object.freeze({
   keepPartialDetail: 'Keep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next direction is retained. Resolve the current issue before continuing.',
-  stop: 'Stop', pause: 'Pause', resume: 'Continue', dismiss: 'Dismiss Draft',
+  stop: 'Stop', resume: 'Continue',
   sourceChanged: 'The photo changed. Your words and the earlier direction are retained.',
   reconcile: 'Continue From This Photo', recovery: 'The last change could not be confirmed. Review the known outcome before continuing.',
   sourceUnavailable: 'This assignment’s photo is unavailable. Return to it or choose a photo explicitly.',
@@ -70,6 +70,8 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'ownership-changed': 'The editable photo changed. Continue from its current state.',
   'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
   capacity: 'This photo or draft exceeds the currently supported resource limit.',
+  // R110: the clause budget is not a resource limit, and the answer to it is not the same answer.
+  'clause-budget': 'This asks for more changes than one request can carry. Send it in smaller parts, or withdraw a part you no longer need.',
   cancelled: 'The action was cancelled. Your request is retained.',
   busy: 'The current step must settle before this action is available.',
   'permission-required': 'Review what will be shared before using a model.',

@@ -8,7 +8,7 @@ import { projectCreativeAssignmentCompletenessV1 } from './assignmentCompletenes
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentClauseV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
-import { applyCreativeAssignmentOperationValuesV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1 } from './intentCompiler';
+import { CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, applyCreativeAssignmentOperationValuesV1, creativeAssignmentSubmittedClauseIdsV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
@@ -98,7 +98,13 @@ describe('bounded local assignment interpretation', () => {
   it('refuses stale assignment correlation and excessive compound requests', () => {
     const input = request('Warm it');
     expect(interpretCreativeAssignmentLocallyV1({ ...input, attempt: { ...input.attempt, intentRevision: 2 } })).toEqual({ code: 'refused', reason: 'invalid-input' });
-    expect(interpretCreativeAssignmentLocallyV1(request(Array(9).fill('warm it').join(' and ')))).toEqual({ code: 'refused', reason: 'capacity' });
+    // R110: the clause budget is a limit on how much of a request one submission may carry, so it
+    // is refused as itself and never as the resource limit `capacity` names.
+    expect(interpretCreativeAssignmentLocallyV1(request(Array(9).fill('warm it').join(' and ')))).toEqual({ code: 'refused', reason: 'clause-budget' });
+    // Eight is still served: the budget refuses over it, never at it.
+    expect(interpretCreativeAssignmentLocallyV1(request(Array(8).fill('warm it').join(' and '))).code).toBe('interpreted');
+    // Wording that reads as no clause at all was never a budget question.
+    expect(interpretCreativeAssignmentLocallyV1(request(',;,'))).toEqual({ code: 'refused', reason: 'invalid-input' });
   });
 
   it('spends the eight-clause budget on this submission, not on the clauses carried into it', () => {
@@ -120,10 +126,43 @@ describe('bounded local assignment interpretation', () => {
     expect(result.brief.clauses.at(-1)).toMatchObject({ wording: 'Warm it', support: 'executable' });
     // The per-submission budget itself is unchanged in both directions.
     expect(interpretCreativeAssignmentLocallyV1(withCarried(8, Array(9).fill('warm it').join(' and '))))
-      .toEqual({ code: 'refused', reason: 'capacity' });
+      .toEqual({ code: 'refused', reason: 'clause-budget' });
     // Carried clauses are bounded too — over their own budget the request is refused, never
     // served by quietly dropping the oldest thing the person still wants.
-    expect(interpretCreativeAssignmentLocallyV1(withCarried(9, 'Warm it'))).toEqual({ code: 'refused', reason: 'capacity' });
+    expect(interpretCreativeAssignmentLocallyV1(withCarried(9, 'Warm it'))).toEqual({ code: 'refused', reason: 'clause-budget' });
+    // R112: what this submission asked for is stated where that budget is spent, so it is bounded
+    // by the budget itself — never by the brief's sixteen-clause list.
+    expect(result.submittedClauseIds).toEqual([result.brief.clauses.at(-1)!.clauseId]);
+    const full = interpret(withCarried(8, Array.from({ length: 8 }, (_, index) => `set exposure to ${index.toString()}`).join(' and ')));
+    expect(full.brief.clauses).toHaveLength(16);
+    expect(full.submittedClauseIds).toHaveLength(8);
+    expect(full.submittedClauseIds.some(id => id.startsWith('carried-'))).toBe(false);
+  });
+
+  it('reads a stated submitted set only when it is whole, unique and within one submission', () => {
+    // R112: the set is bounded at eight because it is stated where that budget is spent. A reader
+    // that accepts more has stopped enforcing the bound it exists to carry, and one that accepts a
+    // partly readable list reviews a subset nobody decided, so neither is trusted at all.
+    const ids = Array.from({ length: 8 }, (_, index) => `intent-1-${index.toString()}`);
+    expect(creativeAssignmentSubmittedClauseIdsV1({ submittedClauseIds: ids })).toEqual(ids);
+    expect(creativeAssignmentSubmittedClauseIdsV1({ submittedClauseIds: [...ids, 'intent-1-8'] })).toBeNull();
+    expect(creativeAssignmentSubmittedClauseIdsV1({ submittedClauseIds: [...ids.slice(0, 7), 7] })).toBeNull();
+    expect(creativeAssignmentSubmittedClauseIdsV1({ submittedClauseIds: [ids[0]!, ids[0]!] })).toBeNull();
+    for (const stated of [[], '', 'intent-1-0', null, undefined]) expect(creativeAssignmentSubmittedClauseIdsV1({ submittedClauseIds: stated })).toBeNull();
+    expect(creativeAssignmentSubmittedClauseIdsV1(null)).toBeNull();
+    expect(CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1).toBe(8);
+  });
+
+  it('states this submission\u2019s clauses without the executable ones carried in beside them', () => {
+    // R112: a carried clause the workflow already executed is not unmet, so subtracting the
+    // carried-*unmet* ids from the brief left it inside a subset it was never part of. The
+    // interpretation that decided the subset states it instead.
+    const first = interpret(request('Warm it'));
+    expect(first.submittedClauseIds).toEqual(first.brief.clauses.map(clause => clause.clauseId));
+    const second = interpret(steer(first, 'Make it sharper'));
+    expect(second.brief.clauses.map(clause => clause.support)).toEqual(['executable', 'executable']);
+    expect(second.submittedClauseIds).toEqual([second.brief.clauses[1]!.clauseId]);
+    expect(second.submittedClauseIds).not.toContain(first.brief.clauses[0]!.clauseId);
   });
 
   it.each([

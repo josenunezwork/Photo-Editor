@@ -6,6 +6,28 @@ import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 
 type Result = Awaited<ReturnType<CreativeAssignmentStagePortsV1['interpret']>>;
 type Parsed = Readonly<{ operation: CreativeAssignmentOperationValueV1 | null; scope: CreativeAssignmentScopeV1; support: CreativeAssignmentSupportV1 }>;
+/**
+ * CP0 §35 as amended (R101): the clauses ONE submission may carry. Spent here, on the words a
+ * person just wrote, and separately on the clauses carried in beside them; the brief's own list
+ * bound is twice this, so that carried clauses stay listed rather than being evicted.
+ */
+export const CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1 = 8;
+/**
+ * R112: the clause ids one submission asked for, stated by the interpretation that decided them.
+ * Nothing downstream can recover this set from the brief: a carried clause and a current one are
+ * both listed and identical in shape, and a carried *executable* clause is not even unmet, so
+ * subtracting the carried-unmet ids leaves it inside a subset it was never part of. Stated here,
+ * where the budget above is spent, it is bounded by that budget by construction.
+ */
+export type CreativeAssignmentSubmittedInterpretationV1 =
+  Extract<Result, { code: 'interpreted' }> & Readonly<{ submittedClauseIds: readonly string[] }>;
+/** Reads a stated submitted set. A set that is unreadable or over budget is no statement at all. */
+export function creativeAssignmentSubmittedClauseIdsV1(value: unknown): readonly string[] | null {
+  const stated = (value as Readonly<{ submittedClauseIds?: unknown }> | null | undefined)?.submittedClauseIds;
+  return Array.isArray(stated) && stated.length > 0 && stated.length <= CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1
+    && stated.every((id): id is string => typeof id === 'string' && id.length > 0)
+    && new Set(stated).size === stated.length ? Object.freeze([...stated]) : null;
+}
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
 const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen'];
@@ -96,7 +118,7 @@ function parseClause(wording: string, request: CreativeAssignmentStageRequestV1)
 }
 
 /** Pure interpretation only; no renderer, provider, resource, publication, or mask authority. */
-function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>, route: 'local' | 'model'): Result {
+function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>, route: 'local' | 'model'): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
   const attempt = parseCreativeAssignmentAttemptV1(input.attempt), brief = parseCreativeAssignmentBriefV1(input.brief), graph = parseCreativeAssignmentGraphV1(input.graph);
   if (!attempt || !brief || !graph || typeof input.text !== 'string' || input.text.trim().length === 0 || input.text.length > 2000
     || attempt.assignmentId !== brief.assignmentId || attempt.intentRevision !== brief.intentRevision) return { code: 'refused', reason: 'invalid-input' };
@@ -107,9 +129,14 @@ function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 &
   if (route === 'model' && attempt.origin !== 'model') return { code: 'refused', reason: 'invalid-input' };
   const request = { ...input, attempt, brief, graph, scope: scopeProbe.clauses[0]!.scope };
   const words = input.text.split(/\s+(?:and|but|then)\s+|[;,\n]+/iu).map(piece => piece.trim()).filter(Boolean);
+  // Wording that splits into nothing at all is not a request this grammar can read; it was never
+  // a budget question, so it does not borrow a budget's answer either.
+  if (words.length === 0) return { code: 'refused', reason: 'invalid-input' };
   // CP0 §35 / R101: the eight-clause canonical budget is a semantic limit on ONE submission.
   // This is where it is spent, and it is the only place the words a person just wrote are capped.
-  if (words.length === 0 || words.length > 8) return { code: 'refused', reason: 'capacity' };
+  // R110: it is a limit on how much of a request one submission may carry, not on what this device
+  // can hold, so it refuses in its own words and `capacity` keeps its resource meaning.
+  if (words.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return { code: 'refused', reason: 'clause-budget' };
   const parsed = words.map(wording => ({ wording, ...parseClause(wording, request) }));
   const counts = new Map<string, number>();
   for (const item of parsed) if (item.operation) { const key = `${scopeKey(item.scope)}:${item.operation.kind}`; counts.set(key, (counts.get(key) ?? 0) + 1); }
@@ -139,15 +166,22 @@ function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 &
   // They keep a budget of their own so the brief stays bounded, and nothing is evicted: over it
   // the request is refused, and explicit withdrawal is how a person makes room.
   const carried = clauses.filter(clause => !submittedIds.has(clause.clauseId));
-  if (carried.length > 8 || operations.length > 8) return { code: 'refused', reason: 'capacity' };
+  // R110 again: the carried clauses have a budget of their own, and running out of it is the same
+  // kind of fact as running out of this submission's — a request that asks for more than the
+  // workflow can hold at once, answered by splitting it or withdrawing a part.
+  if (carried.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return { code: 'refused', reason: 'clause-budget' };
+  // The native graph's own operation bound, which the graph parser enforces next: a draft that
+  // cannot hold another treatment, which no amount of re-wording or withdrawal changes.
+  if (operations.length > 8) return { code: 'refused', reason: 'capacity' };
   const scopeOrder = (scope: CreativeAssignmentScopeV1): number => scope.kind === 'whole-photo' ? -1 : graph.regions.findIndex(region => region.regionId === scope.regionId);
   operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
   const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, operations }), nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses });
   if (!nextGraph || !nextBrief) return { code: 'refused', reason: 'invalid-input' };
-  return { code: 'interpreted', brief: nextBrief, graph: nextGraph };
+  // R112: the ids this submission asked for travel with the interpretation that decided them.
+  return { code: 'interpreted', brief: nextBrief, graph: nextGraph, submittedClauseIds: Object.freeze([...submittedIds]) };
 }
 
-export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>): Result {
+export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
   return interpretCreativeAssignmentV1(input, 'local');
 }
 
@@ -157,7 +191,7 @@ export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentSt
  * Operation values are inert intent descriptors here: only a separately reviewed
  * provider proposal can enter the native graph. Unsupported meaning stays visible.
  */
-export function interpretCreativeAssignmentForModelV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>): Result {
+export function interpretCreativeAssignmentForModelV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
   return interpretCreativeAssignmentV1(input, 'model');
 }
 

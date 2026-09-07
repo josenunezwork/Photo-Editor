@@ -58,6 +58,16 @@ async function fixture(twoCandidates = false) {
     refuseCapture(role: 'original' | 'reference' | 'derived', reason: CreativeAssignmentRefusalV1) { captureRefusals.set(role, reason); } };
 }
 const signal = () => new AbortController().signal;
+/** The clause ids each dispatched prompt actually carried, in dispatch order. */
+function dispatchedClauseIds(fetcher: { mock: { calls: readonly (readonly unknown[])[] } }): readonly (readonly [string, readonly string[]])[] {
+  const envelope = 'Edit instruction:\n';
+  return fetcher.mock.calls.map(call => {
+    const body = JSON.parse(String((call[1] as RequestInit).body)) as Readonly<{ input: readonly Readonly<{ content: readonly Readonly<{ type: string; text?: string }>[] }>[] }>;
+    const part = body.input[0]!.content.find(item => item.type === 'input_text' && item.text?.startsWith(`${envelope}{`));
+    const prompt = JSON.parse(part!.text!.slice(envelope.length)) as Readonly<{ purpose: string; clauses: readonly Readonly<{ clauseId: string }>[] }>;
+    return [prompt.purpose, prompt.clauses.map(clause => clause.clauseId)] as const;
+  });
+}
 describe('CP07 actual stage composition', () => {
   it('prepares local intent on the model route before sharing without creating or spending allowance', async () => {
     const { helper, request, local, fetcher, stale } = await fixture();
@@ -154,20 +164,82 @@ describe('CP07 actual stage composition', () => {
     const rendered = await helper.stages.render({ ...submission, draft }, signal());
     expect(rendered.code).toBe('draft-ready'); if (rendered.code !== 'draft-ready') return;
     expect((await helper.stages.evaluate({ ...submission, ...rendered, draft }, signal())).code).toBe('evaluated');
-    const envelope = 'Edit instruction:\n';
-    const dispatched = fetcher.mock.calls.map(call => {
-      const body = JSON.parse(String((call[1] as RequestInit).body)) as Readonly<{ input: readonly Readonly<{ content: readonly Readonly<{ type: string; text?: string }>[] }>[] }>;
-      const part = body.input[0]!.content.find(item => item.type === 'input_text' && item.text?.startsWith(`${envelope}{`));
-      const prompt = JSON.parse(part!.text!.slice(envelope.length)) as Readonly<{ purpose: string; clauses: readonly Readonly<{ clauseId: string }>[] }>;
-      return [prompt.purpose, prompt.clauses.map(clause => clause.clauseId)];
-    });
-    expect(dispatched).toEqual([['proposal', ['clause-1']], ['review', ['clause-1']]]);
+    expect(dispatchedClauseIds(fetcher)).toEqual([['proposal', ['clause-1']], ['review', ['clause-1']]]);
     // The review descriptor CP08 correlates against carries the same subset, so the two cannot
     // disagree about which clauses this submission put to the model.
     const semantic = (evaluate.mock.calls[0] as unknown as [unknown, { request: { clauses: readonly Readonly<{ clauseId: string }>[] } }])[1];
     expect(semantic.request.clauses.map(clause => clause.clauseId)).toEqual(['clause-1']);
     expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 2, modelAttemptsSpent: 1, automaticRevisionsSpent: 0 });
   });
+  /**
+   * R112. The same brief, with the carried clauses being ones the workflow already executed:
+   * nothing in it is unmet, so the runtime's carried-unmet set is empty and subtracting it returns
+   * all nine clauses — one more than a dispatched request may carry, so the wire refused the whole
+   * submission for work the person had already had. The interpretation states the subset instead,
+   * and it is bounded at eight because it is stated where that budget is spent.
+   */
+  it('dispatches this submission alone when the clauses carried into it are ones it already executed', async () => {
+    const { helper, request, fetcher, evaluate } = await fixture();
+    const current = request.brief.clauses[0]!;
+    const carried = Array.from({ length: 8 }, (_, index) => ({ ...current, clauseId: `executed-${index}`,
+      wording: `An earlier request this workflow already made ${index}`,
+      support: 'executable' as const, assessment: 'mechanically-verified' as const }));
+    const submission = { ...request, brief: { ...request.brief, clauses: [...carried, current] },
+      carriedUnmetClauseIds: [], submittedClauseIds: [current.clauseId] };
+    const review = await helper.prepareSharing(submission, { provider: 'openai', model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai }, new AbortController().signal);
+    if ('code' in review) throw new Error(review.reason);
+    expect(helper.approveSharing(review.token)).toBe(true);
+    const proposed = await helper.stages.propose(submission, signal());
+    expect(proposed.code).toBe('proposed'); if (proposed.code !== 'proposed') return;
+    const draft = proposed.drafts[0]!;
+    const rendered = await helper.stages.render({ ...submission, draft }, signal());
+    expect(rendered.code).toBe('draft-ready'); if (rendered.code !== 'draft-ready') return;
+    expect((await helper.stages.evaluate({ ...submission, ...rendered, draft }, signal())).code).toBe('evaluated');
+    expect(dispatchedClauseIds(fetcher)).toEqual([['proposal', ['clause-1']], ['review', ['clause-1']]]);
+    const semantic = (evaluate.mock.calls[0] as unknown as [unknown, { request: { clauses: readonly Readonly<{ clauseId: string }>[] } }])[1];
+    expect(semantic.request.clauses.map(clause => clause.clauseId)).toEqual(['clause-1']);
+  });
+
+  /**
+   * A stated set that is larger than one submission may carry is not a submitted set; the reader
+   * ignores it and the carried subtraction the host also supplied stands. Both channels are read
+   * here so the bound is the only thing separating the two answers.
+   */
+  it('ignores a stated set over the submission budget and keeps the subtraction the host supplied', async () => {
+    const { helper, request, fetcher } = await fixture();
+    const current = request.brief.clauses[0]!;
+    const extra = Array.from({ length: 8 }, (_, index) => ({ ...current, clauseId: `extra-${index}`,
+      wording: `Another part of this same request ${index}`, support: 'unsupported' as const, assessment: 'unserved' as const }));
+    const carried = { ...current, clauseId: 'carried-0', wording: 'An earlier request this workflow cannot execute',
+      operation: null, support: 'unsupported' as const, assessment: 'unserved' as const };
+    const clauses = [carried, current, ...extra];
+    const submission = { ...request, brief: { ...request.brief, clauses },
+      carriedUnmetClauseIds: [carried.clauseId, ...extra.slice(0, 1).map(clause => clause.clauseId)],
+      submittedClauseIds: clauses.slice(1).map(clause => clause.clauseId) };
+    expect(submission.submittedClauseIds).toHaveLength(9);
+    const review = await helper.prepareSharing(submission, { provider: 'openai', model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai }, new AbortController().signal);
+    if ('code' in review) throw new Error(review.reason);
+    expect(helper.approveSharing(review.token)).toBe(true);
+    const proposed = await helper.stages.propose(submission, signal());
+    expect(proposed.code).toBe('proposed');
+    expect(dispatchedClauseIds(fetcher)).toEqual([['proposal', ['clause-1', ...extra.slice(1).map(clause => clause.clauseId)]]]);
+  });
+
+  it('states which clauses a submission asked for, preferring the interpretation\u2019s own statement', async () => {
+    const { helper, request, local } = await fixture();
+    const base = { ...request, text: request.brief.originalText };
+    // A composed interpretation states nothing of its own — CP12 context clauses join a submission
+    // after the compiler has run — so the composition reads the fact off the two briefs instead.
+    const joined = { ...base.brief.clauses[0]!, clauseId: 'context-1', wording: 'A saved direction this project keeps' };
+    vi.mocked(local.interpret).mockImplementationOnce(async value => ({ code: 'interpreted', graph: value.graph,
+      brief: { ...value.brief, clauses: [...value.brief.clauses, joined] } }));
+    expect(await helper.stages.interpret(base, signal())).toMatchObject({ code: 'interpreted', submittedClauseIds: ['context-1'] });
+    // An interpretation that states its own set keeps it, whatever the two briefs look like.
+    const stated = { code: 'interpreted' as const, graph: base.graph, brief: base.brief, submittedClauseIds: ['clause-1'] };
+    vi.mocked(local.interpret).mockImplementationOnce(async () => stated);
+    expect(await helper.stages.interpret(base, signal())).toMatchObject({ submittedClauseIds: ['clause-1'] });
+  });
+
   it('answers the preflight for the request a propose stage will actually reserve', async () => {
     const { helper, request, approve } = await fixture(); await approve();
     for (let index = 0; index < 4; index++) expect((await helper.stages.propose(request, signal())).code).toBe('proposed');

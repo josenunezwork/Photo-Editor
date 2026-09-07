@@ -144,10 +144,16 @@ export interface CreativeAssignmentInputContextV1 {
   readonly parentBranchId: string | null;
   readonly decisionId: string | null;
 }
+/**
+ * R110: `capacity` is a resource limit — a photo, draft or buffer this device cannot carry — and
+ * `clause-budget` is the separate semantic limit on how much of a request one submission may
+ * carry (CP0 §35). They are different facts with different answers, so they are different reasons:
+ * splitting a request or withdrawing a part resolves the second and does nothing for the first.
+ */
 export type CreativeAssignmentRefusalV1 =
   | 'invalid-input' | 'unsupported' | 'needs-source' | 'needs-target' | 'needs-clarification'
   | 'stale-source' | 'stale-attempt' | 'stale-frame' | 'stale-region' | 'stale-context'
-  | 'ownership-changed' | 'proof-unavailable' | 'capacity' | 'cancelled' | 'busy'
+  | 'ownership-changed' | 'proof-unavailable' | 'capacity' | 'clause-budget' | 'cancelled' | 'busy'
   | 'permission-required' | 'allowance-exhausted' | 'provider-unavailable'
   | 'recovery-required' | 'publication-refused';
 export type CreativeAssignmentRefusedV1 = Readonly<{ code: 'refused'; reason: CreativeAssignmentRefusalV1 }>;

@@ -29,6 +29,7 @@ import {
 } from './assignmentLifecycle';
 import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
+import { creativeAssignmentSubmittedClauseIdsV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { decideCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDraftV1, seekCreativeAssignmentRevisionV1 } from '@/lib/automation/agent/creativePartner/assignmentRevisionPolicy';
@@ -402,7 +403,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         involvement: state.view.involvement.effective });
       // CP1 §5: `originalText` stays the assignment's first request. The words this submission is
       // actually making travel beside it, so a correction is never sent as the original instruction.
-      let request: CreativeAssignmentStageRequestV1 & Readonly<{ text: string; carriedUnmetClauseIds?: readonly string[] }> = { attempt, brief: initialBrief, graph: state.graph,
+      let request: CreativeAssignmentStageRequestV1 & Readonly<{ text: string; carriedUnmetClauseIds?: readonly string[]; submittedClauseIds?: readonly string[] }> = { attempt, brief: initialBrief, graph: state.graph,
         currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: contextSnapshot?.material ?? null, text: input.text };
       if (!await boundary(attempt)) return;
       const observed = await options.stages.observe(request, signal);
@@ -445,7 +446,14 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // listed, both unmet, identical in shape. So the very set decided here travels beside this
       // submission's words rather than being re-derived downstream, and the clauses that go out and
       // the clauses a review may settle are the ones this submission is answerable for.
-      request = { ...request, carriedUnmetClauseIds: Object.freeze([...carriedUnmetClauseIds]) };
+      // R112: which clauses those are is decided where the eight-clause budget is spent, so the
+      // interpretation states them and this request carries the statement on unchanged. A request
+      // that already carries one keeps it; an interpretation that states none — the demonstration
+      // route builds its own — falls back to the subtraction above, which is what it had before.
+      request = { ...request, carriedUnmetClauseIds: Object.freeze([...carriedUnmetClauseIds]),
+        submittedClauseIds: request.submittedClauseIds
+          ?? creativeAssignmentSubmittedClauseIdsV1(interpreted)
+          ?? Object.freeze(decidingBrief.clauses.map((clause) => clause.clauseId)) };
       update({ brief, execution: 'proposing' });
       if (!current(attempt)) return;
       const contextConflicts = creativeAssignmentContextConflictClauseIdsV1(decidingBrief);

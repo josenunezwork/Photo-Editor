@@ -206,7 +206,7 @@ function input(value: unknown): boolean {
   }
 }
 
-const REFUSALS = 'invalid-input|unsupported|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused';
+const REFUSALS = 'invalid-input|unsupported|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|clause-budget|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused';
 
 function evidence(value: unknown): boolean {
   if (!isExactDataRecord(value)) return false;
