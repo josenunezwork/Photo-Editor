@@ -2022,7 +2022,22 @@ export function AutomationJobsDialog({
                 className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-hover hover:text-primary"
                 type="button"
               >
-                <X aria-hidden="true" className="h-5 w-5" />
+                {/*
+                  R74 — the icon must not be the hit target. While the batch
+                  runner is opening or closing its disposable document tabs,
+                  `CanvasView` blocks `pointerdown`/`click` globally and exempts
+                  only automation-workspace targets, and that exemption
+                  (`isAutomationWorkspaceTarget`) requires an `HTMLElement`. An
+                  `<svg>`/`<path>` is an `SVGElement`, so a click landing on the
+                  icon was refused the exemption, cancelled at `pointerdown`, and
+                  never became a `click` at all — the inbox stayed open with no
+                  actionability error to show for it. Keeping the icon out of
+                  hit testing makes the button itself the target, which is the
+                  `HTMLElement` inside `data-automation-workspace-host` the
+                  exemption was written for. `AutomationJobsDialog.test.ts` pins
+                  both halves.
+                */}
+                <X aria-hidden="true" className="pointer-events-none h-5 w-5" />
               </button>
             </Dialog.Close>
           </header>

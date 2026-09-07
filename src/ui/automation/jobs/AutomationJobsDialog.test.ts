@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
+import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import {
   clearInteractiveAgentRunRecoveryBridgeForTests,
@@ -652,5 +653,46 @@ describe('CR8 — the Jobs card mounts the pixel-check disclosure without changi
     expect(source).toContain('criticSummary={criticSummary}');
     expect(source).toContain('useAutomationJobTerminalCriticSummary(job, displayName)');
     expect(source).not.toMatch(/message=\{liveStatus\s*\+/u);
+  });
+});
+
+describe('R74 — the inbox header Close control is reachable while the batch runner churns tabs', () => {
+  const source = readFileSync(
+    join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'),
+    'utf8',
+  );
+
+  /** The `Dialog.Close` block, from its aria-label to the end of the control. */
+  const closeControl = source.slice(
+    source.indexOf('aria-label="Close automation jobs"'),
+    source.indexOf('</Dialog.Close>'),
+  );
+
+  it('keeps the close icon out of hit testing, so the button itself is the event target', () => {
+    // Not decoration: `CanvasView`'s tab-transition guard cancels `pointerdown`
+    // globally and exempts only `isAutomationWorkspaceTarget`, which requires an
+    // `HTMLElement`. An `<svg>`/`<path>` target is refused the exemption and the
+    // press never becomes a click.
+    expect(closeControl).toContain('aria-label="Close automation jobs"');
+    expect(closeControl).toMatch(/<X\b[^>]*className="[^"]*pointer-events-none/u);
+  });
+
+  it('states the exemption the icon rule depends on: an SVG target is not exempt, the button is', () => {
+    // The production predicate, not a restatement of it. If `keymap` ever
+    // accepts an `Element`, this goes red and the class above can be dropped.
+    const host = document.createElement('div');
+    host.setAttribute('data-automation-workspace-host', 'true');
+    const button = document.createElement('button');
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    icon.append(path);
+    button.append(icon);
+    host.append(button);
+    document.body.append(host);
+
+    expect(isAutomationWorkspaceTarget(button)).toBe(true);
+    expect(isAutomationWorkspaceTarget(path)).toBe(false);
+
+    host.remove();
   });
 });
