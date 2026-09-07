@@ -157,7 +157,12 @@
         "src/lib/automation/agent/creativePartner/resources/resourceAdmission.test.ts",
         "src/automationRuntime/creativePartner/previewSchedulerPort.ts",
         "src/automationRuntime/creativePartner/previewSchedulerPort.test.ts",
-        "experiments/cp10/cp10-tile.agent-run.browser.spec.ts"
+        "experiments/cp10/cp10-tile.agent-run.browser.spec.ts",
+        "src/engine/Compositor.ts",
+        "src/engine/gl/creativePartnerCaptureLease.ts",
+        "src/engine/gl/creativePartnerCaptureLease.test.ts",
+        "src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts",
+        "src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.test.ts"
       ]
     },
     "CP12": {
@@ -430,7 +435,6 @@
       "agent": "cp_graphs",
       "worktree": "/private/tmp/cp-native-masks",
       "files": [
-        "src/engine/Compositor.ts",
         "src/engine/Compositor.adjustmentMasks.parity.browser.test.ts"
       ]
     },
@@ -451,7 +455,10 @@
         "src/ui/layout/commandPaletteAgentOffer.test.ts",
         "src/ui/panels/AutomationPanel.tsx",
         "src/ui/hub/ProjectHub.tsx",
-        "src/ui/hub/ProjectHub.ask.test.tsx"
+        "src/ui/hub/ProjectHub.ask.test.tsx",
+        "src/state/slices/workspaceSlice.ts",
+        "src/state/slices/workspaceSlice.ask.test.ts",
+        "src/state/editorStore.ts"
       ]
     }
   }
