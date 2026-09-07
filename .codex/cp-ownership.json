@@ -352,7 +352,9 @@
         "src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts",
         "src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts",
         "src/ui/canvas/agent/partner/creativePartnerContextHost.ts",
-        "src/ui/canvas/agent/partner/creativePartnerContextHost.test.ts"
+        "src/ui/canvas/agent/partner/creativePartnerContextHost.test.ts",
+        "src/ui/automation/agentRun/AgentRunWorkspace.tsx",
+        "src/ui/automation/agentRun/AgentRunWorkspace.test.tsx"
       ]
     },
     "CP07": {
@@ -406,7 +408,8 @@
         "src/lib/automation/agent/creativePartner/existingGraphAdmission.test.ts",
         "src/lib/automation/agent/creativePartner/existingGraphSnapshot.ts",
         "src/lib/automation/agent/creativePartner/existingGraphSnapshot.test.ts",
-        "src/ui/canvas/agent/cp11ExistingGraph.parity.browser.test.ts"
+        "src/ui/canvas/agent/cp11ExistingGraph.parity.browser.test.ts",
+        "src/ui/canvas/agent/cp11MaskedRegions.parity.browser.test.ts"
       ]
     },
     "CP15": {
