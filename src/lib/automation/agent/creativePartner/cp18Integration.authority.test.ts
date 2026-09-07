@@ -5,6 +5,7 @@ import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/ag
 import { canonicalCreativeAssignmentGraphV1, createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, verifyCreativeAssignmentDraftV1 } from './assignmentCanonical';
 import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1 } from './assignmentValidation';
 import { compileCreativeAssignmentGraphV1, creativeAssignmentPreparedGraphsMatchV1 } from './ownedGraphCompiler';
+import { creativeAssignmentGraphSupportV1 } from './capabilityRelease';
 import { createCreativePartnerProviderLedgerV1 } from './providerLedger';
 import { createRegionReviewControllerV1 } from './regions/regionReviewController';
 import { regionDescriptorMatchesMaskV1 } from './regions/regionAdmission';
@@ -31,7 +32,8 @@ function fixture(regional = true) {
       { instanceId: 'cp18-color', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 150, tintPermille: 0 },
       ...(regional ? [{ instanceId: 'cp18-area-color', scope: { kind: 'region' as const, regionId: region.regionId }, kind: 'temperature' as const, temperaturePermille: -100, tintPermille: 0 }] : []),
     ], regions: regional ? [region] : [], protection: null };
-  const ownedIds: CreativeAssignmentNativeIdsV1 = { baseLayerId: 'cp18-base', adjustmentLayerId: null, globalEffects: [
+  const ownedIds: CreativeAssignmentNativeIdsV1 = { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null,
+    baseLayerId: 'cp18-base', adjustmentLayerId: null, globalEffects: [
     { instanceId: 'cp18-light', effectId: 'cp18-global-e' }, { instanceId: 'cp18-color', effectId: 'cp18-global-t' },
   ], regionCarriers: regional ? [{ regionId: region.regionId, layerId: 'cp18-carrier', inheritedEffects: [
     { instanceId: 'cp18-light', effectId: 'cp18-inherited-e' }, { instanceId: 'cp18-color', effectId: 'cp18-inherited-t' },
@@ -64,22 +66,27 @@ describe('CP18 independent parser, canonical graph and native compiler join', ()
     expect(f.document.layers[0]!.effects).toEqual([]);
   });
 
-  it('keeps structural expressibility separate from W1 compiler qualification', () => {
+  it('keeps expanded compiler support separate from W1 host admission and raster protection refusal', () => {
     const f = fixture(false);
     const later: CreativeAssignmentGraphV1 = { ...f.graph, operations: [
       { instanceId: 'cp18-vibrance', scope: { kind: 'whole-photo' }, kind: 'vibrance', vibrancePermille: 100, saturationPermille: 0 },
     ] };
     expect(parseCreativeAssignmentGraphV1(later)).not.toBeNull();
-    expect(compileCreativeAssignmentGraphV1({ ...f.input, graph: later,
-      ownedIds: { ...f.input.ownedIds, globalEffects: [{ instanceId: 'cp18-vibrance', effectId: 'cp18-v' }] } }))
-      .toEqual({ code: 'refused', reason: 'unsupported' });
+    const compiled = compileCreativeAssignmentGraphV1({ ...f.input, graph: later,
+      ownedIds: { ...f.input.ownedIds, globalEffects: [{ instanceId: 'cp18-vibrance', effectId: 'cp18-v' }] } });
+    expect(compiled.code).toBe('compiled');
+    if (compiled.code === 'compiled') expect(compiled.document.layers[0]!.effects)
+      .toMatchObject([{ id: 'cp18-v', type: 'vibrance', params: { vibrance: .1, saturation: 0 } }]);
+    expect(creativeAssignmentGraphSupportV1({ graph: later, source: f.source }))
+      .toEqual({ support: 'guided', profileId: 'w1-local-v1', nativeProofRequired: true });
     const protectionRegion = { ...f.region, polarity: 'protect-inside' as const };
     const protection: CreativeAssignmentGraphV1 = { ...f.graph, operations: [], regions: [protectionRegion], protection: {
       regionId: protectionRegion.regionId, referenceBranchId: protectionRegion.referenceBranchId,
       referenceFrameId: protectionRegion.referenceFrameId, referenceGraphDigest: 'c'.repeat(64),
     } };
     expect(parseCreativeAssignmentGraphV1(protection)).not.toBeNull();
-    expect(compileCreativeAssignmentGraphV1({ ...f.input, graph: protection, regions: protection.regions }).code).toBe('refused');
+    expect(compileCreativeAssignmentGraphV1({ ...f.input, graph: protection, regions: protection.regions }))
+      .toEqual({ code: 'refused', reason: 'unsupported' });
   });
 
   it('keeps invalid mask encoding and operation order out of the canonical draft path', async () => {
