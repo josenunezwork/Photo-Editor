@@ -82,8 +82,13 @@ async function openProjectsSection(page: Page): Promise<Locator> {
 async function openProjectDetail(page: Page, projectId: string): Promise<Locator> {
   const detail = page.locator(`[data-project-detail="${projectId}"]`);
   // Returning from the editor re-enters the hub on the detail it left, so the
-  // card grid is not on screen at all. Take the card route only when needed.
+  // card grid is not on screen at all. Leave any other project's detail first,
+  // then take the card route.
   if ((await detail.count()) === 0 || !(await detail.isVisible())) {
+    const back = page.locator('[data-project-detail-back="true"]');
+    if (await back.isVisible()) {
+      await back.click();
+    }
     const section = await openProjectsSection(page);
     const card = section.locator(`[data-project-card="${projectId}"]`);
     await expect(card).toBeVisible();
@@ -215,6 +220,23 @@ test('states the honest inbox position instead of replacing a standing brief tha
 }) => {
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
+  // Two projects, and the open document belongs to the OTHER one. That is what
+  // makes this a membership test rather than a "no document at all" test: with
+  // a live document on screen, `setHubOpen(false)` would actually work, so a
+  // handoff that ignored project membership would visibly reveal the goal here.
+  const other = await libraryApi(page).createProject('Standing Brief Bystander');
+  const otherDetail = await openProjectDetail(page, other.id);
+  await dropImagePngsOnto(page, otherDetail, ['bystander-source.png']);
+  await expect(otherDetail.locator('[data-project-doc-tile]')).toHaveCount(1);
+  await otherDetail
+    .locator('[data-project-doc-tile]')
+    .first()
+    .getByRole('button', { name: /^Open / })
+    .click();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+  await expect.poll(async () => (await getStatus(page)).document !== null).toBe(true);
+  await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+
   const project = await libraryApi(page).createProject(PROJECT_NAME);
   const detail = await openProjectDetail(page, project.id);
   const editor = await openBriefEditor(detail);
@@ -223,8 +245,8 @@ test('states the honest inbox position instead of replacing a standing brief tha
   const publish = editor.locator('[data-project-brief-publish="true"]');
   await publish.click();
 
-  // No document of this project is open, so the goal is NOT revealed: the hub
-  // stays where it is and the legacy workspace never takes the surface.
+  // The open document is not a member of this project, so the goal is NOT
+  // revealed: the hub keeps the surface and the legacy workspace never takes it.
   await expect(editor.locator('[data-project-brief-notice="success"]')).toBeVisible();
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
   await expect(
