@@ -41,6 +41,15 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
  * the same subtree change that reflows the header would take the unsent words with it.
  * Every control keeps its 44 × 44 floor; the compaction comes from sharing lines, never
  * from shrinking a target.
+ *
+ * R72 (2026-09-07) — compaction alone was not enough at 1440 × 500, where the editor
+ * column leaves the band 132 px against this header's compacted 167 px and the
+ * involvement selector scrolls out of reach. The 640 px below is now also the height
+ * at which the whole workspace presents as a sheet
+ * (`AGENT_WORKSPACE_SHORT_MAX_HEIGHT`, `agentWorkspaceUsesSheet`), so the compacted
+ * header is measured against the full layout height rather than what the column has
+ * left over. Keep the two numbers equal: a header that compacted at a height the shell
+ * still laid out as a column would be back to giving its own controls away.
  */
 export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, bodyId, conversationButtonRef }: AskHeaderProps) {
   const labels: Readonly<Record<AskBody, string>> = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };

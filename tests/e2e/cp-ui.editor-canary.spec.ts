@@ -16,8 +16,12 @@ const LAYOUTS = [
   { height: 900, label: '1440 x 900 laptop', width: 1440 },
   { height: 900, label: '900 narrow breakpoint', width: 900 },
   { height: 500, label: '1440 at 200% browser zoom', width: 720 },
-  // CP1 §3's compacted chrome at full desktop width: the Ask column, not the narrow
-  // sheet, on a shell only 500 px tall. This is where the header used to hide the
+  // The column side of CP1 §3's height rule, and the guard on its upper edge: a desktop
+  // 60 px above the 640 px short-viewport threshold still stages the canvas beside the
+  // column. Raising that threshold would take this row's canvas away and say so here.
+  { height: 700, label: '1440 x 700 above the short threshold', width: 1440 },
+  // The sheet side. Full desktop width on a shell only 500 px tall: wide enough for the
+  // column and too short to hold it, which is where the header used to hide the
   // involvement selector, the view switcher and Show Editor Panels behind its own scroll.
   { height: 500, label: '1440 x 500 short desktop', width: 1440 },
   { height: 812, label: '375 phone', width: 375 },
@@ -72,45 +76,59 @@ async function reachOf(locator: Locator): Promise<Reach> {
  * says so, and so does a new regression at any other size.
  *
  * `jobs` is the launcher itself, pinned so the escape above cannot be "solved"
- * by putting it somewhere a person cannot press. Inside the narrow sheet it is
- * legitimately covered: below the 899 px agent breakpoint Ask is an
- * `aria-modal` sheet and everything behind it is meant to be out of reach.
+ * by putting it somewhere a person cannot press. Inside the sheet it is
+ * legitimately covered: a viewport that fails either axis of
+ * `agentWorkspaceUsesSheet` — below the 899 px agent breakpoint, or at or below
+ * the 640 px short-viewport height — makes Ask an `aria-modal` sheet, and
+ * everything behind it is meant to be out of reach. That is why 1440 × 500's
+ * `jobs` moved from `reachable` to `covered by other chrome` with R72: the
+ * launcher did not move, the surface in front of it did.
  */
 const EXPECTED_REACH: Readonly<Record<string, Readonly<Record<string, Reach>>>> = {
   '1440 x 1000 suite desktop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '1440 x 900 laptop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '900 narrow breakpoint': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '1440 at 200% browser zoom': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 500 short desktop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 700 above the short threshold': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 500 short desktop': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '375 phone': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '320 reflow floor': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
 };
 
 /**
- * R40, pinned exactly for the same reason the reach table is, and pinned honestly.
+ * R40 and R72, pinned exactly for the same reason the reach table is, and pinned
+ * honestly.
  *
  * Before the compacted chrome, BOTH 500 px-tall layouts scrolled their headers, and at
  * 1440 × 500 the shared switcher and Show Editor Panels were `covered by other chrome`
- * — measured 2026-09-07, header 178/212 at 720 × 500 and 70/212 at 1440 × 500. Both are
- * repaired here in the way that matters: every control in the reach table above is
- * `reachable` at every size, and at 200% browser zoom the header now fits outright
- * (160/160, down from 212 intrinsic, after identity, scope and the photo name became
- * one block). The surviving overflow is the one CP1 §3 calls secondary.
+ * — measured 2026-09-07, header 178/212 at 720 × 500 and 70/212 at 1440 × 500. The
+ * compaction repaired the 200% zoom row outright (160/160, down from 212 intrinsic,
+ * after identity, scope and the photo name became one block) and left 1440 × 500 at
+ * 132 px of band against a 167 px header: the involvement selector, deliberately last
+ * in the header, was what the band gave back.
  *
- * `scrolls` at 1440 × 500 is a measurement, not an aspiration: 132 px of band against a
- * 167 px header. In the editor column the shell keeps roughly 400 px for the whole Ask
- * surface and the one decision and the composer take most of it, so the involvement
- * selector — deliberately last in the header — is what the band gives back. Closing it
- * needs a layout decision this lane does not own (a short-viewport sheet presentation in
- * `AgentWorkspaceShell`); it is not closed by shrinking a 44 × 44 target, which the
- * floors below would catch anyway.
+ * R72 closes that 35 px the way CP1 §3 §Desktop names — "first reduce the panel toward
+ * its minimum, then use sheet presentation when layout cannot satisfy that constraint"
+ * — by asking the question about height too. Measured in the column at 1440 px wide on
+ * 2026-09-07: 640 px of viewport height holds the header with 105 px of body slack,
+ * 540 px holds it with 5 px, 520 px is 15 px short (152/167) and 500 px is 35 px short
+ * (132/167). The threshold is the 640 px the chrome already compacts at rather than
+ * that 535 px cliff, because the cliff is the cliff for a 101 px Keep card and the
+ * compacted decision band is capped at 40% of the surface. At or below it the shell
+ * presents the sheet, whose full layout height fits the same header at 160/160.
+ *
+ * `scrolls` at 1440 × 700 is the remaining measurement, not an aspiration: above the
+ * threshold the chrome does NOT compact, so the band holds 175 px against the full
+ * 248 px header. Every control there is still `reachable` — the row is pinned so that a
+ * change to either threshold has to come here and say what it did.
  */
 const EXPECTED_HEADER: Readonly<Record<string, HeaderBand>> = {
   '1440 x 1000 suite desktop': 'fits',
   '1440 x 900 laptop': 'fits',
   '900 narrow breakpoint': 'fits',
   '1440 at 200% browser zoom': 'fits',
-  '1440 x 500 short desktop': 'scrolls',
+  '1440 x 700 above the short threshold': 'scrolls',
+  '1440 x 500 short desktop': 'fits',
   '375 phone': 'fits',
   '320 reflow floor': 'fits',
 };
@@ -152,7 +170,10 @@ const EXPECTED_LAUNCHER_BAND: Readonly<Record<string, LauncherBand>> = {
   '1440 x 900 laptop': 'clear of the Ask column',
   '900 narrow breakpoint': 'clear of the Ask column',
   '1440 at 200% browser zoom': 'behind the modal sheet',
-  '1440 x 500 short desktop': 'clear of the Ask column',
+  '1440 x 700 above the short threshold': 'clear of the Ask column',
+  // R72 — the launcher did not move here; Ask did. A short desktop is a sheet now, and
+  // the launcher is behind it exactly as it is at every other sheet size.
+  '1440 x 500 short desktop': 'behind the modal sheet',
   '375 phone': 'behind the modal sheet',
   '320 reflow floor': 'behind the modal sheet',
 };

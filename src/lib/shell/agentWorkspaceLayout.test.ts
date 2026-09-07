@@ -6,11 +6,14 @@ import {
   AGENT_WORKSPACE_MAX_WIDTH,
   AGENT_WORKSPACE_MIN_WIDTH,
   AGENT_WORKSPACE_REGION_IDS,
+  AGENT_WORKSPACE_SHORT_MAX_HEIGHT,
   agentWorkspaceRegionLabel,
+  agentWorkspaceUsesSheet,
   clampAgentWorkspaceWidth,
   closeAgentWorkspace,
   isAgentWorkspaceRegionId,
   isNarrowAgentWorkspace,
+  isShortAgentWorkspace,
   loadAgentWorkspaceLedgerOpen,
   loadAgentWorkspaceWidth,
   openAgentWorkspace,
@@ -67,6 +70,30 @@ describe('agent workspace column sizing', () => {
     expect(isNarrowAgentWorkspace(899)).toBe(true);
     expect(isNarrowAgentWorkspace(900)).toBe(false);
     expect(isNarrowAgentWorkspace(Number.NaN)).toBe(false);
+  });
+
+  /**
+   * R72. The height half of the same question, and it has to stay the number the
+   * chrome itself compacts at: AskHeader, AskWorkspaceFrame and the composer all
+   * key their short-viewport rules to `@media (max-height: 640px)`, and a sheet
+   * threshold that disagreed with them would compact the chrome at one height and
+   * give it the room at another.
+   */
+  it('treats the column as too short to hold header, decision and composer at or below 640 px', () => {
+    expect(AGENT_WORKSPACE_SHORT_MAX_HEIGHT).toBe(640);
+    expect(isShortAgentWorkspace(640)).toBe(true);
+    expect(isShortAgentWorkspace(641)).toBe(false);
+    expect(isShortAgentWorkspace(Number.NaN)).toBe(false);
+  });
+
+  it('presents as a sheet when either axis fails, and as a column only when both hold', () => {
+    // The R72 viewport itself: wide enough for the column, too short for it.
+    expect(agentWorkspaceUsesSheet(1440, 500)).toBe(true);
+    // Narrow and tall stays the sheet it already was.
+    expect(agentWorkspaceUsesSheet(899, 1000)).toBe(true);
+    // A short desktop just above the threshold keeps its column and its canvas.
+    expect(agentWorkspaceUsesSheet(1440, 700)).toBe(false);
+    expect(agentWorkspaceUsesSheet(900, 900)).toBe(false);
   });
 });
 

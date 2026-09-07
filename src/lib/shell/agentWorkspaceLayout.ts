@@ -38,6 +38,33 @@ export const AGENT_WORKSPACE_KEYBOARD_LARGE_STEP = 48;
  */
 export const AGENT_WORKSPACE_NARROW_MAX_WIDTH = 899;
 
+/**
+ * The height half of the same rule (R72, ledger decision 5 of 2026-09-07).
+ *
+ * CP1 §3 asks for the panel to be reduced toward its minimum first and for
+ * sheet presentation only "when layout cannot satisfy that constraint" — and
+ * the constraint is not only horizontal. In the column the Ask surface is the
+ * layout viewport minus roughly 109 px of editor chrome, and the compacted
+ * chrome still needs the header's 167 px, the composer's 127 px, one decision
+ * (101 px for a Keep card) and the body's 32 px compacted floor. Measured in
+ * Chromium at 1440 px wide on 2026-09-07: 540 px of viewport height fits with
+ * 5 px of body slack, 520 px is 15 px short (header band 152 against 167) and
+ * 500 px is 35 px short (132 against 167) — so the header withdraws the
+ * involvement selector, which CP1 §3 calls secondary, exactly as R72 reported.
+ *
+ * The threshold is 640 rather than that measured 535 px cliff for two reasons.
+ * 535 is the cliff for *today's* 101 px decision card; the compacted decision
+ * band is capped at 40% of the surface and a partial-result card measures 133 px
+ * on the phone rows, so a threshold at the cliff would scroll the header again
+ * the first time a taller decision is on screen. And 640 is already THE
+ * short-viewport number in this experience — AskHeader's involvement-meaning
+ * rule, AskWorkspaceFrame's body floor and decision cap and the composer's own
+ * compaction are all `@media (max-height: 640px)`. One threshold, one meaning:
+ * at or below it the chrome compacts *and* the workspace presents as a sheet,
+ * which is the full layout height rather than what the editor column leaves.
+ */
+export const AGENT_WORKSPACE_SHORT_MAX_HEIGHT = 640;
+
 const AGENT_WORKSPACE_WIDTH_KEY = 'gimpshop:agentWorkspaceWidth';
 const AGENT_WORKSPACE_LEDGER_KEY = 'gimpshop:agentWorkspaceLedgerOpen';
 
@@ -54,6 +81,22 @@ export function clampAgentWorkspaceWidth(width: number): number {
 
 export function isNarrowAgentWorkspace(width: number): boolean {
   return Number.isFinite(width) && width <= AGENT_WORKSPACE_NARROW_MAX_WIDTH;
+}
+
+export function isShortAgentWorkspace(height: number): boolean {
+  return Number.isFinite(height) && height <= AGENT_WORKSPACE_SHORT_MAX_HEIGHT;
+}
+
+/**
+ * Whether the workspace presents as a sheet over the canvas instead of a column
+ * beside it. Both halves of the question are asked here, in one place, so a
+ * consumer cannot read one and forget the other: a viewport can fail to hold
+ * the column by being too narrow for a usable stage beside it, or by being too
+ * short to hold the header, one decision and the composer at once. Pure on
+ * purpose — the caller supplies the viewport it is actually laying out for.
+ */
+export function agentWorkspaceUsesSheet(width: number, height: number): boolean {
+  return isNarrowAgentWorkspace(width) || isShortAgentWorkspace(height);
 }
 
 export function loadAgentWorkspaceWidth(): number {

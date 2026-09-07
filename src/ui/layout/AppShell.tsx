@@ -53,7 +53,7 @@ import {
   AGENT_WORKSPACE_MIN_WIDTH,
   AGENT_WORKSPACE_DEFAULT_WIDTH,
   clampAgentWorkspaceWidth,
-  isNarrowAgentWorkspace,
+  agentWorkspaceUsesSheet,
   useAgentWorkspaceStore,
 } from '@/lib/shell/agentWorkspaceLayout';
 import {
@@ -461,15 +461,17 @@ export function AppShell() {
       documentId: null,
       documentReplacementEpoch: useEditorStore.getState().documentReplacementEpoch,
     }) : null);
-  const narrowAgentViewport = useNarrowAgentViewport();
+  const agentSheetViewport = useAgentSheetViewport();
   const agentWorkspaceMounted =
     AgentWorkspaceShell !== null && agentWorkspaceOpen;
   const agentWorkspaceActive =
     agentWorkspaceMounted && !zenMode && !hubOpen;
   const agentManualPanelsActive = agentWorkspaceActive && agentEditorPanelsVisible;
-  // Below ~900 px there is no canvas left to stage beside a 380 px column, so
-  // the workspace presents as a full-height sheet over the canvas instead.
-  const agentWorkspacePresentation: 'column' | 'sheet' = narrowAgentViewport
+  // Below ~900 px there is no canvas left to stage beside a 380 px column, and
+  // at or below 640 px of height the column cannot hold the header, the one
+  // decision and the composer at once, so the workspace presents as a
+  // full-height sheet over the canvas instead.
+  const agentWorkspacePresentation: 'column' | 'sheet' = agentSheetViewport
     ? 'sheet'
     : 'column';
   /**
@@ -1132,23 +1134,32 @@ function ServiceWorkerUpdateBanner() {
  * IMP30 Lane A — the agent column's own breakpoint. It is wider than the
  * dock's because the column has a 380 px floor: below ~900 px there is not
  * enough canvas left to be a stage, so the workspace becomes a sheet.
+ *
+ * R72 (2026-09-07) — and the same question asked vertically. A 1440 × 500
+ * desktop is wide enough for the column and too short for what the column has
+ * to hold: measured, the header band gave back 35 px of its own controls there
+ * rather than push the one decision or the composer off screen. At or below
+ * `AGENT_WORKSPACE_SHORT_MAX_HEIGHT` the sheet's full layout height is what
+ * satisfies CP1 §3, so the presentation rule reads both axes. `resize` already
+ * fires for a height change, so the listener below is unchanged.
  */
 // ── 7. Responsive Workspace Controls ──────────────────────────────────────────
 
-function useNarrowAgentViewport(): boolean {
-  const [narrow, setNarrow] = useState(
+function useAgentSheetViewport(): boolean {
+  const [sheet, setSheet] = useState(
     () =>
-      typeof window !== 'undefined' && isNarrowAgentWorkspace(window.innerWidth),
+      typeof window !== 'undefined'
+      && agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight),
   );
 
   useEffect(() => {
-    const update = () => setNarrow(isNarrowAgentWorkspace(window.innerWidth));
+    const update = () => setSheet(agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight));
     update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
 
-  return narrow;
+  return sheet;
 }
 
 /**
