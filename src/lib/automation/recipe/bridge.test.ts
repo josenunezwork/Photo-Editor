@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AUTOMATION_BRIDGE_SELF_TEST_RECIPE,
@@ -13,6 +13,8 @@ import {
   automationBridgeHealth,
   automationInstalledBrowserApiMethods,
   automationSurfaceMismatch,
+  awaitSeriesRunnerHold,
+  holdSeriesRunner,
 } from './bridge';
 import { AUTOMATION_COMMAND_MANIFEST } from './commandManifest';
 import { validateAutomationRecipe } from './recipeValidation';
@@ -243,5 +245,100 @@ describe('automation bridge contract', () => {
     expect(automationInstalledBrowserApiMethods(api)).toContain('smuggledHelper');
     expect(automationInstalledBrowserApiMethods(undefined)).toEqual([]);
     expect(automationInstalledBrowserApiMethods(null)).toEqual([]);
+  });
+});
+
+/**
+ * R113 — the development-only hold the two `canvas-reply-project-rollout` Stop
+ * cases need. These prove the primitive: that a runner awaiting the gate really
+ * is suspended until the release runs, that the release is idempotent, that a
+ * second hold cannot leave an orphan gate behind, and that a development build
+ * installs the entry point a Playwright case reaches through `window`.
+ *
+ * The production half of the contract is not a unit-test claim: `import.meta.env.DEV`
+ * is true under this runner, so it is proven instead by grepping a real
+ * production bundle for `gimpshop-series-runner-hold-v1` and
+ * `__gimpshopSeriesRunnerHold` and finding neither.
+ */
+describe('development-only series runner hold', () => {
+  afterEach(() => {
+    // A leaked gate would hang the next case rather than fail it.
+    holdSeriesRunner()();
+    vi.unstubAllGlobals();
+  });
+
+  it('resolves at once when no hold is taken', async () => {
+    await expect(awaitSeriesRunnerHold()).resolves.toBeUndefined();
+  });
+
+  it('suspends a runner at a target boundary until the hold is released', async () => {
+    const release = holdSeriesRunner();
+    let resumed = false;
+    const suspended = awaitSeriesRunnerHold().then(() => {
+      resumed = true;
+    });
+
+    // Enough turns for any accidental immediate resolution to have run.
+    for (let turn = 0; turn < 8; turn += 1) {
+      await Promise.resolve();
+    }
+
+    expect(resumed).toBe(false);
+
+    release();
+    await suspended;
+
+    expect(resumed).toBe(true);
+  });
+
+  it('releases idempotently and hands a second hold the same release', async () => {
+    const first = holdSeriesRunner();
+    const second = holdSeriesRunner();
+
+    expect(second).toBe(first);
+
+    first();
+    first();
+    second();
+
+    await expect(awaitSeriesRunnerHold()).resolves.toBeUndefined();
+  });
+
+  it('does not let a stale release open a hold taken after it', async () => {
+    const stale = holdSeriesRunner();
+    stale();
+
+    const current = holdSeriesRunner();
+    // The stale release must be inert: a runner that reaches the boundary AFTER
+    // it ran is the one this guard protects, so the wait starts after the call.
+    stale();
+
+    let resumed = false;
+    const suspended = awaitSeriesRunnerHold().then(() => {
+      resumed = true;
+    });
+
+    for (let turn = 0; turn < 8; turn += 1) {
+      await Promise.resolve();
+    }
+
+    expect(resumed).toBe(false);
+
+    current();
+    await suspended;
+
+    expect(resumed).toBe(true);
+  });
+
+  it('installs the development entry point on window', async () => {
+    const installed: Record<string, unknown> = {};
+    vi.stubGlobal('window', installed);
+    vi.resetModules();
+
+    const fresh = await import('./bridge');
+
+    expect(installed.__gimpshopSeriesRunnerHold).toBe(fresh.holdSeriesRunner);
+
+    vi.resetModules();
   });
 });

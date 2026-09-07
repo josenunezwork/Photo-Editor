@@ -8,6 +8,7 @@ import type { SeriesNativeArtifactEvidenceV1 } from '@/lib/automation/agent/crea
 import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb';
 import { saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
+import { holdSeriesRunner } from '@/lib/automation/recipe/bridge';
 import { createCreativePartnerSeriesRuntimeV1, type CreativePartnerSeriesRuntimeDepsV1, type SeriesPreparationConfigurationV1 } from './creativePartnerSeriesRuntime';
 
 async function fixture(targetCount = 3, excludedRefIds: readonly string[] = ['target-3'], anchorRefId = 'target-2') {
@@ -216,6 +217,35 @@ describe('application-owned draft-first series runtime', () => {
     expect(f.runtime.getSnapshot().journal?.status).toBe('stopped');
     expect(f.runtime.getSnapshot().journal?.targets.map(target => target.status)).toEqual(['committed', 'not-dispatched']);
     expect(f.deps.publish).toHaveBeenCalledTimes(1); f.runtime.dispose();
+  });
+
+  /**
+   * R113 — the development-only bridge hold, read at every target boundary.
+   * The case above proves Stop DURING a transaction; this one proves the state
+   * the two `canvas-reply-project-rollout` Stop cases could never reach
+   * deterministically on a loaded machine: Stop landing while the runner has
+   * committed nothing at all, with every source still untouched.
+   */
+  it('a development-only hold suspends Keep before its first target, so a Stop taken while held commits nothing', async () => {
+    const f = await fixture(); await prepareReview(f);
+    const before = structuredClone(f.project);
+    const release = holdSeriesRunner();
+    try {
+      const keeping = f.runtime.keep();
+      // The journal is written before the target loop; reaching it proves the
+      // runner is suspended AT the first target boundary, not short of it.
+      await vi.waitFor(() => expect(f.runtime.getSnapshot().journal).not.toBeNull());
+      expect(f.native.publication.rebuild).not.toHaveBeenCalled();
+      expect(f.deps.publish).not.toHaveBeenCalled();
+      f.runtime.stop();
+      release();
+      expect(await keeping).toBe(true);
+      expect(f.native.publication.rebuild).not.toHaveBeenCalled();
+      expect(f.deps.publish).not.toHaveBeenCalled();
+      expect(f.runtime.getSnapshot().journal?.status).toBe('stopped');
+      expect(f.runtime.getSnapshot().journal?.targets.map(target => target.status)).toEqual(['not-dispatched', 'not-dispatched']);
+      expect(f.project.documents).toEqual(before.documents);
+    } finally { release(); f.runtime.dispose(); }
   });
 
   it('uncertain publication blocks remaining work and cannot be retried by another Keep', async () => {

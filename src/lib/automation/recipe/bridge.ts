@@ -235,3 +235,107 @@ export function automationBridgeHealth(input: AutomationBridgeHealthInput): Auto
         : 'Bridge not ready yet.',
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Development-only series-runner hold (R113)                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * R113 — a development-only hold on the automation bridge, so a Playwright case
+ * can press Stop while a series runner still has uncommitted targets.
+ *
+ * ## Why a hold exists at all
+ * The two `canvas-reply-project-rollout` Stop cases assert that a stopped
+ * series job parks as `interrupted` with every uncommitted source preserved.
+ * That assertion is only reachable while work remains: a runner that has
+ * already committed every accepted target truthfully reports `succeeded`, and
+ * the case proves nothing. Lane test-hardening's warmed press narrowed the
+ * window to a ~30× margin and the race still returned about one run in three
+ * (root findings R93 and R113), because the contended resource is the page's
+ * main thread — the same thread Playwright's actionability polling needs — not
+ * CPU. No amount of press-warming closes a window whose width the machine
+ * chooses; a hold removes the window instead.
+ *
+ * ## Why it is absent from production
+ * A person must never be able to wedge a runner. The entry point is installed
+ * only under `import.meta.env.DEV`, both functions refuse outside it, and the
+ * production build carries neither {@link SERIES_RUNNER_HOLD_DEV_ONLY} nor the
+ * `__gimpshopSeriesRunnerHold` property name: with both call sites eliminated
+ * as dead branches, the whole section is unreferenced and dropped. Grepping a
+ * production bundle for either literal is the standing proof.
+ *
+ * ## What it is NOT
+ * It is not a product pause and grants no authority. It suspends the runner
+ * between targets and nothing else: work already dispatched settles on its own
+ * terms, Stop keeps its ordinary meaning, and releasing the hold lets the
+ * runner re-read the stop flag exactly as it would have without it.
+ */
+const SERIES_RUNNER_HOLD_DEV_ONLY = 'gimpshop-series-runner-hold-v1 exists only in development builds.';
+
+declare global {
+  interface Window {
+    /**
+     * Development-only. Present only in `import.meta.env.DEV` builds; a
+     * Playwright case takes the hold, keeps the returned release function in
+     * page scope, and calls it after Stop has landed.
+     */
+    __gimpshopSeriesRunnerHold?: typeof holdSeriesRunner;
+  }
+}
+
+let seriesRunnerHoldGate: Promise<void> | null = null;
+let releaseSeriesRunnerHold: () => void = () => undefined;
+
+/**
+ * Takes the hold and returns the function that releases it. Releasing is
+ * idempotent, and taking a hold that is already held returns the same release,
+ * so a case can never leave two gates behind. Throws outside development,
+ * where the hold does not exist.
+ */
+export function holdSeriesRunner(): () => void {
+  if (!import.meta.env.DEV) {
+    throw new Error(SERIES_RUNNER_HOLD_DEV_ONLY);
+  }
+
+  if (seriesRunnerHoldGate) {
+    return releaseSeriesRunnerHold;
+  }
+
+  let settle: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    settle = () => resolve();
+  });
+
+  seriesRunnerHoldGate = gate;
+  releaseSeriesRunnerHold = () => {
+    if (seriesRunnerHoldGate !== gate) {
+      return;
+    }
+
+    seriesRunnerHoldGate = null;
+    releaseSeriesRunnerHold = () => undefined;
+    settle();
+  };
+
+  return releaseSeriesRunnerHold;
+}
+
+/**
+ * Awaited by a series runner at a target boundary. Resolves immediately when no
+ * hold is taken and in every production build, so the runner's ordinary path is
+ * unchanged. The loop re-reads the gate because a case may take the hold again
+ * while the runner is suspended on the previous one.
+ */
+export async function awaitSeriesRunnerHold(): Promise<void> {
+  if (!import.meta.env.DEV) {
+    return;
+  }
+
+  while (seriesRunnerHoldGate) {
+    await seriesRunnerHoldGate;
+  }
+}
+
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  window.__gimpshopSeriesRunnerHold = holdSeriesRunner;
+}

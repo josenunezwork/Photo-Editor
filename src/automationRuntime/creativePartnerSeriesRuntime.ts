@@ -11,6 +11,7 @@ import { createSeriesKeepReviewOwnerV1 } from '@/lib/automation/agent/creativePa
 import { seriesDraftPayloadProjectV1, type SeriesDraftPayloadV1, type SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import { createSeriesPutBackOwnerV1, type SeriesPutBackJournalV1 } from '@/lib/automation/agent/creativePartner/series/seriesPutBack';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { awaitSeriesRunnerHold } from '@/lib/automation/recipe/bridge';
 import { loadProjectStrict, readProjectIncarnationV1, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import { readProjectContextV1, pushProjectDocumentVersionWithCurrentContextV1, type ProjectContextSelectionV1 } from '@/lib/library/creativeContinuityDb';
 import type { LibraryProject } from '@/lib/library/types';
@@ -307,6 +308,10 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
         if (!journal || !await persist(journal.jobId, journal, manifest.projectIncarnation)) return refuse('capacity');
         emit({ journal }); let accountingFailed = false; let projectUpdatedAt = manifest.projectUpdatedAt;
         for (let index = 0; index < journal.targets.length; index++) {
+          // R113 — the development-only bridge hold, read BEFORE the stop flag
+          // so a Stop that lands while the runner is suspended is the first
+          // thing it sees on release. Dead code in every production build.
+          if (import.meta.env.DEV) await awaitSeriesRunnerHold();
           if (stopped || disposed) break;
           const intent = journal.targets[index]!; const artifact = claimed.artifacts[index]!;
           const target = manifest.targets.find(value => value.documentRefId === intent.documentRefId)!;
