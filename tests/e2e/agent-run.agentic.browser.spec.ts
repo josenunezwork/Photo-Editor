@@ -1355,3 +1355,167 @@ test('CP3 §12 Jobs launcher in the agentic artifact: an honest empty inbox, a k
   expect(provider.dispatched()).toEqual([]);
   errors.assertClean();
 });
+
+/* ========================================================================== *
+ * R68/R78 — Stop and Cancel keep the settled draft (CP0 §5, CP1 §7)
+ *
+ * Stop aborts cancellable work and revokes the live execution handles; it is
+ * not Undo and it is not Dismiss. The checked draft the person is looking at is
+ * the last settled view, and CP0 §7 lets explicit Continue revalidate the same
+ * agreement and go on correcting exactly that draft. Cancelling a sharing
+ * review takes the same path — the Ask host cancels the review and stops the
+ * assignment in one gesture — so it has to keep the same promise.
+ *
+ * Both cases drive the real wire with mocked replies through real UI input, and
+ * both check the photograph itself never changed: nothing here publishes.
+ * -------------------------------------------------------------------------- */
+
+/** The shared setup for the two continuity journeys: real key, real route, one photo, one review. */
+async function cpContinuityFixture(page: Page, name: string) {
+  const prompts: CpProviderPrompt[] = [];
+  await page.route(`${GEMINI_ORIGIN}/**`, route => route.abort('blockedbyclient'));
+  await page.route(`${OPENAI_ORIGIN}/**`, async route => {
+    const request = route.request();
+    expect(request.headers().authorization).toBe(`Bearer ${SYNTHETIC_PROVIDER_KEY}`);
+    const wire = request.postDataJSON() as { input: Array<{ content: Array<{ type: string; text?: string }> }> };
+    const envelope = 'Edit instruction:\n';
+    const promptPart = wire.input[0]!.content.find(part => part.type === 'input_text' && part.text?.startsWith(`${envelope}{`));
+    const prompt = JSON.parse(promptPart!.text!.slice(envelope.length)) as CpProviderPrompt;
+    prompts.push(prompt);
+    const review = prompt.purpose === 'review';
+    const reply = review ? { version: 'creative-partner-semantic-review-v1', requestId: prompt.requestId,
+      judgments: prompt.clauses.map(clause => ({ clauseId: clause.clauseId, verdict: 'supports',
+        inspectedPartIds: prompt.imageParts.map(part => part.partId),
+        observation: 'The treatment matches the requested direction.' })) }
+      : { version: 'creative-partner-proposal-v1', requestId: prompt.requestId,
+        candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: prompt.text === 'Make it warmer' ? 180 : 100, tintPermille: 0 }] }] };
+    // A fifth request would mean Stop, Cancel or Continue minted allowance; keep it as a failure.
+    expect(prompts.length).toBeLessThanOrEqual(4);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: `cp-continuity-${prompts.length}`,
+      status: 'completed', output: [{ type: 'function_call', call_id: `cp-continuity-call-${prompts.length}`,
+        name: review ? CREATIVE_PARTNER_REVIEW_TOOL_V1 : CREATIVE_PARTNER_PROPOSAL_TOOL_V1, arguments: JSON.stringify(reply) }] }) });
+  });
+  await openAgenticEditor(page);
+  const picture = new PNG({ width: 384, height: 240 });
+  for (let i = 0; i < picture.data.length; i += 4) {
+    const pixel = i / 4;
+    picture.data[i] = 55 + pixel % 130;
+    picture.data[i + 1] = 65 + Math.floor(pixel / 384) % 95;
+    picture.data[i + 2] = 90 + pixel % 70;
+    picture.data[i + 3] = 255;
+  }
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: `${name}.png`, mimeType: 'image/png', buffer: PNG.sync.write(picture) });
+  await expect.poll(async () => (await agenticStatus(page)).structure.layerCount).toBe(1);
+  const original = await agenticStatus(page);
+  await agentRunShortcut(page).click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  const composer = host.locator('[data-ask-composer="true"]');
+  await expect(composer).toBeVisible();
+  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
+  await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true }).click();
+  const review = host.getByRole('region', { name: CREATIVE_PARTNER_SHARING_COPY.title, exact: true });
+  return {
+    prompts, original, host, review,
+    purposes: () => prompts.map(prompt => prompt.purpose).join(','),
+    send: review.getByRole('button', { name: CREATIVE_PARTNER_SHARING_COPY.send, exact: true }),
+    cancel: review.getByRole('button', { name: CREATIVE_PARTNER_SHARING_COPY.cancel, exact: true }),
+    stop: host.getByRole('button', { name: ASK_COPY.stop, exact: true }).first(),
+    resume: host.getByRole('button', { name: ASK_COPY.resume, exact: true }).first(),
+    async submit(text: string) {
+      await composer.fill(text);
+      await host.locator('form button[type="submit"]').click();
+    },
+  };
+}
+
+/**
+ * R68. Stop after the draft has settled, then Continue, then a correction. The correction is only
+ * possible if the draft survived: its request carries that draft as the `derived` image, and there
+ * is nothing else to send. Continue revalidates the same agreement rather than minting one, so the
+ * two requests already spent stay spent and the correction needs no second review.
+ */
+test('CP18 agentic Ask: Stop keeps the settled draft, and Continue corrects that same draft', async ({ page }, testInfo) => {
+  const f = await cpContinuityFixture(page, 'cp-stop-continuity-photo');
+
+  await f.submit('Make it warmer');
+  await expect(f.send).toBeEnabled();
+  await f.send.click();
+  await expect.poll(() => f.purposes(), { message: 'The first model turn did not settle on the wire.', timeout: 30_000 }).toBe('proposal,review');
+  await expect(f.host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+  expect(await agenticStatus(page)).toEqual(f.original);
+
+  // Stop. Cancellable work ends and the live execution handles are revoked, but the checked draft
+  // is the last settled view: the assignment reports it stopped and still offers Continue.
+  await f.stop.click();
+  await expect(f.host.getByText(ASK_REFUSAL_COPY.cancelled, { exact: true }).first()).toBeVisible();
+  await expect(f.resume).toBeEnabled();
+  expect(f.purposes()).toBe('proposal,review');
+  expect(await agenticStatus(page)).toEqual(f.original);
+
+  // Continue, then correct that draft with the same reviewed words. No second review is needed and
+  // none is offered: the agreement was revalidated, not replaced.
+  await f.resume.click();
+  await f.submit('Make it warmer');
+  await expect.poll(() => f.purposes(), { message: 'The correction after Stop never dispatched.', timeout: 30_000 }).toBe('proposal,review,proposal,review');
+  await expect(f.review).toHaveCount(0);
+  // The correction shared the retained draft itself — a derived preview, not the original photo.
+  expect(f.prompts[2]!.imageParts.map(part => part.role)).toEqual(['derived']);
+  expect(f.prompts[3]!.imageParts.map(part => part.role)).toEqual(['reference', 'derived']);
+  expect(new Set(f.prompts.map(prompt => prompt.requestId)).size).toBe(4);
+  // Four requests under one allowance, and Stop refunded none of them. Nothing was published.
+  expect(await agenticStatus(page)).toEqual(f.original);
+  const evidencePath = testInfo.outputPath('cp-stop-continue-correction.json');
+  await writeFile(evidencePath, JSON.stringify({ original: f.original, prompts: f.prompts }, null, 2));
+  await testInfo.attach('cp-stop-continue-correction', { path: evidencePath, contentType: 'application/json' });
+});
+
+/**
+ * R78. Cancel on a revised sharing review, then Continue, then Send. Cancel stops the assignment,
+ * so it took the same teardown path as Stop and destroyed the very draft the review was about;
+ * Send then dispatched nothing and settled `stale-frame`. The review is re-raised on Continue and
+ * its Send dispatches exactly one request, carrying the correction's own wording.
+ */
+test('CP18 agentic Ask: a cancelled revised review is re-raised by Continue and sends exactly once', async ({ page }, testInfo) => {
+  const f = await cpContinuityFixture(page, 'cp-cancel-continuity-photo');
+
+  await f.submit('Make it warmer');
+  await expect(f.send).toBeEnabled();
+  await f.send.click();
+  await expect.poll(() => f.purposes(), { message: 'The first model turn did not settle on the wire.', timeout: 30_000 }).toBe('proposal,review');
+  await expect(f.host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+
+  // New words are new selected material, so a revised review is raised before anything is prepared.
+  await f.submit('Make it a little less warm');
+  await expect(f.send).toBeEnabled();
+  await expect(f.review.getByLabel(CREATIVE_PARTNER_SHARING_COPY.text, { exact: true })).toContainText('Make it a little less warm');
+  await expect(f.review.getByText(CREATIVE_PARTNER_SHARING_COPY.remaining(4, 2), { exact: true })).toBeVisible();
+
+  // Cancel sends nothing and keeps the draft it was asking about.
+  await f.cancel.click();
+  await expect(f.review).toHaveCount(0);
+  await expect(f.resume).toBeEnabled();
+  expect(f.purposes()).toBe('proposal,review');
+  expect(await agenticStatus(page)).toEqual(f.original);
+
+  // Continue re-raises exactly that review, still naming the same remaining allowance.
+  await f.resume.click();
+  await expect(f.send).toBeEnabled();
+  await expect(f.review.getByLabel(CREATIVE_PARTNER_SHARING_COPY.text, { exact: true })).toContainText('Make it a little less warm');
+  await expect(f.review.getByText(CREATIVE_PARTNER_SHARING_COPY.retainedLimits, { exact: true })).toBeVisible();
+  await expect(f.review.getByText(CREATIVE_PARTNER_SHARING_COPY.remaining(4, 2), { exact: true })).toBeVisible();
+  expect(f.purposes()).toBe('proposal,review');
+
+  // And its Send dispatches the correction once, from the draft that survived the cancellation.
+  await f.send.click();
+  await expect.poll(() => f.purposes(), { message: 'The re-raised review never dispatched the correction.', timeout: 30_000 }).toBe('proposal,review,proposal,review');
+  expect(f.prompts.map(prompt => prompt.text)).toEqual([
+    'Make it warmer', 'Make it warmer', 'Make it a little less warm', 'Make it a little less warm',
+  ]);
+  expect(f.prompts[2]!.imageParts.map(part => part.role)).toEqual(['derived']);
+  expect(new Set(f.prompts.map(prompt => prompt.requestId)).size).toBe(4);
+  expect(await agenticStatus(page)).toEqual(f.original);
+  const evidencePath = testInfo.outputPath('cp-cancel-continue-send.json');
+  await writeFile(evidencePath, JSON.stringify({ original: f.original, prompts: f.prompts }, null, 2));
+  await testInfo.attach('cp-cancel-continue-send', { path: evidencePath, contentType: 'application/json' });
+});

@@ -286,7 +286,7 @@ it('Stop aborts the render still in flight while the settled draft before it sta
   const ready = (value: Parameters<CreativeAssignmentStagePortsV1['render']>[0]) => ({ code: 'draft-ready' as const, draft: value.draft, evidence: [],
     frame: { frameId: `frame-${value.draft.branchId}`, branchId: value.draft.branchId, graphDigest: value.draft.graphDigest,
       attempt: value.attempt, renderGeneration: 1, quality: 'exact' as const } });
-  let releaseSecond: (() => void) | null = null;
+  let releaseSecond: () => void = () => undefined;
   vi.mocked(local.render)
     .mockImplementationOnce(async (value, activeSignal) => { signals.push(activeSignal); return ready(value); })
     .mockImplementationOnce(async (value, activeSignal) => { signals.push(activeSignal);
@@ -303,7 +303,7 @@ it('Stop aborts the render still in flight while the settled draft before it sta
   expect(signals[1]!.aborted).toBe(true);
   expect(signals[0]!.aborted).toBe(false);
   expect((await running).code).toBe('refused');
-  releaseSecond?.();
+  releaseSecond();
   // Both attempts are still charged: Stop revokes handles, it does not refund.
   expect(helper.coverage.getSnapshot()).toMatchObject({ status: 'revoked', requestsSpent: 2, modelAttemptsSpent: 2 });
 });
