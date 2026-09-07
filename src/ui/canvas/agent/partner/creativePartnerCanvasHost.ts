@@ -50,6 +50,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let regionAbort: AbortController | null = null;
   let unsubscribeRegion: (() => void) | null = null;
   const frames = new Map<string, NativeFrame>();
+  const registerFrame = (attempt: CreativeAssignmentAttemptV1, frame: CreativeAssignmentFrameV1) => {
+    for (const [id, prior] of frames) if (prior.frame.branchId === frame.branchId) frames.delete(id);
+    frames.set(frame.frameId, { attempt, frame });
+  };
   const sessionId = createId('creative-partner-session');
   const assignmentId = createId('assignment');
 
@@ -77,12 +81,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     clearRegion();
     controller.host.notify({ type: 'source-invalidated', available });
   };
-  const rawFrameFor = (shown: CreativeAssignmentFrameV1 | null): NativeFrame | null => {
+  const registeredFrameFor = (shown: CreativeAssignmentFrameV1 | null): NativeFrame | null => {
     if (!shown || !native || !environmentCurrent()) return null;
     const raw = frames.get(shown.frameId);
-    if (!raw || JSON.stringify(parseCreativeAssignmentFrameV1(raw.frame)) !== JSON.stringify(shown)
-      || !native.isFrameCurrent(raw.frame)) return null;
+    if (!raw || JSON.stringify(parseCreativeAssignmentFrameV1(raw.frame)) !== JSON.stringify(shown)) return null;
     return raw;
+  };
+  const rawFrameFor = (shown: CreativeAssignmentFrameV1 | null): NativeFrame | null => {
+    const raw = registeredFrameFor(shown);
+    return raw && native?.isFrameCurrent(raw.frame) ? raw : null;
   };
 
   const stages: CreativeAssignmentStagePortsV1 = {
@@ -104,7 +111,17 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async render(request, signal) {
       if (!native || !environmentCurrent()) return refused('stale-source');
       const result = await native.native.prepare(request.attempt, request.draft, signal);
-      if (result.code === 'draft-ready') frames.set(result.frame.frameId, { attempt: request.attempt, frame: result.frame });
+      if (result.code === 'draft-ready') registerFrame(request.attempt, result.frame);
+      return result;
+    },
+    async showRetained(request, signal) {
+      const raw = registeredFrameFor(request.frame);
+      if (!native || !raw || signal.aborted || !native.native.isCurrent(raw.attempt)
+        || raw.attempt.attemptId !== request.attempt.attemptId || raw.frame.branchId !== request.draft.branchId
+        || raw.frame.graphDigest !== request.draft.graphDigest) return refused(signal.aborted ? 'cancelled' : 'stale-frame');
+      nativeReview = null; reviewFrameId = null;
+      const result = await native.native.show(raw.attempt, request.draft.branchId, signal);
+      if (result.code === 'draft-ready') registerFrame(raw.attempt, result.frame);
       return result;
     },
     async evaluate(request, signal) {
