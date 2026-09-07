@@ -17,7 +17,7 @@ function snapshot(overrides: Partial<DemonstrationSourceSnapshotV1> = {}): Demon
       replacementEpoch: state.documentReplacementEpoch, historyEpoch: document.revision, width: document.width, height: document.height },
     graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null,
       operations: [{ ...exposure, instanceId: 'exposure-role', scope: { kind: 'whole-photo' } }, { ...temperature, instanceId: 'temperature-role', scope: { kind: 'whole-photo' } }] },
-    ownedIds: { baseLayerId: 'photo', adjustmentLayerId: null, globalEffects: [{ instanceId: 'exposure-role', effectId: 'exposure-node' }, { instanceId: 'temperature-role', effectId: 'temperature-node' }], regionCarriers: [] }, ...overrides };
+    ownedIds: { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'photo', adjustmentLayerId: null, globalEffects: [{ instanceId: 'exposure-role', effectId: 'exposure-node' }, { instanceId: 'temperature-role', effectId: 'temperature-node' }], regionCarriers: [] }, ...overrides };
 }
 function selection(current = snapshot(), count = 1): DemonstrationSelectionV1 {
   const value = selectDemonstrationSuffixV1(current, count);
@@ -129,7 +129,7 @@ describe('explicit trusted manual span classification', () => {
 
   it('refuses a global role with inherited carrier copies until multi-node demonstration proof qualifies', () => {
     tune(0.5); const current = snapshot();
-    const next = { ...current, ownedIds: { ...current.ownedIds, regionCarriers: [{ regionId: 'area', layerId: 'carrier',
+    const next = { ...current, ownedIds: { ...current.ownedIds, strategy: 'raster-carrier-v1' as const, regionAdjustments: [] as const, protectionLayerId: null, regionCarriers: [{ regionId: 'area', layerId: 'carrier',
       inheritedEffects: [{ instanceId: 'exposure-role', effectId: 'inherited-exposure' }], localEffects: [] }] } };
     expect(classifyDemonstrationSpanV1(selection(next), next)).toEqual({ code: 'refused', reason: 'unsupported-span' });
   });
