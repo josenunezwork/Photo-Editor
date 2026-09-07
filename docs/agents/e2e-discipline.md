@@ -97,14 +97,14 @@ explicitly with `${=SPECS}`.
 Suffixes are routing vocabulary, not descriptive decoration. The `testMatch` expressions are
 unanchored, so a fragment such as `home-library\.spec\.ts` also collects
 `project-mission.browser.home-library.spec.ts`, and `agent-run\.shipped\.browser\.spec\.ts`
-collects any basename ending with it. The 63 current specs each match exactly one row:
+collects any basename ending with it. The 67 current specs each match exactly one row:
 
 | Filename ending or exact basename | Count | Selecting config / project and `testMatch` fragment | Assumed environment | npm entry point |
 |---|---:|---|---|---|
 | `[<topic>.]editor-canary.spec.ts` | 7 | `playwright.config.ts` / `chromium-desktop`: `editor-canary\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `[<topic>.]home-library.spec.ts` | 10 | `playwright.config.ts` / `chromium-desktop`: `home-library\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `blend.parity.browser.spec.ts`, `lut3d.parity.browser.spec.ts` | 2 | `playwright.config.ts` / `chromium-desktop`: the two exact `*.parity.browser` alternatives | dev server, desktop viewport, real WebGL | `npm run test:e2e` |
-| An `agent-run`, `reviewed-procedure-v2`, `reviewed-procedure-v3`, or `agent-run-evidence-ladder` fragment immediately followed by `.browser.spec.ts` | 30 | `playwright.agent.config.ts` / `chromium-agent-run`: the four named alternatives followed by `\.browser\.spec\.ts` | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
+| An `agent-run`, `reviewed-procedure-v2`, `reviewed-procedure-v3`, or `agent-run-evidence-ladder` fragment immediately followed by `.browser.spec.ts` | 34 | `playwright.agent.config.ts` / `chromium-agent-run`: the four named alternatives followed by `\.browser\.spec\.ts` | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
 | `[<topic>.]agent-run.shipped.browser.spec.ts` | 2 | `playwright.shipped-agent-run.config.ts` / `chromium-shipped-agent-run`: the unanchored `agent-run\.shipped\.browser\.spec\.ts` fragment | built standalone preview | `npm run test:e2e:agent-run:shipped` |
 | `[<topic>.]agent-run.agentic.browser.spec.ts` | 2 | `playwright.agentic.config.ts` / `chromium-agentic`: the unanchored `agent-run\.agentic\.browser\.spec\.ts` fragment | built agentic preview (`dist-agentic`) | `npm run test:e2e:agent-run:agentic` |
 | `agent-run.live-gemini.spec.ts` | 1 | `playwright.agent-live.config.ts` / implicit unnamed project: exact basename plus exact admitted title | live-provider companion, admission-gated | `npm run automation:agent-gemini-browser-eval -- …` (exact title only) |
@@ -116,9 +116,9 @@ collects any basename ending with it. The 63 current specs each match exactly on
 
 **Regenerate the counts from the collection, never by eye.** `npx playwright test --config=<config>
 --list` starts no server and takes no port lock. On 2026-09-07 the six configs collected 124 tests
-in 27 files for `playwright.config.ts` (23 desktop + 1 narrow + 3 hosted), 208 in 30 for the agent
-config, 8 in 2 for shipped, 12 in 2 for agentic, 1 in 1 for docs, and 0 in 0 for agent-live — 62 of
-the 63 spec files. The live config is the deliberate exception: its `testMatch` resolves to a
+in 27 files for `playwright.config.ts` (23 desktop + 1 narrow + 3 hosted), 216 in 34 for the agent
+config, 13 in 2 for shipped, 20 in 2 for agentic, 1 in 1 for docs, and 0 in 0 for agent-live — 66 of
+the 67 spec files. The live config is the deliberate exception: its `testMatch` resolves to a
 never-matching pattern unless an admitted exact title is present, so a bare `--list` prints
 "No tests found" and exits 1. That is the admission gate holding, not a routing bug — do not
 "fix" it, and do not count that row from `--list`.
