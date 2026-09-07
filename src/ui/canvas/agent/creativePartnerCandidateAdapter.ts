@@ -128,7 +128,13 @@ interface Candidate {
   resourceWitnesses: readonly LayerResourceResidencyWitnessV1[];
 }
 interface Mask extends CreativePartnerAcceptedMaskV1 { readonly reference: RawTextureSnapshot | null; }
-interface FrozenProtection { readonly binding: NonNullable<CreativeAssignmentGraphV1['protection']>; readonly pixels: RawTextureSnapshot; }
+/**
+ * `referenceDigest` is taken at freeze time, over the bytes the freeze actually inspected, and is
+ * retained independently of the snapshot itself. The proof re-derives it from the retained pixels
+ * before believing them, so bytes altered after the freeze's own digest check cannot pass as the
+ * frozen appearance simply because the installed carrier was built from the same altered bytes.
+ */
+interface FrozenProtection { readonly binding: NonNullable<CreativeAssignmentGraphV1['protection']>; readonly pixels: RawTextureSnapshot; readonly referenceDigest: string; }
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 const same = (left: unknown, right: unknown) => {
   try { const budget = { maxDepth: 24, maxNodes: 8192, maxStringCodeUnits: 131072, maxUtf8Bytes: 262144 };
@@ -714,7 +720,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const digest = await sha256Bytes(new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength).slice());
         if (!current() || fromCommit && digest !== captureSource.sourceDigest) return refused('stale-source');
         const binding = Object.freeze({ regionId: mask.region.regionId, referenceBranchId: branchId, referenceFrameId: frameId, referenceGraphDigest: graphDigest });
-        frozenProtection = Object.freeze({ binding, pixels });
+        frozenProtection = Object.freeze({ binding, pixels, referenceDigest: digest });
         return Object.freeze({ code: 'frozen', protection: binding });
       } catch { return refused('proof-unavailable'); }
     },

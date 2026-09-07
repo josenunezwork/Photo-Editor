@@ -9,7 +9,8 @@ import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creati
 import type { CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { canonicalStableJson, sha256Bytes } from '@/lib/automation/core';
 import { creativePartnerEditCoverageV1, digestCreativePartnerNativeFrameV1, creativePartnerMaskedFramesMatchV1, creativePartnerMaskedSampleBoundV1,
-  creativePartnerProtectedFramesMatchV1, creativePartnerProtectionBindingsMatchV1, proveCreativePartnerNativeGraphV1 } from './creativePartnerNativeProof';
+  creativePartnerProtectedFramesMatchV1, creativePartnerProtectionBindingsMatchV1, proveCreativePartnerMaskedGraphV1,
+  proveCreativePartnerNativeGraphV1 } from './creativePartnerNativeProof';
 
 function fixture() {
   const source = createDocument({ id: 'document-1', name: 'Proof', width: 2, height: 2,
@@ -194,5 +195,76 @@ describe('Creative Partner streamed native frame', () => {
   });
   it('refuses before opening a lease when the caller is already stale', async () => {
     const h = harness(); expect(await h.run(() => false)).toBeNull(); expect(h.state.opened).toBe(0);
+  });
+});
+
+/**
+ * A frozen-protection graph whose retained reference, installed carrier and freeze-time digest all
+ * describe the same appearance. Two rows of two pixels: edit coverage is exactly zero in column 0
+ * (the candidate must equal the frozen reference) and exactly full in column 1 (it must equal the
+ * edited stack underneath), so the oracle has one exact endpoint of each kind.
+ */
+async function protectionFixture() {
+  const width = 2, height = 2;
+  const source = createDocument({ id: 'protected-document', name: 'Protected', width, height,
+    layers: [createRasterLayer({ id: 'base', name: 'Base', width, height })], activeLayerId: 'base' });
+  const protectionLayer = { ...structuredClone(source.layers[0]!), id: 'protection-layer', name: 'Frozen reference',
+    hasMask: true, maskEnabled: true, maskLinked: true, opacity: 1, effects: [] };
+  const document = { ...source, layers: [...source.layers, protectionLayer] };
+  const snapshot = (values: readonly number[]): RawTextureSnapshot => ({ version: 1, role: 'resource-color',
+    origin: 'webgl-lower-left', width, height, storage: 'rgba8', data: Uint8Array.from(values.flatMap(v => [v, v, v, 255])) });
+  // Protection coverage 255 in column 0, 0 in column 1; edit coverage is its complement.
+  const alpha8 = new Uint8Array([255, 0, 255, 0]);
+  const region = { ...creativeAssignmentRegionFixtureV1(), width, height,
+    source: { ...creativeAssignmentRegionFixtureV1().source, width, height }, maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)! };
+  const reference = snapshot([10, 20, 30, 40]);
+  const edited = snapshot([110, 120, 130, 140]);
+  const candidate = snapshot([10, 120, 30, 140]);
+  const binding = { regionId: region.regionId, referenceBranchId: 'frozen-branch', referenceFrameId: 'frozen-frame', referenceGraphDigest: 'c'.repeat(64) };
+  // The installed carrier is built from the retained reference, so it shares its bytes exactly.
+  const installed = reference;
+  const renderer = { deepColorReadbackSupported: () => false, invalidate: () => undefined,
+    resources: { getMask: () => ({ width, height }) },
+    captureCreativeNativeSnapshot: (d: typeof document, sourceId?: string) => sourceId ? installed : d.layers.length === 2 ? candidate : edited } as unknown as Compositor;
+  const compiled: CreativeAssignmentCompiledV1 = { code: 'compiled', strategy: 'masked-adjustment-v1', proofStages: [], document,
+    resourcePlan: [{ kind: 'frozen-reference', targetLayerId: protectionLayer.id, regionId: region.regionId,
+      referenceBranchId: binding.referenceBranchId, referenceFrameId: binding.referenceFrameId, referenceGraphDigest: binding.referenceGraphDigest }],
+    affectedEffectIds: [], affectedLayerIds: ['base', protectionLayer.id], nativeNodeCount: 0,
+    proofRequirements: ['whole-photo-exact', 'preserve-complement'] };
+  const draft: CreativeAssignmentDraftV1 = { assignmentId: 'assignment', branchId: 'candidate', parentBranchId: 'parent', intentRevision: 1,
+    sourceDigest: 'a'.repeat(64), graphDigest: 'b'.repeat(64),
+    graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [region], protection: binding } };
+  const referenceDigest = await sha256Bytes(new Uint8Array(reference.data.buffer, reference.data.byteOffset, reference.data.byteLength));
+  return { reference, candidate, referenceDigest, input: { renderer, sourceDocument: source, compiled, draft, masks: [{ region, alpha8 }],
+    protection: { binding, pixels: reference, referenceDigest }, isCurrent: () => true } };
+}
+
+describe('Creative Partner frozen protection proves an independently retained reference', () => {
+  it('proves the protected stage against the reference the freeze inspected', async () => {
+    const f = await protectionFixture();
+    const proof = await proveCreativePartnerMaskedGraphV1(f.input);
+    expect(proof?.kinds).toEqual(['whole-photo-exact', 'preserve-complement', 'protected-reference']);
+  });
+
+  it('refuses reference bytes altered after the freeze, even when the installed carrier agrees', async () => {
+    // The M4 scenario: darken the frozen reference after `freezeProtection`'s own digest check, before
+    // the carrier is installed and composited. The installed carrier, the retained reference and the
+    // published composite then all carry the same altered appearance, so every self-consistent check
+    // still agrees. Only the independently retained freeze-time digest catches it.
+    const f = await protectionFixture();
+    for (let index = 0; index < f.reference.data.length; index++) if (index % 4 !== 3) f.reference.data[index] = f.reference.data[index]! - 3;
+    for (const pixel of [0, 2]) for (let channel = 0; channel < 3; channel++) f.candidate.data[pixel * 4 + channel] = f.candidate.data[pixel * 4 + channel]! - 3;
+    const installed = f.input.renderer.captureCreativeNativeSnapshot(f.input.compiled.document, 'protection-layer');
+    expect(installed?.data).toEqual(f.input.protection.pixels.data); // Self-consistency survives the corruption.
+    // Every non-digest protection check still agrees with the altered appearance.
+    expect(creativePartnerProtectedFramesMatchV1(f.input.renderer.captureCreativeNativeSnapshot({ ...f.input.compiled.document,
+      layers: f.input.compiled.document.layers.slice(0, -1) })!, f.reference, f.candidate, f.input.masks[0]!.alpha8)).toBe(true);
+    expect(await proveCreativePartnerMaskedGraphV1(f.input)).toBeNull();
+  });
+
+  it('refuses a freeze-time digest that does not describe the retained reference', async () => {
+    const f = await protectionFixture();
+    expect(await proveCreativePartnerMaskedGraphV1({ ...f.input,
+      protection: { ...f.input.protection, referenceDigest: 'd'.repeat(64) } })).toBeNull();
   });
 });

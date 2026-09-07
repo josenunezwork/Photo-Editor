@@ -218,7 +218,8 @@ export function creativePartnerProtectedFramesMatchV1(edited: RawTextureSnapshot
 export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
   renderer: Compositor; sourceDocument: Document; compiled: CreativeAssignmentCompiledV1; draft: CreativeAssignmentDraftV1;
   masks: readonly CreativePartnerAcceptedMaskV1[];
-  protection?: Readonly<{ binding: NonNullable<CreativeAssignmentGraphV1['protection']>; pixels: RawTextureSnapshot }> | null;
+  /** `referenceDigest` is the freeze-time hash of `pixels`, retained apart from them; see below. */
+  protection?: Readonly<{ binding: NonNullable<CreativeAssignmentGraphV1['protection']>; pixels: RawTextureSnapshot; referenceDigest: string }> | null;
   isCurrent: () => boolean;
 }>): Promise<CreativePartnerNativeProofV1 | null> {
   const { renderer, compiled, draft, masks } = input;
@@ -274,6 +275,13 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
         || resource.referenceFrameId !== protection.binding.referenceFrameId || resource.referenceGraphDigest !== protection.binding.referenceGraphDigest
         || layer.type !== 'raster' || layer.effects.length !== 0 || !layer.hasMask || !layer.maskEnabled || layer.opacity !== 1
         || !nativeMask || nativeMask.width !== width || nativeMask.height !== height || !maskedFrameValid(protection.pixels, width, height, storage)) return null;
+      // Independence, not self-consistency: the installed carrier is built from these very bytes, so
+      // comparing the two only proves they agree. Re-deriving the digest from the retained snapshot and
+      // requiring the freeze-time value binds this proof to the appearance the freeze actually inspected,
+      // and refuses a reference whose bytes were altered after that check. The hash reads the retained
+      // array in place — a detached copy here would add a full-resolution carrier to the accounted path.
+      const frozenDigest = await sha256Bytes(new Uint8Array(protection.pixels.data.buffer, protection.pixels.data.byteOffset, protection.pixels.data.byteLength));
+      if (frozenDigest !== protection.referenceDigest || !input.isCurrent()) return null;
       renderer.invalidate(); const installed = renderer.captureCreativeNativeSnapshot(compiled.document, layer.id);
       if (!maskedFrameValid(installed, width, height, storage) || installed.data.some((value, index) => value !== protection.pixels.data[index])) return null;
       const outside = capture({ ...compiled.document, layers: compiled.document.layers.slice(0, -1) });
