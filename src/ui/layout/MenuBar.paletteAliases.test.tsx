@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+//
+// The palette's curated synonym table is a first-use import (see the boot
+// comment in `MenuBar.tsx`): ~24 kB of pure search data that used to sit in the
+// entry chunk of every cold boot. Evicting it is only honest if the synonyms
+// actually arrive, so this test renders the real MenuBar, reads the commands it
+// registers before the table resolves, and requires the curated words to appear
+// once it has.
+import { cleanup, render, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+
+type TestDropdownItem = {
+  children?: TestDropdownItem[];
+  commandId?: string;
+  disabled?: boolean;
+  label: string;
+  onSelect?: () => unknown;
+};
+
+// The real Radix dropdown only mounts items while open; the registration this
+// test reads is built from the menu model, not from the rendered nodes.
+function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: React.ReactNode }) {
+  const renderItems = (entries: TestDropdownItem[]): React.ReactNode => entries.map((item, index) => (
+    item.label === '-' ? null : (
+      <div key={`${item.label}-${index}`}>
+        <button data-command-id={item.commandId} disabled={item.disabled} type="button">{item.label}</button>
+        {item.children ? renderItems(item.children) : null}
+      </div>
+    )
+  ));
+
+  return <div>{trigger}{renderItems(items)}</div>;
+}
+
+const registrations: Array<readonly EditorCommandSource[]> = [];
+
+vi.mock('@/ui/primitives', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+  ConfirmDialog: () => null,
+  Dialog: () => null,
+  DialogButtons: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Dropdown: TestDropdown,
+  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
+vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
+  useEditorCommandRegistry: () => ({
+    clearCommands: vi.fn(),
+    getCommands: () => [],
+    getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
+    registerCommands: vi.fn((commands: readonly EditorCommandSource[]) => {
+      registrations.push(commands);
+      return { release: vi.fn() };
+    }),
+  }),
+}));
+vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
+vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
+vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
+
+import { MenuBar } from './MenuBar';
+import { commandAliasKeywords } from '@/lib/command/commandAliases';
+import { useEditorStore } from '@/state/editorStore';
+
+// A word that exists ONLY in the curated table, so its presence cannot come
+// from a title, a group, or a command's own base keywords.
+const CURATED_ONLY_SYNONYM = 'resample';
+
+function keywordsOf(sources: readonly EditorCommandSource[], title: string): string | undefined {
+  return sources.find((source) => source.title === title)?.keywords;
+}
+
+afterEach(() => {
+  cleanup();
+  registrations.length = 0;
+});
+
+describe('command palette curated synonyms', () => {
+  it('registers commands without the curated table, then re-registers with it once the first-use import lands', async () => {
+    expect(commandAliasKeywords('Image Size')).toContain(CURATED_ONLY_SYNONYM);
+
+    useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: false, showPanels: true });
+    registrations.length = 0;
+    render(<MenuBar />);
+
+    const beforeLoad = registrations[registrations.length - 1] ?? [];
+    expect(beforeLoad.length).toBeGreaterThan(0);
+    expect(keywordsOf(beforeLoad, 'Image Size')).toBeUndefined();
+    expect(beforeLoad.some((source) => source.keywords?.includes(CURATED_ONLY_SYNONYM))).toBe(false);
+    // Base keywords survive the wait: they never depended on the table.
+    expect(keywordsOf(beforeLoad, 'Move')).toBe('tool select');
+
+    await waitFor(() => {
+      const latest = registrations[registrations.length - 1] ?? [];
+      expect(keywordsOf(latest, 'Image Size')).toContain(CURATED_ONLY_SYNONYM);
+    }, { timeout: 3000 });
+
+    const afterLoad = registrations[registrations.length - 1] ?? [];
+    expect(keywordsOf(afterLoad, 'Image Size')).toBe(commandAliasKeywords('Image Size'));
+    expect(keywordsOf(afterLoad, 'Move')).toContain('tool select');
+    expect(afterLoad.length).toBe(beforeLoad.length);
+  });
+});
