@@ -8,7 +8,7 @@ import type {
 export type CreativeAssignmentExecutionPhaseV1 = 'idle' | 'interpreting' | 'proposing' | 'rendering' | 'evaluating' | 'awaiting-choice' | 'pause-requested' | 'paused' | 'stopping' | 'stopped';
 export type CreativeAssignmentPublicationPhaseV1 = 'none' | 'preparing-review' | 'committing' | 'committed' | 'refused' | 'uncertain';
 export type CreativeAssignmentPresentationV1 = 'live-document' | 'progressive-draft' | 'exact-draft' | 'comparison';
-export type CreativeAssignmentActionV1 = 'submit' | 'steer' | 'choose-direction' | 'answer-taste' | 'start-taste' | 'view-taste' | 'finish-taste' | 'accept-region' | 'set-scope' | 'set-involvement' | 'dismiss-preview' | 'pause' | 'continue' | 'stop' | 'reconcile-source' | 'keep';
+export type CreativeAssignmentActionV1 = 'submit' | 'steer' | 'choose-direction' | 'accept-demonstration' | 'answer-taste' | 'start-taste' | 'view-taste' | 'finish-taste' | 'accept-region' | 'set-scope' | 'set-involvement' | 'dismiss-preview' | 'pause' | 'continue' | 'stop' | 'reconcile-source' | 'keep';
 export type CreativeAssignmentActionAvailabilityV1 = Readonly<{ enabled: true }> | Readonly<{ enabled: false; reason: CreativeAssignmentRefusalV1 }>;
 export interface CreativeAssignmentViewV1 {
   readonly sessionId: string;

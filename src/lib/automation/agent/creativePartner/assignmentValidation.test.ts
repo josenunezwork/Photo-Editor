@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seriesPublicationJournalFixtureV1, seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
-import { parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
+import { parseCreativeAssignmentDemonstrationV1, parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
 
 describe('Creative Partner finite detached contracts', () => {
   it('detaches and recursively freezes a native-order global/local graph', () => {
@@ -220,6 +220,23 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseSeriesPublicationJournalV1({ ...journal, targets: [committed, { ...second, status: 'dispatching', expectedProjectUpdatedAt: 102, startedAt: 103 }] })).not.toBeNull();
     const refused = { ...second, status: 'refused', reason: 'stale-source', publicationDisposition: 'not-committed' };
     expect(parseSeriesPublicationJournalV1({ ...journal, status: 'settled', targets: [committed, refused] })).not.toBeNull();
+  });
+
+  it('admits only a bounded source-correlated host demonstration and explicit nondelegated acceptance', () => {
+    const previousSource = { ...creativeAssignmentSourceFixtureV1(), revision: 1, sourceDigest: 'b'.repeat(64) };
+    const currentSource = { ...previousSource, revision: 2, sourceDigest: 'c'.repeat(64) };
+    const demonstration = { reviewId: 'demonstration-review', previousSource, currentSource, graph: creativeAssignmentGraphFixtureV1(), baseBranchId: 'branch-1', commandIds: ['command-1'], selectionId: 'selection-1' };
+    expect(parseCreativeAssignmentDemonstrationV1(demonstration)).toEqual(demonstration);
+    expect(parseCreativeAssignmentDemonstrationV1({ ...demonstration, currentSource: { ...currentSource, documentId: 'other-document' } })).toBeNull();
+    expect(parseCreativeAssignmentDemonstrationV1({ ...demonstration, commandIds: [] })).toBeNull();
+    expect(parseCreativeAssignmentDemonstrationV1({ ...demonstration, commandIds: Array.from({ length: 9 }, (_, i) => `command-${i}`) })).toBeNull();
+    const context = { sourceDigest: currentSource.sourceDigest, intentRevision: 1, workEpoch: 2, parentBranchId: 'branch-1', decisionId: demonstration.reviewId };
+    expect(parseCreativeAssignmentInputV1({ type: 'accept-demonstration', reviewId: demonstration.reviewId, context })).not.toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'accept-demonstration', reviewId: 'other', context })).toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'accept-demonstration', reviewId: demonstration.reviewId, context, graph: demonstration.graph })).toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'demonstration-ready', demonstration })).toBeNull();
+    const decision = { decisionId: demonstration.reviewId, kind: 'demonstration', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: [], delegatedResolutionAllowed: true };
+    expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision, evidence: [] })).toBeNull();
   });
 
 });

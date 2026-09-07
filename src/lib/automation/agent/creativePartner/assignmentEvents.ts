@@ -1,5 +1,5 @@
 import type {
-  CreativeAssignmentAllowanceV1, CreativeAssignmentFrameV1, CreativeAssignmentInputContextV1, CreativeAssignmentInvolvementV1,
+  CreativeAssignmentAllowanceV1, CreativeAssignmentDemonstrationV1, CreativeAssignmentFrameV1, CreativeAssignmentInputContextV1, CreativeAssignmentInvolvementV1,
   CreativeAssignmentPublicationOutcomeV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1,
 } from './assignmentTypes';
 
@@ -7,6 +7,7 @@ import type {
 export type CreativeAssignmentInputV1 =
   | Readonly<{ type: 'submit'; text: string; context: CreativeAssignmentInputContextV1 | null }>
   | Readonly<{ type: 'steer'; text: string; context: CreativeAssignmentInputContextV1 }>
+  | Readonly<{ type: 'accept-demonstration'; reviewId: string; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'view-taste'; decisionId: string; branchId: string; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'finish-taste'; decisionId: string; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'start-taste'; context: CreativeAssignmentInputContextV1 }>
@@ -20,6 +21,7 @@ export type CreativeAssignmentInputV1 =
 
 /** Trusted composition channel, withheld from ordinary UI and provider inputs. */
 export type CreativeAssignmentHostEventV1 =
+  | Readonly<{ type: 'demonstration-ready'; demonstration: CreativeAssignmentDemonstrationV1 }>
   | Readonly<{ type: 'source-invalidated'; available: boolean }>
   | Readonly<{ type: 'source-changed'; source: CreativeAssignmentSourceV1 | null }>
   | Readonly<{ type: 'region-review-started'; decisionId: string; frame: CreativeAssignmentFrameV1 }>

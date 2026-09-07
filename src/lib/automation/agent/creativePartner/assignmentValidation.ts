@@ -2,7 +2,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import type { CreativeAssignmentInputV1 } from './assignmentEvents';
 import type {
-  CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDraftV1,
+  CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDemonstrationV1, CreativeAssignmentDraftV1,
   CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
   CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
   ProjectContextManifestV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1,
@@ -164,6 +164,7 @@ function input(value: unknown): boolean {
   switch (value.type) {
     case 'submit': return fields(value, 'type text context') && text(value.text, 2000) && (value.context === null || inputContext(value.context));
     case 'steer': return fields(value, 'type text context') && text(value.text, 2000) && inputContext(value.context);
+    case 'accept-demonstration': return fields(value, 'type reviewId context') && id(value.reviewId) && inputContext(value.context) && (value.context as Data).decisionId === value.reviewId;
     case 'view-taste': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'finish-taste': return fields(value, 'type decisionId context') && id(value.decisionId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'start-taste': return fields(value, 'type context') && inputContext(value.context);
@@ -211,7 +212,7 @@ function evaluation(value: unknown): boolean {
   if (value.disposition === 'ask') {
     if (!fields(value, 'disposition decision evidence') || !fields(value.decision, 'decisionId kind attempt branchIds clauseIds delegatedResolutionAllowed')) return false;
     const decision = value.decision;
-    return id(decision.decisionId) && oneOf(decision.kind, 'revision-choice|meaningful-local|taste|clarification|permission|target|constraint|keep-review|partial|no-change|recovery')
+    return id(decision.decisionId) && oneOf(decision.kind, 'demonstration|revision-choice|meaningful-local|taste|clarification|permission|target|constraint|keep-review|partial|no-change|recovery')
       && attempt(decision.attempt) && ids(decision.branchIds, 3) && ids(decision.clauseIds, 8) && typeof decision.delegatedResolutionAllowed === 'boolean'
       && (!decision.delegatedResolutionAllowed || oneOf(decision.kind, 'revision-choice|meaningful-local|taste'))
       && (decision.kind !== 'revision-choice' || decision.branchIds.length === 1 && decision.clauseIds.length === 1);
@@ -373,6 +374,14 @@ function seriesJournal(value: unknown): boolean {
   return true;
 }
 
+function demonstration(value: unknown): boolean {
+  if (!fields(value, 'reviewId previousSource currentSource graph baseBranchId commandIds selectionId') || !id(value.reviewId) || !source(value.previousSource)
+    || !source(value.currentSource) || !graph(value.graph) || !id(value.baseBranchId) || !ids(value.commandIds, 8) || value.commandIds.length === 0 || !id(value.selectionId)) return false;
+  const before = value.previousSource as Data; const after = value.currentSource as Data;
+  // No digest equality with graph.sourceDigest: a later kept live anchor is distinct from S0.
+  return before.documentId === after.documentId && before.width === after.width && before.height === after.height;
+}
+
 export function parseCreativeAssignmentSourceV1(value: unknown): CreativeAssignmentSourceV1 | null { return parse(value, source); }
 export function parseCreativeAssignmentOperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false)); }
 export function parseCreativeAssignmentRegionV1(value: unknown): CreativeAssignmentRegionV1 | null { return parse(value, region); }
@@ -404,3 +413,6 @@ export function parseSeriesKeepReviewV1(value: unknown): SeriesKeepReviewV1 | nu
 
 /** Shape/factual correlation only. A restored dispatching row is not safe to resume. */
 export function parseSeriesPublicationJournalV1(value: unknown): SeriesPublicationJournalV1 | null { return parse(value, seriesJournal); }
+
+/** Parsing cannot replace the native manual-span witness or create an ownership-reconciliation grant. */
+export function parseCreativeAssignmentDemonstrationV1(value: unknown): CreativeAssignmentDemonstrationV1 | null { return parse(value, demonstration); }

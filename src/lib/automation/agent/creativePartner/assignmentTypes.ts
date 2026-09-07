@@ -197,7 +197,7 @@ export type CreativeAssignmentPublicationOutcomeV1 =
   | Readonly<{ code: 'committed'; reviewId: string; branchId: string; anchor: CreativeAssignmentCommitAnchorV1 }>
   | Readonly<{ code: 'refused'; reviewId: string; reason: CreativeAssignmentRefusalV1 }>
   | Readonly<{ code: 'uncertain'; reviewId: string }>;
-export type CreativeAssignmentDecisionKindV1 = 'revision-choice' | 'meaningful-local' | 'taste' | 'clarification' | 'permission' | 'target' | 'constraint' | 'keep-review' | 'partial' | 'no-change' | 'recovery';
+export type CreativeAssignmentDecisionKindV1 = 'demonstration' | 'revision-choice' | 'meaningful-local' | 'taste' | 'clarification' | 'permission' | 'target' | 'constraint' | 'keep-review' | 'partial' | 'no-change' | 'recovery';
 export interface CreativeAssignmentDecisionV1 {
   readonly decisionId: string;
   readonly kind: CreativeAssignmentDecisionKindV1;
@@ -299,4 +299,16 @@ export interface SeriesPublicationJournalV1 {
   readonly createdAt: number; readonly updatedAt: number;
   readonly status: 'running' | 'stopping' | 'stopped' | 'settled' | 'uncertain';
   readonly targets: readonly SeriesPublicationTargetV1[];
+}
+
+/** Host-only inert interpretation of a separately checked native manual span. The graph
+ * remains based on immutable S0; previous/currentSource describe its live anchor change. */
+export interface CreativeAssignmentDemonstrationV1 {
+  readonly reviewId: string;
+  readonly previousSource: CreativeAssignmentSourceV1;
+  readonly currentSource: CreativeAssignmentSourceV1;
+  readonly graph: CreativeAssignmentGraphV1;
+  readonly baseBranchId: string;
+  readonly commandIds: readonly string[];
+  readonly selectionId: string;
 }
