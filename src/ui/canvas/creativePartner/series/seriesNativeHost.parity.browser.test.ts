@@ -4,6 +4,63 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 /** Detached native proof/rebuild qualification; mounted Library Keep remains a separate gate. */
 describe('detached series native parity', () => {
+  it.each([false, true])('measures the full inspected source and qualifies neutral correction and mood preservation (RGBA8=%s)', async fallback => {
+    const { server, url } = await startModuleBrowserServer();
+    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    try {
+      const page = await browser.newPage(); await page.goto(url);
+      const result = await page.evaluate(async fallback => {
+        const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+        const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+        const native = await (0, eval)('import("/src/ui/canvas/creativePartner/series/seriesNativeHost.ts")') as typeof import('./seriesNativeHost');
+        const measurements = await (0, eval)('import("/src/lib/automation/agent/project/projectSeriesMeasurements.ts")') as typeof import('@/lib/automation/agent/project/projectSeriesMeasurements');
+        if (fallback) {
+          const original = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof original>) {
+            const context = Reflect.apply(original, this, args);
+            if (args[0] === 'webgl2' && context) { const gl = context as WebGL2RenderingContext; const extension = gl.getExtension.bind(gl); gl.getExtension = name => name === 'EXT_color_buffer_float' ? null : extension(name); }
+            return context;
+          } as typeof original;
+        }
+        const width = 64, height = 32;
+        const source = docs.createDocument({ id: 'neutral-source', name: 'Gray photo', width, height,
+          layers: [layers.createRasterLayer({ id: 'base', name: 'Photo', width, height })], activeLayerId: 'base' });
+        const pixels = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : 100);
+        const project: import('@/lib/library/types').LibraryProject = { id: 'project-1', name: 'Photos', createdAt: 1, updatedAt: 2,
+          documents: [{ id: 'target-1', title: 'Photo', width, height, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: 'library/source' }, addedAt: 1, revisionAtAdd: 3 }] };
+        const head = { documentRefId: 'target-1', headTileDocumentId: 'library/source', headRevisionAtAdd: 3, versionCount: 0 };
+        const host = native.createSeriesNativeHostV1({ readProject: async () => project, readIncarnation: async () => 'generation',
+          readHeader: async () => ({ fidelity: 'editable', document: source, resourceIds: ['pixels'], layerSourceResourceIds: new Map([['base', 'pixels']]), layerMaskResourceIds: new Map() }),
+          readResource: async () => ({ width, height, data: new Uint8Array(pixels) }) });
+        const signal = () => new AbortController().signal;
+        const request = { mode: 'initial' as const, projectId: project.id, projectIncarnation: 'generation', head,
+          assignmentId: 'assignment-1', draftId: 'neutral-draft', intentRevision: 1, values: [{ kind: 'temperature' as const, temperaturePermille: 100, tintPermille: 0 }], anchor: null };
+        try {
+          const inspected = await host.preparation.inspectSource(request, signal(), true);
+          if (inspected.code !== 'inspected' || !inspected.preview) throw new Error('Full source unavailable');
+          const patch = { x: 0, y: 0, width: 32, height: 32 };
+          const assessment = host.preparation.assessNeutral(inspected.preview.token, patch);
+          const bitmap = await createImageBitmap(await (await fetch(inspected.preview.previewUrl)).blob());
+          const dimensions = [bitmap.width, bitmap.height]; bitmap.close();
+          host.preparation.releaseSource(inspected.preview.token);
+          const neutral = await host.preparation.prepare({ ...request, colorIntent: { kind: 'neutral-patch', sourceHead: { ...head }, sourceDigest: inspected.sourceDigest, rect: patch } }, signal());
+          if (neutral.code !== 'prepared') throw new Error(`Neutral draft refused: ${neutral.reason}`);
+          const rebuilt = await host.publication.rebuild({ mode: 'exact-rebuild', projectId: project.id, projectIncarnation: 'generation', head, draft: neutral.draft, evidence: neutral.evidence }, signal());
+          if (rebuilt.code !== 'prepared') throw new Error(`Neutral rebuild refused: ${rebuilt.reason}`);
+          const measured = await host.publication.withSnapshot(rebuilt.token, signal(), async snapshot => measurements.measureProjectSeriesNeutralV1({ width, height, pixels: snapshot.composite.data }, patch));
+          host.evidence.release(rebuilt.token);
+          const mood = await host.preparation.prepare({ ...request, draftId: 'mood-draft', colorIntent: { kind: 'preserve-mood' } }, signal());
+          if (mood.code !== 'prepared') throw new Error(`Preserve mood refused: ${mood.reason}`);
+          return { dimensions, assessment, measured, temperature: neutral.draft.graph.operations.find(operation => operation.kind === 'temperature'), moodOperations: mood.draft.graph.operations, moodUnchanged: mood.unchanged };
+        } finally { host.dispose(); }
+      }, fallback);
+      expect(result.dimensions).toEqual([64, 32]); expect(result.assessment?.reliableSamples).toBe(1024);
+      expect(result.measured?.meanChroma).toBeLessThanOrEqual(3);
+      expect(result.temperature?.temperaturePermille).toBeLessThan(100);
+      expect(result.moodOperations).toEqual([]); expect(result.moodUnchanged).toBe(true);
+    } finally { await browser.close(); await server.close(); }
+  }, 60000);
+
   it.each([false, true])('preserves S0/S2/S3 source resources and rebuilds exact native evidence (RGBA8=%s)', async forceRgba8 => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });

@@ -44,6 +44,24 @@ describe('detached CP series native host', () => {
     host.dispose(); expect(f.dispose).toHaveBeenCalledTimes(1);
   });
 
+  it('owns one full source preview and measures reliable neutral samples from actual pixels', async () => {
+    const f = fixture(); const encode = vi.fn(f.deps.createUrl); f.deps.createUrl = encode;
+    const host = createSeriesNativeHostV1(f.deps);
+    const result = await host.preparation.inspectSource(f.request, signal(), true);
+    if (result.code !== 'inspected' || !result.preview) throw new Error('Expected full source inspection.');
+    expect(result.preview).toMatchObject({ width: 64, height: 32 });
+    const png = encode.mock.calls[0]![0]; const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([64, 32]);
+    expect(host.preparation.assessNeutral(result.preview.token, { x: 0, y: 0, width: 16, height: 16 })?.reliableSamples).toBe(256);
+    expect(host.preparation.assessNeutral(result.preview.token, { x: 0, y: 0, width: 15, height: 15 })).toBeNull();
+    expect(host.preparation.assessNeutral({ ...result.preview.token }, { x: 0, y: 0, width: 32, height: 32 })).toBeNull();
+    expect(await host.preparation.prepare(f.request, signal())).toEqual({ code: 'refused', reason: 'busy' });
+    host.preparation.releaseSource(result.preview.token);
+    expect(host.preparation.assessNeutral(result.preview.token, { x: 0, y: 0, width: 32, height: 32 })).toBeNull();
+    expect(f.revokeUrl).toHaveBeenCalledTimes(1);
+    expect((await host.preparation.prepare(f.request, signal())).code).toBe('prepared'); host.dispose();
+  });
+
   it('prepares full native graph evidence without changing source or exposing a save from Prepare', async () => {
     const f = fixture(); const before = structuredClone(f.source); const host = createSeriesNativeHostV1(f.deps);
     const result = await host.preparation.prepare(f.request, signal());
@@ -59,6 +77,32 @@ describe('detached CP series native host', () => {
     expect(await host.publication.withSnapshot(result.token, signal(), async () => 'saved')).toBeNull();
     host.dispose(); host.dispose();
     expect(f.dispose).toHaveBeenCalledTimes(1); expect(f.revokeUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves target color mood and fences stale neutral patch consent before any correction', async () => {
+    const f = fixture(); const host = createSeriesNativeHostV1(f.deps);
+    const preserved = await host.preparation.prepare({ ...f.request, values: [{ kind: 'temperature', temperaturePermille: 100, tintPermille: 0 }], colorIntent: { kind: 'preserve-mood' } }, signal());
+    expect(preserved.code).toBe('prepared');
+    if (preserved.code === 'prepared') { expect(preserved.draft.graph.operations).toEqual([]); expect(preserved.unchanged).toBe(true); }
+    const input = { ...f.request, colorIntent: { kind: 'neutral-patch' as const, sourceHead: { ...f.request.head, headRevisionAtAdd: 2 },
+      sourceDigest: await sha256Bytes(f.data), rect: { x: 0, y: 0, width: 32, height: 32 } } };
+    expect(await host.preparation.prepare(input, signal())).toEqual({ code: 'refused', reason: 'stale-source' });
+    host.dispose();
+  });
+
+  it('bounds unsuccessful neutral search to 21 native candidates and adds group exposure to a color-only template', async () => {
+    const f = fixture(); const host = createSeriesNativeHostV1(f.deps);
+    const original = await host.preparation.prepare(f.request, signal());
+    if (original.code !== 'prepared' || !original.measurements) throw new Error('Expected measured fixture.');
+    const adapted = await host.preparation.prepare({ ...f.request, values: [{ kind: 'temperature', temperaturePermille: 100, tintPermille: 0 }],
+      anchor: { ...original.measurements, medianLuminance: original.measurements.medianLuminance * Math.pow(2, 0.25) } }, signal());
+    expect(adapted.code).toBe('prepared');
+    if (adapted.code === 'prepared') expect(adapted.draft.graph.operations).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'exposure', exposureMilliEv: 250 })]));
+    f.composite.mockClear();
+    const failed = await host.preparation.prepare({ ...f.request, colorIntent: { kind: 'neutral-patch', sourceHead: { ...f.request.head },
+      sourceDigest: await sha256Bytes(f.data), rect: { x: 0, y: 0, width: 32, height: 32 } } }, signal());
+    expect(failed).toEqual({ code: 'refused', reason: 'needs-clarification' });
+    expect(f.composite.mock.calls.length).toBeLessThanOrEqual(22); host.dispose();
   });
 
   it('rebuilds exact evidence before exposing one snapshot to the final Keep owner', async () => {

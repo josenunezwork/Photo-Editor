@@ -10,29 +10,31 @@ import type { LibraryProject } from '@/lib/library/types';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
-import type { CreativeAssignmentDraftV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, SeriesPreparedEvidenceV1, SeriesSourceHeadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentDraftV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, SeriesPreparedEvidenceV1, SeriesSourceHeadV1, SeriesTargetColorIntentV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { parseSeriesTargetColorIntentV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { compileCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
 import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
 import { creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
-import { measureProjectSeriesV1, proveProjectSeriesOutputV1, type ProjectSeriesMeasurementsV1 } from '@/lib/automation/agent/project/projectSeriesMeasurements';
-import { decideProjectSeriesExposureV1 } from '@/lib/automation/agent/project/projectSeriesDecision';
+import { measureProjectSeriesV1, measureProjectSeriesNeutralV1, proveProjectSeriesOutputV1, type ProjectSeriesMeasurementsV1 } from '@/lib/automation/agent/project/projectSeriesMeasurements';
+import { decideProjectSeriesExposureV1, PROJECT_SERIES_TEMPERATURE_SEARCH_V1, projectSeriesNeutralCandidateQualifiesV1 } from '@/lib/automation/agent/project/projectSeriesDecision';
 import type { SeriesNativeArtifactEvidenceV1 } from '@/lib/automation/agent/creativePartner/series/seriesArtifactRegistry';
 import { projectSeriesRehearsalSampleV1 } from '@/ui/automation/agentRun/project/projectSeriesRehearsalAdapter';
 import { proveCreativePartnerNativeGraphV1, type CreativePartnerNativeProofV1 } from '@/ui/canvas/agent/creativePartnerNativeProof';
 
 export interface SeriesNativeSourceV1 { readonly projectId: string; readonly projectIncarnation: string; readonly head: SeriesSourceHeadV1 }
 export type SeriesNativeRequestV1 = SeriesNativeSourceV1 & (
-  | Readonly<{ mode: 'initial'; assignmentId: string; draftId: string; intentRevision: number; values: readonly CreativeAssignmentOperationValueV1[]; anchor: ProjectSeriesMeasurementsV1 | null }>
+  | Readonly<{ mode: 'initial'; assignmentId: string; draftId: string; intentRevision: number; values: readonly CreativeAssignmentOperationValueV1[]; anchor: ProjectSeriesMeasurementsV1 | null; colorIntent?: SeriesTargetColorIntentV1 }>
   | Readonly<{ mode: 'exact-rebuild'; draft: CreativeAssignmentDraftV1; evidence: SeriesPreparedEvidenceV1 }>
 );
 export type SeriesNativeResultV1 = Readonly<{ code: 'refused'; reason: CreativeAssignmentRefusalV1 }> | Readonly<{
   code: 'prepared'; token: object; draft: CreativeAssignmentDraftV1; evidence: SeriesPreparedEvidenceV1;
   measurements: ProjectSeriesMeasurementsV1 | null; unchanged: boolean;
 }>;
-export type SeriesNativeInspectionV1 = Readonly<{ code: 'refused'; reason: CreativeAssignmentRefusalV1 }> | Readonly<{ code: 'inspected'; sourceDigest: string; measurements: ProjectSeriesMeasurementsV1 | null }>;
+export interface SeriesNativeSourcePreviewV1 { readonly token: object; readonly width: number; readonly height: number; readonly sourceDigest: string; readonly previewUrl: string }
+export type SeriesNativeInspectionV1 = Readonly<{ code: 'refused'; reason: CreativeAssignmentRefusalV1 }> | Readonly<{ code: 'inspected'; sourceDigest: string; measurements: ProjectSeriesMeasurementsV1 | null; preview?: SeriesNativeSourcePreviewV1 }>;
 export interface SeriesNativeRendererV1 {
   install(layer: Layer, pixels: PixelBuffer): boolean;
   installMask(layer: Layer, pixels: PixelBuffer): boolean;
@@ -93,6 +95,11 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
   const deps = { ...defaults, ...overrides };
   let disposed = false; let busy = false; let saving = false; let totalPreviewBytes = 0;
   let activeRenderer: SeriesNativeRendererV1 | null = null;
+  let sourcePreview: { token: object; pixels: PixelBuffer; url: string } | null = null;
+  const releaseSource = (token: object) => {
+    if (sourcePreview?.token !== token) return;
+    const url = sourcePreview.url; sourcePreview = null; deps.revokeUrl(url);
+  };
   const disposedRenderers = new WeakSet<SeriesNativeRendererV1>();
   const disposeRenderer = (renderer: SeriesNativeRendererV1 | null) => {
     if (!renderer || disposedRenderers.has(renderer)) return;
@@ -113,8 +120,8 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       && ref.source.tileDocumentId === request.head.headTileDocumentId && (ref.revisionAtAdd ?? null) === request.head.headRevisionAtAdd
       && (ref.versions?.length ?? 0) === request.head.versionCount;
   };
-  const execute = async (input: SeriesNativeRequestV1 | (SeriesNativeSourceV1 & { mode: 'inspect' }), signal: AbortSignal): Promise<SeriesNativeResultV1 | SeriesNativeInspectionV1> => {
-    if (disposed || busy || saving || signal.aborted || [...tickets.values()].some(entry => entry.snapshot !== null)) return refused('busy');
+  const execute = async (input: SeriesNativeRequestV1 | (SeriesNativeSourceV1 & { mode: 'inspect'; includePreview: boolean }), signal: AbortSignal): Promise<SeriesNativeResultV1 | SeriesNativeInspectionV1> => {
+    if (disposed || busy || saving || sourcePreview !== null || signal.aborted || [...tickets.values()].some(entry => entry.snapshot !== null)) return refused('busy');
     let request: typeof input;
     try { request = JSON.parse(canonicalStableJson(input, { maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 })) as typeof input; }
     catch { return refused('invalid-input'); }
@@ -168,29 +175,82 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       const measurements = measureProjectSeriesV1({ width, height, pixels: before.data });
       if (request.mode === 'inspect') {
         if (!active() || !await current(request) || !active()) return refused('stale-source');
+        if (request.includePreview) {
+          const png = new Uint8Array(encodeRgba8Png(before));
+          if (png.byteLength > 12 * 1024 * 1024 || !active()) return refused('capacity');
+          const url = deps.createUrl(png); const token = Object.freeze({});
+          sourcePreview = { token, pixels: before, url };
+          return { code: 'inspected', sourceDigest, measurements, preview: Object.freeze({ token, width, height, sourceDigest, previewUrl: url }) };
+        }
         return { code: 'inspected', sourceDigest, measurements };
+      }
+      const colorIntent = request.mode === 'initial' ? parseSeriesTargetColorIntentV1(request.colorIntent ?? { kind: 'match-kept' }) : null;
+      if (request.mode === 'initial' && !colorIntent) return refused('invalid-input');
+      if (colorIntent?.kind === 'neutral-patch') {
+        const inspected = colorIntent.sourceHead;
+        if (colorIntent.sourceDigest !== sourceDigest || inspected.documentRefId !== request.head.documentRefId
+          || inspected.headTileDocumentId !== request.head.headTileDocumentId || inspected.headRevisionAtAdd !== request.head.headRevisionAtAdd
+          || inspected.versionCount !== request.head.versionCount) return refused('stale-source');
+        if (!measureProjectSeriesNeutralV1({ width, height, pixels: before.data }, colorIntent.rect)) return refused('needs-clarification');
       }
       let draft: CreativeAssignmentDraftV1 | null;
       if (request.mode === 'exact-rebuild') draft = await verifyCreativeAssignmentDraftV1(request.draft);
       else {
         if (!Array.isArray(request.values) || request.values.length < 1 || request.values.length > 2
           || request.values.some(value => value.kind !== 'exposure' && (value.kind !== 'temperature' || value.tintPermille !== 0))) return refused('unsupported');
-        const exposure = request.anchor && request.values.some(value => value.kind === 'exposure') ? decideProjectSeriesExposureV1(request.anchor, measurements) : null;
+        const exposure = request.anchor ? decideProjectSeriesExposureV1(request.anchor, measurements) : null;
         if (exposure?.status === 'exception') return refused('needs-clarification');
-        const values = request.values.map(value => value.kind === 'exposure' && exposure?.status === 'measured'
-          ? { ...value, exposureMilliEv: value.exposureMilliEv + exposure.exposureMilliEv } : value);
+        const values = request.values.filter(value => colorIntent?.kind !== 'preserve-mood' || value.kind !== 'temperature')
+          .map(value => value.kind === 'exposure' && exposure?.status === 'measured' ? { ...value, exposureMilliEv: value.exposureMilliEv + exposure.exposureMilliEv } : value);
+        if (exposure?.status === 'measured' && exposure.exposureMilliEv !== 0 && !values.some(value => value.kind === 'exposure'))
+          values.unshift({ kind: 'exposure', exposureMilliEv: exposure.exposureMilliEv });
         draft = await createCreativeAssignmentDraftV1({ assignmentId: request.assignmentId, branchId: request.draftId, parentBranchId: null,
           intentRevision: request.intentRevision, graph: { version: 'creative-assignment-graph-v1', sourceDigest, regions: [], protection: null,
             operations: values.map(value => ({ ...value, instanceId: `series-${value.kind}`, scope: { kind: 'whole-photo' } })) } });
       }
       if (!draft || draft.sourceDigest !== sourceDigest || draft.graph.regions.length !== 0 || draft.graph.protection !== null
         || draft.graph.operations.some(value => value.scope.kind !== 'whole-photo' || value.kind !== 'exposure' && (value.kind !== 'temperature' || value.tintPermille !== 0)) || !active()) return refused('stale-source');
-      const compiled = compileCreativeAssignmentGraphV1({ sourceDocument: source, anchorDocument: source, graph: draft.graph, regions: [],
-        ownedIds: { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: source.layers[0]!.id, adjustmentLayerId: topology?.code === 'topology-supported' && topology.tier === 'S3' ? createId('cp-series-adjustment') : null,
-          globalEffects: draft.graph.operations.map(operation => ({ instanceId: operation.instanceId, effectId: createId('cp-series-effect') })), regionCarriers: [] } });
+      const nativeEffects = new Map<string, string>();
+      const adjustmentLayerId = topology?.code === 'topology-supported' && topology.tier === 'S3' ? createId('cp-series-adjustment') : null;
+      const compile = (candidate: CreativeAssignmentDraftV1) => compileCreativeAssignmentGraphV1({ sourceDocument: source, anchorDocument: source, graph: candidate.graph, regions: [],
+        ownedIds: { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: source.layers[0]!.id, adjustmentLayerId,
+          globalEffects: candidate.graph.operations.map(operation => {
+            let effectId = nativeEffects.get(operation.instanceId);
+            if (!effectId) { effectId = createId('cp-series-effect'); nativeEffects.set(operation.instanceId, effectId); }
+            return { instanceId: operation.instanceId, effectId };
+          }), regionCarriers: [] } });
+      let compiled = compile(draft);
       if (compiled.code !== 'compiled') return compiled;
-      const afterReadback = renderer.composite(compiled.document);
-      const after = { width: afterReadback.width, height: afterReadback.height, data: new Uint8Array(afterReadback.data) };
+      const readComposite = (document: Document): PixelBuffer => { const read = renderer!.composite(document); return { width: read.width, height: read.height, data: new Uint8Array(read.data) }; };
+      let after = readComposite(compiled.document);
+      if (colorIntent?.kind === 'neutral-patch') {
+        const reference = measureProjectSeriesNeutralV1({ width, height, pixels: after.data }, colorIntent.rect);
+        if (!reference) return refused('needs-clarification');
+        const base = draft; let qualified = false;
+        // The finite ordered search chooses the smallest correction; native resource IDs
+        // remain fixed within this attempt so intermediate candidates cannot grow GPU residency.
+        for (const offset of PROJECT_SERIES_TEMPERATURE_SEARCH_V1) {
+          if (!active()) return refused('cancelled');
+          let candidate = base;
+          if (offset !== 0) {
+            const operations = base.graph.operations.map(operation => operation.kind === 'temperature'
+              ? { ...operation, temperaturePermille: operation.temperaturePermille + offset } : operation);
+            if (!operations.some(operation => operation.kind === 'temperature')) operations.push({ instanceId: 'series-temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: offset, tintPermille: 0 });
+            const parsed = await createCreativeAssignmentDraftV1({ assignmentId: base.assignmentId, branchId: base.branchId, parentBranchId: base.parentBranchId,
+              intentRevision: base.intentRevision, graph: { ...base.graph, operations } });
+            if (!parsed) continue;
+            candidate = parsed;
+          }
+          const next = offset === 0 ? compiled : compile(candidate);
+          if (next.code !== 'compiled') continue;
+          const pixels = offset === 0 ? after : readComposite(next.document);
+          if (!validPixels(pixels, width, height) || !projectSeriesNeutralCandidateQualifiesV1(reference,
+            measureProjectSeriesNeutralV1({ width, height, pixels: pixels.data }, colorIntent.rect))
+            || proveProjectSeriesOutputV1({ width, height, pixels: before.data }, { width, height, pixels: pixels.data }) !== 'passed') continue;
+          draft = candidate; compiled = next; after = pixels; qualified = true; break;
+        }
+        if (!qualified) return refused('needs-clarification');
+      }
       if (!validPixels(after, width, height) || proveProjectSeriesOutputV1({ width, height, pixels: before.data }, { width, height, pixels: after.data }) !== 'passed') return refused('proof-unavailable');
       const proof = await renderer.prove(source, compiled, draft, active);
       if (!proof || !active()) return refused('proof-unavailable');
@@ -219,8 +279,14 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
     return result.code === 'inspected' ? refused('invalid-input') : result;
   };
   return {
-    preparation: { inspectSource: async (input: SeriesNativeSourceV1, signal: AbortSignal): Promise<SeriesNativeInspectionV1> => {
-      const result = await execute({ ...input, mode: 'inspect' }, signal);
+    preparation: { releaseSource,
+      assessNeutral: (token: object, rect: Readonly<{ x: number; y: number; width: number; height: number }>) => {
+        if (disposed || sourcePreview?.token !== token) return null;
+        const result = measureProjectSeriesNeutralV1({ width: sourcePreview.pixels.width, height: sourcePreview.pixels.height, pixels: sourcePreview.pixels.data }, rect);
+        return result ? Object.freeze({ reliableSamples: result.valid, meanChroma: result.meanChroma, meanLightness: result.meanLightness }) : null;
+      },
+      inspectSource: async (input: SeriesNativeSourceV1, signal: AbortSignal, includePreview = false): Promise<SeriesNativeInspectionV1> => {
+      const result = await execute({ ...input, mode: 'inspect', includePreview }, signal);
       return result.code === 'prepared' ? { code: 'refused', reason: 'invalid-input' } : result;
     }, prepare: (input: Extract<SeriesNativeRequestV1, { mode: 'initial' }>, signal: AbortSignal) => prepare(input, signal), release },
     publication: {
@@ -237,6 +303,6 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       },
     },
     evidence: { read: (token: object): SeriesNativeArtifactEvidenceV1 | null => disposed ? null : tickets.get(token)?.evidence ?? null, release },
-    dispose() { if (disposed) return; disposed = true; for (const token of [...tickets.keys()]) release(token); disposeRenderer(activeRenderer); activeRenderer = null; },
+    dispose() { if (disposed) return; disposed = true; if (sourcePreview) releaseSource(sourcePreview.token); for (const token of [...tickets.keys()]) release(token); disposeRenderer(activeRenderer); activeRenderer = null; },
   };
 }

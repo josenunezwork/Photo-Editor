@@ -1,6 +1,6 @@
-import type { CreativeAssignmentRefusalV1, SeriesDraftManifestV1, SeriesDraftTargetV1, SeriesKeepReviewV1, SeriesPreparationGroupV1, SeriesPreparationStateV1, SeriesPublicationJournalV1, SeriesPublicationTargetV1, SeriesSourceHeadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentRefusalV1, SeriesDraftManifestV1, SeriesDraftTargetV1, SeriesKeepReviewV1, SeriesPreparationGroupV1, SeriesPreparationStateV1, SeriesPublicationJournalV1, SeriesPublicationTargetV1, SeriesSourceHeadV1, SeriesTargetColorIntentV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { digestSeriesDraftManifestV1, verifySeriesDraftManifestV1, verifySeriesPublicationJournalV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { parseSeriesPreparationScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { parseSeriesPreparationScopeV1, parseSeriesTargetColorIntentV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { createSeriesWorkBudgetV1, chargeSeriesWorkV1, remainingSeriesWorkMillisecondsV1, reserveSeriesWorkV1 } from '@/lib/automation/agent/creativePartner/series/seriesBudget';
@@ -23,8 +23,12 @@ export interface SeriesPreparationConfigurationV1 {
   readonly projectId: string; readonly exampleRefId: string; readonly targetRefIds: readonly string[];
   readonly groups: readonly SeriesPreparationGroupV1[]; readonly excludedRefIds: readonly string[];
   readonly contextSelection: ProjectContextSelectionV1;
+  readonly colorIntents?: readonly Readonly<{ documentRefId: string; intent: SeriesTargetColorIntentV1 }>[];
 }
+export interface SeriesSourceInspectionV1 { readonly documentRefId: string; readonly head: SeriesSourceHeadV1; readonly width: number; readonly height: number; readonly sourceDigest: string; readonly previewUrl: string }
+export interface SeriesNeutralAssessmentV1 { readonly reliableSamples: number; readonly meanChroma: number; readonly meanLightness: number }
 export interface CreativePartnerSeriesSnapshotV1 {
+  readonly sourceInspection: SeriesSourceInspectionV1 | null;
   readonly putBackReview: SeriesPutBackJournalV1 | null; readonly putBackJournals: readonly SeriesPutBackJournalV1[];
   readonly preparation: SeriesPreparationStateV1 | null; readonly manifest: SeriesDraftManifestV1 | null;
   readonly journal: SeriesPublicationJournalV1 | null; readonly review: SeriesKeepReviewV1 | null;
@@ -32,6 +36,9 @@ export interface CreativePartnerSeriesSnapshotV1 {
 }
 export interface CreativePartnerSeriesRuntimeV1 {
   getSnapshot(): CreativePartnerSeriesSnapshotV1; subscribe(listener: () => void): () => void;
+  inspectSource(configuration: SeriesPreparationConfigurationV1, documentRefId: string): Promise<boolean>;
+  assessNeutral(rect: Readonly<{ x: number; y: number; width: number; height: number }>): SeriesNeutralAssessmentV1 | null;
+  closeSourceInspection(): void;
   prepare(configuration: SeriesPreparationConfigurationV1): Promise<boolean>;
   prepareKeep(selectedRefIds: readonly string[]): Promise<boolean>; keep(): Promise<boolean>;
   preparePutBack(documentRefId: string): Promise<boolean>; putBack(): Promise<boolean>;
@@ -78,11 +85,12 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
     read: id => automationJobsDatabase.readSeriesDraftRecordV1(id), restore: restoreProjectDocumentVersion,
     put: value => automationJobsDatabase.putSeriesDraftRecordV1(value), id: () => crypto.randomUUID(), now: () => Date.now(), ...input,
   };
-  let state: CreativePartnerSeriesSnapshotV1 = Object.freeze({ putBackReview: null, putBackJournals: Object.freeze([]), preparation: null, manifest: null, journal: null, review: null, previewUrls: Object.freeze({}), refusal: null, busy: false, stopRequested: false, remainingRefIds: Object.freeze([]) });
+  let state: CreativePartnerSeriesSnapshotV1 = Object.freeze({ sourceInspection: null, putBackReview: null, putBackJournals: Object.freeze([]), preparation: null, manifest: null, journal: null, review: null, previewUrls: Object.freeze({}), refusal: null, busy: false, stopRequested: false, remainingRefIds: Object.freeze([]) });
   const children = new Set<CreativePartnerSeriesRuntimeV1>(); const failedWithoutPublication = new Set<string>();
   const listeners = new Set<() => void>(); const records = new Map<string, SeriesDraftRecordV1>();
   const artifacts = createSeriesArtifactRegistryV1(deps.native.evidence); const handles = new Map<string, object>();
   let disposed = false; let stopped = false; let abort: AbortController | null = null;
+  let sourceToken: object | null = null; let inspectionEpoch = 0; let inspectionRunning = false;
   let putBackToken: object | null = null;
   let config: SeriesPreparationConfigurationV1 | null = null; let reviewToken: object | null = null;
   const emit = (patch: Partial<CreativePartnerSeriesSnapshotV1>) => {
@@ -98,6 +106,10 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
       }) ?? [];
     state = Object.freeze({ ...next, remainingRefIds: Object.freeze(eligible) });
     for (const listener of listeners) { try { listener(); } catch { /* Presentation cannot change settlement. */ } }
+  };
+  const closeSourceInspection = () => {
+    inspectionEpoch++; if (inspectionRunning) abort?.abort();
+    if (sourceToken) deps.native.preparation.releaseSource(sourceToken); sourceToken = null; emit({ sourceInspection: null });
   };
   const refuse = (reason: CreativeAssignmentRefusalV1) => { emit({ refusal: reason }); return false; };
   const persist = async (id: string, payload: SeriesDraftPayloadV1, projectIncarnation: string): Promise<boolean> => {
@@ -121,12 +133,12 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
   const putBackOwner = createSeriesPutBackOwnerV1({ database: { readSeriesDraftRecordV1: deps.read, putSeriesDraftRecordV1: deps.put },
     readProject: deps.readProject, readIncarnation: deps.readIncarnation, restore: deps.restore, isOpen: deps.isOpen, id: deps.id, now: deps.now });
   const reviewOwner = createSeriesKeepReviewOwnerV1({ registry: artifacts, isCurrent: current });
-  const timed = async <T>(milliseconds: number, operation: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+  const timed = async <T>(milliseconds: number, operation: (signal: AbortSignal) => Promise<T>, inspection = false): Promise<T> => {
     const controller = new AbortController(); abort = controller;
-    if (disposed || stopped) controller.abort();
+    if (disposed || !inspection && stopped) controller.abort();
     const timer = setTimeout(() => controller.abort(), milliseconds);
     try { return await operation(controller.signal); }
-    finally { clearTimeout(timer); if (controller.signal.aborted) stopped = true; if (abort === controller) abort = null; }
+    finally { clearTimeout(timer); if (controller.signal.aborted && !inspection) stopped = true; if (abort === controller) abort = null; }
   };
   const elapsed = (started: number) => Math.max(0, Math.ceil(deps.now() - started));
   const updatePreparation = async (event: SeriesPreparationEventV1, incarnation: string): Promise<boolean> => {
@@ -147,9 +159,29 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
   return {
     getSnapshot: () => state,
     subscribe(listener) { if (disposed) return () => {}; listeners.add(listener); return () => { listeners.delete(listener); }; },
+    closeSourceInspection,
+    assessNeutral: rect => sourceToken ? deps.native.preparation.assessNeutral(sourceToken, rect) : null,
+    async inspectSource(configuration, documentRefId) {
+      if (disposed || state.busy) return refuse('busy');
+      closeSourceInspection(); const ownedEpoch = inspectionEpoch; inspectionRunning = true; emit({ busy: true, refusal: null });
+      try {
+        const selected = JSON.parse(canonicalStableJson(configuration, { maxDepth: 8, maxNodes: 1024, maxStringCodeUnits: 16384, maxUtf8Bytes: 32768 })) as SeriesPreparationConfigurationV1;
+        if (!Array.isArray(selected.targetRefIds) || selected.targetRefIds.length > 23 || ![selected.exampleRefId, ...selected.targetRefIds].includes(documentRefId)) return refuse('invalid-input');
+        const project = await deps.readProject(selected.projectId); const incarnation = await deps.readIncarnation(selected.projectId);
+        const head = project && headFor(project, documentRefId);
+        if (!project || !incarnation || !head) return refuse('needs-source');
+        const result = await timed(60000, signal => deps.native.preparation.inspectSource({ projectId: project.id, projectIncarnation: incarnation, head }, signal, true), true);
+        if (result.code !== 'inspected' || !result.preview) return refuse(result.code === 'refused' ? result.reason : 'proof-unavailable');
+        if (disposed || ownedEpoch !== inspectionEpoch) { deps.native.preparation.releaseSource(result.preview.token); return false; }
+        sourceToken = result.preview.token;
+        emit({ sourceInspection: Object.freeze({ documentRefId, head: Object.freeze(head), width: result.preview.width, height: result.preview.height, sourceDigest: result.sourceDigest, previewUrl: result.preview.previewUrl }) });
+        return true;
+      } catch { return refuse('proof-unavailable'); }
+      finally { inspectionRunning = false; emit({ busy: false }); }
+    },
     async prepare(configuration) {
       if (disposed || state.busy || state.preparation) return refuse('busy');
-      emit({ busy: true, refusal: null }); stopped = false;
+      closeSourceInspection(); emit({ busy: true, refusal: null }); stopped = false;
       const prepared = new Map<string, Extract<SeriesNativeResultV1, { code: 'prepared' }>>();
       try {
         config = JSON.parse(canonicalStableJson(configuration, { maxDepth: 8, maxNodes: 1024, maxStringCodeUnits: 16384, maxUtf8Bytes: 32768 })) as SeriesPreparationConfigurationV1;
@@ -161,6 +193,14 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
         const scope = parseSeriesPreparationScopeV1({ version: 'series-preparation-scope-v1', seriesId: deps.id(), assignmentId: kept.draft.assignmentId,
           scopeRevision: 1, projectId: config.projectId, exampleRefId: config.exampleRefId, targetRefIds: config.targetRefIds });
         if (!scope || !seriesGroupsMatchScopeV1(scope, config.groups, config.excludedRefIds) || config.contextSelection.projectId !== scope.projectId) return refuse('invalid-input');
+        const colors = new Map<string, SeriesTargetColorIntentV1>();
+        if (config.colorIntents !== undefined && (!Array.isArray(config.colorIntents) || config.colorIntents.length > 23)) return refuse('invalid-input');
+        for (const entry of config.colorIntents ?? []) {
+          const intent = parseSeriesTargetColorIntentV1(entry.intent);
+          if (!intent || colors.has(entry.documentRefId) || !scope.targetRefIds.includes(entry.documentRefId)
+            || intent.kind === 'neutral-patch' && intent.sourceHead.documentRefId !== entry.documentRefId) return refuse('invalid-input');
+          colors.set(entry.documentRefId, intent);
+        }
         const project = await deps.readProject(scope.projectId); const incarnation = await deps.readIncarnation(scope.projectId);
         const context = await deps.readContext(config.contextSelection);
         if (!project || !incarnation || project.sync?.enabled || context.status !== 'current') return refuse('stale-context');
@@ -195,7 +235,7 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
             const start = deps.now();
             const result = await timed(remainingSeriesWorkMillisecondsV1(state.preparation!.budget, id), signal => deps.native.preparation.prepare({
               mode: 'initial', projectId: scope.projectId, projectIncarnation: incarnation, head, assignmentId: scope.assignmentId,
-              draftId: deps.id(), intentRevision: kept.draft.intentRevision, values, anchor: id === group.anchorRefId ? null : anchor,
+              draftId: deps.id(), intentRevision: kept.draft.intentRevision, values, colorIntent: colors.get(id) ?? { kind: 'match-kept' }, anchor: id === group.anchorRefId ? null : anchor,
             }, signal));
             const outcome = result.code === 'prepared' ? { phase: result.unchanged ? 'unchanged' as const : 'ready' as const, evidence: result.evidence }
               : { phase: 'failed' as const, reason: result.reason };
@@ -210,9 +250,9 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
         if (stopped || disposed) await updatePreparation({ ...correlation, type: 'stop' }, incarnation);
         const targets: SeriesDraftTargetV1[] = state.preparation!.targets.map(target => {
           const groupId = config!.groups.find(group => group.targetRefIds.includes(target.documentRefId))!.groupId;
-          const sourceHead = heads.get(target.documentRefId) ?? null;
-          if ((target.phase === 'ready' || target.phase === 'unchanged') && sourceHead) return { documentRefId: target.documentRefId, groupId, disposition: target.phase, sourceHead, evidence: target.evidence };
-          return { documentRefId: target.documentRefId, groupId, disposition: target.phase === 'preparing' ? 'failed' : target.phase === 'ready' || target.phase === 'unchanged' ? 'unavailable' : target.phase, sourceHead, evidence: null };
+          const sourceHead = heads.get(target.documentRefId) ?? null; const colorIntent = colors.get(target.documentRefId) ?? { kind: 'match-kept' as const };
+          if ((target.phase === 'ready' || target.phase === 'unchanged') && sourceHead) return { documentRefId: target.documentRefId, groupId, disposition: target.phase, sourceHead, evidence: target.evidence, colorIntent };
+          return { documentRefId: target.documentRefId, groupId, disposition: target.phase === 'preparing' ? 'failed' : target.phase === 'ready' || target.phase === 'unchanged' ? 'unavailable' : target.phase, sourceHead, evidence: null, colorIntent };
         });
         const templateDigest = await sha256Text(canonicalStableJson({ draft: kept.draft, publicationId: kept.publicationId, commandId: kept.commandId }, { maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 }));
         const candidate: SeriesDraftManifestV1 = { version: 'series-draft-manifest-v1', manifestId: deps.id(), scope, projectIncarnation: incarnation,
@@ -246,7 +286,7 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
     },
     async keep() {
       if (disposed || state.busy || state.journal || !reviewToken || !state.preparation || !config) return refuse('busy');
-      const token = reviewToken; reviewToken = null; emit({ busy: true, refusal: null, review: null }); stopped = false;
+      closeSourceInspection(); const token = reviewToken; reviewToken = null; emit({ busy: true, refusal: null, review: null }); stopped = false;
       try {
         const claimed = await reviewOwner.claim(token);
         if (!claimed || disposed) return refuse('stale-source');
@@ -395,7 +435,7 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
     dispose() {
       if (disposed) return; disposed = true; stopped = true; abort?.abort(); reviewToken = null;
       for (const child of children) child.dispose(); children.clear();
-      putBackOwner.dispose(); reviewOwner.dispose(); artifacts.dispose(); deps.native.dispose(); listeners.clear();
+      closeSourceInspection(); putBackOwner.dispose(); reviewOwner.dispose(); artifacts.dispose(); deps.native.dispose(); listeners.clear();
     },
   };
 }

@@ -27,7 +27,7 @@ async function fixture() {
   const tickets = new Map<object, SeriesNativeArtifactEvidenceV1>(); const snapshots = new Set<object>();
   const measures = { sampled: 2048, valid: 2048, medianLuminance: 0.3, probableMonochrome: false };
   const native: CreativePartnerSeriesRuntimeDepsV1['native'] = {
-    preparation: {
+    preparation: { releaseSource: vi.fn(), assessNeutral: vi.fn(() => null),
       inspectSource: vi.fn(async () => ({ code: 'inspected' as const, sourceDigest: 'a'.repeat(64), measurements: measures })),
       prepare: vi.fn<CreativePartnerSeriesRuntimeDepsV1['native']['preparation']['prepare']>(async input => {
         const next = (await createCreativeAssignmentDraftV1({ assignmentId: input.assignmentId, branchId: input.draftId, parentBranchId: null, intentRevision: input.intentRevision,
