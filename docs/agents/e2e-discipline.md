@@ -74,9 +74,10 @@ This is why `agent-run-evidence-ladder` needed its **own** alternative rather th
 `agent-run`. **Put the discriminator on the left**: `<feature>.agent-run.browser.spec.ts`.
 
 The other five configs match literal basename fragments or explicit alternations
-(`agent-run\.shipped\.browser\.spec\.ts`, `agent-run\.live-gemini\.spec\.ts`,
-`agent-run\.agentic\.browser\.spec\.ts`, `docs-screenshots\.spec\.ts`, and the per-project
-alternations in `playwright.config.ts`) — same rule, same silence. After adding any spec, confirm
+(`agent-run\.shipped\.browser\.spec\.ts$`, `agent-run\.live-gemini\.spec\.ts`,
+`agent-run\.agentic\.browser\.spec\.ts$`, `docs-screenshots\.spec\.ts`, and the per-project
+alternations in `playwright.config.ts`) — same rule, same silence. The two build-backed fragments
+carry a trailing `$`; the rest do not. After adding any spec, confirm
 it is collected with `npx playwright test --config=<config> --list`.
 
 `--list` starts no web server, so it takes no port lock — but read its output before reusing it.
@@ -94,10 +95,15 @@ explicitly with `${=SPECS}`.
 
 ### 1b. Spec suffixes
 
-Suffixes are routing vocabulary, not descriptive decoration. The `testMatch` expressions are
+Suffixes are routing vocabulary, not descriptive decoration. Most `testMatch` expressions are
 unanchored, so a fragment such as `home-library\.spec\.ts` also collects
-`project-mission.browser.home-library.spec.ts`, and `agent-run\.shipped\.browser\.spec\.ts`
-collects any basename ending with it. The 67 current specs each match exactly one row:
+`project-mission.browser.home-library.spec.ts` — and would equally collect a basename that merely
+*contained* it, anywhere. The two build-backed configs are the exception: their fragments end in
+`$` (`agent-run\.shipped\.browser\.spec\.ts$` in `playwright.shipped-agent-run.config.ts`,
+`agent-run\.agentic\.browser\.spec\.ts$` in `playwright.agentic.config.ts`), so a topic prefix
+still collects (`cc-local-continuity.agent-run.shipped.browser.spec.ts` does) while a name carrying
+the fragment in the middle never joins a suite that runs a full `npm run build`. The 67 current
+specs each match exactly one row:
 
 | Filename ending or exact basename | Count | Selecting config / project and `testMatch` fragment | Assumed environment | npm entry point |
 |---|---:|---|---|---|
@@ -105,8 +111,8 @@ collects any basename ending with it. The 67 current specs each match exactly on
 | `[<topic>.]home-library.spec.ts` | 10 | `playwright.config.ts` / `chromium-desktop`: `home-library\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `blend.parity.browser.spec.ts`, `lut3d.parity.browser.spec.ts` | 2 | `playwright.config.ts` / `chromium-desktop`: the two exact `*.parity.browser` alternatives | dev server, desktop viewport, real WebGL | `npm run test:e2e` |
 | An `agent-run`, `reviewed-procedure-v2`, `reviewed-procedure-v3`, or `agent-run-evidence-ladder` fragment immediately followed by `.browser.spec.ts` | 34 | `playwright.agent.config.ts` / `chromium-agent-run`: the four named alternatives followed by `\.browser\.spec\.ts` | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
-| `[<topic>.]agent-run.shipped.browser.spec.ts` | 2 | `playwright.shipped-agent-run.config.ts` / `chromium-shipped-agent-run`: the unanchored `agent-run\.shipped\.browser\.spec\.ts` fragment | built standalone preview | `npm run test:e2e:agent-run:shipped` |
-| `[<topic>.]agent-run.agentic.browser.spec.ts` | 2 | `playwright.agentic.config.ts` / `chromium-agentic`: the unanchored `agent-run\.agentic\.browser\.spec\.ts` fragment | built agentic preview (`dist-agentic`) | `npm run test:e2e:agent-run:agentic` |
+| `[<topic>.]agent-run.shipped.browser.spec.ts` | 2 | `playwright.shipped-agent-run.config.ts` / `chromium-shipped-agent-run`: the end-anchored `agent-run\.shipped\.browser\.spec\.ts$` fragment | built standalone preview | `npm run test:e2e:agent-run:shipped` |
+| `[<topic>.]agent-run.agentic.browser.spec.ts` | 2 | `playwright.agentic.config.ts` / `chromium-agentic`: the end-anchored `agent-run\.agentic\.browser\.spec\.ts$` fragment | built agentic preview (`dist-agentic`) | `npm run test:e2e:agent-run:agentic` |
 | `agent-run.live-gemini.spec.ts` | 1 | `playwright.agent-live.config.ts` / implicit unnamed project: exact basename plus exact admitted title | live-provider companion, admission-gated | `npm run automation:agent-gemini-browser-eval -- …` (exact title only) |
 | `automation-execution-gate.spec.ts`, `theme-appearance.spec.ts`, `ux-intuitiveness.spec.ts` | 3 | `playwright.config.ts` / `chromium-desktop`: exact basename alternatives | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `creative-studio-artifact.spec.ts` | 1 | `playwright.config.ts` / `chromium-desktop`: exact basename | dev server; file-level 390 × 720 viewport override | `npm run test:e2e` |
@@ -127,7 +133,7 @@ The Canvas Reply and Creative Partner programs added no new row. Their `cp-*`, `
 `creative-*` families all carry the `.agent-run.browser.spec.ts` ending and ride the agent row's
 `agent-run` alternative, discriminator on the left exactly as §1a requires; two of them reach the
 built artifacts through the shipped and agentic rows, which is why those two rows are now
-*unanchored fragments* rather than exact basenames; the rest joined the `editor-canary` family.
+*end-anchored fragments* rather than exact basenames; the rest joined the `editor-canary` family.
 
 Thirteen non-spec files also live in `tests/e2e/`. `helpers.ts` is shared Playwright support and
 `window.d.ts` declares the `window.gimpshopAutomation` bridge the specs drive.

@@ -19,7 +19,12 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-agentic',
-      testMatch: /agent-run\.agentic\.browser\.spec\.ts/,
+      // Anchored at the END of the path, not merely contained in it: a topic
+      // prefix (`<topic>.agent-run.agentic.browser.spec.ts`) still collects,
+      // while a basename that only carries the fragment in the middle does
+      // not silently join this build-backed suite
+      // (docs/agents/e2e-discipline.md § 1b).
+      testMatch: /agent-run\.agentic\.browser\.spec\.ts$/,
       use: { viewport: { height: 1000, width: 1440 } },
     },
   ],
