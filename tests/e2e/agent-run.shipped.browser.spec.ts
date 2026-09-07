@@ -2,7 +2,10 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 
 const R2_BACKGROUND_GOAL = 'Select the background, mask it, and add a vignette.';
 
@@ -33,8 +36,8 @@ function expectMergedArtifact(): void {
  * The helpers below are deliberately LOCAL rather than imported from
  * `tests/e2e/helpers.ts`. Those helpers belong to the dev-server suites, which
  * may legitimately grow a `/src/**` browser import at any time; this file must
- * be provably free of one, so it keeps its runtime helpers local. Its one
- * source import is a test-runner copy contract and is never evaluated by the
+ * be provably free of one, so it keeps its runtime helpers local. Its source
+ * imports are test-runner copy contracts and are never evaluated by the
  * shipped page.
  * -------------------------------------------------------------------------- */
 
@@ -91,8 +94,52 @@ function agentRunWorkspace(page: Page): Locator {
   return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
 }
 
-function agentRunShortcut(page: Page): Locator {
-  return page.getByRole('button', { name: 'Open Agent Run' });
+/**
+ * CP17 made Ask the public general entry. The top-bar control is the same seat,
+ * but it now names and opens Ask, so the shipped artifact's entry proofs go
+ * through Ask and reach the specialized legacy workspace only by Ask's own
+ * explicit exit.
+ */
+function askShortcut(page: Page): Locator {
+  return page.locator('[data-agent-run-topbar-shortcut]');
+}
+
+function askHost(page: Page): Locator {
+  return page.locator('[data-creative-partner-host="true"]');
+}
+
+function askComposer(page: Page): Locator {
+  return askHost(page).locator('[data-ask-composer="true"]');
+}
+
+async function openShippedAsk(page: Page): Promise<Locator> {
+  const entry = askShortcut(page);
+  await expect(entry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
+  await entry.click();
+  await expect(askComposer(page)).toBeVisible();
+  return askHost(page);
+}
+
+/**
+ * The legacy exit lives inside Advanced Details once a session is live, and
+ * directly in the host's own loading/failure state; a closed `<details>` keeps
+ * its contents out of the accessibility tree entirely.
+ */
+async function openLegacyFromShippedAsk(page: Page): Promise<Locator> {
+  const host = await openShippedAsk(page);
+  const legacy = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
+  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
+  await expect
+    .poll(async () => (await advanced.count()) + (await legacy.count()))
+    .toBeGreaterThan(0);
+  if ((await advanced.count()) > 0) {
+    await advanced.click();
+  }
+  await expect(legacy).toBeEnabled();
+  await legacy.click();
+  const workspace = agentRunWorkspace(page);
+  await expect(workspace).toBeVisible();
+  return workspace;
 }
 
 async function openShippedEditor(page: Page): Promise<void> {
@@ -138,14 +185,12 @@ async function prepareProLayeredDocument(page: Page): Promise<void> {
   await openShippedEditor(page);
   await openShippedLayeredSample(page);
   await enterProWorkspace(page);
-  await expect(agentRunShortcut(page)).toBeVisible();
+  await expect(askShortcut(page)).toBeVisible();
 }
 
 async function openWorkspace(page: Page): Promise<Locator> {
   await prepareProLayeredDocument(page);
-  await agentRunShortcut(page).click();
-  const workspace = agentRunWorkspace(page);
-  await expect(workspace).toBeVisible();
+  const workspace = await openLegacyFromShippedAsk(page);
   await expect(workspace.getByLabel('Agent Run goal')).toBeVisible();
   return workspace;
 }
@@ -265,33 +310,34 @@ async function expectServiceWorkerControlled(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
 }
 
-test('ships Agent Run through the top-bar, Window menu, and keyboard-activated shortcut', async ({ page }) => {
+test('ships Ask through the top-bar, Window menu, and keyboard-activated shortcut, and keeps the legacy exit', async ({ page }) => {
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
 
-  // 1. The top-bar shortcut.
+  // 1. The top-bar shortcut — and, from that same host, the explicit exit the
+  //    specialized legacy workflows depend on.
   await prepareProLayeredDocument(page);
-  await agentRunShortcut(page).click();
-  await expect(agentRunWorkspace(page)).toBeVisible();
+  await openLegacyFromShippedAsk(page);
+  await expect(askHost(page)).toBeHidden();
 
-  // 2. Window ▸ Panels ▸ Agent Run… — a fresh boot, so the workspace it opens
-  //    cannot be the one the top bar already opened.
+  // 2. Window ▸ Panels ▸ Ask… — a fresh boot, so the surface it opens cannot be
+  //    the one the top bar already opened.
   await prepareProLayeredDocument(page);
-  await expect(agentRunWorkspace(page)).toHaveCount(0);
+  await expect(askHost(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Window' }).click();
   await page.getByText('Panels', { exact: true }).hover();
-  const menuItem = page.getByText('Agent Run…', { exact: true });
+  const menuItem = page.getByText(ASK_ENTRY_COPY.menu, { exact: true });
   await expect(menuItem).toBeVisible();
   await menuItem.click();
-  await expect(agentRunWorkspace(page)).toBeVisible();
+  await expect(askComposer(page)).toBeVisible();
 
   // 3. Keyboard activation of the focused top-bar shortcut.
   await prepareProLayeredDocument(page);
-  await expect(agentRunWorkspace(page)).toHaveCount(0);
-  await agentRunShortcut(page).focus();
-  await expect(agentRunShortcut(page)).toBeFocused();
+  await expect(askHost(page)).toHaveCount(0);
+  await askShortcut(page).focus();
+  await expect(askShortcut(page)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(agentRunWorkspace(page)).toBeVisible();
+  await expect(askComposer(page)).toBeVisible();
   errors.assertClean();
 });
 
@@ -425,10 +471,9 @@ test('keeps agent-lazy chunks out of install precache and fetches them only when
   await prepareProLayeredDocument(page);
   expect(
     lazyRequests,
-    'The on-demand segment was fetched before Agent Run was ever opened.',
+    'The on-demand segment was fetched before Ask was ever opened.',
   ).toEqual([]);
-  await agentRunShortcut(page).click();
-  await expect(agentRunWorkspace(page)).toBeVisible();
+  await openShippedAsk(page);
   expect(lazyRequests.length).toBeGreaterThan(0);
 });
 
@@ -445,8 +490,18 @@ test('works offline after first Agent Run open and reports the honest first-open
   const coldPage = await coldContext.newPage();
   await prepareProLayeredDocument(coldPage);
   await coldContext.setOffline(true);
-  await agentRunShortcut(coldPage).click();
+  await askShortcut(coldPage).click();
+  // Cold and uncached, the on-demand segment simply cannot arrive, so this half
+  // may only demand honesty — never a composer the artifact could not load.
   await expect(coldPage.getByText(/Loading Agent Run|Could Not Load|reload/i).first()).toBeVisible();
+  await expect(askComposer(coldPage)).toHaveCount(0);
+  // The failure escalates all the way to the app-wide preload boundary, which
+  // replaces the editor — and with it the open document and the automation
+  // bridge. CP17 left the Ask-local load boundary written but unmounted, so
+  // this half pins the boundary the artifact ACTUALLY reaches rather than
+  // demanding a recovery it does not yet ship. When that local boundary is
+  // mounted, tighten this to "the editor and its document survive".
+  await expect(coldPage.locator('[data-lazy-boundary="preload-failed"]')).toBeVisible();
   await coldContext.close();
 
   const warmContext = await browser.newContext();
@@ -458,8 +513,7 @@ test('works offline after first Agent Run open and reports the honest first-open
   // reload without making the boot shell depend on them.
   await prepareProLayeredDocument(warmPage);
   await expectServiceWorkerControlled(warmPage);
-  await agentRunShortcut(warmPage).click();
-  await expect(agentRunWorkspace(warmPage)).toBeVisible();
+  await openShippedAsk(warmPage);
   await warmContext.setOffline(true);
   await warmPage.reload();
   // The shell itself booting offline is the Vary regression guard: before the
@@ -469,8 +523,7 @@ test('works offline after first Agent Run open and reports the honest first-open
   // shortcut only renders once the hub is closed — so reopen a document the
   // way a person would before reaching for Agent Run.
   await openShippedLayeredSample(warmPage);
-  await expect(agentRunShortcut(warmPage)).toBeVisible();
-  await agentRunShortcut(warmPage).click();
-  await expect(agentRunWorkspace(warmPage)).toBeVisible();
+  await expect(askShortcut(warmPage)).toBeVisible();
+  await openShippedAsk(warmPage);
   await warmContext.close();
 });
