@@ -175,7 +175,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const effective = progressiveShown() ? 'progressive-draft' : own;
     if (effective === state.view.presentation) return;
     update({ presentation: effective });
-    ownPresentation = own;
+    // A listener may dismiss the preview or start new work while this notification runs. Restore
+    // the coordinator's own presentation only if nothing newer replaced it, or clearing the host
+    // preview would put a dismissed live document back to reporting a checked draft.
+    if (ownPresentation === effective) ownPresentation = own;
   }
   /**
    * CP1 §5 / R70. A clause carried in from an earlier submission keeps its unmet state and stays

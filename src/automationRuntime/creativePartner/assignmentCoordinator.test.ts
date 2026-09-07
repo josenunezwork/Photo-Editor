@@ -1409,6 +1409,28 @@ describe('Creative Partner carried clauses, host preview and protection proof', 
     expect(f.controller.client.getView().presentation).toBe('live-document');
   });
 
+  it('does not put a preview dismissed during the host notification back on screen', async () => {
+    let shown: Readonly<{ attemptId: string; branchId: string; graphDigest: string }> | null = null;
+    const listeners = new Set<() => void>();
+    const progressiveDisplay = { get: () => shown, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
+    const display = (next: typeof shown) => { shown = next; for (const listener of [...listeners]) listener(); };
+    const f = fixture(false, { progressiveDisplay });
+    f.send(); await finished(f.controller);
+    expect(f.controller.client.getView().presentation).toBe('exact-draft');
+    const unsubscribe = f.controller.client.subscribe(() => {
+      if (f.controller.client.getView().presentation !== 'progressive-draft') return;
+      unsubscribe();
+      f.controller.client.dispatch({ type: 'dismiss-preview' });
+    });
+    display({ attemptId: 'attempt-later', branchId: 'branch-later', graphDigest: 'e'.repeat(64) });
+    expect(f.controller.client.getView().presentation).toBe('live-document');
+    // The person put the live document back mid-notification; clearing the host's record is not
+    // permission to report a checked draft again.
+    display(null);
+    expect(f.controller.client.getView().presentation).toBe('live-document');
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
+  });
+
   it('refuses a protected draft whose protected-reference proof is missing before it is shown', async () => {
     const f = fixture();
     const region = creativeAssignmentRegionFixtureV1();
