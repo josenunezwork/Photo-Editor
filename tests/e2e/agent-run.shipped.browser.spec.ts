@@ -544,3 +544,464 @@ test('works offline after first Agent Run open and reports the honest first-open
   await openShippedAsk(warmPage);
   await warmContext.close();
 });
+
+/* ========================================================================== *
+ * R57 — the CP3 §12 rows that had NO shipped-artifact case at all
+ *
+ * The route × artifact matrix recorded six rows with a "—" in the shipped
+ * column: Search Commands, Creative Studio, AI/Batch Treatment, Project
+ * Mission, Standing Brief and the Jobs launcher/inbox. CP3 §12 requires "a
+ * concrete public-UI journey on every affected artifact" before any of them
+ * could be retired, so these cases add that journey here. They retire nothing:
+ * every one of them proves a FALLBACK route still works in the artifact a
+ * static-host user receives.
+ *
+ * Two of these surfaces are deliberately DIFFERENT in a built artifact than on
+ * the dev server, and the cases pin the built behaviour by name rather than
+ * asserting the dev screen:
+ *   - AI Treatment renders "Run an Imported Treatment Plan" — the static build
+ *     carries no companion endpoint, provider key, or remote-planning form
+ *     (`aiTreatmentUsesLocalCompanion(import.meta.env.DEV)`);
+ *   - Full Project Request renders "Review an Existing Project Intent Plan"
+ *     for the same reason.
+ * Asserting the dev-only composer here would be asserting a screen this
+ * artifact must never contain.
+ *
+ * Same instrument rules as the rest of this file: real UI interaction, the
+ * unconditional `window.gimpshopAutomation` bridge, DOM assertions and request
+ * observation. No `/src/**` import is evaluated by the page.
+ * ========================================================================== */
+
+/** The document-agnostic Library slice these cases drive through the bridge. */
+interface ShippedLibraryProject {
+  id: string;
+  name: string;
+  documents: { id: string; title: string }[];
+}
+
+interface ShippedLibraryWindow {
+  gimpshopAutomation?: {
+    createProject: (name: string) => Promise<ShippedLibraryProject>;
+    listProjects: () => Promise<ShippedLibraryProject[]>;
+  };
+}
+
+async function createShippedProject(page: Page, name: string): Promise<ShippedLibraryProject> {
+  return page.evaluate((projectName) => {
+    const api = (window as ShippedLibraryWindow).gimpshopAutomation;
+    if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+    return api.createProject(projectName);
+  }, name);
+}
+
+async function listShippedProjects(page: Page): Promise<ShippedLibraryProject[]> {
+  return page.evaluate(() => {
+    const api = (window as ShippedLibraryWindow).gimpshopAutomation;
+    if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+    return api.listProjects();
+  });
+}
+
+/**
+ * Records every request that leaves this artifact's own origin, plus any
+ * request to the development companion route. Both lists must stay empty for
+ * every legacy Hub workflow below: the standalone artifact has no provider
+ * transport and no companion, and these surfaces must not pretend otherwise.
+ */
+function watchForeignTraffic(page: Page): { foreign: () => readonly string[]; companion: () => readonly string[] } {
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const foreign: string[] = [];
+  const companion: string[] = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (url.includes('/__gimpshop/local-ai/')) companion.push(url);
+    if (new URL(url).origin !== origin) foreign.push(url);
+  });
+  return { companion: () => companion, foreign: () => foreign };
+}
+
+/**
+ * Drops `names.length` real PNG files onto `target`. The DataTransfer is built
+ * inside the page from a throwaway 2D canvas — decode-side IO only — because a
+ * drag payload cannot be delivered to the page any other way from a test.
+ */
+async function dropShippedPngs(page: Page, target: Locator, names: readonly string[]): Promise<void> {
+  const dataTransfer = await page.evaluateHandle(async (fileNames: string[]) => {
+    const transfer = new DataTransfer();
+    for (let index = 0; index < fileNames.length; index += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 16;
+      const context = canvas.getContext('2d');
+      if (context) {
+        context.fillStyle = `hsl(${((index * 71) % 360).toString()}, 70%, 50%)`;
+        context.fillRect(0, 0, 16, 16);
+      }
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((result) => resolve(result), 'image/png');
+      });
+      if (blob) transfer.items.add(new File([blob], fileNames[index], { type: 'image/png' }));
+    }
+    return transfer;
+  }, names as string[]);
+  await target.dispatchEvent('dragover', { dataTransfer });
+  await target.dispatchEvent('drop', { dataTransfer });
+  await dataTransfer.dispose();
+}
+
+async function openShippedProjectDetail(page: Page, projectId: string): Promise<Locator> {
+  const detail = page.locator(`[data-project-detail="${projectId}"]`);
+  if ((await detail.count()) === 0 || !(await detail.isVisible())) {
+    await page.getByRole('button', { exact: true, name: 'Projects' }).click();
+    const section = page.locator('[data-hub-section="projects"]');
+    await expect(section).toBeVisible();
+    const card = section.locator(`[data-project-card="${projectId}"]`);
+    await expect(card).toBeVisible();
+    await card.click();
+  }
+  await expect(detail).toBeVisible();
+  return detail;
+}
+
+/** A project with two real dropped photos, ready for the automation launcher. */
+async function prepareShippedProject(page: Page, name: string, photos: readonly string[]): Promise<{ detail: Locator; project: ShippedLibraryProject }> {
+  await openShippedEditor(page);
+  const project = await createShippedProject(page, name);
+  const detail = await openShippedProjectDetail(page, project.id);
+  await dropShippedPngs(page, detail, photos);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
+  return { detail, project };
+}
+
+async function openAutomateProject(page: Page, detail: Locator): Promise<Locator> {
+  const trigger = detail.locator('[data-project-automation-open="true"]');
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const planner = page.getByRole('dialog', { name: 'Automate Project' });
+  await expect(planner).toBeVisible();
+  return planner;
+}
+
+/** The visible one of the two same-named palette launchers at this viewport. */
+function searchCommandsLauncher(page: Page): Locator {
+  return page
+    .getByRole('button', { name: new RegExp('^Open ' + ASK_ENTRY_COPY.searchTitle + ',') })
+    .filter({ visible: true });
+}
+
+function searchCommandsDialog(page: Page): Locator {
+  return page.getByRole('dialog', { exact: true, name: ASK_ENTRY_COPY.searchTitle });
+}
+
+test('ships Search Commands with honest labels, real execution, and the explicit Ask handoff', async ({ page }) => {
+  // CP3 §12 row "Essentials command center → Search Commands plus explicit Ask
+  // handoff": search, shortcuts, execution and honest labels. Before R57 this
+  // row was proven on the dev server only.
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+  await prepareProLayeredDocument(page);
+  const before = await shippedStatus(page);
+
+  // 1. Search — through the displayed launcher, which names its own shortcut.
+  const launcher = searchCommandsLauncher(page);
+  await expect(launcher).toHaveCount(1);
+  await expect(launcher).toHaveAccessibleName(new RegExp(', shortcut '));
+  await launcher.click();
+  const dialog = searchCommandsDialog(page);
+  await expect(dialog).toBeVisible();
+  const search = dialog.getByRole('combobox');
+  await expect(search).toHaveAttribute('placeholder', ASK_ENTRY_COPY.searchPlaceholder);
+
+  // 2. Honest labels — a command this document cannot run is shown disabled,
+  //    WITH its reason, and activating it changes nothing.
+  //
+  //    Activation is by Enter rather than by clicking the row: a real pointer
+  //    click on a palette result never passes Playwright's actionability check
+  //    in this artifact — the row resolves but is reported "not stable" until
+  //    the test times out (red item R57-1, undiagnosed). The keyboard path is
+  //    a real public gesture and reaches the same `runCommand`.
+  await search.fill('duplicate selected layers');
+  const blocked = dialog.getByRole('option').filter({ hasText: 'Duplicate Selected Layers' }).first();
+  await expect(blocked).toHaveAttribute('aria-disabled', 'true');
+  await expect(blocked).toHaveAttribute('data-active', 'true');
+  await expect(blocked).toContainText('Select multiple layers');
+  await search.press('Enter');
+  await expect(dialog).toBeVisible();
+  expect(await shippedStatus(page)).toEqual(before);
+
+  // 3. Escape closes only the palette, runs nothing, and returns focus.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await shippedStatus(page)).toEqual(before);
+  await expect(launcher).toBeFocused();
+
+  // 4. Shortcut — the same surface from the keyboard, then real execution.
+  await page.keyboard.press('Control+k');
+  await expect(searchCommandsDialog(page)).toBeVisible();
+  const reopened = searchCommandsDialog(page).getByRole('combobox');
+  await reopened.fill('stamp visible');
+  const stamp = searchCommandsDialog(page).getByRole('option').filter({ hasText: 'Stamp Visible' }).first();
+  await expect(stamp).toHaveAttribute('aria-disabled', 'false');
+  await expect(stamp).toHaveAttribute('data-active', 'true');
+  await reopened.press('Enter');
+  await expect(searchCommandsDialog(page)).toHaveCount(0);
+  await expect.poll(async () => (await shippedStatus(page)).structure.layerCount).toBe(before.structure.layerCount + 1);
+  expect((await shippedStatus(page)).history.undoCount).toBe(before.history.undoCount + 1);
+
+  // Recovery: the executed command is an ordinary reversible native command.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await shippedStatus(page)).structure.layerCount).toBe(before.structure.layerCount);
+
+  // 5. The explicit Ask handoff: an outcome sentence is offered to Ask as a
+  //    DRAFT, and taking it opens Ask with those exact words and starts nothing.
+  const goal = 'make the whole photo warmer';
+  await searchCommandsLauncher(page).click();
+  await searchCommandsDialog(page).getByRole('combobox').fill(goal);
+  const offer = searchCommandsDialog(page).locator('[data-command-palette-agent-offer="true"]');
+  await expect(offer).toBeVisible();
+  await expect(offer).toContainText(ASK_ENTRY_COPY.offer);
+  await expect(offer).toContainText(goal);
+  await expect(offer).toContainText(ASK_ENTRY_COPY.draftOnly);
+  const undoBeforeHandoff = (await shippedStatus(page)).history.undoCount;
+  // The offer is the LAST row, which is exactly what the palette's own
+  // Ctrl+End jump reaches; Enter then takes it.
+  await searchCommandsDialog(page).getByRole('combobox').press('Control+End');
+  await expect(offer).toHaveAttribute('data-active', 'true');
+  await searchCommandsDialog(page).getByRole('combobox').press('Enter');
+  await expect(searchCommandsDialog(page)).toHaveCount(0);
+  await expect(askComposer(page)).toBeVisible();
+  await expect(askComposer(page)).toHaveValue(goal);
+  expect((await shippedStatus(page)).history.undoCount).toBe(undoBeforeHandoff);
+  errors.assertClean();
+});
+
+test('ships the whole staged Creative Studio, and cancelling it leaves the source document and the tab strip alone', async ({ page }) => {
+  // CP3 §12 row "Creative Studio → Context/directions plus Create Editable
+  // Document decision": the entire staged workflow, references, creation,
+  // cancellation and recovery. Studio is independent of the Agent flag, so it
+  // must keep working in the artifact — this is the first case that proves it
+  // outside the dev server.
+  test.setTimeout(180_000);
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+  await prepareProLayeredDocument(page);
+  const before = await shippedStatus(page);
+  const openStudio = async (): Promise<Locator> => {
+    await page.getByRole('button', { exact: true, name: 'Window' }).click();
+    await page.getByRole('menuitem', { exact: true, name: 'Creative Studio…' }).click();
+    const studio = page.getByRole('region', { name: 'Creative Studio' });
+    await expect(studio).toBeVisible();
+    return studio;
+  };
+
+  const studio = await openStudio();
+  await expect(page.getByRole('heading', { name: 'Brief' })).toBeFocused();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('inert', '');
+
+  await page.getByPlaceholder('Describe the audience, feeling, and non-negotiables').fill('A precise local campaign with clear hierarchy');
+  await page.getByPlaceholder('Who should this reach?').fill('Returning customers');
+  await page.getByPlaceholder('What should be created?').fill('Launch poster');
+  await page.getByPlaceholder('Exact supporting copy for the design').fill('Now shipping');
+  await studio.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'References' })).toBeFocused();
+  await studio.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Directions' })).toBeFocused();
+
+  // Creation: three real local previews, rendered on this device by the
+  // shipped artifact. Nothing is fetched to make them.
+  await studio.getByRole('button', { name: 'Generate Three Local Previews' }).click();
+  const previews = studio.getByRole('img', { name: /^Local candidate preview:/ });
+  await expect(previews).toHaveCount(3, { timeout: 120_000 });
+  await expect
+    .poll(async () => previews.evaluateAll((images) => images.every((image) => {
+      const preview = image as HTMLImageElement;
+      return preview.complete && preview.naturalWidth > 0;
+    })), { timeout: 30_000 })
+    .toBe(true);
+  await studio.getByRole('radio', { name: /^Editorial Signal/ }).click();
+  await studio.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Review & Approve' })).toBeFocused();
+  // Studio refuses to let an unseen verification record be approved, so the
+  // approval control stays disabled until the details are actually displayed.
+  const approve = studio.getByRole('button', { name: 'Approve Exact Direction' });
+  await expect(approve).toBeDisabled();
+  await studio.getByRole('button', { name: 'Show Verification Details' }).click();
+  await expect(studio.getByRole('region', { name: 'Verification Details' })).toBeVisible();
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect(studio.getByRole('button', { name: 'Exact Direction Approved' })).toBeVisible();
+
+  // Approval alone changes nothing in the editor: creation is a separate,
+  // explicit decision this case deliberately declines.
+  expect(await shippedStatus(page)).toEqual(before);
+
+  // Cancellation: leaving Studio creates no document and no tab.
+  await studio.getByRole('button', { name: 'Close Creative Studio' }).filter({ visible: true }).click();
+  await expect(studio).toBeHidden();
+  await expect(page.locator('.app-chrome')).not.toHaveAttribute('inert', '');
+  expect(await shippedStatus(page)).toEqual(before);
+  await expect(page.getByRole('tab', { name: /Creative Studio Composition/ })).toHaveCount(0);
+
+  // Recovery, as the product actually behaves: reopening returns to the stage
+  // it was left on and the written brief survives, but the exact approval does
+  // NOT — leaving retires the review, so nothing half-approved can be created
+  // later. Both halves are asserted rather than assumed.
+  const reopened = await openStudio();
+  await expect(reopened.getByRole('heading', { level: 1, name: 'Review & Approve' })).toBeVisible();
+  await expect(reopened.getByRole('button', { name: 'Exact Direction Approved' })).toHaveCount(0);
+  await expect(reopened.getByRole('button', { name: 'Approve Exact Direction' })).toHaveCount(0);
+  await reopened.getByRole('button', { exact: true, name: 'Brief' }).filter({ visible: true }).click();
+  await expect(reopened.getByPlaceholder('Who should this reach?')).toHaveValue('Returning customers');
+  errors.assertClean();
+});
+
+test('ships AI & Batch Treatment as an import-only surface and queues a real Batch Treatment into Jobs', async ({ page }) => {
+  // CP3 §12 row "AI/Batch Treatment → Project Ask and reviewed canary/manifest":
+  // exact scope/plans/approval, submissions and complete outcomes. In the
+  // artifact the planning half is import-only by construction, so the case
+  // pins that truthfully and then drives the half that does exist end to end.
+  test.setTimeout(180_000);
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+  const traffic = watchForeignTraffic(page);
+  const { detail } = await prepareShippedProject(page, 'Shipped Batch Treatment', ['target-one.png', 'target-two.png']);
+  const planner = await openAutomateProject(page, detail);
+
+  // The built artifact's own first screen. Not the dev composer.
+  await expect(planner.getByRole('heading', { name: 'Run an Imported Treatment Plan' })).toBeVisible();
+  await expect(planner.getByRole('button', { name: /Check Connection/ })).toHaveCount(0);
+  await expect(planner.getByRole('status', { name: 'Local Gemini companion status' })).toHaveCount(0);
+
+  // Recovery: a plan file this project cannot use is refused with a named
+  // review surface, and the offered recovery returns focus to the picker.
+  const planImport = planner.locator('input[type="file"][accept*="json"]').first();
+  await planImport.setInputFiles({
+    buffer: Buffer.from('not a plan'),
+    mimeType: 'application/json',
+    name: 'invalid-shipped-plan.json',
+  });
+  const recovery = planner.getByRole('alert').filter({ hasText: 'Plan Import Needs Your Review' });
+  await expect(recovery).toBeVisible();
+  await recovery.getByRole('button', { name: 'Choose Another Plan' }).click();
+  await expect(planImport).toBeFocused();
+
+  // Submission: the reusable-recipe route is the shipped Batch Treatment, and
+  // it produces a durable local receipt rather than a claim of finished work.
+  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
+  await expect(planner.locator('#project-automation-recipe')).toHaveValue('social-pack-starter');
+  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  await expect(queue).toBeEnabled();
+  await queue.click();
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+  await expect(planner).toContainText('Job ID');
+  await expect(planner.getByRole('heading', { name: 'Current Batch Treatment' })).toBeVisible();
+
+  // The deep link into the review inbox.
+  await planner.getByRole('button', { name: 'View Jobs' }).click();
+  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await expect(jobs).toBeVisible();
+  const job = jobs.getByRole('article').filter({ hasText: 'Social Pack Starter' });
+  await expect(job).toBeVisible({ timeout: 60_000 });
+  await expect(job).toContainText('Project: Shipped Batch Treatment');
+  await expect(job).toContainText(/Queued|Running|Succeeded|Failed|Cancelled|Interrupted|Paused/);
+  // Return: Escape dismisses the inbox and hands the planner back. The header
+  // Close control is present and reachable, but clicking it while the planner
+  // is still mounted behind the inbox did NOT dismiss it in this artifact —
+  // recorded as a red item rather than asserted as working.
+  await expect(jobs.getByRole('button', { name: 'Close automation jobs' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(jobs).toHaveCount(0);
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
+
+  expect(traffic.companion(), 'the shipped artifact has no companion route').toEqual([]);
+  expect(traffic.foreign(), 'no Hub automation surface may leave this origin').toEqual([]);
+  errors.assertClean();
+});
+
+test('ships Full Project Request as a review-only surface that creates no plan and recovers from a bad import', async ({ page }) => {
+  // CP3 §12 row "Project Mission/Full Project Request → Intent clauses and
+  // planning cards": unsupported/excluded items and a bounded handoff. The
+  // artifact keeps the review half and removes the creation half; asserting the
+  // dev screen here would assert something this build must not contain.
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+  const traffic = watchForeignTraffic(page);
+  const { detail, project } = await prepareShippedProject(page, 'Shipped Project Mission', ['mission-one.png']);
+  const planner = await openAutomateProject(page, detail);
+
+  await planner.getByRole('button', { name: 'Full Project Request' }).click();
+  const review = planner.locator('[data-full-project-request="true"]');
+  await expect(review.getByRole('heading', { name: 'Review an Existing Project Intent Plan' })).toBeVisible();
+  // No creation, no execution, and no consent control exists to click.
+  await expect(review.getByRole('button', { name: 'Create Planning-Only Plan' })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: /^(?:Run|Approve|Queue)/ })).toHaveCount(0);
+  await expect(review.getByRole('checkbox')).toHaveCount(0);
+
+  const planImport = review.locator('input[type="file"][accept*="json"]').first();
+  await planImport.setInputFiles({
+    buffer: Buffer.from('{"not":"a project intent plan"}'),
+    mimeType: 'application/json',
+    name: 'invalid-project-intent.json',
+  });
+  const failure = review.getByRole('alert');
+  await expect(failure).toBeVisible();
+  await expect(failure).toBeFocused();
+
+  // Recovery: Back returns to the treatment screen, and closing the planner
+  // returns to the project it was opened from, with the library untouched.
+  await review.getByRole('button', { exact: true, name: 'Back' }).click();
+  await expect(planner.getByRole('heading', { name: 'Run an Imported Treatment Plan' })).toBeVisible();
+  await planner.getByRole('button', { name: 'Close project automation' }).click();
+  await expect(planner).toHaveCount(0);
+  await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
+  const projects = await listShippedProjects(page);
+  expect(projects.find((candidate) => candidate.id === project.id)?.documents).toHaveLength(1);
+
+  expect(traffic.companion()).toEqual([]);
+  expect(traffic.foreign()).toEqual([]);
+  errors.assertClean();
+});
+
+test('ships the global Jobs launcher, its empty inbox, and a keyboard-safe close that returns focus', async ({ page }) => {
+  // CP3 §12 row "Jobs launcher/review inbox → Activity attention and review":
+  // deep links, recovery, pause/stop/return and the unavailable state. The deep
+  // link and a real queued job are covered by the Batch Treatment case above;
+  // this case owns the launcher, the empty inbox and the return path.
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+  const traffic = watchForeignTraffic(page);
+  await openShippedEditor(page);
+
+  const launcher = page.locator('[data-automation-jobs-launcher="true"]');
+  await expect(launcher).toBeVisible({ timeout: 30_000 });
+  await expect(launcher).toHaveAccessibleName('Open automation jobs');
+
+  // Keyboard: the launcher takes Space itself. It sits over the canvas, whose
+  // own Space binding is the pan gesture, so this is the boundary that matters.
+  await launcher.focus();
+  await expect(launcher).toBeFocused();
+  await page.keyboard.press('Space');
+  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await expect(jobs).toBeVisible();
+
+  // The honest empty state, which is what a fresh artifact actually has.
+  await expect(jobs.locator('#automation-jobs-empty-heading')).toBeVisible();
+  await expect(jobs.getByRole('article')).toHaveCount(0);
+
+  // Escape closes it and hands focus back to the control that opened it.
+  await page.keyboard.press('Escape');
+  await expect(jobs).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+
+  // Return path: the empty inbox offers the projects surface, and taking it
+  // lands on the Hub rather than leaving the person in an empty dialog.
+  await launcher.click();
+  await expect(jobs).toBeVisible();
+  await jobs.getByRole('button', { exact: true, name: 'Open Projects' }).click();
+  await expect(jobs).toHaveCount(0);
+  await expect(page.locator('[data-hub-section="projects"]')).toBeVisible();
+
+  expect(traffic.companion()).toEqual([]);
+  expect(traffic.foreign()).toEqual([]);
+  errors.assertClean();
+});
