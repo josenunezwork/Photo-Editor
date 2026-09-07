@@ -666,10 +666,19 @@ describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path
     try {
       const page = await browser.newPage();
       await page.goto(url);
+      // The harness lives outside `src/`, so its shape is declared here rather than imported: a
+      // parent-relative specifier into the experiment tree is what `lint:imports` exists to prevent.
+      type Receipt = Readonly<{ path: string; storage: string; code: string; detail: Record<string, unknown>;
+        sourceUnchanged: boolean; recoveries: readonly string[];
+        census: Readonly<{ collectable: boolean; peakLiveBytes: number; peakLiveCarriers: number;
+          peakLiveCarrierEquivalents: number; peakLiveBytesPerPixel: number }>;
+        gpu: Readonly<{ peakBytes: number }> }>;
       const receipt = await page.evaluate(async scenario => {
-        const harness = await (0, eval)('import("/experiments/cp10/nativeProductQualification.ts")') as typeof import('../../../../experiments/cp10/nativeProductQualification');
-        return harness.measureCreativeProofPathV1(scenario);
-      }, { width, height, fallback, path });
+        const harness = await (0, eval)('import("/experiments/cp10/nativeProductQualification.ts")') as {
+          measureCreativeProofPathV1(input: typeof scenario): Promise<unknown>;
+        };
+        return await harness.measureCreativeProofPathV1(scenario);
+      }, { width, height, fallback, path }) as Receipt;
       const { mkdir, writeFile } = await import('node:fs/promises');
       const directory = '/private/tmp/cp-claude-evidence/proof-accounting/receipts';
       await mkdir(directory, { recursive: true });
