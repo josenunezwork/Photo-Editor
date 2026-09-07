@@ -61,7 +61,7 @@ export function createCreativePartnerStreamedPreservationV1(input: Readonly<{
   let examinedChannels = 0, protectedChannels = 0, maxError = 0, maxBound = 0;
   let first = 0x811c9dc5, second = 0x9e3779b9;
   const hashValue = (value: number) => { first = Math.imul(first ^ value, 0x01000193); second = Math.imul(second ^ value, 0x85ebca6b); };
-  const metadata = JSON.stringify({ domain: 'cp-numerical-tiles-v1', frame, region, profile, storage, edge: CREATIVE_PARTNER_PROOF_TILE_EDGE_V1 });
+  const metadata = JSON.stringify({ domain: 'cp-numerical-tiles-v2', wordEncoding: 'little-endian-u32', frame, region, profile, storage, edge: CREATIVE_PARTNER_PROOF_TILE_EDGE_V1 });
   for (let i = 0; i < metadata.length; i += 1) hashValue(metadata.charCodeAt(i));
   const release = () => { frames = null; mask = null; signal.removeEventListener('abort', onAbort); pool.release(lease); };
   const fail = (reason: CreativePartnerStreamFailureV1): false => { failure ??= reason; coverage.invalidate(); release(); return false; };
@@ -125,8 +125,9 @@ export function createCreativePartnerStreamedPreservationV1(input: Readonly<{
         // Include deterministic placement and every byte of the private accepted carriers.
         hashValue(tile.index); hashValue(tile.width); hashValue(tile.height);
         for (const data of frames) {
-          const bytes = new Uint8Array(data.buffer, data.byteOffset, colorBytes);
-          for (let i = 0; i < bytes.length; i += 1) hashValue(bytes[i]!);
+          const words = new DataView(data.buffer, data.byteOffset, colorBytes);
+          // Every accepted byte remains covered, four at a time. This correlation is not SHA.
+          for (let i = 0; i < colorBytes; i += 4) hashValue(words.getUint32(i, true));
         }
         for (let i = 0; i < pixels; i += 1) hashValue(mask[i]!);
         if (!current()) return false;
@@ -136,7 +137,7 @@ export function createCreativePartnerStreamedPreservationV1(input: Readonly<{
     finish(): CreativePartnerStreamedSummaryV1 | null {
       if (!current() || !coverage.complete() || examinedChannels !== region.width * region.height * 4) { if (!failure && !finished) fail('coverage'); return null; }
       const report = Object.freeze({ frame, region, profile, storage, examinedPixels: coverage.examinedPixels(), examinedChannels, protectedChannels,
-        maxError, maxBound, correlationDigest: `cp-numerical-tiles-v1:${first >>> 0}:${second >>> 0}` });
+        maxError, maxBound, correlationDigest: `cp-numerical-tiles-v2:${first >>> 0}:${second >>> 0}` });
       finished = true; release(); return report;
     },
     dispose() { if (!finished) fail('released'); else release(); },

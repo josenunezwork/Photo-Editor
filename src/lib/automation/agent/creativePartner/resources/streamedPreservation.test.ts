@@ -40,7 +40,7 @@ describe('streamed exhaustive preservation evidence', () => {
       while (stream.next()) expect(stream.consume(tileData(stream.next()!, storage, profile))).toBe(true);
       const report = stream.finish()!;
       expect(report.examinedPixels).toBe(257 * 259); expect(report.examinedChannels).toBe(257 * 259 * 4);
-      expect(report.protectedChannels).toBeGreaterThan(0); expect(report.correlationDigest).toMatch(/^cp-numerical-tiles-v1:/);
+      expect(report.protectedChannels).toBeGreaterThan(0); expect(report.correlationDigest).toMatch(/^cp-numerical-tiles-v2:/);
       expect(pool.snapshot().reservedBytes).toBe(0); expect(stream.finish()).toBeNull();
     }
   });
@@ -50,6 +50,16 @@ describe('streamed exhaustive preservation evidence', () => {
     expect(stream.consume(data)).toBe(true); data.candidate.fill(0); data.mask.fill(0);
     Object.defineProperty(input.frame.attempt.source, 'width', { value: 1 });
     const report = stream.finish()!; expect(report.frame.attempt.source.width).toBe(9); expect(report.examinedChannels).toBe(180);
+  });
+  it('correlates all native words even when a role does not affect the editable output', () => {
+    const digests = [];
+    for (const role of [null, 'reference', 'baseline'] as const) {
+      const { stream } = setup(); const data = tileData(stream.next()!, 'rgba16f-float32', 'preserve-unit');
+      // Bottom native row, second pixel is fully edited, so reference/parent may differ there.
+      if (role) data[role][4] = 0.2000001;
+      expect(stream.consume(data)).toBe(true); digests.push(stream.finish()!.correlationDigest);
+    }
+    expect(new Set(digests).size).toBe(3);
   });
   it('requires all tiles and permanently rejects repeated or misplaced tiles', () => {
     const missing = setup('rgba8', 'preserve-unit', 257, 1); expect(missing.stream.finish()).toBeNull(); expect(missing.pool.snapshot().reservedBytes).toBe(0);
