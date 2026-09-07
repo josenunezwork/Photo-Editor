@@ -34,6 +34,8 @@ import {
   type AutomationJobSystemEventPayload,
   type AutomationJobWorkerEventPayload,
 } from './types';
+import { isExactDataRecord } from '@/lib/automation/guards';
+import type { SeriesDraftCleanupV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { InteractiveRunCheckpointV1 } from './interactiveRunCheckpoint';
 import {
   buildProjectBatchCancellationReport,
@@ -2035,14 +2037,106 @@ export class AutomationJobsDatabase {
     });
   }
 
-  /** Explicit project deletion also removes malformed payloads with this membership. */
-  async deleteSeriesDraftsForProjectV1(projectId: string): Promise<number> {
-    if (!projectId || projectId.length > 128) throw new Error('A bounded project identity is required.');
+  /** Fence/capture precedes Library deletion. Stamping legacy rows is inert metadata only. */
+  async captureSeriesDraftCleanupV1(projectId: string, projectIncarnation: string): Promise<SeriesDraftCleanupV1> {
+    const { parseSeriesDraftCleanupV1, parseSeriesDraftCleanupFenceV1, seriesDraftCleanupKeyV1, inspectSeriesDraftStorageValueV1, SERIES_DRAFT_STORAGE_LIMITS_V1 } =
+      await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    const operationId = crypto.randomUUID();
+    if (!parseSeriesDraftCleanupV1({ version: 'series-draft-cleanup-v1', projectId, projectIncarnation, operationId, targets: [] }))
+      throw new Error('Bounded project and incarnation identities are required.');
     return this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
       const drafts = store(AUTOMATION_SERIES_DRAFTS_STORE);
-      const keys = await requestResult(drafts.index('byProjectId').getAllKeys(projectId));
-      for (const key of keys) await requestResult(drafts.delete(key));
-      return keys.length;
+      const targets: { id: string; incarnation: string }[] = [];
+      await new Promise<void>((resolve, reject) => {
+        const request = drafts.index('byProjectId').openCursor(projectId);
+        request.onerror = () => reject(request.error ?? new Error('Series cleanup capture failed.'));
+        request.onsuccess = () => {
+          try {
+            const cursor = request.result;
+            if (!cursor) { resolve(); return; }
+            const value: unknown = cursor.value;
+            if (parseSeriesDraftCleanupFenceV1(value)) { cursor.continue(); return; }
+            if (!isExactDataRecord(value) || typeof value.id !== 'string' || value.id.length === 0 || value.id.length > 128)
+              throw new Error('Series cleanup encountered an invalid row identity.');
+            if (value.projectIncarnation !== undefined && value.projectIncarnation !== projectIncarnation) { cursor.continue(); return; }
+            if (targets.length >= SERIES_DRAFT_STORAGE_LIMITS_V1.maxCleanupTargets) throw new Error('Series cleanup exceeds its bounded capture size.');
+            const incarnation = typeof value.incarnation === 'string' && value.incarnation.length > 0 && value.incarnation.length <= 128
+              ? value.incarnation : crypto.randomUUID();
+            cursor.update({ ...value, incarnation, projectIncarnation });
+            targets.push({ id: value.id, incarnation });
+            cursor.continue();
+          } catch (error) { reject(error); }
+        };
+      });
+      const capture = parseSeriesDraftCleanupV1({ version: 'series-draft-cleanup-v1', projectId, projectIncarnation, operationId, targets });
+      if (!capture) throw new Error('Series cleanup capture is invalid.');
+      if (capture.targets.length === 0) return capture;
+      const nextFence = { id: seriesDraftCleanupKeyV1(capture), projectId, fence: capture };
+      let fenceCount = 0;
+      let fenceBytes = inspectSeriesDraftStorageValueV1(nextFence)?.bytes;
+      if (fenceBytes === undefined) throw new Error('Series cleanup fence exceeds its bounded storage size.');
+      await new Promise<void>((resolve, reject) => {
+        const request = drafts.openCursor();
+        request.onerror = () => reject(request.error ?? new Error('Series cleanup capacity inspection failed.'));
+        request.onsuccess = () => {
+          try {
+            const cursor = request.result;
+            if (!cursor) { resolve(); return; }
+            if (Array.isArray(cursor.key) && cursor.key[0] === 'series-deletion-fence-v1') {
+              const inspected = inspectSeriesDraftStorageValueV1(cursor.value);
+              if (!inspected) throw new Error('Series cleanup fence capacity is unknown.');
+              fenceCount++; fenceBytes! += inspected.bytes;
+            }
+            cursor.continue();
+          } catch (error) { reject(error); }
+        };
+      });
+      if (fenceCount >= SERIES_DRAFT_STORAGE_LIMITS_V1.maxCleanupFences || fenceBytes > SERIES_DRAFT_STORAGE_LIMITS_V1.maxTotalBytes)
+        throw new Error('Series cleanup fence capacity is exhausted.');
+      await requestResult(drafts.add(nextFence));
+      return capture;
+    });
+  }
+
+  /** Retry only the captured creation identities; never delete by a reused project/name alone. */
+  async deleteCapturedSeriesDraftsV1(value: unknown): Promise<Readonly<{ status: 'completed'; deleted: number; preserved: number }> | Readonly<{ status: 'refused' }>> {
+    const { parseSeriesDraftCleanupV1, parseSeriesDraftCleanupFenceV1, seriesDraftCleanupKeyV1 } =
+      await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    const capture = parseSeriesDraftCleanupV1(value);
+    if (!capture) return { status: 'refused' };
+    if (capture.targets.length === 0) return { status: 'completed', deleted: 0, preserved: 0 };
+    return this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
+      const drafts = store(AUTOMATION_SERIES_DRAFTS_STORE);
+      const fence = parseSeriesDraftCleanupFenceV1(await requestResult(drafts.get(seriesDraftCleanupKeyV1(capture))));
+      if (!fence || JSON.stringify(fence) !== JSON.stringify(capture)) return { status: 'refused' };
+      let deleted = 0; let preserved = 0;
+      for (const target of capture.targets) {
+        const current: unknown = await requestResult(drafts.get(target.id));
+        if (current === undefined) continue;
+        if (!isExactDataRecord(current) || current.projectId !== capture.projectId
+          || current.projectIncarnation !== capture.projectIncarnation || current.incarnation !== target.incarnation) { preserved++; continue; }
+        await requestResult(drafts.delete(target.id)); deleted++;
+      }
+      // Keep the negative fence: future writers must join the fresh Library incarnation.
+      return { status: 'completed', deleted, preserved };
+    });
+  }
+
+  /** Only for a proven Library precommit abort; removes the fence, never captured rows. */
+  async cancelSeriesDraftCleanupV1(value: unknown): Promise<void> {
+    const { parseSeriesDraftCleanupV1, parseSeriesDraftCleanupFenceV1, seriesDraftCleanupKeyV1 } =
+      await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    const capture = parseSeriesDraftCleanupV1(value);
+    if (!capture) throw new Error('Series cleanup cancellation identity is invalid.');
+    if (capture.targets.length === 0) return;
+    await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
+      const drafts = store(AUTOMATION_SERIES_DRAFTS_STORE);
+      const key = seriesDraftCleanupKeyV1(capture);
+      const raw: unknown = await requestResult(drafts.get(key));
+      if (raw === undefined) return;
+      const fence = parseSeriesDraftCleanupFenceV1(raw);
+      if (!fence || JSON.stringify(fence) !== JSON.stringify(capture)) throw new Error('Series cleanup cancellation fence changed.');
+      await requestResult(drafts.delete(key));
     });
   }
 

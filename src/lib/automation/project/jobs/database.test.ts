@@ -1137,9 +1137,10 @@ describe('AutomationJobsDatabase', () => {
     await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('a'));
     await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, { id: 'corrupt', projectId: 'project-1', payload: null });
     await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('b', 'project-2'));
-    expect(await database.deleteSeriesDraftsForProjectV1('project-1')).toBe(2);
-    expect(await database.deleteSeriesDraftsForProjectV1('project-1')).toBe(0);
-    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 1 });
+    const capture = await database.captureSeriesDraftCleanupV1('project-1', 'project-generation-a');
+    expect(await database.deleteCapturedSeriesDraftsV1(capture)).toEqual({ status: 'completed', deleted: 2, preserved: 0 });
+    expect(await database.deleteCapturedSeriesDraftsV1(capture)).toEqual({ status: 'completed', deleted: 0, preserved: 0 });
+    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 2 });
     expect((await database.list()).jobs.map(job => job.id)).toEqual(['job-retained-job']);
     await database.clearSeriesDraftStorageV1();
     expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 0 });
@@ -1150,6 +1151,7 @@ describe('AutomationJobsDatabase', () => {
     await database.list();
     await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('a'));
     await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('b'));
+    const capture = await database.captureSeriesDraftCleanupV1('project-1', 'project-generation-a');
     const original = FakeIDBObjectStore.prototype.delete;
     let deleted = 0;
     const spy = vi.spyOn(FakeIDBObjectStore.prototype, 'delete').mockImplementation(function (this: InstanceType<typeof FakeIDBObjectStore>, key) {
@@ -1157,9 +1159,58 @@ describe('AutomationJobsDatabase', () => {
       return original.call(this, key);
     });
     try {
-      await expect(database.deleteSeriesDraftsForProjectV1('project-1')).rejects.toThrow('Injected deletion failure.');
+      await expect(database.deleteCapturedSeriesDraftsV1(capture)).rejects.toThrow('Injected deletion failure.');
     } finally { spy.mockRestore(); }
-    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 2 });
+    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 3 });
+    expect(await database.deleteCapturedSeriesDraftsV1(capture)).toEqual({ status: 'completed', deleted: 2, preserved: 0 });
+  });
+
+  it('fences captured creation identities and preserves same-ID recreation during a delayed cleanup retry', async () => {
+    await database.list();
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('same-id'));
+    const capture = await database.captureSeriesDraftCleanupV1('project-1', 'old-project-generation');
+    expect(capture.targets).toHaveLength(1);
+    expect(capture.targets[0]?.incarnation).toBeTruthy();
+    // Same id/timestamp/payload, different creation identity; timestamp/digest matching is insufficient.
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, {
+      ...inertSeriesEnvelope('same-id'), incarnation: 'new-row-incarnation', projectIncarnation: 'old-project-generation',
+    });
+    expect(await database.deleteCapturedSeriesDraftsV1(capture)).toEqual({ status: 'completed', deleted: 0, preserved: 1 });
+    // A recreated project also survives even if an old row token were copied.
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, {
+      ...inertSeriesEnvelope('same-id'), incarnation: capture.targets[0]!.incarnation, projectIncarnation: 'new-project-generation',
+    });
+    expect(await database.deleteCapturedSeriesDraftsV1(capture)).toEqual({ status: 'completed', deleted: 0, preserved: 1 });
+    expect(await database.deleteCapturedSeriesDraftsV1({ ...capture, targets: [{ id: 'same-id', incarnation: 'new-row-incarnation' }] })).toEqual({ status: 'refused' });
+    expect(await database.deleteCapturedSeriesDraftsV1({ ...capture, operationId: 'forged-operation' })).toEqual({ status: 'refused' });
+    const oldGeneration = await database.captureSeriesDraftCleanupV1('project-1', 'old-project-generation');
+    expect(oldGeneration.targets).toEqual([]);
+    const fresh = await database.captureSeriesDraftCleanupV1('project-1', 'new-project-generation');
+    expect(await database.deleteCapturedSeriesDraftsV1(fresh)).toEqual({ status: 'completed', deleted: 1, preserved: 0 });
+    expect(await database.garbageCollectSeriesDraftsV1()).toBe(0);
+  });
+
+  it('bounds retained cleanup fences and cancels only a proven precommit capture', async () => {
+    await database.list();
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('remaining'));
+    const captures = [];
+    for (let index = 0; index < 100; index++) captures.push(await database.captureSeriesDraftCleanupV1('project-1', 'generation'));
+    await expect(database.captureSeriesDraftCleanupV1('project-1', 'generation')).rejects.toThrow('capacity is exhausted');
+    const first = captures[0]!;
+    await expect(database.cancelSeriesDraftCleanupV1({ ...first, targets: [{ id: 'remaining', incarnation: 'changed' }] })).rejects.toThrow('fence changed');
+    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 101 });
+    await database.cancelSeriesDraftCleanupV1(first);
+    await database.cancelSeriesDraftCleanupV1(first);
+    expect(await database.deleteCapturedSeriesDraftsV1(first)).toEqual({ status: 'refused' });
+    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 100 });
+    const replacement = await database.captureSeriesDraftCleanupV1('project-1', 'generation');
+    expect(await database.deleteCapturedSeriesDraftsV1(replacement)).toEqual({ status: 'completed', deleted: 1, preserved: 0 });
+    // A project without sidecars creates no retained fence, even at capacity.
+    const empty = await database.captureSeriesDraftCleanupV1('project-1', 'generation');
+    expect(empty.targets).toEqual([]);
+    expect(await database.deleteCapturedSeriesDraftsV1(empty)).toEqual({ status: 'completed', deleted: 0, preserved: 0 });
+    await database.cancelSeriesDraftCleanupV1(empty);
+    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 100 });
   });
 
   it('quarantines an expired corrupt running index row without deleting it', async () => {
