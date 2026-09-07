@@ -8,6 +8,8 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
+import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
+import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskBody, AskDraft, AskMessage, AskPresentation } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
@@ -45,6 +47,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const mounted = useRef(true);
   const startSequence = useRef(0);
   const sourceLabel = useRef(COPY.currentPhoto as string);
+  const activityUpdatedAt = useRef(Date.now());
   const factoryAvailable = actions?.createCreativePartnerSession !== undefined;
 
   useEffect(() => {
@@ -75,7 +78,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
 
   useEffect(() => {
     if (!session) return;
-    const refresh = () => setView(session.client.getView());
+    const refresh = () => { activityUpdatedAt.current = Date.now(); setView(session.client.getView()); };
     refresh();
     return session.client.subscribe(refresh);
   }, [session]);
@@ -179,7 +182,13 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocument?.name}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {
+        slots={{ activity: <ActivityPanel cards={view.brief ? [projectAssignmentActivity(view, {
+          title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
+        })] : []} onOpenReview={target => {
+          if (target.kind === 'assignment' && target.id === view.assignmentId) { setBody('conversation'); requestReview(); }
+        }} onStop={target => {
+          if (target.kind === 'assignment' && target.id === view.assignmentId) onInput({ type: 'stop' });
+        }} />, decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {
           decisionId: regionReview.decisionId,
           content: <RegionReviewPanel controller={regionReview.controller} onMark={() => markRegion(regionReview)}
             onAccepted={region => {
