@@ -23,8 +23,8 @@ async function setup() {
     source: { ...previousSource, revision: document.revision, historyEpoch: 1, sourceDigest: 'b'.repeat(64) },
     graph: { version: 'creative-assignment-graph-v1', sourceDigest: previousSource.sourceDigest, regions: [], protection: null,
       operations: [{ kind: 'exposure', exposureMilliEv: 250, scope: { kind: 'whole-photo' }, instanceId: 'owned-exposure' }] },
-    ownedIds: { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'photo', adjustmentLayerId: null,
-      globalEffects: [{ instanceId: 'owned-exposure', effectId: 'exposure' }], regionCarriers: [] } };
+    ownedIds: { strategy: 'masked-adjustment-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'photo', adjustmentLayerId: null,
+      globalEffects: [{ instanceId: 'owned-exposure', effectId: 'exposure' }] } };
   const graph = { ...snapshot.graph, operations: [{ ...snapshot.graph.operations[0], kind: 'exposure' as const, exposureMilliEv: 500 }] };
   const draft = await createCreativeAssignmentDraftV1({ assignmentId: 'assignment-1', branchId: 'kept-branch', parentBranchId: null, intentRevision: 1, graph: snapshot.graph });
   if (!draft) throw new Error('Invalid fixture');

@@ -32,12 +32,11 @@ function fixture(regional = true) {
       { instanceId: 'cp18-color', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 150, tintPermille: 0 },
       ...(regional ? [{ instanceId: 'cp18-area-color', scope: { kind: 'region' as const, regionId: region.regionId }, kind: 'temperature' as const, temperaturePermille: -100, tintPermille: 0 }] : []),
     ], regions: regional ? [region] : [], protection: null };
-  const ownedIds: CreativeAssignmentNativeIdsV1 = { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null,
+  const ownedIds: CreativeAssignmentNativeIdsV1 = { strategy: 'masked-adjustment-v1', protectionLayerId: null,
     baseLayerId: 'cp18-base', adjustmentLayerId: null, globalEffects: [
     { instanceId: 'cp18-light', effectId: 'cp18-global-e' }, { instanceId: 'cp18-color', effectId: 'cp18-global-t' },
-  ], regionCarriers: regional ? [{ regionId: region.regionId, layerId: 'cp18-carrier', inheritedEffects: [
-    { instanceId: 'cp18-light', effectId: 'cp18-inherited-e' }, { instanceId: 'cp18-color', effectId: 'cp18-inherited-t' },
-  ], localEffects: [{ instanceId: 'cp18-area-color', effectId: 'cp18-local-t' }] }] : [] };
+  ], regionAdjustments: regional ? [{ regionId: region.regionId, layerId: 'cp18-area-adjustment',
+    effects: [{ instanceId: 'cp18-area-color', effectId: 'cp18-local-t' }] }] : [] };
   const input: CreativeAssignmentCompileInputV1 = { sourceDocument: document, anchorDocument: document, graph, ownedIds, regions: graph.regions };
   return { source, document, mask, region, graph, input };
 }
@@ -59,14 +58,16 @@ describe('CP18 independent parser, canonical graph and native compiler join', ()
     const result = compileCreativeAssignmentGraphV1({ ...f.input, graph: draft!.graph, regions: draft!.graph.regions });
     expect(result.code).toBe('compiled');
     if (result.code !== 'compiled') return;
+    // The masked strategy applies the area's own stack over the whole-photo result, so the local
+    // layer carries the area treatment alone instead of re-inheriting the two global nodes.
     expect(result.document.layers.map(layer => layer.effects.map(effect => [effect.type, effect.params.temperature ?? effect.params.exposure])))
-      .toEqual([[['exposure', .5], ['color-temperature', .15]], [['exposure', .5], ['color-temperature', .15], ['color-temperature', -.1]]]);
-    expect(result.nativeNodeCount).toBe(5);
+      .toEqual([[['exposure', .5], ['color-temperature', .15]], [['color-temperature', -.1]]]);
+    expect(result.nativeNodeCount).toBe(3);
     expect(result.proofRequirements).toEqual(['whole-photo-exact', 'preserve-complement']);
     expect(f.document.layers[0]!.effects).toEqual([]);
   });
 
-  it('keeps expanded compiler support separate from W1 host admission and raster protection refusal', () => {
+  it('keeps expanded compiler support separate from W1 host admission and unallocated protection refusal', () => {
     const f = fixture(false);
     const later: CreativeAssignmentGraphV1 = { ...f.graph, operations: [
       { instanceId: 'cp18-vibrance', scope: { kind: 'whole-photo' }, kind: 'vibrance', vibrancePermille: 100, saturationPermille: 0 },
@@ -92,8 +93,11 @@ describe('CP18 independent parser, canonical graph and native compiler join', ()
       referenceFrameId: protectionRegion.referenceFrameId, referenceGraphDigest: 'c'.repeat(64),
     } };
     expect(parseCreativeAssignmentGraphV1(protection)).not.toBeNull();
+    // R90: the masked strategy can compile a protected appearance, but only against owned IDs that
+    // actually allocated the frozen-reference layer. This fixture's IDs did not, so the compiler
+    // refuses the mismatch rather than quietly dropping the protection out of the graph.
     expect(compileCreativeAssignmentGraphV1({ ...f.input, graph: protection, regions: protection.regions }))
-      .toEqual({ code: 'refused', reason: 'unsupported' });
+      .toEqual({ code: 'refused', reason: 'ownership-changed' });
   });
 
   it('keeps invalid mask encoding and operation order out of the canonical draft path', async () => {
@@ -134,7 +138,7 @@ describe('CP18 independent parser, canonical graph and native compiler join', ()
     const f = fixture(); const preview = compileCreativeAssignmentGraphV1(f.input), next = compileCreativeAssignmentGraphV1(f.input);
     expect(preview.code).toBe('compiled'); expect(next.code).toBe('compiled');
     if (preview.code !== 'compiled' || next.code !== 'compiled') return;
-    next.document.layers[1]!.effects[2]!.params.temperature = -.09;
+    next.document.layers[1]!.effects[0]!.params.temperature = -.09;
     expect(creativeAssignmentPreparedGraphsMatchV1(preview, next, { from: f.input.ownedIds, to: f.input.ownedIds })).toBe(false);
   });
 

@@ -9,60 +9,7 @@ import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creati
 import type { CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { canonicalStableJson, sha256Bytes } from '@/lib/automation/core';
 import { creativePartnerEditCoverageV1, digestCreativePartnerNativeFrameV1, creativePartnerMaskedFramesMatchV1, creativePartnerMaskedSampleBoundV1,
-  creativePartnerProtectedFramesMatchV1, creativePartnerProtectionBindingsMatchV1, proveCreativePartnerMaskedGraphV1,
-  proveCreativePartnerNativeGraphV1 } from './creativePartnerNativeProof';
-
-function fixture() {
-  const source = createDocument({ id: 'document-1', name: 'Proof', width: 2, height: 2,
-    layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 })], activeLayerId: 'base' });
-  const carrier = { ...structuredClone(source.layers[0]!), id: 'region-layer', hasMask: true, maskEnabled: true, maskLinked: true };
-  const document = { ...source, layers: [...source.layers, carrier] };
-  const alpha8 = new Uint8Array([0, 255, 128, 0]);
-  const region = { ...creativeAssignmentRegionFixtureV1(), width: 2, height: 2,
-    source: { ...creativeAssignmentRegionFixtureV1().source, width: 2, height: 2 }, maskDigest: reviewedSelectionAlpha8DigestV1(2, 2, alpha8)! };
-  const snapshot = (values: number[]): RawTextureSnapshot => ({ version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 2,
-    storage: 'rgba8', data: Uint8Array.from(values.flatMap(v => [v, v, v, 255])) });
-  // Native lower-left rows: the canonical alpha8 is upper-left.
-  const candidate = snapshot([150, 100, 100, 200]); const outside = snapshot([100, 100, 100, 100]); const inside = snapshot([200, 200, 200, 200]);
-  const renderer = { deepColorReadbackSupported: () => false, invalidate: () => undefined,
-    captureCreativeNativeSnapshot: (d: typeof document) => d.layers.length === 2 ? candidate : d.layers[0]!.id === 'base' ? outside : inside } as unknown as Compositor;
-  const compiled: CreativeAssignmentCompiledV1 = { code: 'compiled', strategy: 'raster-carrier-v1', proofStages: [], document, resourcePlan: [{ kind: 'copy-region', sourceLayerId: 'base', targetLayerId: 'region-layer', regionId: region.regionId }],
-    affectedEffectIds: [], affectedLayerIds: ['base', 'region-layer'], nativeNodeCount: 0, proofRequirements: ['whole-photo-exact', 'preserve-complement'] };
-  const draft: CreativeAssignmentDraftV1 = { assignmentId: 'assignment', branchId: 'candidate', parentBranchId: 'parent', intentRevision: 1,
-    sourceDigest: 'a'.repeat(64), graphDigest: 'b'.repeat(64), graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [region], protection: null } };
-  return { candidate, draft, input: { renderer, sourceDocument: source, compiled, draft, mask: { region, alpha8 }, reference: outside, isCurrent: () => true } };
-}
-
-describe('Creative Partner exhaustive native proof adapter', () => {
-  it('refuses an unqualified strategy or resource descriptor before granting proof', async () => {
-    const f = fixture();
-    expect(await proveCreativePartnerNativeGraphV1({ ...f.input, compiled: { ...f.input.compiled, strategy: 'masked-adjustment-v1' } })).toBeNull();
-    expect(await proveCreativePartnerNativeGraphV1({ ...f.input, compiled: { ...f.input.compiled, resourcePlan: [{ kind: 'mask-only', targetLayerId: 'region-layer', regionId: f.input.mask.region.regionId }] } })).toBeNull();
-  });
-  it('checks every native sample with canonical mask orientation', async () => {
-    const f = fixture(); const proof = await proveCreativePartnerNativeGraphV1(f.input);
-    expect(proof?.kinds).toEqual(['whole-photo-exact', 'preserve-complement']); expect(proof?.nativeDigest).toMatch(/^[a-f0-9]{64}$/);
-  });
-  it('rejects one protected channel mismatch that whole-image averages could hide', async () => {
-    const f = fixture(); f.candidate.data[4] = 101;
-    expect(await proveCreativePartnerNativeGraphV1(f.input)).toBeNull();
-  });
-  it('rejects unavailable channels and translucent native output', async () => {
-    const f = fixture(); f.candidate.data[3] = 254;
-    expect(await proveCreativePartnerNativeGraphV1(f.input)).toBeNull();
-  });
-  it('abandons a hash finishing after its frame or renderer is revoked', async () => {
-    const f = fixture(); let current = true;
-    const pending = proveCreativePartnerNativeGraphV1({ ...f.input, isCurrent: () => current }); current = false;
-    expect(await pending).toBeNull();
-  });
-  it('does not turn a protected reference into an ordinary regional comparison', async () => {
-    const f = fixture(); const graph = { ...f.draft.graph, protection: { regionId: f.input.mask.region.regionId,
-      referenceBranchId: 'frozen', referenceFrameId: 'frozen-frame', referenceGraphDigest: 'c'.repeat(64) } };
-    expect(await proveCreativePartnerNativeGraphV1({ ...f.input, draft: { ...f.draft, graph } })).toBeNull();
-  });
-});
-
+  creativePartnerProtectedFramesMatchV1, creativePartnerProtectionBindingsMatchV1, proveCreativePartnerMaskedGraphV1 } from './creativePartnerNativeProof';
 
 describe('Creative Partner masked native arithmetic', () => {
   const frame = (value: number): RawTextureSnapshot => ({ version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 1, height: 1,
@@ -266,5 +213,17 @@ describe('Creative Partner frozen protection proves an independently retained re
     const f = await protectionFixture();
     expect(await proveCreativePartnerMaskedGraphV1({ ...f.input,
       protection: { ...f.input.protection, referenceDigest: 'd'.repeat(64) } })).toBeNull();
+  });
+
+  /**
+   * R90. `proveCreativePartnerNativeGraphV1` — the raster carrier's own prover — is gone with the
+   * strategy it proved, so this is now the only native prover. A compiled graph naming any other
+   * strategy is refused rather than proved by the wrong oracle: the carrier shape's preservation
+   * question ("does the complement match a frozen full frame?") is not the masked stage equation.
+   */
+  it('refuses a compiled graph naming the retired raster-carrier strategy', async () => {
+    const f = await protectionFixture();
+    const compiled = { ...f.input.compiled, strategy: 'raster-carrier-v1' as unknown as typeof f.input.compiled.strategy };
+    expect(await proveCreativePartnerMaskedGraphV1({ ...f.input, compiled })).toBeNull();
   });
 });

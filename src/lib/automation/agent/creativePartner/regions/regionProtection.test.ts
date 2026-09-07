@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentReleaseProfileV1,
   type CreativeAssignmentReleaseProfileV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
-import { applyCreativePartnerProtectionV1, creativePartnerNativeStrategyV1, creativePartnerProfileAdmitsProtectionV1,
+import { applyCreativePartnerProtectionV1, creativePartnerDeclaredNativeStrategyV1, creativePartnerNativeStrategyV1, creativePartnerProfileAdmitsProtectionV1,
   creativePartnerProtectionAdmittedV1, creativePartnerProtectionProfileV1, creativePartnerRegionBindingLimitV1 } from './regionProtection';
 
 const PROTECTION = { regionId: 'region-1', referenceBranchId: 'kept-branch', referenceFrameId: 'anchor-frame', referenceGraphDigest: 'b'.repeat(64) };
@@ -35,12 +35,32 @@ describe('protection admission follows the capability-release registry', () => {
     expect(creativePartnerProtectionProfileV1()).toBe(expected);
     expect(creativePartnerProtectionAdmittedV1()).toBe(expected !== null);
     // Only the masked backdrop strategy can compile and prove a frozen reference.
-    expect(creativePartnerNativeStrategyV1()).toBe(expected?.strategy ?? 'raster-carrier-v1');
+    expect(creativePartnerNativeStrategyV1()).toBe('masked-adjustment-v1');
     expect(expected === null || expected.strategy === 'masked-adjustment-v1').toBe(true);
     const bound = rows.filter(row => row.hostEnabled && (row.admission === 'existing-bounded-release' || row.resourceQualifiedPixels !== null))
       .reduce((limit, row) => Math.max(limit, row.maximumRegionBindings), 0);
     expect(creativePartnerRegionBindingLimitV1()).toBe(bound);
     expect(creativePartnerRegionBindingLimitV1()).toBeGreaterThanOrEqual(1);
+  });
+
+  /**
+   * R90. Every host-enabled, qualified row names the one surviving strategy, and the host reads it
+   * from here rather than restating it. The two answers this must never give are a strategy nobody
+   * declared and a strategy only some rows declared: the adapter builds one native shape for the
+   * session, so a build that cannot name exactly one shape has to refuse rather than pick.
+   */
+  it('names the one strategy every qualified row declares, and refuses when there is not exactly one', () => {
+    const rows = Object.values(CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1);
+    const qualified = rows.filter(row => row.hostEnabled && (row.admission === 'existing-bounded-release' || row.resourceQualifiedPixels !== null));
+    expect(qualified.length).toBeGreaterThan(0);
+    expect(new Set(qualified.map(row => row.strategy))).toEqual(new Set(['masked-adjustment-v1']));
+    // The registry is frozen, so the disagreement and empty answers are exercised on the same
+    // derivation through its rows-in parameter, against rows built from the real row shape.
+    expect(creativePartnerDeclaredNativeStrategyV1(rows)).toBe(creativePartnerNativeStrategyV1());
+    expect(creativePartnerDeclaredNativeStrategyV1([])).toBeNull();
+    expect(creativePartnerDeclaredNativeStrategyV1([profile({ hostEnabled: false })])).toBeNull();
+    expect(creativePartnerDeclaredNativeStrategyV1([profile({}),
+      profile({ strategy: 'raster-carrier-v1' as unknown as CreativeAssignmentReleaseProfileV1['strategy'] })])).toBeNull();
   });
 });
 

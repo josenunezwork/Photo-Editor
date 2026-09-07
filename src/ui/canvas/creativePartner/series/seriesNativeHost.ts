@@ -22,7 +22,7 @@ import { measureProjectSeriesV1, measureProjectSeriesNeutralV1, proveProjectSeri
 import { decideProjectSeriesExposureV1, PROJECT_SERIES_TEMPERATURE_SEARCH_V1, projectSeriesNeutralCandidateQualifiesV1 } from '@/lib/automation/agent/project/projectSeriesDecision';
 import type { SeriesNativeArtifactEvidenceV1 } from '@/lib/automation/agent/creativePartner/series/seriesArtifactRegistry';
 import { projectSeriesRehearsalSampleV1 } from '@/ui/automation/agentRun/project/projectSeriesRehearsalAdapter';
-import { proveCreativePartnerNativeGraphV1, type CreativePartnerNativeProofV1 } from '@/ui/canvas/agent/creativePartnerNativeProof';
+import { proveCreativePartnerMaskedGraphV1, type CreativePartnerNativeProofV1 } from '@/ui/canvas/agent/creativePartnerNativeProof';
 
 export interface SeriesNativeSourceV1 { readonly projectId: string; readonly projectIncarnation: string; readonly head: SeriesSourceHeadV1 }
 export type SeriesNativeRequestV1 = SeriesNativeSourceV1 & (
@@ -79,7 +79,7 @@ const defaults: SeriesNativeHostDepsV1 = {
       },
       raw: (value, layerId) => { renderer.invalidate(); return renderer.captureCreativeNativeSnapshot(value, layerId); },
       composite: value => { renderer.invalidate(); return renderer.readCompositePixelsSrgb(value); },
-      prove: (sourceDocument, compiled, draft, isCurrent) => proveCreativePartnerNativeGraphV1({ renderer, sourceDocument, compiled, draft, mask: null, reference: null, isCurrent }),
+      prove: (sourceDocument, compiled, draft, isCurrent) => proveCreativePartnerMaskedGraphV1({ renderer, sourceDocument, compiled, draft, masks: [], protection: null, isCurrent }),
       deep: () => renderer.deepColorReadbackSupported(), lost: () => renderer.isContextLost() || [...witnesses.values()].some(witness => !renderer.layerResourceWitnessMatches(witness)), dispose: () => renderer.dispose(),
     };
   },
@@ -225,12 +225,14 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       const nativeEffects = new Map<string, string>();
       const adjustmentLayerId = topology?.code === 'topology-supported' && topology.tier === 'S3' ? createId('cp-series-adjustment') : null;
       const compile = (candidate: CreativeAssignmentDraftV1) => compileCreativeAssignmentGraphV1({ sourceDocument: source, anchorDocument: source, graph: candidate.graph, regions: [],
-        ownedIds: { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: source.layers[0]!.id, adjustmentLayerId,
+        // Series graphs are whole-photo only (regions and protection are refused above), so the one
+        // remaining native strategy compiles exactly the adjustment layer the carrier shape did.
+        ownedIds: { strategy: 'masked-adjustment-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: source.layers[0]!.id, adjustmentLayerId,
           globalEffects: candidate.graph.operations.map(operation => {
             let effectId = nativeEffects.get(operation.instanceId);
             if (!effectId) { effectId = createId('cp-series-effect'); nativeEffects.set(operation.instanceId, effectId); }
             return { instanceId: operation.instanceId, effectId };
-          }), regionCarriers: [] } });
+          }) } });
       let compiled = compile(draft);
       if (compiled.code !== 'compiled') return compiled;
       const readComposite = (document: Document): PixelBuffer => { const read = renderer!.composite(document); return { width: read.width, height: read.height, data: new Uint8Array(read.data) }; };

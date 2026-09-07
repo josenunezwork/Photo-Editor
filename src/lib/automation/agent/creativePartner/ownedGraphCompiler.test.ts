@@ -27,10 +27,10 @@ const graph = (regional = false): CreativeAssignmentGraphV1 => ({ version: 'crea
   operations: [...globalOperations(), ...(regional ? [{ instanceId: 'area-warmth', scope: { kind: 'region' as const, regionId: 'area' }, kind: 'temperature' as const, temperaturePermille: -120, tintPermille: 0 }] : [])],
   regions: regional ? [region()] : [], protection: null,
 });
-const ids = (regional = false, prefix = 'preview'): Extract<CreativeAssignmentNativeIdsV1, { strategy: 'raster-carrier-v1' }> => ({ strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'base', adjustmentLayerId: null,
+const ids = (regional = false, prefix = 'preview'): CreativeAssignmentNativeIdsV1 => ({ strategy: 'masked-adjustment-v1', protectionLayerId: null, baseLayerId: 'base', adjustmentLayerId: null,
   globalEffects: [{ instanceId: 'light', effectId: `${prefix}-e` }, { instanceId: 'warmth', effectId: `${prefix}-t` }],
-  regionCarriers: regional ? [{ regionId: 'area', layerId: `${prefix}-area`, inheritedEffects: [{ instanceId: 'light', effectId: `${prefix}-ie` }, { instanceId: 'warmth', effectId: `${prefix}-it` }],
-    localEffects: [{ instanceId: 'area-warmth', effectId: `${prefix}-local` }] }] : [],
+  regionAdjustments: regional ? [{ regionId: 'area', layerId: `${prefix}-area`,
+    effects: [{ instanceId: 'area-warmth', effectId: `${prefix}-local` }] }] : [],
 });
 function input(regional = false, prefix = 'preview'): CreativeAssignmentCompileInputV1 {
   const document = source(), treatment = graph(regional);
@@ -58,20 +58,29 @@ describe('Creative Partner owned graph compiler', () => {
     expect(request.graph).toEqual(graph());
   });
 
-  it('keeps separate inherited and local temperature nodes in the mask carrier', () => {
+  /**
+   * R90. One reviewed area used to compile to a copied raster carrier that re-ran the whole-photo
+   * nodes inside itself; that strategy is retired, and the single remaining shape stacks the area's
+   * own treatment over the global result as a masked adjustment. The global nodes are therefore
+   * applied exactly once, on the base, and the local layer carries only the area's own node.
+   */
+  it('stacks the area treatment over the global result as one masked adjustment', () => {
     const result = compile(input(true));
-    expect(result.document.layers[1]!.effects.map(effect => [effect.type, effect.params])).toEqual([
+    expect(result.document.layers[0]!.effects.map(effect => [effect.type, effect.params])).toEqual([
       ['exposure', { exposure: .25, blackLevel: 0 }],
       ['color-temperature', { temperature: .18, tint: 0 }],
+    ]);
+    expect(result.document.layers[1]!.effects.map(effect => [effect.type, effect.params])).toEqual([
       ['color-temperature', { temperature: -.12, tint: 0 }],
     ]);
-    expect(result.document.layers[1]).toMatchObject({ id: 'preview-area', hasMask: true, maskEnabled: true, maskLinked: true });
-    expect(result.resourcePlan).toEqual([{ kind: 'copy-region', sourceLayerId: 'base', targetLayerId: 'preview-area', regionId: 'area' }]);
-    expect(result.nativeNodeCount).toBe(5);
-    expect(new Set(result.affectedEffectIds).size).toBe(5);
+    expect(result.document.layers[1]).toMatchObject({ id: 'preview-area', type: 'adjustment', hasMask: true, maskEnabled: true, maskLinked: true });
+    expect(result.resourcePlan).toEqual([{ kind: 'mask-only', targetLayerId: 'preview-area', regionId: 'area' }]);
+    expect(result.proofStages).toEqual([{ regionId: 'area', adjustmentLayerId: 'preview-area' }]);
+    expect(result.nativeNodeCount).toBe(3);
+    expect(new Set(result.affectedEffectIds).size).toBe(3);
     expect(result.proofRequirements).toEqual(['whole-photo-exact', 'preserve-complement']);
     result.document.layers[0]!.effects[0]!.params.exposure = 7;
-    expect(result.document.layers[1]!.effects[0]!.params.exposure).toBe(.25);
+    expect(result.document.layers[1]!.effects[0]!.params.temperature).toBe(-.12);
   });
 
   it('replaces global slots after Keep without adding nodes or using committed pixels as source', () => {
@@ -81,7 +90,7 @@ describe('Creative Partner owned graph compiler', () => {
       ? { ...operation, kind: 'temperature', temperaturePermille: 40, tintPermille: 0 } : operation) };
     const next = compile({ ...initial, anchorDocument: anchor, graph: changed });
     expect(next.document.revision).toBe(2);
-    expect(next.document.layers.map(layer => layer.effects.map(effect => effect.params.temperature))).toEqual([[undefined, .04], [undefined, .04, -.12]]);
+    expect(next.document.layers.map(layer => layer.effects.map(effect => effect.params.temperature))).toEqual([[undefined, .04], [-.12]]);
     expect(next.nativeNodeCount).toBe(first.nativeNodeCount);
     expect(first.document.layers[0]!.effects[1]!.params.temperature).toBe(.18);
     expect(initial.sourceDocument.layers[0]!.effects).toEqual([]);
@@ -103,14 +112,14 @@ describe('Creative Partner owned graph compiler', () => {
     const accepted: CreativeAssignmentRegionV1 = { ...region(), source: { ...region().source, revision: 2, sourceDigest: 'd'.repeat(64) } };
     const result = compile({ ...request, anchorDocument: anchor, graph: { ...request.graph, regions: [accepted] }, regions: [accepted] });
     expect(result.document.revision).toBe(2);
-    expect(result.document.layers[1]!.effects.map(effect => effect.params.temperature)).toEqual([undefined, .18, -.12]);
+    expect(result.document.layers[1]!.effects.map(effect => effect.params.temperature)).toEqual([-.12]);
     expect(request.sourceDocument.revision).toBe(1);
     expect(request.sourceDocument.layers[0]!.effects).toEqual([]);
   });
 
   it('represents an explicitly empty treatment without inventing a neutral node', () => {
     const request = input();
-    const result = compile({ ...request, graph: { ...request.graph, operations: [] }, ownedIds: { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'base', adjustmentLayerId: null, globalEffects: [], regionCarriers: [] } });
+    const result = compile({ ...request, graph: { ...request.graph, operations: [] }, ownedIds: { strategy: 'masked-adjustment-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'base', adjustmentLayerId: null, globalEffects: [] } });
     expect(result.document).toEqual(request.sourceDocument);
     expect(result.nativeNodeCount).toBe(0);
   });
@@ -150,19 +159,36 @@ describe('Creative Partner owned graph compiler', () => {
     expect(compileCreativeAssignmentGraphV1({ ...request, regions: [{ ...accepted, acceptanceId: 'different' }] }).code).toBe('refused');
   });
 
-  it('rejects duplicate native IDs, unused carrier slots and wrong inherited mappings', () => {
-    const request = input(true), original = ids(true), carrier = original.regionCarriers[0]!;
+  it('rejects duplicate native IDs, unused local slots and wrong local mappings', () => {
+    const request = input(true), original = ids(true), adjustment = original.regionAdjustments[0]!;
     const wrong: CreativeAssignmentNativeIdsV1[] = [
       { ...original, baseLayerId: 'missing' },
       { ...original, adjustmentLayerId: 'unqualified-backdrop' },
       { ...original, globalEffects: original.globalEffects.map(entry => ({ ...entry, effectId: 'same' })) },
-      { ...original, regionCarriers: [{ ...carrier, layerId: 'base' }] },
-      { ...original, regionCarriers: [{ ...carrier, inheritedEffects: [...carrier.inheritedEffects].reverse() }] },
-      { ...original, regionCarriers: [{ ...carrier, localEffects: [] }] },
+      { ...original, regionAdjustments: [{ ...adjustment, layerId: 'base' }] },
+      { ...original, regionAdjustments: [{ ...adjustment, regionId: 'other-area' }] },
+      { ...original, regionAdjustments: [{ ...adjustment, effects: [] }] },
     ];
     for (const ownedIds of wrong) expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds }).code).toBe('refused');
     const global = input();
     expect(compileCreativeAssignmentGraphV1({ ...global, ownedIds: original }).code).toBe('refused');
+  });
+
+  /**
+   * R90 read compatibility. `raster-carrier-v1` named a different native document — a copied
+   * full-resolution raster layer per area — so a record still carrying it, or the `regionCarriers`
+   * that strategy allocated, is refused rather than normalised onto the masked shape. Nothing
+   * persists these IDs, so refusing costs no stored work and never mislabels one shape as another.
+   */
+  it('refuses a record naming the retired raster-carrier strategy or carrying its region carriers', () => {
+    const request = input(true);
+    const retired = { ...ids(true), strategy: 'raster-carrier-v1' };
+    expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds: retired as unknown as CreativeAssignmentNativeIdsV1 }))
+      .toEqual({ code: 'refused', reason: 'ownership-changed' });
+    const carriers = { ...ids(true), regionCarriers: [{ regionId: 'area', layerId: 'preview-carrier',
+      inheritedEffects: [{ instanceId: 'light', effectId: 'preview-ie' }], localEffects: [{ instanceId: 'area-warmth', effectId: 'preview-local-2' }] }] };
+    expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds: carriers as unknown as CreativeAssignmentNativeIdsV1 }))
+      .toEqual({ code: 'refused', reason: 'ownership-changed' });
   });
 
   it('rejects untrusted graph extensions, sparse entries, cycles and invalid digests through CP01', () => {
@@ -317,7 +343,7 @@ describe('Creative Partner ordered native masked adjustments', () => {
     const protection = protect ? { regionId: regions[count]!.regionId, referenceBranchId: 'reference', referenceFrameId: 'frame', referenceGraphDigest: 'c'.repeat(64) } : null;
     const graph: CreativeAssignmentGraphV1 = { ...original.graph, operations: [...globalOperations(), ...locals], regions, protection };
     const ownedIds: CreativeAssignmentNativeIdsV1 = { strategy: 'masked-adjustment-v1', baseLayerId: 'base', adjustmentLayerId: tier === 'S3' ? `${prefix}-global` : null,
-      globalEffects: original.ownedIds.globalEffects, regionCarriers: [],
+      globalEffects: original.ownedIds.globalEffects,
       regionAdjustments: locals.map((operation, index) => ({ regionId: regions[index]!.regionId, layerId: `${prefix}-area-${index}`, effects: [{ instanceId: operation.instanceId, effectId: `${prefix}-local-${index}` }] })),
       protectionLayerId: protect ? `${prefix}-protected` : null };
     return { ...original, graph, regions, ownedIds };
@@ -384,7 +410,7 @@ describe('Creative Partner ordered native masked adjustments', () => {
       if (change === 'mask') changed.document.layers[1]!.maskEnabled = false;
       if (change === 'reference') Object.assign(changed.resourcePlan[2]!, { referenceFrameId: 'different-frame' });
       if (change === 'proof-stage') Object.assign(changed.proofStages[0]!, { regionId: 'different-area' });
-      if (change === 'resource-role') Object.assign(changed.resourcePlan[0]!, { kind: 'copy-region', sourceLayerId: 'base' });
+      if (change === 'resource-role') Object.assign(changed.resourcePlan[0]!, { kind: 'frozen-reference' });
       if (change === 'resource-extension') Object.assign(changed.resourcePlan[2]!, { opaque: true });
       expect(creativeAssignmentPreparedGraphsMatchV1(preview, changed, remap)).toBe(false);
     }
@@ -394,7 +420,7 @@ describe('Creative Partner ordered native masked adjustments', () => {
     const request = masked(2, true);
     if (request.ownedIds.strategy !== 'masked-adjustment-v1') throw new Error('Wrong fixture.');
     const invalid: unknown[] = [
-      { ...request.ownedIds, strategy: 'arbitrary' }, { ...request.ownedIds, regionCarriers: ids(true).regionCarriers },
+      { ...request.ownedIds, strategy: 'arbitrary' }, { ...request.ownedIds, strategy: 'raster-carrier-v1' },
       { ...request.ownedIds, regionAdjustments: [...request.ownedIds.regionAdjustments].reverse() },
       { ...request.ownedIds, regionAdjustments: request.ownedIds.regionAdjustments.slice(1) },
       { ...request.ownedIds, protectionLayerId: null }, { ...request.ownedIds, protectionLayerId: 'base' },
@@ -413,11 +439,11 @@ describe('Creative Partner preview/publication native ID equivalence', () => {
   it.each(['parameter', 'missing-node', 'extra-node', 'enabled', 'opacity', 'mask', 'profile', 'name', 'revision', 'resource', 'count', 'proof'] as const)('rejects %s drift even when the native ID map is valid', change => {
     const preview = compile(input(true, 'preview')), committed = compile(input(true, 'committed'));
     const layer = committed.document.layers[1]!;
-    if (change === 'parameter') layer.effects[2]!.params.temperature = -.1;
+    if (change === 'parameter') layer.effects[0]!.params.temperature = -.1;
     if (change === 'missing-node') layer.effects.pop();
     if (change === 'extra-node') layer.effects.push({ id: 'extra', type: 'exposure', params: { exposure: 0, blackLevel: 0 }, enabled: true });
-    if (change === 'enabled') layer.effects[2]!.enabled = false;
-    if (change === 'opacity') layer.effects[2]!.opacity = .5;
+    if (change === 'enabled') layer.effects[0]!.enabled = false;
+    if (change === 'opacity') layer.effects[0]!.opacity = .5;
     if (change === 'mask') layer.maskEnabled = false;
     if (change === 'profile') committed.document.embeddedColorProfile![1] = 7;
     if (change === 'name') committed.document.name = 'Unexpected';
@@ -520,7 +546,7 @@ describe('Creative Partner streamed source tier admission', () => {
 
   it('leaves every shape at or below the unchanged bound exactly as it was', () => {
     expect(compile(scaled(2000, 1500)).document.layers[0]!.effects.map(effect => effect.type)).toEqual(['exposure', 'color-temperature']);
-    expect(compile(scaled(2000, 1500, true)).resourcePlan).toEqual([{ kind: 'copy-region', sourceLayerId: 'base', targetLayerId: 'preview-area', regionId: 'area' }]);
+    expect(compile(scaled(2000, 1500, true)).resourcePlan).toEqual([{ kind: 'mask-only', targetLayerId: 'preview-area', regionId: 'area' }]);
     const edited = scaled(2000, 1500);
     edited.sourceDocument.layers[0]!.effects = [{ id: 'user-exposure', type: 'exposure', params: { exposure: .7 }, enabled: true }];
     expect(compile(edited).document.layers[0]!.effects.map(effect => effect.id)).toEqual(['user-exposure', 'preview-e', 'preview-t']);

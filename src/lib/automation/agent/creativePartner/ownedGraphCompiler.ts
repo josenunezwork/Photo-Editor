@@ -31,23 +31,24 @@ function effectIds(input: unknown): readonly EffectId[] | null {
   return result;
 }
 
-/** Native IDs are a local adapter contract, never provider-selected identifiers. */
+/**
+ * Native IDs are a local adapter contract, never provider-selected identifiers.
+ *
+ * Read compatibility with the retired W1 shape (R90): a record naming `raster-carrier-v1`, or
+ * carrying the `regionCarriers` the carrier strategy allocated, is **refused** rather than
+ * normalised. Those IDs describe a different native document — a copied full-resolution raster
+ * layer per area, not a masked adjustment — so answering with the masked shape would silently
+ * change what the record says was built. Nothing persists these IDs (they live only inside a
+ * private host session), so refusing costs no stored work.
+ */
 function nativeIds(input: unknown): CreativeAssignmentNativeIdsV1 | null {
-  const record = readExactDataRecord(input, { required: ['strategy', 'baseLayerId', 'adjustmentLayerId', 'globalEffects', 'regionCarriers', 'regionAdjustments', 'protectionLayerId'] });
+  const record = readExactDataRecord(input, { required: ['strategy', 'baseLayerId', 'adjustmentLayerId', 'globalEffects', 'regionAdjustments', 'protectionLayerId'] });
   if (!record || !validId(record.baseLayerId) || record.adjustmentLayerId !== null && !validId(record.adjustmentLayerId)
     || record.protectionLayerId !== null && !validId(record.protectionLayerId)) return null;
-  if (record.strategy !== 'raster-carrier-v1' && record.strategy !== 'masked-adjustment-v1') return null;
-  const globalEffects = effectIds(record.globalEffects), carriers = readDenseDataArray(record.regionCarriers, 1), adjustments = readDenseDataArray(record.regionAdjustments, 3);
-  if (!globalEffects || !carriers || !adjustments) return null;
-  const regionCarriers: Extract<CreativeAssignmentNativeIdsV1, { strategy: 'raster-carrier-v1' }>['regionCarriers'][number][] = [];
-  const regionAdjustments: Extract<CreativeAssignmentNativeIdsV1, { strategy: 'masked-adjustment-v1' }>['regionAdjustments'][number][] = [];
-  for (const entry of carriers) {
-    const carrier = readExactDataRecord(entry, { required: ['regionId', 'layerId', 'inheritedEffects', 'localEffects'] });
-    if (!carrier || !validId(carrier.regionId) || !validId(carrier.layerId)) return null;
-    const inheritedEffects = effectIds(carrier.inheritedEffects), localEffects = effectIds(carrier.localEffects);
-    if (!inheritedEffects || !localEffects) return null;
-    regionCarriers.push({ regionId: carrier.regionId, layerId: carrier.layerId, inheritedEffects, localEffects });
-  }
+  if (record.strategy !== 'masked-adjustment-v1') return null;
+  const globalEffects = effectIds(record.globalEffects), adjustments = readDenseDataArray(record.regionAdjustments, 3);
+  if (!globalEffects || !adjustments) return null;
+  const regionAdjustments: CreativeAssignmentNativeIdsV1['regionAdjustments'][number][] = [];
   for (const entry of adjustments) {
     const adjustment = readExactDataRecord(entry, { required: ['regionId', 'layerId', 'effects'] });
     if (!adjustment || !validId(adjustment.regionId) || !validId(adjustment.layerId)) return null;
@@ -57,13 +58,10 @@ function nativeIds(input: unknown): CreativeAssignmentNativeIdsV1 | null {
   }
   const all = [record.baseLayerId, ...(record.adjustmentLayerId === null ? [] : [record.adjustmentLayerId]),
     ...(record.protectionLayerId === null ? [] : [record.protectionLayerId]), ...globalEffects.map(entry => entry.effectId),
-    ...regionCarriers.flatMap(carrier => [carrier.layerId, ...carrier.inheritedEffects.map(entry => entry.effectId), ...carrier.localEffects.map(entry => entry.effectId)]),
     ...regionAdjustments.flatMap(adjustment => [adjustment.layerId, ...adjustment.effects.map(entry => entry.effectId)])];
   if (new Set(all).size !== all.length || new Set(regionAdjustments.map(adjustment => adjustment.regionId)).size !== regionAdjustments.length) return null;
-  const common = { baseLayerId: record.baseLayerId, adjustmentLayerId: record.adjustmentLayerId, globalEffects };
-  if (record.strategy === 'raster-carrier-v1') return adjustments.length === 0 && record.protectionLayerId === null
-    ? { ...common, strategy: record.strategy, regionCarriers, regionAdjustments: [], protectionLayerId: null } : null;
-  return carriers.length === 0 ? { ...common, strategy: record.strategy, regionCarriers: [], regionAdjustments, protectionLayerId: record.protectionLayerId } : null;
+  return { baseLayerId: record.baseLayerId, adjustmentLayerId: record.adjustmentLayerId, globalEffects,
+    strategy: record.strategy, regionAdjustments, protectionLayerId: record.protectionLayerId };
 }
 
 /** Exact trusted-model comparison, including binary profile bytes and absent fields. */
@@ -162,10 +160,8 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     if ((tier === 'S3') !== (ids.adjustmentLayerId !== null)) return refused('ownership-changed');
     const baselineIds = new Set(source.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
     const freshIds = [...ids.globalEffects.map(entry => entry.effectId), ...(ids.adjustmentLayerId === null ? [] : [ids.adjustmentLayerId]),
-      ...ids.regionCarriers.flatMap(carrier => [carrier.layerId, ...carrier.inheritedEffects.map(entry => entry.effectId), ...carrier.localEffects.map(entry => entry.effectId)]),
       ...ids.regionAdjustments.flatMap(adjustment => [adjustment.layerId, ...adjustment.effects.map(entry => entry.effectId)]), ...(ids.protectionLayerId === null ? [] : [ids.protectionLayerId])];
     if (freshIds.some(id => baselineIds.has(id))) return refused('ownership-changed');
-    if (ids.strategy === 'raster-carrier-v1' && (graph.regions.length > 1 || graph.protection !== null || tier !== 'S0' && graph.regions.length !== 0)) return refused('unsupported');
     if ((graph.protection !== null) !== (ids.protectionLayerId !== null)) return refused('ownership-changed');
     if (!sameModel(graph.regions, input.regions)) return refused('stale-region');
     for (const region of graph.regions) {
@@ -181,7 +177,6 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     const locals = graph.operations.filter(operation => operation.scope.kind === 'region');
     const globalEffects = mappedStage(globals, ids.globalEffects);
     if (!globalEffects) return refused('unsupported');
-    if (ids.strategy === 'raster-carrier-v1' && ids.regionCarriers.length !== (locals.length > 0 ? 1 : 0)) return refused('ownership-changed');
     const document = structuredClone(source);
     document.revision = anchor.revision;
     if (tier === 'S3') {
@@ -189,39 +184,26 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     } else document.layers[0]!.effects = [...document.layers[0]!.effects, ...globalEffects];
     const resourcePlan: CreativeAssignmentCompiledV1['resourcePlan'][number][] = [];
     const proofStages: CreativeAssignmentCompiledV1['proofStages'][number][] = [];
-    if (locals.length > 0 && ids.strategy === 'raster-carrier-v1') {
-      const carrier = ids.regionCarriers[0]!;
-      if (carrier.regionId !== graph.regions[0]!.regionId) return refused('stale-region');
-      const inherited = mappedStage(globals, carrier.inheritedEffects), local = mappedStage(locals, carrier.localEffects, true);
-      if (!inherited || !local) return refused('ownership-changed');
-      const layer = structuredClone(source.layers[0]!);
-      layer.id = carrier.layerId; layer.hasMask = true; layer.maskEnabled = true; layer.maskLinked = true;
-      layer.effects = [...inherited, ...local];
+    const editRegions = graph.regions.filter(region => locals.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId));
+    if (ids.regionAdjustments.length !== editRegions.length) return refused('ownership-changed');
+    for (let index = 0; index < editRegions.length; index++) {
+      const region = editRegions[index]!, adjustment = ids.regionAdjustments[index]!;
+      if (region.regionId !== adjustment.regionId) return refused('stale-region');
+      const scoped = locals.filter(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId);
+      const effects = mappedStage(scoped, adjustment.effects, true);
+      if (!effects) return refused('unsupported');
+      const layer = createAdjustmentLayer({ id: adjustment.layerId, name: source.name, width: source.width, height: source.height, effects });
+      layer.hasMask = true;
       document.layers.push(layer);
-      resourcePlan.push({ kind: 'copy-region', sourceLayerId: ids.baseLayerId, targetLayerId: carrier.layerId, regionId: carrier.regionId });
+      resourcePlan.push({ kind: 'mask-only', targetLayerId: layer.id, regionId: region.regionId });
+      proofStages.push({ regionId: region.regionId, adjustmentLayerId: layer.id });
     }
-    if (ids.strategy === 'masked-adjustment-v1') {
-      const editRegions = graph.regions.filter(region => locals.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId));
-      if (ids.regionAdjustments.length !== editRegions.length) return refused('ownership-changed');
-      for (let index = 0; index < editRegions.length; index++) {
-        const region = editRegions[index]!, adjustment = ids.regionAdjustments[index]!;
-        if (region.regionId !== adjustment.regionId) return refused('stale-region');
-        const scoped = locals.filter(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId);
-        const effects = mappedStage(scoped, adjustment.effects, true);
-        if (!effects) return refused('unsupported');
-        const layer = createAdjustmentLayer({ id: adjustment.layerId, name: source.name, width: source.width, height: source.height, effects });
-        layer.hasMask = true;
-        document.layers.push(layer);
-        resourcePlan.push({ kind: 'mask-only', targetLayerId: layer.id, regionId: region.regionId });
-        proofStages.push({ regionId: region.regionId, adjustmentLayerId: layer.id });
-      }
-      if (graph.protection !== null && ids.protectionLayerId !== null) {
-        const protection = graph.protection;
-        const layer = createRasterLayer({ id: ids.protectionLayerId, name: source.name, width: source.width, height: source.height });
-        layer.hasMask = true;
-        document.layers.push(layer);
-        resourcePlan.push({ kind: 'frozen-reference', targetLayerId: layer.id, ...protection });
-      }
+    if (graph.protection !== null && ids.protectionLayerId !== null) {
+      const protection = graph.protection;
+      const layer = createRasterLayer({ id: ids.protectionLayerId, name: source.name, width: source.width, height: source.height });
+      layer.hasMask = true;
+      document.layers.push(layer);
+      resourcePlan.push({ kind: 'frozen-reference', targetLayerId: layer.id, ...protection });
     }
     if (tier !== 'S0') {
       const snapshot = snapshotCreativePartnerExistingGraphV1(source);
@@ -231,8 +213,8 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       })) return refused('ownership-changed');
     }
     if (!isCanonicalAgentDocumentAfter(anchor, document)) return refused('invalid-input');
-    const affectedLayerIds = [...(tier === 'S3' ? [ids.adjustmentLayerId!] : [ids.baseLayerId]), ...ids.regionCarriers.map(carrier => carrier.layerId), ...ids.regionAdjustments.map(adjustment => adjustment.layerId), ...(ids.protectionLayerId === null ? [] : [ids.protectionLayerId])];
-    const affectedEffectIds = [...ids.globalEffects.map(entry => entry.effectId), ...ids.regionCarriers.flatMap(carrier => [...carrier.inheritedEffects, ...carrier.localEffects].map(entry => entry.effectId)), ...ids.regionAdjustments.flatMap(adjustment => adjustment.effects.map(entry => entry.effectId))];
+    const affectedLayerIds = [...(tier === 'S3' ? [ids.adjustmentLayerId!] : [ids.baseLayerId]), ...ids.regionAdjustments.map(adjustment => adjustment.layerId), ...(ids.protectionLayerId === null ? [] : [ids.protectionLayerId])];
+    const affectedEffectIds = [...ids.globalEffects.map(entry => entry.effectId), ...ids.regionAdjustments.flatMap(adjustment => adjustment.effects.map(entry => entry.effectId))];
     return { code: 'compiled', strategy: ids.strategy, proofStages: Object.freeze(proofStages), document, resourcePlan: Object.freeze(resourcePlan), affectedLayerIds: Object.freeze(affectedLayerIds),
       affectedEffectIds: Object.freeze(affectedEffectIds), nativeNodeCount: affectedEffectIds.length,
       proofRequirements: Object.freeze(graph.protection !== null ? ['whole-photo-exact', 'preserve-complement', 'protected-reference'] : locals.length > 0 ? ['whole-photo-exact', 'preserve-complement'] : ['whole-photo-exact']) };
@@ -243,7 +225,7 @@ function nativeBindingsMatch(compiled: CreativeAssignmentCompiledV1, ids: Creati
   const layers = compiled.document.layers, backdrop = ids.adjustmentLayerId !== null;
   const globalIndex = backdrop ? 2 : 0, localStart = backdrop ? 3 : 1;
   const ownedLayer = layers[globalIndex], protectedCount = ids.protectionLayerId === null ? 0 : 1;
-  const localCount = ids.strategy === 'masked-adjustment-v1' ? ids.regionAdjustments.length : ids.regionCarriers.length;
+  const localCount = ids.regionAdjustments.length;
   if (compiled.code !== 'compiled' || compiled.strategy !== ids.strategy || layers.length !== localStart + localCount + protectedCount
     || layers[0]?.id !== ids.baseLayerId || !ownedLayer) return false;
   const plainAdjustment = (index: number, id: string, masked: boolean): boolean => {
@@ -253,13 +235,8 @@ function nativeBindingsMatch(compiled: CreativeAssignmentCompiledV1, ids: Creati
   };
   if (backdrop && !plainAdjustment(globalIndex, ids.adjustmentLayerId!, false)) return false;
   const offset = ownedLayer.effects.length - ids.globalEffects.length;
-  if (offset < 0 || (backdrop || ids.regionCarriers.length > 0) && offset !== 0
+  if (offset < 0 || backdrop && offset !== 0
     || !sameModel(ownedLayer.effects.slice(offset).map(effect => effect.id), ids.globalEffects.map(entry => entry.effectId))) return false;
-  for (let index = 0; index < ids.regionCarriers.length; index++) {
-    const carrier = ids.regionCarriers[index]!, layer = layers[localStart + index]!;
-    if (layer.id !== carrier.layerId || layer.type !== 'raster' || !layer.hasMask || !layer.maskEnabled || !layer.maskLinked
-      || !sameModel(layer.effects.map(effect => effect.id), [...carrier.inheritedEffects, ...carrier.localEffects].map(entry => entry.effectId))) return false;
-  }
   for (let index = 0; index < ids.regionAdjustments.length; index++) {
     const adjustment = ids.regionAdjustments[index]!;
     if (!plainAdjustment(localStart + index, adjustment.layerId, true)
@@ -267,9 +244,8 @@ function nativeBindingsMatch(compiled: CreativeAssignmentCompiledV1, ids: Creati
   }
   const allIds = layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]);
   if (new Set(allIds).size !== allIds.length) return false;
-  const resources: CreativeAssignmentCompiledV1['resourcePlan'][number][] = ids.strategy === 'raster-carrier-v1'
-    ? ids.regionCarriers.map(carrier => ({ kind: 'copy-region', sourceLayerId: ids.baseLayerId, targetLayerId: carrier.layerId, regionId: carrier.regionId }))
-    : ids.regionAdjustments.map(adjustment => ({ kind: 'mask-only', targetLayerId: adjustment.layerId, regionId: adjustment.regionId }));
+  const resources: CreativeAssignmentCompiledV1['resourcePlan'][number][] =
+    ids.regionAdjustments.map(adjustment => ({ kind: 'mask-only', targetLayerId: adjustment.layerId, regionId: adjustment.regionId }));
   if (ids.protectionLayerId !== null) {
     const layer = layers[layers.length - 1]!, resource = compiled.resourcePlan[compiled.resourcePlan.length - 1];
     if (!readExactDataRecord(resource, { required: ['kind', 'targetLayerId', 'regionId', 'referenceBranchId', 'referenceFrameId', 'referenceGraphDigest'] })) return false;
@@ -279,9 +255,9 @@ function nativeBindingsMatch(compiled: CreativeAssignmentCompiledV1, ids: Creati
       || !validId(resource.regionId) || !validId(resource.referenceBranchId) || !validId(resource.referenceFrameId) || !/^[a-f0-9]{64}$/u.test(resource.referenceGraphDigest)) return false;
     resources.push(resource);
   }
-  const affectedLayers = [...(backdrop ? [ids.adjustmentLayerId] : [ids.baseLayerId]), ...ids.regionCarriers.map(carrier => carrier.layerId),
+  const affectedLayers = [...(backdrop ? [ids.adjustmentLayerId] : [ids.baseLayerId]),
     ...ids.regionAdjustments.map(adjustment => adjustment.layerId), ...(ids.protectionLayerId === null ? [] : [ids.protectionLayerId])];
-  const affectedEffects = [...ids.globalEffects.map(entry => entry.effectId), ...ids.regionCarriers.flatMap(carrier => [...carrier.inheritedEffects, ...carrier.localEffects].map(entry => entry.effectId)),
+  const affectedEffects = [...ids.globalEffects.map(entry => entry.effectId),
     ...ids.regionAdjustments.flatMap(adjustment => adjustment.effects.map(entry => entry.effectId))];
   const requirements = protectedCount > 0 ? ['whole-photo-exact', 'preserve-complement', 'protected-reference'] : localCount > 0 ? ['whole-photo-exact', 'preserve-complement'] : ['whole-photo-exact'];
   return sameModel(compiled.resourcePlan, resources)
@@ -307,12 +283,7 @@ export function creativeAssignmentPreparedGraphsMatchV1(
       if (entry.instanceId !== target.instanceId) return false;
       mapping.set(entry.effectId, target.effectId); return true;
     });
-    if (!pair(from.globalEffects, to.globalEffects) || from.regionCarriers.length !== to.regionCarriers.length) return false;
-    for (let index = 0; index < from.regionCarriers.length; index++) {
-      const a = from.regionCarriers[index]!, b = to.regionCarriers[index]!;
-      if (a.regionId !== b.regionId || !pair(a.inheritedEffects, b.inheritedEffects) || !pair(a.localEffects, b.localEffects)) return false;
-      mapping.set(a.layerId, b.layerId);
-    }
+    if (!pair(from.globalEffects, to.globalEffects)) return false;
     if (from.regionAdjustments.length !== to.regionAdjustments.length) return false;
     for (let index = 0; index < from.regionAdjustments.length; index++) {
       const a = from.regionAdjustments[index]!, b = to.regionAdjustments[index]!;

@@ -1,3 +1,4 @@
+import type { CreativeAssignmentNativeStrategyV1 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 } from './treatmentMapping';
 import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentSourceV1 } from './assignmentValidation';
@@ -53,7 +54,9 @@ export function creativeAssignmentStreamedTierAdmitsV1(
 export interface CreativeAssignmentReleaseProfileV1 {
   readonly profileId: CreativeAssignmentReleaseProfileIdV1;
   readonly hostEnabled: boolean;
-  readonly strategy: 'raster-carrier-v1' | 'masked-adjustment-v1';
+  /** The native shape this row compiles to. Every host-enabled, qualified row must name the same
+   *  one: the private host builds a single native shape per session and reads it from here. */
+  readonly strategy: CreativeAssignmentNativeStrategyV1;
   readonly sourceTiers: readonly CreativeAssignmentSourceV1['sourceTier'][];
   readonly wholePhotoOperations: readonly CreativeAssignmentOperationValueV1['kind'][];
   readonly localOperations: readonly CreativeAssignmentOperationValueV1['kind'][];
@@ -114,15 +117,21 @@ const CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1: CreativeAssignmentStreamedTierQua
 });
 /** Reviewed program checkpoints, not runtime tickets and not model-selectable authority. */
 export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAssignmentReleaseProfileIdV1, CreativeAssignmentReleaseProfileV1>> = Object.freeze({
+  /**
+   * The pre-existing W1 release: one reviewed area, no protection. It kept its own envelope but not
+   * its own native shape — since the masked row was promoted every region graph, this one included,
+   * has compiled to the masked adjustment shape, and the raster carrier it used to name is retired
+   * (R90). The row still declares the strategy because the private host reads it from here.
+   */
   'w1-local-v1': Object.freeze({
-    profileId: 'w1-local-v1', hostEnabled: true, strategy: 'raster-carrier-v1', sourceTiers: Object.freeze(['S0'] as const),
+    profileId: 'w1-local-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0'] as const),
     wholePhotoOperations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1,
     maximumRegionBindings: 1, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: null,
     streamedTierQualification: null, admission: 'existing-bounded-release',
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 9, height: 5, precisionModes, evidenceCommit: '1d81bac5', caseCount: 2 }),
   }),
   'whole-photo-seven-v1': Object.freeze({
-    profileId: 'whole-photo-seven-v1', hostEnabled: true, strategy: 'raster-carrier-v1', sourceTiers: Object.freeze(['S0', 'S1', 'S2', 'S3'] as const),
+    profileId: 'whole-photo-seven-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S1', 'S2', 'S3'] as const),
     wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: Object.freeze([]),
     maximumRegionBindings: 0, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: 3_000_000,
     streamedTierQualification: CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1, admission: 'native-and-resource-qualified',

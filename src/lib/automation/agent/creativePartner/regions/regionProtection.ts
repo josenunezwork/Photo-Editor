@@ -1,5 +1,6 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentProtectionV1, CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import type { CreativeAssignmentNativeStrategyV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, type CreativeAssignmentReleaseProfileV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 
 /**
@@ -48,11 +49,25 @@ export function creativePartnerProtectionAdmittedV1(): boolean {
 
 /**
  * The native strategy the private Canvas host must construct its candidate adapter
- * with. Only the masked backdrop strategy can compile and prove a frozen reference,
- * so the adapter follows the registry instead of a second, drifting constant.
+ * with, read off the registry instead of a second, drifting constant.
+ *
+ * The host builds one native shape for the whole session, so it can only ask this
+ * question once and every host-enabled, qualified row has to give the same answer.
+ * Two rows disagreeing is not a choice the host may make, and a build where no row
+ * is qualified names no shape at all. Both answer `null`, and `null` is a refusal:
+ * since `raster-carrier-v1` was retired (R90) there is no second strategy left to
+ * fall back to, and inventing one would be a native shape nothing has proved.
  */
-export function creativePartnerNativeStrategyV1(): 'raster-carrier-v1' | 'masked-adjustment-v1' {
-  return creativePartnerProtectionProfileV1()?.strategy ?? 'raster-carrier-v1';
+export function creativePartnerNativeStrategyV1(): CreativeAssignmentNativeStrategyV1 | null {
+  return creativePartnerDeclaredNativeStrategyV1(Object.values(CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1));
+}
+
+/** The same derivation over arbitrary rows, so the disagreement and empty answers can be exercised
+ *  without mutating the frozen registry. */
+export function creativePartnerDeclaredNativeStrategyV1(
+  profiles: readonly CreativeAssignmentReleaseProfileV1[]): CreativeAssignmentNativeStrategyV1 | null {
+  const declared = new Set(profiles.filter(creativePartnerProfileIsQualifiedV1).map(profile => profile.strategy));
+  return declared.size === 1 ? [...declared][0]! : null;
 }
 
 /**

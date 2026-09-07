@@ -5,14 +5,17 @@ import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from '@/lib/automation/agent/
 
 /** Native adapter qualification. The mounted Canvas/Ask handoff is a separate CP19 browser gate. */
 describe('Creative Partner native candidate, proof and history', () => {
-  it.each([...([false, true].flatMap(masked => [false, true].flatMap(forceRgba8 => (['basic', 'gaussian', 'sharpen'] as const).map(recipe => ({ forceRgba8, recipe, masked, manual: false, protect: false }))))),
-    ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, masked: false, manual: true, protect: false })),
-    ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, masked: true, manual: false, protect: true }))])('qualifies native regional/history/capture behavior or refuses its closed-envelope limit ($recipe, RGBA8=$forceRgba8, masked=$masked, manual=$manual, protect=$protect)', async ({ forceRgba8, recipe, masked, manual, protect }) => {
+  // R90 retired `raster-carrier-v1`, so the strategy dimension is gone: every cell runs the one
+  // remaining native shape. The carrier's own closed-envelope refusal (a negative float sample in the
+  // copied raster) went with it — the masked stage equation has no carrier to refuse.
+  it.each([...([false, true].flatMap(forceRgba8 => (['basic', 'gaussian', 'sharpen'] as const).map(recipe => ({ forceRgba8, recipe, manual: false, protect: false })))),
+    ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, manual: true, protect: false })),
+    ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, manual: false, protect: true }))])('qualifies native regional/history/capture behavior ($recipe, RGBA8=$forceRgba8, manual=$manual, protect=$protect)', async ({ forceRgba8, recipe, manual, protect }) => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
-      const result = await page.evaluate(async ({ fallback, recipe, masked, manual, protect }) => {
+      const result = await page.evaluate(async ({ fallback, recipe, manual, protect }) => {
         const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
         const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
         const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
@@ -44,7 +47,7 @@ describe('Creative Partner native candidate, proof and history', () => {
         let liveFrame: import('./agentDisplayedTransientFrameInspection').DisplayedTransientFrameV1 | null = null;
         let sequence = 0; let token = '';
         const temporary = new Set<string>(); const recoveries: string[] = [];
-        const adapter = await native.createCreativePartnerCandidateAdapterV1({ expectedDocument: source, nativeStrategy: masked ? 'masked-adjustment-v1' : 'raster-carrier-v1', compiler: compiler.CREATIVE_ASSIGNMENT_COMPILER_V1,
+        const adapter = await native.createCreativePartnerCandidateAdapterV1({ expectedDocument: source, nativeStrategy: 'masked-adjustment-v1', compiler: compiler.CREATIVE_ASSIGNMENT_COMPILER_V1,
           ownerToken: 'native-test', presentation: { visualLabel: 'Native test', announceShown: 'Shown', announceCleared: 'Cleared' },
           readEnvironment: () => { const s = store.useEditorStore.getState(); return s.document ? { document: s.document, history: s.history, renderer, bridge, documentEpoch: 1, contextGeneration: 1 } : null; },
           liveFrame: () => liveFrame, markDirty: () => undefined, onRecovery: () => recoveries.push('recovery'),
@@ -174,25 +177,7 @@ describe('Creative Partner native candidate, proof and history', () => {
               maskDigest: maskDigest.reviewedSelectionAlpha8DigestV1(width, height, alpha8)!, provenance: 'drawn', polarity: 'edit-inside' } }, new AbortController().signal);
           if (adopted.code !== 'accepted') throw new Error(`Adoption: ${adopted.reason}`);
           alpha8.fill(255); // Neither the native preview nor History may share these caller bytes.
-          let first: Awaited<ReturnType<typeof request>>;
-          try { first = await request(180, adopted.region); }
-          catch (error) {
-            if (masked || fallback || recipe !== 'sharpen' || !(error instanceof Error) || error.message !== 'Preparation 2: proof-unavailable') throw error;
-            renderer.invalidate();
-            const nativeGlobal = renderer.captureCreativeNativeSnapshot({ ...source, layers: [{ ...source.layers[0]!, effects: [
-              { id: 'range-exposure', type: 'exposure', params: { exposure: 0.25, blackLevel: 0 }, enabled: true, opacity: 1 },
-              { id: 'range-contrast', type: 'brightness-contrast', params: { brightness: 0.08, contrast: -0.09 }, enabled: true, opacity: 1 },
-              { id: 'range-temperature', type: 'color-temperature', params: { temperature: 0.18, tint: 0 }, enabled: true, opacity: 1 },
-              { id: 'range-vibrance', type: 'vibrance', params: { vibrance: 0.12, saturation: -0.04 }, enabled: true, opacity: 1 },
-              { id: 'range-clarity', type: 'clarity', params: { amount: 0.11, radius: 2 }, enabled: true, opacity: 1 },
-              { id: 'range-sharpen', type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0.03 }, enabled: true, opacity: 1 },
-            ] }] });
-            if (!nativeGlobal) throw new Error('Negative-range diagnostic unavailable');
-            let minimum = Infinity;
-            for (let index = 0; index < nativeGlobal.data.length; index++) if (index % 4 !== 3) minimum = Math.min(minimum, nativeGlobal.data[index]!);
-            return { kind: 'closed-envelope-refusal' as const, minimum, count: store.useEditorStore.getState().history.undoStack.length,
-              sourceUnchanged: store.useEditorStore.getState().document === source, recoveries };
-          }
+          const first = await request(180, adopted.region);
           const review = adapter.preparePublicationReview(first.attempt, first.result.draft.branchId);
           if ('code' in review) throw new Error(`Review: ${review.reason}`);
           const forgedReview = await adapter.keep({ ...review });
@@ -259,7 +244,7 @@ describe('Creative Partner native candidate, proof and history', () => {
           const count = store.useEditorStore.getState().history.undoStack.length;
           const counts = store.useEditorStore.getState().document!.layers.map(l => l.effects.length);
           let extra: { snapshots: number[][]; undo: number[][]; redo: number[][]; refinedIdChanged: boolean; retainedIdStable: boolean; removedAbsent: boolean } | null = null;
-          if (masked && recipe === 'basic') {
+          if (recipe === 'basic') {
             const inspect = await request(40, adopted.region);
             const adopt = async (regionId: string, generation: number, seed: number, frame: typeof inspect.result.frame) => {
               const bytes = Uint8Array.from({ length: width * height }, (_, i) => [0, 43, 128, 255, 201][(i + seed) % 5]!);
@@ -299,7 +284,7 @@ describe('Creative Partner native candidate, proof and history', () => {
             sourcePixels, firstPixels, secondPixels, undoSecond, undoFirst, redoFirst, redoSecond, absent, firstIds, secondIds,
             count, counts, extra, originalTopCornerError, originalBottomCornerError, originalReferenceMatches, derivedDiffers, providerDimensions, captureMatches, forgedFrameAccepted, forgedReview, repeated, evidenceKinds: second.result.evidence.map(e => e.channel === 'mechanical' ? e.kind : e.channel), recoveries };
         } finally { adapter.dispose(); store.useEditorStore.getState().setDocument(null); renderer.dispose(); }
-      }, { fallback: forceRgba8, recipe, masked, manual, protect });
+      }, { fallback: forceRgba8, recipe, manual, protect });
       if (result.kind === 'protection-qualified') {
         expect(result.endpointExact).toBe(true); expect(result.outsideChanged).toBe(true); expect(result.independentReference).toBe(true);
         expect(result.evidence).toEqual(['whole-photo-exact', 'preserve-complement', 'protected-reference']); expect(result.removed).toBe(true);
@@ -312,20 +297,16 @@ describe('Creative Partner native candidate, proof and history', () => {
         expect(result.nativeEffects).toEqual([{ type: 'exposure', params: { exposure: 0.25, blackLevel: 0 } }, { type: 'color-temperature', params: { temperature: 0.04, tint: 0 } }]);
         expect(result.recoveries).toEqual([]); return;
       }
-      if (result.kind === 'closed-envelope-refusal') {
-        expect(forceRgba8).toBe(false); expect(recipe).toBe('sharpen'); expect(result.minimum).toBeLessThan(0);
-        expect(result.count).toBe(0); expect(result.sourceUnchanged).toBe(true); expect(result.recoveries).toEqual([]); return;
-      }
       expect(result.float).toBe(!forceRgba8); expect(result.sourceUnchanged).toBe(true);
       expect(result.captureMatches).toBe(true); expect(result.forgedFrameAccepted).toBe(false); expect(result.forgedReview.code).toBe('refused'); expect(result.repeated.code).toBe('refused');
       expect(result.originalTopCornerError).toBeLessThanOrEqual(6); expect(result.originalBottomCornerError).toBeLessThanOrEqual(6);
       expect(result.originalReferenceMatches).toBe(true); expect(result.derivedDiffers).toBe(true); expect(result.providerDimensions).toEqual([9, 5]);
-      expect(result.count).toBe(2); expect(result.counts).toEqual(masked ? recipe === 'basic' ? [2, 1] : [6, 1] : recipe === 'basic' ? [2, 3] : [6, 7]); expect(result.firstIds).toEqual(result.secondIds);
+      expect(result.count).toBe(2); expect(result.counts).toEqual(recipe === 'basic' ? [2, 1] : [6, 1]); expect(result.firstIds).toEqual(result.secondIds);
       expect(result.evidenceKinds).toEqual(['whole-photo-exact', 'preserve-complement']);
       expect(result.firstPixels).not.toEqual(result.secondPixels); expect(result.undoSecond).toEqual(result.firstPixels);
       expect(result.undoFirst).toEqual(result.sourcePixels); expect(result.redoFirst).toEqual(result.firstPixels); expect(result.redoSecond).toEqual(result.secondPixels);
       expect(result.absent).toBe(true); expect(result.recoveries).toEqual([]);
-      if (masked && recipe === 'basic') {
+      if (recipe === 'basic') {
         expect(result.extra).not.toBeNull(); const extra = result.extra!;
         expect(extra.refinedIdChanged).toBe(true); expect(extra.retainedIdStable).toBe(true); expect(extra.removedAbsent).toBe(true);
         expect(extra.undo).toEqual([extra.snapshots[1], extra.snapshots[0], result.secondPixels]);

@@ -51,12 +51,10 @@ export function selectDemonstrationSuffixV1(snapshot: DemonstrationSourceSnapsho
     commands: Object.freeze(snapshot.history.undoStack.slice(-count)) });
 }
 
+/** Only whole-photo spans reach here: the caller refuses any owned graph that holds a local stack. */
 function nativeLocations(ids: CreativeAssignmentNativeIdsV1, instanceId: string): readonly Readonly<{ layerId: string; effectId: string }>[] {
-  return [
-    ...ids.globalEffects.filter(row => row.instanceId === instanceId).map(row => ({ layerId: ids.adjustmentLayerId ?? ids.baseLayerId, effectId: row.effectId })),
-    ...ids.regionCarriers.flatMap(carrier => [...carrier.inheritedEffects, ...carrier.localEffects]
-      .filter(row => row.instanceId === instanceId).map(row => ({ layerId: carrier.layerId, effectId: row.effectId }))),
-  ];
+  return ids.globalEffects.filter(row => row.instanceId === instanceId)
+    .map(row => ({ layerId: ids.adjustmentLayerId ?? ids.baseLayerId, effectId: row.effectId }));
 }
 
 function nodeAt(document: Document, layerId: string, effectId: string): AdjustmentNode | null {
@@ -100,9 +98,8 @@ export function classifyDemonstrationSpanV1(selection: DemonstrationSelectionV1,
     const source = parseCreativeAssignmentSourceV1(current.source);
     const graph = parseCreativeAssignmentGraphV1(current.graph);
     if (!source || !graph || selection.commands.length < 1 || selection.commands.length > 8) return refuse('invalid-selection');
-    if ((current.ownedIds.strategy !== 'raster-carrier-v1' && current.ownedIds.strategy !== 'masked-adjustment-v1')
-      || current.ownedIds.regionAdjustments.length !== 0
-      || current.ownedIds.protectionLayerId !== null || current.ownedIds.regionCarriers.length !== 0
+    if (current.ownedIds.strategy !== 'masked-adjustment-v1' || current.ownedIds.regionAdjustments.length !== 0
+      || current.ownedIds.protectionLayerId !== null
       || graph.regions.length !== 0 || graph.protection !== null) return refuse('unsupported-span');
     if (selection.document !== current.document || selection.history !== current.history || canonical(selection.source) !== canonical(source)
       || source.documentId !== current.document.id || source.revision !== current.document.revision

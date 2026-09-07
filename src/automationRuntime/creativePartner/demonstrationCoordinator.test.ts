@@ -14,7 +14,7 @@ function snapshot(): DemonstrationSourceSnapshotV1 {
       historyEpoch: document.revision, replacementEpoch: state.documentReplacementEpoch },
     graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null,
       operations: [{ kind: 'exposure', exposureMilliEv: 250, scope: { kind: 'whole-photo' }, instanceId: 'owned-exposure' }] },
-    ownedIds: { strategy: 'raster-carrier-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'photo', adjustmentLayerId: null, globalEffects: [{ instanceId: 'owned-exposure', effectId: 'exposure' }], regionCarriers: [] } };
+    ownedIds: { strategy: 'masked-adjustment-v1', regionAdjustments: [], protectionLayerId: null, baseLayerId: 'photo', adjustmentLayerId: null, globalEffects: [{ instanceId: 'owned-exposure', effectId: 'exposure' }] } };
 }
 beforeEach(() => {
   const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 9, height: 5 });
