@@ -288,7 +288,49 @@
         "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
         "src/ui/canvas/agent/partner/creativePartnerCanvasHost.test.ts",
         "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
-        "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.test.ts"
+        "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.test.ts",
+        "src/ui/layout/AppShell.test.tsx"
+      ]
+    },
+    "CP07": {
+      "agent": "cp_provider",
+      "worktree": "/private/tmp/cp07-provider",
+      "files": [
+        "src/lib/automation/agent/creativePartner/providerTypes.ts",
+        "src/lib/automation/agent/creativePartner/providerTypes.test.ts",
+        "src/lib/automation/agent/creativePartner/providerValidation.ts",
+        "src/lib/automation/agent/creativePartner/providerValidation.test.ts",
+        "src/lib/automation/agent/creativePartner/providerCoverage.ts",
+        "src/lib/automation/agent/creativePartner/providerCoverage.test.ts",
+        "src/lib/automation/agent/creativePartner/providerLedger.ts",
+        "src/lib/automation/agent/creativePartner/providerLedger.test.ts",
+        "src/lib/automation/agent/creativePartner/providerRequest.ts",
+        "src/lib/automation/agent/creativePartner/providerRequest.test.ts",
+        "src/lib/automation/agent/creativePartner/providerResponse.ts",
+        "src/lib/automation/agent/creativePartner/providerResponse.test.ts",
+        "src/lib/automation/agent/creativePartner/providerPrompt.ts",
+        "src/lib/automation/agent/creativePartner/providerPrompt.test.ts",
+        "src/lib/automation/agent/creativePartner/providerAdapter.ts",
+        "src/lib/automation/agent/creativePartner/providerAdapter.test.ts",
+        "src/lib/automation/provider/creativePartnerBrowserTurn.ts",
+        "src/lib/automation/provider/creativePartnerBrowserTurn.test.ts",
+        "src/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview.tsx",
+        "src/ui/automation/agentRun/creative/partner/creativePartnerSharingCopy.ts",
+        "src/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview.test.tsx"
+      ]
+    },
+    "CP08": {
+      "agent": "cp_evaluation",
+      "worktree": "/private/tmp/cp08-evaluation",
+      "files": [
+        "src/lib/automation/agent/creativePartner/assignmentEvidence.ts",
+        "src/lib/automation/agent/creativePartner/assignmentEvidence.test.ts",
+        "src/lib/automation/agent/creativePartner/assignmentSemanticReview.ts",
+        "src/lib/automation/agent/creativePartner/assignmentSemanticReview.test.ts",
+        "src/lib/automation/agent/creativePartner/assignmentCompleteness.ts",
+        "src/lib/automation/agent/creativePartner/assignmentCompleteness.test.ts",
+        "src/lib/automation/agent/creativePartner/assignmentRevisionPolicy.ts",
+        "src/lib/automation/agent/creativePartner/assignmentRevisionPolicy.test.ts"
       ]
     }
   }
