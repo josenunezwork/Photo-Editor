@@ -275,7 +275,7 @@ export function CommandPalette({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
-          aria-label={experienceMode === 'essentials' ? 'Command center' : 'Command palette'}
+          aria-label={ASK_ENTRY_COPY.searchTitle}
           className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
@@ -304,6 +304,7 @@ export function CommandPalette({
             <input
               aria-activedescendant={listRendered && activeIndex >= 0 ? `command-option-${activeIndex}` : undefined}
               aria-autocomplete="list"
+              aria-label={ASK_ENTRY_COPY.searchTitle}
               aria-controls={listRendered ? LIST_ID : undefined}
               aria-expanded={listRendered}
               className="h-12 flex-1 bg-transparent text-[13px] text-primary outline-none placeholder:text-muted"
