@@ -97,6 +97,9 @@ describe('Ask single decision and exact review presentation', () => {
     const decision = { decisionId: 'partial-1', kind: 'partial' as const, attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: [], delegatedResolutionAllowed: false };
     const input = props({ ...checked, decision });
     const rendered = render(<AskDecisionSlot {...input} />);
+    // The enabled partial Keep says what it will and will not do; it never borrows the complete copy.
+    expect(screen.getByText(ASK_COPY.keepPartialDetail)).not.toBeNull();
+    expect(screen.queryByText(ASK_COPY.keepDetail)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.keepPartial }));
     expect(input.onKeep).toHaveBeenCalledExactlyOnceWith(checked.publicationReview);
     rendered.rerender(<AskDecisionSlot {...input} view={{ ...checked, decision: { ...decision, kind: 'no-change' } }} />);

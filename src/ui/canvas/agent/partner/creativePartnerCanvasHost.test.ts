@@ -152,6 +152,66 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(captures).toBe(2);
   });
 
+  it('prepares a real publication review for a partial draft whose supported clause is proven', async () => {
+    const f = fixture();
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+    expect(f.session.client.dispatch({ type: 'submit', text: 'Make it warmer and give it a vintage film look',
+      context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('partial'));
+    expect(f.session.client.getView().brief?.clauses.map(clause => clause.support)).toEqual(['executable', 'unsupported']);
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    const view = f.session.client.getView();
+    expect(view.actions.keep.enabled).toBe(true);
+    expect(view.decision?.kind).toBe('partial');
+    expect(view.brief?.clauses.map(clause => clause.assessment)).toEqual(['mechanically-verified', 'unserved']);
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+    // Keeping the supported subset is one native command; the unmet clause stays unserved.
+    vi.mocked(f.adapter.keep).mockImplementation(async review => ({ code: 'committed', reviewId: review.reviewId,
+      branchId: review.branchId, anchor: { publicationId: review.reviewId, commandId: 'command-1', ownedGraphDigest: review.graphDigest,
+        currentSource: { ...review.source, revision: review.source.revision + 1, historyEpoch: review.source.historyEpoch + 1, sourceDigest: 'b'.repeat(64) } } }));
+    expect((await f.session.keep(view.publicationReview!)).code).toBe('committed');
+    expect(f.adapter.keep).toHaveBeenCalledOnce();
+    const kept = f.session.client.getView();
+    expect(kept.publication).toBe('committed');
+    expect(kept.announcement?.code).toBe('partial');
+    expect(kept.brief?.clauses.map(clause => clause.assessment)).toEqual(['mechanically-verified', 'unserved']);
+    expect(kept.brief?.clauses[1]?.support).toBe('unsupported');
+  });
+
+  it('keeps a preferred taste branch keepable as an ordinary complete draft', async () => {
+    const f = fixture(); await f.ready();
+    let captures = 0;
+    vi.mocked(f.adapter.captureComparison).mockImplementation(async nativeFrame => {
+      const { width, height } = nativeFrame.attempt.source;
+      const data = new Uint8Array(width * height * 4);
+      const tone = ++captures % 2 ? 40 : 220;
+      for (let pixel = 0; pixel < width * height; pixel++) data.set([tone, tone, tone, 255], pixel * 4);
+      const png = encodeRgba8Png({ width, height, data });
+      return { code: 'captured', frame: nativeFrame, pixels: { width, height, data },
+        thumbnail: { imageUrl: 'data:image/png;base64,' + btoa(String.fromCharCode(...png)), width, height, coordinate: 'top-left' } };
+    });
+    expect(f.session.client.dispatch({ type: 'start-taste', context: f.session.client.getView().inputContext! }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('taste'));
+    const question = f.session.client.getView();
+    expect(question.publicationReview).toBeNull();
+    expect(question.actions.keep.enabled).toBe(false);
+    const preferred = question.decision!.branchIds[0]!;
+    expect(f.session.client.dispatch({ type: 'answer-taste', decisionId: question.decision!.decisionId,
+      answer: 'prefer-a', context: question.inputContext! }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('taste'));
+    const second = f.session.client.getView();
+    expect(f.session.client.dispatch({ type: 'finish-taste', decisionId: second.decision!.decisionId,
+      context: second.inputContext! }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    const settled = f.session.client.getView();
+    expect(settled.currentDraft?.branchId).toBe(preferred);
+    expect(settled.decision).toBeNull();
+    expect(settled.brief?.clauses.map(clause => clause.assessment)).toEqual(['mechanically-verified']);
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    expect(f.session.client.getView().actions.keep.enabled).toBe(true);
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+  });
+
   it('rejects accessor-bearing inputs before the private Stop wrapper reads them', () => {
     const f = fixture();
     const getter = vi.fn(() => 'stop');

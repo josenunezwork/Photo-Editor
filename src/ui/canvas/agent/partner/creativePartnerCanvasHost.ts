@@ -5,6 +5,7 @@ import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creat
 import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
@@ -252,7 +253,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const prepareReview = () => {
     if (disposed || preparingReview || publishing || currentRegion || !native || !environmentCurrent()) return;
     const view = controller.client.getView();
-    if (view.execution !== 'idle' || view.presentation !== 'exact-draft' || view.publicationReview || view.decision
+    // A partial draft is a real reviewable result: Keep Supported Changes publishes exactly the
+    // proven supported subset and the assignment stays Partial Draft afterwards. It is offered
+    // only when every executable clause is itself proven; every other pending decision — sharing,
+    // area, taste, revision, recovery — still blocks preparation entirely.
+    const partial = view.decision !== null && view.decision.kind === 'partial' && view.execution === 'awaiting-choice'
+      && view.brief !== null && creativeAssignmentPartialPublicationSupportedV1(view.brief)
+      && view.decision.branchIds.length === 1 && view.decision.branchIds[0] === view.displayedFrame?.branchId;
+    if (!partial && (view.execution !== 'idle' || view.decision)) return;
+    if (view.presentation !== 'exact-draft' || view.publicationReview
       || view.publication === 'uncertain' || view.publication === 'committing') return;
     const raw = rawFrameFor(view.displayedFrame);
     if (!raw || raw.frame.frameId === reviewFrameId) return;

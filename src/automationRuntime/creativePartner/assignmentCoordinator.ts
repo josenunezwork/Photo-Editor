@@ -21,6 +21,7 @@ import type {
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createTasteActivityV1, offerTasteQuestionV1, answerTasteQuestionV1, widenTasteActivityV1, finishTasteActivityV1, type TasteAnswerV1, type TasteActivityV1 } from '@/lib/automation/agent/creativePartner/taste/tasteDecision';
 import { createTasteExperimentV1, refineTasteExperimentV1, widenTasteExperimentV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
+import { refineCreativeAssignmentTasteClauseV1 } from '@/lib/automation/agent/creativePartner/taste/tasteClauseRefinement';
 import { assignmentAttemptsMatchV1, assignmentSourcesMatchV1, createAssignmentInterruptionV1 } from './assignmentInterruption';
 import {
   assignmentInputContextsMatchV1, createAssignmentLifecycleV1, refreshAssignmentLifecycleV1,
@@ -592,6 +593,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   }
   async function runTaste(base: RetainedCandidate, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal): Promise<void> {
     let favorite = base;
+    let preferred = false;
     let tasteRefusal: CreativeAssignmentRefusalV1 | null = null;
     let noDistinctPair = false;
     const local = options.taste;
@@ -604,6 +606,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       let experiment = operation ? createTasteExperimentV1(base.draft, operation.instanceId) : null;
       let activity = createTasteActivityV1(`${attempt.attemptId}:taste`, base.draft.branchId);
       if (!experiment || !activity) { stageRefused('unsupported'); return; }
+      const variedInstanceId = experiment.instanceId;
       tasteActivity = activity;
       for (let questionIndex = 0; questionIndex < 3; questionIndex += 1) {
         if (!await boundary(attempt)) return;
@@ -680,7 +683,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const answered = answerTasteQuestionV1(activity, answer, questionContext);
         if (!answered) { stageRefused('stale-attempt'); return; }
         activity = answered; tasteActivity = activity;
-        if (answer === 'prefer-a' || answer === 'prefer-b') favorite = markFavorite(retained.get(pair[answer === 'prefer-a' ? 0 : 1]!.draft.branchId) ?? pair[answer === 'prefer-a' ? 0 : 1]!, decision.decisionId);
+        if (answer === 'prefer-a' || answer === 'prefer-b') { preferred = true; favorite = markFavorite(retained.get(pair[answer === 'prefer-a' ? 0 : 1]!.draft.branchId) ?? pair[answer === 'prefer-a' ? 0 : 1]!, decision.decisionId); }
         if (activity.status === 'finished' || answer === 'neither') break;
         if (answer === 'too-similar') {
           const widened = widenTasteActivityV1(activity);
@@ -698,15 +701,20 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (!await boundary(attempt)) return;
       if (!shown) { stageRefused('stale-frame'); return; }
       tasteActivity = finishTasteActivityV1(activity);
+      // An answered comparison deliberately revises the one coordinate it varied. Without this the
+      // clause would still propose the value the person rejected, and its own proven draft would
+      // read as unattempted — demoting a complete draft to an unkeepable partial.
+      const tasteBrief = (preferred ? refineCreativeAssignmentTasteClauseV1(state.view.brief!, base.draft.graph, shown.draft.graph, variedInstanceId) : null)
+        ?? state.view.brief!;
       const projection = projectCreativeAssignmentEvidenceV1({ ...shown, currentAttempt: attempt,
-        contextManifestDigest: state.view.brief!.context?.manifestDigest ?? null });
-      const completeness = projectCreativeAssignmentCompletenessV1(state.view.brief!, projection);
+        contextManifestDigest: tasteBrief.context?.manifestDigest ?? null });
+      const completeness = projectCreativeAssignmentCompletenessV1(tasteBrief, projection);
       const decision = noDistinctPair ? Object.freeze({ decisionId: `${attempt.attemptId}:no-distinct-pair`, kind: 'no-change' as const,
         attempt, branchIds: Object.freeze([shown.draft.branchId]), clauseIds: Object.freeze([]), delegatedResolutionAllowed: false })
         : completeness.status === 'partial' ? Object.freeze({ decisionId: `${attempt.attemptId}:partial`, kind: 'partial' as const,
           attempt: shown.attempt, branchIds: Object.freeze([shown.draft.branchId]), clauseIds: completeness.unresolvedRequiredClauseIds, delegatedResolutionAllowed: false }) : null;
       update({ refusal: tasteRefusal, currentDraft: shown.draft, displayedFrame: shown.frame, decision, execution: decision ? 'awaiting-choice' : 'idle', publication: 'none',
-        brief: Object.freeze({ ...state.view.brief!, clauses: Object.freeze(state.view.brief!.clauses.map((clause) => Object.freeze({ ...clause,
+        brief: Object.freeze({ ...tasteBrief, clauses: Object.freeze(tasteBrief.clauses.map((clause) => Object.freeze({ ...clause,
           assessment: completeness.clauses.find((row) => row.clauseId === clause.clauseId)!.assessment }))) }),
         inputContext: Object.freeze({ ...context(), parentBranchId: shown.draft.branchId, decisionId: decision?.decisionId ?? null }),
         presentation: presentationDismissed ? 'live-document' : 'exact-draft',

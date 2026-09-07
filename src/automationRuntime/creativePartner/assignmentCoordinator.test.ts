@@ -721,6 +721,67 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.evaluate).toHaveBeenCalledTimes(1);
   });
 
+  it('an answered comparison refines the clause it varied and leaves the draft keepable', async () => {
+    const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
+    const f = fixture(false, { taste: { render, screen: async () => 'distinct' } });
+    f.stages.interpret.mockImplementation(async (request) => ({ code: 'interpreted', brief: { ...request.brief,
+      clauses: [{ ...creativeAssignmentBriefFixtureV1().clauses[0]!,
+        operation: { kind: 'temperature', temperaturePermille: 180, tintPermille: 0 } }] },
+    graph: { ...request.graph, operations: [{ instanceId: 'warmth', scope: { kind: 'whole-photo' },
+      kind: 'temperature', temperaturePermille: 180, tintPermille: 0 }] } }));
+    f.send(); await finished(f.controller);
+    const settled = f.controller.client.getView();
+    expect(settled.decision).toBeNull();
+    expect(settled.brief?.clauses[0]?.assessment).toBe('mechanically-verified');
+    f.controller.client.dispatch({ type: 'start-taste', context: settled.inputContext! });
+    await until(f.controller, (view) => view.execution === 'awaiting-choice' && view.decision?.kind === 'taste');
+    const question = f.controller.client.getView();
+    expect(question.actions.keep.enabled).toBe(false);
+    const chosen = question.decision!.branchIds[0]!;
+    expect(f.controller.client.dispatch({ type: 'answer-taste', decisionId: question.decision!.decisionId,
+      answer: 'prefer-a', context: question.inputContext! }).code).toBe('accepted');
+    await until(f.controller, (view) => view.execution === 'awaiting-choice' && view.decision?.decisionId.endsWith('question-1') === true);
+    const second = f.controller.client.getView();
+    expect(f.controller.client.dispatch({ type: 'finish-taste', decisionId: second.decision!.decisionId,
+      context: second.inputContext! }).code).toBe('accepted');
+    await finished(f.controller);
+    const done = f.controller.client.getView();
+    // The person chose the cooler endpoint: the clause now proposes what was actually proved,
+    // the draft is a complete result again, and no publication happened along the way.
+    expect(done.currentDraft?.branchId).toBe(chosen);
+    expect(done.currentDraft?.graph.operations[0]).toMatchObject({ kind: 'temperature', temperaturePermille: 60 });
+    expect(done.brief?.clauses[0]?.operation).toEqual({ kind: 'temperature', temperaturePermille: 60, tintPermille: 0 });
+    expect(done.brief?.clauses[0]?.wording).toBe(settled.brief?.clauses[0]?.wording);
+    expect(done.brief?.clauses[0]?.assessment).toBe('mechanically-verified');
+    expect(done.decision).toBeNull();
+    expect(done.execution).toBe('idle');
+    expect(done.announcement?.code).toBe('draft-ready');
+    prepareReview(f.controller);
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(true);
+  });
+
+  it('a comparison nobody answered leaves the original clause value untouched', async () => {
+    const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
+    const f = fixture(false, { taste: { render, screen: async () => 'distinct' } });
+    f.stages.interpret.mockImplementation(async (request) => ({ code: 'interpreted', brief: { ...request.brief,
+      clauses: [{ ...creativeAssignmentBriefFixtureV1().clauses[0]!,
+        operation: { kind: 'temperature', temperaturePermille: 180, tintPermille: 0 } }] },
+    graph: { ...request.graph, operations: [{ instanceId: 'warmth', scope: { kind: 'whole-photo' },
+      kind: 'temperature', temperaturePermille: 180, tintPermille: 0 }] } }));
+    f.send(); await finished(f.controller);
+    const base = f.controller.client.getView().currentDraft!.branchId;
+    f.controller.client.dispatch({ type: 'start-taste', context: f.controller.client.getView().inputContext! });
+    await until(f.controller, (view) => view.execution === 'awaiting-choice' && view.decision?.kind === 'taste');
+    const question = f.controller.client.getView();
+    expect(f.controller.client.dispatch({ type: 'finish-taste', decisionId: question.decision!.decisionId,
+      context: question.inputContext! }).code).toBe('accepted');
+    await finished(f.controller);
+    const done = f.controller.client.getView();
+    expect(done.currentDraft?.branchId).toBe(base);
+    expect(done.brief?.clauses[0]?.operation).toEqual({ kind: 'temperature', temperaturePermille: 180, tintPermille: 0 });
+    expect(done.brief?.clauses[0]?.assessment).toBe('mechanically-verified');
+  });
+
   it('taste answers are bounded to three with one widening and retain the selected endpoint', async () => {
     const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
     const f = fixture(false, { taste: { render, screen: async () => 'distinct' } });

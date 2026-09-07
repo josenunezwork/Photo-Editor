@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1 } from './assignmentTypes';
 import { projectCreativeAssignmentEvidenceV1 } from './assignmentEvidence';
-import { projectCreativeAssignmentCompletenessV1 } from './assignmentCompleteness';
+import { creativeAssignmentPartialPublicationSupportedV1, projectCreativeAssignmentCompletenessV1 } from './assignmentCompleteness';
 import { parseCreativeAssignmentBriefV1 } from './assignmentValidation';
 
 function fixture() {
@@ -127,6 +127,27 @@ describe('clause completeness', () => {
     }] }, projectCreativeAssignmentEvidenceV1(input));
     expect(result.status).toBe('supported');
     expect(result.clauses[1]).toMatchObject({ fulfilled: false, assessment: 'unserved', required: false });
+  });
+
+  it('authorises reviewing a partial draft only when every executable clause is itself proven', () => {
+    const { brief } = fixture();
+    const proven = { ...brief.clauses[0]!, assessment: 'mechanically-verified' as const };
+    const unserved = { ...brief.clauses[0]!, clauseId: 'car-removal', operation: null,
+      support: 'unsupported' as const, assessment: 'unserved' as const };
+    expect(creativeAssignmentPartialPublicationSupportedV1({ ...brief, clauses: [proven, unserved] })).toBe(true);
+    // An executable clause without its own current proof blocks the supported-subset review.
+    for (const assessment of ['unattempted', 'needs-human-judgment', 'contradicted', 'unserved'] as const) {
+      expect(creativeAssignmentPartialPublicationSupportedV1({ ...brief,
+        clauses: [proven, { ...proven, clauseId: 'second', assessment }, unserved] })).toBe(false);
+    }
+    // Nothing unserved is not a partial draft, and a brief with no executable clause publishes nothing.
+    expect(creativeAssignmentPartialPublicationSupportedV1({ ...brief, clauses: [proven] })).toBe(false);
+    expect(creativeAssignmentPartialPublicationSupportedV1({ ...brief, clauses: [unserved] })).toBe(false);
+    // Semantic and human proof of an executable clause are equally admissible.
+    for (const assessment of ['visually-supported', 'human-confirmed'] as const) {
+      expect(creativeAssignmentPartialPublicationSupportedV1({ ...brief,
+        clauses: [{ ...proven, assessment }, unserved] })).toBe(true);
+    }
   });
 
   it('propagates unavailable prerequisites and exposes mutually conflicting fulfilled claims', () => {

@@ -90,7 +90,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
         <button type="button" className={ASK_PRIMARY_CLASS} onClick={keep} disabled={!canKeep} aria-describedby={`${id}-keep-reason`}>
           {pending ? ASK_COPY.keeping : partial ? ASK_COPY.keepPartial : ASK_COPY.keep}
         </button>
-        <p id={`${id}-keep-reason`} className="text-[11px] leading-4 text-secondary">{canKeep ? ASK_COPY.keepDetail
+        <p id={`${id}-keep-reason`} className="text-[11px] leading-4 text-secondary">{canKeep ? partial ? ASK_COPY.keepPartialDetail : ASK_COPY.keepDetail
           : !view.actions.keep.enabled ? ASK_REFUSAL_COPY[view.actions.keep.reason] : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable']}</p>
       </> : decision?.kind === 'clarification' || decision?.kind === 'constraint' ? <>
         <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.clarification}</p>

@@ -25,6 +25,7 @@ export const ASK_COPY = Object.freeze({
   interpretation: 'Working Understanding', user: 'You', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   keep: 'Keep', keepDetail: 'Keep applies this checked draft as one editable change. You can undo it in History.',
+  keepPartialDetail: 'Keep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next direction is retained. Resolve the current issue before continuing.',
   stop: 'Stop', pause: 'Pause', resume: 'Continue', dismiss: 'Dismiss Draft',

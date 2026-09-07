@@ -9,6 +9,21 @@ type ClauseReason = 'supported' | 'unsupported' | 'needs-target' | 'needs-clarif
   | 'semantic-tradeoff' | 'semantic-uncertain' | 'human-judgment-required' | 'human-concern'
   | 'dependency-unmet' | 'constraint-conflict' | 'context-changed' | 'invalid-brief';
 
+const PROVEN_ASSESSMENTS: ReadonlySet<CreativeAssignmentAssessmentV1> = new Set(['mechanically-verified', 'visually-supported', 'human-confirmed']);
+
+/**
+ * A partial draft may be published only when the supported subset it would publish is itself
+ * exhaustively proven: every executable clause carries a current fulfilled disposition, and what
+ * remains unserved is work this workflow could not execute. It stays Partial Draft after Keep —
+ * this predicate authorises reviewing the proven subset, never upgrading the unserved remainder.
+ */
+export function creativeAssignmentPartialPublicationSupportedV1(brief: CreativeAssignmentBriefV1): boolean {
+  const executable = brief.clauses.filter(clause => clause.support === 'executable');
+  return executable.length > 0
+    && executable.every(clause => PROVEN_ASSESSMENTS.has(clause.assessment))
+    && brief.clauses.some(clause => !PROVEN_ASSESSMENTS.has(clause.assessment));
+}
+
 /** Every clause is projected afresh; incoming assessment or publication status is never success evidence. */
 export function projectCreativeAssignmentCompletenessV1(brief: CreativeAssignmentBriefV1, evidence: Projection | null) {
   const known = new Set(brief.clauses.map(clause => clause.clauseId));
