@@ -25,13 +25,16 @@ The authoritative design records are
 
 Reviewed Procedure is a tab inside the **Agent Run** workspace.
 
-**To open Agent Run**, use any of:
+**To reach Agent Run**, first open Ask with any of:
 
-- The **Agent Run** button in the top bar (its accessible name is
-  *Open Agent Run*).
-- **Window ▸ Panels ▸ Agent Run…**
-- The command palette (`Cmd+K` / `Ctrl+K`) — search for **Agent Run**. The
-  command is `editor.window.agent-run`, in the **Window** group.
+- The **Ask** button in the top bar (its accessible name is
+  *Open Ask*).
+- **Window ▸ Panels ▸ Ask…**
+- The command palette (`Cmd+K` / `Ctrl+K`) — search for **Ask**; *agent run*
+  still matches it. The command is `editor.window.agent-run`, in the **Window**
+  group.
+
+Then, in Ask, open **Advanced Details** and choose **End Ask & Open Agent Run**.
 
 Agent Run has its own full-height workspace. Opening it does **not** switch you to
 the Pro workspace, and closing it does not switch you back — Essentials stays

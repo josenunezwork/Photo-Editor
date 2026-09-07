@@ -46,21 +46,26 @@ separate, explicitly selected routes with their own transfer consent. See
 
 ## Opening and closing the workspace
 
-There are three entry points, and all three do exactly one thing — open this workspace:
+There are three entry points, and all three do exactly one thing — open **Ask**:
 
 | Where | What you click or type |
 | --- | --- |
-| Top bar | The **Agent Run** button (accessible name **Open Agent Run**; tooltip "Open Agent Run — Review and run a bounded local automation plan"). It is hidden while the Project Hub is open. |
-| Menu | **Window ▸ Panels ▸ Agent Run…** |
-| Command palette | `Cmd+K` (`Ctrl+K`), then search for **Agent Run**. The command id is `editor.window.agent-run`. |
+| Top bar | The **Ask** button (accessible name **Open Ask**; tooltip "Open Ask — Describe a change, then review the draft on your photo"). It is hidden while the Project Hub is open. |
+| Menu | **Window ▸ Panels ▸ Ask…** |
+| Command palette | `Cmd+K` (`Ctrl+K`), then search for **Ask** — *agent run* still matches it as a keyword. The command id is `editor.window.agent-run`. |
 
-There is a fourth, indirect route: the **Automation** panel keeps an **Open Agent Run** button
-("Describe an outcome, then review the exact preview and every edit.") so the surface stays findable
-from the dock it used to live in. That panel is itself Pro-workspace only — the Agent Run entry
-points above are not.
+This specialized workspace is one explicit step further in: from Ask, open **Advanced Details** and
+choose **End Ask & Open Agent Run**. Ask's session is disposed and its draft is not carried across,
+which is why the button refuses while a Keep is still settling ("Wait for this Keep to settle before
+ending Ask").
 
-Clicking any of these a second time while the workspace is already open re-focuses the goal field
-rather than doing nothing.
+There is a fourth, indirect route into Ask: the **Automation** panel keeps an **Open Ask** button
+("Describe a change, then review the draft on your photo") so the surface stays findable from the
+dock it used to live in. That panel is itself Pro-workspace only — the Ask entry points above are
+not.
+
+Clicking any of these a second time while Ask is already open re-focuses it rather than doing
+nothing.
 
 **Opening it does not switch you to Pro.** Essentials stays Essentials. Closing the workspace hands
 the right column straight back to whatever dock was there before.

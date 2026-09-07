@@ -713,7 +713,7 @@ CLI plan is not proof that the browser applied it.
 | Thing | Boundary |
 | --- | --- |
 | Automation panel | Pro workspace only. The bridge, editor-command registry, DOM events, and `window.gimpshopAutomation` stay mounted in Essentials |
-| **Open Agent Run** button in the panel | Compiled in unless `GIMPSHOP_AGENT_RUNS=0` is set, so it is present in ordinary production builds as well as local `serve`. The optional companion stays local-development-only; the separate `agentic` artifact can offer operator-selected BYO-key sources. Opening Agent Run does **not** switch the workspace to Pro |
+| **Open Ask** button in the panel | Compiled in unless `GIMPSHOP_AGENT_RUNS=0` is set, so it is present in ordinary production builds as well as local `serve`. The optional companion stays local-development-only; the separate `agentic` artifact can offer operator-selected BYO-key sources. Opening Ask does **not** switch the workspace to Pro |
 | **External · MCP** inbox | Local development only (`GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1` under Vite `serve`); tree-shaken out of static and hosted builds |
 | Project batches | Require the Web Locks API; unavailable rather than degraded without it |
 | Content-Aware Fill / Match Color To Below / Extract Palette | Usable in single and picked-file runs; refused in project batches |
