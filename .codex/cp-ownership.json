@@ -468,6 +468,18 @@
         "src/state/slices/workspaceSlice.ask.test.ts",
         "src/state/editorStore.ts"
       ]
+    },
+    "CP19-rollback": {
+      "agent": "cp_cleanup",
+      "worktree": "/private/tmp/cp19-rollback",
+      "files": [
+        "experiments/cp19-rollback/README.md",
+        "experiments/cp19-rollback/playwright.cp19-rollback.config.ts",
+        "experiments/cp19-rollback/schema5-rollback.browser.spec.ts",
+        "experiments/cp19-rollback/fixtureProbe.ts",
+        "experiments/cp19-rollback/build-fixtures.mjs",
+        "experiments/cp19-rollback/serve-fixtures.mjs"
+      ]
     }
   }
 }
