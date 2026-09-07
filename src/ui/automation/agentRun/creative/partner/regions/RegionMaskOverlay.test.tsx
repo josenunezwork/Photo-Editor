@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, left: 0, top: 0, width: 160, height: 160, right: 160, bottom: 160, toJSON: () => ({}) });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-function setup() {
+function setup(viewport?: Readonly<{ zoom: number; panX: number; panY: number }>) {
   const attempt = creativeAssignmentAttemptFixtureV1();
   const frame = { frameId: 'frame', branchId: 'branch', graphDigest: 'b'.repeat(64), quality: 'exact' as const, renderGeneration: 1,
     attempt: { ...attempt, source: { ...attempt.source, width: 16, height: 16 } } };
@@ -27,7 +27,7 @@ function setup() {
   const controller = createRegionReviewControllerV1({ frame, retainedRegionCount: 0, allocateId: kind => kind, isFrameCurrent: () => true, adoptRegion: adopt, releaseRegion: vi.fn() });
   controller.stageRectangle({ x: 0, y: 0, w: 4, h: 4 }); controller.beginRefinement(); controller.configureBrush({ mode: 'add', size: 1, softness: 0 });
   const navigation = vi.fn();
-  render(<RegionMaskOverlay alpha8={null} width={16} height={16} controller={controller} onNavigationGesture={navigation} />);
+  render(<RegionMaskOverlay alpha8={null} width={16} height={16} controller={controller} viewport={viewport} onNavigationGesture={navigation} />);
   return { controller, adopt, navigation, surface: screen.getByRole('application', { name: COPY.keyboardRefinement }) };
 }
 describe('detached refinement input ownership', () => {
@@ -64,5 +64,24 @@ describe('detached refinement input ownership', () => {
     expect(f.controller.getPreviewMask()).toEqual(initial);
     act(() => f.controller.invalidate());
     expect(screen.queryByRole('application')).toBeNull(); expect(f.controller.getPreviewMask()).toBeNull(); expect(f.adopt).not.toHaveBeenCalled();
+  });
+  it('maps the native zoom/pan viewport to document pixels and captures a second touch outside the photo', () => {
+    const f = setup({ zoom: 2, panX: 40, panY: 30 }); const initial = f.controller.getPreviewMask();
+    expect(f.surface.getAttribute('data-automation-workspace-host')).toBe('true');
+    fireEvent(f.surface, new TestPointer('pointerdown', { bubbles: true, pointerId: 1, clientX: 57, clientY: 47 }));
+    expect(f.controller.getPreviewMask()![8 * 16 + 8]).toBeGreaterThan(0);
+    fireEvent(f.surface, new TestPointer('pointerdown', { bubbles: true, pointerId: 2, clientX: 150, clientY: 150 }));
+    expect(f.controller.getPreviewMask()).toEqual(initial);
+    expect(f.navigation).toHaveBeenLastCalledWith({ phase: 'start', pointers: [
+      { pointerId: 1, clientX: 57, clientY: 47 }, { pointerId: 2, clientX: 150, clientY: 150 },
+    ] });
+    expect(f.adopt).not.toHaveBeenCalled();
+  });
+  it('does not paint the nearest edge when the first pointer starts outside the photo', () => {
+    const f = setup({ zoom: 2, panX: 40, panY: 30 }); const initial = f.controller.getPreviewMask();
+    fireEvent(f.surface, new TestPointer('pointerdown', { bubbles: true, pointerId: 1, clientX: 10, clientY: 10 }));
+    fireEvent(f.surface, new TestPointer('pointermove', { bubbles: true, pointerId: 1, clientX: 50, clientY: 40 }));
+    fireEvent(f.surface, new TestPointer('pointerup', { bubbles: true, pointerId: 1 }));
+    expect(f.controller.getPreviewMask()).toEqual(initial); expect(f.controller.getView().refinement?.activeStroke).toBe(false);
   });
 });

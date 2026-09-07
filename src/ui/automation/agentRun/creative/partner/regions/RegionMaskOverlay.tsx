@@ -12,11 +12,13 @@ const noSubscribe = () => () => {};
 const noView = () => null;
 
 /** Incidental mask UI only. CP19 places this plane in the document viewport transform. */
-export function RegionMaskOverlay({ alpha8, width, height, controller, onNavigationGesture }: {
+export function RegionMaskOverlay({ alpha8, width, height, controller, viewport, onNavigationGesture }: {
   readonly alpha8: Uint8Array | null;
   readonly width: number;
   readonly height: number;
   readonly controller?: RegionReviewControllerV1;
+  /** CP19 supplies the same CSS-pixel viewport used by the native canvas. */
+  readonly viewport?: Readonly<{ zoom: number; panX: number; panY: number }>;
   readonly onNavigationGesture?: (gesture: RegionNavigationGestureV1) => void;
 }) {
   const view = useSyncExternalStore(controller?.subscribe ?? noSubscribe, controller?.getView ?? noView, controller?.getView ?? noView);
@@ -27,10 +29,14 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, onNavigat
   const navigating = useRef(false);
   const keyboardDown = useRef(false);
   const [cursor, setCursor] = useState({ x: Math.floor(width / 2) + 0.5, y: Math.floor(height / 2) + 0.5 });
-  const point = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const point = (event: ReactPointerEvent<HTMLDivElement>, clip = false) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    return { x: Math.max(0, Math.min(width, (event.clientX - rect.left) * width / rect.width)),
-      y: Math.max(0, Math.min(height, (event.clientY - rect.top) * height / rect.height)), pressure: event.pointerType === 'pen' ? event.pressure : 1 };
+    const validViewport = !viewport || (Number.isFinite(viewport.zoom) && viewport.zoom > 0
+      && Number.isFinite(viewport.panX) && Number.isFinite(viewport.panY));
+    const x = !validViewport ? NaN : viewport ? (event.clientX - rect.left - viewport.panX) / viewport.zoom : (event.clientX - rect.left) * width / rect.width;
+    const y = !validViewport ? NaN : viewport ? (event.clientY - rect.top - viewport.panY) / viewport.zoom : (event.clientY - rect.top) * height / rect.height;
+    return { x: clip ? Math.max(0, Math.min(width, x)) : x, y: clip ? Math.max(0, Math.min(height, y)) : y,
+      pressure: event.pointerType === 'pen' ? event.pressure : 1 };
   };
   useEffect(() => () => { controller?.cancelStroke(); }, [controller]);
   useEffect(() => {
@@ -56,6 +62,7 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, onNavigat
     context.putImageData(image, 0, 0);
   }, [mask, width, height]);
   return <div className={`absolute inset-0 ${refining ? 'pointer-events-auto touch-none focus-ring' : 'pointer-events-none'}`}
+    data-automation-workspace-host="true"
     role={refining ? 'application' : undefined} tabIndex={refining ? 0 : undefined} aria-label={refining ? COPY.keyboardRefinement : undefined}
     onPointerDown={event => {
       if (!refining || !controller) return;
@@ -67,8 +74,8 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, onNavigat
         onNavigationGesture?.({ phase: 'start', pointers: [...pointers.current.values()] }); return;
       }
       if (!navigating.current) {
-        const next = point(event); setCursor(next);
-        controller.beginStroke(event.pointerId, next, event.pointerType === 'touch' ? 'touch' : event.pointerType === 'pen' ? 'pen' : 'mouse');
+        const next = point(event);
+        if (controller.beginStroke(event.pointerId, next, event.pointerType === 'touch' ? 'touch' : event.pointerType === 'pen' ? 'pen' : 'mouse')) setCursor(next);
       }
     }}
     onPointerMove={event => {
@@ -76,7 +83,7 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, onNavigat
       event.stopPropagation();
       pointers.current.set(event.pointerId, { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY });
       if (navigating.current) { onNavigationGesture?.({ phase: 'move', pointers: [...pointers.current.values()] }); return; }
-      const next = point(event); setCursor(next); controller.extendStroke(event.pointerId, next);
+      const next = point(event, true); setCursor(next); controller.extendStroke(event.pointerId, next);
     }}
     onPointerUp={event => {
       if (!refining || !controller || !pointers.current.has(event.pointerId)) return;
@@ -116,10 +123,13 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, onNavigat
     onKeyUp={event => {
       if (event.key === ' ' && keyboardDown.current) { event.preventDefault(); event.stopPropagation(); keyboardDown.current = false; controller?.endStroke(-1); }
     }}>
-    <canvas ref={canvas} role="img" aria-label={COPY.overlay} className="pointer-events-none absolute inset-0 h-full w-full" />
-    {refining ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${width} ${height}`}>
-      <circle cx={cursor.x} cy={cursor.y} r={(view?.refinement?.settings.size ?? 1) / 2} fill="none" stroke="white" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-      <path d={`M${cursor.x - 3} ${cursor.y}h6 M${cursor.x} ${cursor.y - 3}v6`} stroke="black" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-    </svg> : null}
+    <div className={`pointer-events-none absolute left-0 top-0 ${viewport ? '' : 'h-full w-full'}`}
+      style={viewport ? { width, height, transform: `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`, transformOrigin: '0 0' } : undefined}>
+      <canvas ref={canvas} role="img" aria-label={COPY.overlay} className="pointer-events-none absolute inset-0 h-full w-full" />
+      {refining ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${width} ${height}`}>
+        <circle cx={cursor.x} cy={cursor.y} r={(view?.refinement?.settings.size ?? 1) / 2} fill="none" stroke="white" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+        <path d={`M${cursor.x - 3} ${cursor.y}h6 M${cursor.x} ${cursor.y - 3}v6`} stroke="black" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      </svg> : null}
+    </div>
   </div>;
 }
