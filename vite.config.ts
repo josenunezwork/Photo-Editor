@@ -326,6 +326,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/visionGrid.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderAdmission.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderTurn.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativePartnerBrowserTurn.ts' },
   // CR9 (2026-09-04, north-star §11 item 7 — the orchestrator's per-wave pin commit): the
   // rollout plan and the library-version output are reached only through the grant-gated
   // coordinator's dynamic import; unpinned, Rollup dropped them into a precached `assets/`
@@ -586,6 +587,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // the broader assignment prefix (manual chunk pins are first-match wins).
   { chunk: 'agent-project', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/series/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/automationRuntime/creativePartner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },

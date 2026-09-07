@@ -446,6 +446,7 @@ directory boundary is deliberate:
 
 ```text
 src/automationRuntime/                         coordinators, bridges, runtime composition
+src/automationRuntime/creativePartner/          bounded assignment lifecycle and stage scheduling
 src/ui/automation/                             review, consent, previews, operator controls
 src/ui/automation/agentBrief/                  Agent Brief attachments and handoffs
 src/ui/automation/agentRun/                    run orchestration, review, history, trust

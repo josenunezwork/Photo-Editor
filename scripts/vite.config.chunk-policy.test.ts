@@ -422,6 +422,7 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   // CC's agentic-only closed transports share this existing optional family.
   'src/lib/automation/provider/creativeBrowserProviderAdmission.ts',
   'src/lib/automation/provider/creativeBrowserProviderTurn.ts',
+  'src/lib/automation/provider/creativePartnerBrowserTurn.ts',
 ];
 
 /**
@@ -473,6 +474,7 @@ describe('the 2026-09-05 eviction pins resolve to their roots, in order', () => 
   it('keeps Creative Partner assignments optional and series in its project family', () => {
     expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/assignmentValidation.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/src/automationRuntime/creativePartner/assignmentCoordinator.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/series/seriesPersistence.ts')).toBe('agent-project');
     expect(manualChunkForPinnedSource('/src/ui/automation/agentRun/creative/partner/AskExperience.tsx')).toBe('agent-run');
   });

@@ -82,6 +82,7 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 src/
   main.tsx, App.tsx
   automationRuntime/ # automation coordinators, bridges, and runtime composition
+    creativePartner/ # bounded assignment lifecycle and stage scheduling
   assets/            # bundled static assets
     models/          # prebuilt local-segmentation model and license
   engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
