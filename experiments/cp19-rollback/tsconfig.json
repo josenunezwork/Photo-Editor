@@ -1,7 +1,10 @@
 // Strict TypeScript check for this experiment only. It mirrors `tsconfig.scripts.json`
 // (Node + Vite ambient types, `@/*` browser aliases) because the browser specs import
-// shipped copy modules and the automation bridge type, but it is a separate project so
-// the experiment never enters `npm run typecheck` or `typecheck:scripts`.
+// shipped copy modules and the automation bridge type. It stays a separate project, but it
+// is no longer the only thing that checks the `.ts` files here: R104 added `experiments` to
+// `tsconfig.scripts.json`'s `include`, so those files now enter `npm run typecheck:scripts`
+// too (`npm run typecheck` still covers `src` only). What this project alone still reaches is
+// the `.mjs` fixture builders and servers — and only to parse them, since `checkJs` is false.
 // Run: `npx tsc -p experiments/cp19-rollback`
 {
   "extends": "../../tsconfig.json",
