@@ -190,7 +190,9 @@
         "src/lib/library/projectDocuments.ts",
         "src/lib/library/projectDocuments.test.ts",
         "src/lib/platform/tileStore.ts",
-        "src/lib/platform/tileStore.test.ts"
+        "src/lib/platform/tileStore.test.ts",
+        "src/lib/library/libraryMaintenance.ts",
+        "src/lib/library/libraryMaintenance.test.ts"
       ]
     },
     "CP13": {
@@ -472,7 +474,9 @@
         "src/state/editorStore.ts",
         "src/ui/layout/CommandPalette.agentOffer.test.tsx",
         "src/ui/layout/commandPaletteCore.ts",
-        "src/ui/layout/commandPaletteCore.test.ts"
+        "src/ui/layout/commandPaletteCore.test.ts",
+        "src/lib/command/commandPalette.ts",
+        "src/lib/command/commandPalette.test.ts"
       ]
     },
     "CP19-rollback": {
