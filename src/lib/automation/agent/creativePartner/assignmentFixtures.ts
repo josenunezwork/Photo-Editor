@@ -1,4 +1,6 @@
 /** Test-only detached fixtures. Production modules must not import this module. */
+import { createCreativeAssignmentDraftV1 } from './assignmentCanonical';
+import type { CreativeAssignmentViewV1 } from './assignmentView';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1 } from './assignmentTypes';
 export function creativeAssignmentSourceFixtureV1(): CreativeAssignmentSourceV1 {
   return { documentId: 'document-1', revision: 0, replacementEpoch: 0, historyEpoch: 0, resourceGeneration: 1, rendererGeneration: 1,
@@ -22,4 +24,31 @@ export function creativeAssignmentBriefFixtureV1(): CreativeAssignmentBriefV1 {
 }
 export function creativeAssignmentAttemptFixtureV1(): CreativeAssignmentAttemptV1 {
   return { sessionId: 'session-1', assignmentId: 'assignment-1', intentRevision: 1, workEpoch: 1, attemptId: 'attempt-1', source: creativeAssignmentSourceFixtureV1(), parentBranchId: null, origin: 'local' };
+}
+
+export function creativeAssignmentViewFixtureV1(overrides: Partial<CreativeAssignmentViewV1> = {}): CreativeAssignmentViewV1 {
+  const source = creativeAssignmentSourceFixtureV1();
+  return {
+    sessionId: 'session-1', assignmentId: 'assignment-1', viewRevision: 1, brief: creativeAssignmentBriefFixtureV1(), source, sourceStatus: 'current',
+    scope: { kind: 'whole-photo' }, execution: 'idle', publication: 'none', presentation: 'live-document', currentDraft: null, retainedDrafts: [],
+    displayedFrame: null, publicationReview: null, inputContext: { sourceDigest: source.sourceDigest, intentRevision: 1, workEpoch: 1, parentBranchId: null, decisionId: null },
+    decision: null, involvement: { selected: 'collaborate', effective: 'collaborate', pending: null, revision: 1, qualified: ['guide', 'collaborate'] },
+    actions: { submit: { enabled: true }, steer: { enabled: true }, 'choose-direction': { enabled: false, reason: 'invalid-input' }, 'accept-region': { enabled: false, reason: 'needs-target' },
+      'set-scope': { enabled: true }, 'set-involvement': { enabled: true }, 'dismiss-preview': { enabled: false, reason: 'invalid-input' }, pause: { enabled: false, reason: 'invalid-input' },
+      continue: { enabled: false, reason: 'invalid-input' }, stop: { enabled: true }, 'reconcile-source': { enabled: false, reason: 'invalid-input' }, keep: { enabled: false, reason: 'proof-unavailable' } },
+    successor: null, allowance: { allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 0, modelAttemptsSpent: 0, modelAttemptsLimit: 0,
+      automaticRevisionsSpent: 0, automaticRevisionsLimit: 0, activeMillisecondsSpent: 0, activeMillisecondsLimit: 0, expiresAt: null },
+    announcement: { id: 'announcement-1', code: 'idle' }, ...overrides,
+  };
+}
+/** Correlated DTO fixture only; it never creates native proof, resource or publication tickets. */
+export async function creativeAssignmentCheckedViewFixtureV1(): Promise<CreativeAssignmentViewV1> {
+  const draft = await createCreativeAssignmentDraftV1({ assignmentId: 'assignment-1', branchId: 'branch-1', parentBranchId: null, intentRevision: 1, graph: creativeAssignmentGraphFixtureV1() });
+  if (!draft) throw new Error('Invalid Creative Partner test fixture.');
+  const view = creativeAssignmentViewFixtureV1();
+  const displayedFrame = { frameId: 'frame-1', branchId: draft.branchId, graphDigest: draft.graphDigest, attempt: creativeAssignmentAttemptFixtureV1(), renderGeneration: 1, quality: 'exact' as const };
+  return { ...view, currentDraft: draft, retainedDrafts: [draft], displayedFrame, presentation: 'exact-draft',
+    publicationReview: { reviewId: 'review-1', branchId: draft.branchId, graphDigest: draft.graphDigest, source: creativeAssignmentSourceFixtureV1(), finalFrameId: displayedFrame.frameId, proofDigests: ['c'.repeat(64)], destination: 'active-document', count: 1 },
+    actions: { ...view.actions, keep: { enabled: true }, 'dismiss-preview': { enabled: true }, 'accept-region': { enabled: true } },
+    announcement: { id: 'announcement-ready', code: 'draft-ready' } };
 }

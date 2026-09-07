@@ -10,7 +10,10 @@ import type {
 
 /** Native IDs are allocated locally, separately from stable semantic instance IDs. */
 export interface CreativeAssignmentNativeIdsV1 {
+  /** Source raster identity; does not by itself claim ownership of user raster metadata. */
   readonly baseLayerId: string;
+  /** S0/S1/S2 null; qualified S3 whole-photo backend requires a locally allocated ID. */
+  readonly adjustmentLayerId: string | null;
   readonly globalEffects: readonly Readonly<{ instanceId: string; effectId: string }>[];
   readonly regionCarriers: readonly Readonly<{
     regionId: string;

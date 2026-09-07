@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalCreativeAssignmentGraphV1, createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, digestProjectContextManifestV1, verifyCreativeAssignmentDraftV1, verifyProjectContextManifestV1 } from './assignmentCanonical';
-import { creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
 
 describe('Creative Partner canonical graph identity', () => {
   it('ignores object insertion order but retains explicit neutral nodes', async () => {
@@ -40,4 +40,11 @@ describe('Creative Partner canonical graph identity', () => {
     expect(await verifyProjectContextManifestV1({ ...signed, projectRevision: 2 })).toBeNull();
     expect(await verifyProjectContextManifestV1({ ...signed, dependencies: [] })).toBeNull();
   });
+  it('supplies a coherent exact-frame review fixture without native authority', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    expect(view.publicationReview!.graphDigest).toBe(view.currentDraft!.graphDigest);
+    expect(view.publicationReview!.finalFrameId).toBe(view.displayedFrame!.frameId);
+    expect(await verifyCreativeAssignmentDraftV1(view.currentDraft)).toEqual(view.currentDraft);
+  });
+
 });
