@@ -80,4 +80,28 @@ describe('local taste activity', () => {
     expect(screenTasteComparisonV1(decision, captures)).toBe('distinct');
     expect(screenTasteComparisonV1(decision, [captures[0]!, { ...captures[1]!, pixels: { width: 1, height: 1, data: new Uint8Array(4) } }])).toBe('unavailable');
   });
+  it('accepts distinct native branch attempt IDs within the exact local question scope', () => {
+    const { decision } = question(0);
+    const frames: CreativeAssignmentFrameV1[] = decision.branchIds.map((branchId, index) => ({
+      frameId: `native-frame-${index}`, branchId, graphDigest: String(index).repeat(64),
+      attempt: { ...attempt, attemptId: `native-branch-${index}` }, renderGeneration: 0, quality: 'exact',
+    }));
+    expect(tasteFramesMatchQuestionV1(decision, frames)).toBe(true);
+    const captures = frames.map((frame, index) => ({ frame, pixels: { width: 2, height: 2,
+      data: new Uint8Array([index * 3, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]) } }));
+    expect(screenTasteComparisonV1(decision, captures)).toBe('distinct');
+    const mismatches: Partial<CreativeAssignmentAttemptV1>[] = [
+      { sessionId: 'other-session' }, { assignmentId: 'other-assignment' }, { intentRevision: 2 },
+      { workEpoch: 3 }, { parentBranchId: 'other-parent' }, { origin: 'model' },
+      { source: { ...attempt.source, revision: 1 } },
+      { source: { ...attempt.source, sourceDigest: 'b'.repeat(64) } },
+      { source: { ...attempt.source, resourceGeneration: 1 } },
+      { source: { ...attempt.source, rendererGeneration: 1 } },
+    ];
+    for (const mismatch of mismatches) {
+      expect(tasteFramesMatchQuestionV1(decision, [frames[0]!, { ...frames[1]!, attempt: { ...frames[1]!.attempt, ...mismatch } }])).toBe(false);
+    }
+    expect(tasteFramesMatchQuestionV1({ ...decision, attempt: { ...attempt, origin: 'model' } },
+      frames.map(frame => ({ ...frame, attempt: { ...frame.attempt, origin: 'model' } })))).toBe(false);
+  });
 });
