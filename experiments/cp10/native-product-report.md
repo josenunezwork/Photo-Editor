@@ -1,8 +1,11 @@
 # CP10 product resource qualification handoff
 
-> Sections above this line were written before the harness ran. It has since run: see
-> [S1 tier one — 12 MP](#s1-tier-one-12-mp) and [S1 tier two — 24 MP](#s1-tier-two-24-mp) for the
-> measured results and their limits.
+> **Read the measured sections first.** Everything above
+> [S1 tier one — 12 MP](#s1-tier-one-12-mp) is the 2026-09-06 pre-run handoff checkpoint, kept for
+> its history. The harness has since run: see [S1 tier one — 12 MP](#s1-tier-one-12-mp),
+> [S1 tier two — 24 MP](#s1-tier-two-24-mp) and, for the current state of the tree,
+> [Live on the unpatched tree](#live-on-the-unpatched-tree) (2026-09-07), which supersedes the
+> checkpoint's "no receipts" and "exact remaining dependencies" statements.
 
 The user stopped for a Claude handoff before this qualification ran. No browser or
 GPU was launched during this resumed preparation slice. This is an executable
@@ -55,6 +58,28 @@ The separate two-Keep History sequence follows those cycles.
 
 ## Exact remaining dependencies
 
+> **Dated 2026-09-06; superseded.** This list is the state at the handoff and is kept as history.
+> Every item below has since been answered, in
+> [S1 tier one — 12 MP](#s1-tier-one-12-mp), [S1 tier two — 24 MP](#s1-tier-two-24-mp) and
+> [Live on the unpatched tree](#live-on-the-unpatched-tree):
+>
+> - **1 and 2** — streamed source/candidate integration landed. The 12 MP and 24 MP cells return
+>   `qualified` on both backends, not `refused`, and the registry flag
+>   `streamedTierQualification.hostAdmitted` was set only after they were green on the unpatched
+>   tree.
+> - **3** — `onDisplayedPreview({attempt,draft,frame,isCurrent})` is in the real adapter
+>   (`src/ui/canvas/agent/creativePartnerCandidateAdapter.ts`), the canvas host consumes it and
+>   republishes it as its `progressive` channel (`src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts`),
+>   and the Ask UI mounts it as the labelled progressive draft with Keep refused — proved through the
+>   public journey by `tests/e2e/cp-tiers.agent-run.browser.spec.ts`, recorded under
+>   [The mounted public journey](#the-mounted-public-journey).
+> - **4** — the full-readback paths were not converted. They are held at 3 MP by per-path
+>   accounting instead, and every one of them refuses `capacity` above it; see
+>   [Refusal matrix, at the declared ceiling](#refusal-matrix-at-the-declared-ceiling).
+> - **5** — the pass-through census supplies that ledger. Proof-pool reserved/peak bytes, the
+>   accounted per-path requirement and the unchanged ceiling are tabulated per tier and backend in
+>   the two **Peaks, accounted versus measured** sections.
+
 CP02 (`recovery_confidence`) confirmed while this was prepared:
 
 1. Actual source/candidate streaming integration is still pending after its frozen
@@ -104,7 +129,11 @@ CP10_LIFECYCLE_20=1 CP10_REQUIRE_SCALE=1 CP10_REQUIRE_STREAMING=1 CP10_REQUIRE_P
 
 `CP10_REQUIRE_*` changes assertions only, never runtime admission. Receipts go to
 `/private/tmp/cp10-evidence/product/`; the size/backend/cycle count is in each name.
-No receipts exist for this new harness at handoff.
+
+At the 2026-09-06 handoff no receipts existed for this harness. That is history: it has run since,
+and the receipts and their limits are in [S1 tier one — 12 MP](#s1-tier-one-12-mp),
+[S1 tier two — 24 MP](#s1-tier-two-24-mp) and [Live on the unpatched tree](#live-on-the-unpatched-tree),
+whose runs also record the port and receipt directory they actually used.
 
 ## Verification and accounting limits
 
