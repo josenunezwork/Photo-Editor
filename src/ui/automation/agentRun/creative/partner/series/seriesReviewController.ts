@@ -30,6 +30,8 @@ export interface SeriesReviewControllerView {
   readonly otherSeries: readonly CreativePartnerSeriesSnapshotV1[];
   readonly canReviewSelection: boolean;
   readonly canKeep: boolean;
+  readonly canPutBack: boolean;
+  readonly putBackTargetId: string | null;
   readonly savedReviews: readonly SavedSeriesReviewView[];
   readonly savedReview: SavedSeriesReviewView | null;
   readonly savedStatus: 'idle' | 'loading' | 'ready' | 'unavailable';
@@ -58,6 +60,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   let groups: SeriesPreparationGroupV1[] = []; let confirmed: string[] = [];
   let selected: string[] = []; let filter: SeriesFilter = 'all'; let inspectedId: string | null = null;
   let message: string | null = null;
+  let putBackTargetId: string | null = null; let putBackReviewDigest: string | null = null;
   let savedReviews: readonly SavedSeriesReviewView[] = []; let savedReviewId: string | null = null;
   let savedStatus: SeriesReviewControllerView['savedStatus'] = 'idle'; let unknownSavedRecords = 0; let savedGeneration = 0;
   type Choices = { included: string[]; excluded: string[]; groups: SeriesPreparationGroupV1[]; confirmed: string[]; selected: string[] };
@@ -82,15 +85,17 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
           : outside ? { outsideScope: { status: 'excluded' as const, reason: COPY.outsideReviewedSet } } : {}) };
     });
     const targets: readonly SeriesTargetView[] = showingPrepared && snapshot.preparation
-      ? projectSeriesTargets(snapshot.preparation, presentations, selected, snapshot.journal ? { journal: snapshot.journal, live: true } : undefined)
+      ? projectSeriesTargets(snapshot.preparation, presentations, selected, snapshot.journal ? { journal: snapshot.journal, live: true, putBackJournals: snapshot.putBackJournals } : undefined)
       : presentations.map(item => ({ ...item, status: item.outsideScope?.status ?? (excluded.includes(item.documentRefId) ? 'excluded' : 'not-started'),
         reason: item.outsideScope?.reason ?? null, selected: false, canSelect: false, canInspect: false }));
     return Object.freeze({ phase, projectName: project?.name ?? '', exampleName: project?.documents.find(ref => ref.id === deps.exampleRefId)?.title ?? '',
+      putBackTargetId, canPutBack: !snapshot.busy && !!putBackTargetId && snapshot.putBackReview?.documentRefId === putBackTargetId
+        && snapshot.putBackReview.reviewDigest === putBackReviewDigest && snapshot.putBackReview.status === 'not-dispatched',
       savedReviews, savedReview: savedReviews.find(item => item.seriesId === savedReviewId) ?? null, savedStatus, unknownSavedRecords,
       targets, presentations, groups: displayedGroups, confirmedGroupIds: [...confirmed], selectedIds: [...selected], consideredIds: [...included], filter, snapshot, inspectedId,
       message: message ?? (snapshot.refusal ? ASK_REFUSAL_COPY[snapshot.refusal] : null), contextIncluded: !!context && (context.records.length > 0 || context.briefRevision !== null),
       reviewingRemaining: pendingRemaining !== null, otherSeries: [...savedChoices.keys()].filter(value => value !== runtime).map(value => value.getSnapshot()),
-      canPrepare: editable() && included.length > 0 && included.length <= 23 && included.some(id => !excluded.includes(id))
+      canPrepare: editable() && (!pendingRemaining || included.every(id => snapshot.remainingRefIds.includes(id))) && included.length > 0 && included.length <= 23 && included.some(id => !excluded.includes(id))
         && groups.length > 0 && groups.every(group => confirmed.includes(group.groupId) && group.targetRefIds.includes(group.anchorRefId) && !excluded.includes(group.anchorRefId)) && !!context,
       canReviewSelection: !snapshot.busy && !snapshot.journal && !!snapshot.manifest && selected.length > 0 && selected.every(id => targets.some(target => target.documentRefId === id && target.canSelect)),
       canKeep: !snapshot.busy && !snapshot.journal && matchingReview() && selected.every(id => targets.some(target => target.documentRefId === id && target.canSelect)),
@@ -115,6 +120,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   const switchRuntime = (next: Runtime) => {
     if (next === runtime) return;
     if (!pendingRemaining) savedChoices.set(runtime, captureChoices());
+    putBackTargetId = null; putBackReviewDigest = null;
     unsubscribe(); runtime = next; snapshot = runtime.getSnapshot();
     const choices = savedChoices.get(next); if (choices) restoreChoices(choices);
     pendingRemaining = null; inspectedId = null; phase = 'review';
@@ -187,6 +193,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
     inspect(id: string | null) { if (id === null || view.targets.some(target => target.documentRefId === id && target.canInspect)) { inspectedId = id; emit(); } },
     include(id: string, value: boolean) {
       if (!editable() || !project?.documents.some(ref => ref.id === id && ref.id !== deps.exampleRefId)) return;
+      if (pendingRemaining && value && !snapshot.remainingRefIds.includes(id)) { message = COPY.remainingUnavailable; emit(); return; }
       if (value && !included.includes(id)) {
         if (included.length >= 23) { message = COPY.scopeLimit; emit(); return; }
         included = project.documents.filter(ref => ref.id === id || included.includes(ref.id)).map(ref => ref.id);
@@ -242,6 +249,15 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
       }
       return runtime.prepare(configuration);
     },
+    async preparePutBack(id: string) {
+      if (disposed || snapshot.busy || !view.targets.some(target => target.documentRefId === id && target.status === 'saved')) return false;
+      putBackTargetId = null; putBackReviewDigest = null; emit();
+      const accepted = await runtime.preparePutBack(id);
+      if (disposed || !accepted || snapshot.putBackReview?.documentRefId !== id) return false;
+      putBackTargetId = id; putBackReviewDigest = snapshot.putBackReview.reviewDigest; emit(); return true;
+    },
+    cancelPutBack() { putBackTargetId = null; putBackReviewDigest = null; emit(); },
+    async putBack() { if (disposed || !view.canPutBack) return false; putBackTargetId = null; putBackReviewDigest = null; return runtime.putBack(); },
     async reviewSelection() { if (disposed || !view.canReviewSelection) return false; return runtime.prepareKeep([...selected]); },
     async keep() { if (disposed || !view.canKeep) return false; return runtime.keep(); },
     stop(seriesId?: string) {

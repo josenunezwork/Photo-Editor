@@ -1,3 +1,4 @@
+import { digestSeriesPutBackReviewV1, type SeriesPutBackJournalV1 } from '@/lib/automation/agent/creativePartner/series/seriesPutBack';
 import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentViewFixtureV1, seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -64,6 +65,27 @@ describe('Activity evidence projections', () => {
     expect(interrupted.targets[0]!.status).toBe('dispatching');
     const unselected = await projectSavedSeriesReviews([record(journal.manifest, 'manifest')], identity, []);
     expect(unselected[0]!.targets.map(target => target.status)).toEqual(journal.manifest.targets.map(target => target.disposition));
+  });
+  it('keeps recovered restore receipts separate and never hides an orphaned restore record', async () => {
+    const seed = await seriesPublicationJournalFixtureV1();
+    const journal = { ...seed, status: 'settled' as const, updatedAt: 103,
+      targets: seed.targets.map((target, index) => ({ ...target, status: 'committed' as const, savedAt: 101 + index, projectUpdatedAtAfter: 101 + index })) };
+    const target = journal.targets[0]!; const source = journal.manifest.targets[0]!.sourceHead!;
+    const candidate: SeriesPutBackJournalV1 = { version: 'series-put-back-journal-v1', operationId: 'restore-1', jobId: journal.jobId,
+      manifestDigest: journal.manifest.manifestDigest, documentRefId: target.documentRefId, projectId: journal.manifest.scope.projectId,
+      projectIncarnation: journal.manifest.projectIncarnation, publicationId: target.publicationId, versionId: target.versionId,
+      expectedProjectUpdatedAt: 103, expectedHeadTileDocumentId: target.nextHeadTileDocumentId, expectedHeadRevisionAtAdd: 1,
+      expectedVersionTileDocumentId: source.headTileDocumentId, expectedVersionRevisionAtSave: source.headRevisionAtAdd ?? 0,
+      expectedVersionSavedAt: target.savedAt, archiveVersionId: 'archive-1', savedAt: 104, reviewDigest: '0'.repeat(64), status: 'dispatching', projectUpdatedAtAfter: null, reason: null };
+    const restore = { ...candidate, reviewDigest: (await digestSeriesPutBackReviewV1(candidate))! };
+    const record = (payload: SeriesDraftRecordV1['payload'], id: string): SeriesDraftRecordV1 => ({ storageVersion: 1, id, projectId: 'project-1',
+      projectIncarnation: journal.manifest.projectIncarnation, incarnation: id, revision: 1, updatedAt: 104, retiredAt: null, payload });
+    const views = await projectSavedSeriesReviews([record(journal, 'journal'), record(restore, 'restore')], identity, []);
+    expect(views).toHaveLength(1); expect(views[0]!.targets[0]!.status).toBe('unknown');
+    expect(views[0]!.targets[1]!.status).toBe('saved');
+    const orphan = await projectSavedSeriesReviews([record(restore, 'restore')], identity, []);
+    expect(orphan).toHaveLength(1); expect(orphan[0]!.card).toMatchObject({ detail: COPY.restoreOnly, status: COPY.unknown, canStop: false });
+    expect(orphan[0]!.targets[0]!.documentRefId).toBe(target.documentRefId);
   });
   it('partitions cards once in attention/current/parked/completed and sorts without changing inputs', () => {
     const views = [projectAssignmentActivity(creativeAssignmentViewFixtureV1({ execution: 'rendering' }), identity),

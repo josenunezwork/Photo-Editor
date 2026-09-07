@@ -1,3 +1,4 @@
+import { projectRecoveredSeriesPutBackV1, type SeriesPutBackJournalV1 } from '@/lib/automation/agent/creativePartner/series/seriesPutBack';
 import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import { projectRecoveredSeriesJournalV1, projectRecoveredSeriesPreparationV1 } from '@/lib/automation/agent/creativePartner/series/seriesProjection';
 import type { SeriesDraftManifestV1, SeriesPublicationJournalV1, SeriesPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -102,7 +103,7 @@ export function projectSeriesActivity(state: SeriesPreparationStateV1, identity:
       : targets.some(target => target.status === 'failed' || target.status === 'save-refused') ? COPY.failed
       : targets.some(target => target.status === 'needs-decision') ? COPY.needsDecision
       : counts.unavailable > 0 ? COPY.unavailable
-      : counts.ready > 0 ? COPY.draft : busy ? COPY.working : counts.saved > 0 ? COPY.saved
+      : counts.ready > 0 ? COPY.draft : busy ? COPY.working : targets.some(target => target.status === 'put-back') ? COPY.putBack : counts.saved > 0 ? COPY.saved
       : counts.unchanged > 0 ? COPY.unchanged : COPY.stopped,
     progress: activityProgressCopy(counts.total - counts.pending - unknownCount, counts.total),
     detail: `${seriesCountCopy(counts.total, counts.selected, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready)} · ${seriesBudgetCopy(attempts, state.scope.targetRefIds.length, state.budget.activeMillisecondsSpent)}`,
@@ -129,8 +130,10 @@ export async function projectSavedSeriesReviews(records: readonly SeriesDraftRec
   presentation: readonly SeriesTargetPresentation[]): Promise<readonly SavedSeriesReviewView[]> {
   type Group = { updatedAt: number; state: SeriesPreparationStateV1 | null; manifest: SeriesDraftManifestV1 | null; journal: SeriesPublicationJournalV1 | null };
   const groups = new Map<string, Group>();
+  const restores: SeriesPutBackJournalV1[] = [];
   for (const record of [...records].sort((a, b) => a.updatedAt - b.updatedAt)) {
     const value = record.payload;
+    if (value.version === 'series-put-back-journal-v1') { const restored = await projectRecoveredSeriesPutBackV1(value); if (restored) restores.push(restored); continue; }
     const scope = value.version === 'series-publication-journal-v1' ? value.manifest.scope : value.scope;
     const group = groups.get(scope.seriesId) ?? { updatedAt: 0, state: null, manifest: null, journal: null };
     group.updatedAt = Math.max(group.updatedAt, record.updatedAt);
@@ -139,10 +142,10 @@ export async function projectSavedSeriesReviews(records: readonly SeriesDraftRec
     else { group.journal = await projectRecoveredSeriesJournalV1(value); if (group.journal) group.manifest = group.journal.manifest; }
     groups.set(scope.seriesId, group);
   }
-  return [...groups].flatMap(([seriesId, group]) => {
+  const results: SavedSeriesReviewView[] = [...groups].flatMap(([seriesId, group]) => {
     // A journal embeds the exact complete manifest used for its selection.
     const manifest = group.journal?.manifest ?? group.manifest;
-    const targets = manifest ? projectSavedSeriesManifestTargets(manifest, presentation, group.journal)
+    const targets = manifest ? projectSavedSeriesManifestTargets(manifest, presentation, group.journal, restores)
       : group.state ? projectSeriesTargets(group.state, presentation.filter(item => group.state!.scope.targetRefIds.includes(item.documentRefId)), [])
         .map(target => ({ ...target, thumbnailUrl: null, selected: false, canInspect: false, canSelect: false })) : [];
     if (!targets.length) return [];
@@ -152,10 +155,23 @@ export async function projectSavedSeriesReviews(records: readonly SeriesDraftRec
     const card: ActivityCardView = { ...identity, updatedAt: group.updatedAt, key: `series:${seriesId}`, review: { kind: 'series', id: seriesId },
       origin: 'metadata', section: partial || counts.ready > 0 ? 'attention' : counts.saved + counts.unchanged > 0 ? 'completed' : 'parked',
       status: unknown ? COPY.unknown : counts.attention ? COPY.needsDecision : counts.unavailable ? COPY.unavailable
-        : counts.ready ? COPY.draft : counts.saved ? COPY.saved : counts.unchanged ? COPY.unchanged : COPY.stopped,
+        : counts.ready ? COPY.draft : targets.some(target => target.status === 'put-back') ? COPY.putBack : counts.saved ? COPY.saved : counts.unchanged ? COPY.unchanged : COPY.stopped,
       progress: activityProgressCopy(counts.total - counts.pending - unknown, counts.total),
       detail: seriesCountCopy(counts.total, 0, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready),
       partial, snapshotsAvailable: false, canStop: false };
     return [{ seriesId, targets, card }];
   });
+  for (const restore of restores) {
+    if ([...groups.values()].some(group => group.journal?.jobId === restore.jobId && group.journal.manifest.manifestDigest === restore.manifestDigest)) continue;
+    const metadata = presentation.find(item => item.documentRefId === restore.documentRefId);
+    const status = restore.status === 'restored' ? 'put-back' : restore.status === 'refused' ? 'put-back-refused' : restore.status === 'not-dispatched' ? 'not-started' : 'unknown';
+    const target: SeriesTargetView = { documentRefId: restore.documentRefId, name: metadata?.name ?? restore.documentRefId,
+      sourceLabel: COPY.restoreMetadata, thumbnailUrl: null, groupId: null, exampleName: null, changeSummary: null, preserveColorMood: false,
+      status, reason: null, selected: false, canSelect: false, canInspect: false };
+    results.push({ seriesId: restore.operationId, targets: [target], card: { ...identity, title: COPY.restoreMetadata,
+      key: `series:${restore.operationId}`, review: { kind: 'series', id: restore.operationId }, updatedAt: restore.savedAt,
+      origin: 'metadata', section: status === 'put-back' ? 'completed' : 'attention', status: status === 'put-back' ? COPY.putBack : status === 'put-back-refused' ? COPY.failed : status === 'not-started' ? COPY.stopped : COPY.unknown,
+      progress: null, detail: COPY.restoreOnly, partial: status !== 'put-back', snapshotsAvailable: false, canStop: false } });
+  }
+  return results;
 }

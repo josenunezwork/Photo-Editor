@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SeriesPutBackJournalV1 } from '@/lib/automation/agent/creativePartner/series/seriesPutBack';
 import type { CreativePartnerSeriesRuntimeV1, CreativePartnerSeriesSnapshotV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
 import { seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { LibraryProject } from '@/lib/library/types';
@@ -14,7 +15,7 @@ afterEach(cleanup);
 async function setup(readSaved: SeriesReviewControllerDeps['readSaved'] = async () => ({ status: 'ready', records: [], unknownRecords: 0 })) {
   const journal = await seriesPublicationJournalFixtureV1();
   const preparation = seriesPreparationStateFixtureV1();
-  let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [] };
+  let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [], putBackReview: null, putBackJournals: [] };
   const listeners = new Set<() => void>();
   const update = (patch: Partial<CreativePartnerSeriesSnapshotV1>) => { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener(); };
   const runtime: CreativePartnerSeriesRuntimeV1 = {
@@ -22,7 +23,19 @@ async function setup(readSaved: SeriesReviewControllerDeps['readSaved'] = async 
     prepare: vi.fn(async () => { update({ preparation: { ...preparation, status: 'settled', targets: journal.manifest.targets.map(target => ({ documentRefId: target.documentRefId, phase: 'ready', evidence: target.evidence! })) }, manifest: journal.manifest, previewUrls: { 'target-1': 'blob:draft-1', 'target-2': 'blob:draft-2' } }); return true; }),
     prepareKeep: vi.fn(async selectedRefIds => { update({ review: { ...journal.review, selectedRefIds } }); return true; }),
     keep: vi.fn(async () => { update({ journal: { ...journal, status: 'settled', targets: [{ ...journal.targets[0]!, status: 'committed', projectUpdatedAtAfter: 200, savedAt: 201 }] }, review: null }); return true; }),
-    createRemaining: vi.fn(() => null), stop: vi.fn(() => update({ stopRequested: true })), dispose: vi.fn(),
+    preparePutBack: vi.fn(async documentRefId => {
+      const target = snapshot.journal!.targets.find(item => item.documentRefId === documentRefId)!;
+      const source = snapshot.journal!.manifest.targets.find(item => item.documentRefId === documentRefId)!.sourceHead!;
+      const review: SeriesPutBackJournalV1 = { version: 'series-put-back-journal-v1', operationId: 'restore-1', jobId: journal.jobId,
+        manifestDigest: journal.manifest.manifestDigest, documentRefId, projectId: journal.manifest.scope.projectId,
+        projectIncarnation: journal.manifest.projectIncarnation, publicationId: target.publicationId, versionId: target.versionId,
+        expectedProjectUpdatedAt: 200, expectedHeadTileDocumentId: target.nextHeadTileDocumentId, expectedHeadRevisionAtAdd: 1,
+        expectedVersionTileDocumentId: source.headTileDocumentId, expectedVersionRevisionAtSave: source.headRevisionAtAdd ?? 0,
+        expectedVersionSavedAt: 201, archiveVersionId: 'outgoing-1', savedAt: 202, reviewDigest: 'review-digest', status: 'not-dispatched', reason: null, projectUpdatedAtAfter: null };
+      update({ putBackReview: review }); return true;
+    }),
+    putBack: vi.fn(async () => { const review = snapshot.putBackReview!; update({ putBackReview: null,
+      putBackJournals: [{ ...review, status: 'restored', projectUpdatedAtAfter: 203, reason: null }] }); return true; }), createRemaining: vi.fn(() => null), stop: vi.fn(() => update({ stopRequested: true })), dispose: vi.fn(),
   };
   const project: LibraryProject = { id: 'project-1', name: 'Portraits', createdAt: 1, updatedAt: 2, documents: ['example-1', 'target-1', 'target-2'].map(id => ({
     id, title: id, width: 32, height: 32, layerCount: 1, thumbnail: `blob:${id}`, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' } })) };
@@ -55,6 +68,25 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     fireEvent.click(screen.getByRole('button', { name: ACTIVITY_COPY.openReview }));
     expect(screen.getByRole('heading', { name: COPY.title, level: 2 })).toBeTruthy();
     expect(input.runtime.stop).not.toHaveBeenCalled(); expect(input.runtime.dispose).not.toHaveBeenCalled();
+  });
+  it('requires a separate exact Put Back review and keeps publication receipts unchanged after restore', async () => {
+    const input = await setup(); render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: COPY.groupConfirm }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.prepare })); });
+    fireEvent.click(screen.getByRole('checkbox', { name: seriesTargetLabel(COPY.select, 'target-1') }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.reviewSelected })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: seriesKeepCopy(1) })); });
+    const publication = input.controller.getView().snapshot.journal;
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: seriesTargetLabel(COPY.reviewPutBack, 'target-1') })); });
+    expect(input.runtime.putBack).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.cancelPutBack }));
+    await input.controller.putBack(); expect(input.runtime.putBack).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: seriesTargetLabel(COPY.reviewPutBack, 'target-1') })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.putBack })); });
+    expect(input.runtime.putBack).toHaveBeenCalledOnce();
+    expect(screen.getAllByText(COPY['put-back']).length).toBeGreaterThan(0);
+    expect(input.controller.getView().snapshot.journal).toBe(publication);
+    expect(screen.queryByRole('button', { name: seriesTargetLabel(COPY.reviewPutBack, 'target-1') })).toBeNull();
   });
   it('opens saved outcomes before preparing and never revives work from a saved running journal', async () => {
     const journal = await seriesPublicationJournalFixtureV1();

@@ -1,3 +1,4 @@
+import type { SeriesPutBackJournalV1 } from '@/lib/automation/agent/creativePartner/series/seriesPutBack';
 import { describe, expect, it } from 'vitest';
 import type { SeriesPreparationStateV1, SeriesTargetPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -59,6 +60,27 @@ describe('Series all-target accounting', () => {
       ...journal.manifest, scope: { ...journal.manifest.scope, targetRefIds: [...journal.manifest.scope.targetRefIds].reverse() } } }, live: false })[0]?.status).toBe('not-started');
   });
 
+  it('requires a separately correlated actual Put Back receipt and counts refused/uncertain outcomes once', async () => {
+    const seed = await seriesPublicationJournalFixtureV1(); const source = seed.manifest.targets[0]!.sourceHead!;
+    const target = { ...seed.targets[0]!, status: 'committed' as const, savedAt: 103, projectUpdatedAtAfter: 102 };
+    const journal = { ...seed, targets: [target] };
+    const restore: SeriesPutBackJournalV1 = { version: 'series-put-back-journal-v1', operationId: 'restore-1', jobId: journal.jobId,
+      manifestDigest: journal.manifest.manifestDigest, documentRefId: target.documentRefId, projectId: journal.manifest.scope.projectId,
+      projectIncarnation: journal.manifest.projectIncarnation, publicationId: target.publicationId, versionId: target.versionId,
+      expectedProjectUpdatedAt: 104, expectedHeadTileDocumentId: target.nextHeadTileDocumentId, expectedHeadRevisionAtAdd: 1,
+      expectedVersionTileDocumentId: source.headTileDocumentId, expectedVersionRevisionAtSave: source.headRevisionAtAdd ?? 0,
+      expectedVersionSavedAt: target.savedAt, archiveVersionId: 'archive-1', savedAt: 105, reviewDigest: 'digest', status: 'restored', projectUpdatedAtAfter: 106, reason: null };
+    const project = (receipt: SeriesPutBackJournalV1) => projectSeriesTargets(seriesPreparationStateFixtureV1(), [], [], { journal, live: true, putBackJournals: [receipt] });
+    expect(project(restore)[0]!.status).toBe('put-back');
+    expect(project({ ...restore, publicationId: 'foreign' })[0]!.status).toBe('saved');
+    expect(project({ ...restore, expectedVersionTileDocumentId: 'foreign' })[0]!.status).toBe('saved');
+    for (const receipt of [{ ...restore, status: 'refused' as const, projectUpdatedAtAfter: null, reason: 'publication-refused' as const },
+      { ...restore, status: 'uncertain' as const, projectUpdatedAtAfter: null, reason: 'recovery-required' as const }]) {
+      const counts = countSeriesTargets(project(receipt));
+      expect(counts.attention).toBe(1);
+      expect(counts.ready + counts.attention + counts.pending + counts.saved + counts.unchanged + counts.excluded + counts.unavailable).toBe(counts.total);
+    }
+  });
   it('binds the complete ordered selected set and rejects stale, duplicate, excluded or reordered IDs', () => {
     const cards = projectSeriesTargets(state([{ documentRefId: 'a', phase: 'ready', evidence }, { documentRefId: 'b', phase: 'ready', evidence }, { documentRefId: 'c', phase: 'excluded' }]), [], ['b', 'a']);
     expect(exactSeriesSelection(cards, ['b', 'a'], ['b', 'a'])).toBe(true);

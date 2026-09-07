@@ -40,6 +40,8 @@ export const SERIES_COPY = {
   neutralUnavailable: 'This source image is unavailable. Choose another current source before confirming an area.',
   neutralAccept: 'Use This Neutral Area', neutralDetails: 'Area Details', x: 'Left', y: 'Top', width: 'Width', height: 'Height',
   zoomIn: 'Zoom in', zoomOut: 'Zoom out', neutralArea: 'Neutral area rectangle',
+  reviewPutBack: 'Review Put Back', putBackReview: 'Review the Previous Version', cancelPutBack: 'Cancel Put Back',
+  'put-back-refused': 'Saved version remains; Put Back was refused', 'putting-back': 'Restoring the previous version…',
   putBack: 'Put Back the Previous Version', putBackConsequence: 'Restore only the exact reviewed Library head. Later manual work is preserved.',
   reviewSelectionFirst: 'Review the exact selected drafts before Keep.', reviewStale: 'The selected drafts or their sources changed. Review the exact set again.',
   noKeep: 'Choose at least one current checked draft to review.',
@@ -57,3 +59,5 @@ export const seriesTargetLabel = (action: string, name: string): string => `${ac
 export const seriesGroupName = (index: number): string => `Lighting Group ${index + 1}`;
 
 export const seriesUnknownRecordsCopy = (count: number): string => `${count} saved series records could not be interpreted. Their outcomes remain unconfirmed.`;
+
+export const seriesPutBackReviewCopy = (name: string, savedAt: number): string => `Restore the previous version of “${name}”, archived on ${new Date(savedAt).toLocaleString()}. The current saved version will remain in version history.`;

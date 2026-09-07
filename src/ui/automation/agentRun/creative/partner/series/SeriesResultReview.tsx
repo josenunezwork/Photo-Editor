@@ -5,6 +5,7 @@ export interface SeriesPutBackAction {
   readonly documentRefId: string;
   readonly enabled: boolean;
   readonly reason: string | null;
+  readonly label?: string;
   /** Closure captures a checked, exact current-head review owned by the runtime. */
   readonly onPutBack: () => void;
 }
@@ -12,7 +13,7 @@ export function SeriesResultReview({ targets, partial, putBackActions = [] }: {
   readonly targets: readonly SeriesTargetView[]; readonly partial: boolean;
   readonly putBackActions?: readonly SeriesPutBackAction[];
 }) {
-  const results = targets.filter(target => ['saved', 'unknown', 'put-back'].includes(target.status));
+  const results = targets.filter(target => ['saved', 'unknown', 'put-back', 'put-back-refused', 'putting-back'].includes(target.status));
   return <div className="grid min-w-0 gap-3 text-[12px] text-primary">
     {partial ? <p className="border-l-2 border-warn pl-2">{COPY.partial}</p> : null}
     {results.map(target => {
@@ -22,9 +23,9 @@ export function SeriesResultReview({ targets, partial, putBackActions = [] }: {
         {target.status === 'saved' && action ? <>
           <p className="my-2 text-secondary">{COPY.putBackConsequence}</p>
           {action.reason ? <p className="mb-2 text-secondary">{action.reason}</p> : null}
-          <button type="button" disabled={!action.enabled} aria-label={seriesTargetLabel(COPY.putBack, target.name)}
+          <button type="button" disabled={!action.enabled} aria-label={seriesTargetLabel(action.label ?? COPY.putBack, target.name)}
             className="focus-ring min-h-11 rounded border border-control px-3 hover:bg-hover disabled:opacity-50"
-            onClick={() => { if (action.enabled) action.onPutBack(); }}>{COPY.putBack}</button>
+            onClick={() => { if (action.enabled) action.onPutBack(); }}>{action.label ?? COPY.putBack}</button>
         </> : null}
       </article>;
     })}

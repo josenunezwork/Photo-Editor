@@ -1,4 +1,5 @@
 export const ACTIVITY_COPY = {
+  restoreMetadata: 'Saved Version Restore', restoreOnly: 'Only this restore record is available; the original series outcomes are unavailable.',
   title: 'Activity', empty: 'No assignments or saved jobs to review.',
   history: 'Activity records assignment and Library results. Native document Undo and History remain in the editor.',
   attention: 'Needs Attention', current: 'Current Work', parked: 'Parked Work', completed: 'Completed Results',
