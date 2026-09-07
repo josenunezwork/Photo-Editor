@@ -17,6 +17,8 @@ import { collectBrowserErrors, getStatus, mainCanvas, openFreshEditor } from './
 const ADMITTED = creativePartnerProtectionAdmittedV1();
 
 const protectedArea = (host: Locator) => host.locator('[data-ask-protected-area="true"]');
+/** The block's own live region. R96: a protection that ends has to say that it ended. */
+const protectionAnnouncement = (host: Locator) => protectedArea(host).locator('[data-ask-protection-announcement="true"]');
 
 /**
  * Two disjoint rings drawn with real pointer input, inside the canvas band the
@@ -223,9 +225,34 @@ if (ADMITTED) {
     await expect(section.getByAltText(PROTECTED_AREA_COPY.updateAlt)).toHaveCount(0);
     await expect(reference).toHaveAttribute('src', held!);
 
+    // Nothing has ended yet, so the block's live region is saying nothing.
+    await expect(protectionAnnouncement(host)).toHaveText('');
+
     // Releasing the constraint is explicit, withdraws the reference, and publishes nothing.
     await section.getByRole('button', { name: PROTECTED_AREA_COPY.chipRemove, exact: true }).click();
     await expect(section.getByAltText(PROTECTED_AREA_COPY.referenceAlt)).toHaveCount(0);
+    // R96 and ledger decision 4: the release is announced, in the block's own status
+    // region, rather than the block silently reverting to its offer.
+    await expect(protectionAnnouncement(host)).toHaveAttribute('role', 'status');
+    await expect(protectionAnnouncement(host)).toHaveText(PROTECTED_AREA_COPY.released);
+    expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(second));
+
+    // R84 — the other way a protection ends. A protection frozen against the photo that
+    // is current now, and then a native Undo that removes exactly that appearance: the
+    // host releases the protection, and the person is told so by the same region.
+    await expect(protect).toBeEnabled();
+    await protect.click();
+    await expect(section.getByAltText(PROTECTED_AREA_COPY.referenceAlt)).toHaveCount(1);
+    // Holding a protection again clears the previous transition rather than leaving a
+    // stale "released" beside a live constraint.
+    await expect(protectionAnnouncement(host)).toHaveText('');
+    await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
+    await expect(protectionAnnouncement(host)).toHaveText(PROTECTED_AREA_COPY.released);
+    await expect(section.getByAltText(PROTECTED_AREA_COPY.referenceAlt)).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(2);
     expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(second));
 
     // Two Keeps, two reversible native commands, exact frames in both directions.

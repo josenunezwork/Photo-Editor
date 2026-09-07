@@ -178,6 +178,29 @@ const EXPECTED_LAUNCHER_BAND: Readonly<Record<string, LauncherBand>> = {
   '320 reflow floor': 'behind the modal sheet',
 };
 
+/**
+ * R97 — **View Photo** asks whatever is in front of the canvas to step back, and the
+ * shell computes that peek for its sheet and manual presentations only. Beside the
+ * column the photo is already staged next to Ask, the request reaches nothing, and a
+ * focusable control that does nothing is worse than no control: so the escape is
+ * offered exactly on the rows that are a sheet, which are the same rows whose Jobs
+ * launcher sits `behind the modal sheet` above. Pinned per row for the same reason
+ * the reach table is — a change to either threshold has to come here and say what it
+ * did to this control.
+ */
+type ViewPhoto = 'offered' | 'not offered';
+
+const EXPECTED_VIEW_PHOTO: Readonly<Record<string, ViewPhoto>> = {
+  '1440 x 1000 suite desktop': 'not offered',
+  '1440 x 900 laptop': 'not offered',
+  '900 narrow breakpoint': 'not offered',
+  '1440 at 200% browser zoom': 'offered',
+  '1440 x 700 above the short threshold': 'not offered',
+  '1440 x 500 short desktop': 'offered',
+  '375 phone': 'offered',
+  '320 reflow floor': 'offered',
+};
+
 async function expectWithinViewportWidth(page: Page, locator: Locator, label: string) {
   const viewport = page.viewportSize();
   const box = await locator.boundingBox();
@@ -208,6 +231,7 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
   const reach: Record<string, Record<string, Reach>> = {};
   const launcherBand: Record<string, LauncherBand> = {};
   const headerBand: Record<string, HeaderBand> = {};
+  const viewPhoto: Record<string, ViewPhoto> = {};
   for (const layout of LAYOUTS) {
     await page.setViewportSize({ height: layout.height, width: layout.width });
     // The composer is the same DOM node at every width: a remount here would
@@ -238,6 +262,12 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     await expectTargetFloor(switcher, `${layout.label} view switcher`);
     launcherBand[layout.label] = await launcherBandOf(page, jobs, host);
     headerBand[layout.label] = await headerBandOf(host);
+    // Counted, not reached: the question here is whether the escape is offered at all.
+    // Where it is, it is measured against the same target floor as the escape beside it.
+    const viewPhotoControl = host.getByRole('button', { exact: true, name: ASK_COPY.viewPhoto });
+    const viewPhotoCount = await viewPhotoControl.count();
+    viewPhoto[layout.label] = viewPhotoCount > 0 ? 'offered' : 'not offered';
+    if (viewPhotoCount > 0) await expectTargetFloor(viewPhotoControl, `${layout.label} view photo`);
     await expectWithinViewportWidth(page, composer, `${layout.label} composer`);
     await expectWithinViewportWidth(page, keep, `${layout.label} keep`);
 
@@ -250,10 +280,12 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     await attachCpEvidence(testInfo, `cp-ui-${layout.label.replace(/[^a-z0-9]+/gi, '-')}.png`, await page.screenshot(), 'image/png');
   }
   // Attached before the pinned comparisons so a red table still ships its measurements.
-  await attachCpEvidence(testInfo, 'cp-ui-breakpoint-geometry.json', JSON.stringify({ geometry, headerBand, launcherBand, reach }), 'application/json');
+  await attachCpEvidence(testInfo, 'cp-ui-breakpoint-geometry.json',
+    JSON.stringify({ geometry, headerBand, launcherBand, reach, viewPhoto }), 'application/json');
   expect(reach).toEqual(EXPECTED_REACH);
   expect(headerBand).toEqual(EXPECTED_HEADER);
   expect(launcherBand).toEqual(EXPECTED_LAUNCHER_BAND);
+  expect(viewPhoto).toEqual(EXPECTED_VIEW_PHOTO);
 
   // Nothing about resizing the window may publish, and the words survive the
   // whole sweep back at the starting width.
