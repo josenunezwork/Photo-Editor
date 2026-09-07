@@ -1,0 +1,29 @@
+import { useId, useSyncExternalStore } from 'react';
+import type { DemonstrationWorkspaceControllerV1 } from './demonstrationWorkspaceController';
+import { FollowThisEditReview } from './FollowThisEditReview';
+import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_REFUSAL_COPY } from './followThisEditCopy';
+
+const control = 'focus-ring min-h-11 rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
+
+/** Explicit range selection over real retained History; command labels are presentation only. */
+export function DemonstrationHistoryPanel({ controller }: Readonly<{ controller: DemonstrationWorkspaceControllerV1 }>) {
+  const id = useId();
+  const view = useSyncExternalStore(controller.subscribe, controller.getView, controller.getView);
+  if (!view.open) return <button type="button" className={control} onClick={controller.open}>{COPY.open}</button>;
+  return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded border border-border p-3" data-demonstration-history="true">
+    <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.historyTitle}</h3>
+    <p id={`${id}-description`} className="text-[12px] leading-5 text-secondary">{COPY.historyInstruction}</p>
+    {view.history?.rows.length ? <div role="radiogroup" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} className="grid gap-2">
+      {view.history.rows.map(row => <label key={row.commandId} className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover">
+        <input type="radio" className="focus-ring" name={`${id}-start`} checked={view.selectedCount === row.count}
+          onChange={() => { void controller.select(row.count); }} disabled={view.review.phase === 'preparing'} />
+        <span className="min-w-0 break-words">{COPY.historyStart(row.count, row.label)}</span>
+      </label>)}
+    </div> : <p className="text-[12px] leading-5 text-secondary">{COPY.noHistory}</p>}
+    {view.checking ? <p role="status" className="text-[12px] text-secondary">{COPY.checkingHistory}</p>
+      : view.refusal && view.review.phase !== 'refused' ? <p role="status" className="text-[12px] text-secondary">{FOLLOW_THIS_EDIT_REFUSAL_COPY[view.refusal]}</p> : null}
+    <FollowThisEditReview view={view.review} onExplain={controller.explain} onPropose={reviewId => { void controller.propose(reviewId); }}
+      onCancel={controller.close} onStop={controller.stop} />
+    {view.review.phase === 'idle' ? <button type="button" className={control} onClick={controller.close}>{COPY.cancel}</button> : null}
+  </section>;
+}

@@ -2,6 +2,13 @@ import type { DemonstrationRefusalV1, DemonstrationValueV1 } from '@/lib/automat
 
 export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   title: 'Follow This Edit',
+  open: 'Follow This Edit…',
+  historyTitle: 'Choose Your Manual Edit',
+  historyInstruction: 'Choose where your demonstration starts. It includes that step and every newer step, up to eight.',
+  noHistory: 'Make a supported adjustment in the editor, then choose its recent History steps here.',
+  checkingHistory: 'Checking the selected History steps…',
+  historyChanged: 'History changed. Choose the steps again; your manual edit remains applied.',
+  historyStart: (count: number, label: string) => `Start with “${label}” · ${count} ${count === 1 ? 'step' : 'steps'}`,
   description: 'Review the values you changed. Your manual edit stays in the photo.',
   explanation: 'What should this edit guide?',
   placeholder: 'Describe what you want to carry forward',

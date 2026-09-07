@@ -100,6 +100,9 @@ export function classifyDemonstrationSpanV1(selection: DemonstrationSelectionV1,
     const source = parseCreativeAssignmentSourceV1(current.source);
     const graph = parseCreativeAssignmentGraphV1(current.graph);
     if (!source || !graph || selection.commands.length < 1 || selection.commands.length > 8) return refuse('invalid-selection');
+    if (current.ownedIds.strategy !== 'raster-carrier-v1' || current.ownedIds.regionAdjustments.length !== 0
+      || current.ownedIds.protectionLayerId !== null || current.ownedIds.regionCarriers.length !== 0
+      || graph.regions.length !== 0 || graph.protection !== null) return refuse('unsupported-span');
     if (selection.document !== current.document || selection.history !== current.history || canonical(selection.source) !== canonical(source)
       || source.documentId !== current.document.id || source.revision !== current.document.revision
       || source.width !== current.document.width || source.height !== current.document.height) return refuse('stale-source');
@@ -121,6 +124,7 @@ export function classifyDemonstrationSpanV1(selection: DemonstrationSelectionV1,
         .filter(location => location.effectId === effectId).map(location => ({ operation, location })));
       if (matches.length !== 1) return refuse('foreign-edit');
       const { operation, location } = matches[0];
+      if (operation.scope.kind !== 'whole-photo') return refuse('unsupported-span');
       if (nativeLocations(current.ownedIds, operation.instanceId).length !== 1 || (role && role.instanceId !== operation.instanceId)) return refuse('unsupported-span');
       if (operation.kind !== 'exposure' && operation.kind !== 'temperature') return refuse('unsupported-value');
       const { before, successor } = provenance;

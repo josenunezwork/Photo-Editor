@@ -76,7 +76,9 @@ export function createDemonstrationCoordinatorV1(port: DemonstrationHostPortV1) 
       } finally { if (controller === pending) controller = null; }
     },
     stop() { if (disposed) return; abort(); selection = null; update({ ...view, phase: 'stopped', refusal: null }); },
+    invalidate() { if (disposed) return; abort(); selection = null; refuse('stale-source'); },
     dismiss() { if (disposed) return; abort(); selection = null; update({ phase: 'idle', reviewId: null, example: null, explanation: '', refusal: null }); },
     dispose() { abort(); selection = null; disposed = true; listeners.clear(); },
   });
 }
+export type DemonstrationCoordinatorV1 = ReturnType<typeof createDemonstrationCoordinatorV1>;
