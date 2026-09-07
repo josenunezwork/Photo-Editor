@@ -176,6 +176,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         }} presentation={presentation} activeBody={body} onBodyChange={setBody}
         onShowEditorPanels={showEditorPanels} onRequestReview={requestReview} onRequestPeek={() => setPeekRequested(true)}
         onClose={showEditorPanels} onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
+        onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocument?.name}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
         slots={{ decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {

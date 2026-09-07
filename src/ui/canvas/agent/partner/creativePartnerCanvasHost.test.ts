@@ -21,6 +21,7 @@ function fixture() {
   let frame: CreativeAssignmentFrameV1 | null = null;
   let originalReview: CreativeAssignmentPublicationReviewV1 | null = null;
   const adapter: CreativePartnerCandidateAdapterV1 = {
+    captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     getSource: () => source, isFrameCurrent: candidate => candidate === frame,
     adoptRegion: vi.fn<CreativePartnerCandidateAdapterV1['adoptRegion']>(async () => ({ code: 'refused', reason: 'unsupported' })), releaseRegion: vi.fn(),
     native: {

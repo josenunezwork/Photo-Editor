@@ -8157,6 +8157,7 @@ export function CanvasView() {
       switchDocumentTab,
       closeDocumentTab,
       openFilePicker,
+      openNewDocumentSetup,
       placeFilePicker,
       replaceContentsFilePicker,
       editSmartObjectContents: () => void editSmartObjectContents(),

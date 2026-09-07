@@ -217,6 +217,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   switchDocumentTab: (tabId: string) => Promise<void>;
   closeDocumentTab: (tabId: string) => Promise<void>;
   openFilePicker: () => Promise<void>;
+  /** Opens the existing human document setup dialog; creates nothing by itself. */
+  openNewDocumentSetup?: () => void;
   placeFilePicker: () => void;
   /** Swap the active raster layer's pixels while keeping its transform, mask, styles, and stacking. */
   replaceContentsFilePicker: () => void;
