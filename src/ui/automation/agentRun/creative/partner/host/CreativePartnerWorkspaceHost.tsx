@@ -16,7 +16,7 @@ import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/reg
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskBodyView, AskDraft, AskMessage, AskPresentation } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { SeriesWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
@@ -60,7 +60,7 @@ function SavedSeriesReviewBody({ entry, onReturn }: Readonly<{ entry: SavedSerie
   const [filter, setFilter] = useState<SeriesFilter>('all');
   if (!entry) return <div className="grid gap-3">
     <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.savedSeriesMissing}</p>
-    <button type="button" className={ASK_CONTROL_CLASS} onClick={onReturn}>{ASK_COPY.returnToConversation}</button>
+    <button type="button" className={ASK_CONTROL_CLASS} onClick={onReturn}>{COPY.backToActivity}</button>
   </div>;
   return <section data-ask-saved-series-review="true" className="grid min-w-0 gap-3 text-[12px] text-primary">
     <h4 className="text-[13px] font-medium">{SERIES_COPY.recovered}</h4>
@@ -68,7 +68,7 @@ function SavedSeriesReviewBody({ entry, onReturn }: Readonly<{ entry: SavedSerie
     {entry.card.detail ? <p role="status" className="text-secondary">{entry.card.detail}</p> : null}
     <SeriesContactSheet targets={entry.targets} filter={filter} onFilter={setFilter} onSelect={() => undefined} onInspect={() => undefined} />
     <SeriesResultReview targets={entry.targets} partial={entry.card.partial} />
-    <button type="button" className={ASK_CONTROL_CLASS} onClick={onReturn}>{ASK_COPY.returnToConversation}</button>
+    <button type="button" className={ASK_CONTROL_CLASS} onClick={onReturn}>{COPY.backToActivity}</button>
   </section>;
 }
 

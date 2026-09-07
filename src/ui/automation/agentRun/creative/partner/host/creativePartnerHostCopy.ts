@@ -12,6 +12,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   savedSeriesLoading: 'Checking saved series reviews…',
   savedSeriesUnavailable: 'Saved series reviews are unavailable on this device right now.',
   savedSeriesMissing: 'This saved series review is no longer available. Nothing was changed.',
+  backToActivity: 'Back to Activity',
   local: 'On This Device',
   model: 'Use a Model',
   provider: 'Model Provider',
