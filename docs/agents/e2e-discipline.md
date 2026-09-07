@@ -79,6 +79,19 @@ The other five configs match literal basename fragments or explicit alternations
 alternations in `playwright.config.ts`) — same rule, same silence. After adding any spec, confirm
 it is collected with `npx playwright test --config=<config> --list`.
 
+`--list` starts no web server, so it takes no port lock — but read its output before reusing it.
+It prints paths **relative to the config's `testDir`**, which for `playwright.config.ts` is
+`./tests/e2e`: the listing says `hosted-access.spec.ts:84:1`, not
+`tests/e2e/hosted-access.spec.ts`. Pasted back as an argument, that path resolves to nothing and
+the run is silently empty again.
+
+Building the argument list in zsh has its own edge, and it is the opposite of bash's. An unquoted
+**parameter** does not word-split: `SPECS="a.spec.ts b.spec.ts"; npx playwright test $SPECS` passes
+one argument literally named `a.spec.ts b.spec.ts`, matching no file. An unquoted **command
+substitution** does split. So build the list inline —
+`npx playwright test $(ls tests/e2e/cp-*.agent-run.browser.spec.ts)` — or split the variable
+explicitly with `${=SPECS}`.
+
 ### 1b. Spec suffixes
 
 Suffixes are routing vocabulary, not descriptive decoration. The `testMatch` expressions are
@@ -205,3 +218,26 @@ failure notes as potential product bugs, not spec debt.
    can sit under the strip (candidate hosts, marks, pins) must consume the one inset the strip
    publishes (0 px with no strip); after adding strip content, assert `document.elementFromPoint`
    at each target's centre at 375 × 812, not just the target's visibility.
+
+## Traps proven in the browser by the Creative Partner program (2026-09-07)
+
+1. **A reload with a dirty tab hides the whole shell from role queries.** When the previous session
+   left recovery sessions and no document is open, `CanvasView` mounts the **Restore previous tabs?**
+   dialog. It is an ordinary `Dialog` — Radix `Portal` + `Content` — so everything outside it takes
+   `aria-hidden="true"`, and the Hub's Ask entry `[data-hub-open-ask]` (normally `aria-label`
+   `ASK_ENTRY_COPY.open`) resolves to an **empty accessible name**. `getByRole` then finds nothing
+   and the failure reads as a missing control rather than as an unanswered dialog. Answer it first,
+   the way eight legacy specs already do — `agent-run.browser.spec.ts`,
+   `ghost-agent-run.browser.spec.ts`, `circle-it.agent-run.browser.spec.ts`,
+   `touch-agent-run.browser.spec.ts`, `mcp-inbox.agent-run.browser.spec.ts`,
+   `agent-run-evidence-ladder.browser.spec.ts`, `automation-execution-gate.spec.ts` and
+   `cp-series-review.agent-run.browser.spec.ts`:
+
+   ```ts
+   const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
+   if (await restore.isVisible())
+     await restore.getByRole('button', { name: 'Discard' }).click();
+   ```
+
+   **Discard**, not the neighbouring `Restore Tab` / `Restore All Tabs` button: restoring reopens the
+   previous session's documents, so the scenario no longer starts from the state it set up.
