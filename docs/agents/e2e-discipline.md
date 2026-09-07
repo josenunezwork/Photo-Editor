@@ -96,16 +96,17 @@ explicitly with `${=SPECS}`.
 
 Suffixes are routing vocabulary, not descriptive decoration. The `testMatch` expressions are
 unanchored, so a fragment such as `home-library\.spec\.ts` also collects
-`project-mission.browser.home-library.spec.ts`. The 35 current specs each match exactly one row:
+`project-mission.browser.home-library.spec.ts`, and `agent-run\.shipped\.browser\.spec\.ts`
+collects any basename ending with it. The 63 current specs each match exactly one row:
 
 | Filename ending or exact basename | Count | Selecting config / project and `testMatch` fragment | Assumed environment | npm entry point |
 |---|---:|---|---|---|
-| `[<topic>.]editor-canary.spec.ts` | 5 | `playwright.config.ts` / `chromium-desktop`: `editor-canary\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
+| `[<topic>.]editor-canary.spec.ts` | 7 | `playwright.config.ts` / `chromium-desktop`: `editor-canary\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `[<topic>.]home-library.spec.ts` | 10 | `playwright.config.ts` / `chromium-desktop`: `home-library\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `blend.parity.browser.spec.ts`, `lut3d.parity.browser.spec.ts` | 2 | `playwright.config.ts` / `chromium-desktop`: the two exact `*.parity.browser` alternatives | dev server, desktop viewport, real WebGL | `npm run test:e2e` |
-| An `agent-run`, `reviewed-procedure-v2`, `reviewed-procedure-v3`, or `agent-run-evidence-ladder` fragment immediately followed by `.browser.spec.ts` | 7 | `playwright.agent.config.ts` / `chromium-agent-run`: the four named alternatives followed by `\.browser\.spec\.ts` | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
-| `agent-run.shipped.browser.spec.ts` | 1 | `playwright.shipped-agent-run.config.ts` / `chromium-shipped-agent-run`: exact basename | built standalone preview | `npm run test:e2e:agent-run:shipped` |
-| `agent-run.agentic.browser.spec.ts` | 1 | `playwright.agentic.config.ts` / `chromium-agentic`: exact basename | built agentic preview (`dist-agentic`) | `npm run test:e2e:agent-run:agentic` |
+| An `agent-run`, `reviewed-procedure-v2`, `reviewed-procedure-v3`, or `agent-run-evidence-ladder` fragment immediately followed by `.browser.spec.ts` | 30 | `playwright.agent.config.ts` / `chromium-agent-run`: the four named alternatives followed by `\.browser\.spec\.ts` | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
+| `[<topic>.]agent-run.shipped.browser.spec.ts` | 2 | `playwright.shipped-agent-run.config.ts` / `chromium-shipped-agent-run`: the unanchored `agent-run\.shipped\.browser\.spec\.ts` fragment | built standalone preview | `npm run test:e2e:agent-run:shipped` |
+| `[<topic>.]agent-run.agentic.browser.spec.ts` | 2 | `playwright.agentic.config.ts` / `chromium-agentic`: the unanchored `agent-run\.agentic\.browser\.spec\.ts` fragment | built agentic preview (`dist-agentic`) | `npm run test:e2e:agent-run:agentic` |
 | `agent-run.live-gemini.spec.ts` | 1 | `playwright.agent-live.config.ts` / implicit unnamed project: exact basename plus exact admitted title | live-provider companion, admission-gated | `npm run automation:agent-gemini-browser-eval -- …` (exact title only) |
 | `automation-execution-gate.spec.ts`, `theme-appearance.spec.ts`, `ux-intuitiveness.spec.ts` | 3 | `playwright.config.ts` / `chromium-desktop`: exact basename alternatives | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `creative-studio-artifact.spec.ts` | 1 | `playwright.config.ts` / `chromium-desktop`: exact basename | dev server; file-level 390 × 720 viewport override | `npm run test:e2e` |
@@ -113,11 +114,32 @@ unanchored, so a fragment such as `home-library\.spec\.ts` also collects
 | `hosted-access.spec.ts`, `hosted-erase-context.spec.ts`, `hosted-projects-sync.spec.ts` | 3 | `playwright.config.ts` / `chromium-hosted`: exact basename alternatives | hosted-mode dev server with test runtime configuration | `npm run test:e2e` |
 | `docs-screenshots.spec.ts` | 1 | `playwright.docs.config.ts` / implicit unnamed project: exact basename | dev server, documentation capture viewport | `npm run docs:screenshots` |
 
-Eight non-spec files also live in `tests/e2e/`. `helpers.ts` is shared Playwright support.
+**Regenerate the counts from the collection, never by eye.** `npx playwright test --config=<config>
+--list` starts no server and takes no port lock. On 2026-09-07 the six configs collected 124 tests
+in 27 files for `playwright.config.ts` (23 desktop + 1 narrow + 3 hosted), 208 in 30 for the agent
+config, 8 in 2 for shipped, 12 in 2 for agentic, 1 in 1 for docs, and 0 in 0 for agent-live — 62 of
+the 63 spec files. The live config is the deliberate exception: its `testMatch` resolves to a
+never-matching pattern unless an admitted exact title is present, so a bare `--list` prints
+"No tests found" and exits 1. That is the admission gate holding, not a routing bug — do not
+"fix" it, and do not count that row from `--list`.
+
+The Canvas Reply and Creative Partner programs added no new row. Their `cp-*`, `cc-*` and
+`creative-*` families all carry the `.agent-run.browser.spec.ts` ending and ride the agent row's
+`agent-run` alternative, discriminator on the left exactly as §1a requires; two of them reach the
+built artifacts through the shipped and agentic rows, which is why those two rows are now
+*unanchored fragments* rather than exact basenames; the rest joined the `editor-canary` family.
+
+Thirteen non-spec files also live in `tests/e2e/`. `helpers.ts` is shared Playwright support and
+`window.d.ts` declares the `window.gimpshopAutomation` bridge the specs drive.
 `compact-agent-fixtures.ts` provides explicitly selected, real imported images for bounded Agent
 interaction cases; full-size rendering and resource witnesses retain their existing fixtures.
 `compact-editor-fixtures.ts` supplies explicitly selected seven-layer archives for layer-panel and
-Guard-absence interaction cases, preserving real raster and mask resources. The live-evaluator sources `agent-run-live-fixtures.ts`, `agent-run-live-score.ts`, and
+Guard-absence interaction cases, preserving real raster and mask resources.
+`creative-region-fixtures.ts` owns the synthetic region pixels; `cc-fixtures.ts` wraps them as the
+shared `cc-*` drivers and deliberately owns no independent colour pattern; `cp-acceptance-fixtures.ts`
+layers the public Ask acceptance drivers over `cc-fixtures.ts`, the copy modules and the chunk
+policy; `cc-direction-observations.ts` is a standalone in-page observer for retained directions and
+imports no fixture at all. The live-evaluator sources `agent-run-live-fixtures.ts`, `agent-run-live-score.ts`, and
 `live-gemini-evidence-publication.ts` are SHA-pinned by `scripts/check-docs.ts`; their two
 co-located `*.test.ts` files are Vitest, not Playwright. The scorer test is the one explicit
 `tests/e2e/` entry in `vitest.config.ts` and stays beside the two pinned modules it tests; moving
