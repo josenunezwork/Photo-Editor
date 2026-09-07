@@ -54,7 +54,7 @@ export function projectCreativeAssignmentCompletenessV1(brief: CreativeAssignmen
       reason = fulfilled ? 'supported' : 'native-evidence-missing';
     } else if (clause.acceptanceMethod === 'human') {
       fulfilled = human.some(row => row.kind === 'selected');
-      assessment = fulfilled ? 'visually-supported' : 'needs-human-judgment';
+      assessment = fulfilled ? 'human-confirmed' : 'needs-human-judgment';
       reason = fulfilled ? 'supported' : 'human-judgment-required';
     } else if (semantic.length === 1 && semantic[0]!.verdict === 'supports') {
       fulfilled = true;

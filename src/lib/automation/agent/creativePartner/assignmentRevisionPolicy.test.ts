@@ -88,6 +88,18 @@ describe('checked retained draft selection', () => {
 });
 
 describe('bounded revision recommendations', () => {
+  it('revises the immutable graph after Keep while checking the new live-anchor attempt', () => {
+    const input = fixture();
+    const currentAttempt = { ...input.currentAttempt, source: { ...input.currentAttempt.source,
+      revision: 1, historyEpoch: 1, sourceDigest: '9'.repeat(64) } };
+    const candidates = input.candidates.map(candidate => ({ ...candidate, frame: { ...candidate.frame, attempt: currentAttempt },
+      evidence: candidate.evidence.map(row => ({ ...row, binding: { ...row.binding, attempt: currentAttempt } })) }));
+    expect(decideCreativeAssignmentRevisionV1({ ...input, currentAttempt, candidates }).evaluation.disposition).toBe('revise');
+    const reanchoredGraph = { ...input.revision!.draft.graph, sourceDigest: currentAttempt.source.sourceDigest };
+    expect(decideCreativeAssignmentRevisionV1({ ...input, currentAttempt, candidates, revision: { ...input.revision!,
+      draft: { ...input.revision!.draft, sourceDigest: currentAttempt.source.sourceDigest, graph: reanchoredGraph } } }).reason).toBe('invalid-input');
+  });
+
   it('detaches a returned revision graph and selected branch from mutable caller aliases', () => {
     const input = fixture();
     const operations = [...input.revision!.draft.graph.operations];

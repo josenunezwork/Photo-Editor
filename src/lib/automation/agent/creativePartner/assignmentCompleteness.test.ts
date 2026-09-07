@@ -3,6 +3,7 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, c
 import type { CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1 } from './assignmentTypes';
 import { projectCreativeAssignmentEvidenceV1 } from './assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from './assignmentCompleteness';
+import { parseCreativeAssignmentBriefV1 } from './assignmentValidation';
 
 function fixture() {
   const attempt = creativeAssignmentAttemptFixtureV1();
@@ -80,6 +81,17 @@ describe('clause completeness', () => {
     const humanBrief = { ...brief, clauses: [{ ...brief.clauses[0]!, acceptanceMethod: 'human' as const }] };
     const evidence = projectCreativeAssignmentEvidenceV1({ ...input, evidence: [proof, { ...human, clauseIds: [] }] });
     expect(projectCreativeAssignmentCompletenessV1(humanBrief, evidence).status).toBe('partial');
+  });
+
+  it('projects explicit human confirmation back into a valid canonical brief without impersonating model support', () => {
+    const { input, brief, proof, human } = fixture();
+    const humanBrief = { ...brief, clauses: [{ ...brief.clauses[0]!, acceptanceMethod: 'human' as const }] };
+    const completeness = projectCreativeAssignmentCompletenessV1(humanBrief,
+      projectCreativeAssignmentEvidenceV1({ ...input, evidence: [proof, human] }));
+    const projectedBrief = { ...humanBrief, clauses: humanBrief.clauses.map(clause => ({ ...clause,
+      assessment: completeness.clauses.find(row => row.clauseId === clause.clauseId)!.assessment })) };
+    expect(parseCreativeAssignmentBriefV1(projectedBrief)).not.toBeNull();
+    expect(completeness.clauses[0]).toMatchObject({ fulfilled: true, assessment: 'human-confirmed' });
   });
 
   it.each(['rejected', 'neither', 'too-similar', 'correction', 'veto'] as const)('retains %s as a human concern without inventing a native defect', kind => {

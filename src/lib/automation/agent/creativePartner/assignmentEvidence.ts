@@ -63,7 +63,8 @@ export function projectCreativeAssignmentEvidenceV1(input: EvidenceInput) {
   const graph = parsedDraft?.graph ?? null;
   const matches = workMatches(frame.attempt, currentAttempt)
     && draft.assignmentId === currentAttempt.assignmentId && draft.intentRevision === currentAttempt.intentRevision
-    && draft.sourceDigest === currentAttempt.source.sourceDigest && draft.graph.sourceDigest === draft.sourceDigest
+    // The graph keeps immutable S0 after Keep; the attempt binds the current live anchor Hn.
+    && draft.graph.sourceDigest === draft.sourceDigest
     && frame.branchId === draft.branchId && frame.graphDigest === draft.graphDigest
     && frame.attempt.parentBranchId === draft.parentBranchId;
   const ids = new Set<string>();

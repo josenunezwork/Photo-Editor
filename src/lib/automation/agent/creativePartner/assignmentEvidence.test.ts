@@ -59,6 +59,17 @@ describe('assignment evidence projection', () => {
       attemptId: 'attempt-next', parentBranchId: input.draft.branchId, origin: 'model' } }).status).toBe('checked');
   });
 
+  it.each([1, 2])('keeps immutable graph S0 distinct from the live anchor after Keep %s', revision => {
+    const input = fixture();
+    const currentAttempt = { ...input.currentAttempt, source: { ...input.currentAttempt.source,
+      revision, historyEpoch: revision, sourceDigest: String(revision).repeat(64) } };
+    const result = projectCreativeAssignmentEvidenceV1({ ...input, currentAttempt,
+      frame: { ...input.frame, attempt: currentAttempt },
+      evidence: [{ ...input.proof, binding: { ...input.proof.binding, attempt: currentAttempt } }] });
+    expect(result.status).toBe('checked');
+    expect(input.draft.sourceDigest).not.toBe(currentAttempt.source.sourceDigest);
+  });
+
   it.each(['frameId', 'graphDigest', 'branchId', 'renderGeneration', 'contextManifestDigest'] as const)('does not reuse a receipt for different %s', field => {
     const input = fixture();
     const binding = { ...input.proof.binding, [field]: field === 'renderGeneration' ? 2

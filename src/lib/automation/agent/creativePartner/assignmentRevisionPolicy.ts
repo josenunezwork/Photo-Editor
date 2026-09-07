@@ -150,7 +150,7 @@ export function decideCreativeAssignmentRevisionV1(input: PolicyInput) {
   if (!clause || clause.support !== 'executable' || assessment?.fulfilled || revision.capability !== 'admitted'
     || revision.draft.assignmentId !== input.currentAttempt.assignmentId
     || revision.draft.intentRevision !== input.currentAttempt.intentRevision
-    || revision.draft.sourceDigest !== input.currentAttempt.source.sourceDigest
+    || revision.draft.sourceDigest !== selected.draft.sourceDigest
     || revision.draft.graph.sourceDigest !== revision.draft.sourceDigest
     || revision.draft.parentBranchId !== selected.draft.branchId || !revision.draft.graphDigest
     || revision.evidenceIds.length === 0 || new Set(revision.evidenceIds).size !== revision.evidenceIds.length) return stop('invalid-input');
