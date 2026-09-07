@@ -1,6 +1,7 @@
 import { getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 
 /** W1 qualification is exposure then temperature; later schema members stay unavailable. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
@@ -16,20 +17,20 @@ export function mapCreativeAssignmentTreatmentV1(
   operation: CreativeAssignmentOperationValueV1,
   effectId: string,
 ): AdjustmentNode | null {
+  const admitted = parseCreativeAssignmentOperationValueV1(operation);
+  if (!admitted) return null;
   if (typeof effectId !== 'string' || effectId.length === 0 || effectId.length > 128) return null;
   let type: AdjustmentNode['type'];
   let params: AdjustmentNode['params'];
-  switch (operation.kind) {
+  switch (admitted.kind) {
     case 'exposure':
-      if (!Number.isSafeInteger(operation.exposureMilliEv) || operation.exposureMilliEv < -2000 || operation.exposureMilliEv > 2000) return null;
       type = 'exposure';
-      params = { exposure: operation.exposureMilliEv / 1000, blackLevel: 0 };
+      params = { exposure: admitted.exposureMilliEv / 1000, blackLevel: 0 };
       break;
     case 'temperature':
-      if (!Number.isSafeInteger(operation.temperaturePermille) || operation.temperaturePermille < -600 || operation.temperaturePermille > 600
-        || operation.tintPermille !== 0) return null;
+      if (admitted.tintPermille !== 0) return null;
       type = 'color-temperature';
-      params = { temperature: operation.temperaturePermille / 1000, tint: 0 };
+      params = { temperature: admitted.temperaturePermille / 1000, tint: 0 };
       break;
     default: return null;
   }

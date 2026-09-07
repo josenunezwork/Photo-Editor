@@ -44,4 +44,14 @@ describe('Creative Partner W1 native treatment mapping', () => {
     expect(mapCreativeAssignmentTreatmentV1(operation, 'e')!.params.exposure).toBe(.25);
     expect(operation.exposureMilliEv).toBe(250);
   });
+
+  it('uses the strict value parser before reading getter-bearing or extended records', () => {
+    let reads = 0;
+    const getter = { kind: 'exposure', get exposureMilliEv() { reads++; return 250; } } as CreativeAssignmentOperationValueV1;
+    expect(mapCreativeAssignmentTreatmentV1(getter, 'e')).toBeNull();
+    expect(reads).toBe(0);
+    const extra = { kind: 'exposure', exposureMilliEv: 250, command: 'unreviewed' } as CreativeAssignmentOperationValueV1;
+    expect(mapCreativeAssignmentTreatmentV1(extra, 'e')).toBeNull();
+    expect(mapCreativeAssignmentTreatmentV1({ kind: 'exposure', exposureMilliEv: -0 }, 'e')).toBeNull();
+  });
 });

@@ -11,7 +11,7 @@ const source = () => createDocument({ id: 'photo', name: 'User source', width: 9
   embeddedColorProfile: Uint8Array.from([3, 6, 9]),
 });
 const region = (): CreativeAssignmentRegionV1 => ({ regionId: 'area', acceptanceId: 'accepted', referenceBranchId: 'reference', referenceFrameId: 'frame',
-  width: 9, height: 5, mapping: 'identity-v1', maskGeneration: 1, maskDigest: 'b'.repeat(64), provenance: 'drawn', polarity: 'edit-inside',
+  width: 9, height: 5, mapping: 'identity-v1', maskGeneration: 1, maskDigest: 'a8:9x5:45:0:0', provenance: 'drawn', polarity: 'edit-inside',
   source: { documentId: 'photo', revision: 1, replacementEpoch: 1, historyEpoch: 1, resourceGeneration: 1, rendererGeneration: 1,
     width: 9, height: 5, sourceDigest, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' },
 });
@@ -23,7 +23,7 @@ const graph = (regional = false): CreativeAssignmentGraphV1 => ({ version: 'crea
   operations: [...globalOperations(), ...(regional ? [{ instanceId: 'area-warmth', scope: { kind: 'region' as const, regionId: 'area' }, kind: 'temperature' as const, temperaturePermille: -120, tintPermille: 0 }] : [])],
   regions: regional ? [region()] : [], protection: null,
 });
-const ids = (regional = false, prefix = 'preview'): CreativeAssignmentNativeIdsV1 => ({ baseLayerId: 'base',
+const ids = (regional = false, prefix = 'preview'): CreativeAssignmentNativeIdsV1 => ({ baseLayerId: 'base', adjustmentLayerId: null,
   globalEffects: [{ instanceId: 'light', effectId: `${prefix}-e` }, { instanceId: 'warmth', effectId: `${prefix}-t` }],
   regionCarriers: regional ? [{ regionId: 'area', layerId: `${prefix}-area`, inheritedEffects: [{ instanceId: 'light', effectId: `${prefix}-ie` }, { instanceId: 'warmth', effectId: `${prefix}-it` }],
     localEffects: [{ instanceId: 'area-warmth', effectId: `${prefix}-local` }] }] : [],
@@ -93,9 +93,20 @@ describe('Creative Partner owned graph compiler', () => {
     expect(zero.document.layers[0]!.effects[1]!.params.temperature).toBe(0);
   });
 
+  it('accepts a privately resolved area bound to a later kept anchor, retaining the immutable base', () => {
+    const request = input(true), prior = compile(input());
+    const anchor = structuredClone(prior.document); anchor.revision = 2;
+    const accepted: CreativeAssignmentRegionV1 = { ...region(), source: { ...region().source, revision: 2, sourceDigest: 'd'.repeat(64) } };
+    const result = compile({ ...request, anchorDocument: anchor, graph: { ...request.graph, regions: [accepted] }, regions: [accepted] });
+    expect(result.document.revision).toBe(2);
+    expect(result.document.layers[1]!.effects.map(effect => effect.params.temperature)).toEqual([undefined, .18, -.12]);
+    expect(request.sourceDocument.revision).toBe(1);
+    expect(request.sourceDocument.layers[0]!.effects).toEqual([]);
+  });
+
   it('represents an explicitly empty treatment without inventing a neutral node', () => {
     const request = input();
-    const result = compile({ ...request, graph: { ...request.graph, operations: [] }, ownedIds: { baseLayerId: 'base', globalEffects: [], regionCarriers: [] } });
+    const result = compile({ ...request, graph: { ...request.graph, operations: [] }, ownedIds: { baseLayerId: 'base', adjustmentLayerId: null, globalEffects: [], regionCarriers: [] } });
     expect(result.document).toEqual(request.sourceDocument);
     expect(result.nativeNodeCount).toBe(0);
   });
@@ -128,7 +139,7 @@ describe('Creative Partner owned graph compiler', () => {
     const request = input(true), accepted = region();
     const wrongRegions: CreativeAssignmentRegionV1[] = [
       { ...accepted, source: { ...accepted.source, revision: 2 } }, { ...accepted, source: { ...accepted.source, sourceTier: 'S2' } },
-      { ...accepted, source: { ...accepted.source, sourceDigest: 'd'.repeat(64) } }, { ...accepted, width: 8 },
+      { ...accepted, source: { ...accepted.source, documentId: 'other-photo' } }, { ...accepted, width: 8 },
       { ...accepted, polarity: 'protect-inside' }, { ...accepted, regionId: 'other' },
     ];
     for (const wrong of wrongRegions) expect(compileCreativeAssignmentGraphV1({ ...request, graph: { ...request.graph, regions: [wrong] }, regions: [wrong] }).code).toBe('refused');
@@ -139,6 +150,7 @@ describe('Creative Partner owned graph compiler', () => {
     const request = input(true), original = request.ownedIds, carrier = original.regionCarriers[0]!;
     const wrong: CreativeAssignmentNativeIdsV1[] = [
       { ...original, baseLayerId: 'missing' },
+      { ...original, adjustmentLayerId: 'unqualified-backdrop' },
       { ...original, globalEffects: original.globalEffects.map(entry => ({ ...entry, effectId: 'same' })) },
       { ...original, regionCarriers: [{ ...carrier, layerId: 'base' }] },
       { ...original, regionCarriers: [{ ...carrier, inheritedEffects: [...carrier.inheritedEffects].reverse() }] },
@@ -147,6 +159,41 @@ describe('Creative Partner owned graph compiler', () => {
     for (const ownedIds of wrong) expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds }).code).toBe('refused');
     const global = input();
     expect(compileCreativeAssignmentGraphV1({ ...global, ownedIds: original }).code).toBe('refused');
+  });
+
+  it('rejects untrusted graph extensions, sparse entries, cycles and invalid digests through CP01', () => {
+    const request = input();
+    const sparse = globalOperations(); delete sparse[0];
+    const invalid: unknown[] = [
+      { ...request.graph, permission: true }, { ...request.graph, sourceDigest: 'not-a-digest' },
+      { ...request.graph, operations: sparse },
+      { ...request.graph, operations: [{ ...request.graph.operations[0], resourceId: 'private' }] },
+      { ...request.graph, operations: [{ ...request.graph.operations[0], exposureMilliEv: 2001 }] },
+      { ...request.graph, operations: [{ ...request.graph.operations[0], exposureMilliEv: NaN }] },
+      { ...request.graph, operations: [{ ...request.graph.operations[0], exposureMilliEv: -0 }] },
+      { ...request.graph, operations: [request.graph.operations[0], request.graph.operations[0]] },
+    ];
+    const cyclic: Record<string, unknown> = { ...request.graph }; cyclic.protection = cyclic; invalid.push(cyclic);
+    for (const bad of invalid) expect(compileCreativeAssignmentGraphV1({ ...request, graph: bad as CreativeAssignmentGraphV1 })).toEqual({ code: 'refused', reason: 'invalid-input' });
+  });
+
+  it('does not invoke accessors in untrusted graph, operation or local native-ID records', () => {
+    const request = input(); let reads = 0;
+    const graphGetter = { ...request.graph, get sourceDigest() { reads++; return sourceDigest; } };
+    const opGetter = { ...request.graph.operations[0], get exposureMilliEv() { reads++; return 250; } };
+    const nativeGetter = { ...request.ownedIds, get baseLayerId() { reads++; return 'base'; } };
+    expect(compileCreativeAssignmentGraphV1({ ...request, graph: graphGetter }).code).toBe('refused');
+    expect(compileCreativeAssignmentGraphV1({ ...request, graph: { ...request.graph, operations: [opGetter as CreativeAssignmentOperationV1] } }).code).toBe('refused');
+    expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds: nativeGetter }).code).toBe('refused');
+    expect(reads).toBe(0);
+  });
+
+  it('requires the native mask digest grammar without treating it as pixel authority', () => {
+    const request = input(true), malformed = { ...region(), maskDigest: 'b'.repeat(64) };
+    expect(compileCreativeAssignmentGraphV1({ ...request, graph: { ...request.graph, regions: [malformed] }, regions: [malformed] })).toEqual({ code: 'refused', reason: 'invalid-input' });
+    // A syntactically valid description can compile. The private host must still
+    // resolve its actual accepted pixels; this result is never an opacity proof.
+    expect(compile(request).code).toBe('compiled');
   });
 });
 

@@ -8,6 +8,7 @@ import type {
 } from './assignmentPorts';
 import type { CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
+import { parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 
 type EffectId = Readonly<{ instanceId: string; effectId: string }>;
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
@@ -27,8 +28,8 @@ function effectIds(input: unknown): readonly EffectId[] | null {
 
 /** Native IDs are a local adapter contract, never provider-selected identifiers. */
 function nativeIds(input: unknown): CreativeAssignmentNativeIdsV1 | null {
-  const record = readExactDataRecord(input, { required: ['baseLayerId', 'globalEffects', 'regionCarriers'] });
-  if (!record || !validId(record.baseLayerId)) return null;
+  const record = readExactDataRecord(input, { required: ['baseLayerId', 'adjustmentLayerId', 'globalEffects', 'regionCarriers'] });
+  if (!record || !validId(record.baseLayerId) || record.adjustmentLayerId !== null) return null;
   const globalEffects = effectIds(record.globalEffects), carriers = readDenseDataArray(record.regionCarriers, 1);
   if (!globalEffects || !carriers) return null;
   const regionCarriers: CreativeAssignmentNativeIdsV1['regionCarriers'][number][] = [];
@@ -42,7 +43,7 @@ function nativeIds(input: unknown): CreativeAssignmentNativeIdsV1 | null {
   const all = [record.baseLayerId, ...globalEffects.map(entry => entry.effectId),
     ...regionCarriers.flatMap(carrier => [carrier.layerId, ...carrier.inheritedEffects.map(entry => entry.effectId), ...carrier.localEffects.map(entry => entry.effectId)])];
   if (new Set(all).size !== all.length) return null;
-  return { baseLayerId: record.baseLayerId, globalEffects, regionCarriers };
+  return { baseLayerId: record.baseLayerId, adjustmentLayerId: null, globalEffects, regionCarriers };
 }
 
 /** Exact trusted-model comparison, including binary profile bytes and absent fields. */
@@ -74,7 +75,8 @@ function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: 
     const operation = operations[index]!, id = ids[index]!;
     const order = operation.kind === 'exposure' ? 0 : operation.kind === 'temperature' ? 1 : -1;
     if (order <= previous || id.instanceId !== operation.instanceId) return null;
-    const node = mapCreativeAssignmentTreatmentV1(operation, id.effectId);
+    const { instanceId: _instance, scope: _scope, ...value } = operation;
+    const node = mapCreativeAssignmentTreatmentV1(value, id.effectId);
     if (!node) return null;
     previous = order; nodes.push(node);
   }
@@ -90,20 +92,22 @@ function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: 
  */
 export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompileInputV1): CreativeAssignmentCompiledV1 | CreativeAssignmentRefusedV1 {
   try {
-    const { sourceDocument: source, anchorDocument: anchor, graph } = input;
+    const { sourceDocument: source, anchorDocument: anchor } = input;
+    const graph = parseCreativeAssignmentGraphV1(input.graph);
+    if (!graph) return refused('invalid-input');
     if (!creativeInitialSourceShapeIsEligibleV1(source)) return refused('unsupported');
     if (anchor.id !== source.id || anchor.width !== source.width || anchor.height !== source.height
       || !Number.isSafeInteger(anchor.revision) || anchor.revision < source.revision || anchor.selection !== null) return refused('stale-source');
     const ids = nativeIds(input.ownedIds);
     if (!ids || ids.baseLayerId !== source.layers[0]!.id) return refused('ownership-changed');
-    if (graph.version !== 'creative-assignment-graph-v1' || !validId(graph.sourceDigest)
-      || graph.operations.length > 8 || graph.regions.length > 1 || graph.protection !== null) return refused('unsupported');
+    if (graph.regions.length > 1 || graph.protection !== null) return refused('unsupported');
     if (!sameModel(graph.regions, input.regions)) return refused('stale-region');
-    if (new Set(graph.operations.map(operation => operation.instanceId)).size !== graph.operations.length
-      || graph.operations.some(operation => !validId(operation.instanceId))) return refused('invalid-input');
     for (const region of graph.regions) {
-      if (region.source.sourceTier !== 'S0' || region.source.sourceDigest !== graph.sourceDigest || region.source.documentId !== source.id
-        || region.source.revision !== source.revision || region.width !== source.width || region.height !== source.height
+      // An area may be accepted against a kept descendant rather than the immutable
+      // initial source. CP02 attests that exact displayed reference and mask; digest
+      // equality with the graph base would incorrectly refuse continued assignments.
+      if (region.source.sourceTier !== 'S0' || region.source.documentId !== source.id
+        || region.source.revision < source.revision || region.source.revision > anchor.revision || region.width !== source.width || region.height !== source.height
         || region.source.width !== source.width || region.source.height !== source.height
         || region.mapping !== 'identity-v1' || region.polarity !== 'edit-inside') return refused('stale-region');
     }
