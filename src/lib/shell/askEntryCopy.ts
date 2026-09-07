@@ -6,6 +6,7 @@ export const ASK_ENTRY_COPY = Object.freeze({
   description: 'Describe a change, then review the draft on your photo',
   offer: 'Continue in Ask…',
   draftOnly: 'Draft only',
+  draftKeyboardHint: 'Enter to draft in Ask',
   searchTitle: 'Search Commands',
   searchLoadFailure: 'Search Commands could not load. Reload the app to restore it.',
   searchDescription: 'Search tools, adjustments, presets, and menu commands. Describe a change in Ask.',

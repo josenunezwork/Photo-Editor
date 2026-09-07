@@ -761,7 +761,8 @@ export function CommandPalette({
               <CornerDownLeft aria-hidden="true" className="h-3 w-3" />
               {showContextualHome
                 ? 'Tab through controls and actions'
-                : footerMeta.runHint}
+                : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
+                  ? ASK_ENTRY_COPY.draftKeyboardHint : footerMeta.runHint}
             </span>
             <span className="flex min-w-0 items-center gap-2">
               {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (

@@ -52,6 +52,7 @@ describe('CommandPalette Ask draft offer', () => {
     expect(row.textContent).toContain(ASK_ENTRY_COPY.offer);
     expect(row.textContent).toContain('“paint a mural on the wall”');
     expect(row.textContent).toContain(ASK_ENTRY_COPY.draftOnly);
+    expect(screen.getByText(ASK_ENTRY_COPY.draftKeyboardHint)).toBeTruthy();
     const options = screen.getAllByRole('option');
     expect(options[options.length - 1]).toBe(row);
   });
