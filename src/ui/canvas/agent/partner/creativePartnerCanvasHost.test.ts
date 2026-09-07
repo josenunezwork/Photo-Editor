@@ -44,7 +44,9 @@ function fixture() {
   };
   mocked.create.mockResolvedValue(adapter);
   const environment = { document, history: createHistoryState(), bridge: {} as LayerResourceBridge, renderer: {} as Compositor, documentEpoch: 0, contextGeneration: 1 };
-  const ports: CreativePartnerCanvasDependenciesV1 = { readEnvironment: () => environment,
+  let admissionAvailable = true;
+  useEditorStore.setState({ document });
+  const ports: CreativePartnerCanvasDependenciesV1 = { readEnvironment: () => admissionAvailable ? environment : null,
     previewTransientDocument: vi.fn(() => ({ code: 'stale' as const })), previewTransientResources: vi.fn(() => ({ code: 'unavailable' as const })), awaitDisplayedTransientFrame: vi.fn(async () => null),
     liveFrame: () => null, markDirty: vi.fn(), requestRegion: vi.fn(async () => null), previewRegion: vi.fn(), subscribeRuntimeInvalidation: () => () => undefined };
   const session = createCreativePartnerCanvasSessionV1(ports); sessions.push(session);
@@ -54,13 +56,13 @@ function fixture() {
     await vi.waitFor(() => expect(session.client.getView().publicationReview).not.toBeNull());
     return session.client.getView().publicationReview!;
   };
-  return { session, adapter, document, environment, ready, originalReview: () => originalReview };
+  return { session, adapter, document, environment, ready, setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; }, originalReview: () => originalReview };
 }
 
 describe('private Creative Partner host boundaries (mock native adapter)', () => {
   it('opens unbound without capture, admission, native work, or document mutation', () => {
-    const before = useEditorStore.getState().document;
     const f = fixture();
+    const before = useEditorStore.getState().document;
     expect(mocked.create).not.toHaveBeenCalled();
     expect(f.session.client.getView().source).toBeNull();
     expect(f.session.client.dispatch({ type: 'submit', text: 'Warmer', context: null })).toEqual({ code: 'refused', reason: 'needs-source' });
@@ -87,6 +89,21 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.adapter.preparePublicationReview).toHaveBeenCalledWith(
       vi.mocked(f.adapter.native.prepare).mock.calls[0]![0], review.branchId,
     );
+  });
+
+  it('retains the exact review during a detached pointer gesture that temporarily closes native admission', async () => {
+    const f = fixture();
+    const review = await f.ready();
+    f.setAdmissionAvailable(false);
+    useEditorStore.setState({ activeTool: 'lasso' });
+    useEditorStore.setState({ viewport: { zoom: 2, panX: 10, panY: 20 } });
+    expect(f.session.client.getView().sourceStatus).toBe('current');
+    expect(f.session.client.getView().publicationReview).toBe(review);
+    expect((await f.session.keep(review)).code).toBe('refused');
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+    f.setAdmissionAvailable(true);
+    await f.session.keep(review);
+    expect(f.adapter.keep).toHaveBeenCalledOnce();
   });
 
   it('invalidates a manually changed photo without inventing a new source or admitting it automatically', async () => {

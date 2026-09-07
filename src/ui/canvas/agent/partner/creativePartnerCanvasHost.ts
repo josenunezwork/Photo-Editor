@@ -146,7 +146,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // Preparing the review in the next microtask observes that settled boundary.
     queueMicrotask(prepareReview);
   });
-  const unsubscribeStore = useEditorStore.subscribe(() => invalidate());
+  const unsubscribeStore = useEditorStore.subscribe((next, previous) => {
+    // Transient pointer/tool/viewport state can temporarily close admission
+    // without changing the source. A detached ring must not invalidate itself.
+    // Native frame and Keep checks still revalidate the full live environment.
+    if (next.document !== previous.document || next.history !== previous.history
+      || next.resourceBridge !== previous.resourceBridge || next.documentReplacementEpoch !== previous.documentReplacementEpoch
+      || (bound && JSON.stringify(next.document) !== boundModel)) invalidate();
+  });
   const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
     recovering = true;
     if (!disposed) { clearRegion(); controller.host.notify({ type: 'source-invalidated', available: false }); }
