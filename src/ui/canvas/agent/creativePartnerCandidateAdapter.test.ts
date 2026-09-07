@@ -57,6 +57,21 @@ async function harness() {
 afterEach(() => useEditorStore.getState().setDocument(null));
 
 describe('Creative Partner private native candidate correlation', () => {
+  it('captures an exact retained frame for a bounded successor request without transferring Keep authority', async () => {
+    const h = await harness(); const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    const successor = { ...r.attempt, attemptId: 'successor', parentBranchId: r.draft.branchId, intentRevision: 2, workEpoch: 2 };
+    const capture = await h.adapter.captureProviderImage({ attempt: successor, role: 'derived', frame: result.frame }, new AbortController().signal);
+    expect(capture.code).toBe('captured'); if (capture.code !== 'captured') throw new Error(capture.reason);
+    expect(capture.part.branchId).toBe(r.draft.branchId); expect(capture.part.frameId).toBe(result.frame.frameId); expect(capture.isCurrent()).toBe(true);
+    expect(h.adapter.preparePublicationReview(successor, r.draft.branchId)).toMatchObject({ code: 'refused' });
+    for (const attempt of [{ ...successor, parentBranchId: 'foreign' }, { ...successor, sessionId: 'foreign' }, { ...successor, workEpoch: 0 }]) {
+      expect((await h.adapter.captureProviderImage({ attempt, role: 'derived', frame: result.frame }, new AbortController().signal)).code).toBe('refused');
+    }
+    h.adapter.dismissPreview(); expect(capture.isCurrent()).toBe(false); h.adapter.dispose();
+  });
+
   it('waits for display, rejects cloned frame/review and consumes exact Keep once', async () => {
     const h = await harness(); const r = await h.request(1);
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);

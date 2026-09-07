@@ -511,10 +511,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const fromCommit = role === 'derived' && input.committedBranchId !== undefined;
       const capturedBranchId = committedBranchId; const capturedAnchorFrameId = committedCaptureFrameId;
       const c = frame ? frames.get(frame) : undefined;
+      const candidateCaptureAttempt = !!attempt && !!c && (same(attempt, c.attempt)
+        || attempt.sessionId === c.attempt.sessionId && attempt.assignmentId === c.attempt.assignmentId
+          && attempt.parentBranchId === c.draft.branchId && attempt.attemptId !== c.attempt.attemptId
+          && attempt.workEpoch >= c.attempt.workEpoch && attempt.intentRevision >= c.attempt.intentRevision && same(attempt.source, c.attempt.source));
       if (!attempt || !['original', 'reference', 'derived'].includes(role) || !same(attempt.source, source)
         || role === 'derived' && (fromCommit
           ? frame !== undefined || !capturedBranchId || input.committedBranchId !== capturedBranchId || !capturedAnchorFrameId
-          : !frame || !c || !same(attempt, c.attempt))
+          : !frame || !c || !candidateCaptureAttempt)
         || role !== 'derived' && (frame !== undefined || input.committedBranchId !== undefined)) return refused('invalid-input');
       const captureSource = source;
       const isCurrent = () => !signal.aborted && anchorCurrent() && source === captureSource
