@@ -23,7 +23,7 @@ import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner
 import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activity/activityCopy';
 import { useLibraryStore } from '@/state/libraryStore';
-import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
+import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
 
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
@@ -242,6 +242,37 @@ describe('Ask series mount and saved Activity', () => {
     expect(seriesHost.get).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: SERIES_COPY.prepare })).toBeNull();
     expect(document.querySelector('[data-series-launch="true"]')).toBeNull();
+  });
+});
+
+describe('Ask written intention dispatch', () => {
+  function intentionSession(view: CreativeAssignmentViewV1) {
+    const dispatch = vi.fn<(input: unknown) => { code: 'accepted' | 'queued' } | { code: 'refused'; reason: 'busy' }>(() => ({ code: 'accepted' }));
+    const session = { client: { getView: () => view, subscribe: () => () => undefined, dispatch } } as unknown as CreativePartnerCanvasSessionV1;
+    return { session, dispatch, view };
+  }
+
+  it('steers an existing assignment and submits a first request through the real coordinator', () => {
+    const continued = intentionSession(creativeAssignmentViewFixtureV1());
+    expect(dispatchWrittenIntentionV1(continued.session, '  Keep skin natural  ')).toEqual({ used: true, refusal: null });
+    expect(continued.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'steer', text: 'Keep skin natural', context: continued.view.inputContext });
+    const first = intentionSession(creativeAssignmentViewFixtureV1({ brief: null }));
+    first.dispatch.mockReturnValue({ code: 'queued' });
+    expect(dispatchWrittenIntentionV1(first.session, 'Keep skin natural')).toEqual({ used: true, refusal: null });
+    expect(first.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: 'Keep skin natural', context: first.view.inputContext });
+  });
+
+  it('reports a refusal and never dispatches without a live session, words or an input context', () => {
+    const refused = intentionSession(creativeAssignmentViewFixtureV1());
+    refused.dispatch.mockReturnValue({ code: 'refused', reason: 'busy' });
+    expect(dispatchWrittenIntentionV1(refused.session, 'Keep skin natural')).toEqual({ used: false, refusal: 'busy' });
+    const unbound = intentionSession(creativeAssignmentViewFixtureV1({ inputContext: null }));
+    expect(dispatchWrittenIntentionV1(unbound.session, 'Keep skin natural')).toEqual({ used: false, refusal: null });
+    expect(unbound.dispatch).not.toHaveBeenCalled();
+    const blank = intentionSession(creativeAssignmentViewFixtureV1());
+    expect(dispatchWrittenIntentionV1(blank.session, '   ')).toEqual({ used: false, refusal: null });
+    expect(blank.dispatch).not.toHaveBeenCalled();
+    expect(dispatchWrittenIntentionV1(null, 'Keep skin natural')).toEqual({ used: false, refusal: null });
   });
 });
 

@@ -4,7 +4,7 @@ import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/par
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
-import type { ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentRefusalV1, ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { useAskWorkspaceDraftStore, consumeAskWorkspaceDraft, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -70,6 +70,25 @@ function SavedSeriesReviewBody({ entry, onReturn }: Readonly<{ entry: SavedSerie
     <SeriesResultReview targets={entry.targets} partial={entry.card.partial} />
     <button type="button" className={ASK_CONTROL_CLASS} onClick={onReturn}>{ASK_COPY.returnToConversation}</button>
   </section>;
+}
+
+/**
+ * A saved written intention becomes this assignment's live request through the real
+ * coordinator: a correction when a brief already exists, otherwise the first request.
+ * It never admits a source of its own, never saves a preference, and never touches
+ * the composer — unsent words belong to the person, not to this action.
+ */
+export function dispatchWrittenIntentionV1(live: CreativePartnerCanvasSessionV1 | null, text: string):
+Readonly<{ used: boolean; refusal: CreativeAssignmentRefusalV1 | null }> {
+  const value = text.trim();
+  if (!live || !value) return { used: false, refusal: null };
+  const current = live.client.getView();
+  const context = current.inputContext;
+  if (!context) return { used: false, refusal: null };
+  const result = live.client.dispatch(current.brief
+    ? { type: 'steer', text: value, context } : { type: 'submit', text: value, context });
+  if (result.code === 'refused') return { used: false, refusal: result.reason };
+  return { used: result.code === 'accepted' || result.code === 'queued', refusal: null };
 }
 
 export interface CreativePartnerWorkspaceHostProps {
@@ -188,10 +207,19 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     setPeekRequested(false);
     returnToWorkspace();
   };
+  const recordMessage = (text: string) => {
+    setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text }]);
+  };
   const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>) => {
-    setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text: input.text }]);
+    recordMessage(input.text);
     // Clear only the words actually submitted; newer typing always survives.
     setDraft(current => current.text === input.text ? { text: '', context: null } : current);
+  };
+  const useWrittenIntentionForEdit = (text: string): boolean => {
+    const outcome = dispatchWrittenIntentionV1(sessionRef.current, text);
+    if (outcome.refusal) setFailure(ASK_REFUSAL_COPY[outcome.refusal]);
+    if (outcome.used) recordMessage(text.trim());
+    return outcome.used;
   };
   const admitSource = async (): Promise<boolean> => {
     const live = sessionRef.current;
@@ -347,6 +375,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             canCaptureDirection={session.context.canCaptureDirection()} captureUnavailableReason={COPY.directionUnavailable}
             consumedManifest={consumedContext?.manifest ?? null}
             consumedDependencies={consumedContext?.dependencies ?? []}
+            onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
+            /* The CP taste flow writes no witnessed comparison event, so no compared
+               choice has real provenance here. Fabricating one is refused by storage. */
+            comparedChoice={null}
             onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session && <DemonstrationHistoryPanel controller={session.demonstration}
           onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
           onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button>
