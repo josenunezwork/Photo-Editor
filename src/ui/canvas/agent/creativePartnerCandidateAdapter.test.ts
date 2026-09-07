@@ -82,6 +82,21 @@ describe('Creative Partner private native candidate correlation', () => {
     expect(h.adapter.preparePublicationReview(a.attempt, a.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
     h.adapter.dispose();
   });
+  it('keeps the last checked draft when a replacement fails graph admission', async () => {
+    const h = await harness(); const a = await h.request(1); const pending = h.adapter.native.prepare(a.attempt, a.draft, a.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    const b = await h.request(2);
+    expect((await h.adapter.native.prepare(b.attempt, { ...b.draft, graphDigest: 'f'.repeat(64) }, b.controller.signal)).code).toBe('refused');
+    expect(h.adapter.isFrameCurrent(result.frame)).toBe(true);
+    expect(h.adapter.preparePublicationReview(a.attempt, a.draft.branchId)).not.toHaveProperty('code'); h.adapter.dispose();
+  });
+  it('stops a pending display and ignores its late completion', async () => {
+    const h = await harness(); const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); const lease = h.lease(); r.controller.abort(); h.present(lease);
+    expect((await pending).code).toBe('refused'); expect(h.adapter.native.isCurrent(r.attempt)).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
+  });
   it('copies proposed graph data before hashing yields', async () => {
     const h = await harness(); const r = await h.request(1); const alias: CreativeAssignmentDraftV1 = structuredClone(r.draft);
     const pending = h.adapter.native.prepare(r.attempt, alias, r.controller.signal);

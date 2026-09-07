@@ -99,6 +99,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   let disposed = false;
   let recovery = false;
   let epoch = 0;
+  let preparationEpoch = 0;
   let active: Candidate | null = null;
   let committedIds: CreativeAssignmentNativeIdsV1 | null = null;
   let committedMask: Mask | null = null;
@@ -127,7 +128,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   };
   const current = (c: Candidate) => anchorCurrent() && !c.controller.signal.aborted && c.epoch === epoch
     && c.anchor.document === anchor.document && c.anchor.history === anchor.history && JSON.stringify(c.compiled.document) === c.model
-    && c.masks.every(m => masks.get(m.region.acceptanceId) === m && reviewedSelectionAlpha8DigestV1(m.region.width, m.region.height, m.alpha8) === m.region.maskDigest);
+    && c.masks.every(m => masks.get(m.region.acceptanceId) === m);
   const absent = (c: Candidate) => c.compiled.resourcePlan.every(r => renderer.layerResourceAbsent(r.targetLayerId));
   const clear = (c: Candidate): boolean => {
     if (!c.lease) return true;
@@ -234,11 +235,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const adapter: CreativePartnerCandidateAdapterV1 = {
     native: {
       async prepare(inputAttempt, inputDraft, signal) {
-        const invocation = ++epoch;
-        for (const c of candidates.values()) release(c);
+        const invocation = ++preparationEpoch;
         const attempt = parseCreativeAssignmentAttemptV1(inputAttempt);
         const draft = await verifyCreativeAssignmentDraftV1(inputDraft);
-        if (signal.aborted || invocation !== epoch) return refused('cancelled');
+        if (signal.aborted || invocation !== preparationEpoch) return refused('cancelled');
         if (!attempt || !draft || !anchorCurrent() || !same(attempt.source, source) || draft.sourceDigest !== sourceDigest
           || draft.assignmentId !== attempt.assignmentId || draft.intentRevision !== attempt.intentRevision || draft.parentBranchId !== attempt.parentBranchId) return refused('stale-attempt');
         if (draft.graph.protection || draft.graph.regions.length > 1) return refused('unsupported');
@@ -248,9 +248,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const nativeIds = ids(draft.graph, false);
         const compiled = ports.compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: draft.graph, ownedIds: nativeIds, regions: draft.graph.regions });
         if (compiled.code !== 'compiled') return compiled;
+        if (!anchorCurrent() || signal.aborted || invocation !== preparationEpoch) return refused('stale-attempt');
+        // Admission failures retain the previous checked draft. Only a valid replacement revokes its frame.
+        epoch++;
+        for (const retained of candidates.values()) release(retained);
         const controller = new AbortController();
         const c: Candidate = { inputAttempt, attempt, draft, ids: nativeIds, compiled, anchor, masks: accepted as Mask[], controller,
-          detach: () => signal.removeEventListener('abort', abort), epoch: invocation, model: JSON.stringify(compiled.document),
+          detach: () => signal.removeEventListener('abort', abort), epoch, model: JSON.stringify(compiled.document),
           lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false };
         const abort = () => { controller.abort(); clear(c); };
         signal.addEventListener('abort', abort, { once: true });
@@ -272,7 +276,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!c || !region || !adapter.isFrameCurrent(input.frame) || signal.aborted || !same(region.source, c.attempt.source)
         || region.referenceBranchId !== c.draft.branchId || region.referenceFrameId !== input.frame.frameId
         || region.width !== sourceDocument.width || region.height !== sourceDocument.height || region.polarity !== 'edit-inside'
-        || committedMask !== null || masks.size >= 3) return refused('stale-region');
+        || committedMask !== null || masks.size >= 1) return refused('stale-region');
       if (!(input.alpha8 instanceof Uint8Array) || !(input.alpha8.buffer instanceof ArrayBuffer)
         || masks.has(region.acceptanceId)) return refused('invalid-input');
       const bytes = new Uint8Array(input.alpha8.length); bytes.set(input.alpha8);
