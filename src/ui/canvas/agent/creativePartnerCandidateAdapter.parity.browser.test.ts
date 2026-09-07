@@ -4,12 +4,12 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 /** Native adapter qualification. The mounted Canvas/Ask handoff is a separate CP19 browser gate. */
 describe('Creative Partner native candidate, proof and history', () => {
-  it.each([false, true])('keeps regional/global successors with actual native proof and replays after close (RGBA8=%s)', async (forceRgba8) => {
+  it.each([false, true].flatMap(forceRgba8 => (['basic', 'gaussian', 'sharpen'] as const).map(recipe => ({ forceRgba8, recipe }))))('qualifies native regional/history/capture behavior or refuses its closed-envelope limit ($recipe, RGBA8=$forceRgba8)', async ({ forceRgba8, recipe }) => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
-      const result = await page.evaluate(async fallback => {
+      const result = await page.evaluate(async ({ fallback, recipe }) => {
         const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
         const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
         const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
@@ -78,7 +78,14 @@ describe('Creative Partner native candidate, proof and history', () => {
           const n = ++revision;
           const graph: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: originalDigest,
             operations: [{ instanceId: 'global-exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 250 },
+              ...(recipe !== 'basic' ? [{ instanceId: 'contrast', scope: { kind: 'whole-photo' as const }, kind: 'brightness-contrast' as const, brightnessPermille: 80, contrastPermille: -90 }] : []),
               { instanceId: 'global-temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: temperature, tintPermille: 0 },
+              ...(recipe !== 'basic' ? [
+                { instanceId: 'vibrance', scope: { kind: 'whole-photo' as const }, kind: 'vibrance' as const, vibrancePermille: 120, saturationPermille: -40 },
+                { instanceId: 'clarity', scope: { kind: 'whole-photo' as const }, kind: 'clarity' as const, amountPermille: 110, radiusPixels: 2 },
+                ...(recipe === 'gaussian' ? [{ instanceId: 'soften', scope: { kind: 'whole-photo' as const }, kind: 'gaussian-blur' as const, stdDevMilliPixels: 1250 }]
+                  : [{ instanceId: 'detail', scope: { kind: 'whole-photo' as const }, kind: 'sharpen' as const, stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 30 }]),
+              ] : []),
               ...(region ? [{ instanceId: 'local-temperature', scope: { kind: 'region' as const, regionId: region.regionId }, kind: 'temperature' as const, temperaturePermille: -120, tintPermille: 0 }] : [])],
             regions: region ? [region] : [], protection: null };
           const attempt: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentAttemptV1 = { sessionId: 'session', assignmentId: 'assignment', intentRevision: n,
@@ -97,10 +104,21 @@ describe('Creative Partner native candidate, proof and history', () => {
           const capture = await adapter.captureComparison(global.result.frame, new AbortController().signal, 0);
           if (capture.code !== 'captured' || !preview) throw new Error('Native comparison capture refused');
           const captureOracle = renderer.readCompositePixelsSrgb(preview).data;
-          const captureMatches = capture.pixels.data.every((value, index) => {
-            const row = Math.floor(index / (width * 4)); const channel = index % (width * 4);
-            return value === captureOracle[(height - 1 - row) * width * 4 + channel];
-          });
+          const providerOriginal = await adapter.captureProviderImage({ attempt: global.attempt, role: 'original' }, new AbortController().signal);
+          const providerReference = await adapter.captureProviderImage({ attempt: global.attempt, role: 'reference' }, new AbortController().signal);
+          const providerDerived = await adapter.captureProviderImage({ attempt: global.attempt, role: 'derived', frame: global.result.frame }, new AbortController().signal);
+          if (providerOriginal.code !== 'captured' || providerReference.code !== 'captured' || providerDerived.code !== 'captured') throw new Error('Provider native capture refused');
+          const originalReferenceMatches = providerOriginal.part.digest === providerReference.part.digest;
+          const derivedDiffers = providerDerived.part.digest !== providerReference.part.digest;
+          const image = await createImageBitmap(await (await fetch(providerDerived.capture.dataUrl)).blob());
+          const providerDimensions = [image.width, image.height]; image.close();
+          const originalImage = await createImageBitmap(await (await fetch(providerOriginal.capture.dataUrl)).blob());
+          const decodedCanvas = new OffscreenCanvas(width, height); const decodedContext = decodedCanvas.getContext('2d')!;
+          decodedContext.drawImage(originalImage, 0, 0); originalImage.close();
+          const decodedOriginal = decodedContext.getImageData(0, 0, width, height).data;
+          const originalTopCornerError = Math.abs(decodedOriginal[0]! - pixels[0]!);
+          const originalBottomCornerError = Math.abs(decodedOriginal[(height - 1) * width * 4]! - pixels[(height - 1) * width * 4]!);
+          const captureMatches = capture.pixels.data.every((value, index) => value === captureOracle[index]);
           const alpha8 = Uint8Array.from({ length: width * height }, (_, i) => [0, 255, 32, 170, 0, 85, 255][i % 7]!);
           const adopted = await adapter.adoptRegion({ frame: global.result.frame, alpha8,
             region: { regionId: 'region', acceptanceId: 'accepted-region', source: global.attempt.source, referenceBranchId: global.result.draft.branchId,
@@ -108,13 +126,34 @@ describe('Creative Partner native candidate, proof and history', () => {
               maskDigest: maskDigest.reviewedSelectionAlpha8DigestV1(width, height, alpha8)!, provenance: 'drawn', polarity: 'edit-inside' } }, new AbortController().signal);
           if (adopted.code !== 'accepted') throw new Error(`Adoption: ${adopted.reason}`);
           alpha8.fill(255); // Neither the native preview nor History may share these caller bytes.
-          const first = await request(180, adopted.region);
+          let first: Awaited<ReturnType<typeof request>>;
+          try { first = await request(180, adopted.region); }
+          catch (error) {
+            if (fallback || recipe !== 'sharpen' || !(error instanceof Error) || error.message !== 'Preparation 2: proof-unavailable') throw error;
+            renderer.invalidate();
+            const nativeGlobal = renderer.captureCreativeNativeSnapshot({ ...source, layers: [{ ...source.layers[0]!, effects: [
+              { id: 'range-exposure', type: 'exposure', params: { exposure: 0.25, blackLevel: 0 }, enabled: true, opacity: 1 },
+              { id: 'range-contrast', type: 'brightness-contrast', params: { brightness: 0.08, contrast: -0.09 }, enabled: true, opacity: 1 },
+              { id: 'range-temperature', type: 'color-temperature', params: { temperature: 0.18, tint: 0 }, enabled: true, opacity: 1 },
+              { id: 'range-vibrance', type: 'vibrance', params: { vibrance: 0.12, saturation: -0.04 }, enabled: true, opacity: 1 },
+              { id: 'range-clarity', type: 'clarity', params: { amount: 0.11, radius: 2 }, enabled: true, opacity: 1 },
+              { id: 'range-sharpen', type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0.03 }, enabled: true, opacity: 1 },
+            ] }] });
+            if (!nativeGlobal) throw new Error('Negative-range diagnostic unavailable');
+            let minimum = Infinity;
+            for (let index = 0; index < nativeGlobal.data.length; index++) if (index % 4 !== 3) minimum = Math.min(minimum, nativeGlobal.data[index]!);
+            return { kind: 'closed-envelope-refusal' as const, minimum, count: store.useEditorStore.getState().history.undoStack.length,
+              sourceUnchanged: store.useEditorStore.getState().document === source, recoveries };
+          }
           const review = adapter.preparePublicationReview(first.attempt, first.result.draft.branchId);
           if ('code' in review) throw new Error(`Review: ${review.reason}`);
           const forgedReview = await adapter.keep({ ...review });
           const firstKeep = await adapter.keep(review);
           if (firstKeep.code !== 'committed') throw new Error(`Keep1: ${firstKeep.code}`);
           const firstPixels = read();
+          const keptCapture = await adapter.captureProviderImage({ attempt: { ...first.attempt, source: adapter.getSource(), attemptId: 'after-keep-capture' },
+            role: 'derived', committedBranchId: first.result.draft.branchId }, new AbortController().signal);
+          if (keptCapture.code !== 'captured') throw new Error(`Kept capture: ${keptCapture.reason}`);
           const firstIds = store.useEditorStore.getState().document!.layers.map(l => l.id);
           const second = await request(40, adopted.region);
           const secondReview = adapter.preparePublicationReview(second.attempt, second.result.draft.branchId);
@@ -131,14 +170,20 @@ describe('Creative Partner native candidate, proof and history', () => {
           const absent = renderer.layerResourceAbsent(firstIds[1]!);
           store.useEditorStore.getState().redo(); const redoFirst = read();
           store.useEditorStore.getState().redo(); const redoSecond = read();
-          return { float: renderer.deepColorReadbackSupported(), sourceUnchanged: JSON.stringify(source) === sourceModel,
+          return { kind: 'qualified' as const, float: renderer.deepColorReadbackSupported(), sourceUnchanged: JSON.stringify(source) === sourceModel,
             sourcePixels, firstPixels, secondPixels, undoSecond, undoFirst, redoFirst, redoSecond, absent, firstIds, secondIds,
-            count, counts, captureMatches, forgedFrameAccepted, forgedReview, repeated, evidenceKinds: second.result.evidence.map(e => e.channel === 'mechanical' ? e.kind : e.channel), recoveries };
+            count, counts, originalTopCornerError, originalBottomCornerError, originalReferenceMatches, derivedDiffers, providerDimensions, captureMatches, forgedFrameAccepted, forgedReview, repeated, evidenceKinds: second.result.evidence.map(e => e.channel === 'mechanical' ? e.kind : e.channel), recoveries };
         } finally { adapter.dispose(); store.useEditorStore.getState().setDocument(null); renderer.dispose(); }
-      }, forceRgba8);
+      }, { fallback: forceRgba8, recipe });
+      if (result.kind === 'closed-envelope-refusal') {
+        expect(forceRgba8).toBe(false); expect(recipe).toBe('sharpen'); expect(result.minimum).toBeLessThan(0);
+        expect(result.count).toBe(0); expect(result.sourceUnchanged).toBe(true); expect(result.recoveries).toEqual([]); return;
+      }
       expect(result.float).toBe(!forceRgba8); expect(result.sourceUnchanged).toBe(true);
       expect(result.captureMatches).toBe(true); expect(result.forgedFrameAccepted).toBe(false); expect(result.forgedReview.code).toBe('refused'); expect(result.repeated.code).toBe('refused');
-      expect(result.count).toBe(2); expect(result.counts).toEqual([2, 3]); expect(result.firstIds).toEqual(result.secondIds);
+      expect(result.originalTopCornerError).toBeLessThanOrEqual(6); expect(result.originalBottomCornerError).toBeLessThanOrEqual(6);
+      expect(result.originalReferenceMatches).toBe(true); expect(result.derivedDiffers).toBe(true); expect(result.providerDimensions).toEqual([9, 5]);
+      expect(result.count).toBe(2); expect(result.counts).toEqual(recipe === 'basic' ? [2, 3] : [6, 7]); expect(result.firstIds).toEqual(result.secondIds);
       expect(result.evidenceKinds).toEqual(['whole-photo-exact', 'preserve-complement']);
       expect(result.firstPixels).not.toEqual(result.secondPixels); expect(result.undoSecond).toEqual(result.firstPixels);
       expect(result.undoFirst).toEqual(result.sourcePixels); expect(result.redoFirst).toEqual(result.firstPixels); expect(result.redoSecond).toEqual(result.secondPixels);

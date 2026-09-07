@@ -317,9 +317,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const captured = renderer.captureCompositeSample(document, edge);
     if (!Number.isSafeInteger(captured.width) || !Number.isSafeInteger(captured.height) || captured.width < 1 || captured.height < 1
       || Math.max(captured.width, captured.height) > edge || captured.data.length !== captured.width * captured.height * 4) throw new Error('cp-capture-invalid');
-    const data = new Uint8Array(captured.data.length);
-    const rowBytes = captured.width * 4;
-    for (let y = 0; y < captured.height; y++) data.set(captured.data.subarray(y * rowBytes, (y + 1) * rowBytes), (captured.height - 1 - y) * rowBytes);
+    // Compositor's sRGB readback shader has already converted native lower-left rows to top-left.
+    const data = captured.data.slice();
     return { width: captured.width, height: captured.height, data };
   }
   function pngDataUrl(png: Uint8Array) {

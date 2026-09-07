@@ -168,12 +168,12 @@ describe('Creative Partner private native candidate correlation', () => {
     expect((await h.adapter.captureComparison(result.frame, r.controller.signal, 512 * 1024 * 1024)).code).toBe('refused');
     const captured = await h.adapter.captureComparison(result.frame, r.controller.signal, 0);
     if (captured.code !== 'captured') throw new Error(captured.reason);
-    expect(Array.from(captured.pixels.data.slice(0, 4))).toEqual([70, 80, 90, 255]);
+    expect(Array.from(captured.pixels.data.slice(0, 4))).toEqual([50, 60, 70, 255]);
     expect(captured.thumbnail.imageUrl).toMatch(/^data:image\/png;base64,/);
     captured.pixels.data.fill(0);
     const second = await h.adapter.captureComparison(result.frame, r.controller.signal, 16);
     if (second.code !== 'captured') throw new Error(second.reason);
-    expect(second.pixels.data[0]).toBe(70);
+    expect(second.pixels.data[0]).toBe(50);
     h.adapter.dismissPreview();
     expect((await h.adapter.captureComparison(result.frame, r.controller.signal, 0)).code).toBe('refused'); h.adapter.dispose();
   });
