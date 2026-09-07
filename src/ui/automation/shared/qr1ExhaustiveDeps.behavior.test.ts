@@ -18,7 +18,7 @@ function sourceRegion(
 }
 
 describe('QR1a behavior-bearing hook dependencies', () => {
-  it('applies a pending Agent Run goal draft only when its sequence or lock changes', () => {
+  it('applies a pending Agent Run goal draft only when its sequence, lock, or recipient activity changes', () => {
     const workspace = source('../agentRun/AgentRunWorkspace.tsx');
     const effect = sourceRegion(
       workspace,
@@ -26,7 +26,14 @@ describe('QR1a behavior-bearing hook dependencies', () => {
       'const startContinuation = () =>',
     );
 
-    expect(effect).toContain('}, [pendingGoalDraftSeq, goalLocked]);');
+    // `524c2233` added the hidden-recipient guard, so the effect now also reads the
+    // `recipientActive` prop and must re-run when a hidden legacy recipient becomes
+    // visible. Those three are every reactive value the effect body reads: the two
+    // deliberate exclusions (render-local `updateGoal`, stable `focus` registry) stay
+    // justified by the retained `eslint-disable` comment above the list.
+    expect(effect).toContain(
+      '}, [pendingGoalDraftSeq, goalLocked, recipientActive]);',
+    );
   });
 
   it('resets Agent Output review state once per route task, not per render helper identity', () => {
