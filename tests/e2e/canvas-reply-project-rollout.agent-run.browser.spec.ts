@@ -431,6 +431,38 @@ test(story === 'changed-anchor' ? 'refuses fresh remaining acceptance when the e
   await page.setViewportSize({ width: 390, height: 844 });
   const marks = page.getByRole('region', { name: 'Agent Preview Controls' });
   if (await marks.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).isVisible()) await marks.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).click();
+  /*
+   * R93 — Stop races a runner that is already committing targets, and on a
+   * loaded machine it lost: all three accepted targets committed before the
+   * click landed, so the job truthfully read `succeeded` and the case proved
+   * nothing about Stop. The repair is a thing a person does, not a hook into
+   * the product, and it softens no assertion: bring the Stop control into
+   * view and prove it live BEFORE the acceptance press, so that afterwards
+   * the gesture is one locator resolution and one dispatch.
+   *
+   * Measured on this machine: warmed, the press lands 36 ms after the
+   * submission is displayed; unwarmed it took 292 ms, because a cold press
+   * must also scroll, wait for enablement and wait for a stable box. The
+   * three 1024×1024 targets take ~1.09 s to commit (~350 ms each, the first
+   * at ~0.38 s), so the warmed press has a ~30× margin — and, decisively, it
+   * lands before the runner saturates the page's main thread, which is the
+   * thread Playwright's own actionability polling needs. Every attempt to
+   * delay the press until a target had committed re-entered that contention
+   * and lost the race again on a loaded machine (`diag-timeline.log`,
+   * `r93-both-cases-1.log`).
+   *
+   * How many targets have committed by then is still the machine's business,
+   * and the assertions below deliberately do not fix it: what is now
+   * deterministic is that the press lands while accepted work remains, so the
+   * job parks as `interrupted` and every uncommitted source is preserved.
+   */
+  const stopControl = stopRemaining
+    ? workspace.getByRole('button', { name: INTENT.change, exact: true })
+    : null;
+  if (stopControl) {
+    await stopControl.scrollIntoViewIfNeeded();
+    await expect(stopControl).toBeEnabled();
+  }
   await manifest.getByRole('button', { name: MANIFEST.accept(stopRemaining ? 3 : 1), exact: true }).click();
   await expect(manifest.getByText(MANIFEST.submitted)).toBeVisible();
   if (stopRemaining) {
