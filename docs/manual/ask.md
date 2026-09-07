@@ -88,8 +88,9 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
    *Assignment photo*). When the scope is an area, **Use Whole Photo** returns it to the whole
    photo. **Close Ask** sits at the end of the row.
 
-   Below that: the view switcher (**Conversation**, **Context**, **Activity**), the two escapes
-   **Show Editor Panels** and **View Photo**, and the **Involvement** control.
+   Below that: the view switcher (**Conversation**, **Context**, **Activity**), the escapes
+   **Show Editor Panels** and, where Ask is a sheet over the canvas, **View Photo**, and the
+   **Involvement** control.
 
 2. **The status band.** One line of stage text, the review and area controls that apply right now,
    and one live status region that speaks refusals and announcements. This is also where
@@ -110,9 +111,9 @@ the very same text field comes back, caret included. While the editor panels are
 strip stays over the canvas with the current stage text, an **Open Ask** button to come back, and
 **Stop** when stopping is available.
 
-**View Photo** asks for that same uncovered view of the photo. Where Ask is a sheet over the
-canvas, the sheet steps back to the strip; where it is a column beside the canvas, the photo is
-already in view.
+**View Photo** asks for that same uncovered view of the photo: the sheet steps back to the strip.
+It appears only where a surface is actually covering the canvas — beside the column the photo is
+already in view, so the control is not offered.
 
 ---
 
@@ -277,11 +278,13 @@ asserted up front — *Exact preservation is reported by the check that runs bef
 
 - **Update Protected Appearance** proposes a newer appearance and shows it beside the current one:
   *This is the appearance a protection update would keep. Nothing changes until you accept it.*
-  Accept with **Use This Appearance** or decline with **Keep the Current Reference**.
-- **Release Protection** ends it. The block goes back to offering **Protect This Area**; nothing
-  else is removed.
+  Accept with **Use This Appearance** or decline with **Keep the Current Reference**. Once you
+  accept, the block says *The protected appearance now names the photo you just accepted.*
+- **Release Protection** ends it. The block says *Protection released. Later corrections can change
+  this area again.*, goes back to offering **Protect This Area**, and removes nothing else.
 - A native **Undo** that removes the kept appearance a protection names also ends the protection,
-  because the appearance it pointed at no longer exists. Re-protecting afterwards is one click.
+  because the appearance it pointed at no longer exists — and it is announced the same way.
+  Re-protecting afterwards is one click.
 
 When protection is not possible the block says why and states plainly that
 *Nothing was removed. Your reviewed areas and every kept edit are unchanged.* — for example
