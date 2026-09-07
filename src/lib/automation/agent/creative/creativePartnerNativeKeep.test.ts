@@ -1,0 +1,87 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
+import { creativeAssignmentAttemptFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerResourceOwnerV1 } from './creativePartnerNativePorts';
+import { createCreativePartnerNativeKeepV1, type CreativePartnerNativeKeepPortsV1 } from './creativePartnerNativeKeep';
+
+async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}) {
+  const document = createDocument({ id: 'document-1', name: 'Photo', width: 9, height: 5,
+    layers: [createRasterLayer({ id: 'base', name: 'Base', width: 9, height: 5 })], activeLayerId: 'base' });
+  useEditorStore.getState().setDocument(document);
+  const attempt = creativeAssignmentAttemptFixtureV1();
+  const draft = (await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId, branchId: 'branch-1', parentBranchId: null,
+    intentRevision: 1, graph: { version: 'creative-assignment-graph-v1', sourceDigest: attempt.source.sourceDigest,
+      operations: [{ instanceId: 'temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 100, tintPermille: 0 }], regions: [], protection: null } }))!;
+  const ids: CreativeAssignmentNativeIdsV1 = { adjustmentLayerId: null, baseLayerId: 'base', globalEffects: [{ instanceId: 'temperature', effectId: 'preview-temperature' }], regionCarriers: [] };
+  const compileInput = { sourceDocument: document, anchorDocument: document, graph: draft.graph, ownedIds: ids, regions: [] };
+  const preview = CREATIVE_ASSIGNMENT_COMPILER_V1.compile(compileInput); if (preview.code !== 'compiled') throw new Error(preview.reason);
+  const controller = new AbortController();
+  const review = { reviewId: 'review-1', branchId: 'branch-1', graphDigest: draft.graphDigest, source: attempt.source, finalFrameId: 'frame-1', proofDigests: ['a'.repeat(64)], destination: 'active-document' as const, count: 1 as const };
+  const p: CreativePartnerKeepPreparationV1 = { review, attempt, draft, compileInput, preview, previewIds: ids,
+    commitIds: { ...ids, globalEffects: [{ instanceId: 'temperature', effectId: 'kept-temperature' }] },
+    anchor: { document, history: useEditorStore.getState().history, renderer: {}, bridge: {}, documentEpoch: 1, contextGeneration: 1 }, masks: [], signal: controller.signal };
+  const ticket = { token: {} };
+  const entries = new WeakMap<object, CreativePartnerKeepPreparationV1>([[ticket.token, p]]);
+  const ports: CreativePartnerNativeKeepPortsV1 = { compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
+    claim: t => { const found = entries.get(t.token); entries.delete(t.token); return found ?? null; }, isCurrent: () => true,
+    releasePreview: vi.fn(() => true), resources: () => null, onRecovery: vi.fn(), onPublication: vi.fn(),
+    gate: { runExclusive: async action => action() }, ...overrides };
+  return { p, ports, ticket, controller, document, keep: createCreativePartnerNativeKeepV1(ports) };
+}
+afterEach(() => useEditorStore.getState().setDocument(null));
+
+describe('Creative Partner exact native Keep ticket', () => {
+  it('rebuilds the closed graph, publishes once and records one reversible command', async () => {
+    const h = await harness(); const result = await h.keep(h.ticket);
+    expect(result.code).toBe('committed');
+    if (result.code !== 'committed') throw new Error('missing publication');
+    expect(result.recoveryRequired).toBe(false); expect(result.checkpoint).not.toBeNull();
+    const state = useEditorStore.getState(); expect(state.history.undoStack).toHaveLength(1);
+    expect(state.document!.layers[0]!.effects[0]!.id).toBe('kept-temperature');
+    expect(h.document.layers[0]!.effects).toHaveLength(0);
+    state.undo(); expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(0);
+    useEditorStore.getState().redo(); expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(1);
+    expect(await h.keep(h.ticket)).toEqual({ code: 'refused', reason: 'publication-refused' });
+  });
+  it('does not accept a cloned token or caller-chosen after-document', async () => {
+    const h = await harness(); expect(await h.keep({ token: {} })).toEqual({ code: 'refused', reason: 'publication-refused' });
+    h.p.preview.document.layers[0]!.name = 'Injected';
+    expect(await h.keep(h.ticket)).toEqual({ code: 'refused', reason: 'stale-frame' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+  it('consumes a stale queued attempt without publication', async () => {
+    const h = await harness({ gate: { runExclusive: async action => { useEditorStore.getState().setDocument(null); return action(); } } });
+    expect((await h.keep(h.ticket)).code).toBe('refused');
+    expect(await h.keep(h.ticket)).toEqual({ code: 'refused', reason: 'publication-refused' });
+    expect(h.ports.releasePreview).not.toHaveBeenCalled();
+  });
+  it('rejects alias mutation introduced after rebuilding', async () => {
+    const state: { preparation: CreativePartnerKeepPreparationV1 | null } = { preparation: null };
+    const h = await harness({ resources: () => { state.preparation!.preview.document.name = 'Changed while preparing'; return null; } }); state.preparation = h.p;
+    expect(await h.keep(h.ticket)).toEqual({ code: 'refused', reason: 'stale-frame' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+  it('records an exact commit even when Stop arrives in its synchronous observer', async () => {
+    const state: { stop: AbortController | null } = { stop: null }; const h = await harness({ onPublication: () => state.stop!.abort() }); state.stop = h.controller;
+    const result = await h.keep(h.ticket); expect(result.code).toBe('committed');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1); expect(h.ports.onRecovery).not.toHaveBeenCalled();
+  });
+  it('quarantines failed partial resource cleanup and never publishes', async () => {
+    const owner: CreativePartnerResourceOwnerV1 = { retainedMemoryBytes: 0, prepare: () => false, verifyInstalled: () => false,
+      rollbackUnpublished: () => false, undo: () => undefined, redo: () => undefined, disposeRetainedData: vi.fn(), isBlocked: () => true };
+    const h = await harness({ resources: () => owner }); expect(await h.keep(h.ticket)).toEqual({ code: 'uncertain' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0); expect(h.ports.onRecovery).toHaveBeenCalledOnce();
+    expect(owner.disposeRetainedData).not.toHaveBeenCalled();
+  });
+  it('keeps arbitrary adapter callers outside the private claim registry', async () => {
+    const compiler = { compile: vi.fn(), matchesPreparedGraph: vi.fn() };
+    const h = await harness({ compiler });
+    expect((await h.keep({ token: Object.freeze({}) } as CreativePartnerKeepTicketV1)).code).toBe('refused');
+    expect(compiler.compile).not.toHaveBeenCalled();
+  });
+});

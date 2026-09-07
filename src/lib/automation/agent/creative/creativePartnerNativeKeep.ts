@@ -1,0 +1,109 @@
+import { useEditorStore, commandPublishedForDocument } from '@/state/editorStore';
+import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
+import { captureAgentMutationCheckpoint, type AgentMutationCheckpoint } from '@/lib/automation/agent/run/agentMutationCheckpoint';
+import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerResourceOwnerV1 } from './creativePartnerNativePorts';
+
+export type CreativePartnerNativeKeepResultV1 =
+  | Readonly<{ code: 'refused'; reason: CreativeAssignmentRefusalV1 }>
+  | Readonly<{ code: 'uncertain' }>
+  | Readonly<{ code: 'committed'; publication: ExactAgentPublication; checkpoint: AgentMutationCheckpoint | null; recoveryRequired: boolean }>;
+
+export interface CreativePartnerNativeKeepPortsV1 {
+  readonly compiler: CreativeAssignmentCompilerPortV1;
+  /** Removes the private ticket even when its contents have become stale. */
+  readonly claim: (ticket: CreativePartnerKeepTicketV1) => CreativePartnerKeepPreparationV1 | null;
+  readonly isCurrent: (preparation: CreativePartnerKeepPreparationV1) => boolean;
+  /** Detach only this frame and prove its temporary native resources absent. */
+  readonly releasePreview: (preparation: CreativePartnerKeepPreparationV1) => boolean;
+  /** Null means this exact transition needs no native allocation/deletion. */
+  readonly resources: (preparation: CreativePartnerKeepPreparationV1, compiled: CreativeAssignmentCompiledV1) => CreativePartnerResourceOwnerV1 | null;
+  readonly onRecovery: () => void;
+  readonly onPublication: (preparation: CreativePartnerKeepPreparationV1, publication: ExactAgentPublication) => void;
+  readonly gate?: Pick<AutomationExecutionGate, 'runExclusive'>;
+}
+
+/** Only locally registered tickets reach the compiler and exact native command boundary. */
+export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKeepPortsV1) {
+  return async (ticket: CreativePartnerKeepTicketV1): Promise<CreativePartnerNativeKeepResultV1> => {
+    const preparation = ports.claim(ticket);
+    const refuse = (reason: CreativeAssignmentRefusalV1): CreativePartnerNativeKeepResultV1 => ({ code: 'refused', reason });
+    if (!preparation) return refuse('publication-refused');
+    const p = preparation;
+    let owner: CreativePartnerResourceOwnerV1 | null = null;
+    let publication: ExactAgentPublication | null = null;
+    let checkpoint: AgentMutationCheckpoint | null = null;
+    let attempted = false;
+    const recovery = (): CreativePartnerNativeKeepResultV1 => {
+      try { ports.onRecovery(); } catch { /* Reporting cannot release quarantine. */ }
+      return { code: 'uncertain' };
+    };
+    const current = () => {
+      try { return !p.signal.aborted && ports.isCurrent(p)
+        && useEditorStore.getState().document === p.anchor.document
+        && useEditorStore.getState().history === p.anchor.history; } catch { return false; }
+    };
+    const rollback = () => {
+      if (!owner) return true;
+      if (owner.isBlocked() || !owner.rollbackUnpublished()) return false;
+      owner.disposeRetainedData(); return true;
+    };
+    if (!current()) return refuse(p.signal.aborted ? 'cancelled' : 'stale-source');
+    try {
+      return await (ports.gate ?? automationExecutionGate).runExclusive(async () => {
+        if (!current()) return refuse(p.signal.aborted ? 'cancelled' : 'stale-source');
+        const data = () => JSON.stringify({ review: p.review, attempt: p.attempt, draft: p.draft, compileInput: p.compileInput,
+          preview: p.preview, previewIds: p.previewIds, commitIds: p.commitIds });
+        const original = data();
+        const built = ports.compiler.compile({ ...p.compileInput, ownedIds: p.commitIds });
+        if (built.code !== 'compiled') return built;
+        if (!ports.compiler.matchesPreparedGraph(p.preview, built, { from: p.previewIds, to: p.commitIds })) return refuse('stale-frame');
+        const model = JSON.stringify(built.document);
+        owner = ports.resources(p, built);
+        if (!admitDocumentByteGrowth({ beforeDocument: p.anchor.document, afterDocument: built.document,
+          historyBytes: p.anchor.history.estimatedMemoryBytes + (owner?.retainedMemoryBytes ?? 0) }).admitted) {
+          owner?.disposeRetainedData(); return refuse('capacity');
+        }
+        if (!current() || original !== data() || !ports.releasePreview(p)) {
+          owner?.disposeRetainedData(); return refuse(p.signal.aborted ? 'cancelled' : 'stale-frame');
+        }
+        if (owner && !owner.prepare()) return rollback() ? refuse('publication-refused') : recovery();
+        const active = () => current() && data() === original && JSON.stringify(built.document) === model
+          && (!owner || owner.verifyInstalled());
+        attempted = true;
+        const result = await executeExactAgentDocumentCommand({ expectedDocument: p.anchor.document,
+          label: 'Keep Creative Partner Draft', executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
+          signal: p.signal, assertActive: active,
+          build: () => ({ ok: true, after: built.document, receipt: { reviewId: p.review.reviewId, branchId: p.draft.branchId, graphDigest: p.draft.graphDigest } }),
+          ...(owner ? { resourceRedo: owner.redo, resourceUndo: owner.undo, resourceMemoryBytes: owner.retainedMemoryBytes,
+            resourceDisposeRetainedData: owner.disposeRetainedData } : {}),
+          onExactPublication(value) {
+            publication = value;
+            const command = commandPublishedForDocument(value.published);
+            if (command) {
+              const captured = captureAgentMutationCheckpoint({ beforeDocument: p.anchor.document, afterDocument: value.published,
+                beforeHistory: value.historyBefore, state: { document: value.published, history: value.historyAfter },
+                expectedCommand: command, actionDigest: p.draft.graphDigest });
+              if (captured.ok) checkpoint = captured.checkpoint;
+            }
+            ports.onPublication(p, value);
+          },
+        });
+        if (result.code === 'committed' && publication) {
+          const recoveryRequired = !checkpoint || !!owner && !owner.verifyInstalled();
+          if (recoveryRequired) { try { ports.onRecovery(); } catch { /* Proven publication stays recorded. */ } }
+          return { code: 'committed', publication, checkpoint, recoveryRequired };
+        }
+        if (publication || result.code === 'commit-state-uncertain') return recovery();
+        return rollback() ? refuse(p.signal.aborted ? 'cancelled' : 'publication-refused') : recovery();
+      }, { signal: p.signal });
+    } catch {
+      // A late Stop or observer exception must never disguise an already published edit.
+      if (publication || attempted && (useEditorStore.getState().document !== p.anchor.document || useEditorStore.getState().history !== p.anchor.history)) return recovery();
+      return rollback() ? refuse(p.signal.aborted ? 'cancelled' : 'publication-refused') : recovery();
+    }
+  };
+}

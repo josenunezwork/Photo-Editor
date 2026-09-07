@@ -1,0 +1,112 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Compositor } from '@/engine/Compositor';
+import type { LayerResourceBridge } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1 } from './creativePartnerCandidateAdapter';
+import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
+
+async function harness() {
+  const sourceDocument = createDocument({ id: 'source', name: 'Source', width: 2, height: 2,
+    layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 })], activeLayerId: 'base' });
+  useEditorStore.getState().setDocument(sourceDocument);
+  let resourcesCurrent = true; let runtimeGeneration = 1; let lease = ''; let serial = 0;
+  let live: DisplayedTransientFrameV1 | null = null;
+  const waits = new Map<string, (frame: DisplayedTransientFrameV1 | null) => void>();
+  const raw = { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 2,
+    storage: 'rgba8', data: new Uint8Array([50, 60, 70, 255, 60, 70, 80, 255, 70, 80, 90, 255, 80, 90, 100, 255]) };
+  const renderer = { deepColorReadbackSupported: () => false, captureLayerResourceWitness: () => ({}),
+    captureCreativeNativeSnapshot: () => structuredClone(raw), layerResourceWitnessMatches: () => resourcesCurrent,
+    isContextLost: () => !resourcesCurrent, layerResourceAbsent: () => true, invalidate: () => undefined } as unknown as Compositor;
+  const bridge = {} as LayerResourceBridge;
+  let onClear: (() => void) | undefined;
+  const ports: CreativePartnerCandidateAdapterDependenciesV1 = { expectedDocument: sourceDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
+    readEnvironment: () => { const s = useEditorStore.getState(); return s.document ? { document: s.document, history: s.history, renderer, bridge, documentEpoch: 1, contextGeneration: runtimeGeneration } : null; },
+    ownerToken: 'owner', presentation: { visualLabel: 'Preview', announceShown: 'Shown', announceCleared: 'Cleared' },
+    previewTransientDocument: vi.fn<CreativePartnerCandidateAdapterDependenciesV1['previewTransientDocument']>(request => {
+      if (request.kind === 'show') { lease = `lease-${++serial}`; onClear = () => request.onCleared?.('owner-cleared'); return { code: 'shown', leaseToken: lease }; }
+      if (request.leaseToken !== lease) return { code: 'stale' };
+      live = null; const callback = onClear; onClear = undefined; callback?.(); return { code: 'cleared' };
+    }), previewTransientResources: () => ({ code: 'installed', installedLayerIds: [] }),
+    awaitDisplayedTransientFrame: (_owner, token) => new Promise(resolve => waits.set(token, resolve)),
+    liveFrame: () => live, markDirty: vi.fn(), onRecovery: vi.fn(),
+  };
+  const adapter = (await createCreativePartnerCandidateAdapterV1(ports))!;
+  if (!adapter) throw new Error('Source admission');
+  const request = async (n: number) => {
+    const attempt: CreativeAssignmentAttemptV1 = { sessionId: 'session', assignmentId: 'assignment', intentRevision: n, workEpoch: n,
+      attemptId: `attempt-${n}`, source: adapter.getSource(), parentBranchId: null, origin: 'local' };
+    const draft = (await createCreativeAssignmentDraftV1({ assignmentId: 'assignment', branchId: `branch-${n}`, intentRevision: n, parentBranchId: null,
+      graph: { version: 'creative-assignment-graph-v1', sourceDigest: adapter.getSource().sourceDigest, operations: [
+        { instanceId: 'temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 100, tintPermille: 0 }], regions: [], protection: null } }))!;
+    return { attempt, draft, controller: new AbortController() };
+  };
+  const present = (token = lease) => {
+    const frame: DisplayedTransientFrameV1 = { lease: {}, ownerToken: 'owner', leaseToken: token, frameSequence: serial,
+      documentId: sourceDocument.id, sourceRevision: sourceDocument.revision, transientRenderRevision: -serial - 1 };
+    if (token === lease) live = frame;
+    waits.get(token)?.(frame);
+  };
+  return { adapter, ports, request, waits, present, lease: () => lease,
+    loseResources: () => { resourcesCurrent = false; }, rotateRenderer: () => { runtimeGeneration++; } };
+}
+afterEach(() => useEditorStore.getState().setDocument(null));
+
+describe('Creative Partner private native candidate correlation', () => {
+  it('waits for display, rejects cloned frame/review and consumes exact Keep once', async () => {
+    const h = await harness(); const r = await h.request(1);
+    const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    expect(h.adapter.preparePublicationReview(r.attempt, r.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
+    h.present(); const result = await pending; expect(result.code).toBe('draft-ready');
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    expect(h.adapter.isFrameCurrent(result.frame)).toBe(true); expect(h.adapter.isFrameCurrent({ ...result.frame })).toBe(false);
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep({ ...review })).code).toBe('refused');
+    expect((await h.adapter.keep(review)).code).toBe('committed');
+    expect((await h.adapter.keep(review)).code).toBe('refused'); expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    h.adapter.dispose();
+  });
+  it('late A cannot overwrite B or acquire a new Keep review', async () => {
+    const h = await harness(); const a = await h.request(1); const b = await h.request(2);
+    const first = h.adapter.native.prepare(a.attempt, a.draft, a.controller.signal); await vi.waitFor(() => expect(h.waits.size).toBe(1)); const old = h.lease();
+    const second = h.adapter.native.prepare(b.attempt, b.draft, b.controller.signal); await vi.waitFor(() => expect(h.waits.size).toBe(2));
+    h.present(); const latest = await second; expect(latest.code).toBe('draft-ready');
+    h.present(old); expect((await first).code).toBe('refused');
+    if (latest.code !== 'draft-ready') throw new Error(latest.reason);
+    expect(h.adapter.isFrameCurrent(latest.frame)).toBe(true);
+    expect(h.adapter.preparePublicationReview(a.attempt, a.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
+    h.adapter.dispose();
+  });
+  it('copies proposed graph data before hashing yields', async () => {
+    const h = await harness(); const r = await h.request(1); const alias: CreativeAssignmentDraftV1 = structuredClone(r.draft);
+    const pending = h.adapter.native.prepare(r.attempt, alias, r.controller.signal);
+    (alias.graph.operations[0] as { temperaturePermille: number }).temperaturePermille = 900;
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    expect(result.code).toBe('draft-ready');
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    expect(result.draft.graph.operations[0]).toMatchObject({ temperaturePermille: 100 }); h.adapter.dispose();
+  });
+  it.each(['resources', 'renderer', 'document'] as const)('withholds Keep after changed %s', async kind => {
+    const h = await harness(); const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    if (kind === 'resources') h.loseResources(); else if (kind === 'renderer') h.rotateRenderer();
+    else useEditorStore.getState().setDocument(structuredClone(useEditorStore.getState().document!));
+    expect((await h.adapter.keep(review)).code).toBe('refused'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
+  });
+  it('dismisses display without native Undo and rebuilds a current retained frame', async () => {
+    const h = await harness(); const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const original = await pending;
+    expect(h.adapter.native.dismissPreview()).toBe(true); expect(h.adapter.native.isCurrent(r.attempt)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const restored = h.adapter.native.show(r.attempt, r.draft.branchId, r.controller.signal); await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present();
+    const next = await restored; expect(next.code).toBe('draft-ready');
+    if (next.code === 'draft-ready' && original.code === 'draft-ready') expect(next.frame.frameId).not.toBe(original.frame.frameId);
+    h.adapter.dispose();
+  });
+});
