@@ -8,6 +8,7 @@ import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
+import { AUTOMATION_JOB_LATE_CANCEL_COPY } from '@/ui/automation/jobs/automationJobsViewModel';
 
 const R2_BACKGROUND_GOAL = 'Select the background, mask it, and add a vignette.';
 
@@ -1497,6 +1498,118 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   await expect(returned).toBeVisible();
   await expect(returned).toContainText('Cancelled');
   await expect(returned.getByRole('button', { exact: true, name: 'Resume' })).toHaveCount(0);
+
+  expect(traffic.companion(), 'the shipped artifact has no companion route').toEqual([]);
+  expect(traffic.foreign(), 'a local batch may not leave this origin').toEqual([]);
+  errors.assertClean();
+});
+
+test('ships an honest outcome for a Stop taken while a real Batch Treatment is running', async ({
+  page,
+}) => {
+  // R107. The case above takes its terminal Stop at the PAUSED boundary, where
+  // the runner is idle. This one takes it mid-batch, where the durable cancel
+  // record queues behind the runner's own IndexedDB transactions — measured at
+  // 14.1 s, by which time the runner had passed its own last boundary and the
+  // job settled Succeeded with the cancel silently dropped.
+  //
+  // The race itself is not removable from a single-threaded runner, so the
+  // product's promise is that both of its landings are truthful, and this case
+  // asserts exactly those two and nothing else:
+  //   1. the request landed in time  → the batch settles Cancelled;
+  //   2. the runner outran it        → the batch settles Succeeded AND the row
+  //      says it finished before the cancel applied.
+  // A Succeeded row WITHOUT that sentence is the defect, and fails here.
+  test.setTimeout(300_000);
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+  const traffic = watchShippedRemoteTraffic(page);
+
+  await openShippedEditor(page);
+  const project = await createShippedProject(page, 'Shipped Batch Stop Race');
+  const detail = await openShippedProjectDetail(page, project.id);
+  // Six 512 px sources: long enough that the Stop is genuinely taken on a
+  // running batch, short enough that the runner can still outrun the request.
+  // Both landings are reachable from this count by design; which one a given
+  // run takes is the race, and either is a pass.
+  const photos = Array.from({ length: 6 }, (_, index) => `stop-race-${(index + 1).toString()}.png`);
+  await dropShippedPngs(page, detail, photos, 512);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
+
+  const planner = await openAutomateProject(page, detail);
+  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
+  await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
+  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  await expect(queue).toBeEnabled();
+  await queue.click();
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+
+  await planner.getByRole('button', { name: 'View Jobs' }).click();
+  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await expect(jobs).toBeVisible();
+  const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
+  await expect(row).toBeVisible({ timeout: 60_000 });
+
+  const observed: string[] = [];
+  const live = { timeout: 60_000 };
+  const cancel = row.getByRole('button', { exact: true, name: 'Cancel' });
+  await pollShippedJobRow(
+    row,
+    observed,
+    async () => (await shippedJobStatus(row)) === 'Running' && (await cancel.isEnabled()),
+    'The queued batch never offered Cancel while running.',
+  );
+
+  await cancel.click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toBeVisible(live);
+  await expect(confirm).toHaveAccessibleName('Cancel Running Batch?');
+  const keepRunning = confirm.getByRole('button', { exact: true, name: 'Keep Running' });
+  await expect(keepRunning).toBeFocused();
+
+  const pressedAt = Date.now();
+  await confirm.getByRole('button', { exact: true, name: 'Cancel Batch' }).click();
+  // The confirmation is answered by the surface, not by the durable write it
+  // starts. This is the instrumented half of the finding: the elapsed time is
+  // reported for every run, not merely bounded once.
+  await expect(confirm).toHaveCount(0, live);
+  const confirmationClosedMs = Date.now() - pressedAt;
+
+  await pollShippedJobRow(
+    row,
+    observed,
+    async () => {
+      const status = await shippedJobStatus(row);
+      return status === 'Cancelled' || status === 'Succeeded';
+    },
+    'The batch a Stop was taken on never settled as Cancelled or Succeeded.',
+    180_000,
+  );
+  const settledMs = Date.now() - pressedAt;
+  const settled = await shippedJobStatus(row);
+  expect(
+    observed,
+    `this case must act on a live job; observed: ${observed.join(' → ')}`,
+  ).toContain('Running');
+
+  if (settled === 'Succeeded') {
+    // The runner outran the request. The row must say so; without it the press
+    // is a silent no-op, which is the finding.
+    await expect(row).toContainText(AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished, live);
+  } else {
+    expect(settled).toBe('Cancelled');
+    await expect(row).not.toContainText(AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished);
+    await expect(row.getByRole('button', { exact: true, name: 'Resume' })).toHaveCount(0);
+  }
+  // The finding is about elapsed time; every run reports its own.
+  console.log(
+    `[R107] confirmation closed in ${confirmationClosedMs.toString()} ms; `
+    + `settled ${settled} ${settledMs.toString()} ms after the press; `
+    + `observed: ${observed.join(' → ')}`,
+  );
+
+  await page.keyboard.press('Escape');
+  await expect(jobs).toHaveCount(0);
 
   expect(traffic.companion(), 'the shipped artifact has no companion route').toEqual([]);
   expect(traffic.foreign(), 'a local batch may not leave this origin').toEqual([]);
