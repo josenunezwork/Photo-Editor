@@ -6,6 +6,7 @@ import {
   AUTOMATION_JOB_EVENTS_STORE,
   AUTOMATION_JOB_ITEMS_STORE,
   AUTOMATION_JOBS_DB_VERSION,
+  AUTOMATION_SERIES_DRAFTS_STORE,
   AUTOMATION_JOBS_STORE,
   AutomationJobsDatabase,
 } from './database';
@@ -80,7 +81,7 @@ describe('durable interactive Agent Run Jobs database', () => {
     database = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
   });
 
-  it('migrates V3 in place and preserves existing stores while adding the checkpoint store', async () => {
+  it('migrates V3 in place and preserves existing stores while adding checkpoint and inert series stores', async () => {
     const request = factory.open(name, 3);
     await new Promise<void>((resolve, reject) => {
       request.onupgradeneeded = () => {
@@ -110,8 +111,9 @@ describe('durable interactive Agent Run Jobs database', () => {
 
     expect(await database.listEvents('legacy-job')).toMatchObject({ corruptCount: 0, events: [{ sequence: 1 }] });
     const upgraded = await openRaw(factory, name, AUTOMATION_JOBS_DB_VERSION);
-    expect(upgraded.version).toBe(4);
+    expect(upgraded.version).toBe(5);
     expect([...upgraded.objectStoreNames]).toContain(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE);
+    expect([...upgraded.objectStoreNames]).toContain(AUTOMATION_SERIES_DRAFTS_STORE);
     upgraded.close();
   });
 

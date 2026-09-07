@@ -59,11 +59,13 @@ import {
 // ── 1. Schema and Public Contracts ────────────────────────────────────────────
 
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
-export const AUTOMATION_JOBS_DB_VERSION = 4;
+export const AUTOMATION_JOBS_DB_VERSION = 5;
 export const AUTOMATION_JOBS_STORE = 'jobs';
 export const AUTOMATION_JOB_EVENTS_STORE = 'events';
 export const AUTOMATION_JOB_ITEMS_STORE = 'jobItems';
 export const AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE = 'interactiveRunCheckpoints';
+/** ADR 0084 compatibility store. No draft writer or payload reader is enabled. */
+export const AUTOMATION_SERIES_DRAFTS_STORE = 'seriesDrafts';
 export const AGENT_SHIFT_NOT_BEFORE_HORIZON_MS = 7 * 24 * 60 * 60 * 1_000;
 
 type InteractiveRunCheckpointModule = typeof import('./interactiveRunCheckpoint');
@@ -654,6 +656,11 @@ export class AutomationJobsDatabase {
           const checkpoints = db.createObjectStore(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, { keyPath: 'jobId' });
           checkpoints.createIndex('byCheckpointDigest', 'checkpointDigest', { unique: true });
           checkpoints.createIndex('byUpdatedAt', 'updatedAt');
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_SERIES_DRAFTS_STORE)) {
+          const drafts = db.createObjectStore(AUTOMATION_SERIES_DRAFTS_STORE, { keyPath: 'id' });
+          drafts.createIndex('byProjectId', 'projectId');
+          drafts.createIndex('byUpdatedAt', 'updatedAt');
         }
       },
       messages: {
@@ -2004,7 +2011,75 @@ export class AutomationJobsDatabase {
     });
   }
 
+  /** Compatibility inspection returns counters only, never resumable draft content. */
+  async inspectSeriesDraftStorageV1(): Promise<import('@/lib/automation/agent/creativePartner/series/seriesPersistence').SeriesDraftStorageInspectionV1> {
+    const { inspectSeriesDraftStorageValueV1, SERIES_DRAFT_STORAGE_LIMITS_V1: limits } =
+      await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    return this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readonly', async ({ store }) => {
+      let records = 0; let measuredBytes = 0; let unknownRecords = 0;
+      await new Promise<void>((resolve, reject) => {
+        const request = store(AUTOMATION_SERIES_DRAFTS_STORE).openCursor();
+        request.onerror = () => reject(request.error ?? new Error('Series storage inspection failed.'));
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) { resolve(); return; }
+          records++;
+          const entry = inspectSeriesDraftStorageValueV1(cursor.value);
+          if (entry) measuredBytes += entry.bytes; else unknownRecords++;
+          cursor.continue();
+        };
+      });
+      return { records, measuredBytes, unknownRecords,
+        overLimit: records > limits.maxRecords || measuredBytes > limits.maxTotalBytes ? true : unknownRecords > 0 ? null : false,
+        writesEnabled: false, influenceEnabled: false };
+    });
+  }
+
+  /** Explicit project deletion also removes malformed payloads with this membership. */
+  async deleteSeriesDraftsForProjectV1(projectId: string): Promise<number> {
+    if (!projectId || projectId.length > 128) throw new Error('A bounded project identity is required.');
+    return this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
+      const drafts = store(AUTOMATION_SERIES_DRAFTS_STORE);
+      const keys = await requestResult(drafts.index('byProjectId').getAllKeys(projectId));
+      for (const key of keys) await requestResult(drafts.delete(key));
+      return keys.length;
+    });
+  }
+
+  /** Explicit erase; deleting the containing Jobs database also covers this store. */
+  async clearSeriesDraftStorageV1(): Promise<void> {
+    await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
+      await requestResult(store(AUTOMATION_SERIES_DRAFTS_STORE).clear());
+    });
+  }
+
+  async garbageCollectSeriesDraftsV1(): Promise<number> {
+    const count = await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readonly', async ({ store }) =>
+      requestResult(store(AUTOMATION_SERIES_DRAFTS_STORE).count()));
+    // The ordinary boot/Jobs GC path must not load dormant CP code for an empty store.
+    if (count === 0) return 0;
+    const { seriesDraftStorageMayCollectV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
+    const now = this.now;
+    return this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
+      let deleted = 0;
+      await new Promise<void>((resolve, reject) => {
+        const request = store(AUTOMATION_SERIES_DRAFTS_STORE).openCursor();
+        request.onerror = () => reject(request.error ?? new Error('Series storage cleanup failed.'));
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) { resolve(); return; }
+          if (seriesDraftStorageMayCollectV1(cursor.value, now, this.policy.terminalRetentionMs)) {
+            cursor.delete(); deleted++;
+          }
+          cursor.continue();
+        };
+      });
+      return deleted;
+    });
+  }
+
   async garbageCollect(): Promise<AutomationJobGcResult> {
+    await this.garbageCollectSeriesDraftsV1();
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE], 'readwrite', async ({ store }) => {
       const jobsStore = store(AUTOMATION_JOBS_STORE);
       const eventsStore = store(AUTOMATION_JOB_EVENTS_STORE);

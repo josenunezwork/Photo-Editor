@@ -1,5 +1,5 @@
-import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { IDBFactory, IDBObjectStore as FakeIDBObjectStore } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AGENT_SHIFT_NOT_BEFORE_HORIZON_MS,
@@ -8,6 +8,7 @@ import {
   AUTOMATION_JOB_ITEMS_STORE,
   AUTOMATION_JOBS_DB_VERSION,
   AUTOMATION_JOBS_STORE,
+  AUTOMATION_SERIES_DRAFTS_STORE,
   AutomationJobsDatabase,
 } from './database';
 import {
@@ -54,6 +55,11 @@ function plan(overrides: Partial<AutomationJobPlan> = {}): AutomationJobPlan {
 
 function submission(dedupeKey: string, overrides: Partial<AutomationJobSubmission> = {}): AutomationJobSubmission {
   return { id: `job-${dedupeKey}`, dedupeKey, plan: plan(), ...overrides };
+}
+
+function inertSeriesEnvelope(id: string, projectId = 'project-1', retiredAt: number | null = null) {
+  return { storageVersion: 1, id, projectId, updatedAt: 1_000, retiredAt,
+    payload: { version: 'unqualified-fixture', note: 'Inert compatibility fixture.' } };
 }
 
 function projectBatchPlan(documentCount = 2, overrides: Partial<AutomationJobPlan> = {}): AutomationJobPlan {
@@ -708,11 +714,11 @@ describe('AutomationJobsDatabase', () => {
     expect(decodeAutomationJobRecord(cancelled.job)).toEqual(cancelled.job);
   });
 
-  it('creates the v4 jobs, events, target-ledger, and interactive-checkpoint schema with required indexes', async () => {
+  it('creates the v5 jobs schema and inert series store with required indexes', async () => {
     await database.list();
     const db = await openRaw(factory, name);
     expect(db.version).toBe(AUTOMATION_JOBS_DB_VERSION);
-    expect([...db.objectStoreNames]).toEqual([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE]);
+    expect([...db.objectStoreNames]).toEqual([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE, AUTOMATION_SERIES_DRAFTS_STORE]);
     const tx = db.transaction([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE]);
     expect([...tx.objectStore(AUTOMATION_JOBS_STORE).indexNames]).toEqual(['byDedupeKey', 'byStatus', 'byUpdatedAt']);
     expect([...tx.objectStore(AUTOMATION_JOB_EVENTS_STORE).indexNames]).toEqual(['byJobId']);
@@ -1026,6 +1032,134 @@ describe('AutomationJobsDatabase', () => {
       get.onerror = () => reject(get.error ?? new Error('legacy read failed'));
     });
     upgraded.close();
+  });
+
+  it('upgrades all v4 stores byte-for-byte and opens inert v5 sidecars with legacy readers', async () => {
+    const originals = [
+      [AUTOMATION_JOBS_STORE, { id: 'legacy', dedupeKey: 'legacy', status: 'interrupted' }],
+      [AUTOMATION_JOB_EVENTS_STORE, { jobId: 'legacy', sequence: 1, payload: { type: 'info', message: 'Retained.' } }],
+      [AUTOMATION_JOB_ITEMS_STORE, { jobId: 'legacy', ordinal: 0, libraryReviewJournal: { state: 'uncertain' } }],
+      [AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, { jobId: 'legacy', checkpointDigest: 'retained-digest' }],
+    ] as const;
+    await new Promise<void>((resolve, reject) => {
+      const request = factory.open(name, 4);
+      request.onupgradeneeded = () => {
+        for (const [storeName] of originals) {
+          const keyPath = storeName === AUTOMATION_JOBS_STORE ? 'id'
+            : storeName === AUTOMATION_JOB_EVENTS_STORE ? ['jobId', 'sequence']
+              : storeName === AUTOMATION_JOB_ITEMS_STORE ? ['jobId', 'ordinal'] : 'jobId';
+          request.result.createObjectStore(storeName, { keyPath });
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const legacy = request.result;
+        const tx = legacy.transaction(originals.map(([storeName]) => storeName), 'readwrite');
+        for (const [storeName, value] of originals) tx.objectStore(storeName).put(value);
+        tx.oncomplete = () => { legacy.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+    expect(await database.inspectSeriesDraftStorageV1()).toEqual({ records: 0, measuredBytes: 0,
+      unknownRecords: 0, overLimit: false, writesEnabled: false, influenceEnabled: false });
+    const upgraded = await openRaw(factory, name);
+    expect(upgraded.version).toBe(5);
+    for (const [storeName, value] of originals) {
+      const rows = await new Promise<unknown[]>((resolve, reject) => {
+        const request = upgraded.transaction(storeName).objectStore(storeName).getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      expect(rows).toEqual([value]);
+    }
+    const indexNames = upgraded.transaction(AUTOMATION_SERIES_DRAFTS_STORE).objectStore(AUTOMATION_SERIES_DRAFTS_STORE).indexNames;
+    expect(Array.from(indexNames)).toEqual(['byProjectId', 'byUpdatedAt']);
+    upgraded.close();
+    // A pre-compatibility v4 binary cannot be a rollback after this upgrade.
+    await expect(openRaw(factory, name, 4)).rejects.toMatchObject({ name: 'VersionError' });
+    const compatibleRollback = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory });
+    expect(await compatibleRollback.inspectSeriesDraftStorageV1()).toMatchObject({ records: 0, influenceEnabled: false });
+  });
+
+  it('keeps sidecar payloads out of job listing, claiming, and recovery', async () => {
+    await database.list();
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, {
+      ...inertSeriesEnvelope('sidecar-only'), payload: { version: 'future', status: 'queued', executionAuthority: 'claimed' },
+    });
+    await expect(database.list()).resolves.toEqual({ jobs: [], corruptCount: 0 });
+    await expect(database.load('sidecar-only')).resolves.toEqual({ job: null, corrupt: false });
+    await expect(database.claim('sidecar-only', 'worker', 1_000)).resolves.toMatchObject({ status: 'missing' });
+    const inspection = await database.inspectSeriesDraftStorageV1();
+    expect(inspection).toMatchObject({ records: 1, writesEnabled: false, influenceEnabled: false });
+    expect(inspection).not.toHaveProperty('payload');
+  });
+
+  it('collects expired retired drafts while preserving active, recent, malformed and future envelopes', async () => {
+    const db = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now,
+      policy: { terminalRetentionMs: 100 } });
+    await db.list();
+    const rows = [inertSeriesEnvelope('expired', 'project-1', 100),
+      inertSeriesEnvelope('active'), inertSeriesEnvelope('recent', 'project-1', 950),
+      { ...inertSeriesEnvelope('future', 'project-1', 100), storageVersion: 2 },
+      { ...inertSeriesEnvelope('malformed', 'project-1', 100), retiredAt: -1 }];
+    for (const row of rows) await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, row);
+    expect(await db.garbageCollectSeriesDraftsV1()).toBe(1);
+    expect(await db.inspectSeriesDraftStorageV1()).toMatchObject({ records: 4, unknownRecords: 2, overLimit: null });
+    expect(await db.garbageCollectSeriesDraftsV1()).toBe(0);
+    await db.garbageCollect();
+    expect(await db.inspectSeriesDraftStorageV1()).toMatchObject({ records: 4 });
+  });
+
+  it('reports record and byte ceilings without evicting active drafts to make room', async () => {
+    await database.list();
+    const raw = await openRaw(factory, name);
+    await new Promise<void>((resolve, reject) => {
+      const tx = raw.transaction(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite');
+      for (let index = 0; index < 101; index++) {
+        const row = { ...inertSeriesEnvelope(`draft-${index}`), payload: index < 24
+          ? { notes: Array.from({ length: 40 }, () => 'Inert bounded note. '.repeat(250)) }
+          : { note: 'Inert compatibility fixture.' } };
+        tx.objectStore(AUTOMATION_SERIES_DRAFTS_STORE).put(row);
+      }
+      tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error);
+    });
+    raw.close();
+    const inspection = await database.inspectSeriesDraftStorageV1();
+    expect(inspection.records).toBe(101);
+    expect(inspection.unknownRecords).toBe(0);
+    expect(inspection.measuredBytes).toBeGreaterThan(4 * 1024 * 1024);
+    expect(inspection.overLimit).toBe(true);
+    expect(await database.garbageCollectSeriesDraftsV1()).toBe(0);
+  });
+
+  it('deletes all matching project sidecars including unknown payloads without changing Jobs or another project', async () => {
+    await database.submit(submission('retained-job'));
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('a'));
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, { id: 'corrupt', projectId: 'project-1', payload: null });
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('b', 'project-2'));
+    expect(await database.deleteSeriesDraftsForProjectV1('project-1')).toBe(2);
+    expect(await database.deleteSeriesDraftsForProjectV1('project-1')).toBe(0);
+    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 1 });
+    expect((await database.list()).jobs.map(job => job.id)).toEqual(['job-retained-job']);
+    await database.clearSeriesDraftStorageV1();
+    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 0 });
+    expect((await database.list()).jobs).toHaveLength(1);
+  });
+
+  it('aborts project sidecar cleanup atomically when a deletion fails', async () => {
+    await database.list();
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('a'));
+    await putRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, inertSeriesEnvelope('b'));
+    const original = FakeIDBObjectStore.prototype.delete;
+    let deleted = 0;
+    const spy = vi.spyOn(FakeIDBObjectStore.prototype, 'delete').mockImplementation(function (this: InstanceType<typeof FakeIDBObjectStore>, key) {
+      if (++deleted === 2) throw new Error('Injected deletion failure.');
+      return original.call(this, key);
+    });
+    try {
+      await expect(database.deleteSeriesDraftsForProjectV1('project-1')).rejects.toThrow('Injected deletion failure.');
+    } finally { spy.mockRestore(); }
+    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 2 });
   });
 
   it('quarantines an expired corrupt running index row without deleting it', async () => {
